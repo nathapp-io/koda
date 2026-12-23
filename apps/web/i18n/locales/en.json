@@ -1750,7 +1750,6 @@
         "comment": "Comment",
         "whole": "Comment on the whole mock",
         "pickHint": "Click an element in the mock. Press Escape to stop.",
-        "newOn": "New comment on {label}",
         "newOnWhole": "New comment on the whole mock",
         "wholeMock": "the whole mock",
         "placeholder": "What should change here?",
@@ -1780,15 +1779,28 @@
         "deleteTitle": "Delete this comment?",
         "deleteBody": "Its replies stay. This cannot be undone.",
         "loadFailed": "The comments could not be loaded.",
-        "retry": "Try again"
+        "retry": "Try again",
+        "anchorChip": "\"{label}\"",
+        "notFound": "This comment no longer exists."
       },
       "send": {
         "button": "Send to agent ({n})",
-        "sent": "Sent {n} comments to the thread.",
+        "sentOne": "Sent 1 comment to the thread.",
+        "sentMany": "Sent {n} comments to the thread.",
         "undelivered": "Nothing was sent: the message did not reach the agent. Try again.",
         "held": "Waiting for approval. The comments are sent when it is approved.",
-        "nothing": "There is nothing new to send."
-      }
+        "nothing": "There is nothing new to send.",
+        "again": "Send again",
+        "againHint": "If the request was rejected or expired, send again."
+      },
+      "composer": {
+        "on": "Comment on \"{label}\" in the mock",
+        "onVersion": "Comment on {label} (picked on v{version})"
+      },
+      "comment": {
+        "pendingSend": "waiting for approval"
+      },
+      "fromLaterVersions": "From later versions ({n})"
     },
     "flows": {
       "stopReason": {

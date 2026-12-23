@@ -6,6 +6,6 @@ export const anchor = (over: Partial<MockAnchor> = {}): MockAnchor => ({
 
 export const comment = (id: string, over: Partial<MockCommentDto> = {}): MockCommentDto => ({
   id, mockId: 'mk1', version: 2, parentId: null, author: { type: 'USER', id: 'u1', name: 'Mei' }, body: `body of ${id}`,
-  anchor: anchor(), resolvedAt: null, resolvedBy: null, sentAt: null, createdAt: '2026-12-23T00:00:00.000Z',
+  anchor: anchor(), resolvedAt: null, resolvedBy: null, sentAt: null, pendingSend: false, createdAt: '2026-12-23T00:00:00.000Z',
   editedAt: null, deleted: false, replies: [], ...over,
 })

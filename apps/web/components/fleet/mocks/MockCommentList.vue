@@ -7,7 +7,7 @@ import type { CommentTab } from '~/composables/useMockReview'
 
 /**
  * The comments of one tab. On the Open tab, a comment written on another version whose pin the frame could not
- * place moves under "From earlier versions". It is one keyed list, so moving a comment keeps its elements.
+ * place moves under "From earlier versions" or "From later versions". It is one keyed list, so moving a comment keeps its elements.
  */
 const props = defineProps<{
   comments: MockCommentDto[]
@@ -22,6 +22,8 @@ const props = defineProps<{
   slug: string
   replyDrafts: Readonly<Record<string, string>>
   editDrafts: Readonly<Record<string, string>>
+  /** The comments with a write in flight. */
+  pendingIds?: ReadonlySet<string>
 }>()
 
 const emit = defineEmits<{
@@ -37,27 +39,45 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
+type Group = 'current' | 'earlier' | 'later'
 type Entry =
-  | { key: string; comment: MockCommentDto; earlier: boolean }
-  | { key: 'earlier'; comment: null; earlier: true }
+  | { key: string; comment: MockCommentDto; group: Group; heading: null }
+  | { key: Group; comment: null; group: Group; heading: string }
+
+const groupOf = (comment: MockCommentDto): Group => {
+  if (props.tab !== 'open' || props.version === null || !props.missingIds.has(comment.id)) return 'current'
+  if (comment.version === props.version) return 'current'
+  return comment.version < props.version ? 'earlier' : 'later'
+}
 
 const entries = computed<Entry[]>(() => {
   const shown = props.comments.filter(comment => (comment.resolvedAt !== null) === (props.tab === 'resolved'))
-  const isEarlier = (comment: MockCommentDto): boolean =>
-    props.tab === 'open' && props.missingIds.has(comment.id) && comment.version !== props.version
-  const toEntry = (comment: MockCommentDto): Entry => ({ key: comment.id, comment, earlier: isEarlier(comment) })
-  const current = shown.filter(comment => !isEarlier(comment)).map(toEntry)
-  const earlier = shown.filter(isEarlier).map(toEntry)
-  const heading: Entry = { key: 'earlier', comment: null, earlier: true }
-  return earlier.length ? [...current, heading, ...earlier] : current
+  const grouped = shown.map((comment): Entry => ({ key: comment.id, comment, group: groupOf(comment), heading: null }))
+  const inGroup = (group: Group): Entry[] => grouped.filter(entry => entry.group === group)
+  const under = (group: Group, heading: (n: number) => string): Entry[] => {
+    const members = inGroup(group)
+    return members.length ? [{ key: group, comment: null, group, heading: heading(members.length) }, ...members] : []
+  }
+  return [
+    ...inGroup('current'),
+    ...under('earlier', () => t('fleet.mocks.comments.earlier')),
+    ...under('later', n => t('fleet.mocks.fromLaterVersions', { n })),
+  ]
 })
+
+const isPending = (id: string): boolean => props.pendingIds?.has(id) ?? false
 
 const isOwn = (comment: MockCommentDto): boolean =>
   props.canComment && comment.author.type === 'USER' && comment.author.id === props.userId
 
+/** What the comment is on. Text from the mock is quoted, so that it reads as the mock's and not as koda's. */
+const target = (comment: MockCommentDto): string => comment.anchor
+  ? t('fleet.mocks.comments.anchorChip', { label: anchorLabel(comment.anchor) })
+  : t('fleet.mocks.comments.wholeMock')
+
 const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments.show', {
   author: comment.author.name,
-  label: comment.anchor ? anchorLabel(comment.anchor) : t('fleet.mocks.comments.wholeMock'),
+  label: target(comment),
 })
 </script>
 
@@ -67,8 +87,8 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
   </p>
   <ul v-else :aria-label="t('fleet.mocks.comments.title')" class="space-y-2">
     <template v-for="entry in entries" :key="entry.key">
-      <li v-if="!entry.comment" data-testid="mock-comment-earlier" class="pt-2 text-xs font-semibold uppercase text-muted-foreground">
-        {{ t('fleet.mocks.comments.earlier') }}
+      <li v-if="!entry.comment" :data-testid="`mock-comment-${entry.group}`" class="pt-2 text-xs font-semibold uppercase text-muted-foreground">
+        {{ entry.heading }}
       </li>
       <li
         v-else
@@ -79,19 +99,20 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
         :class="props.hotId === entry.comment.id ? 'border-primary bg-accent' : 'border-border'"
         @click="emit('select', entry.comment.id)"
       >
-        <button type="button" data-testid="mock-comment-select" class="flex w-full min-w-0 items-center gap-2 text-left text-xs text-muted-foreground" :aria-label="selectLabel(entry.comment)">
+        <button type="button" data-testid="mock-comment-select" class="flex w-full min-w-0 items-center gap-2 text-left text-xs text-muted-foreground" :aria-describedby="`mock-comment-desc-${entry.comment.id}`">
           <span
-            v-if="!entry.earlier && props.numberOf.has(entry.comment.id)"
+            v-if="entry.group === 'current' && props.numberOf.has(entry.comment.id)"
             data-testid="mock-comment-number"
             class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 font-semibold text-primary-foreground"
           >{{ props.numberOf.get(entry.comment.id) }}</span>
           <span class="min-w-0 flex-1 truncate font-mono">
-            {{ entry.comment.anchor ? anchorLabel(entry.comment.anchor) : t('fleet.mocks.comments.wholeMock') }}
+            {{ target(entry.comment) }}
           </span>
           <span v-if="entry.comment.version !== props.version">{{ t('fleet.mocks.comments.versionTag', { n: entry.comment.version }) }}</span>
         </button>
+        <span :id="`mock-comment-desc-${entry.comment.id}`" class="sr-only">{{ selectLabel(entry.comment) }}</span>
         <Button
-          v-if="entry.earlier"
+          v-if="entry.group !== 'current'"
           type="button"
           variant="link"
           size="sm"
@@ -106,6 +127,7 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
           :own="isOwn(entry.comment)"
           :slug="props.slug"
           :draft="props.editDrafts[entry.comment.id]"
+          :busy="isPending(entry.comment.id)"
           @edit-draft="(id: string, value: string | null) => emit('edit-draft', id, value)"
           @submit-edit="(id: string) => emit('submit-edit', id)"
           @remove="(id: string) => emit('remove', id)"
@@ -116,6 +138,7 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
             :own="isOwn(reply)"
             :slug="props.slug"
             :draft="props.editDrafts[reply.id]"
+            :busy="isPending(reply.id)"
             @edit-draft="(id: string, value: string | null) => emit('edit-draft', id, value)"
             @submit-edit="(id: string) => emit('submit-edit', id)"
             @remove="(id: string) => emit('remove', id)"
@@ -129,23 +152,24 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
               :maxlength="COMMENT_BODY_MAX"
               :aria-label="t('fleet.mocks.comments.replyLabel', { author: entry.comment.author.name })"
               data-testid="mock-reply-input"
+              :disabled="isPending(entry.comment.id)"
               @update:model-value="(value: string) => emit('reply-draft', entry.comment.id, value)"
-              @keydown.esc.stop="emit('reply-draft', entry.comment.id, null)"
+              @keydown.esc.stop="isPending(entry.comment.id) || emit('reply-draft', entry.comment.id, null)"
             />
             <div class="flex justify-end gap-2">
-              <Button type="button" variant="outline" size="sm" data-testid="mock-reply-cancel" @click="emit('reply-draft', entry.comment.id, null)">
+              <Button type="button" variant="outline" size="sm" data-testid="mock-reply-cancel" :disabled="isPending(entry.comment.id)" @click="emit('reply-draft', entry.comment.id, null)">
                 {{ t('fleet.mocks.comments.cancel') }}
               </Button>
-              <Button type="button" size="sm" data-testid="mock-reply-submit" :disabled="!props.replyDrafts[entry.comment.id]?.trim()" @click="emit('submit-reply', entry.comment.id)">
+              <Button type="button" size="sm" data-testid="mock-reply-submit" :disabled="isPending(entry.comment.id) || !props.replyDrafts[entry.comment.id]?.trim()" @click="emit('submit-reply', entry.comment.id)">
                 {{ t('fleet.mocks.comments.postReply') }}
               </Button>
             </div>
           </template>
           <div class="flex gap-2">
-            <Button v-if="props.replyDrafts[entry.comment.id] === undefined" type="button" variant="ghost" size="sm" data-testid="mock-comment-reply" @click="emit('reply-draft', entry.comment.id, '')">
+            <Button v-if="props.replyDrafts[entry.comment.id] === undefined" type="button" variant="ghost" size="sm" data-testid="mock-comment-reply" :disabled="isPending(entry.comment.id)" @click="emit('reply-draft', entry.comment.id, '')">
               {{ t('fleet.mocks.comments.reply') }}
             </Button>
-            <Button type="button" variant="ghost" size="sm" data-testid="mock-comment-resolve" @click="emit('resolve', entry.comment.id, entry.comment.resolvedAt === null)">
+            <Button type="button" variant="ghost" size="sm" data-testid="mock-comment-resolve" :disabled="isPending(entry.comment.id)" @click="emit('resolve', entry.comment.id, entry.comment.resolvedAt === null)">
               {{ t(entry.comment.resolvedAt === null ? 'fleet.mocks.comments.resolve' : 'fleet.mocks.comments.reopen') }}
             </Button>
           </div>

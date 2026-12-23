@@ -39,6 +39,7 @@ export interface MockComments {
 
 export function useMockComments(slug: string, mockId: string): MockComments {
   const { $api } = useApi()
+  const { t } = useI18n()
   const path = apiPath`/projects/${slug}/mocks/${mockId}/comments`
   const comments = shallowRef<MockCommentDto[]>([])
   const state = ref<'loading' | 'ready' | 'error'>('loading')
@@ -72,7 +73,11 @@ export function useMockComments(slug: string, mockId: string): MockComments {
     try {
       const answer = await $api.post<{ sent: number } | ApprovalRequestSummary>(`${path}/send`, {})
       // The send is a thread message, so it is held under that route's key.
-      if (pendingApproval(answer, 'thread.message.send')) return { kind: 'held', requestId: answer.id }
+      if (pendingApproval(answer, 'thread.message.send')) {
+        // The covered comments now say `pendingSend`.
+        await load()
+        return { kind: 'held', requestId: answer.id }
+      }
       await load()
       return answer.sent > 0 ? { kind: 'sent', n: answer.sent } : { kind: 'undelivered' }
     } catch (error) {
@@ -90,8 +95,9 @@ export function useMockComments(slug: string, mockId: string): MockComments {
     create: ({ version, body, anchor }) =>
       write(() => $api.post(path, { version, body, ...(anchor ? { anchor } : {}) })),
     reply: (parentId, body) => {
-      const version = comments.value.find(entry => entry.id === parentId)?.version ?? 1
-      return write(() => $api.post(path, { version, body, parentId }))
+      const parent = comments.value.find(entry => entry.id === parentId)
+      if (!parent) return Promise.resolve({ ok: false, error: t('fleet.mocks.comments.notFound') })
+      return write(() => $api.post(path, { version: parent.version, body, parentId }))
     },
     edit: (id, body) => write(() => $api.patch(`${path}/${encodeURIComponent(id)}`, { body })),
     remove: id => write(() => $api.delete(`${path}/${encodeURIComponent(id)}`)),

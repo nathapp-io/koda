@@ -344,7 +344,6 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
    */
   function resolve() {
     stale = false
-    resolvedAt = now()
     var byMockId = markedById()
     for (var index = 0; index < pins.length; index += 1) {
       var pin = pins[index]
@@ -363,6 +362,7 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
         if (element && sizes) observeSize(sizes, element)
       }
     }
+    resolvedAt = now()
   }
 
   /* Writes a style only when it changes, so that watching the document for changes cannot loop on our own. */

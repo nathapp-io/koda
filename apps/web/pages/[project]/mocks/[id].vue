@@ -23,12 +23,12 @@ const { mock, version, html, state, newVersion, selectVersion } = useMock(slug, 
 const review = useMockReview(slug, mockId, store, version)
 const threadId = computed(() => mock.value?.threadId ?? null)
 const { userId, canComment, canSend } = useMockRights(slug, threadId)
-const { commenting, composer, pinned, unsent, busy, heldRequestId, openCount, sheetOpen } = review
+const { commenting, composer, pinned, unsent, busy, waiting, allPending, heldRequestId, openCount, sheetOpen } = review
 
 onMounted(() => { void store.load() })
 
 const sendDisabled = computed(() => !unsent.value.length || mock.value?.threadArchived !== false
-  || !canSend.value || busy.value || heldRequestId.value !== null)
+  || !canSend.value || busy.value)
 
 // Focus goes back to the Comment button when the composer closes.
 const commentButton = ref<{ $el?: { focus?: () => void } } | null>(null)
@@ -93,7 +93,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
               {{ t('fleet.mocks.comments.comment') }}
             </Button>
             <Button v-if="canComment" data-testid="mock-send" type="button" size="sm" :disabled="sendDisabled" @click="review.send()">
-              {{ t('fleet.mocks.send.button', { n: unsent.length }) }}
+              {{ allPending ? t('fleet.mocks.send.again') : t('fleet.mocks.send.button', { n: unsent.length }) }}
             </Button>
             <Button data-testid="mock-comments-toggle" type="button" variant="outline" size="sm" class="sm:hidden" :aria-expanded="sheetOpen" @click="sheetOpen = !sheetOpen">
               {{ t('fleet.mocks.comments.button', { n: openCount }) }}
@@ -101,7 +101,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           </div>
         </div>
         <p v-if="commenting" role="status" class="text-sm text-muted-foreground">{{ t('fleet.mocks.comments.pickHint') }}</p>
-        <MockSendNotice :slug="slug" :notice="review.notice.value" :held-request-id="heldRequestId" />
+        <MockSendNotice :slug="slug" :notice="review.notice.value" :waiting="waiting" :all-pending="allPending" :held-request-id="heldRequestId" />
       </template>
 
       <div class="gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">

@@ -3,7 +3,7 @@ import { nextTick } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
-import { comment } from '../helpers/mock-comment-fixtures'
+import { anchor, comment } from '../helpers/mock-comment-fixtures'
 import { markdownStub } from '../helpers/thread-markdown-stub'
 
 const listFile = webFile('components', 'fleet', 'mocks', 'MockCommentList.vue')
@@ -87,9 +87,39 @@ describe('MockCommentList', () => {
     expect(bodyOf(mounted, 'c2').props.innerHTML).toBe('<ul><li>a</li><li>b</li></ul>')
   })
 
-  test('never puts the author or the anchor text into HTML', () => {
-    const mounted = mountList({ comments: [comment('c1', { author: { type: 'USER', id: 'u2', name: '<b>KL</b>' } })] })
+  test('never puts the author or the anchor text into HTML, and quotes what comes from the mock', () => {
+    const mounted = mountList({
+      comments: [comment('c1', { author: { type: 'USER', id: 'u2', name: '<b>KL</b>' }, anchor: anchor({ text: '<i>Go</i>' }) })],
+    })
     expect(mounted.text()).toContain('<b>KL</b>')
+    expect(mounted.text()).toContain('"button: <i>Go</i>"')
+    const html = mounted.find('div').map(node => String(node.props.innerHTML ?? '')).join('')
+    expect(html).not.toContain('Go')
+    expect(html).not.toContain('KL')
+  })
+
+  test('names the comment button by what it shows and describes it with the author', () => {
+    const mounted = mountList({ comments: [comment('c1', { version: 1 })], numberOf: new Map([['c1', 3]]) })
+    const button = mounted.find('[data-testid="mock-comment-select"]')[0] as FakeNode
+    expect(button.props['aria-label']).toBeUndefined()
+    expect(mounted.textOf(button)).toContain('3')
+    expect(mounted.textOf(button)).toContain('v1')
+    const description = mounted.one(`[id="${String(button.props['aria-describedby'])}"]`) as FakeNode
+    expect(mounted.textOf(description)).toBe('Comment by Mei on "button: Archive"')
+  })
+
+  test('moves a missing comment of a later version under "From later versions" with a link to it', () => {
+    const comments = [comment('new', { version: 3 }), comment('old', { version: 1 }), comment('here')]
+    const mounted = mountList({ comments, missingIds: new Set(['new', 'old']) })
+    expect(ids(mounted)).toEqual(['here', 'earlier', 'old', 'later', 'new'])
+    expect(mounted.text()).toContain('From later versions (1)')
+    press(mounted, 'mock-comment-goto', item(mounted, 'new'))
+    expect(mounted.emitted('version')).toEqual([[3]])
+  })
+
+  test('shows "waiting for approval" in place of "sent" on a pending comment', () => {
+    const mounted = mountList({ comments: [comment('c1', { pendingSend: true })] })
+    expect(mounted.textOf(item(mounted, 'c1'))).toContain('waiting for approval')
   })
 
   test('a reply box under a comment submits for that comment', async () => {

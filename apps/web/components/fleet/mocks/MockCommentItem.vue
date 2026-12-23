@@ -15,6 +15,8 @@ const props = defineProps<{
   slug: string
   /** The text being edited, or undefined when the comment is not being edited. */
   draft?: string
+  /** A write on this comment is in flight. */
+  busy?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -34,7 +36,8 @@ const html = computed(() => props.comment.deleted ? '' : renderThreadMarkdown(pr
     <p class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span class="font-medium text-foreground">{{ props.comment.author.name }}</span>
       <span v-if="props.comment.editedAt && !props.comment.deleted">{{ t('fleet.mocks.comments.edited') }}</span>
-      <span v-if="props.comment.sentAt" class="rounded border border-border px-1">{{ t('fleet.mocks.comments.sent') }}</span>
+      <span v-if="props.comment.pendingSend" class="rounded border border-border px-1">{{ t('fleet.mocks.comment.pendingSend') }}</span>
+      <span v-else-if="props.comment.sentAt" class="rounded border border-border px-1">{{ t('fleet.mocks.comments.sent') }}</span>
     </p>
 
     <p v-if="props.comment.deleted" data-testid="mock-comment-body" class="text-sm italic text-muted-foreground">
@@ -46,14 +49,15 @@ const html = computed(() => props.comment.deleted ? '' : renderThreadMarkdown(pr
         :maxlength="COMMENT_BODY_MAX"
         :aria-label="t('fleet.mocks.comments.editLabel')"
         data-testid="mock-edit-input"
+        :disabled="props.busy"
         @update:model-value="(value: string) => emit('edit-draft', props.comment.id, value)"
-        @keydown.esc.stop="emit('edit-draft', props.comment.id, null)"
+        @keydown.esc.stop="props.busy || emit('edit-draft', props.comment.id, null)"
       />
       <div class="flex justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" data-testid="mock-edit-cancel" @click="emit('edit-draft', props.comment.id, null)">
+        <Button type="button" variant="outline" size="sm" data-testid="mock-edit-cancel" :disabled="props.busy" @click="emit('edit-draft', props.comment.id, null)">
           {{ t('fleet.mocks.comments.cancel') }}
         </Button>
-        <Button type="button" size="sm" data-testid="mock-edit-submit" :disabled="!props.draft.trim()" @click="emit('submit-edit', props.comment.id)">
+        <Button type="button" size="sm" data-testid="mock-edit-submit" :disabled="props.busy || !props.draft.trim()" @click="emit('submit-edit', props.comment.id)">
           {{ t('fleet.mocks.comments.saveEdit') }}
         </Button>
       </div>
@@ -62,10 +66,10 @@ const html = computed(() => props.comment.deleted ? '' : renderThreadMarkdown(pr
     <p v-else data-testid="mock-comment-body" class="whitespace-pre-wrap break-words text-sm">{{ props.comment.body }}</p>
 
     <div v-if="props.own && !props.comment.deleted && props.draft === undefined" class="flex gap-2">
-      <Button type="button" variant="ghost" size="sm" data-testid="mock-comment-edit" @click="emit('edit-draft', props.comment.id, props.comment.body)">
+      <Button type="button" variant="ghost" size="sm" data-testid="mock-comment-edit" :disabled="props.busy" @click="emit('edit-draft', props.comment.id, props.comment.body)">
         {{ t('fleet.mocks.comments.edit') }}
       </Button>
-      <Button type="button" variant="ghost" size="sm" data-testid="mock-comment-delete" @click="emit('remove', props.comment.id)">
+      <Button type="button" variant="ghost" size="sm" data-testid="mock-comment-delete" :disabled="props.busy" @click="emit('remove', props.comment.id)">
         {{ t('fleet.mocks.comments.delete') }}
       </Button>
     </div>

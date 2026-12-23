@@ -2,21 +2,33 @@
 import { computed } from 'vue'
 import { inboxHref } from '~/lib/approval-requests'
 
-/** What the last send did, or the approval it is waiting on. */
-const props = defineProps<{ slug: string; notice: string | null; heldRequestId: string | null }>()
+/** What the last send did, and the approval any unsent comment is waiting on. */
+const props = defineProps<{
+  slug: string
+  notice: string | null
+  /** Some unsent comment is covered by a held send. */
+  waiting: boolean
+  /** Every unsent comment is. */
+  allPending: boolean
+  /** The request of a send made on this page, when known. */
+  heldRequestId: string | null
+}>()
 
 const { t } = useI18n()
 const heldHref = computed(() => props.heldRequestId === null ? null : inboxHref(props.slug, props.heldRequestId))
 </script>
 
 <template>
-  <p v-if="props.heldRequestId || props.notice" role="status" data-testid="mock-send-notice" class="text-sm text-muted-foreground">
-    <template v-if="props.heldRequestId">
-      {{ t('fleet.mocks.send.held') }}
-      <NuxtLink v-if="heldHref" :to="heldHref" data-testid="mock-send-pending-link" class="text-link underline">
-        {{ t('approvals.inbox.title') }}
-      </NuxtLink>
+  <div v-if="props.waiting || props.notice" role="status" data-testid="mock-send-notice" class="text-sm text-muted-foreground">
+    <template v-if="props.waiting">
+      <p>
+        {{ t('fleet.mocks.send.held') }}
+        <NuxtLink v-if="heldHref" :to="heldHref" data-testid="mock-send-pending-link" class="text-link underline">
+          {{ t('approvals.inbox.title') }}
+        </NuxtLink>
+      </p>
+      <p v-if="props.allPending">{{ t('fleet.mocks.send.againHint') }}</p>
     </template>
-    <template v-else>{{ props.notice }}</template>
-  </p>
+    <p v-if="props.notice">{{ props.notice }}</p>
+  </div>
 </template>

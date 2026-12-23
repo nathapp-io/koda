@@ -103,3 +103,43 @@ test('re-resolves at most once in 250 ms while the page changes every frame', as
   // Six for one second: one for each 250 ms begun, and one for where the page ended.
   expect(resolutions).toBeLessThanOrEqual(Math.floor(elapsed / 250) + 2)
 })
+
+/** Makes each full resolution take over 300 ms, and records when it starts and when its one pin has been found. */
+const SLOW_RESOLUTIONS = `<script>
+window.spans = []
+const queryAll = Document.prototype.querySelectorAll
+const queryOne = Document.prototype.querySelector
+Document.prototype.querySelectorAll = function (selector) {
+  if (selector === '[data-mock-id]') window.spans.push({ start: performance.now(), end: 0 })
+  return queryAll.call(this, selector)
+}
+Document.prototype.querySelector = function (selector) {
+  const found = queryOne.call(this, selector)
+  if (selector === 'body > p:nth-of-type(1)') {
+    const until = performance.now() + 300
+    while (performance.now() < until) {}
+    window.spans[window.spans.length - 1].end = performance.now()
+  }
+  return found
+}
+</script>`
+
+test('leaves 250 ms after a resolution that itself took longer than that', async ({ page, context }) => {
+  const { frame } = await open(page, context, MOCK, SLOW_RESOLUTIONS)
+  await placed(page, [pinAt(1, { selector: PINNED })])
+
+  const spans = await frame.evaluate(() => new Promise<{ start: number, end: number }[]>((resolve) => {
+    const started = performance.now()
+    const grow = () => {
+      document.body.append(document.createElement('i'))
+      if (performance.now() - started < 2_000) requestAnimationFrame(grow)
+      else resolve((window as unknown as { spans: { start: number, end: number }[] }).spans)
+    }
+    requestAnimationFrame(grow)
+  }))
+
+  const gaps = spans.slice(1).map((span, index) => span.start - (spans[index]?.end ?? 0))
+  expect(gaps.length).toBeGreaterThanOrEqual(2)
+  // Half a millisecond of slack for the clock's coarsening.
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(249.5)
+})

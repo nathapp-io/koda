@@ -28,6 +28,8 @@ export interface MockCommentDto {
   resolvedAt: string | null
   resolvedBy: MockCommentPrincipalDto | null
   sentAt: string | null
+  /** True while a send held for approval covers the comment and it is not yet sent. */
+  pendingSend: boolean
   createdAt: string
   editedAt: string | null
   deleted: boolean

@@ -1750,7 +1750,6 @@
         "comment": "评论",
         "whole": "评论整个原型",
         "pickHint": "点击原型中的某个元素。按 Escape 键停止。",
-        "newOn": "对 {label} 的新评论",
         "newOnWhole": "对整个原型的新评论",
         "wholeMock": "整个原型",
         "placeholder": "这里应该怎么改？",
@@ -1780,15 +1779,28 @@
         "deleteTitle": "删除这条评论？",
         "deleteBody": "其回复会保留。此操作无法撤销。",
         "loadFailed": "无法加载评论。",
-        "retry": "重试"
+        "retry": "重试",
+        "anchorChip": "“{label}”",
+        "notFound": "该评论已不存在。"
       },
       "send": {
         "button": "发送给代理（{n}）",
-        "sent": "已将 {n} 条评论发送到会话。",
+        "sentOne": "已将 1 条评论发送到线程。",
+        "sentMany": "已将 {n} 条评论发送到线程。",
         "undelivered": "未发送任何内容：消息没有到达代理。请重试。",
         "held": "等待审批。审批通过后将发送这些评论。",
-        "nothing": "没有新的内容可发送。"
-      }
+        "nothing": "没有新的内容可发送。",
+        "again": "重新发送",
+        "againHint": "如果请求被拒绝或已过期，请重新发送。"
+      },
+      "composer": {
+        "on": "对原型中“{label}”的评论",
+        "onVersion": "对 {label} 的评论（在 v{version} 上选取）"
+      },
+      "comment": {
+        "pendingSend": "等待审批"
+      },
+      "fromLaterVersions": "来自更新版本（{n}）"
     },
     "flows": {
       "stopReason": {

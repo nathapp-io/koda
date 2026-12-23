@@ -9,9 +9,9 @@ export function unsentOf(comments: MockCommentDto[]): MockCommentDto[] {
     entry.parentId === null && !entry.deleted && entry.resolvedAt === null && entry.sentAt === null)
 }
 
-/** The element's name (its `data-mock-id`, else the last tag of its selector) and its quoted text. */
+/** The element's name (its `data-mock-id`, else the last tag of its selector) and its text. The caller quotes the whole: it all comes from the mock. */
 export function anchorLabel(anchor: MockAnchor): string {
   const last = anchor.selector.split(' > ').at(-1) ?? anchor.selector
   const name = anchor.mockElementId ?? last.replace(/:nth-of-type\(\d+\)$/, '')
-  return anchor.text ? `${name} "${anchor.text}"` : name
+  return anchor.text ? `${name}: ${anchor.text}` : name
 }

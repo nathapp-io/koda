@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
-import { reactive, nextTick, ref } from 'vue'
+import { defineComponent, getCurrentInstance, h, onMounted, reactive, nextTick, ref } from 'vue'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
@@ -58,6 +58,7 @@ interface Setup {
   comments?: MockCommentDto[]
   permissions?: string[]
   creatorId?: string
+  components?: Record<string, unknown>
 }
 
 const flush = async (): Promise<void> => {
@@ -105,6 +106,7 @@ async function mountPage(setup: Setup = {}) {
     globals,
     components: {
       ...stubs,
+      ...setup.components,
       FleetMocksMockFrame: loadSfc(webFile('components', 'fleet', 'mocks', 'MockFrame.vue'), globals),
     },
     fleetComponents: ['FleetNativeSelect'],
@@ -139,6 +141,16 @@ async function mountPage(setup: Setup = {}) {
   }
 }
 
+/** A textarea whose element's `focus` is a spy from the moment it is on screen. */
+const spiedTextarea = (focus: () => void) => defineComponent({
+  inheritAttrs: false,
+  setup(_props, { attrs }) {
+    const self = getCurrentInstance()
+    onMounted(() => { Object.assign(self?.proxy?.$el as object, { focus }) })
+    return () => h('x-textarea', attrs)
+  },
+})
+
 const srcdoc = (app: Mounted): unknown => app.one('iframe')?.props.srcdoc
 const found = (node: FakeNode | undefined, what: string): FakeNode => {
   if (!node) throw new Error(`not rendered: ${what}`)
@@ -165,6 +177,7 @@ afterEach(() => {
   mounted = null
   delete g.EventSource
   delete g.window
+  jest.restoreAllMocks()
 })
 
 describe('mock viewer page', () => {
@@ -312,7 +325,7 @@ describe('mock viewer page: comments', () => {
     expect(lastOf(posted, 'mode')).toEqual({ koda: 1, type: 'mode', commenting: true })
 
     await say({ type: 'pick', anchor: picked })
-    expect(app.textOf(byTestId(app, 'mock-composer'))).toContain('New comment on button "Archive"')
+    expect(app.textOf(byTestId(app, 'mock-composer'))).toContain('Comment on "button: Archive" in the mock')
     expect(pressed(app)).toBe(false)
     expect(post).not.toHaveBeenCalled()
 
@@ -354,22 +367,25 @@ describe('mock viewer page: comments', () => {
     expect(pressed(app)).toBe(false)
   })
 
-  test('moves focus into the composer and back to the Comment button', async () => {
-    const focused: unknown[] = []
-    Object.defineProperty(Object.prototype, 'focus', {
-      configurable: true,
-      writable: true,
-      value(this: { props?: Record<string, unknown> }) { focused.push(this.props?.['data-testid']) },
-    })
-    try {
-      const { app } = await mountPage()
-      await click(byTestId(app, 'mock-comment-whole'))
-      expect(focused).toEqual(['mock-composer-input'])
-      await click(byTestId(app, 'mock-composer-cancel'))
-      expect(focused).toEqual(['mock-composer-input', 'mock-comment-mode'])
-    } finally {
-      delete (Object.prototype as { focus?: unknown }).focus
-    }
+  test('moves focus into the composer, back to it on another pick, and back to the Comment button', async () => {
+    const focus = jest.fn()
+    const { app, say } = await mountPage({ components: { Textarea: spiedTextarea(focus) } })
+    await say({ type: 'ready' })
+    await click(byTestId(app, 'mock-comment-mode'))
+    await say({ type: 'pick', anchor: picked })
+    expect(focus).toHaveBeenCalledTimes(1)
+    await input(app, 'mock-composer-input', 'typed')
+
+    await click(byTestId(app, 'mock-comment-mode'))
+    await say({ type: 'pick', anchor: anchor({ text: 'Delete' }) })
+    expect(focus).toHaveBeenCalledTimes(2)
+    expect(byTestId(app, 'mock-composer-input').props['model-value']).toBe('typed')
+    expect(app.textOf(byTestId(app, 'mock-composer'))).toContain('Comment on "button: Delete" in the mock')
+
+    const back = jest.fn()
+    Object.assign(byTestId(app, 'mock-comment-mode'), { focus: back })
+    await click(byTestId(app, 'mock-composer-cancel'))
+    expect(back).toHaveBeenCalledTimes(1)
   })
 
   test('a reload during typing keeps the composer and reply drafts', async () => {
@@ -515,16 +531,6 @@ describe('mock viewer page: send to agent', () => {
     expect(status(app)).toBe('Nothing was sent: the message did not reach the agent. Try again.')
   })
 
-  test('a send held for approval says so and leaves the comments unsent', async () => {
-    const { app, post } = await mountPage({ comments: two() })
-    post.mockResolvedValueOnce({ id: 'req9', permissionKey: 'thread.message.send', status: 'pending' })
-    await click(send(app))
-    expect(status(app)).toContain('Waiting for approval. The comments are sent when it is approved.')
-    expect(byTestId(app, 'mock-send-pending-link').props.to).toContain('req9')
-    expect(app.textOf(send(app))).toBe('Send to agent (2)')
-    expect(send(app).props.disabled).toBe(true)
-  })
-
   test('says there is nothing new when another person already sent', async () => {
     const { app, post, setComments } = await mountPage({ comments: two() })
     post.mockImplementationOnce(async () => {
@@ -540,5 +546,173 @@ describe('mock viewer page: send to agent', () => {
     post.mockRejectedValueOnce(new ApiError(409, 'The thread is archived', undefined, 409))
     await click(send(app))
     expect(app.textOf(byTestId(app, 'mock-comment-error'))).toBe('The thread is archived')
+  })
+})
+
+describe('mock viewer page: a draft and a version switch', () => {
+  const pickOnShown = async (page: Awaited<ReturnType<typeof mountPage>>): Promise<void> => {
+    await page.say({ type: 'ready' })
+    await click(byTestId(page.app, 'mock-comment-mode'))
+    await page.say({ type: 'pick', anchor: picked })
+    await input(page.app, 'mock-composer-input', 'Move it')
+  }
+
+  test('an anchored draft keeps its version, names it, and links back to it', async () => {
+    const page = await mountPage()
+    const { app, post } = page
+    await pickOnShown(page)
+    expect(maybe(app, 'mock-composer-version')).toBeUndefined()
+
+    await choose(app, '2')
+    expect(app.textOf(byTestId(app, 'mock-composer'))).toContain('Comment on "button: Archive" (picked on v3)')
+    expect(app.textOf(byTestId(app, 'mock-composer-version'))).toBe('Show v3')
+    expect(byTestId(app, 'mock-composer-input').props['model-value']).toBe('Move it')
+
+    await click(byTestId(app, 'mock-composer-version'))
+    expect(srcdoc(app)).toBe(buildMockSrcdoc(htmlOf(3)))
+    expect(byTestId(app, 'mock-composer-input').props['model-value']).toBe('Move it')
+    expect(maybe(app, 'mock-composer-version')).toBeUndefined()
+
+    await choose(app, '2')
+    await click(byTestId(app, 'mock-composer-save'))
+    expect(post).toHaveBeenCalledWith(PATH, { version: 3, body: 'Move it', anchor: picked })
+  })
+
+  test('a draft on the whole mock follows the version on screen', async () => {
+    const { app, post } = await mountPage()
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'Nice')
+    await choose(app, '2')
+    expect(app.textOf(byTestId(app, 'mock-composer'))).toContain('New comment on the whole mock')
+    expect(maybe(app, 'mock-composer-version')).toBeUndefined()
+    await click(byTestId(app, 'mock-composer-save'))
+    expect(post).toHaveBeenCalledWith(PATH, { version: 2, body: 'Nice' })
+  })
+})
+
+describe('mock viewer page: writes in flight', () => {
+  const deferred = () => {
+    let release: () => void = () => undefined
+    let fail: (error: unknown) => void = () => undefined
+    const promise = new Promise<unknown>((resolve, reject) => { release = () => resolve({}); fail = reject })
+    return { promise, release: () => release(), fail: (error: unknown) => fail(error) }
+  }
+  const disabled = (app: Mounted, ids: string[]): unknown[] => ids.map(id => byTestId(app, id).props.disabled)
+
+  test('the composer is disabled while saving, and Escape does not drop the draft', async () => {
+    const { app, post } = await mountPage()
+    const write = deferred()
+    post.mockImplementationOnce(() => write.promise)
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'Nice')
+    await click(byTestId(app, 'mock-composer-save'))
+    expect(disabled(app, ['mock-composer-input', 'mock-composer-save', 'mock-composer-cancel'])).toEqual([true, true, true])
+    const onKeydown = byTestId(app, 'mock-viewer').props.onKeydown as (event: unknown) => void
+    onKeydown({ key: 'Escape' })
+    await flush()
+    write.fail(apiError(500))
+    await flush()
+    expect(byTestId(app, 'mock-composer-input').props['model-value']).toBe('Nice')
+    expect(byTestId(app, 'mock-composer-input').props.disabled).toBe(false)
+  })
+
+  test('a save that lands after another element was picked leaves the new draft open', async () => {
+    const { app, post, say } = await mountPage()
+    const write = deferred()
+    post.mockImplementationOnce(() => write.promise)
+    await say({ type: 'ready' })
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'Nice')
+    await click(byTestId(app, 'mock-composer-save'))
+    await click(byTestId(app, 'mock-comment-mode'))
+    await say({ type: 'pick', anchor: picked })
+    write.release()
+    await flush()
+    expect(app.textOf(byTestId(app, 'mock-composer'))).toContain('button: Archive')
+  })
+
+  test('disables the buttons of the comment being written, and only those', async () => {
+    const { app, put } = await mountPage({ comments: [openComment('c1'), openComment('c2')] })
+    const write = deferred()
+    put.mockImplementationOnce(() => write.promise)
+    const inside = (id: string, testid: string): FakeNode =>
+      found(app.find(`[data-testid="${testid}"]`, byTestId(app, `mock-comment-${id}`))[0], `${id} ${testid}`)
+    const ids = ['mock-comment-resolve', 'mock-comment-reply', 'mock-comment-edit', 'mock-comment-delete']
+    await click(inside('c1', 'mock-comment-resolve'))
+    expect(ids.map(testid => inside('c1', testid).props.disabled)).toEqual([true, true, true, true])
+    expect(ids.map(testid => inside('c2', testid).props.disabled)).toEqual([false, false, false, false])
+    await click(inside('c2', 'mock-comment-resolve'))
+    expect(put).toHaveBeenCalledTimes(2)
+    write.release()
+    await flush()
+    expect(inside('c1', 'mock-comment-resolve').props.disabled).toBe(false)
+  })
+})
+
+describe('mock viewer page: forged pin messages', () => {
+  test('handles one pin message per 500 ms and never opens the phone sheet', async () => {
+    let clock = 10_000
+    jest.spyOn(Date, 'now').mockImplementation(() => clock)
+    const { app, say } = await mountPage({ comments: [openComment('c1'), openComment('c2')] })
+    const current = (id: string): unknown => byTestId(app, `mock-comment-${id}`).props['aria-current']
+    await say({ type: 'ready' })
+    await say({ type: 'pin', n: 1 })
+    expect(current('c1')).toBe('true')
+    expect(String(byTestId(app, 'mock-comments').props.class)).toContain('max-sm:hidden')
+    clock += 499
+    await say({ type: 'pin', n: 2 })
+    expect(current('c2')).toBeUndefined()
+    clock += 1
+    await say({ type: 'pin', n: 2 })
+    expect(current('c2')).toBe('true')
+  })
+})
+
+describe('mock viewer page: a held send', () => {
+  const two = () => [openComment('c1'), openComment('c2')]
+  const pendingTwo = () => two().map(entry => ({ ...entry, pendingSend: true }))
+  const send = (app: Mounted) => byTestId(app, 'mock-send')
+  const status = (app: Mounted) => app.textOf(byTestId(app, 'mock-send-notice'))
+  const WAITING = 'Waiting for approval. The comments are sent when it is approved.'
+  const HINT = 'If the request was rejected or expired, send again.'
+
+  test('shows the chips and "Send again", and both go once a reload shows the comments sent', async () => {
+    const { app, post, setComments, sources } = await mountPage({ comments: two() })
+    post.mockImplementationOnce(async () => {
+      setComments(pendingTwo())
+      return { id: 'req9', permissionKey: 'thread.message.send', status: 'pending' }
+    })
+    await click(send(app))
+    expect(status(app)).toContain(WAITING)
+    expect(status(app)).toContain(HINT)
+    expect(byTestId(app, 'mock-send-pending-link').props.to).toContain('req9')
+    expect(app.textOf(byTestId(app, 'mock-comment-c1'))).toContain('waiting for approval')
+    expect(app.textOf(send(app))).toBe('Send again')
+    expect(send(app).props.disabled).toBe(false)
+
+    setComments(two().map(entry => ({ ...entry, sentAt: '2026-12-23T01:00:00.000Z' })))
+    threadEvent(sources[0])
+    await flush()
+    expect(maybe(app, 'mock-send-notice')).toBeUndefined()
+    expect(app.textOf(byTestId(app, 'mock-comment-c1'))).not.toContain('waiting for approval')
+    expect(app.textOf(byTestId(app, 'mock-comment-c1'))).toContain('sent')
+    expect(send(app).props.disabled).toBe(true)
+  })
+
+  test('is shown by a freshly loaded page, without the inbox link', async () => {
+    const { app } = await mountPage({ comments: pendingTwo() })
+    expect(status(app)).toContain(WAITING)
+    expect(maybe(app, 'mock-send-pending-link')).toBeUndefined()
+    expect(app.textOf(send(app))).toBe('Send again')
+  })
+
+  test('counts every unsent comment when only some are pending, and calls the same route', async () => {
+    const { app, post } = await mountPage({ comments: [...pendingTwo(), openComment('c3')] })
+    expect(app.textOf(send(app))).toBe('Send to agent (3)')
+    expect(status(app)).toContain(WAITING)
+    expect(status(app)).not.toContain(HINT)
+    await click(send(app))
+    expect(post).toHaveBeenCalledWith(`${PATH}/send`, {})
+    expect(status(app)).toContain('Sent 1 comment to the thread.')
   })
 })

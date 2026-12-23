@@ -100,6 +100,24 @@ describe('useMockComments', () => {
     expect(await api.send()).toEqual({ kind: 'held', requestId: 'req1' })
   })
 
+  test('refuses a reply to a comment that is no longer listed', async () => {
+    const { api, post } = setup()
+    await api.load()
+    expect(await api.reply('gone', 'yes')).toEqual({ ok: false, error: 'This comment no longer exists.' })
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  test('a held send reloads, so the pending flags show', async () => {
+    const { api, post, setList } = setup()
+    await api.load()
+    post.mockImplementationOnce(async () => {
+      setList([comment('c1', { pendingSend: true })])
+      return { id: 'req1', permissionKey: 'thread.message.send', status: 'pending' }
+    })
+    await api.send()
+    expect(api.comments.value[0]?.pendingSend).toBe(true)
+  })
+
   test('a 409 with nothing left unsent is "nothing to send"', async () => {
     const { api, post, setList } = setup()
     await api.load()

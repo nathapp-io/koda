@@ -6,13 +6,15 @@
  */
 import { computed, nextTick, ref, watch, type Ref } from 'vue'
 import type { MockComments, WriteResult } from '~/composables/useMockComments'
-import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 import { unsentOf } from '~/lib/mock-comment-view'
 import type { MockAnchor } from '~/lib/mock-comment-types'
 import { pinsFor } from '~/lib/mock-frame-protocol'
 
 export interface MockComposerDraft {
-  /** The version the comment is on: the one shown when the composer opened. */
+  /**
+   * The version an anchored comment is on: the one its element was picked on. A comment on the whole mock is saved
+   * on the version shown when it is posted.
+   */
   version: number
   anchor: MockAnchor | null
   body: string
@@ -20,6 +22,11 @@ export interface MockComposerDraft {
 
 export type CommentTab = 'open' | 'resolved'
 type Drafts = Readonly<Record<string, string>>
+
+/** The write key of the new comment; every other write is keyed by its comment's id. */
+const COMPOSER = 'composer'
+/** A `pin` message can be forged by the mock, so only this often is one acted on. */
+const PIN_GAP_MS = 500
 
 const withDraft = (drafts: Drafts, id: string, value: string | null): Drafts => {
   const { [id]: _previous, ...rest } = drafts
@@ -34,8 +41,6 @@ export function useMockReview(
 ) {
   const { t } = useI18n()
   const { confirm } = useConfirm()
-  const held = useHeldRequests()
-  const holdKey = `mock.comments.send:${mockId}`
 
   const commenting = ref(false)
   const composer = ref<MockComposerDraft | null>(null)
@@ -45,18 +50,26 @@ export function useMockReview(
   const sheetOpen = ref(false)
   const hotId = ref<string | null>(null)
   const missingIds = ref<ReadonlySet<string>>(new Set())
-  const busy = ref(false)
+  const pendingIds = ref<ReadonlySet<string>>(new Set())
+  const sending = ref(false)
+  /** The request the last held send waits on, for the inbox link. Whether anything waits comes from the comments. */
+  const heldRequestId = ref<string | null>(null)
+  let pinHandledAt = -PIN_GAP_MS
   const error = ref<string | null>(null)
   const notice = ref<string | null>(null)
 
   const pinned = computed(() => pinsFor(store.comments.value, hotId.value))
   const openCount = computed(() => store.comments.value.filter(entry => entry.resolvedAt === null).length)
   const unsent = computed(() => unsentOf(store.comments.value))
-  const fingerprint = computed(() => requestFingerprint(
-    unsent.value.map(({ id, body, editedAt }) => ({ id, body, editedAt }))))
-  /** The approval request holding a send of exactly these comments, or null. */
-  const heldRequestId = computed(() =>
-    held.isHeld(holdKey, fingerprint.value) ? held.held(holdKey)?.requestId ?? null : null)
+  const pendingUnsent = computed(() => unsent.value.filter(entry => entry.pendingSend))
+  const waiting = computed(() => pendingUnsent.value.length > 0)
+  const allPending = computed(() => waiting.value && pendingUnsent.value.length === unsent.value.length)
+  const saving = computed(() => pendingIds.value.has(COMPOSER))
+  const busy = computed(() => sending.value || pendingIds.value.size > 0)
+
+  watch(waiting, (value) => {
+    if (!value) heldRequestId.value = null
+  })
 
   // The frame reports on the document it shows: another version starts with nothing reported.
   watch(version, () => {
@@ -77,8 +90,9 @@ export function useMockReview(
     if (commenting.value) sheetOpen.value = false
   }
 
+  /** A draft being saved is kept until the server has answered. */
   const cancel = (): void => {
-    composer.value = null
+    if (!saving.value) composer.value = null
     commenting.value = false
   }
 
@@ -93,36 +107,44 @@ export function useMockReview(
 
   const onPin = async (n: number): Promise<void> => {
     const id = [...pinned.value.numberOf].find(([, number]) => number === n)?.[0]
-    if (!id) return
+    if (!id || Date.now() - pinHandledAt < PIN_GAP_MS) return
+    pinHandledAt = Date.now()
     hotId.value = id
     tab.value = 'open'
-    sheetOpen.value = true
+    // A closed phone sheet stays closed: scrolling inside it then does nothing.
     await nextTick()
     if (typeof document !== 'undefined') {
       document.getElementById(`mock-comment-${id}`)?.scrollIntoView?.({ block: 'nearest' })
     }
   }
 
-  /** One write at a time; a refusal is shown and the draft stays. */
-  const run = async (call: () => Promise<WriteResult>, done: () => void = () => undefined): Promise<void> => {
-    if (busy.value) return
-    busy.value = true
+  /** One write at a time per comment, whose buttons are disabled meanwhile; a refusal keeps the draft. */
+  const run = async (
+    key: string,
+    call: () => Promise<WriteResult>,
+    done: () => void = () => undefined,
+  ): Promise<void> => {
+    if (pendingIds.value.has(key)) return
+    pendingIds.value = new Set([...pendingIds.value, key])
     error.value = null
     try {
       const result = await call()
       if (result.ok) done()
       else error.value = result.error
     } finally {
-      busy.value = false
+      pendingIds.value = new Set([...pendingIds.value].filter(entry => entry !== key))
     }
   }
 
   const save = (): Promise<void> => {
     const draft = composer.value
     const body = draft?.body.trim()
-    if (!draft || !body) return Promise.resolve()
-    return run(() => store.create({ version: draft.version, anchor: draft.anchor, body }), () => {
-      composer.value = null
+    const shown = version.value
+    if (!draft || !body || shown === null) return Promise.resolve()
+    const on = draft.anchor ? draft.version : shown
+    return run(COMPOSER, () => store.create({ version: on, anchor: draft.anchor, body }), () => {
+      // Another pick while saving replaced the draft: that one stays open.
+      if (composer.value === draft) composer.value = null
     })
   }
 
@@ -138,13 +160,13 @@ export function useMockReview(
 
   const submitReply = (id: string): Promise<void> => {
     const body = replyDrafts.value[id]?.trim()
-    return body ? run(() => store.reply(id, body), () => setReplyDraft(id, null)) : Promise.resolve()
+    return body ? run(id, () => store.reply(id, body), () => setReplyDraft(id, null)) : Promise.resolve()
   }
   const submitEdit = (id: string): Promise<void> => {
     const body = editDrafts.value[id]?.trim()
-    return body ? run(() => store.edit(id, body), () => setEditDraft(id, null)) : Promise.resolve()
+    return body ? run(id, () => store.edit(id, body), () => setEditDraft(id, null)) : Promise.resolve()
   }
-  const resolve = (id: string, resolved: boolean): Promise<void> => run(() => store.setResolved(id, resolved))
+  const resolve = (id: string, resolved: boolean): Promise<void> => run(id, () => store.setResolved(id, resolved))
   const remove = async (id: string): Promise<void> => {
     const confirmed = await confirm({
       title: t('fleet.mocks.comments.deleteTitle'),
@@ -152,30 +174,29 @@ export function useMockReview(
       confirmLabel: t('fleet.mocks.comments.delete'),
       destructive: true,
     })
-    if (confirmed) await run(() => store.remove(id))
+    if (confirmed) await run(id, () => store.remove(id))
   }
 
   const send = async (): Promise<void> => {
     if (busy.value) return
-    busy.value = true
+    sending.value = true
     error.value = null
     notice.value = null
-    const submitted = fingerprint.value
     try {
       const outcome = await store.send()
-      if (outcome.kind === 'held') held.hold(holdKey, { requestId: outcome.requestId, fingerprint: submitted })
-      else if (outcome.kind === 'refused') error.value = outcome.error
-      else if (outcome.kind === 'sent') notice.value = t('fleet.mocks.send.sent', { n: outcome.n })
-      else notice.value = t(`fleet.mocks.send.${outcome.kind}`)
-      if (outcome.kind !== 'held') held.release(holdKey)
+      heldRequestId.value = outcome.kind === 'held' ? outcome.requestId : null
+      if (outcome.kind === 'refused') error.value = outcome.error
+      else if (outcome.kind === 'sent') {
+        notice.value = t(outcome.n === 1 ? 'fleet.mocks.send.sentOne' : 'fleet.mocks.send.sentMany', { n: outcome.n })
+      } else if (outcome.kind !== 'held') notice.value = t(`fleet.mocks.send.${outcome.kind}`)
     } finally {
-      busy.value = false
+      sending.value = false
     }
   }
 
   return {
-    commenting, composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, busy, error, notice,
-    pinned, openCount, unsent, heldRequestId,
+    commenting, composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, error, notice,
+    pendingIds, saving, busy, pinned, openCount, unsent, waiting, allPending, heldRequestId,
     openComposer, toggleCommenting, cancel, onPick, onPlaced, onPin, save, setComposerBody,
     setReplyDraft, setEditDraft, submitReply, submitEdit, resolve, remove, send,
   }

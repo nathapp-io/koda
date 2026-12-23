@@ -25,7 +25,7 @@ const { t } = useI18n()
 const comments = computed(() => props.store.comments.value)
 const state = computed(() => props.store.state.value)
 const {
-  composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, busy, error, pinned, openCount,
+  composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, pendingIds, saving, error, pinned, openCount,
 } = props.review
 const resolvedCount = computed(() => comments.value.length - openCount.value)
 const tabs = computed<{ value: CommentTab; label: string }[]>(() => [
@@ -79,6 +79,7 @@ const tabs = computed<{ value: CommentTab; label: string }[]>(() => [
       :slug="props.slug"
       :reply-drafts="replyDrafts"
       :edit-drafts="editDrafts"
+      :pending-ids="pendingIds"
       @select="(id: string) => (hotId = id)"
       @version="(n: number) => emit('version', n)"
       @reply-draft="props.review.setReplyDraft"
@@ -94,7 +95,10 @@ const tabs = computed<{ value: CommentTab; label: string }[]>(() => [
         v-if="composer"
         :anchor="composer.anchor"
         :body="composer.body"
-        :saving="busy"
+        :saving="saving"
+        :draft-version="composer.version"
+        :shown-version="props.version"
+        @version="(n: number) => emit('version', n)"
         @update:body="props.review.setComposerBody"
         @save="props.review.save()"
         @cancel="props.review.cancel()"
