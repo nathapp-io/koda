@@ -20,7 +20,9 @@ interface Opts {
     id: string; projectId: string; kind: string; repoId: string; baseRef: string; feature: string; title: string;
     createdById: string; runnerId: string | null; status: string; mode: string; maxCostUsd: Prisma.Decimal;
     costUsd: Prisma.Decimal; specPath: string; skills: unknown[]; backend: unknown; writtenPaths: string[];
-    worktrees: Array<{ repoId: string; writtenPaths: string[]; specPublished: boolean; publishedMockSetSha256?: string }>;
+    worktrees: Array<{ repoId: string; writtenPaths: string[]; specPublished: boolean; publishedMockSetSha256?: string;
+      mockSkipReason?: string; mockSkipSetSha256?: string;
+    }>;
   }>;
   threadsEnabled?: boolean;
   runner?: { lastSeenAt: Date; protocolVersion: number; capabilities: unknown } | null;
@@ -148,6 +150,38 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
     });
     await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
     expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
+  const skipped = (mockSkipReason: string, mockSkipSetSha256: string, publishedMockSetSha256?: string) => publishRepo({
+    thread: { mode: 'read', worktrees: [{ repoId: 'R', writtenPaths: [], specPublished: true, publishedMockSetSha256, mockSkipReason, mockSkipSetSha256 }] },
+    approvedMocks: APPROVED,
+  });
+  const CURRENT = mockSetOf(APPROVED).sha256;
+  const OLDER = 'b'.repeat(64);
+
+  it.each(['unsupported', 'fetch_failed', 'checksum_mismatch', 'too_many_paths'])(
+    'mock-publish: a read thread publishes again after a %s skip of the current set', async (reason) => {
+      const { repo, jobs } = skipped(reason, CURRENT);
+      await expect(repo.publish('P', 'T', 'U')).resolves.toEqual({ jobId: 'PJ' });
+      expect(jobs.createJob).toHaveBeenCalledTimes(1);
+    });
+
+  it.each(['unsafe_path', 'not_committed', 'write_failed'])(
+    'mock-publish: a %s skip of the current set is still nothing to publish', async (reason) => {
+      const { repo, jobs } = skipped(reason, CURRENT);
+      await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
+      expect(jobs.createJob).not.toHaveBeenCalled();
+    });
+
+  it('mock-publish: a retryable skip of an older set does not reopen a set that is already published', async () => {
+    const { repo, jobs } = skipped('fetch_failed', OLDER, CURRENT);
+    await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
+    expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
+  it('mock-publish: a final skip of an older set leaves a newer set ahead', async () => {
+    const { repo } = skipped('not_committed', OLDER);
+    await expect(repo.publish('P', 'T', 'U')).resolves.toEqual({ jobId: 'PJ' });
   });
 
   it('B1: an ask thread with no written path creates the PUBLISH job (the agent edits through its own tools)', async () => {

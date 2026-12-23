@@ -54,6 +54,7 @@ import { threadAuditKey } from './thread-audit';
 import { readApprovalDecision, type ThreadWebTrustInput } from './thread-decision';
 import { readApprovedMocks } from '../mocks/approved-mocks.queries';
 import { mockSetOf } from '../mocks/mock-set';
+import { isRetryableMockSkip } from '../mocks/mock-skip';
 import { planPublishMocks, type PublishMockPlan } from '../mocks/publish-mocks';
 import { mapThreadWorktree, THREAD_WITH_WORKTREES, worktreeHasUnpublishedWork, type ThreadWorktreeRecord, type ThreadWorktreeRow } from './domain/thread-worktree.domain';
 
@@ -429,10 +430,17 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return new Map(ids.map((id) => [id, mockSetOf(approved.filter((mock) => mock.threadId === id)).sha256]));
   }
 
-  /** mock-publish: whether the thread's mock set still has to reach its live worktree of `repoId`. */
-  private async worktreeMocksAhead(thread: { id: string; worktrees?: ThreadWorktreeRow[] }, repoId: string): Promise<boolean> {
+  /**
+   * mock-publish: whether a publish of the live worktree of `repoId` has mocks to carry: the thread's set is ahead of
+   * it, or the current set was skipped for a reason another publish can clear.
+   */
+  private async worktreeHasMocksToPublish(thread: { id: string; worktrees?: ThreadWorktreeRow[] }, repoId: string): Promise<boolean> {
     const current = (await this.mockSetDigests([thread])).get(thread.id) ?? null;
-    return (thread.worktrees ?? []).some((row) => row.repoId === repoId && mapThreadWorktree(row, current).mocksAhead);
+    return (thread.worktrees ?? []).filter((row) => row.repoId === repoId).some((row) => {
+      // `mockSkipReason` is answered only while the skipped set is still the current one.
+      const { mocksAhead, mockSkipReason } = mapThreadWorktree(row, current);
+      return mocksAhead || isRetryableMockSkip(mockSkipReason);
+    });
   }
 
   /** mock-publish: what a publish into a live session does about the mocks of its worktree of `repoId`. */
@@ -1160,8 +1168,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // thread-agents-modes (branch fix B1): `writtenPaths` counts write_doc only, and an `ask`/`full` turn edits the
       // worktree through native Write/Edit/Bash or the ACP agent's own tools, so those modes publish the runner's own
       // diff and the API has nothing to count in advance. `read` keeps the guard: there is nothing else to publish,
-      // unless (mock-publish) the thread's approved mocks are ahead of this worktree.
-      if (thread.mode === 'read' && worktree.writtenPaths.length === 0 && !(await this.worktreeMocksAhead(thread, worktree.repoId))) {
+      // unless (mock-publish) the thread's approved mocks still have to reach this worktree, or are worth a retry.
+      if (thread.mode === 'read' && worktree.writtenPaths.length === 0 && !(await this.worktreeHasMocksToPublish(thread, worktree.repoId))) {
         throw new ConflictAppException({}, 'threads.nothingToPublish');
       }
       // branch fix B3: with no active job, queued input is still in flight — the waiting start owns the next turn, and a

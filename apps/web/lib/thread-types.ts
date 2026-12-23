@@ -263,9 +263,10 @@ export interface ThreadWorktreeDto {
   handoff: ThreadHandoff
   /**
    * worktree-cleanup US-004/US-009: the server's own verdict that this checkout holds work the owner has not published
-   * (a live worktree with written paths, or whose newest draft differs from the published spec). The web never
-   * re-derives the rule: the row's draft banner and the archive dialog's warning both read this field. Optional here
-   * so a payload or fixture written before the field still type-checks, and an absent flag reads as published.
+   * (a live worktree with written paths, whose newest draft differs from the published spec, or (mock-publish) with an
+   * approved mock that changed since its last publish). The web never re-derives the rule: the row's draft banner and
+   * the archive dialog's warning both read this field. Optional here so a payload or fixture written before the field
+   * still type-checks, and an absent flag reads as published.
    */
   unpublished?: boolean
   /**

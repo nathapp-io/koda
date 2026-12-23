@@ -2656,6 +2656,7 @@
         }
       },
       "bar": {
+        "publishAgain": "重新发布",
         "mocksAhead": "上次发布后，已批准的原型有变更。",
         "mockSkip": {
           "unsupported": "执行发布的运行器无法写入原型。请升级运行器后重新发布。",

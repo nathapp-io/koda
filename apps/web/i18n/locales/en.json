@@ -2656,6 +2656,7 @@
         }
       },
       "bar": {
+        "publishAgain": "Publish again",
         "mocksAhead": "An approved mock has changed since the last publish.",
         "mockSkip": {
           "unsupported": "The runner that published cannot write mocks. Update the runner, then publish again.",

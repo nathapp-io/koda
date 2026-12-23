@@ -751,12 +751,54 @@ describe('mock-publish: the approval bar and the mocks', () => {
     ['fetch_failed', 'The runner could not fetch the approved mocks, so they were not committed. Publish again.'],
     ['checksum_mismatch', 'A mock did not match its stored checksum, so the mocks were not committed. Publish again.'],
     ['too_many_paths', 'This publish changes too many files to report at once, so the mocks were not committed. Publish again.'],
-  ])('%s shows its line and keeps Publish', async (reason, text) => {
-    const { app, publish } = await mount({ rows: [wt('r1', { mockSkipReason: reason })] })
+  ])('%s shows its line, offers the start step and a secondary publish', async (reason, text) => {
+    const { app, publish, post } = await mount({ rows: [wt('r1', { mockSkipReason: reason })] })
     expect(app.textOf(line(app, 'bundle-mock-skip-r1') as FakeNode)).toBe(text)
+    expect(app.textOf(line(app, 'bundle-action') as FakeNode)).toBe('Approve & start flow')
+    expect(line(app, 'bundle-action')?.props.disabled).toBe(false)
+    const again = line(app, 'bundle-publish-again') as FakeNode
+    expect(app.textOf(again)).toBe('Publish again')
+    expect(again.props.variant).toBe('outline')
+    expect(again.props.disabled).toBe(false)
+    await click(again)
+    expect(publish.mock.calls.map(call => call[0])).toEqual(['r1'])
+    expect(post).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test("one repository's skip does not change another's step, and Publish again publishes only the skipped one", async () => {
+    const { app, publish, setThread } = await mount({ rows: [wt('r1', { mockSkipReason: 'fetch_failed' }), wt('r2', { writtenPaths: ['spec.md'] })] })
     expect(app.textOf(line(app, 'bundle-action') as FakeNode)).toBe('Publish specs')
     await click(line(app, 'bundle-action'))
-    expect(publish.mock.calls.map(call => call[0])).toEqual(['r1'])
+    expect(publish.mock.calls.map(call => call[0])).toEqual(['r2'])
+    setThread(thread([wt('r1', { mockSkipReason: 'fetch_failed' }), confirmedPublished('r2')]))
+    await settle()
+    expect(app.textOf(line(app, 'bundle-action') as FakeNode)).toBe('Approve & start flow')
+    expect(line(app, 'bundle-mock-skip-r2')).toBeUndefined()
+    await click(line(app, 'bundle-publish-again'))
+    expect(publish.mock.calls.map(call => call[0])).toEqual(['r2', 'r1'])
+    app.unmount()
+  })
+
+  test.each([
+    ['the viewer may not publish', { keys: ['fleet.flow.create', 'fleet.flow.start'] }, 'You do not have the permission this step needs.'],
+    ['the thread is archived', { archivedAt: '2026-12-19T10:00:00.000Z' }, 'This thread is archived, so its specs cannot be published or started.'],
+  ])('Publish again is disabled with its reason when %s', async (_name, over: { keys?: string[]; archivedAt?: string }, reason) => {
+    const rows = [wt('r1', { mockSkipReason: 'fetch_failed' })]
+    const { app, publish } = await mount({ rows, keys: over.keys, thread: thread(rows, { archivedAt: over.archivedAt ?? null }) })
+    const again = line(app, 'bundle-publish-again') as FakeNode
+    expect(again.props.disabled).toBe(true)
+    expect(again.props.title).toBe(reason)
+    expect(app.textOf(app.one(`[id="${String(again.props['aria-describedby'])}"]`) as FakeNode)).toBe(reason)
+    await click(again)
+    expect(publish).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('a live flow blocks Start and leaves Publish again available', async () => {
+    const { app } = await mount({ rows: [wt('r1', { mockSkipReason: 'fetch_failed' })], flowRecords: Vue.ref([{ id: 'f', repoId: 'r1', state: 'RUNNING' }]) })
+    expect(line(app, 'bundle-action')?.props.disabled).toBe(true)
+    expect(line(app, 'bundle-publish-again')?.props.disabled).toBe(false)
     app.unmount()
   })
 
@@ -769,6 +811,7 @@ describe('mock-publish: the approval bar and the mocks', () => {
     const { app } = await mount({ rows: [wt('r1', { mockSkipReason: reason })] })
     expect(app.textOf(line(app, 'bundle-mock-skip-r1') as FakeNode)).toBe(text)
     expect(app.textOf(line(app, 'bundle-action') as FakeNode)).toBe('Approve & start flow')
+    expect(line(app, 'bundle-publish-again')).toBeUndefined()
     app.unmount()
   })
 

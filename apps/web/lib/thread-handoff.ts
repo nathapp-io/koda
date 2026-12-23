@@ -9,6 +9,7 @@
  */
 
 import { isTerminalJobState } from '~/lib/fleet-jobs'
+import { mockSkipOffersRetry } from '~/lib/mock-skip'
 import { hasQueuedInput, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
@@ -108,8 +109,10 @@ export function handoffActionState(
     case 'publish': {
       // thread-agents-modes (branch fix B1): `writtenPaths` counts write_doc only. An `ask`/`full` turn edits the
       // worktree through the agent's own tools, so its publish carries the runner's own diff and there is nothing for
-      // the page to count — only `read` needs a written path first. The API applies the same rule.
-      if ((thread.mode ?? 'read') === 'read' && worktree.writtenPaths.length === 0) return blocked('nothingToPublish')
+      // the page to count — only `read` needs something first: a written path, or (mock-publish) approved mocks that
+      // are ahead or were skipped for a reason worth a retry. The API applies the same rule.
+      const hasMocks = worktree.mocksAhead || mockSkipOffersRetry(worktree.mockSkipReason)
+      if ((thread.mode ?? 'read') === 'read' && worktree.writtenPaths.length === 0 && !hasMocks) return blocked('nothingToPublish')
       if (isHandoffBusy(worktree)) return blocked('handoffBusy')
       const label = sessionLabel(thread)
       if (turnOpen || label === 'starting' || label === 'closing') return blocked('turnRunning')

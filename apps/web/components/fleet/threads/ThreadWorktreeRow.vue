@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { handoffActionState, showDraftBanner, showStaleBanner, worktreeRemoved } from '~/lib/thread-handoff'
+import { mockSkipMessageKey } from '~/lib/mock-skip'
 import { onlyMocksUnpublished, specRefusalNotice } from '~/lib/thread-spec-panel'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
@@ -60,6 +61,8 @@ function onRun(body: ThreadHandoffBody): void { emit('run', { ...body, repoId: p
       <!-- worktree-cleanup US-009: a removed worktree says why it went and offers nothing to act on. -->
       <span v-if="worktreeRemoved(props.worktree)" role="status" class="text-xs text-muted-foreground" data-testid="thread-worktree-removed">{{ removedNotice }}</span>
       <span v-if="refusalNotice" role="status" class="basis-full text-xs text-muted-foreground" data-testid="thread-worktree-spec-refused">{{ t(refusalNotice.key, refusalNotice.params ?? {}) }}</span>
+      <!-- mock-publish: a thread with no spec draft has no approval bar, so the row says why the mocks were left out. -->
+      <span v-if="props.worktree.mockSkipReason" role="status" class="basis-full text-xs text-muted-foreground" data-testid="thread-worktree-mock-skip">{{ t(mockSkipMessageKey(props.worktree.mockSkipReason)) }}</span>
     </header>
     <FleetThreadsThreadPrStatus
       :slug="props.slug"

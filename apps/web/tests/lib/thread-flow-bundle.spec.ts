@@ -1,5 +1,8 @@
 import { describe, expect, test } from '@jest/globals'
-import { bundleBarState, bundleBody, bundleTotal, mockSkipMessageKey, mockSkipOffersRetry, publishJobActive, publishOutcomeCheck, publishOutcomeKey } from '~/lib/thread-flow-bundle'
+import { readFileSync } from 'fs'
+import { join } from 'path'
+import { bundleBarState, bundleBody, bundleTotal, publishJobActive, publishOutcomeCheck, publishOutcomeKey } from '~/lib/thread-flow-bundle'
+import { mockSkipMessageKey, mockSkipOffersRetry, RETRYABLE_MOCK_SKIPS } from '~/lib/mock-skip'
 import type { ThreadWorktreeDto, ThreadWriteResult } from '~/lib/thread-types'
 
 const wt = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => ({
@@ -80,15 +83,23 @@ describe('mock-publish: the bar step and the mock skip rules', () => {
   const combinations = written.flatMap(w => specAhead.flatMap(s => mocksAhead.flatMap(m => skips.map(skip => [w, s, m, skip] as const))))
 
   test.each(combinations)('written=%s specAhead=%s mocksAhead=%s skip=%s', (w, s, m, skip) => {
-    const expected = w || s || m || skip === 'fetch_failed' ? 'publish' : 'start'
+    const expected = w || s || m ? 'publish' : 'start'
     expect(bundleBarState([wt({
       writtenPaths: w ? ['spec.md'] : [], latestSpecSha256: s ? 'new' : 'hash', mocksAhead: m, mockSkipReason: skip,
     })])).toBe(expected)
   })
 
-  test.each(RETRY_REASONS)('%s offers another publish', (reason) => {
+  test.each(RETRY_REASONS)('%s offers another publish without holding back the start step', (reason) => {
     expect(mockSkipOffersRetry(reason)).toBe(true)
-    expect(bundleBarState([wt({ mockSkipReason: reason })])).toBe('publish')
+    expect(bundleBarState([wt({ mockSkipReason: reason })])).toBe('start')
+  })
+
+  test('the retryable reasons are the ones the API lets through again', () => {
+    // Read as text: the apps may not import each other.
+    const source = readFileSync(join(__dirname, '..', '..', '..', 'api', 'src', 'fleet', 'mocks', 'mock-skip.ts'), 'utf8')
+    const declared = /RETRYABLE_MOCK_SKIP_REASONS = \[([^\]]*)\]/.exec(source)?.[1] ?? ''
+    const api = [...declared.matchAll(/'([^']*)'/g)].map(match => match[1])
+    expect(api.sort()).toEqual([...RETRYABLE_MOCK_SKIPS].sort())
   })
 
   test.each(FINAL_REASONS)('%s moves on to the start step', (reason) => {

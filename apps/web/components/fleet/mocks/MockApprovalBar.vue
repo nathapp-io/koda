@@ -133,12 +133,15 @@ const onWithdraw = async (): Promise<void> => {
     <Button v-if="canWithdraw" ref="withdrawButton" type="button" variant="outline" size="sm" data-testid="mock-withdraw" :disabled="locked" @click="onWithdraw">
       {{ t('fleet.mocks.approval.withdraw') }}
     </Button>
-    <p v-if="publishHint" role="status" class="w-full text-muted-foreground" data-testid="mock-publish-hint">
-      {{ t('fleet.mocks.approval.publishHint') }}
-      <NuxtLink :to="threadHref" data-testid="mock-publish-hint-link" class="text-link underline">
-        {{ t('fleet.mocks.approval.publishHintLink') }}
-      </NuxtLink>
-    </p>
+    <!-- Always mounted, like the approval status above, so that the hint is announced. -->
+    <div role="status" data-testid="mock-publish-status" :class="publishHint ? 'w-full text-muted-foreground' : 'sr-only'">
+      <p v-if="publishHint" data-testid="mock-publish-hint">
+        {{ t('fleet.mocks.approval.publishHint') }}
+        <NuxtLink :to="threadHref" data-testid="mock-publish-hint-link" class="text-link underline">
+          {{ t('fleet.mocks.approval.publishHintLink') }}
+        </NuxtLink>
+      </p>
+    </div>
     <p v-if="heldHref" role="status" class="w-full text-muted-foreground" data-testid="mock-approval-held">
       {{ t('fleet.mocks.approval.held') }}
       <NuxtLink :to="heldHref" data-testid="mock-approval-pending-link" class="text-link underline">

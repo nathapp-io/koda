@@ -299,3 +299,17 @@ describe('US-007 thread-steer: queued input keeps publish busy', () => {
     expect(handoffActionState(publishing(), publishable(), messages, 'publish')).toEqual({ enabled: true, reason: null })
   })
 })
+
+describe('mock-publish: publish in a read thread with no written path', () => {
+  test.each([
+    ['the mocks are ahead', { mocksAhead: true }],
+    ['the runner could not fetch them', { mockSkipReason: 'fetch_failed' }],
+    ['the runner cannot write them', { mockSkipReason: 'unsupported' }],
+  ])('is offered when %s', (_name, over) => {
+    expect(handoffActionState(thread(), worktree(over), [], 'publish')).toEqual({ enabled: true, reason: null })
+  })
+
+  test.each(['unsafe_path', 'not_committed', 'write_failed', 'a_newer_reason'])('stays blocked after a %s skip', (mockSkipReason) => {
+    expect(handoffActionState(thread(), worktree({ mockSkipReason }), [], 'publish')).toEqual({ enabled: false, reason: 'nothingToPublish' })
+  })
+})

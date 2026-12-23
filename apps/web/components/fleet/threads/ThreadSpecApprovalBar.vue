@@ -10,7 +10,6 @@ import {
   BUNDLE_MAX_CAP_USD,
   bundleTotal,
   isValidBundleCap,
-  mockSkipMessageKey,
   publishJobActive,
   publishOutcomeCheck,
   publishOutcomeKey,
@@ -18,12 +17,13 @@ import {
   worktreeNeedsPublish,
   type PublishDispatch,
 } from '~/lib/thread-flow-bundle'
+import { mockSkipMessageKey, mockSkipOffersRetry } from '~/lib/mock-skip'
 import { draftWorktrees } from '~/lib/thread-spec-panel'
 import { defaultFlowRoles } from '~/lib/fleet-flow-start-defaults'
 import { isLiveFlow, type FleetFlowDto } from '~/lib/fleet-flows'
 import { flowStatusShortKey } from '~/lib/thread-flow-status'
 import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
-import type { ThreadDetailDto } from '~/lib/thread-types'
+import type { ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 const props = defineProps<{
   slug: string
@@ -91,6 +91,20 @@ const blockedReason = computed<null | 'archived' | 'sessionOther' | 'sessionAgen
   if (step.value === 'start' && liveFlow.value) return 'liveFlow'
   if (step.value === 'start' && invalidCapRepos.value.size > 0) return 'capInvalid'
   return null
+})
+
+// mock-publish: a skipped mock set never holds the bar on Publish, so trying it again is its own secondary action,
+// gated exactly like Publish.
+const retryable = computed(() => worktrees.value.filter(worktree => mockSkipOffersRetry(worktree.mockSkipReason)))
+const republishRefusal = computed<null | 'archived' | 'sessionOther' | 'sessionAgent' | 'permission'>(() => {
+  if (archived.value) return 'archived'
+  if (!ownsLiveSession.value) return liveSessionRequester.value === null ? 'sessionAgent' : 'sessionOther'
+  return canPublish.value ? null : 'permission'
+})
+/** The element that words the refusal: the primary action's line when it says the same, else this button's own. */
+const republishReasonId = computed(() => {
+  if (republishRefusal.value === null) return undefined
+  return republishRefusal.value === blockedReason.value ? 'bundle-action-reason' : 'bundle-publish-again-reason'
 })
 
 // Branch fix B5: native threads inherit their model for both roles; an ACP-backed thread names them explicitly.
@@ -266,9 +280,9 @@ function isFailedResult(result: unknown): result is { ok: false; error?: unknown
   return result !== null && typeof result === 'object' && 'ok' in result && (result as { ok?: unknown }).ok === false
 }
 
-/** Branch fix B4: publish each unpublished worktree in turn, each only after the previous outcome is confirmed. */
-async function publishUnpublished(): Promise<void> {
-  for (const worktree of worktrees.value.filter(worktreeNeedsPublish)) {
+/** Branch fix B4: publish each of these worktrees in turn, each only after the previous outcome is confirmed. */
+async function publishEach(rows: readonly ThreadWorktreeDto[]): Promise<void> {
+  for (const worktree of rows) {
     const before = publishOutcomeKey(worktree)
     const result = await props.publish(worktree.repoId)
     if (isPendingApprovalResult(result)) {
@@ -288,26 +302,13 @@ async function publishUnpublished(): Promise<void> {
   }
 }
 
-async function submit(): Promise<void> {
-  if (busy.value || worktrees.value.length === 0 || !canAct.value || startBlocked.value) return
+/** One submission at a time, with its refusal shown against the thread state it was made in. */
+async function attempt(action: () => Promise<void>): Promise<void> {
   error.value = ''
   waiting.value = false
-  started.value = false
   busy.value = true
   try {
-    if (step.value === 'publish') {
-      await publishUnpublished()
-      return
-    }
-    const roleValues = effectiveRoles()
-    if (roleValues === null) {
-      error.value = t('fleet.threads.specPanel.bar.rolesRequired')
-      return
-    }
-    const body = bundleBody(worktrees.value, caps, roleValues)
-    const result = await $api.post<unknown>(apiPath`/projects/${props.slug}/threads/${props.thread.id}/flow-bundles`, body)
-    waiting.value = pendingApproval(result, 'fleet.flow.start')
-    if (!waiting.value) await recordStarted(result)
+    await action()
   }
   catch (cause) {
     error.value = extractApiError(cause)
@@ -318,6 +319,30 @@ async function submit(): Promise<void> {
     errorKey = threadStateKey.value
     busy.value = false
   }
+}
+
+async function startBundle(): Promise<void> {
+  const roleValues = effectiveRoles()
+  if (roleValues === null) {
+    error.value = t('fleet.threads.specPanel.bar.rolesRequired')
+    return
+  }
+  const body = bundleBody(worktrees.value, caps, roleValues)
+  const result = await $api.post<unknown>(apiPath`/projects/${props.slug}/threads/${props.thread.id}/flow-bundles`, body)
+  waiting.value = pendingApproval(result, 'fleet.flow.start')
+  if (!waiting.value) await recordStarted(result)
+}
+
+async function submit(): Promise<void> {
+  if (busy.value || worktrees.value.length === 0 || !canAct.value || startBlocked.value) return
+  started.value = false
+  await attempt(() => step.value === 'publish' ? publishEach(worktrees.value.filter(worktreeNeedsPublish)) : startBundle())
+}
+
+/** mock-publish: publishes only the worktrees whose mocks were skipped for a reason worth a retry. */
+async function publishAgain(): Promise<void> {
+  if (busy.value || republishRefusal.value !== null) return
+  await attempt(() => publishEach(retryable.value))
 }
 </script>
 
@@ -348,5 +373,11 @@ async function submit(): Promise<void> {
     <Button v-if="!showStarted" ref="actionButton" type="button" :disabled="startDisabled" :aria-describedby="blockedReason ? 'bundle-action-reason' : undefined" :title="blockedReason ? t(`fleet.threads.specPanel.bar.blocked.${blockedReason}`) : undefined" data-testid="bundle-action" @click="submit">
       {{ step === 'publish' ? t('fleet.threads.specPanel.bar.publish') : t('fleet.threads.specPanel.bar.start') }}
     </Button>
+    <template v-if="retryable.length > 0">
+      <p v-if="republishReasonId === 'bundle-publish-again-reason'" id="bundle-publish-again-reason" class="text-xs text-muted-foreground" data-testid="bundle-publish-again-reason">{{ t(`fleet.threads.specPanel.bar.blocked.${republishRefusal}`) }}</p>
+      <Button type="button" variant="outline" :disabled="busy || republishRefusal !== null" :aria-describedby="republishReasonId" :title="republishRefusal ? t(`fleet.threads.specPanel.bar.blocked.${republishRefusal}`) : undefined" data-testid="bundle-publish-again" @click="publishAgain">
+        {{ t('fleet.threads.bar.publishAgain') }}
+      </Button>
+    </template>
   </section>
 </template>

@@ -355,6 +355,18 @@ describe('MockApprovalBar: the publish hint', () => {
     expect(maybe(refused.app, HINT)).toBeUndefined()
   })
 
+  test('appears inside a status region that was already on the page, so that it is announced', async () => {
+    const { app } = mountBar()
+    const region = byTestId(app, 'mock-publish-status')
+    expect(region.props.role).toBe('status')
+    expect(app.textOf(region)).toBe('')
+
+    await click(byTestId(app, 'mock-approve'))
+
+    expect(byTestId(app, 'mock-publish-status')).toBe(region)
+    expect(app.textOf(region)).toContain('Publish the thread to commit this to the repository.')
+  })
+
   test('goes once the mock is archived', async () => {
     const { app } = mountBar()
     await click(byTestId(app, 'mock-approve'))
