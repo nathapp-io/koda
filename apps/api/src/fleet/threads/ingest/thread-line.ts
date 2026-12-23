@@ -267,9 +267,9 @@ export interface PublishedThreadLine {
    */
   specSha256?: string;
   pr?: ThreadPublishedPr;
-  /** mock-publish: the digest of the mock set the runner committed. Never beside `mockSkip`. */
+  /** mock-publish: the digest of the mock set the runner was sent for this publish, echoed. */
   mockSetSha256?: string;
-  /** mock-publish: why the runner left the mocks it was sent out of this publish. */
+  /** mock-publish: why the runner did not commit that set. Only ever beside `mockSetSha256`. */
   mockSkip?: ThreadMockSkipReason;
 }
 
@@ -383,17 +383,23 @@ function parsePublishedPr(value: unknown): ThreadPublishedPr | undefined {
   return { error: value.error as ThreadPrError, ...(typeof value.detail === 'string' ? { detail: value.detail } : {}) };
 }
 
-const MOCK_SKIP_REASONS: readonly ThreadMockSkipReason[] = ['unsupported', 'fetch_failed', 'checksum_mismatch', 'unsafe_path', 'not_committed'];
+// Keyed by the protocol type, so a reason added there does not compile here until it is listed.
+const MOCK_SKIP_REASONS = {
+  unsupported: true, fetch_failed: true, checksum_mismatch: true, unsafe_path: true, not_committed: true,
+} satisfies Record<ThreadMockSkipReason, true>;
+
+const isMockSkipReason = (value: unknown): value is ThreadMockSkipReason =>
+  isString(value) && Object.keys(MOCK_SKIP_REASONS).includes(value);
 
 /**
- * mock-publish: what a `published` line says about the mocks. A line with both fields, or a malformed one, says
- * nothing; the rest of the line still stands, so a bad value never loses a publication.
+ * mock-publish: what a `published` line says about the mocks. A skip without a digest, or a malformed value in either
+ * field, says nothing; the rest of the line still stands, so a bad value never loses a publication.
  */
 function parsePublishedMocks(value: Record<string, unknown>): Pick<PublishedThreadLine, 'mockSetSha256' | 'mockSkip'> {
   const { mockSetSha256, mockSkip } = value;
-  if (mockSetSha256 !== undefined && mockSkip !== undefined) return {};
-  if (isSpecSha256(mockSetSha256)) return { mockSetSha256 };
-  return MOCK_SKIP_REASONS.includes(mockSkip as ThreadMockSkipReason) ? { mockSkip: mockSkip as ThreadMockSkipReason } : {};
+  if (!isSpecSha256(mockSetSha256)) return {};
+  if (mockSkip === undefined) return { mockSetSha256 };
+  return isMockSkipReason(mockSkip) ? { mockSetSha256, mockSkip } : {};
 }
 
 /** Keeps the runner's `at` only when it parses as a date; the fold stamps its own time otherwise. */

@@ -1,5 +1,4 @@
-import type { ThreadMockRef } from '@nathapp/fleet-protocol';
-import type { ReviewDecision, HandoffRecordFile } from '@nathapp/fleet-protocol';
+import type { ReviewDecision, HandoffRecordFile, ThreadMockRef } from '@nathapp/fleet-protocol';
 import type { ChatThreadKind } from '../../common/thread-jobs';
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
@@ -14,12 +13,13 @@ import type { FlowStep } from '../../flows/flow-steps';
 
 export const FLEET_JOB_REPOSITORY = Symbol('FLEET_JOB_REPOSITORY');
 
-/** Placement resolves forge URLs from configuration, never from persisted clone URLs. */
+/** mock-publish: the thread's approved mocks and what the worktree a PUBLISH turn addresses last published. */
 export interface PublishMockSource {
   approved: ThreadMockRef[];
   publishedMockSetSha256: string | null;
 }
 
+/** Placement resolves forge URLs from configuration, never from persisted clone URLs. */
 export type ThreadAssignSource = Omit<ThreadAssign, 'worktrees'> & {
   worktrees?: Array<{
     repoId: string; owner: string; name: string; defaultBranch: string;

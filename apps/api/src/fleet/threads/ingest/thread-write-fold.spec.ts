@@ -176,34 +176,40 @@ describe('writeLinePatch (US-002)', () => {
 
 describe('writeLinePatch mock set (mock-publish)', () => {
   const sent = 'a'.repeat(64);
-  const wrote = 'b'.repeat(64);
+  const other = 'b'.repeat(64);
   const published = (fields: Partial<Extract<WriteLine, { type: 'published' }>> = {}): WriteLine =>
     ({ type: 'published', sha: SHA, paths: [], ignored: [], specPresent: true, ...fields });
   const mockKeys = ['publishedMockSetSha256', 'mockSkipReason', 'mockSkipSetSha256'];
-  const mockPart = (patch: object) => Object.fromEntries(Object.entries(patch).filter(([key]) => mockKeys.includes(key)));
+  const mockPart = (state: WriteFoldState, line: WriteLine) =>
+    Object.fromEntries(Object.entries(writeLinePatch(state, line, CTX)).filter(([key]) => mockKeys.includes(key)));
+  const state = (mockSet: WriteFoldState['mockSet']): WriteFoldState => ({ writtenPaths: [], mockSet });
 
-  it('records the set the runner wrote and clears both skip columns', () => {
-    const patch = writeLinePatch({ writtenPaths: [], mockSet: { sent } }, published({ mockSetSha256: wrote }), CTX);
-    expect(mockPart(patch)).toEqual({ publishedMockSetSha256: wrote, mockSkipReason: null, mockSkipSetSha256: null });
+  it('records a committed set that was sent and clears both skip columns', () => {
+    expect(mockPart(state({ sent: [other, sent] }), published({ mockSetSha256: sent })))
+      .toEqual({ publishedMockSetSha256: sent, mockSkipReason: null, mockSkipSetSha256: null });
   });
 
-  it('records a skip against the digest that was sent', () => {
-    const patch = writeLinePatch({ writtenPaths: [], mockSet: { sent } }, published({ mockSkip: 'fetch_failed' }), CTX);
-    expect(mockPart(patch)).toEqual({ mockSkipReason: 'fetch_failed', mockSkipSetSha256: sent });
+  it('records a skip against the digest the line names', () => {
+    expect(mockPart(state({ sent: [other, sent] }), published({ mockSetSha256: sent, mockSkip: 'fetch_failed' })))
+      .toEqual({ mockSkipReason: 'fetch_failed', mockSkipSetSha256: sent });
   });
 
-  it('records a skip for no set when the sent digest is not known', () => {
-    const patch = writeLinePatch({ writtenPaths: [] }, published({ mockSkip: 'fetch_failed' }), CTX);
-    expect(mockPart(patch)).toEqual({});
+  it.each([
+    ['a digest that was not sent', state({ sent: [sent] })],
+    ['a digest when no set was sent', state({ unsent: sent })],
+    ['a digest when nothing is known of the publish', state(undefined)],
+  ])('changes nothing for %s', (_name, held) => {
+    expect(mockPart(held, published({ mockSetSha256: other }))).toEqual({});
+    expect(mockPart(held, published({ mockSetSha256: other, mockSkip: 'fetch_failed' }))).toEqual({});
   });
 
   it('records unsupported for a set the runner could not be sent', () => {
-    const patch = writeLinePatch({ writtenPaths: [], mockSet: { unsent: sent } }, published(), CTX);
-    expect(mockPart(patch)).toEqual({ mockSkipReason: 'unsupported', mockSkipSetSha256: sent });
+    expect(mockPart(state({ unsent: sent }), published()))
+      .toEqual({ mockSkipReason: 'unsupported', mockSkipSetSha256: sent });
   });
 
   it('leaves the three columns alone for a line with neither field', () => {
-    expect(mockPart(writeLinePatch({ writtenPaths: [], mockSet: { sent } }, published(), CTX))).toEqual({});
-    expect(mockPart(writeLinePatch({ writtenPaths: [] }, published(), CTX))).toEqual({});
+    expect(mockPart(state({ sent: [sent] }), published())).toEqual({});
+    expect(mockPart(state(undefined), published())).toEqual({});
   });
 });

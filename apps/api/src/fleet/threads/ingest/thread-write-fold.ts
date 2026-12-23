@@ -26,11 +26,11 @@ export interface WriteFoldState {
 }
 
 /**
- * mock-publish: the digest of the set the publish sent, or of the set it could not send. Both absent when it carried
- * none, or when the publish the line answers is not known.
+ * mock-publish: the digests the API sent that the line may name, and the digest of a set it could not send. Both are
+ * empty when nothing was planned, or when the publish the line answers is not known.
  */
 export interface PublishedMockSet {
-  sent?: string;
+  sent?: readonly string[];
   unsent?: string;
 }
 
@@ -77,13 +77,14 @@ export interface WriteFoldPatch {
   stale?: boolean;
 }
 
-/** mock-publish: a written set clears the skip; a skip is recorded against the digest that was sent, never a new one. */
+/** mock-publish: only a digest the API sent is recorded, whether the runner committed that set or skipped it. */
 function mockSetPatch(line: Extract<WriteLine, { type: 'published' }>, mockSet: PublishedMockSet = {}): WriteFoldPatch {
-  if (line.mockSetSha256 !== undefined) {
-    return { publishedMockSetSha256: line.mockSetSha256, mockSkipReason: null, mockSkipSetSha256: null };
-  }
-  if (line.mockSkip !== undefined) {
-    return mockSet.sent ? { mockSkipReason: line.mockSkip, mockSkipSetSha256: mockSet.sent } : {};
+  const { mockSetSha256: named, mockSkip } = line;
+  if (named !== undefined) {
+    if (!mockSet.sent?.includes(named)) return {};
+    return mockSkip === undefined
+      ? { publishedMockSetSha256: named, mockSkipReason: null, mockSkipSetSha256: null }
+      : { mockSkipReason: mockSkip, mockSkipSetSha256: named };
   }
   // A runner without the capability says nothing about mocks, so the API records the skip itself.
   return mockSet.unsent ? { mockSkipReason: 'unsupported', mockSkipSetSha256: mockSet.unsent } : {};

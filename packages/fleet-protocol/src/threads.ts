@@ -368,10 +368,13 @@ export const THREAD_MCP_CATALOG_LIMITS = {
 } as const;
 export const THREAD_INPUT_EXPANDED_LIMITS = { maxMentions: 50, refMaxChars: 1200, noteMaxChars: 300 } as const;
 
-/** What a publish did with the mocks: the set it wrote, or why it wrote none. Both absent: it carried no set. */
+/**
+ * What a publish did with the mocks. `mockSetSha256` echoes the digest of the set the runner was sent; `mockSkip` is
+ * beside it only when the runner did not commit that set. Both absent: no set was sent.
+ */
 export type ThreadPublishedMocks =
-  | { mockSetSha256?: string; mockSkip?: never }
-  | { mockSetSha256?: never; mockSkip?: ThreadMockSkipReason };
+  | { mockSetSha256: string; mockSkip?: ThreadMockSkipReason }
+  | { mockSetSha256?: never; mockSkip?: never };
 
 /** Lines the runner writes itself; other stream lines are nax-agent SessionEvents. */
 export type ThreadRunnerLine =

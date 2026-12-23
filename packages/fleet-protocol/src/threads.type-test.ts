@@ -182,6 +182,7 @@ export type MockPublishContracts = [
 type PublishedLine = Extract<ThreadRunnerLine, { type: 'published' }>;
 const publishedBase = { type: 'published', at: '', sha: '', paths: [], ignored: [], specPresent: false } satisfies PublishedLine;
 export const publishedWithMocks: PublishedLine = { ...publishedBase, mockSetSha256: 'a' };
-export const publishedSkippingMocks: PublishedLine = { ...publishedBase, mockSkip: 'unsupported' };
-// @ts-expect-error -- a publish either wrote its mocks or skipped them
-export const publishedBothMocks: PublishedLine = { ...publishedBase, mockSetSha256: 'a', mockSkip: 'unsupported' };
+export const publishedSkippingMocks: PublishedLine = { ...publishedBase, mockSetSha256: 'a', mockSkip: 'unsupported' };
+export const publishedWithoutMocks: PublishedLine = publishedBase;
+// @ts-expect-error -- a skip names the set it was for
+export const publishedSkippingNoSet: PublishedLine = { ...publishedBase, mockSkip: 'unsupported' };

@@ -27,11 +27,12 @@ export async function readPublishedMockSet(
   if (turn?.action === 'PUBLISH') {
     // A line of an attempt that was requeued and assigned again must not read the newer assignment's set.
     if (turn.mockSetLeaseEpoch !== leaseEpoch || !turn.mockSetSha256) return {};
-    return turn.mockSetSent ? { sent: turn.mockSetSha256 } : { unsent: turn.mockSetSha256 };
+    return turn.mockSetSent ? { sent: [turn.mockSetSha256] } : { unsent: turn.mockSetSha256 };
   }
   if (turn?.action !== 'SESSION') return {};
-  // A live publish is its command. A line names no command, so the newest one for its worktree answers: queued
-  // publishes run in order and the last line is the newest command's, which leaves the worktree right.
+  // A live publish is its command. A line names no command but echoes its digest, so every publish of this worktree
+  // counts as sent: queued publishes answer in turn, each with its own. A line that echoes none is matched with the
+  // newest command for what it could not send.
   const commands = await db.fleetCommand.findMany({
     where: {
       jobId, leaseEpoch, type: FleetCommandType.THREAD_PUBLISH,
@@ -41,12 +42,13 @@ export async function readPublishedMockSet(
     take: MAX_PUBLISH_COMMANDS,
     select: { payload: true, mockSetUnsentSha256: true },
   });
-  for (const command of commands) {
+  const own = commands.flatMap((command) => {
     const payload = command.payload as { repoId?: string; mocks?: { sha256: string } };
     // Only a PROJECT thread's command names a repository; a REPO thread has the one worktree.
-    if (payload.repoId !== undefined && payload.repoId !== repoId) continue;
-    if (payload.mocks) return { sent: payload.mocks.sha256 };
-    return command.mockSetUnsentSha256 ? { unsent: command.mockSetUnsentSha256 } : {};
-  }
-  return {};
+    return payload.repoId === undefined || payload.repoId === repoId
+      ? [{ sent: payload.mocks?.sha256, unsent: command.mockSetUnsentSha256 }]
+      : [];
+  });
+  const unsent = own[0]?.unsent;
+  return { sent: own.flatMap((command) => command.sent ?? []), ...(unsent ? { unsent } : {}) };
 }

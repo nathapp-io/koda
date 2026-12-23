@@ -28,6 +28,11 @@ describe('planPublishMocks (mock-publish)', () => {
       .toEqual({ sha256: EMPTY_MOCK_SET_SHA256, mocks: null });
   });
 
+  it('records nothing for a runner without mocks when the set is already published', () => {
+    expect(plan({ supported: false, publishedMockSetSha256: mockSetOf([ref('inbox')]).sha256 })).toBeNull();
+    expect(plan({ supported: false, approved: [], publishedMockSetSha256: EMPTY_MOCK_SET_SHA256 })).toBeNull();
+  });
+
   it('sends the set again when it is the published one', () => {
     const set = mockSetOf([ref('inbox')]);
     expect(plan({ publishedMockSetSha256: set.sha256 })).toEqual({ sha256: set.sha256, mocks: set });
