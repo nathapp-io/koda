@@ -27,6 +27,7 @@ User rulings (2026-12-23):
 | M-6 | The PRD review step checks that every mock the spec names survives into the PRD (section 6.4). |
 | M-7 | Live edit: a comment can go straight to the agent, which edits the mock in response (section 5.9). |
 | M-8 | The work is broken into several specs (section 7). |
+| M-9 | A mock keeps its sample data in one marked block, added with feature 5 (section 6.1a). Mocks ship with scripts on for now (section 5.4, "What the frame cannot stop"). |
 
 Everything else in this document is Claude's call unless marked as a ruling.
 
@@ -286,8 +287,10 @@ outside host when a person opens it, and a hostname can carry a little data.
 What is exposed is what the agent put into the mock and anything a viewer types into it; never koda's cookies,
 storage or API. A read-mode thread agent has no web access, so this is a way out a manipulated agent would not
 otherwise have. Closing it needs script-free rendering AND removal of link hints from the document; with
-scripts on, removal does not help, because a script can add them back. Owner decision, open: ship with scripts
-on (current), or script-free by default with a per-view "run scripts" switch.
+scripts on, removal does not help, because a script can add them back. Owner ruling (2026-12-23): ship with
+scripts on for now. Script-free by default with a per-view "run scripts" switch, plus link-hint removal, is
+later work and should come before mocks are used on projects whose repositories or tickets carry outside
+content.
 
 Builder: Firefox and Safari have not been checked.
 
@@ -412,6 +415,34 @@ Builder: confirm that a nax implementer session and the review job can read
 `.nax/features/<feature>/mocks/*.html` (ignore files, context engine exclusions, the reviewer's file scope).
 If either cannot, that is a finding to bring back, not something to work around quietly.
 
+### 6.1a The mock's sample data is one marked block (ruling M-9, 2026-12-23)
+
+A mock invents its data. Scattered through markup, that data is useless to anyone but the eye. Kept in one
+place, it also tells the implementer what the screen expects to receive.
+
+- **Convention.** A mock keeps its sample data in one block,
+  `<script type="application/json" id="mock-data">{ ... }</script>`, and its own script renders the screen
+  from that block. The browser does not execute a JSON script block, so the frame's policy is unaffected, and
+  the block counts toward the 512 KiB limit like the rest of the file.
+- **States are data too.** Where the screen has loading, empty and error states, the block carries a named
+  sample for each (for example `{ "states": { "default": {...}, "empty": {...}, "error": {...} } }`) and the
+  mock offers a small switch between them. No request mocking library is involved: a service worker cannot
+  register in the locked frame, and the frame blocks requests anyway.
+- **Instruction line.** With this feature the thread instructions gain one sentence: keep the sample data in
+  the `mock-data` block and render from it. Until then a mock without the block is still valid; nothing
+  refuses it.
+- **What the implementer may conclude.** The block is a sample, not a contract. It shows field names, nesting
+  and realistic values for the screen. The spec is still what binds: where a story names the mock, it says
+  whether the data comes from an existing API (name it) or a new one (the spec defines it; the block is its
+  example). The PRD review (6.3) treats a mock path and its data block as one reference.
+- **What koda does with it.** Nothing at publish time beyond storing the file. When the approved mock is
+  committed (6.1), the file carries its block with it; no separate fixture file is written. Extracting the
+  block into a test fixture is the implementer's choice.
+
+Not included: validating the block against an API schema, generating types or fixtures from it, and any
+request mocking (MSW or similar) inside a mock. Request mocking belongs to tests of the built screen, which is
+the web app's own test set-up and outside this design.
+
 ### 6.2 Asked at approval (ruling M-4)
 
 The spec declares its own UI impact with one line near the top: `UI impact: none` or `UI impact: changes`.
@@ -474,7 +505,7 @@ Each is one feature: its own spec, review, plan, run and PR. An earlier one is u
 | 2 | `mock-comments` | `MockComment`, the helper and anchors, pins, the side list, replies and resolve, carry-over between versions, the three comment tools, "Send to agent", `mock.comment` (5.5) | 1 |
 | 3 | `mock-live-edit` | the live switch, send on save, holding comments during a turn, working state, follow latest (5.9) | 2 |
 | 4 | `mock-approval-manage` | approve and withdraw, the project Mocks page, the ticket card, rename, archive, restore, delete, pruning, audit entries, `mock.approve` and `mock.manage` (5.6, 5.7) | 1 |
-| 5 | `mock-into-development` | publish writes approved mocks, target worktrees, the `UI impact:` line, the start notice and its record, the REVIEW input, the PRD survival check (section 6) | 4 |
+| 5 | `mock-into-development` | publish writes approved mocks, target worktrees, the `UI impact:` line, the start notice and its record, the REVIEW input, the PRD survival check, the `mock-data` block convention and its instruction sentence (section 6) | 4 |
 
 | 6 | `mock-workspace-threads` | mocks in WORKSPACE threads: a thread-scoped tool scope in the executor, the `mock.workspace.*` keys, the workspace routes and viewer | 2 |
 
