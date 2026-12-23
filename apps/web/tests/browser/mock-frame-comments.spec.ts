@@ -1,137 +1,14 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import type { BrowserContext, Frame, Page } from '@playwright/test'
-import ts from 'typescript'
-import { APP_FRAME_POLICY } from '../../lib/frame-policy'
-import { buildMockSrcdoc, MOCK_FRAME_SANDBOX } from '../../lib/mock-frame'
-import type { PagePin } from '../../lib/mock-frame-protocol'
+import type { Page } from '@playwright/test'
+import {
+  APP_URL, comment, expectMarkerOn, marker, ofType, open, picks, pinAt, placed, send,
+} from './mock-frame-harness'
+import type { Anchor } from './mock-frame-harness'
 
 /**
- * Proves comment mode and pins in a real browser. The page plays the embedding page: it posts the protocol's
- * messages to the frame and puts every message it gets back through the real `parseFrameMessage`. The frame has
- * the attributes of `components/fleet/mocks/MockFrame.vue` and the page carries the header the web app sends.
+ * Proves comment mode and pins in a real browser, with `mock-frame-harness.ts` playing the embedding page. What the
+ * helper withstands from a hostile mock is in `mock-frame-hostile.spec.ts`.
  */
-
-const APP_URL = 'http://koda.test/'
-const LEAK_HOST = 'leak.test'
-
-const protocolScript = ts.transpileModule(
-  readFileSync(join(__dirname, '../../lib/mock-frame-protocol.ts'), 'utf8'),
-  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
-).outputText
-
-interface Received { fromFrame: boolean, raw: Record<string, unknown>, parsed: Record<string, unknown> | null }
-interface Anchor {
-  mockElementId?: string
-  selector: string
-  text: string
-  x: number
-  y: number
-  frameWidth: number
-}
-
-const attribute = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
-
-const appPage = (mock: string) => `<!doctype html><body style="margin:0"><script>
-const exports = {}
-${protocolScript}
-window.received = []
-window.addEventListener('message', (event) => {
-  const frame = document.querySelector('iframe')
-  window.received.push({
-    fromFrame: !!frame && event.source === frame.contentWindow,
-    raw: event.data,
-    parsed: exports.parseFrameMessage(event.data),
-  })
-})
-</script><iframe style="width:800px;height:600px;border:0" sandbox="${MOCK_FRAME_SANDBOX}" srcdoc="${attribute(buildMockSrcdoc(mock))}" referrerpolicy="no-referrer"></iframe>`
-
-async function routeHosts(context: BrowserContext, mock: string): Promise<string[]> {
-  const leaks: string[] = []
-  // The catch-all goes first: Playwright tries the newest route first.
-  await context.route('**/*', route => route.abort())
-  await context.route(APP_URL, route => route.fulfill({
-    contentType: 'text/html; charset=utf-8',
-    headers: { 'content-security-policy': APP_FRAME_POLICY },
-    body: appPage(mock),
-  }))
-  await context.route(`${APP_URL}api/auth/me`, route => route.fulfill({
-    headers: { 'access-control-allow-origin': '*' },
-    json: { id: 'u1' },
-  }))
-  await context.route(`http://${LEAK_HOST}/**`, (route) => {
-    leaks.push(route.request().url())
-    return route.fulfill({ contentType: 'text/html', body: '<title>LEAKED</title>' })
-  })
-  return leaks
-}
-
-const received = (page: Page) => page.evaluate(() => (window as unknown as { received: Received[] }).received)
-const ofType = async (page: Page, type: string) => (await received(page)).filter(entry => entry.raw.type === type)
-
-interface Opened { frame: Frame, errors: string[], leaks: string[] }
-
-/** Opens a mock and waits until the helper has said it is ready. */
-async function open(page: Page, context: BrowserContext, mock: string): Promise<Opened> {
-  const errors: string[] = []
-  page.on('pageerror', error => errors.push(error.message))
-  const leaks = await routeHosts(context, mock)
-  await page.goto(APP_URL)
-  await expect.poll(async () => (await ofType(page, 'ready')).length).toBe(1)
-  const frame = await (await page.waitForSelector('iframe')).contentFrame()
-  if (!frame) throw new Error('the page has no mock frame')
-  return { frame, errors, leaks }
-}
-
-const send = (page: Page, message: unknown) =>
-  page.evaluate(data => document.querySelector('iframe')?.contentWindow?.postMessage(data, '*'), message)
-
-/** Messages arrive in order: once this one has had its effect, everything sent before it has been handled. */
-async function comment(page: Page, frame: Frame, commenting = true) {
-  await send(page, { koda: 1, type: 'mode', commenting })
-  await expect.poll(() => frame.evaluate(() => document.documentElement.className.includes('koda-commenting')))
-    .toBe(commenting)
-}
-
-async function picks(page: Page, count: number): Promise<Anchor[]> {
-  await expect.poll(async () => (await ofType(page, 'pick')).length).toBe(count)
-  return (await ofType(page, 'pick')).map((entry) => {
-    expect(entry.fromFrame).toBe(true)
-    expect(entry.parsed, JSON.stringify(entry.raw)).not.toBeNull()
-    return entry.raw.anchor as Anchor
-  })
-}
-
-const pinAt = (n: number, over: Partial<PagePin> = {}): PagePin =>
-  ({ n, selector: 'body', x: 0.5, y: 0.5, hot: false, ...over })
-
-async function placed(page: Page, pins: PagePin[]): Promise<number[]> {
-  const before = (await ofType(page, 'placed')).length
-  await send(page, { koda: 1, type: 'pins', pins })
-  await expect.poll(async () => (await ofType(page, 'placed')).length).toBe(before + 1)
-  const last = (await ofType(page, 'placed')).at(-1)
-  expect(last?.parsed, JSON.stringify(last?.raw)).not.toBeNull()
-  return last?.raw.missing as number[]
-}
-
-const marker = (page: Page, n: number) => page.frameLocator('iframe').getByRole('button', { name: String(n), exact: true })
-
-/** Waits until marker `n` is centred on the point (fx, fy) of the element. */
-async function expectMarkerOn(page: Page, frame: Frame, n: number, css: string, fx: number, fy: number) {
-  await expect.poll(async () => {
-    const at = await frame.evaluate(([selector, label]) => {
-      const button = Array.from(document.querySelectorAll('button')).find(found => found.textContent === label)
-      const target = document.querySelector(selector ?? '')
-      if (!button || !target) return null
-      const b = button.getBoundingClientRect()
-      const t = target.getBoundingClientRect()
-      return { bx: b.left + b.width / 2, by: b.top + b.height / 2, t: { l: t.left, t: t.top, w: t.width, h: t.height } }
-    }, [css, String(n)])
-    if (!at) return false
-    return Math.abs(at.bx - (at.t.l + at.t.w * fx)) < 1.5 && Math.abs(at.by - (at.t.t + at.t.h * fy)) < 1.5
-  }).toBe(true)
-}
 
 /** Records every gesture event that reaches the mock, from the earliest place a mock can listen. */
 const COUNTER = `<script>
@@ -445,7 +322,8 @@ test('reports a flapping element at most once in 250 ms, and ends on the truth',
   await expect.poll(async () => (await missingLists(page)).at(-1)).toEqual([1])
 
   const lists = await missingLists(page)
-  expect(lists.length).toBeGreaterThan(2)
+  // The element is looked for again only every 250 ms, so which of its states are seen in between is chance.
+  expect(lists.length).toBeGreaterThanOrEqual(2)
   // The answer to `pins`, then no more than one for each 250 ms of flapping and one for where it ended.
   expect(lists.length).toBeLessThanOrEqual(Math.floor(elapsed / 250) + 3)
 })
@@ -516,15 +394,19 @@ test('markers follow their element on scroll, nested scroll, resize and a change
 
 test('ignores a message from a child frame, its own window and one without koda: 1', async ({ page, context }) => {
   const forged = `{ koda: 1, type: 'mode', commenting: true }`
-  const { frame, errors } = await open(page, context, `<body><p>x</p><iframe id="child"></iframe><script>
+  // The child's own script posts, so the message's source is the child's window and not the mock's.
+  const { frame, errors } = await open(page, context, `<body><p>x</p><script>
+window.addEventListener('message', (event) => {
+  const child = document.getElementById('child')
+  if (child && event.source === child.contentWindow) window.fromChild = true
+})
 function forge() {
-  const child = document.getElementById('child').contentWindow
-  child.parent.postMessage(${forged}, '*')
   window.postMessage(${forged}, '*')
   window.dispatchEvent(new MessageEvent('message', { data: ${forged}, source: window.parent }))
 }
-</script>`)
+</script><iframe id="child" srcdoc="<script>parent.postMessage(${forged}, '*')</script>"></iframe>`)
 
+  await expect.poll(() => frame.evaluate(() => (window as unknown as { fromChild?: boolean }).fromChild)).toBe(true)
   await frame.evaluate(() => (window as unknown as { forge: () => void }).forge())
   await send(page, { type: 'mode', commenting: true })
   await send(page, { koda: 2, type: 'mode', commenting: true })
@@ -568,65 +450,6 @@ test('500 pins are accepted and every missing number is reported', async ({ page
     pinAt(index + 1, { selector: 'body > p:nth-of-type(1)' })))
 
   expect(missing).toHaveLength(500)
-})
-
-/** Everything a mock can overwrite that the helper might otherwise look up when it runs. */
-const SABOTAGE = `<script>window.addEventListener('mousedown', () => console.info('reached the mock'), true)
-window.addEventListener('load', () => setTimeout(() => {
-const boom = () => { throw new Error('sabotaged') }
-const define = Object.defineProperty
-for (const [target, names] of [
-  [Element.prototype, ['getBoundingClientRect', 'closest', 'getAttribute', 'setAttribute', 'querySelector', 'querySelectorAll']],
-  [Document.prototype, ['querySelector', 'querySelectorAll', 'createElement', 'getElementById']],
-  [Array.prototype, ['map', 'push', 'forEach', 'find', 'filter', 'indexOf', 'some']],
-  [String.prototype, ['slice', 'charAt', 'charCodeAt', 'replace', 'trim']],
-  [RegExp.prototype, ['exec', 'test']],
-  [Function.prototype, ['call', 'apply', 'bind']],
-  [Node.prototype, ['appendChild', 'removeChild', 'contains']],
-  [Event.prototype, ['preventDefault', 'stopPropagation', 'stopImmediatePropagation']],
-  [Math, ['round', 'min', 'max']],
-  [Object, ['getPrototypeOf', 'defineProperty']],
-  [window, ['postMessage', 'requestAnimationFrame', 'setTimeout', 'clearTimeout']],
-]) for (const name of names) target[name] = boom
-document.querySelector = boom
-for (const [prototype, names] of [
-  [Node.prototype, ['parentNode', 'parentElement', 'nodeType', 'textContent']],
-  [Element.prototype, ['localName', 'previousElementSibling', 'classList']],
-  [HTMLElement.prototype, ['innerText']],
-  [Event.prototype, ['target', 'type']],
-  [MessageEvent.prototype, ['data', 'source']],
-  [MouseEvent.prototype, ['clientX', 'clientY']],
-  [DOMRectReadOnly.prototype, ['left', 'top', 'width', 'height']],
-]) for (const name of names) define(prototype, name, { get: boom, set: boom, configurable: true })
-define(window, 'innerWidth', { get: boom })
-define(window, 'parent', { value: null })
-for (const key of ['0', 'mockElementId', 'koda']) {
-  define(Object.prototype, key, { get: () => 'polluted', set: boom, configurable: true })
-}
-Element = Math = Array = Object.create(null)
-console.info('sabotaged')
-}, 0))</script>`
-
-test('a mock that overwrites the DOM after load cannot stop a correct pick or pins', async ({ page, context }) => {
-  const sabotaged = page.waitForEvent('console', message => message.text() === 'sabotaged')
-  const reached: string[] = []
-  page.on('console', (message) => { if (message.text() === 'reached the mock') reached.push(message.text()) })
-  const { frame, errors } = await open(page, context, `<body style="margin:0">
-<div data-mock-id="card" style="width:400px;height:200px"><button id="save" style="border:0;width:200px;height:100px">Save</button></div>${SABOTAGE}`)
-  await sabotaged
-
-  await send(page, { koda: 1, type: 'mode', commenting: true })
-  await page.frameLocator('iframe').locator('#save').click({ position: { x: 50, y: 25 } })
-
-  const [anchor] = await picks(page, 1)
-  expect(anchor).toEqual({ mockElementId: 'card', selector: SAVE, text: 'Save', x: 0.25, y: 0.25, frameWidth: 800 })
-  expect(await placed(page, [pinAt(1, { mockElementId: 'card' }), pinAt(2, { selector: 'body > p:nth-of-type(1)' })]))
-    .toEqual([2])
-  await marker(page, 1).click()
-  await expect.poll(async () => (await ofType(page, 'pin')).length).toBe(1)
-  expect(reached).toEqual([])
-  expect(errors).toEqual([])
-  expect(frame.url()).toBe('about:srcdoc')
 })
 
 // The mock's script shares the frame, so what it posts has the same source and origin as what the helper posts:

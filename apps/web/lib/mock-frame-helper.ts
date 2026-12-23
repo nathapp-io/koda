@@ -12,6 +12,11 @@
  * and the rewritten source could name things that do not exist in the frame. It must never contain `</script` or an
  * HTML comment opener.
  *
+ * The mock can also cancel every animation frame or clear every timer. So a draw asks for both, and what must not
+ * happen too often is measured against a captured clock, not against a flag only a timer would reset. Finding the
+ * elements again after the document changes is the costly part and happens at most once in 250 ms; moving the markers
+ * with the elements already found happens every frame.
+ *
  * A disabled button gets no click event, so it cannot be picked; a `data-mock-id` on a wrapper is the way to comment
  * on one.
  *
@@ -34,6 +39,9 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   var startTimer = method(win, 'setTimeout')
   var stopTimer = method(win, 'clearTimeout')
   var frameWidthOf = getter(win, 'innerWidth')
+  var timing = win.performance
+  var timingNow = timing && method(timing, 'now')
+  var dateNow = Date.now
 
   var round = Math.round
   var isArray = Array.isArray
@@ -104,7 +112,8 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   var TEXT_MAX = 80
   var SELECTOR_MAX = 500
   var STEPS_MAX = 30
-  var REPORT_GAP = 250
+  var RESOLVE_GAP = 250
+  var FRAME_WAIT = 250
   var SAME_ID_MAX = 200
   var SELECTOR = /^body(?: > [A-Za-z][A-Za-z0-9-]{0,63}:nth-of-type\([1-9][0-9]{0,4}\)){0,30}$/
   var TAG = /^[A-Za-z][A-Za-z0-9-]{0,63}$/
@@ -129,13 +138,17 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   var pins = []
   var sizes = null
   var scheduled = false
+  var askedAt = 0
+  var frameFallback = 0
   var stale = false
+  var resolvedAt = -RESOLVE_GAP
+  var resolveTimer = 0
   var reported = ''
-  var cooling = 0
 
   function push(list, value) {
     define(list, list.length, { __proto__: null, value: value, writable: true, enumerable: true, configurable: true })
   }
+  function now() { return timingNow ? timingNow(timing) : dateNow() }
   function send(message) { post(parentWindow, message, '*') }
   function on(target, type, handler) {
     listen(target, type, function (event) {
@@ -331,6 +344,7 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
    */
   function resolve() {
     stale = false
+    resolvedAt = now()
     var byMockId = markedById()
     for (var index = 0; index < pins.length; index += 1) {
       var pin = pins[index]
@@ -387,43 +401,59 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   function sendPlaced(missing) {
     reported = keyOf(missing)
     send({ koda: 1, type: 'placed', missing: missing })
-    stopTimer(win, cooling)
-    cooling = startTimer(win, cooled, REPORT_GAP)
   }
 
-  /* After a change: only when the missing pins differ from those last reported, and not too soon after that. */
+  /*
+   * After a change: only when the missing pins differ from those last reported. They can differ only after the
+   * elements were found again, so this is no more frequent than that.
+   */
   function report() {
-    if (cooling) return
     var missing = missingPins()
     if (keyOf(missing) !== reported) sendPlaced(missing)
   }
 
-  function cooled() {
-    cooling = 0
-    try { report() } catch (error) {}
+  /*
+   * Finds the elements again if the document changed, or asks to be drawn again when that is next allowed. That
+   * timer is set anew on every call, so one the mock cleared is replaced by the next change.
+   */
+  function refresh() {
+    if (!stale) return
+    var wait = RESOLVE_GAP - (now() - resolvedAt)
+    stopTimer(win, resolveTimer)
+    if (wait > 0) resolveTimer = startTimer(win, schedule, wait)
+    else resolve()
   }
 
   var watchers = []
   function render() {
-    if (stale) resolve()
     position()
     for (var index = 0; index < watchers.length; index += 1) takeMutations(watchers[index])
   }
 
+  /* Runs from the frame or from the timer behind it, whichever comes first. */
   function paint() {
+    if (!scheduled) return
     scheduled = false
     try {
+      stopTimer(win, frameFallback)
+      refresh()
       render()
       report()
     } catch (error) {}
   }
 
-  /* Also the ResizeObserver's callback, so it must not throw either. */
+  /*
+   * Also a timer's and the ResizeObserver's callback, so it must not throw either. A draw that is long overdue had
+   * both its frame and its timer cancelled, and is asked for again.
+   */
   function schedule() {
     try {
-      if (scheduled || !pins.length) return
-      scheduled = true
+      if (!pins.length || (scheduled && now() - askedAt < FRAME_WAIT)) return
       frameRequest(win, paint)
+      stopTimer(win, frameFallback)
+      frameFallback = startTimer(win, paint, FRAME_WAIT)
+      askedAt = now()
+      scheduled = true
     } catch (error) {}
   }
 
@@ -446,7 +476,7 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
       observeSize(sizes, rootOf(doc))
       if (bodyOf(doc)) observeSize(sizes, bodyOf(doc))
     }
-    stale = true
+    resolve()
     render()
     /* Every pins message is answered at once. */
     sendPlaced(missingPins())
