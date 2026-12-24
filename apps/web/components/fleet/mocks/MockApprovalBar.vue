@@ -15,6 +15,8 @@ const props = defineProps<{
   openCount: number
   /** The mock may have changed: the page reads it again. Awaited, so no second change starts from a stale mock. */
   reload: () => unknown
+  /** On a phone the withdrawal is offered in the options sheet instead. */
+  phone?: boolean
 }>()
 
 const { t } = useI18n()
@@ -61,6 +63,7 @@ const visible = computed(() => publishHint.value ||
 type FocusableRef = { $el?: { focus?: () => void } } | null
 const approveButton = ref<FocusableRef>(null)
 const withdrawButton = ref<FocusableRef>(null)
+const stateText = ref<{ focus?: () => void } | null>(null)
 
 /** Asks first. A change that ran hands focus to the button that took the clicked one's place. */
 const ask = async (options: Parameters<typeof confirm>[0], change: () => Promise<boolean>): Promise<void> => {
@@ -79,7 +82,9 @@ const ask = async (options: Parameters<typeof confirm>[0], change: () => Promise
 const focusAction = async (): Promise<void> => {
   await nextTick()
   const next = withdrawButton.value ?? approveButton.value
-  next?.$el?.focus?.()
+  // On a phone nothing takes the place of Approve here.
+  if (next) next.$el?.focus?.()
+  else stateText.value?.focus?.()
 }
 
 /** A rejected or expired request changes nothing on the mock, so the person lets the notice go. */
@@ -119,18 +124,22 @@ const onWithdraw = async (): Promise<void> => {
     destructive: true,
   }, () => withdraw(current))
 }
+
+/** For the options sheet. */
+const withdrawable = computed(() => canWithdraw.value && !locked.value)
+defineExpose({ withdrawable, withdraw: onWithdraw })
 </script>
 
 <template>
   <!-- Always mounted: a live region added together with its text is not announced. -->
   <div :class="visible ? 'flex flex-wrap items-center gap-2 text-sm' : 'sr-only'" data-testid="mock-approval">
     <div role="status" data-testid="mock-approval-status" :class="approvedLabel ? 'min-w-0' : 'sr-only'">
-      <p v-if="approvedLabel" class="break-words font-medium" data-testid="mock-approval-state">{{ approvedLabel }}</p>
+      <p v-if="approvedLabel" ref="stateText" tabindex="-1" class="break-words font-medium" data-testid="mock-approval-state">{{ approvedLabel }}</p>
     </div>
     <Button v-if="approvable !== null" ref="approveButton" type="button" size="sm" data-testid="mock-approve" :disabled="locked" @click="onApprove">
       {{ t('fleet.mocks.approval.approve', { n: approvable }) }}
     </Button>
-    <Button v-if="canWithdraw" ref="withdrawButton" type="button" variant="outline" size="sm" data-testid="mock-withdraw" :disabled="locked" @click="onWithdraw">
+    <Button v-if="canWithdraw && !props.phone" ref="withdrawButton" type="button" variant="outline" size="sm" data-testid="mock-withdraw" :disabled="locked" @click="onWithdraw">
       {{ t('fleet.mocks.approval.withdraw') }}
     </Button>
     <!-- Always mounted, like the approval status above, so that the hint is announced. -->

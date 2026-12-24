@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import { ChevronDown } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import MockApprovalBar from '~/components/fleet/mocks/MockApprovalBar.vue'
 import MockCommentColumn from '~/components/fleet/mocks/MockCommentColumn.vue'
 import MockLiveSwitch from '~/components/fleet/mocks/MockLiveSwitch.vue'
 import MockManageMenu from '~/components/fleet/mocks/MockManageMenu.vue'
+import MockOptionRow from '~/components/fleet/mocks/MockOptionRow.vue'
 import MockSendNotice from '~/components/fleet/mocks/MockSendNotice.vue'
 import { useMock } from '~/composables/useMock'
 import { useMockComments } from '~/composables/useMockComments'
 import { useMockLiveEdit } from '~/composables/useMockLiveEdit'
 import { useMockReview } from '~/composables/useMockReview'
+import { usePhone } from '~/composables/usePhone'
 import type { MockRights } from '~/composables/useMockRights'
 import type { MockApi } from '~/lib/mock-api'
 import { mockCrumb } from '~/lib/mock-crumb'
@@ -84,13 +87,17 @@ watch(archived, (value) => { if (value) commenting.value = false })
 const sendAllowed = computed(() => canWrite.value && canSend.value && mock.value?.threadArchived === false)
 const sendDisabled = computed(() => !unsent.value.length || !sendAllowed.value || busy.value)
 
+// On a phone the mock comes first: the comment buttons are a bar at the bottom, and the rest is in the options sheet.
+const phone = usePhone()
+
 // Focus goes back to the button the composer was opened with when it closes.
 const commentButton = ref<{ $el?: { focus?: () => void } } | null>(null)
 const column = ref<{ focusWhole: () => void } | null>(null)
 watch(composer, async (now, before) => {
   if (now !== null || !before) return
   await nextTick()
-  if (before.anchor) commentButton.value?.$el?.focus?.()
+  // On a phone the open comments cover that button.
+  if (before.anchor && !(phone.value && sheetOpen.value)) commentButton.value?.$el?.focus?.()
   else column.value?.focusWhole()
 })
 
@@ -141,10 +148,23 @@ const commentCount = computed(() => store.state.value === 'ready'
   : null)
 
 const threadLink = computed(() => mock.value ? api.threadLink : null)
+
+const approvalBar = ref<{ withdrawable: boolean; withdraw: () => Promise<void> } | null>(null)
+const manageProps = computed(() => ({
+  api, mock: mock.value as NonNullable<typeof mock.value>, canManage: canManage.value, commentCount: commentCount.value,
+  repos: liveRepos.value, closedRepos: closedRepos.value, reload: refresh, deleted: review.discardAll, reloadRepos,
+}))
+const liveProps = computed(() => ({
+  available: live.available.value, on: live.on.value, status: live.status.value, refusal: live.refusal.value,
+  costUsd: cost.value?.costUsd ?? null, maxCostUsd: cost.value?.maxCostUsd ?? null, turnedOff: live.turnedOff.value,
+  follow: follow.value, waitingVersion: followWaiting.value,
+}))
+const backToThread = (): unknown => navigateTo(api.threadLink)
+const setFollow = (value: boolean): void => { follow.value = value }
 </script>
 
 <template>
-  <div data-testid="mock-viewer" class="space-y-3 max-sm:[&_button:not([role=switch])]:min-h-11 max-sm:[&_select]:min-h-11" @keydown.esc="onEscape">
+  <div data-testid="mock-viewer" class="space-y-3 max-sm:pb-16 max-sm:[&_button:not([role=switch])]:min-h-11 max-sm:[&_select]:min-h-11" @keydown.esc="onEscape">
     <template v-if="state === 'notFound'">
       <p data-testid="mock-not-found" class="py-12 text-center text-muted-foreground">
         {{ t('fleet.mocks.notFound') }}
@@ -157,24 +177,32 @@ const threadLink = computed(() => mock.value ? api.threadLink : null)
     </template>
     <template v-else>
       <template v-if="mock">
-        <NuxtLink v-if="threadLink" :to="threadLink" class="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline sm:min-h-0">
+        <NuxtLink v-if="threadLink && !phone" :to="threadLink" class="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline sm:min-h-0">
           {{ t('fleet.mocks.backToThread') }}
         </NuxtLink>
-        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          <h1 class="min-w-0 break-words text-xl font-semibold">{{ mock.title }}</h1>
-          <div class="w-full sm:w-72">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="min-w-0 font-semibold max-sm:flex-1 max-sm:truncate max-sm:text-lg sm:break-words sm:text-xl">{{ mock.title }}</h1>
+          <!-- On a phone only the number shows; the list still opens with the full names. -->
+          <div class="relative w-20 sm:w-72">
             <FleetNativeSelect
               :model-value="version === null ? '' : String(version)"
               :options="versionOptions"
               :aria-label="t('fleet.mocks.version')"
               testid="mock-version-select"
+              class="max-sm:appearance-none max-sm:text-transparent max-sm:[&>option]:text-foreground"
               @update:model-value="(value: string) => selectVersion(Number(value))"
             />
+            <span v-if="phone && version !== null" aria-hidden="true" class="pointer-events-none absolute inset-0 flex items-center justify-center gap-1 text-sm font-medium">
+              v{{ version }}<ChevronDown class="h-4 w-4" />
+            </span>
           </div>
-          <Button v-if="newVersion !== null" data-testid="mock-new-version" size="sm" @click="selectVersion(newVersion)">
+          <Button v-if="newVersion !== null" data-testid="mock-new-version" size="sm" class="max-sm:order-1 max-sm:w-full" @click="selectVersion(newVersion)">
             {{ t('fleet.mocks.newVersion', { n: newVersion }) }}
           </Button>
-          <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <div
+            data-testid="mock-actions"
+            class="flex items-center gap-2 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:px-4 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))] max-sm:pt-2 sm:ml-auto sm:flex-wrap max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2 max-sm:[&>button]:whitespace-normal max-sm:[&>button]:leading-tight"
+          >
             <Button
               v-if="canWrite"
               ref="commentButton"
@@ -188,38 +216,25 @@ const threadLink = computed(() => mock.value ? api.threadLink : null)
             >
               {{ t('fleet.mocks.comments.comment') }}
             </Button>
-            <Button v-if="canWrite" data-testid="mock-send" type="button" size="sm" :disabled="sendDisabled" @click="review.send()">
-              {{ allPending ? t('fleet.mocks.send.again') : t('fleet.mocks.send.button', { n: unsent.length }) }}
-            </Button>
             <Button data-testid="mock-comments-toggle" type="button" variant="outline" size="sm" class="sm:hidden" :aria-expanded="sheetOpen" @click="sheetOpen = !sheetOpen">
               {{ t('fleet.mocks.comments.button', { n: openCount }) }}
             </Button>
-            <MockManageMenu
-              :api="api"
-              :mock="mock"
-              :can-manage="canManage"
-              :comment-count="commentCount"
-              :repos="liveRepos"
-              :closed-repos="closedRepos"
-              :reload="refresh"
-              :deleted="review.discardAll"
-              :reload-repos="reloadRepos"
-            />
+            <Button v-if="canWrite" data-testid="mock-send" type="button" size="sm" :disabled="sendDisabled" @click="review.send()">
+              {{ allPending ? t('fleet.mocks.send.again') : t(phone ? 'fleet.mocks.send.short' : 'fleet.mocks.send.button', { n: unsent.length }) }}
+            </Button>
           </div>
+          <!-- One menu for both layouts, so that turning the screen keeps an open dialog. -->
+          <MockManageMenu v-slot="{ choose }" v-bind="manageProps" :phone="phone">
+            <MockLiveSwitch v-bind="liveProps" part="controls" class="border-t border-border py-3" @toggle="live.toggle" @follow="setFollow" />
+            <MockOptionRow v-if="approvalBar?.withdrawable" data-testid="mock-withdraw" @click="choose(() => approvalBar?.withdraw())">
+              {{ t('fleet.mocks.approval.withdraw') }}
+            </MockOptionRow>
+            <MockOptionRow v-if="threadLink" data-testid="mock-back-to-thread" @click="choose(backToThread)">
+              {{ t('fleet.mocks.backToThread') }}
+            </MockOptionRow>
+          </MockManageMenu>
         </div>
-        <MockLiveSwitch
-          :available="live.available.value"
-          :on="live.on.value"
-          :status="live.status.value"
-          :refusal="live.refusal.value"
-          :cost-usd="cost?.costUsd ?? null"
-          :max-cost-usd="cost?.maxCostUsd ?? null"
-          :turned-off="live.turnedOff.value"
-          :follow="follow"
-          :waiting-version="followWaiting"
-          @toggle="live.toggle"
-          @follow="(value: boolean) => (follow = value)"
-        />
+        <MockLiveSwitch v-bind="liveProps" :part="phone ? 'status' : 'all'" @toggle="live.toggle" @follow="setFollow" />
         <p v-if="targetNames" data-testid="mock-targets-line" class="break-words text-sm text-muted-foreground">
           {{ t('fleet.mocks.targets.publishedTo', { names: targetNames }) }}
         </p>
@@ -228,6 +243,8 @@ const threadLink = computed(() => mock.value ? api.threadLink : null)
         </p>
         <MockApprovalBar
           v-if="api.features.approval"
+          ref="approvalBar"
+          :phone="phone"
           :api="api"
           :mock="mock"
           :version="version"
@@ -251,17 +268,19 @@ const threadLink = computed(() => mock.value ? api.threadLink : null)
           <template v-else-if="mock">
             <FleetMocksMockFrame
               :html="html"
-              :width="width"
+              :width="phone ? 'fit' : width"
               :title="mock.title"
               :commenting="commenting"
               :pins="pinned.pins"
               :restore-scroll="restoreScroll"
+              :phone="phone"
               @pick="review.onPick"
               @pin="review.onPin"
               @placed="review.onPlaced"
               @scrolled="onScrolled"
             />
-            <div role="group" :aria-label="t('fleet.mocks.width')" class="flex flex-wrap items-center justify-center gap-1 text-sm text-muted-foreground">
+            <!-- Every preset is at least as wide as a phone, so there they would all look the same. -->
+            <div v-if="!phone" role="group" :aria-label="t('fleet.mocks.width')" class="flex flex-wrap items-center justify-center gap-1 text-sm text-muted-foreground">
               <span class="mr-1">{{ t('fleet.mocks.width') }}</span>
               <Button
                 v-for="option in widths"
