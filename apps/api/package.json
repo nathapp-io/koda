@@ -33,7 +33,8 @@
     "kb:eval": "bun scripts/kb-eval.ts",
     "policy:gates": "bun scripts/policy-gates-runner.ts",
     "postinstall": "[ ! -f prisma/schema.prisma ] || prisma generate",
-    "type-check:spec": "tsc -p tsconfig.spec.json",
+    "type-check:spec": "bun scripts/type-check-spec.ts",
+    "type-check:spec:all": "tsc -p tsconfig.spec.json",
     "lint:report": "oxlint src test -f unix --quiet --max-warnings=0"
   },
   "dependencies": {
