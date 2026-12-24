@@ -151,6 +151,55 @@ Open points:
 - The `UI impact` value also decides the default mock targets, so a line the parser reads as missing can widen where a
   mock goes.
 
+### Build amendments (mock-live-edit, 2026-12-24)
+
+What was built for feature 3 (section 5.9, ruling M-7); all are Claude's calls.
+
+- **The switch** is per viewer and per mock and is remembered in the browser. It is offered only to someone who may
+  comment and may send in the thread, on a mock and a thread that are not archived. It turns itself off when that stops
+  being true, with a line saying the comments are saved if some were still waiting to be sent.
+- **What a live send carries.** It uses the "Send to agent" route with `{ mine: true }`: the unsent comments the person
+  wrote, and those they were the last person to reply to, edit or reopen. Two new columns on `MockComment` record that
+  last person; only people are recorded, not agents.
+- **What counts as a save:** a new comment, a reply, an edit or a reopen by the person.
+- **Nothing to send** answers success with zero sent, so the web can tell it from a refusal. Every other failure is
+  shown as not sent, and the comments stay saved.
+- **An open turn.** Comments saved while the thread has an open turn are held in the page and sent as one message when
+  it ends. A send into a running turn is queued by the API in any case, which is the backstop when the page's view is
+  stale.
+- **Approval.** Nothing more is sent while a live send is held for approval, and the wait is tied to the comments that
+  send covered. A rejected request leaves the status "waiting" until the switch is turned off, or the comments are sent
+  another way, resolved or deleted.
+- **Off and on again.** While a send made before the switch was turned off is unanswered, nothing new is sent.
+- **The open-turn fact** is `MockDto.threadTurnOpen`; a list answer always carries `false`.
+- **"Agent is working on this"** is derived in the web (sent, open, no agent or assistant reply since, turn open). It can
+  overstate when the open turn is about something else.
+- **"Follow latest"** is on by default while live edit is on. A new version is shown at once unless a composer is open,
+  a reply or edit box has typed text or the focus, or an element is being picked. A step back made by hand is respected
+  until a newer version arrives.
+- **Scroll position** travels in two numbers-only frame messages (`scroll`, `restoreScroll`), rate-limited, restored
+  once after a new document's `ready`, and only for a followed switch. A mock's script can forge its own position;
+  nothing else uses the value. The sandbox, the content policy and the document builder are unchanged.
+- **The agent instruction** for a message that lists mock comments: change what each asks, reply to it in one line, and
+  resolve it when the change answers it.
+
+Not built, or different from section 5.9:
+
+- "Only the live editor's own comments are sent" is wider: a comment by someone else goes too when the editor was the
+  last to reply to, edit or reopen it, and the editor's older unsent comments on the mock go along.
+- The held comments are page memory only: a reload or leaving the page forgets that they were waiting. They stay saved
+  and unsent.
+- The viewer has no stop control of its own; a turn is stopped from the thread, as before.
+- The cost beside the switch comes from the thread's own cost and cap fields, and is hidden while they cannot be read.
+
+Open points:
+
+- A duplicate delivery is still possible for an agent principal's overlapping held sends (true before this feature).
+- Only the window's scroll position is kept, not that of a scrolling container inside the mock.
+- A turn started from another surface is learned late by the viewer, so a live send may be queued behind it.
+- A comment started at the instant a followed version is selected is anchored to the new version while its frame is
+  still loading.
+
 ## 2. Goals, non-goals, anti-goals
 
 Goals
