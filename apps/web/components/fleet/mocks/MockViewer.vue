@@ -201,7 +201,7 @@ const setFollow = (value: boolean): void => { follow.value = value }
           </Button>
           <div
             data-testid="mock-actions"
-            class="flex items-center gap-2 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:px-4 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))] max-sm:pt-2 sm:ml-auto sm:flex-wrap max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2"
+            class="flex items-center gap-2 max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-20 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:px-4 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))] max-sm:pt-2 sm:ml-auto sm:flex-wrap max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2 max-sm:[&>button]:whitespace-normal max-sm:[&>button]:leading-tight"
           >
             <Button
               v-if="canWrite"
