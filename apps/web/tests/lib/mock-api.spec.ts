@@ -22,6 +22,8 @@ describe('projectMockApi', () => {
     expect(api.events).toBe('/api/projects/acme/threads/th1/events')
     expect(api.threadLink).toBe('/acme/threads/th1')
     expect(api.listLink).toBe('/acme/mocks')
+    expect(api.threadList).toBe('/projects/acme/threads/th1/mocks')
+    expect(api.viewer('m1', 2)).toBe('/acme/mocks/m1?v=2')
     expect(api.inboxSlug).toBe('acme')
     expect(api.notFoundLink).toBeNull()
     expect(api.sendApprovalKey).toBe('thread.message.send')
@@ -32,6 +34,7 @@ describe('projectMockApi', () => {
     let threadId: string | null = null
     const lazy = projectMockApi('acme', () => threadId)
     expect([lazy.events, lazy.threadLink]).toEqual(['', ''])
+    expect(lazy.threadList).toBe('')
     threadId = 'th9'
     expect([lazy.events, lazy.threadLink]).toEqual(['/api/projects/acme/threads/th9/events', '/acme/threads/th9'])
   })
@@ -61,6 +64,8 @@ describe('workspaceMockApi', () => {
     expect(api.features).toEqual({ approval: false, targets: false, publishHint: false })
     expect(api.events).toBe('/api/threads/th1/events')
     expect(api.threadLink).toBe('/threads/th1')
+    expect(api.threadList).toBe('/threads/th1/mocks')
+    expect(api.viewer('m/1', 2)).toBe('/threads/th1/mocks/m%2F1?v=2')
     expect(api.notFoundLink).toBe('/threads/th1')
     expect(api.sendApprovalKey).toBe('thread.workspace.message.send')
   })

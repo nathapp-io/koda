@@ -37,6 +37,21 @@ export interface MockApi {
   /** The permission key a held send answers with. */
   sendApprovalKey: string
   features: MockApiFeatures
+  /** The mocks of the thread; empty until the thread is known. */
+  readonly threadList: string
+  /** The viewer page of one version of a mock. */
+  viewer: (id: string, version: number) => string
+}
+
+/** What a thread page needs to link to its mocks. */
+export type MockLinks = Pick<MockApi, 'viewer' | 'features'>
+
+/** The links of a project thread's mocks, which need no thread id. */
+export function projectMockLinks(slug: string): MockLinks {
+  return {
+    viewer: (id, version) => `${apiPath`/${slug}/mocks/${id}`}?v=${version}`,
+    features: { approval: true, targets: true, publishHint: true },
+  }
 }
 
 /** Every route of one mock, under the path of its mocks collection. */
@@ -72,7 +87,11 @@ export function projectMockApi(slug: string, threadId: string | (() => string | 
     notFoundLink: null,
     inboxSlug: slug,
     sendApprovalKey: 'thread.message.send',
-    features: { approval: true, targets: true, publishHint: true },
+    get threadList() {
+      const id = thread()
+      return id ? apiPath`/projects/${slug}/threads/${id}/mocks` : ''
+    },
+    ...projectMockLinks(slug),
   }
 }
 
@@ -89,5 +108,7 @@ export function workspaceMockApi(threadId: string): MockApi {
     inboxSlug: null,
     sendApprovalKey: 'thread.workspace.message.send',
     features: { approval: false, targets: false, publishHint: false },
+    threadList: apiPath`/threads/${threadId}/mocks`,
+    viewer: (id, version) => `${apiPath`/threads/${threadId}/mocks/${id}`}?v=${version}`,
   }
 }

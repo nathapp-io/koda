@@ -4,6 +4,7 @@ import { mountSfc, textOf, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import { mockDto, mockVersion } from '../helpers/mock-fixtures'
+import { projectMockLinks } from '~/lib/mock-api'
 import type { MockDto } from '~/lib/mock-types'
 
 const panelFile = webFile('components', 'fleet', 'threads', 'ThreadSpecPanel.vue')
@@ -118,7 +119,7 @@ describe('approved chip', () => {
   const approved = () => mockDto({ approvedVersion: 1 })
 
   const mountCard = (mock: MockDto): Mounted => mountSfc(webFile('components', 'fleet', 'threads', 'ThreadMockCard.vue'), {
-    props: { slug: 'web', mock, version: mockVersion(2) },
+    props: { to: '/web/mocks/mk1?v=2', approval: true, mock, version: mockVersion(2) },
     components: uiStubs,
     globals: { useI18n: enI18n },
   })
@@ -140,7 +141,7 @@ describe('approved chip', () => {
 
   test('is on the list row of an approved mock only', () => {
     const app = mountSfc(webFile('components', 'fleet', 'threads', 'ThreadMocksList.vue'), {
-      props: { slug: 'web', mocks: [approved(), mockDto({ id: 'mk2' })] },
+      props: { viewer: projectMockLinks('web').viewer, approval: true, mocks: [approved(), mockDto({ id: 'mk2' })] },
       components: uiStubs,
       globals: { useI18n: enI18n },
       alias: { '~/lib/local-dates': { useLocalDates: () => ({ dateTime: (value: string) => value }) } },
@@ -148,6 +149,35 @@ describe('approved chip', () => {
     const [first, second] = app.find('[data-testid="thread-mock-row"]').map(row => textOf(row))
     expect(first).toContain('Approved v1')
     expect(second).not.toContain('Approved')
+    app.unmount()
+  })
+})
+
+describe('a door with no approval', () => {
+  const approved = mockDto({ approvedVersion: 1 })
+  const globals = { useI18n: enI18n }
+
+  test('shows no chip on the card, and does not describe the card with one', () => {
+    const app = mountSfc(webFile('components', 'fleet', 'threads', 'ThreadMockCard.vue'), {
+      props: { to: '/threads/th1/mocks/mk1?v=2', approval: false, mock: approved, version: mockVersion(2) },
+      components: uiStubs,
+      globals,
+    })
+    expect(app.one('[data-testid="mock-approved-chip"]')).toBeUndefined()
+    const described = String(one(app, '[data-testid="thread-mock-card"]').props['aria-describedby'] ?? '')
+    // The note only.
+    expect(described.split(' ').filter(Boolean)).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('shows no chip on the list row', () => {
+    const app = mountSfc(webFile('components', 'fleet', 'threads', 'ThreadMocksList.vue'), {
+      props: { viewer: (id: string) => `/x/${id}`, approval: false, mocks: [approved] },
+      components: uiStubs,
+      globals,
+      alias: { '~/lib/local-dates': { useLocalDates: () => ({ dateTime: (value: string) => value }) } },
+    })
+    expect(textOf(one(app, '[data-testid="thread-mock-row"]'))).not.toContain('Approved')
     app.unmount()
   })
 })

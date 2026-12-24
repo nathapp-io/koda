@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { useStartNow } from '~/composables/useStartNow'
+import FleetThreadsThreadMocksPanel from '~/components/fleet/threads/ThreadMocksPanel.vue'
+import { workspaceMockApi } from '~/lib/mock-api'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import { moveConfirmCopy } from '~/lib/thread-move'
 import type { ThreadApprovalDecision, ThreadWebTrust } from '~/lib/thread-types'
@@ -90,6 +92,12 @@ const discardAuthority = computed(() => ({
   anyRow: globalPermissions.permissions.value.has('thread.workspace.message.send'),
   ownRow: globalPermissions.permissions.value.hasOwn('thread.workspace.message.send'),
 }))
+/** The thread's mocks, read with the global key and followed on the controller's stream. */
+const mockApi = workspaceMockApi(threadId)
+const { mocks } = useThreadMocks(mockApi, {
+  allowed: () => globalPermissions.permissions.value.has('mock.workspace.read'),
+  subscribe: controller.onThreadChange,
+})
 const uploadPath = '/thread-images'
 const imageBasePath = `/threads/${encodeURIComponent(threadId)}/images`
 
@@ -202,6 +210,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
       </div>
       <FleetThreadsThreadKodaToolsNotice class="shrink-0" :thread="controller.thread.value" />
       <FleetThreadsThreadQueuedNotice class="shrink-0" :thread="controller.thread.value" :busy="freeingSlot" :can-stop="canStopQueuedHolder" @start-now="startNow" />
+      <FleetThreadsThreadMocksPanel class="shrink-0" :viewer="mockApi.viewer" :approval="mockApi.features.approval" :mocks="mocks" />
       <!-- R3-58: the detail can arrive before the transcript; without this the thread reads as empty. -->
       <LoadingState
         v-if="controller.transcriptLoading.value && controller.messages.value.length === 0"
@@ -217,6 +226,8 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :slug="controller.thread.value.homeProject?.slug ?? ''"
         :image-base-path="imageBasePath"
         :discard-authority="discardAuthority"
+        :mocks="mocks"
+        :mock-links="mockApi"
         @answer="onAnswer"
         @discard="onDiscardMessage"
       />

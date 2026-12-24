@@ -9,6 +9,7 @@ import type { AskTarget, SpecPanelTab } from '~/lib/thread-spec-panel'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 import { flowStatusShortKey } from '~/lib/thread-flow-status'
 import FleetThreadsThreadMocksList from '~/components/fleet/threads/ThreadMocksList.vue'
+import { projectMockLinks } from '~/lib/mock-api'
 import type { MockDto } from '~/lib/mock-types'
 import type { FlowStatusKind } from '~/lib/thread-flow-status'
 
@@ -48,6 +49,7 @@ watch(selectedRepoId, (repoId) => { emit('update:repoId', repoId) })
 const selected = computed(() =>
   worktrees.value.find(worktree => worktree.repoId === selectedRepoId.value) ?? worktrees.value[0] ?? null)
 
+const mockLinks = computed(() => projectMockLinks(props.slug))
 const { latest, baseline, loading, failed, select } = useThreadSpecVersions(props.slug, props.thread.id)
 
 /**
@@ -251,7 +253,7 @@ function chooseWorktree(repoId: string): void {
     </div>
 
     <div v-else-if="activeTab === 'mocks'" role="tabpanel" class="min-w-0" data-testid="spec-pane-mocks">
-      <FleetThreadsThreadMocksList :slug="props.slug" :mocks="props.mocks" />
+      <FleetThreadsThreadMocksList :viewer="mockLinks.viewer" :approval="mockLinks.features.approval" :mocks="props.mocks" />
     </div>
 
     <div v-else role="tabpanel" class="flex min-w-0 flex-col gap-3" data-testid="spec-pane-flow">

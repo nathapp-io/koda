@@ -29,6 +29,8 @@ export interface WorkspaceThreadController extends ThreadController {
   transcriptLoading: Ref<boolean>
   /** Load the thread, recording a failure in `loadFailed` instead of rejecting (the page's retry). */
   loadThread: () => Promise<void>
+  /** Hear the stream's `thread` and resync events, for what the page reads beside the thread. Returns the unsubscribe. */
+  onThreadChange: (listener: () => void) => () => void
 }
 
 /** The workspace thread page's controller: thread/messages/live state, optimistic send and actions. */
@@ -38,6 +40,12 @@ export function useWorkspaceThread(threadId: string): WorkspaceThreadController 
   // True between onMounted and onBeforeUnmount; guards the load()/start() chain so an unmount
   // that races the in-flight load cannot reopen the stream after stop().
   let mounted = false
+  let changeListeners: readonly (() => void)[] = []
+  const onThreadChange = (listener: () => void): (() => void) => {
+    changeListeners = [...changeListeners, listener]
+    return () => { changeListeners = changeListeners.filter(entry => entry !== listener) }
+  }
+  const changed = (): void => { changeListeners.forEach(listener => listener()) }
   const controller = createThreadController({
     api: $api,
     threadId,
@@ -45,7 +53,17 @@ export function useWorkspaceThread(threadId: string): WorkspaceThreadController 
     openStream: (handlers) =>
       createThreadEventStream(
         apiPath`/api/threads/${threadId}/events`,
-        handlers,
+        {
+          ...handlers,
+          onThread: (event) => {
+            handlers.onThread?.(event)
+            changed()
+          },
+          onResync: () => {
+            handlers.onResync()
+            changed()
+          },
+        },
         {
           // US-009: the tab's one physical connection; the mux turns this URL into its workspace-thread channel.
           createEventSource: (url) => useLiveMux().createEventSource(url),
@@ -97,5 +115,5 @@ export function useWorkspaceThread(threadId: string): WorkspaceThreadController 
     controller.stop()
   })
 
-  return { ...controller, loadFailed, transcriptLoading, loadThread }
+  return { ...controller, loadFailed, transcriptLoading, loadThread, onThreadChange }
 }
