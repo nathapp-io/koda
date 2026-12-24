@@ -433,13 +433,18 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     rows: ReadonlyArray<{ id: string; worktrees?: ReadonlyArray<DigestedWorktree> }>,
   ): Promise<ReadonlyMap<string, ReadonlyMap<string, string>>> {
     const threads = rows
-      .map(({ id, worktrees }) => ({ id, live: (worktrees ?? []).filter((worktree) => !worktree.removedAt) }))
+      .map(({ id, worktrees }) => ({
+        id,
+        // Every worktree, removed ones included: the target rule reads what a removed one declared.
+        all: (worktrees ?? []).map(({ repoId, latestSpecUiImpact, removedAt }) => ({ repoId, latestSpecUiImpact, removedAt: removedAt ?? null })),
+        live: (worktrees ?? []).filter((worktree) => !worktree.removedAt),
+      }))
       .filter((thread) => thread.live.length > 0);
     if (threads.length === 0) return new Map();
     const approved = await readApprovedMocks(this.prisma.client, threads.map((thread) => thread.id));
-    return new Map(threads.map(({ id, live }) => {
+    return new Map(threads.map(({ id, all, live }) => {
       const mocks = approved.filter((mock) => mock.threadId === id);
-      return [id, new Map(live.map((worktree) => [worktree.repoId, mockSetOf(mocksForWorktree(mocks, worktree, live)).sha256]))];
+      return [id, new Map(live.map((worktree) => [worktree.repoId, mockSetOf(mocksForWorktree(mocks, worktree, all)).sha256]))];
     }));
   }
 
@@ -473,13 +478,14 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   async committedMockSlugs(threadId: string, repoId: string): Promise<string[]> {
-    const live = await this.prisma.client.threadWorktree.findMany({
-      where: { threadId, removedAt: null },
-      select: { repoId: true, latestSpecUiImpact: true, publishedMockSetSha256: true },
+    // Every worktree, removed ones included: the target rule reads what a removed one declared.
+    const worktrees = await this.prisma.client.threadWorktree.findMany({
+      where: { threadId },
+      select: { repoId: true, latestSpecUiImpact: true, publishedMockSetSha256: true, removedAt: true },
     });
-    const worktree = live.find((row) => row.repoId === repoId);
+    const worktree = worktrees.find((row) => row.repoId === repoId && row.removedAt === null);
     if (!worktree || !mockCommitted(worktree)) return [];
-    const set = mockSetOf(mocksForWorktree(await readApprovedMocks(this.prisma.client, [threadId]), worktree, live));
+    const set = mockSetOf(mocksForWorktree(await readApprovedMocks(this.prisma.client, [threadId]), worktree, worktrees));
     // The committed files are those of the published set; once it has changed, their names are not known here.
     return set.sha256 === worktree.publishedMockSetSha256 ? set.mocks.map((mock) => mock.slug) : [];
   }
@@ -499,9 +505,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
 
   /** mock-publish: what a publish into a live session does about the mocks of its worktree of `repoId`. */
   private async publishMockPlan(thread: { id: string; worktrees?: ThreadWorktreeRow[] }, repoId: string, supported: boolean): Promise<PublishMockPlan | null> {
-    const live = (thread.worktrees ?? []).filter((worktree) => !worktree.removedAt);
-    const row = live.find((worktree) => worktree.repoId === repoId);
-    const approved = mocksForWorktree(await readApprovedMocks(this.prisma.client, [thread.id]), { repoId }, live);
+    const worktrees = (thread.worktrees ?? []).map((worktree) => ({ ...worktree, removedAt: worktree.removedAt ?? null }));
+    const row = worktrees.find((worktree) => worktree.repoId === repoId && worktree.removedAt === null);
+    const approved = mocksForWorktree(await readApprovedMocks(this.prisma.client, [thread.id]), { repoId }, worktrees);
     return planPublishMocks({ approved, publishedMockSetSha256: row?.publishedMockSetSha256 ?? null, supported });
   }
 

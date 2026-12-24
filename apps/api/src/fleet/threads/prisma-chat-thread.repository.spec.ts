@@ -1629,6 +1629,25 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     expect(threads.map((thread) => thread.worktrees.map((row) => row.mocksAhead))).toEqual([[true, true], [false]]);
   });
 
+  it('a removed worktree whose spec changed UI keeps an undeclared mock away from the live ones', async () => {
+    const mock = { threadId: 'T', version: 1, sha256: 'a'.repeat(64), bytes: 10, targetRepoIds: [] as string[] };
+    const repo = repositoryOf({
+      chatThread: { findMany: vi.fn(async () => [threadRow({ kind: 'PROJECT', worktrees: [
+        worktreeRow({ latestSpecUiImpact: 'changes', removedAt: new Date(0), removedReason: 'pr_done' }),
+        worktreeRow({ id: 'tw2', repoId: 'R2', latestSpecUiImpact: 'none' }),
+      ] })]) },
+      fleetJob: { findMany: vi.fn(async () => []) },
+      user: { findMany: vi.fn(async () => []) },
+      agent: { findMany: vi.fn(async () => []) },
+      $queryRaw: vi.fn(async () => [{ ...mock, id: 'M1', slug: 'inbox' }]),
+    });
+
+    const threads = await repo.list({ kind: 'project', projectId: 'P' }, undefined, 0, 20);
+
+    // Before: the mock fell to R2 once R was removed, so R2 read as having a mock to publish.
+    expect(threads[0]?.worktrees.map((row) => row.mocksAhead)).toEqual([false, false]);
+  });
+
   it('mock-flow-checks: list() marks each worktree against its own set, still from one query', async () => {
     const mock = { threadId: 'T', version: 1, sha256: 'a'.repeat(64), bytes: 10, targetRepoIds: [] as string[] };
     const queryRaw = vi.fn(async () => [
@@ -1690,7 +1709,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     const repoOf = (worktree: Record<string, unknown>, queryRaw: ReturnType<typeof rawOf>) => repositoryOf({
       chatThread: { findFirst: vi.fn(async () => threadRow({ worktrees: [worktreeRow(worktree)] })) },
       fleetJob: { findFirst: vi.fn(async () => null) },
-      threadWorktree: { findMany: vi.fn(async () => [{ repoId: 'R', latestSpecUiImpact: 'changes', publishedMockSetSha256: worktree.publishedMockSetSha256 ?? null }]) },
+      threadWorktree: { findMany: vi.fn(async () => [{ repoId: 'R', latestSpecUiImpact: 'changes', publishedMockSetSha256: worktree.publishedMockSetSha256 ?? null, removedAt: null }]) },
       threadSpecVersion: { findMany: vi.fn(async () => []) },
       $queryRaw: queryRaw,
     });
@@ -1740,8 +1759,8 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
       const queryRaw = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) =>
         strings.join('').includes('ThreadSpecVersion') ? [{ content: specs[String(values[1])] }] : aimed);
       const live = [
-        { repoId: 'R', latestSpecUiImpact: 'changes', publishedMockSetSha256: setOf('inbox') },
-        { repoId: 'R2', latestSpecUiImpact: 'changes', publishedMockSetSha256: setOf('cart') },
+        { repoId: 'R', latestSpecUiImpact: 'changes', publishedMockSetSha256: setOf('inbox'), removedAt: null },
+        { repoId: 'R2', latestSpecUiImpact: 'changes', publishedMockSetSha256: setOf('cart'), removedAt: null },
       ];
       const repo = repositoryOf({
         chatThread: { findFirst: vi.fn(async () => threadRow({ kind: 'PROJECT', worktrees: [
@@ -1782,7 +1801,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     const approved = ['inbox', 'inbox-empty'].map((slug) => ({ ...mock, id: slug, slug }));
     const repo = repositoryOf({
       threadWorktree: { findMany: vi.fn(async () => [{
-        repoId: 'R', latestSpecUiImpact: null,
+        repoId: 'R', latestSpecUiImpact: null, removedAt: null,
         publishedMockSetSha256: mockSetOf(approved.filter((each) => publishedSlugs.includes(each.slug))).sha256,
       }]) },
       $queryRaw: vi.fn(async () => approved),

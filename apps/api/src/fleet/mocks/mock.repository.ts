@@ -1,4 +1,5 @@
 import type { MockScope } from './mock-scope';
+import type { TargetWorktree } from './mock-targets';
 
 /**
  * The `Mock` / `MockVersion` repository contract. A mock is one HTML document of a thread; each stored
@@ -100,11 +101,8 @@ export interface ApprovedMock {
   targetRepoIds: string[];
 }
 
-/** A worktree of a thread that has not been removed, as the target rule reads it. */
-export interface LiveWorktree {
-  repoId: string;
-  latestSpecUiImpact: string | null;
-}
+/** A worktree of a thread, live or removed, as the target rule reads it. */
+export type ThreadTargetWorktree = TargetWorktree;
 
 export interface MockRepository {
   /** The thread a new mock would belong to; null when the project has no such thread. */
@@ -127,7 +125,8 @@ export interface MockRepository {
   listByThread(scope: MockScope, threadId: string): Promise<MockWithVersions[]>;
   /** The thread's ACTIVE mocks with an approved version whose bytes are still stored. */
   listApproved(threadId: string): Promise<ApprovedMock[]>;
-  listLiveWorktrees(threadId: string): Promise<LiveWorktree[]>;
+  /** Every worktree of the thread, removed ones included: the target rule needs what a removed one declared. */
+  listWorktrees(threadId: string): Promise<ThreadTargetWorktree[]>;
   /** The versions whose bytes are still stored, newest first. */
   findUnexpired(mockId: string): Promise<MockVersionRecord[]>;
   markExpired(versionId: string, at: Date): Promise<void>;

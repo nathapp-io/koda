@@ -208,7 +208,8 @@ export class MockManageService {
       && repoIds.every((id) => id.length >= 1 && id.length <= MAX_TARGET_REPO_ID);
     if (!wellFormed) throw new MockException(400, 'mocks.targetInvalid');
     if (repoIds.length === 0) return;
-    const live = new Set((await this.mocks.listLiveWorktrees(threadId)).map((worktree) => worktree.repoId));
+    const live = new Set((await this.mocks.listWorktrees(threadId))
+      .filter((worktree) => worktree.removedAt === null).map((worktree) => worktree.repoId));
     if (!repoIds.every((id) => live.has(id))) throw new MockException(400, 'mocks.targetInvalid');
   }
 

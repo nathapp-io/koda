@@ -90,8 +90,8 @@ class FakeMocks implements MockRepository {
         .filter((v) => v.mockId === m.id && v.version === m.approvedVersion && v.expiredAt === null)
         .map((v) => ({ id: m.id, slug: m.slug, version: v.version, sha256: v.sha256, bytes: v.bytes, targetRepoIds: m.targetRepoIds })));
   }
-  async listLiveWorktrees() {
-    return this.liveWorktrees;
+  async listWorktrees() {
+    return this.liveWorktrees.map((worktree) => ({ removedAt: null, ...worktree }));
   }
   async findUnexpired(mockId: string) {
     return this.newestFirst(mockId).filter((v) => v.expiredAt === null);

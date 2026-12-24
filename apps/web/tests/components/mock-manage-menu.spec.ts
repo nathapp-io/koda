@@ -288,9 +288,9 @@ describe('MockManageMenu: target repositories', () => {
   const API = { repoId: 'r1', name: 'acme/api' }
   const WEB = { repoId: 'r2', name: 'acme/web' }
   const repos = [API, WEB]
-  const EXPLAIN = 'With no repository chosen, the mock goes to every repository of the thread whose spec says it changes UI, or to all of them when none says so.'
+  const EXPLAIN = 'With no repository chosen, the mock goes to every repository of the thread whose spec says it changes UI, or to all of them when none says so. A repository that is no longer open in the thread still counts as having said so.'
   const REMOVAL = "A repository that no longer gets this mock has its file removed at that repository's next publish."
-  const GONE = 'The repositories this mock was aimed at are no longer open in the thread.'
+  const GONE = 'The repositories this mock was aimed at are no longer open in the thread, so it is published to none. Choose a repository, or save with none chosen to use the default.'
 
   const isChecked = (app: Mounted, id: string): unknown => byTestId(app, id).props.checked
   const toggle = async (app: Mounted, repoId: string, checked: boolean): Promise<void> => {
