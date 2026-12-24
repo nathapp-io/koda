@@ -125,9 +125,8 @@ const threadLink = computed(() => mock.value ? api.threadLink : null)
       <p data-testid="mock-not-found" class="py-12 text-center text-muted-foreground">
         {{ t('fleet.mocks.notFound') }}
       </p>
-      <!-- A workspace mock is reached only from its thread, which is known without the mock. -->
-      <div v-if="api.kind === 'workspace'" class="text-center">
-        <NuxtLink :to="api.threadLink" class="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline sm:min-h-0">
+      <div v-if="api.notFoundLink" class="text-center">
+        <NuxtLink :to="api.notFoundLink" class="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline sm:min-h-0">
           {{ t('fleet.mocks.backToThread') }}
         </NuxtLink>
       </div>

@@ -63,6 +63,8 @@ const { FleetNativeSelect: _stubbed, ...stubs } = uiStubs
 interface Setup {
   permissions?: string[]
   comments?: MockCommentDto[]
+  /** Read on every comment list request, for a list that changes under the page. */
+  listComments?: () => MockCommentDto[]
   dto?: MockDto
   getMock?: () => Promise<MockDto>
   send?: () => Promise<unknown>
@@ -73,7 +75,7 @@ async function mountPage(setup: Setup = {}) {
   const comments = setup.comments ?? []
   const get = jest.fn(async (path: string, _options?: Record<string, unknown>): Promise<unknown> => {
     if (/\/versions\/\d+\/content$/.test(path)) return '<p>workspace</p>'
-    if (path.endsWith('/comments')) return comments
+    if (path.endsWith('/comments')) return setup.listComments?.() ?? comments
     if (path === '/threads/th1') return { costUsd: '0.5', maxCostUsd: '5' }
     return setup.getMock ? setup.getMock() : setup.dto ?? mockDto()
   })
@@ -172,14 +174,17 @@ describe('workspace mock viewer page', () => {
     expect(post).toHaveBeenCalledWith(`${BASE}/comments/send`, {})
   })
 
-  test('takes a held answer under the workspace key as held, not as sent', async () => {
+  test('takes a held answer under the workspace key as held, and links its request in the global inbox', async () => {
+    let held = false
     const { app } = await mountPage({
-      comments: [comment('c1', { mockId: 'm1' })],
-      send: async () => ({ id: 'req1', permissionKey: 'thread.workspace.message.send', status: 'pending' }),
+      listComments: () => [comment('c1', { mockId: 'm1', pendingSend: held })],
+      send: async () => {
+        held = true
+        return { id: 'req1', permissionKey: 'thread.workspace.message.send', status: 'pending' }
+      },
     })
     await click(byTestId(app, 'mock-send'))
-    // The comment list of this fake marks nothing pending, so a held send leaves no notice; a sent one would.
-    expect(maybe(app, 'mock-send-notice')).toBeUndefined()
+    expect(byTestId(app, 'mock-send-pending-link').props.to).toBe('/approvals?id=req1')
   })
 
   test('subscribes to the workspace thread stream and reads the mock again on its events', async () => {

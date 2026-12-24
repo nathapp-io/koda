@@ -676,7 +676,7 @@ describe('US-006 AC-7..AC-9: pages/threads/[id].vue — send and archive', () =>
       real: true,
       sendAnswer: () => ({
         id: 'approval-thread.message.send',
-        permissionKey: 'thread.message.send',
+        permissionKey: 'thread.workspace.message.send',
         projectId: 'p1',
         actorType: 'USER',
         actorId: 'u1',
@@ -712,7 +712,7 @@ describe('US-006 AC-7..AC-9: pages/threads/[id].vue — send and archive', () =>
       real: true,
       sendAnswer: () => ({
         id: 'approval-workspace-send',
-        permissionKey: 'thread.message.send',
+        permissionKey: 'thread.workspace.message.send',
         projectId: 'p1',
         actorType: 'USER',
         actorId: 'u1',
@@ -749,7 +749,7 @@ describe('US-006 AC-7..AC-9: pages/threads/[id].vue — send and archive', () =>
       real: true,
       sendAnswer: () => ({
         id: 'approval-workspace-send',
-        permissionKey: 'thread.message.send',
+        permissionKey: 'thread.workspace.message.send',
         projectId: 'p1',
         actorType: 'USER',
         actorId: 'u1',

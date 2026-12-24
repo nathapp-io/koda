@@ -30,6 +30,8 @@ export interface MockApi {
   readonly threadLink: string
   /** The list the mock is in; null where there is none. */
   listLink: string | null
+  /** Where to go back to from a mock that is not there; null where that is not known without the mock. */
+  notFoundLink: string | null
   /** The project whose approvals inbox holds a held send; null for the global inbox. */
   inboxSlug: string | null
   /** The permission key a held send answers with. */
@@ -67,6 +69,7 @@ export function projectMockApi(slug: string, threadId: string | (() => string | 
       return id ? apiPath`/${slug}/threads/${id}` : ''
     },
     listLink: apiPath`/${slug}/mocks`,
+    notFoundLink: null,
     inboxSlug: slug,
     sendApprovalKey: 'thread.message.send',
     features: { approval: true, targets: true, publishHint: true },
@@ -82,6 +85,7 @@ export function workspaceMockApi(threadId: string): MockApi {
     events: apiPath`/api/threads/${threadId}/events`,
     threadLink: apiPath`/threads/${threadId}`,
     listLink: null,
+    notFoundLink: apiPath`/threads/${threadId}`,
     inboxSlug: null,
     sendApprovalKey: 'thread.workspace.message.send',
     features: { approval: false, targets: false, publishHint: false },
