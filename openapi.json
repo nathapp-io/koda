@@ -32687,6 +32687,13 @@
             "nullable": true,
             "description": "The notice before a flow start: the published spec changes UI (`changes`) or does not say (`undeclared`) and no mock is committed; null when there is none"
           },
+          "mockRefsUnnamed": {
+            "description": "The committed mock paths the published spec does not name (a notice before a flow start, never a gate); empty on reads that do not look it up, such as the thread list",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "removedAt": {
             "type": "string",
             "nullable": true,
@@ -32737,6 +32744,7 @@
           "mocksAhead",
           "mockSkipReason",
           "uiMockGap",
+          "mockRefsUnnamed",
           "removedAt",
           "removedReason",
           "createdAt",

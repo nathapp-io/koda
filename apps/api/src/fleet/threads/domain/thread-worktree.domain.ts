@@ -88,6 +88,11 @@ export interface ThreadWorktreeRecord {
    * draft is not the published one, such a read takes the published spec as undeclared.
    */
   uiMockGap: UiMockGap | null;
+  /**
+   * #765: the committed mock paths the published spec does not name. A notice beside `uiMockGap`, never a gate. Empty
+   * where the read did not look it up (every read but the one thread a person opens) and for a removed worktree.
+   */
+  mockRefsUnnamed: string[];
   specRefusal: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null;
   createdAt: Date;
   updatedAt: Date;
@@ -194,6 +199,7 @@ export function mapThreadWorktree(
   row: ThreadWorktreeRow,
   currentMockSet: string | null,
   publishedUiImpact: SpecUiImpact | null = null,
+  mockRefsUnnamed: readonly string[] = [],
 ): ThreadWorktreeRecord {
   const {
     repo, lastWrite, removedAt: storedRemovedAt, removedReason: storedRemovedReason,
@@ -231,6 +237,7 @@ export function mapThreadWorktree(
       && mocksAhead(currentMockSet, { publishedMockSetSha256, mockSkipSetSha256: null })
       ? mockSkipReason : null,
     uiMockGap: uiMockGapFor(row, publishedUiImpact),
+    mockRefsUnnamed: removedAt === null ? [...mockRefsUnnamed] : [],
   };
 }
 

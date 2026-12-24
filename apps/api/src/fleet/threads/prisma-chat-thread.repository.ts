@@ -55,7 +55,7 @@ import { readApprovalDecision, type ThreadWebTrustInput } from './thread-decisio
 import { readApprovedMocks } from '../mocks/approved-mocks.queries';
 import { mockSetOf } from '../mocks/mock-set';
 import { mocksForWorktree } from '../mocks/mock-targets';
-import { mockCommitted } from '../flows/flow-mock-gap';
+import { mockCommitted, unnamedMockPaths } from '../flows/flow-mock-gap';
 import { toSpecUiImpact, type SpecUiImpact } from './domain/spec-ui-impact';
 import { isRetryableMockSkip } from '../mocks/mock-skip';
 import { planPublishMocks, type PublishMockPlan } from '../mocks/publish-mocks';
@@ -512,7 +512,26 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   ): Promise<ChatThreadRecord> {
     const digests = await this.mockSetDigests([row]);
     const uiImpacts = await this.publishedUiImpacts([row]);
-    return this.mapThread(row, activeJob, { mockSets: digests.get(row.id) ?? null, uiImpacts });
+    const unnamedMocks = await this.unnamedMocks(row);
+    return this.mapThread(row, activeJob, { mockSets: digests.get(row.id) ?? null, uiImpacts, unnamedMocks });
+  }
+
+  /**
+   * #765: by worktree id, the committed mock paths its published spec does not name. Only the one thread a person
+   * opens asks, and only for a live worktree with a published spec and a committed mock, so most reads add no query.
+   */
+  private async unnamedMocks(
+    row: { id: string; worktrees?: ThreadWorktreeRow[] },
+  ): Promise<ReadonlyMap<string, string[]>> {
+    const wanted = (row.worktrees ?? []).filter((worktree) => !worktree.removedAt && worktree.specPublished && mockCommitted(worktree));
+    const unnamed = new Map<string, string[]>();
+    // One after another: some callers map inside a transaction, which has one connection.
+    for (const worktree of wanted) {
+      const slugs = await this.committedMockSlugs(row.id, worktree.repoId);
+      const spec = slugs.length === 0 ? null : await this.publishedSpecContent(row.id, worktree.repoId);
+      unnamed.set(worktree.id, unnamedMockPaths(spec, worktree.feature, slugs));
+    }
+    return unnamed;
   }
 
   /**
@@ -2214,7 +2233,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   private mapThread(
     row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string }; ticket: ThreadTicketRow | null; worktrees?: ThreadWorktreeRow[] },
     activeJob: { id: string; state: string; requestedByType: string; requestedById: string } | null,
-    options: { omitMcpCatalog?: boolean; mockSets: ReadonlyMap<string, string> | null; uiImpacts: ReadonlyMap<string, SpecUiImpact | null> },
+    options: { omitMcpCatalog?: boolean; mockSets: ReadonlyMap<string, string> | null; uiImpacts: ReadonlyMap<string, SpecUiImpact | null>; unnamedMocks?: ReadonlyMap<string, string[]> },
   ): ChatThreadRecord {
     const storedSession = (row.session as unknown as ThreadSession | null) ?? null;
     const session = options.omitMcpCatalog && storedSession?.mcpCatalog !== undefined
@@ -2247,6 +2266,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // so this stays synchronous; a row read without the include maps to no worktrees rather than failing.
       worktrees: (row.worktrees ?? []).map((worktree) => mapThreadWorktree(
         worktree, options.mockSets?.get(worktree.repoId) ?? null, options.uiImpacts.get(worktree.id) ?? null,
+        options.unnamedMocks?.get(worktree.id) ?? [],
       )),
     };
   }

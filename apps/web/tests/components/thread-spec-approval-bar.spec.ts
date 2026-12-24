@@ -912,3 +912,38 @@ describe('mock-flow-checks: the approval bar and a spec with no mock', () => {
     expect(new Set(disabled).size).toBe(1)
   })
 })
+
+describe('#765: the approval bar and a published spec that does not name a committed mock', () => {
+  const NOTICE = 'An approved mock is committed, and the spec does not name it.'
+  const HINT = 'Ask the agent to name it in each story it covers, then publish again. You can also start as it is.'
+  const PATHS = ['.nax/features/f/mocks/inbox-empty.html', '.nax/features/f/mocks/inbox.html']
+  const one = (app: { one: (selector: string) => FakeNode | undefined }, id: string) => app.one(`[data-testid="${id}"]`)
+
+  test('says so with the paths at the Start step, and changes neither the label nor the body', async () => {
+    const { app, post } = await mount({ rows: [wt('r1', { mockRefsUnnamed: PATHS }), wt('r2')] })
+    const text = app.textOf(one(app, 'bundle-mock-unnamed-r1') as FakeNode)
+    expect(text).toContain(NOTICE)
+    expect(text).toContain(PATHS.join(', '))
+    expect(one(app, 'bundle-mock-unnamed-r2')).toBeUndefined()
+    expect(app.textOf(one(app, 'bundle-mock-unnamed-hint') as FakeNode)).toBe(HINT)
+    expect(app.textOf(one(app, 'bundle-action') as FakeNode)).toBe('Approve & start flow')
+    expect((one(app, 'bundle-action') as FakeNode).props.disabled).toBeFalsy()
+    await click(one(app, 'bundle-action'))
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty('ackNoMock')
+    app.unmount()
+  })
+
+  test.each([[[] as string[]], [undefined]])('no notice for %s', async (mockRefsUnnamed) => {
+    const { app } = await mount({ rows: [wt('r1', mockRefsUnnamed === undefined ? {} : { mockRefsUnnamed })] })
+    expect(one(app, 'bundle-mock-unnamed-r1')).toBeUndefined()
+    expect(one(app, 'bundle-mock-unnamed-hint')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('no notice at the Publish step: the published spec is about to be replaced', async () => {
+    const { app } = await mount({ rows: [wt('r1', { mockRefsUnnamed: PATHS, writtenPaths: ['spec.md'] })] })
+    expect(one(app, 'bundle-mock-unnamed-r1')).toBeUndefined()
+    expect(one(app, 'bundle-mock-unnamed-hint')).toBeUndefined()
+    app.unmount()
+  })
+})

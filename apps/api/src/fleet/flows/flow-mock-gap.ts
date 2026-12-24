@@ -31,3 +31,16 @@ export function mockCommitted(worktree: { publishedMockSetSha256: string | null 
 export function flowMockPath(feature: string, slug: string): string {
   return `.nax/features/${feature}/mocks/${slug}.html`;
 }
+
+/** #765: the notice for a committed mock the published spec does not name, as `koda_start_flow` words it. */
+export const MOCK_UNNAMED_SENTENCE = 'An approved mock is committed, and the spec does not name it.';
+
+/**
+ * #765: the committed mock paths the published spec does not name, sorted. A plain substring test, the one the PRD
+ * check uses. Empty when the spec text is not known: nothing can be said about a spec that was not read. A notice,
+ * never a reason to refuse a start.
+ */
+export function unnamedMockPaths(spec: string | null, feature: string, slugs: readonly string[]): string[] {
+  if (spec === null) return [];
+  return slugs.map((slug) => flowMockPath(feature, slug)).filter((path) => !spec.includes(path)).sort();
+}

@@ -57,3 +57,28 @@ describe('mock-flow-checks: the single-flow start of a spec with no mock', () =>
     app.unmount()
   })
 })
+
+describe('#765: the single-flow start of a spec that does not name a committed mock', () => {
+  const PATHS = ['.nax/features/f-min/mocks/inbox-empty.html', '.nax/features/f-min/mocks/inbox.html']
+  const unnamedThread = (mockRefsUnnamed?: string[]) => thread({ worktrees: [{ ...worktree(), ...(mockRefsUnnamed === undefined ? {} : { mockRefsUnnamed }) }] })
+  const notice = (app: ReturnType<typeof mount>) => app.one('[data-testid="flow-start-mock-unnamed"]')
+  const paths = (app: ReturnType<typeof mount>) => app.find('[data-testid="flow-start-mock-unnamed-path"]').map(node => app.textOf(node))
+
+  test('says so, lists each path, and leaves the submit control and the body as they were', async () => {
+    const app = mount(unnamedThread(PATHS))
+    expect(app.textOf(notice(app) as never)).toContain('An approved mock is committed, and the spec does not name it.')
+    expect(app.textOf(notice(app) as never)).toContain('Ask the agent to name it in each story it covers, then publish again. You can also start as it is.')
+    expect(paths(app)).toEqual(PATHS)
+    expect(app.textOf(app.one('[data-testid="flow-start-submit"]') as never)).toBe(t('fleet.flows.start.submit'))
+    expect(app.one('[data-testid="flow-start-submit"]')?.props.disabled).toBeUndefined()
+    await submit(app)
+    expect((app.emitted('submit')[0] as unknown[])[0]).not.toHaveProperty('ackNoMock')
+    app.unmount()
+  })
+
+  test.each([[[] as string[]], [undefined]])('no notice for %s', (mockRefsUnnamed) => {
+    const app = mount(unnamedThread(mockRefsUnnamed))
+    expect(notice(app)).toBeUndefined()
+    app.unmount()
+  })
+})

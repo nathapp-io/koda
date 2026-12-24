@@ -1678,6 +1678,64 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     expect(thread?.worktrees.map((row) => row.uiMockGap)).toEqual(['changes', null]);
   });
 
+  describe('#765: get() says which committed mocks the published spec does not name', () => {
+    const mock = { threadId: 'T', version: 1, sha256: 'a'.repeat(64), bytes: 10, targetRepoIds: [] as string[] };
+    const approved = ['inbox', 'inbox-empty'].map((slug) => ({ ...mock, id: slug, slug }));
+    const committed = mockSetOf(approved).sha256;
+    /** `$queryRaw` answers the approved mocks, or the published spec text for the one query that joins the drafts. */
+    const rawOf = (spec: string | null) => vi.fn(async (strings: TemplateStringsArray) =>
+      strings.join('').includes('ThreadSpecVersion') ? (spec === null ? [] : [{ content: spec }]) : approved);
+    const repoOf = (worktree: Record<string, unknown>, queryRaw: ReturnType<typeof rawOf>) => repositoryOf({
+      chatThread: { findFirst: vi.fn(async () => threadRow({ worktrees: [worktreeRow(worktree)] })) },
+      fleetJob: { findFirst: vi.fn(async () => null) },
+      threadWorktree: { findMany: vi.fn(async () => [{ repoId: 'R', latestSpecUiImpact: 'changes', publishedMockSetSha256: worktree.publishedMockSetSha256 ?? null }]) },
+      threadSpecVersion: { findMany: vi.fn(async () => []) },
+      $queryRaw: queryRaw,
+    });
+
+    it.each([
+      ['names neither', '# SPEC\n\nBuild the inbox.', ['.nax/features/f/mocks/inbox-empty.html', '.nax/features/f/mocks/inbox.html']],
+      ['names one', 'Follow `.nax/features/f/mocks/inbox.html`.', ['.nax/features/f/mocks/inbox-empty.html']],
+      ['names both', 'Follow .nax/features/f/mocks/inbox.html and .nax/features/f/mocks/inbox-empty.html.', []],
+    ])('a published spec that %s', async (_name, spec, expected) => {
+      const repo = repoOf({ publishedMockSetSha256: committed }, rawOf(spec));
+
+      const thread = await repo.get({ kind: 'project', projectId: 'P' }, 'T');
+
+      expect(thread?.worktrees[0]?.mockRefsUnnamed).toEqual(expected);
+    });
+
+    it('says nothing when the published spec text is not stored', async () => {
+      const repo = repoOf({ publishedMockSetSha256: committed }, rawOf(null));
+
+      expect((await repo.get({ kind: 'project', projectId: 'P' }, 'T'))?.worktrees[0]?.mockRefsUnnamed).toEqual([]);
+    });
+
+    it('says nothing, and reads no spec, when the mock set changed since the publish', async () => {
+      const queryRaw = rawOf('# SPEC');
+      const repo = repoOf({ publishedMockSetSha256: mockSetOf([approved[0]]).sha256 }, queryRaw);
+
+      const thread = await repo.get({ kind: 'project', projectId: 'P' }, 'T');
+
+      expect(thread?.worktrees[0]?.mockRefsUnnamed).toEqual([]);
+      expect(queryRaw.mock.calls.some(([strings]) => strings.join('').includes('ThreadSpecVersion'))).toBe(false);
+    });
+
+    it.each([
+      ['no mock is committed', { publishedMockSetSha256: null }],
+      ['the spec is not published', { publishedMockSetSha256: committed, specPublished: false }],
+      ['the worktree is removed', { publishedMockSetSha256: committed, removedAt: new Date(0), removedReason: 'idle' }],
+    ])('asks nothing more when %s', async (_name, worktree) => {
+      const queryRaw = rawOf('# SPEC');
+      const repo = repoOf(worktree, queryRaw);
+
+      const thread = await repo.get({ kind: 'project', projectId: 'P' }, 'T');
+
+      expect(thread?.worktrees[0]?.mockRefsUnnamed).toEqual([]);
+      expect(queryRaw.mock.calls.some(([strings]) => strings.join('').includes('ThreadSpecVersion'))).toBe(false);
+    });
+  });
+
   it.each([
     ['the committed set is still the current one', ['inbox-empty', 'inbox'], ['inbox', 'inbox-empty']],
     ['the set changed since the publish', ['inbox'], []],

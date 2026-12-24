@@ -3,7 +3,7 @@ import { currentContext } from '../../../action-context/action-context';
 import type { ApprovalRequestQueries } from '../../../approvals/approval-request.queries';
 import { isValidCostCapUsd, parseFlowRoles } from '../../flows/flow-input';
 import type { FleetFlowBundleService } from '../../flows/fleet-flow-bundle.service';
-import { UI_MOCK_GAP_SENTENCE, type UiMockGap } from '../../flows/flow-mock-gap';
+import { MOCK_UNNAMED_SENTENCE, UI_MOCK_GAP_SENTENCE, type UiMockGap } from '../../flows/flow-mock-gap';
 import { flowBundleDetails } from '../../flows/fleet-flow-bundle-details';
 import type { FleetReposService } from '../../repos/fleet-repos.service';
 import type { FlowCreator } from '../../flows/fleet-flows.service';
@@ -278,9 +278,14 @@ function noticeLines(name: string, gap: UiMockGap | null): string[] {
   return gap ? [`${name}: ${UI_MOCK_GAP_SENTENCE[gap]}`] : [];
 }
 
+/** #765: the notice of one repository whose published spec does not name a committed mock; none when it names all. */
+function unnamedMockLines(name: string, paths: readonly string[]): string[] {
+  return paths.length > 0 ? [`${name}: ${MOCK_UNNAMED_SENTENCE.slice(0, -1)}: ${paths.join(', ')}`] : [];
+}
+
 /**
  * The card: one line per repository, the reviewer and supervisor roles, the total of the caps, and a notice for each
- * repository that starts without a mock it may need.
+ * repository that starts without a mock it may need or with a committed mock its spec does not name.
  */
 function cardText(covered: CoveredWorktree[], roles: { reviewer: string; supervisor: string }): string {
   const lines = covered.map(({ worktree, capUnits }) =>
@@ -290,6 +295,7 @@ function cardText(covered: CoveredWorktree[], roles: { reviewer: string; supervi
   lines.push(`roles reviewer ${roles.reviewer} supervisor ${roles.supervisor}`);
   lines.push(`total $${usdString(total)}`);
   lines.push(...covered.flatMap(({ worktree }) => noticeLines(worktree.repo ?? worktree.repoId, worktree.uiMockGap)));
+  lines.push(...covered.flatMap(({ worktree }) => unnamedMockLines(worktree.repo ?? worktree.repoId, worktree.mockRefsUnnamed)));
   return lines.join('\n');
 }
 
