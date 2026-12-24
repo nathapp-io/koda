@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareWithBaseline, failingFiles, formatBaseline, parseBaseline, report } from '../../../scripts/type-check-spec';
+import { blockingErrors, compareWithBaseline, failingFiles, formatBaseline, parseBaseline, report, shrunkBaseline } from '../../../scripts/type-check-spec';
 
 const output = [
   "test/unit/a.spec.ts(12,3): error TS2322: Type 'string' is not assignable to type 'number'.",
@@ -84,5 +84,56 @@ describe('report', () => {
     expect(result.ok).toBe(false);
     expect(result.text).toContain('test/unit/a.spec.ts');
     expect(result.text).toContain('--update');
+  });
+});
+
+describe('shrunkBaseline', () => {
+  it('keeps the listed files that still fail', () => {
+    expect(shrunkBaseline(['a', 'c'], ['a', 'b', 'c'])).toEqual(['a', 'c']);
+  });
+
+  it('never adds a failing file the list does not have', () => {
+    expect(shrunkBaseline(['a', 'new'], ['a', 'b'])).toEqual(['a']);
+  });
+});
+
+describe('blockingErrors', () => {
+  it('finds none among type errors', () => {
+    expect(blockingErrors(output)).toEqual([]);
+  });
+
+  it('finds a syntax error, after which tsc checks no types', () => {
+    const line = "src/b/c.spec.ts(4,10): error TS1005: ';' expected.";
+    expect(blockingErrors(`${output}${line}\n`)).toEqual([line]);
+  });
+
+  it('finds an error that names no file', () => {
+    const line = "error TS5083: Cannot read file 'tsconfig.spec.json'.";
+    expect(blockingErrors(line)).toEqual([line]);
+  });
+
+  it('does not take a failed `satisfies` (TS1360), a type error, for a syntax error', () => {
+    expect(blockingErrors("src/b/c.spec.ts(4,10): error TS1360: Type '{}' does not satisfy the expected type 'A'.")).toEqual([]);
+  });
+
+  it('does not take a five-digit code that starts with 1 for a syntax error', () => {
+    expect(blockingErrors("src/b/c.spec.ts(4,10): error TS18048: 'event' is possibly 'undefined'.")).toEqual([]);
+  });
+});
+
+describe('report, for a listed file that is gone', () => {
+  const gone = (file: string): boolean => file !== 'src/old.spec.ts';
+
+  it('says the file no longer exists instead of that it passes', () => {
+    const result = report({ unlisted: [], cleared: ['src/old.spec.ts', 'src/fixed.spec.ts'] }, output, 3, gone);
+    expect(result.ok).toBe(false);
+    expect(result.text).toMatch(/1 listed file\(s\) no longer exist[\s\S]*src\/old\.spec\.ts/);
+    expect(result.text).toMatch(/1 listed file\(s\) now pass[\s\S]*src\/fixed\.spec\.ts/);
+  });
+
+  it('says that the list cannot be updated while an unlisted file fails', () => {
+    const result = report({ unlisted: ['src/b/c.spec.ts'], cleared: ['src/old.spec.ts'] }, output, 3, gone);
+    expect(result.text).toContain('`--update` changes nothing until');
+    expect(result.text).toContain('renamed');
   });
 });

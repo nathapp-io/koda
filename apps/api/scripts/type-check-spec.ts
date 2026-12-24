@@ -10,8 +10,13 @@
  *
  * A listed file may gain or lose errors without notice: the list is by file, not by error.
  *
+ * A syntax error, or an error tsc reports without a file, stops tsc before it checks types. The other files then
+ * look as if they pass, so such a run is reported on its own and never compared with the list.
+ *
  * Usage: bun scripts/type-check-spec.ts            (check)
- *        bun scripts/type-check-spec.ts --update   (rewrite the list from this run, after fixing files)
+ *        bun scripts/type-check-spec.ts --update   (take the files that now pass, or are gone, off the list)
+ *
+ * `--update` never adds a file: with a failing file that is not listed it changes nothing and fails.
  */
 
 import { spawnSync } from 'child_process';
@@ -55,6 +60,23 @@ export function formatBaseline(files: string[]): string {
   return [...BASELINE_HEADER, ...sortedUnique(files)].join('\n') + '\n';
 }
 
+/** The listed files that still fail: what `--update` writes, so the list can only lose files. */
+export function shrunkBaseline(failing: string[], baseline: string[]): string[] {
+  const broken = new Set(failing);
+  return sortedUnique(baseline.filter((file) => broken.has(file)));
+}
+
+/** Parser errors are TS1002 to TS1299. Later TS1xxx codes (TS1360, a failed `satisfies`) are ordinary type errors. */
+const SYNTAX_ERROR = /^.+?\(\d+,\d+\): error TS1[0-2]\d{2}:/;
+
+/**
+ * The error lines of a run that cannot be compared with the list: a syntax error or an error without a file.
+ * tsc skips the type errors of every file when it has one of these.
+ */
+export function blockingErrors(output: string): string[] {
+  return output.split(/\r?\n/).filter((line) => FILELESS_ERROR.test(line) || SYNTAX_ERROR.test(line));
+}
+
 export function compareWithBaseline(failing: string[], baseline: string[]): Comparison {
   const listed = new Set(baseline);
   const broken = new Set(failing);
@@ -78,24 +100,43 @@ function errorsOf(output: string, files: string[]): string[] {
   return kept;
 }
 
-export function report(comparison: Comparison, output: string, listedCount: number): { ok: boolean; text: string } {
-  const { unlisted, cleared } = comparison;
-  if (unlisted.length === 0 && cleared.length === 0) {
+export function report(
+  comparison: Comparison,
+  output: string,
+  listedCount: number,
+  exists: (file: string) => boolean = () => true,
+): { ok: boolean; text: string } {
+  const { unlisted } = comparison;
+  const cleared = comparison.cleared.filter(exists);
+  const gone = comparison.cleared.filter((file) => !exists(file));
+  if (unlisted.length === 0 && cleared.length === 0 && gone.length === 0) {
     return { ok: true, text: `type-check:spec: no new failures (${listedCount} files still listed as not passing).\n` };
   }
   const parts: string[] = [];
   if (unlisted.length > 0) {
     parts.push(
-      `type-check:spec: ${unlisted.length} file(s) fail the spec type check and are not on the list. Fix them:`,
+      `type-check:spec: ${unlisted.length} file(s) fail the spec type check and are not on the list. Fix them`,
+      '(a renamed file counts as a new one: it has to pass under its new name):',
       ...errorsOf(output, unlisted),
     );
   }
+  const drop = '`bun run type-check:spec --update` (from apps/api) and commit type-check-spec.baseline.txt';
   if (cleared.length > 0) {
     parts.push(
       `type-check:spec: ${cleared.length} listed file(s) now pass. Take them off the list with`,
-      '`bun run type-check:spec --update` (from apps/api) and commit type-check-spec.baseline.txt:',
+      `${drop}:`,
       ...cleared.map((file) => `  ${file}`),
     );
+  }
+  if (gone.length > 0) {
+    parts.push(
+      `type-check:spec: ${gone.length} listed file(s) no longer exist. Take them off the list with`,
+      `${drop}:`,
+      ...gone.map((file) => `  ${file}`),
+    );
+  }
+  if (unlisted.length > 0 && (cleared.length > 0 || gone.length > 0)) {
+    parts.push('type-check:spec: `--update` changes nothing until the files that are not on the list pass.');
   }
   return { ok: false, text: parts.join('\n') + '\n' };
 }
@@ -119,14 +160,33 @@ function main(): void {
     process.exit(1);
   }
 
-  if (process.argv.includes('--update')) {
-    fs.writeFileSync(baselinePath, formatBaseline(failing));
-    process.stdout.write(`type-check:spec: wrote ${failing.length} file(s) to ${path.basename(baselinePath)}.\n`);
-    return;
+  const blocking = blockingErrors(output);
+  if (blocking.length > 0) {
+    process.stderr.write(
+      'type-check:spec: tsc stopped before it checked types, so this run says nothing about the list. Fix first:\n' +
+        `${blocking.join('\n')}\n`,
+    );
+    process.exit(1);
   }
 
   const baseline = fs.existsSync(baselinePath) ? parseBaseline(fs.readFileSync(baselinePath, 'utf8')) : [];
-  const result = report(compareWithBaseline(failing, baseline), output, baseline.length);
+  const comparison = compareWithBaseline(failing, baseline);
+  const exists = (file: string): boolean => fs.existsSync(path.join(apiRoot, file));
+
+  if (process.argv.includes('--update')) {
+    if (comparison.unlisted.length > 0) {
+      process.stderr.write(report(comparison, output, baseline.length, exists).text);
+      process.exit(1);
+    }
+    const kept = shrunkBaseline(failing, baseline);
+    fs.writeFileSync(baselinePath, formatBaseline(kept));
+    process.stdout.write(
+      `type-check:spec: took ${baseline.length - kept.length} file(s) off the list; ${kept.length} still listed.\n`,
+    );
+    return;
+  }
+
+  const result = report(comparison, output, baseline.length, exists);
   (result.ok ? process.stdout : process.stderr).write(result.text);
   if (!result.ok) process.exit(1);
 }
