@@ -239,7 +239,7 @@ describe('MockManageMenu', () => {
   })
 
   test.each([
-    [3, [mockVersion(2), mockVersion(1)], '"Inbox row" will be deleted with 2 versions and 3 comments. This cannot be undone.'],
+    [3, [mockVersion(2), mockVersion(1)], '"Inbox row" will be deleted with 2 versions and 3 comments and replies. This cannot be undone.'],
     [1, [mockVersion(1)], '"Inbox row" will be deleted with 1 version and 1 comment. This cannot be undone.'],
     [null, [mockVersion(2), mockVersion(1)], '"Inbox row" will be deleted with 2 versions. This cannot be undone.'],
   ])('the delete confirm names the title, the versions and %s comments', async (commentCount, versions, body) => {

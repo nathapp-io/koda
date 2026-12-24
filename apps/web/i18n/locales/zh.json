@@ -102,6 +102,7 @@
     "addComment": "添加评论",
     "back": "返回",
     "commentPlaceholder": "输入评论或原因...",
+    "networkError": "无法连接到 Koda。请检查网络后重试。",
     "loadFailed": "加载失败",
     "retry": "重试",
     "edit": "编辑",
@@ -1750,7 +1751,10 @@
       "comments": {
         "title": "评论",
         "button": "评论（{n}）",
-        "comment": "评论",
+        "comment": "添加评论",
+        "discardTitle": "丢弃这段文字？",
+        "discardBody": "你输入的内容尚未保存。",
+        "discard": "丢弃",
         "whole": "评论整个原型",
         "pickHint": "点击原型中的某个元素。按 Escape 键停止。",
         "newOnWhole": "对整个原型的新评论",
@@ -1868,7 +1872,7 @@
         "versionsOne": "1 个版本",
         "versionsMany": "{n} 个版本",
         "commentsOne": "1 条评论",
-        "commentsMany": "{n} 条评论",
+        "commentsMany": "{n} 条评论和回复",
         "archivedBanner": "已归档。恢复之前此原型为只读。"
       },
       "fromLaterVersions": "来自更新版本（{n}）",

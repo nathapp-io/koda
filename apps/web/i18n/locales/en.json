@@ -102,6 +102,7 @@
     "addComment": "Add a comment",
     "back": "Back",
     "commentPlaceholder": "Enter a comment or reason...",
+    "networkError": "Koda could not be reached. Check your connection and try again.",
     "loadFailed": "Failed to load data",
     "retry": "Retry",
     "edit": "Edit",
@@ -1750,7 +1751,10 @@
       "comments": {
         "title": "Comments",
         "button": "Comments ({n})",
-        "comment": "Comment",
+        "comment": "Add comment",
+        "discardTitle": "Discard this text?",
+        "discardBody": "What you typed has not been saved.",
+        "discard": "Discard",
         "whole": "Comment on the whole mock",
         "pickHint": "Click an element in the mock. Press Escape to stop.",
         "newOnWhole": "New comment on the whole mock",
@@ -1868,7 +1872,7 @@
         "versionsOne": "1 version",
         "versionsMany": "{n} versions",
         "commentsOne": "1 comment",
-        "commentsMany": "{n} comments",
+        "commentsMany": "{n} comments and replies",
         "archivedBanner": "Archived. This mock is read-only until it is restored."
       },
       "fromLaterVersions": "From later versions ({n})",

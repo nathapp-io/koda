@@ -235,7 +235,7 @@ test('thread mock: publish, comments in a locked frame, approval, management and
   // Comment on an element of version 2: pick it in the frame, then post what was typed.
   await page.getByTestId('mock-version-select').selectOption('2');
   await expect(heading).toHaveText('Second draft', { timeout: 20_000 });
-  const commentMode = page.getByRole('button', { name: 'Comment', exact: true });
+  const commentMode = page.getByRole('button', { name: 'Add comment', exact: true });
   await commentMode.click();
   await expect(commentMode).toHaveAttribute('aria-pressed', 'true');
   await heading.click();

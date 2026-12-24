@@ -163,7 +163,8 @@ const onDelete = async (): Promise<void> => {
         <DropdownMenuItem v-if="archived" data-testid="mock-restore" @select="choose(() => changeStatus(restore))">
           {{ t('fleet.mocks.manage.restore') }}
         </DropdownMenuItem>
-        <DropdownMenuItem data-testid="mock-delete" @select="choose(onDelete)">
+        <DropdownMenuSeparator />
+        <DropdownMenuItem data-testid="mock-delete" class="text-status-rejected focus:text-status-rejected" @select="choose(onDelete)">
           {{ t('fleet.mocks.manage.delete') }}
         </DropdownMenuItem>
       </DropdownMenuContent>

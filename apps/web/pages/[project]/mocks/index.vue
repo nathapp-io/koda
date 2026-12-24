@@ -47,8 +47,8 @@ const pages = computed(() => Math.max(1, Math.ceil(total.value / PROJECT_MOCKS_P
 </script>
 
 <template>
-  <div class="space-y-5">
-    <h2 class="text-lg font-semibold tracking-tight">{{ t('fleet.mocks.list.title') }}</h2>
+  <div class="space-y-5 max-sm:[&_button]:min-h-11 max-sm:[&_select]:min-h-11">
+    <PageHeader :title="t('fleet.mocks.list.title')" />
 
     <p v-if="state === 'refused'" data-testid="mock-list-refused" class="py-12 text-center text-muted-foreground">
       {{ t('fleet.mocks.list.refused') }}

@@ -33,6 +33,8 @@ export interface MockViewer {
   /** The person's own choice of a version. */
   selectVersion: (n: number) => void
   refresh: () => Promise<void>
+  /** Starts over after a failed read. */
+  retry: () => Promise<void>
 }
 
 export interface UseMockOptions {
@@ -192,12 +194,21 @@ export function useMock(api: MockApi, mockId: string, options: UseMockOptions = 
     void load(asked)
   })
 
+  const start = async (): Promise<void> => {
+    await refresh()
+    // The mount guard keeps a late first read from opening a stream after the page was left.
+    if (mounted && !stream && mock.value?.threadId && typeof EventSource !== 'undefined') openStream()
+  }
+
+  const retry = (): Promise<void> => {
+    // Kept as it is once the mock is known: the read then loads the version again because the state says it failed.
+    if (mock.value === null) show('loading')
+    return start()
+  }
+
   onMounted(() => {
     mounted = true
-    void refresh().then(() => {
-      // The mount guard keeps a late first read from opening a stream after the page was left.
-      if (mounted && mock.value?.threadId && typeof EventSource !== 'undefined') openStream()
-    })
+    void start()
   })
 
   onBeforeUnmount(() => {
@@ -206,5 +217,5 @@ export function useMock(api: MockApi, mockId: string, options: UseMockOptions = 
     stream = null
   })
 
-  return { mock, version, html, state, newVersion, follow, followHeld, followWaiting, selectVersion, refresh }
+  return { mock, version, html, state, newVersion, follow, followHeld, followWaiting, selectVersion, refresh, retry }
 }

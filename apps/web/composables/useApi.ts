@@ -103,6 +103,16 @@ export function extractApiError(err: unknown): string {
   return 'Something went wrong'
 }
 
+/** True when a request got no answer at all: the network or the server was away. ofetch names it only in its message. */
+function isUnanswered(err: unknown): boolean {
+  return err instanceof Error && err.name === 'FetchError' && extractErrorStatus(err) === undefined
+}
+
+/** {@link extractApiError} for text shown to a person: a request that got no answer is said in their language. */
+export function apiErrorText(err: unknown, t: (key: string) => string): string {
+  return isUnanswered(err) ? t('common.networkError') : extractApiError(err)
+}
+
 /**
  * Merge caller-supplied headers over the composable's locale base headers.
  * Caller headers win on key conflicts. Pure and exported for unit testing

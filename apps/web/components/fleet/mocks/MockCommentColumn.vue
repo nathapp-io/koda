@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import MockCommentComposer from '~/components/fleet/mocks/MockCommentComposer.vue'
 import MockCommentList from '~/components/fleet/mocks/MockCommentList.vue'
 import type { MockComments } from '~/composables/useMockComments'
@@ -28,6 +28,8 @@ const state = computed(() => props.store.state.value)
 const {
   composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, pendingIds, saving, error, pinned, openCount,
 } = props.review
+const wholeButton = ref<{ $el?: { focus?: () => void } } | null>(null)
+defineExpose({ focusWhole: (): void => { wholeButton.value?.$el?.focus?.() } })
 const resolvedCount = computed(() => comments.value.length - openCount.value)
 const tabs = computed<{ value: CommentTab; label: string }[]>(() => [
   { value: 'open', label: t('fleet.mocks.comments.open', { n: openCount.value }) },
@@ -86,6 +88,8 @@ const tabs = computed<{ value: CommentTab; label: string }[]>(() => [
       @version="(n: number) => emit('version', n)"
       @reply-draft="props.review.setReplyDraft"
       @edit-draft="props.review.setEditDraft"
+      @reply-escape="props.review.escapeReply"
+      @edit-escape="props.review.escapeEdit"
       @reply-focus="(id: string, focused: boolean) => props.review.setBoxFocus('reply', id, focused)"
       @edit-focus="(id: string, focused: boolean) => props.review.setBoxFocus('edit', id, focused)"
       @submit-reply="props.review.submitReply"
@@ -110,6 +114,7 @@ const tabs = computed<{ value: CommentTab; label: string }[]>(() => [
       />
       <Button
         v-else
+        ref="wholeButton"
         data-testid="mock-comment-whole"
         type="button"
         variant="outline"

@@ -125,7 +125,7 @@ test('workspace thread mock: publish, comment, send, manage, and nobody else rea
   await expect(page.getByTestId('mock-approve')).toHaveCount(0);
 
   // Comment on an element.
-  const commentMode = page.getByRole('button', { name: 'Comment', exact: true });
+  const commentMode = page.getByRole('button', { name: 'Add comment', exact: true });
   await commentMode.click();
   await expect(commentMode).toHaveAttribute('aria-pressed', 'true');
   await heading.click();

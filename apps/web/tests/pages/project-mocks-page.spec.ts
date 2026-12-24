@@ -66,6 +66,11 @@ const links = (app: Mounted, scope: FakeNode): [unknown, string][] =>
   app.find('[data-stub="nuxt-link"]', scope).map(link => [link.props.to, app.textOf(link)])
 
 describe('project mocks page', () => {
+  test('opens with the shared page header, which also names the browser tab', async () => {
+    const { app } = await mountPage()
+    expect(app.one('[data-stub="page-header"]')?.props.title).toBe('Mocks')
+  })
+
   test('lists the active mocks with their links, versions and open comments', async () => {
     const item = mockListItem('a b', {
       title: 'Inbox row', approvedVersion: 2, openComments: 4, ticketId: 't1', ticketRef: 'WEB-7',

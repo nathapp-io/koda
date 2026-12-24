@@ -40,7 +40,7 @@ const store = useMockComments(api, mockId)
 let position: ScrollPosition | null = null
 const restoreScroll = ref<ScrollPosition | null>(null)
 const onScrolled = (next: ScrollPosition): void => { position = next }
-const { mock, version, html, state, newVersion, follow, followHeld, followWaiting, selectVersion, refresh } = useMock(api, mockId, {
+const { mock, version, html, state, newVersion, follow, followHeld, followWaiting, selectVersion, refresh, retry } = useMock(api, mockId, {
   onThreadChange: () => { void store.load() },
   onSwitch: (followed) => {
     restoreScroll.value = followed ? position : null
@@ -84,17 +84,36 @@ watch(archived, (value) => { if (value) commenting.value = false })
 const sendAllowed = computed(() => canWrite.value && canSend.value && mock.value?.threadArchived === false)
 const sendDisabled = computed(() => !unsent.value.length || !sendAllowed.value || busy.value)
 
-// Focus goes back to the Comment button when the composer closes.
+// Focus goes back to the button the composer was opened with when it closes.
 const commentButton = ref<{ $el?: { focus?: () => void } } | null>(null)
-watch(() => composer.value === null, async (closed) => {
-  if (!closed) return
+const column = ref<{ focusWhole: () => void } | null>(null)
+watch(composer, async (now, before) => {
+  if (now !== null || !before) return
   await nextTick()
-  commentButton.value?.$el?.focus?.()
+  if (before.anchor) commentButton.value?.$el?.focus?.()
+  else column.value?.focusWhole()
+})
+
+useHead(() => ({ title: `${mock.value?.title ?? t('fleet.mocks.list.detailTitle')} · Koda` }))
+
+const confirmLeave = (): boolean | Promise<boolean> => !review.hasDraft.value || review.confirmDiscard()
+onBeforeRouteLeave(to => to.path === '/login' || confirmLeave())
+// Another version of the same mock is a query change, which keeps what is being typed.
+onBeforeRouteUpdate((to, from) => JSON.stringify(to.params) === JSON.stringify(from.params) || confirmLeave())
+
+const warnBeforeUnload = (event: BeforeUnloadEvent): void => {
+  event.preventDefault()
+  event.returnValue = true
+}
+watch(review.hasDraft, (dirty, _before, onCleanup) => {
+  if (!dirty || typeof window === 'undefined') return
+  window.addEventListener('beforeunload', warnBeforeUnload)
+  onCleanup(() => window.removeEventListener('beforeunload', warnBeforeUnload))
 })
 
 /** Escape leaves comment mode, or else closes the composer. The text boxes stop the key themselves. */
 const onEscape = (): void => {
-  if (commenting.value || composer.value) review.escape()
+  if (commenting.value || composer.value) void review.escape()
 }
 
 const width = ref<number | 'fit'>('fit')
@@ -120,7 +139,7 @@ const threadLink = computed(() => mock.value ? api.threadLink : null)
 </script>
 
 <template>
-  <div data-testid="mock-viewer" class="space-y-3" @keydown.esc="onEscape">
+  <div data-testid="mock-viewer" class="space-y-3 max-sm:[&_button:not([role=switch])]:min-h-11 max-sm:[&_select]:min-h-11" @keydown.esc="onEscape">
     <template v-if="state === 'notFound'">
       <p data-testid="mock-not-found" class="py-12 text-center text-muted-foreground">
         {{ t('fleet.mocks.notFound') }}
@@ -220,9 +239,9 @@ const threadLink = computed(() => mock.value ? api.threadLink : null)
           <p v-else-if="state === 'expired'" data-testid="mock-expired" class="py-12 text-center text-muted-foreground">
             {{ t('fleet.mocks.expired') }}
           </p>
-          <p v-else-if="state === 'error'" data-testid="mock-error" role="alert" class="py-12 text-center text-muted-foreground">
-            {{ t('fleet.mocks.error') }}
-          </p>
+          <div v-else-if="state === 'error'" data-testid="mock-error" role="alert">
+            <ErrorState :message="t('fleet.mocks.error')" @retry="retry()" />
+          </div>
           <template v-else-if="mock">
             <FleetMocksMockFrame
               :html="html"
@@ -254,6 +273,7 @@ const threadLink = computed(() => mock.value ? api.threadLink : null)
         </div>
         <MockCommentColumn
           v-if="mock"
+          ref="column"
           class="mt-3 lg:mt-0"
           :store="store"
           :review="review"

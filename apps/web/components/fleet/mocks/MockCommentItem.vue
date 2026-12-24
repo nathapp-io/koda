@@ -23,6 +23,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'edit-draft': [id: string, value: string | null]
+  /** Escape in the edit box. */
+  'edit-escape': [id: string]
   'edit-focus': [id: string, focused: boolean]
   'submit-edit': [id: string]
   remove: [id: string]
@@ -52,7 +54,7 @@ const { t } = useI18n()
         data-testid="mock-edit-input"
         :disabled="props.busy"
         @update:model-value="(value: string) => emit('edit-draft', props.comment.id, value)"
-        @keydown.esc.stop="props.busy || emit('edit-draft', props.comment.id, null)"
+        @keydown.esc.stop="(event: KeyboardEvent) => event.isComposing || props.busy || emit('edit-escape', props.comment.id)"
         @focus="emit('edit-focus', props.comment.id, true)"
         @blur="emit('edit-focus', props.comment.id, false)"
       />
