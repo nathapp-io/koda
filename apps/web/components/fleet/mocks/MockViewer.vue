@@ -87,13 +87,17 @@ watch(archived, (value) => { if (value) commenting.value = false })
 const sendAllowed = computed(() => canWrite.value && canSend.value && mock.value?.threadArchived === false)
 const sendDisabled = computed(() => !unsent.value.length || !sendAllowed.value || busy.value)
 
+// On a phone the mock comes first: the comment buttons are a bar at the bottom, and the rest is in the options sheet.
+const phone = usePhone()
+
 // Focus goes back to the button the composer was opened with when it closes.
 const commentButton = ref<{ $el?: { focus?: () => void } } | null>(null)
 const column = ref<{ focusWhole: () => void } | null>(null)
 watch(composer, async (now, before) => {
   if (now !== null || !before) return
   await nextTick()
-  if (before.anchor) commentButton.value?.$el?.focus?.()
+  // On a phone the open comments cover that button.
+  if (before.anchor && !(phone.value && sheetOpen.value)) commentButton.value?.$el?.focus?.()
   else column.value?.focusWhole()
 })
 
@@ -145,8 +149,6 @@ const commentCount = computed(() => store.state.value === 'ready'
 
 const threadLink = computed(() => mock.value ? api.threadLink : null)
 
-// On a phone the mock comes first: the comment buttons are a bar at the bottom, and the rest is in the options sheet.
-const phone = usePhone()
 const approvalBar = ref<{ withdrawable: boolean; withdraw: () => Promise<void> } | null>(null)
 const manageProps = computed(() => ({
   api, mock: mock.value as NonNullable<typeof mock.value>, canManage: canManage.value, commentCount: commentCount.value,
@@ -194,16 +196,7 @@ const setFollow = (value: boolean): void => { follow.value = value }
               v{{ version }}<ChevronDown class="h-4 w-4" />
             </span>
           </div>
-          <MockManageMenu v-if="phone" v-slot="{ choose }" v-bind="manageProps" phone>
-            <MockLiveSwitch v-bind="liveProps" part="controls" class="border-t border-border py-3" @toggle="live.toggle" @follow="setFollow" />
-            <MockOptionRow v-if="approvalBar?.withdrawable" data-testid="mock-withdraw" @click="choose(() => approvalBar?.withdraw())">
-              {{ t('fleet.mocks.approval.withdraw') }}
-            </MockOptionRow>
-            <MockOptionRow v-if="threadLink" data-testid="mock-back-to-thread" @click="choose(backToThread)">
-              {{ t('fleet.mocks.backToThread') }}
-            </MockOptionRow>
-          </MockManageMenu>
-          <Button v-if="newVersion !== null" data-testid="mock-new-version" size="sm" class="max-sm:w-full" @click="selectVersion(newVersion)">
+          <Button v-if="newVersion !== null" data-testid="mock-new-version" size="sm" class="max-sm:order-1 max-sm:w-full" @click="selectVersion(newVersion)">
             {{ t('fleet.mocks.newVersion', { n: newVersion }) }}
           </Button>
           <div
@@ -229,8 +222,17 @@ const setFollow = (value: boolean): void => { follow.value = value }
             <Button v-if="canWrite" data-testid="mock-send" type="button" size="sm" :disabled="sendDisabled" @click="review.send()">
               {{ allPending ? t('fleet.mocks.send.again') : t(phone ? 'fleet.mocks.send.short' : 'fleet.mocks.send.button', { n: unsent.length }) }}
             </Button>
-            <MockManageMenu v-if="!phone" v-bind="manageProps" />
           </div>
+          <!-- One menu for both layouts, so that turning the screen keeps an open dialog. -->
+          <MockManageMenu v-slot="{ choose }" v-bind="manageProps" :phone="phone">
+            <MockLiveSwitch v-bind="liveProps" part="controls" class="border-t border-border py-3" @toggle="live.toggle" @follow="setFollow" />
+            <MockOptionRow v-if="approvalBar?.withdrawable" data-testid="mock-withdraw" @click="choose(() => approvalBar?.withdraw())">
+              {{ t('fleet.mocks.approval.withdraw') }}
+            </MockOptionRow>
+            <MockOptionRow v-if="threadLink" data-testid="mock-back-to-thread" @click="choose(backToThread)">
+              {{ t('fleet.mocks.backToThread') }}
+            </MockOptionRow>
+          </MockManageMenu>
         </div>
         <MockLiveSwitch v-bind="liveProps" :part="phone ? 'status' : 'all'" @toggle="live.toggle" @follow="setFollow" />
         <p v-if="targetNames" data-testid="mock-targets-line" class="break-words text-sm text-muted-foreground">

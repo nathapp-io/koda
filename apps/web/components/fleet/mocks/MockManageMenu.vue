@@ -190,8 +190,9 @@ const onDelete = async (): Promise<void> => {
           class="bottom-0 left-0 top-auto max-h-[85dvh] max-w-none translate-x-0 translate-y-0 gap-0 rounded-t-xl border-x-0 border-b-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] data-[state=closed]:slide-out-to-bottom data-[state=closed]:slide-out-to-left-0 data-[state=open]:slide-in-from-bottom data-[state=open]:slide-in-from-left-0"
           @close-auto-focus="onSheetClosed"
         >
-          <DialogHeader class="pb-3 text-left">
+          <DialogHeader class="flex-row items-center justify-between space-y-0 pb-3 text-left">
             <DialogTitle>{{ t('fleet.mocks.manage.options') }}</DialogTitle>
+            <Button type="button" variant="outline" class="h-11" data-testid="mock-options-close" @click="sheet = false">{{ t('common.close') }}</Button>
           </DialogHeader>
           <slot :choose="chooseInSheet" />
           <template v-if="props.canManage">

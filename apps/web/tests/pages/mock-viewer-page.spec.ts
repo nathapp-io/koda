@@ -1829,11 +1829,61 @@ describe('mock viewer page: on a phone', () => {
     expect(navigateTo).toHaveBeenCalledWith('/acme/threads/th1')
   })
 
+  /** The dialog around the options: the stub shows its content whether it is open or not. */
+  const isOpen = (app: Mounted): unknown =>
+    found(app.find('[data-stub="dialog"]').find(dialog => app.find('[data-testid="mock-options"]', dialog).length), 'dialog').props.open
+
+  test('the button opens the sheet; a choice and Close close it, and focus goes back to the button', async () => {
+    const { app } = await mountPage({ phone: true, permissions: everything })
+    const focus = jest.fn()
+    Object.assign(byTestId(app, 'mock-manage-menu'), { focus })
+    expect(isOpen(app)).toBe(false)
+    await click(byTestId(app, 'mock-manage-menu'))
+    expect(isOpen(app)).toBe(true)
+    await click(byTestId(app, 'mock-options-close'))
+    expect(isOpen(app)).toBe(false)
+    ;(sheet(app).props.onCloseAutoFocus as (event: unknown) => void)({ preventDefault: () => undefined })
+    expect(focus).toHaveBeenCalledTimes(1)
+    await click(byTestId(app, 'mock-manage-menu'))
+    await click(byTestId(app, 'mock-rename'))
+    expect(isOpen(app)).toBe(false)
+  })
+
+  test('a refused send opens the comments, where it is explained', async () => {
+    const { app, post } = await mountPage({ phone: true, permissions: everything, comments: [openComment('c1')] })
+    expect(String(byTestId(app, 'mock-comments').props.class)).toContain('max-sm:hidden')
+    post.mockRejectedValueOnce(new ApiError(1, 'The thread is over its budget', undefined, 409))
+    await click(byTestId(app, 'mock-send'))
+    expect(app.textOf(byTestId(app, 'mock-comment-error'))).toBe('The thread is over its budget')
+    expect(String(byTestId(app, 'mock-comments').props.class)).not.toContain('max-sm:hidden')
+  })
+
+  test('closing a comment on an element does not focus the button the comments cover', async () => {
+    const { app, say } = await mountPage({ phone: true, permissions: everything })
+    await say({ type: 'ready' })
+    await click(byTestId(app, 'mock-comment-mode'))
+    await say({ type: 'pick', anchor: anchor() })
+    const covered = jest.fn()
+    Object.assign(byTestId(app, 'mock-comment-mode'), { focus: covered })
+    await click(byTestId(app, 'mock-composer-cancel'))
+    expect(covered).not.toHaveBeenCalled()
+  })
+
+  test('turning the screen keeps an open rename and what was typed', async () => {
+    const { app, setPhone } = await mountPage({ phone: true, permissions: everything })
+    await pick(app, 'mock-rename')
+    await input(app, 'mock-rename-input', 'A better name')
+    await setPhone(false)
+    expect(maybe(app, 'mock-options')).toBeUndefined()
+    expect(byTestId(app, 'mock-rename-input').props['model-value']).toBe('A better name')
+  })
+
   test('turning the screen keeps the text being typed and the frame', async () => {
     const { app, setPhone } = await mountPage({ phone: true, permissions: everything })
     await click(byTestId(app, 'mock-comment-whole'))
     await input(app, 'mock-composer-input', 'half a thought')
     const frame = one(app, 'iframe')
+    expect(maybe(app, 'mock-width-390')).toBeUndefined()
     await setPhone(false)
     expect(one(app, 'iframe')).toBe(frame)
     expect(maybe(app, 'mock-width-390')).toBeDefined()

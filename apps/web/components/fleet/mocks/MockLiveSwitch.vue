@@ -34,7 +34,7 @@ const statusKey = computed(() =>
 </script>
 
 <template>
-  <div v-if="props.available && (props.part !== 'status' || props.on)" data-testid="mock-live" class="space-y-1">
+  <div v-if="props.available && (props.part !== 'status' || props.on)" :data-testid="props.part === 'controls' ? 'mock-live-controls' : 'mock-live'" class="space-y-1">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       <template v-if="props.part !== 'status'">
         <Switch id="mock-live-switch" data-testid="mock-live-switch" :checked="props.on" @update:checked="(value: boolean) => emit('toggle', value)" />

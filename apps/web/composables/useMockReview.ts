@@ -275,7 +275,11 @@ export function useMockReview(
     try {
       const outcome = await store.send()
       heldRequestId.value = outcome.kind === 'held' ? outcome.requestId : null
-      if (outcome.kind === 'refused') error.value = outcome.error
+      if (outcome.kind === 'refused') {
+        error.value = outcome.error
+        // The message is shown with the comments, which a phone keeps closed.
+        sheetOpen.value = true
+      }
       else if (outcome.kind === 'sent') notice.value = sentNotice(outcome)
       else if (outcome.kind !== 'held') notice.value = t(`fleet.mocks.send.${outcome.kind}`)
     } finally {
