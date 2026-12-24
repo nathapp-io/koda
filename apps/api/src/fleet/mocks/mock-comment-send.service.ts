@@ -23,7 +23,7 @@ const UNKNOWN_NAME = 'Unknown';
 
 type SendingProject = { id: string; slug: string };
 type SendResult = { sent: number; messageId: string };
-/** `mine` narrows the send to the comments `actor` wrote. */
+/** `mine` narrows the send to the comments `actor` wrote or returned to unsent. */
 type SendOptions = { mine: boolean; actor: Actor };
 type ComposedComment = Pick<UnsentCommentView, 'id' | 'sendSeq'>;
 
@@ -53,15 +53,15 @@ export class MockCommentSendService {
   ) {}
 
   send(project: SendingProject, mockId: string, options?: SendOptions): Promise<SendResult> {
-    const author = options?.mine ? options.actor : undefined;
-    return this.sends.run(mockId, () => this.sendUnsent(project, mockId, author));
+    const by = options?.mine ? options.actor : undefined;
+    return this.sends.run(mockId, () => this.sendUnsent(project, mockId, by));
   }
 
-  private async sendUnsent(project: SendingProject, mockId: string, author?: Actor): Promise<SendResult> {
+  private async sendUnsent(project: SendingProject, mockId: string, by?: Actor): Promise<SendResult> {
     const mock = await this.reads.get(project.id, mockId);
     if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
     if (mock.threadArchived) throw new ConflictAppException({}, 'threads.archived');
-    const open = await this.comments.openUnsent(project.id, mockId, MOCK_COMMENT_LIMITS.sendMax, author);
+    const open = await this.comments.openUnsent(project.id, mockId, MOCK_COMMENT_LIMITS.sendMax, by);
     if (open.length === 0) throw new MockException(409, 'mocks.nothingToSend');
 
     const text = composeSendText(mock, await this.authored(open));

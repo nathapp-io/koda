@@ -30,7 +30,7 @@ class FakeComments implements MockCommentRepository {
     this.nextId += 1;
     const created: MockCommentRecord = {
       ...row, id: `comment-${this.nextId}`, createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, this.nextId)),
-      resolvedAt: null, resolvedByType: null, resolvedById: null, sentAt: null, pendingSendId: null, editedAt: null, deletedAt: null,
+      resolvedAt: null, resolvedByType: null, resolvedById: null, sentAt: null, pendingSendId: null, unsentByType: null, unsentById: null, editedAt: null, deletedAt: null,
       sendSeq: 0,
     };
     this.rows = [...this.rows, created];
@@ -64,11 +64,14 @@ class FakeComments implements MockCommentRepository {
   }
   async listOpenUnsent(mockId: string, limit: number, by?: { type: string; id: string }) {
     return this.open(mockId).filter((row) => row.sentAt === null)
-      .filter((row) => !by || (row.authorType === by.type && row.authorId === by.id)).slice(0, limit).map((row) => this.withReplies(row));
+      .filter((row) => !by || (row.authorType === by.type && row.authorId === by.id)
+        || (row.unsentByType === by.type && row.unsentById === by.id)).slice(0, limit).map((row) => this.withReplies(row));
   }
   async markSent(commentIds: readonly string[], sentMessageId: string, sentAt: Date) {
     this.rows = this.rows.map((row) =>
-      commentIds.includes(row.id) && row.sentAt === null ? { ...row, sentAt, sentMessageId, pendingSendId: null } as MockCommentRecord : row,
+      commentIds.includes(row.id) && row.sentAt === null
+        ? { ...row, sentAt, sentMessageId, pendingSendId: null, unsentByType: null, unsentById: null } as MockCommentRecord
+        : row,
     );
     return this.rows.filter((row) => commentIds.includes(row.id) && row.sentMessageId === sentMessageId).length;
   }
@@ -77,10 +80,13 @@ class FakeComments implements MockCommentRepository {
       commentIds.includes(row.id) && row.sentAt === null ? { ...row, pendingSendId } : row,
     );
   }
-  async returnToUnsent(commentId: string) {
+  async returnToUnsent(commentId: string, by: { type: string; id: string }) {
     this.rows = this.rows.map((row) =>
       row.id === commentId && row.parentId === null && (row.sentAt !== null || row.pendingSendId !== null)
-        ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 } as MockCommentRecord
+        ? {
+          ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1,
+          unsentByType: by.type, unsentById: by.id,
+        } as MockCommentRecord
         : row,
     );
   }
@@ -433,6 +439,41 @@ describe('MockCommentsService', () => {
     const mine = await add('mine');
 
     expect((await svc.openUnsent('project-1', 'mock-1', 1, KL)).map((c) => c.id)).toEqual([mine.id]);
+  });
+
+  describe('openUnsent for the person who returned a comment to unsent', () => {
+    const sentByMei = async (body = 'theirs') => {
+      const comment = await svc.create(MEI, 'project-1', 'mock-1', { version: 1, body });
+      await svc.markSent([comment.id], `message-${comment.id}`, new Date());
+      return comment;
+    };
+    const idsFor = async (by: typeof KL | typeof MEI) =>
+      (await svc.openUnsent('project-1', 'mock-1', 10, by)).map((c) => c.id);
+
+    it.each([
+      ['replies to it', (id: string) => add('again', { parentId: id })],
+      ['reopens it', async (id: string) => {
+        await svc.setResolved(MEI, 'project-1', id, true);
+        await svc.setResolved(KL, 'project-1', id, false);
+      }],
+    ])('carries it when the person %s, and still carries it for its author', async (_name, act) => {
+      const theirs = await sentByMei();
+      await svc.create(MEI, 'project-1', 'mock-1', { version: 1, body: 'never sent' });
+
+      await act(theirs.id);
+
+      expect(await idsFor(KL)).toEqual([theirs.id]);
+      expect(await idsFor(MEI)).toContain(theirs.id);
+    });
+
+    it('forgets the person once the comment is sent again', async () => {
+      const theirs = await sentByMei();
+      await add('again', { parentId: theirs.id });
+
+      await svc.markSent([theirs.id], 'message-2', new Date());
+
+      expect(repo.rows[0]).toMatchObject({ unsentByType: null, unsentById: null });
+    });
   });
 
   it('answers openUnsent oldest first, at most the limit', async () => {

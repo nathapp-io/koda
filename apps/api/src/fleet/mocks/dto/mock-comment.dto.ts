@@ -100,7 +100,7 @@ export class MockCommentDto {
 
 export class SendMockCommentsDto {
   // `unknown`: `parseSendMine` refuses a non-boolean under the mocks' own key.
-  @ApiPropertyOptional({ type: Boolean, description: "True sends only the caller's own comments" })
+  @ApiPropertyOptional({ type: Boolean, description: 'True sends only the comments the caller wrote or returned to unsent' })
   @Allow()
   mine?: unknown;
 }

@@ -35800,7 +35800,7 @@
         "properties": {
           "mine": {
             "type": "boolean",
-            "description": "True sends only the caller's own comments"
+            "description": "True sends only the comments the caller wrote or returned to unsent"
           }
         }
       },

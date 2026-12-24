@@ -108,7 +108,7 @@ export class MockCommentsService {
         }
         const created = await this.comments.create({ mockId, ...placement, body, authorType: actor.type, authorId: actor.id });
         // A person's answer is news to the agent. A resolved comment is not sent to it, so it stays as it is.
-        if (parent && actor.type === 'USER' && parent.resolvedAt === null) await this.comments.returnToUnsent(parent.id);
+        if (parent && actor.type === 'USER' && parent.resolvedAt === null) await this.comments.returnToUnsent(parent.id, actor);
         return { row: created, threadId: mock.threadId };
       },
       ({ row: created }) =>
@@ -129,7 +129,7 @@ export class MockCommentsService {
         assertAuthor(actor, comment);
         const changes = { body: checkedBody(body), editedAt: new Date() };
         // A sent or held message carries the old text, so the comment goes to the agent again.
-        await this.comments.returnToUnsent(commentId);
+        await this.comments.returnToUnsent(commentId, actor);
         const updated = await this.comments.update(commentId, changes);
         return { updated, view: await this.viewWithReplies(updated), threadId: mock.threadId };
       },
@@ -169,7 +169,7 @@ export class MockCommentsService {
         if (comment.parentId !== null) throw new MockException(400, 'mocks.commentInvalid', { field: 'commentId' });
         const changes = (comment.resolvedAt !== null) !== resolved;
         // What a person reopens was not answered to their liking: the agent has to hear of it again.
-        if (changes && !resolved && actor.type === 'USER') await this.comments.returnToUnsent(commentId);
+        if (changes && !resolved && actor.type === 'USER') await this.comments.returnToUnsent(commentId, actor);
         const current = changes
           ? await this.comments.update(commentId, {
               resolvedAt: resolved ? new Date() : null,
@@ -209,10 +209,10 @@ export class MockCommentsService {
     return this.comments.findPrincipalNames(ids);
   }
 
-  /** The open comments not yet sent to the agent, oldest first; with `author`, only that author's. */
-  async openUnsent(projectId: string, mockId: string, limit: number, author?: CommentActor): Promise<UnsentCommentView[]> {
+  /** The open comments not yet sent to the agent, oldest first; with `by`, only those `by` wrote or returned. */
+  async openUnsent(projectId: string, mockId: string, limit: number, by?: CommentActor): Promise<UnsentCommentView[]> {
     await this.mocks.get(projectId, mockId);
-    const rows = await this.comments.listOpenUnsent(mockId, limit, author);
+    const rows = await this.comments.listOpenUnsent(mockId, limit, by);
     return rows.map((row) => ({ ...toThreadView(row), sendSeq: row.sendSeq }));
   }
 
