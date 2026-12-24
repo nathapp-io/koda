@@ -29,6 +29,8 @@ async function repo(files: Record<string, string> = {}, message = 'seed\n\nKoda-
   }
   await git(root, 'add', '-A', '-f');
   await git(root, 'commit', '-q', '-m', message);
+  // The clone's base is on the remote; whatever is committed after it was made here.
+  await git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   await git(root, 'checkout', '-q', '--detach');
   return root;
 }
@@ -99,6 +101,29 @@ describe('publishThreadDocs with a mock set', () => {
     expect(await publish(worktree, { bodies: { mine: 'm' }, mode })).toMatchObject({ ok: true, paths: [`${MOCKS}/mine.html`], ignored: [] });
     expect(await readFile(join(worktree, MOCKS, 'edited.html'), 'utf8')).toBe('e');
     expect(await readFile(join(worktree, MOCKS, 'deleted.html'), 'utf8')).toBe('d');
+  });
+
+  test('publishes nothing an agent committed by itself: not its own mock, nor its change to one of another thread', async () => {
+    const worktree = await repo({ [`${MOCKS}/edited.html`]: 'e', [`${MOCKS}/deleted.html`]: 'd' }, 'docs(f): x\n\nKoda-Thread: t2');
+    await writeFile(join(worktree, MOCKS, 'edited.html'), 'changed');
+    await writeFile(join(worktree, MOCKS, 'stray.html'), 'not approved');
+    await rm(join(worktree, MOCKS, 'deleted.html'));
+    await git(worktree, 'add', '-A', '-f');
+    await git(worktree, 'commit', '-q', '-m', 'wip');
+    expect(await publish(worktree, { bodies: { mine: 'm' }, mode: 'full' })).toMatchObject({
+      ok: true, paths: ['deleted', 'edited', 'mine', 'stray'].map((slug) => `${MOCKS}/${slug}.html`), ignored: [], mockSetSha256: SET_SHA,
+    });
+    expect(await git(worktree, 'ls-tree', '-r', '--name-only', 'HEAD', `${MOCKS}/`)).toBe(['deleted', 'edited', 'mine'].map((slug) => `${MOCKS}/${slug}.html`).join('\n'));
+    expect(await git(worktree, 'show', `HEAD:${MOCKS}/edited.html`)).toBe('e');
+  });
+
+  test('changes to many mocks of another thread do not use up the room of the published line', async () => {
+    const files = Object.fromEntries(Array.from({ length: 700 }, (_, index) => [`${MOCKS}/${'long-name-'.repeat(5)}${index}.html`, 'x']));
+    const worktree = await repo(files, 'docs(f): x\n\nKoda-Thread: t2');
+    for (const path of Object.keys(files)) await writeFile(join(worktree, path), 'changed');
+    const result = await publish(worktree, { bodies: { mine: 'm' }, mode: 'full' });
+    expect(result).toMatchObject({ ok: true, paths: [`${MOCKS}/mine.html`] });
+    expect(result).not.toHaveProperty('mockSkip');
   });
 
   test('removes a mock file nobody committed', async () => {

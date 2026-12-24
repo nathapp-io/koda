@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { KeyedAsyncLock } from '@nathapp/nestjs-common';
 import { ApprovalPending } from '../../approvals/route/approval-pending';
 import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
@@ -48,6 +48,7 @@ type SendOptions = { mine: boolean; actor: Actor };
  */
 @Injectable()
 export class MockCommentSendService {
+  private readonly logger = new Logger(MockCommentSendService.name);
   private readonly sends = new KeyedAsyncLock();
 
   constructor(
@@ -79,10 +80,27 @@ export class MockCommentSendService {
     const read = open.map(({ id, sendSeq }) => ({ id, sendSeq }));
     const messageId = await this.deliver(scope, mock, read, text);
     const { sent, changed } = await this.markSent(scope, mock, read, messageId);
-    if (sent > 0) {
-      this.threadEvents.publish({ id: randomUUID(), threadId: mock.threadId, type: 'thread', at: new Date().toISOString() });
-    }
+    if (sent > 0) this.announce(mock.threadId);
     return { sent, messageId, changed };
+  }
+
+  private announce(threadId: string): void {
+    this.threadEvents.publish({ id: randomUUID(), threadId, type: 'thread', at: new Date().toISOString() });
+  }
+
+  /**
+   * A request can be approved before its comments were marked as waiting, and then its message was stored with nothing
+   * to mark. The caller is told about the request whatever happens here: a repeated send heals what this leaves.
+   */
+  private async markDecided(scope: MockSendScope, mock: { id: string; threadId: string }, read: readonly CommentRead[], clientMessageId: string): Promise<void> {
+    try {
+      const messageId = await this.threads.messageIdOf(mock.threadId, clientMessageId);
+      if (messageId === null) return;
+      const { sent } = await this.markSent(scope, mock, read, messageId);
+      if (sent > 0) this.announce(mock.threadId);
+    } catch (error) {
+      this.logger.warn(`Left the comments of mock ${mock.id} marked as waiting: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /**
@@ -102,9 +120,7 @@ export class MockCommentSendService {
         .catch(async (error: unknown) => {
           if (error instanceof ApprovalPending) {
             await this.comments.markPending(read, clientMessageId);
-            // The request could be decided before that mark, and then the message was stored with nothing to mark.
-            const messageId = await this.threads.messageIdOf(mock.threadId, clientMessageId);
-            if (messageId !== null) await this.markSent(scope, mock, read, messageId);
+            await this.markDecided(scope, mock, read, clientMessageId);
           }
           throw error;
         });

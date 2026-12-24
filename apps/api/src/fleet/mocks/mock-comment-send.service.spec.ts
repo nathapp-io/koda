@@ -267,6 +267,18 @@ describe('MockCommentSendService', () => {
     });
     await expect(w.service.send(PROJECT, MOCK_ID)).rejects.toBeInstanceOf(ApprovalPending);
     expect(w.state.marked).toEqual([{ ids: ['comment-01', 'comment-02'], messageId: 'message-1' }]);
+    expect(w.state.events).toHaveLength(1);
+  });
+
+  it('still answers the held request when that mark fails', async () => {
+    const w = world();
+    w.run.mockImplementationOnce(async (call) => {
+      await w.deliver(call);
+      return { status: 'pending', request: { id: 'approval-1' } } as never;
+    });
+    w.comments.markSent.mockRejectedValueOnce(new Error('database gone'));
+    await expect(w.service.send(PROJECT, MOCK_ID)).rejects.toBeInstanceOf(ApprovalPending);
+    expect(w.state.events).toEqual([]);
   });
 
   it('remembers nothing for a send that was accepted or refused', async () => {

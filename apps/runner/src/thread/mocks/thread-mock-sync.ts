@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
-import type { CommittedMocks } from './thread-mock-owner';
+import type { FindOtherMocks } from './thread-mock-owner';
 import {
   isThreadMockPath, isThreadMockSlug, threadMockPath,
   type ThreadMockRef, type ThreadMockSet, type ThreadMockSkipReason,
@@ -15,6 +15,9 @@ export type ThreadMockSyncResult =
 export interface ThreadMockChanges {
   readonly writes: readonly string[];
   readonly removals: readonly string[];
+  /** Other threads' mocks, which are put back; those in `putBack` differ from `HEAD` once they are. */
+  readonly others: readonly string[];
+  readonly putBack: readonly string[];
 }
 
 export interface SyncThreadMocksInput {
@@ -26,7 +29,7 @@ export interface SyncThreadMocksInput {
   /** Asked once every file is read and before the directory is touched; `false` is `too_many_paths`. */
   readonly admit?: (changes: ThreadMockChanges) => Promise<boolean>;
   /** The feature's mocks of other threads, which stay as they are committed. Absent, every file is this thread's. */
-  readonly committed?: CommittedMocks;
+  readonly findOthers?: FindOtherMocks;
 }
 
 /** What one mock read needs: this job epoch, so the API can fence the read. */
@@ -176,7 +179,8 @@ async function writeFailedOnError<T>(step: () => Promise<T>): Promise<{ value: T
  * mock-publish: makes this thread's part of `.nax/features/<feature>/mocks` exactly the set: a file of its own that the
  * set does not name goes, and one another thread committed stays as committed. Every file is read and checked against
  * its recorded length and sha256, and `admit` is asked, before the worktree is touched, so `ok: false` means the
- * mocks did not change (only this writer's leftover temporary files may be gone). The one exception: a filesystem
+ * mocks did not change (only this writer's leftover temporary files may be gone, and other threads' mocks be back as
+ * they were). The one exception: a filesystem
  * error, or a directory chain that stops being safe, after the first rename can leave the set partly written; the
  * publication then keeps the directory out of its commit.
  */
@@ -211,18 +215,21 @@ export async function syncThreadMocks(input: SyncThreadMocksInput): Promise<Thre
   // The reads take time: the chain is checked again before anything in it is read or written.
   const planned = await writeFailedOnError(async () => {
     if (!await isStillSafe(worktree, segments, paths)) return null;
-    const others = await input.committed?.others(new Set(paths)) ?? [];
-    return { ...await planChanges(worktree, segments, files, others), others };
+    const others = await input.findOthers?.(new Set(paths), input.signal);
+    return { ...await planChanges(worktree, segments, files, others?.paths ?? []), others };
   });
   if (planned === null) return refused('write_failed');
   const plan = planned.value;
   if (plan === null) return refused('unsafe_path');
 
-  const changes = { writes: plan.writes.map((file) => file.path), removals: plan.removals.map((file) => file.path) };
+  const changes = {
+    writes: plan.writes.map((file) => file.path), removals: plan.removals.map((file) => file.path),
+    others: plan.others?.paths ?? [], putBack: plan.others?.changed ?? [],
+  };
   if (input.admit !== undefined && !await input.admit(changes)) return refused('too_many_paths');
 
   const applied = await writeFailedOnError(async () => {
-    await input.committed?.restore(plan.others);
+    await plan.others?.restore();
     return applyPlan(worktree, segments, paths, plan);
   });
   if (applied === null) return refused('write_failed');

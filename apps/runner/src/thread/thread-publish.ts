@@ -6,7 +6,7 @@ import { isAllowedThreadDocPath, isThreadMockPath, threadMockPath } from '@natha
 import { sanitizeDiagnostic } from '../diagnostics';
 import type { Git } from '../executor/git';
 import type { RepoMutex } from '../supervisor/repo-mutex';
-import { committedMocks } from './mocks/thread-mock-owner';
+import { otherThreadsMocks } from './mocks/thread-mock-owner';
 import { syncThreadMocks, type SyncThreadMocksInput, type ThreadMockChanges, type ThreadMockSyncResult } from './mocks/thread-mock-sync';
 import { THREAD_SPEC_MAX_BYTES } from './thread-spec-upload';
 import { publishedLineFits, worstCaseThreadPr } from './thread-published-line';
@@ -139,7 +139,11 @@ async function mockChangesFit(input: PublishThreadDocsInput, changes: ThreadMock
   const dirty = await dirtyEntries(input.git, options);
   const removed = new Set(changes.removals);
   const vanishing = new Set(dirty.filter((entry) => entry.untracked && removed.has(entry.path)).map((entry) => entry.path));
-  const union = new Set([...dirty.map((entry) => entry.path), ...changes.writes, ...changes.removals]);
+  // Another thread's mock is put back first, so a change to it is not in the publish unless `HEAD` has the change.
+  const others = new Set(changes.others);
+  const union = new Set([
+    ...dirty.map((entry) => entry.path).filter((path) => !others.has(path)), ...changes.writes, ...changes.removals, ...changes.putBack,
+  ]);
   const { paths, ignored } = await sortDirty(input, [...union].filter((path) => !vanishing.has(path)), true);
   return lineFits(input, paths, ignored);
 }
@@ -181,7 +185,7 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
     // Under the publish's mutex and before `git status`, so what the sync wrote and removed is what gets staged.
     const synced = input.mocks === undefined ? undefined : await syncThreadMocks({
       ...input.mocks, worktree, feature: input.feature, admit: (changes) => mockChangesFit(input, changes, options),
-      committed: committedMocks(git, options, input.feature, input.threadId),
+      findOthers: otherThreadsMocks(git, options, input.feature, input.threadId),
     });
     const { paths, ignored } = await publicationPaths(input, synced, options);
 
