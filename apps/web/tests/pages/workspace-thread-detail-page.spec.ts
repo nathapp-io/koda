@@ -30,7 +30,7 @@ import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
  * / ThreadComposer are registered instead, so a real Enter press reaches the real controller.
  */
 
-const pageFile = webFile('pages', 'threads', '[id].vue')
+const pageFile = webFile('pages', 'threads', '[id]', 'index.vue')
 
 /** The controller's live stream: one EventSource per mount, never opened (no `ready` frame). */
 class StubEventSource implements EventSourceLike {

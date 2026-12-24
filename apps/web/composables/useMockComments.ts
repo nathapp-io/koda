@@ -4,8 +4,8 @@
  */
 import { ref, shallowRef, type Ref, type ShallowRef } from 'vue'
 import { extractApiError, extractErrorStatus } from '~/composables/useApi'
-import { apiPath } from '~/lib/api-path'
 import { pendingApproval, type ApprovalRequestSummary } from '~/lib/approval-requests'
+import type { MockApi } from '~/lib/mock-api'
 import { unsentOf } from '~/lib/mock-comment-view'
 import type { MockAnchor, MockCommentDto } from '~/lib/mock-comment-types'
 
@@ -45,10 +45,10 @@ export interface MockSendOptions {
   mine: boolean
 }
 
-export function useMockComments(slug: string, mockId: string): MockComments {
+export function useMockComments(api: MockApi, mockId: string): MockComments {
   const { $api } = useApi()
   const { t } = useI18n()
-  const path = apiPath`/projects/${slug}/mocks/${mockId}/comments`
+  const path = api.comments(mockId)
   const comments = shallowRef<MockCommentDto[]>([])
   const state = ref<'loading' | 'ready' | 'error'>('loading')
   // Only the newest read may change the list.
@@ -97,9 +97,9 @@ export function useMockComments(slug: string, mockId: string): MockComments {
     const mine = options?.mine === true
     try {
       const answer = await $api.post<{ sent: number; changed?: number; messageId: string | null } | ApprovalRequestSummary>(
-        `${path}/send`, mine ? { mine } : {})
+        api.send(mockId), mine ? { mine } : {})
       // The send is a thread message, so it is held under that route's key.
-      if (pendingApproval(answer, 'thread.message.send')) {
+      if (pendingApproval(answer, api.sendApprovalKey)) {
         // The covered comments now say `pendingSend`.
         const listed = await reload()
         return { kind: 'held', requestId: answer.id, ...(listed ? {} : { unread: true as const }) }
@@ -129,10 +129,10 @@ export function useMockComments(slug: string, mockId: string): MockComments {
       if (!parent) return Promise.resolve({ ok: false, error: t('fleet.mocks.comments.notFound') })
       return write(() => $api.post(path, { version: parent.version, body, parentId }))
     },
-    edit: (id, body) => write(() => $api.patch(`${path}/${encodeURIComponent(id)}`, { body })),
-    remove: id => write(() => $api.delete(`${path}/${encodeURIComponent(id)}`)),
+    edit: (id, body) => write(() => $api.patch(api.comment(mockId, id), { body })),
+    remove: id => write(() => $api.delete(api.comment(mockId, id))),
     setResolved: (id, resolved) =>
-      write(() => $api.put(`${path}/${encodeURIComponent(id)}/resolved`, { resolved })),
+      write(() => $api.put(`${api.comment(mockId, id)}/resolved`, { resolved })),
     send,
   }
 }

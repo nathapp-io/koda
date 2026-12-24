@@ -4,6 +4,7 @@ import { loadSourceModule, mountSetup, webFile } from '../helpers/mount-sfc'
 import { permissionSet } from '~/lib/permissions'
 import type { MockApproval } from '~/composables/useMockApproval'
 import type { MockRights } from '~/composables/useMockRights'
+import { projectMockApi, type MockApi } from '~/lib/mock-api'
 
 const approvalFile = webFile('composables', 'useMockApproval.ts')
 const rightsFile = webFile('composables', 'useMockRights.ts')
@@ -20,8 +21,8 @@ function setup() {
   const remove = jest.fn(async (_path: string): Promise<unknown> => ({ id: 'm1' }))
   const reload = jest.fn(async () => undefined)
   const module = loadSourceModule(approvalFile, { useApi: () => ({ $api: { put, delete: remove } }) })
-  const make = module.useMockApproval as (slug: string, mockId: string, reload: () => unknown) => MockApproval
-  return { approval: make('acme', 'm1', reload), put, remove, reload }
+  const make = module.useMockApproval as (api: MockApi, mockId: string, reload: () => unknown) => MockApproval
+  return { approval: make(projectMockApi('acme', 'th1'), 'm1', reload), put, remove, reload }
 }
 
 describe('useMockApproval', () => {

@@ -5,7 +5,7 @@ import { i18nStub, uiStubs } from '../helpers/fleet-harness'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 
 const projectPage = webFile('pages', '[project]', 'threads', '[id].vue')
-const workspacePage = webFile('pages', 'threads', '[id].vue')
+const workspacePage = webFile('pages', 'threads', '[id]', 'index.vue')
 const todoPanel = webFile('components', 'fleet', 'threads', 'ThreadTodoPanel.vue')
 
 const detail = (id: string, todos?: ThreadDetailDto['todos']): ThreadDetailDto => ({

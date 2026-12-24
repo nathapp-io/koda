@@ -58,7 +58,7 @@ function memory(mockId: string) {
   }
 }
 
-export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEditDeps): MockLiveEdit {
+export function useMockLiveEdit(mockId: string, deps: MockLiveEditDeps): MockLiveEdit {
   const { t } = useI18n()
   const remembered = memory(mockId)
   const state = shallowRef<LiveState>(LIVE_OFF)

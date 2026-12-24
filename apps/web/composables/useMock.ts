@@ -9,7 +9,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { extractErrorStatus, isUnavailableError } from '~/composables/useApi'
 import { useLiveMux } from '~/composables/useLiveMux'
-import { apiPath } from '~/lib/api-path'
+import type { MockApi } from '~/lib/mock-api'
 import type { MockDto } from '~/lib/mock-types'
 import { createThreadEventStream } from '~/lib/thread-event-stream'
 
@@ -42,7 +42,7 @@ export interface UseMockOptions {
   onSwitch?: (followed: boolean) => void
 }
 
-export function useMock(slug: string, mockId: string, options: UseMockOptions = {}): MockViewer {
+export function useMock(api: MockApi, mockId: string, options: UseMockOptions = {}): MockViewer {
   const { $api } = useApi()
   const { refreshSession } = useAuth()
   const route = useRoute()
@@ -97,10 +97,7 @@ export function useMock(slug: string, mockId: string, options: UseMockOptions = 
     }
     show('loading')
     try {
-      const document = await $api.get<string>(
-        apiPath`/projects/${slug}/mocks/${mockId}/versions/${n}/content`,
-        { responseType: 'text' },
-      )
+      const document = await $api.get<string>(api.content(mockId, n), { responseType: 'text' })
       if (seq === contentSeq) show('ready', document)
     } catch (error) {
       if (seq === contentSeq) show(failureState(error))
@@ -109,7 +106,7 @@ export function useMock(slug: string, mockId: string, options: UseMockOptions = 
 
   const readMock = async (): Promise<void> => {
     try {
-      const loaded = await $api.get<MockDto>(apiPath`/projects/${slug}/mocks/${mockId}`)
+      const loaded = await $api.get<MockDto>(api.mock(mockId))
       mock.value = loaded
       if (version.value === null) {
         knownLatest.value = loaded.latestVersion
@@ -167,14 +164,14 @@ export function useMock(slug: string, mockId: string, options: UseMockOptions = 
   })
   watch(follow, (on) => { if (!on) dismissed.value = 0 })
 
-  const openStream = (threadId: string): void => {
+  const openStream = (): void => {
     const onEvent = (): void => { void refresh() }
     const onChange = (): void => {
       onEvent()
       options.onThreadChange?.()
     }
     stream = createThreadEventStream(
-      apiPath`/api/projects/${slug}/threads/${threadId}/events`,
+      api.events,
       { onMessage: onEvent, onThread: onChange, onResync: onChange, onLiveChange: () => undefined },
       {
         createEventSource: url => useLiveMux().createEventSource(url),
@@ -198,9 +195,8 @@ export function useMock(slug: string, mockId: string, options: UseMockOptions = 
   onMounted(() => {
     mounted = true
     void refresh().then(() => {
-      const threadId = mock.value?.threadId
       // The mount guard keeps a late first read from opening a stream after the page was left.
-      if (mounted && threadId && typeof EventSource !== 'undefined') openStream(threadId)
+      if (mounted && mock.value?.threadId && typeof EventSource !== 'undefined') openStream()
     })
   })
 

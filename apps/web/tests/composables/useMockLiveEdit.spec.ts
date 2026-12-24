@@ -41,10 +41,10 @@ async function setup(options: { stored?: Record<string, string>; mock?: Partial<
   const canComment = ref(true)
   const canSend = ref(true)
   const mod = loadSourceModule(webFile('composables', 'useMockLiveEdit.ts'), { useI18n: enI18n })
-  const use = mod.useMockLiveEdit as (slug: string, id: string, deps: MockLiveEditDeps) => MockLiveEdit
+  const use = mod.useMockLiveEdit as (id: string, deps: MockLiveEditDeps) => MockLiveEdit
   let live!: MockLiveEdit
   app = mountSetup(() => {
-    live = use('acme', 'mk1', { store: { send, comments }, mock, userId, canComment, canSend, readCost, refresh })
+    live = use('mk1', { store: { send, comments }, mock, userId, canComment, canSend, readCost, refresh })
   })
   const reread = async (over: Partial<MockDto> = {}): Promise<void> => {
     mock.value = mockDto({ status: 'ACTIVE', threadTurnOpen: false, ...options.mock, ...over })

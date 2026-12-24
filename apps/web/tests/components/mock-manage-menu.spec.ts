@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import { nextTick } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { projectMockApi } from '~/lib/mock-api'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import { mockDto, mockVersion } from '../helpers/mock-fixtures'
@@ -41,7 +42,7 @@ function mountMenu(setup: Setup = {}) {
   const navigateTo = jest.fn(async (_to: string) => undefined)
   const app = mountSfc(menuFile, {
     props: {
-      slug: 'web', mock: setup.mock ?? mockDto(), canManage: setup.canManage ?? true,
+      api: projectMockApi('web', 'th1'), mock: setup.mock ?? mockDto(), canManage: setup.canManage ?? true,
       commentCount: setup.commentCount === undefined ? 3 : setup.commentCount, reload, reloadRepos, repos: setup.repos ?? [],
     },
     components: uiStubs,

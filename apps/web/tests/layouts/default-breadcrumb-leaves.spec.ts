@@ -143,6 +143,21 @@ describe('default layout project breadcrumb leaves', () => {
     mockCrumb.value = null
   })
 
+  test('a workspace thread mock reads through the threads section, never a project', () => {
+    const base = [
+      { label: 'Koda', to: '/' }, { label: 'nav.sectionWorkspace' },
+      { label: 'nav.myThreads', to: '/threads' }, { label: 'fleet.threads.detail.title', to: '/threads/th1' },
+    ]
+    const at = () => breadcrumbItemsFor('/threads/th1/mocks/m1', { id: 'th1', mockId: 'm1' })
+    expect(at()).toEqual([...base, { label: 'fleet.mocks.list.detailTitle' }])
+    mockCrumb.value = { id: 'm1', title: 'Inbox row' }
+    expect(at()).toEqual([...base, { label: 'Inbox row' }])
+    // A title left over from another mock is never shown.
+    mockCrumb.value = { id: 'm2', title: 'Other' }
+    expect(at()).toEqual([...base, { label: 'fleet.mocks.list.detailTitle' }])
+    mockCrumb.value = null
+  })
+
   test('preserves flows and project root breadcrumbs', () => {
     expect(breadcrumbItemsFor('/web/flows', { project: 'web' })).toEqual([
       { label: 'Koda', to: '/' }, { label: 'web', to: '/web' }, { label: 'nav.flows' },

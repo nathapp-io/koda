@@ -1,5 +1,5 @@
 /**
- * What the viewer may do with a mock: `mock.comment` to write comments; to send them, approve a version or manage the
+ * What the viewer may do with a project's mock: `mock.comment` to write comments; to send them, approve a version or manage the
  * mock, the key on any thread or its own-row form on a thread the caller created, read as the thread page reads it
  * for its composer. Fails closed while unknown.
  *
@@ -39,6 +39,32 @@ interface ThreadRead {
   maxCostUsd?: string
 }
 
+type CostRead = Pick<ThreadRead, 'costUsd' | 'maxCostUsd'>
+
+/** `read` answers null while there is no thread to read. */
+function useThreadCost<T extends CostRead>(thread: Ref<T | null>, read: () => Promise<T | null>) {
+  // Apart from the read itself: a failed cost read must not take the rights of the last good one.
+  const costStale = ref(false)
+  let costSeq = 0
+  const readCost = async (): Promise<void> => {
+    const seq = ++costSeq
+    try {
+      const next = await read()
+      if (next === null || seq !== costSeq) return
+      thread.value = next
+      costStale.value = false
+    } catch {
+      if (seq === costSeq) costStale.value = true
+    }
+  }
+  const cost = computed(() => {
+    const last = thread.value
+    if (costStale.value || last?.costUsd === undefined || last.maxCostUsd === undefined) return null
+    return { costUsd: last.costUsd, maxCostUsd: last.maxCostUsd }
+  })
+  return { cost, readCost }
+}
+
 export function useMockRights(slug: string, threadId: Ref<string | null>, targeted?: Ref<boolean>): MockRights {
   const { $api } = useApi()
   const auth = useAuth()
@@ -70,26 +96,9 @@ export function useMockRights(slug: string, threadId: Ref<string | null>, target
       // The last read stays: the refusal that asked for this one is already on screen.
     }
   }
-  // Apart from the read itself: a failed cost read must not take the rights of the last good one.
-  const costStale = ref(false)
-  let costSeq = 0
-  const readCost = async (): Promise<void> => {
+  const { cost, readCost } = useThreadCost(thread, async () => {
     const id = threadId.value
-    if (!id) return
-    const seq = ++costSeq
-    try {
-      const read = await readThread(id)
-      if (seq !== costSeq) return
-      thread.value = read
-      costStale.value = false
-    } catch {
-      if (seq === costSeq) costStale.value = true
-    }
-  }
-  const cost = computed(() => {
-    const read = thread.value
-    if (costStale.value || read?.costUsd === undefined || read.maxCostUsd === undefined) return null
-    return { costUsd: read.costUsd, maxCostUsd: read.maxCostUsd }
+    return id ? readThread(id) : null
   })
 
   watch([threadNeeded, threadId], async ([needed, id]) => {
@@ -108,5 +117,28 @@ export function useMockRights(slug: string, threadId: Ref<string | null>, target
   return {
     userId, canComment, canSend: may('thread.message.send'), canApprove: may('mock.approve'), canManage: may('mock.manage'),
     liveRepos, reloadRepos, cost, readCost,
+  }
+}
+
+/**
+ * The same for a mock of the caller's own WORKSPACE thread: the global keys decide. The thread is theirs, or the mock
+ * reads as missing, so the own-row form of the send key counts. There is nothing to approve and no repository to aim at.
+ */
+export function useWorkspaceMockRights(threadId: string): MockRights {
+  const { $api } = useApi()
+  const auth = useAuth()
+  const { permissions } = useGlobalPermissions()
+  const thread = ref<CostRead | null>(null)
+  const { cost, readCost } = useThreadCost(thread, () => $api.get<CostRead>(apiPath`/threads/${threadId}`))
+  return {
+    userId: computed(() => auth.user.value?.id ?? null),
+    canComment: computed(() => permissions.value.has('mock.workspace.comment')),
+    canSend: computed(() => permissions.value.hasOwn('thread.workspace.message.send')),
+    canApprove: computed(() => false),
+    canManage: computed(() => permissions.value.has('mock.workspace.manage')),
+    liveRepos: computed(() => []),
+    reloadRepos: async () => undefined,
+    cost,
+    readCost,
   }
 }

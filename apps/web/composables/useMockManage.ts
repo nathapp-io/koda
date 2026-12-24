@@ -4,7 +4,7 @@
  */
 import { ref, type Ref } from 'vue'
 import { extractApiError } from '~/composables/useApi'
-import { apiPath } from '~/lib/api-path'
+import type { MockApi } from '~/lib/mock-api'
 
 export interface MockManage {
   busy: Ref<boolean>
@@ -21,13 +21,14 @@ export interface MockManage {
 
 /** `onTargetRefused` runs after a target the API would not take: the list it was chosen from is out of date. */
 export function useMockManage(
-  slug: string,
+  api: MockApi,
   mockId: string,
   reload: () => unknown,
   onTargetRefused: () => unknown = () => undefined,
 ): MockManage {
   const { $api } = useApi()
-  const path = apiPath`/projects/${slug}/mocks/${mockId}`
+  const path = api.manage(mockId)
+  const targets = api.targets(mockId)
   const busy = ref(false)
   const error = ref<string | null>(null)
 
@@ -59,11 +60,13 @@ export function useMockManage(
     busy,
     error,
     rename: title => change(() => $api.patch(path, { title })),
-    setTargets: repoIds => change(() => $api.put(`${path}/targets`, { repoIds }), reload, refusal =>
-      // 400 is `mocks.targetInvalid`: a repository that was closed since the list was read.
-      (refusal as { status?: number } | null)?.status === 400 ? onTargetRefused() : undefined),
-    archive: () => change(() => $api.post(`${path}/archive`, {})),
-    restore: () => change(() => $api.post(`${path}/restore`, {})),
+    setTargets: repoIds => targets === null
+      ? Promise.resolve(false)
+      : change(() => $api.put(targets, { repoIds }), reload, refusal =>
+        // 400 is `mocks.targetInvalid`: a repository that was closed since the list was read.
+        (refusal as { status?: number } | null)?.status === 400 ? onTargetRefused() : undefined),
+    archive: () => change(() => $api.post(api.archive(mockId), {})),
+    restore: () => change(() => $api.post(api.restore(mockId), {})),
     remove: () => change(() => $api.delete(path), () => undefined),
   }
 }

@@ -4,8 +4,8 @@
  */
 import { ref, type Ref } from 'vue'
 import { extractApiError } from '~/composables/useApi'
-import { apiPath } from '~/lib/api-path'
 import { pendingApproval } from '~/lib/approval-requests'
+import type { MockApi } from '~/lib/mock-api'
 
 export interface MockApproval {
   busy: Ref<boolean>
@@ -19,15 +19,16 @@ export interface MockApproval {
   withdraw: (version: number) => Promise<boolean>
 }
 
-export function useMockApproval(slug: string, mockId: string, reload: () => unknown): MockApproval {
+export function useMockApproval(api: MockApi, mockId: string, reload: () => unknown): MockApproval {
   const { $api } = useApi()
-  const path = apiPath`/projects/${slug}/mocks/${mockId}/approval`
+  const path = api.approval(mockId)
   const busy = ref(false)
   const heldRequestId = ref<string | null>(null)
   const error = ref<string | null>(null)
 
   const change = async (call: () => Promise<unknown>): Promise<boolean> => {
-    if (busy.value) return false
+    // A mock that cannot be approved has no route to ask.
+    if (path === null || busy.value) return false
     busy.value = true
     heldRequestId.value = null
     error.value = null
@@ -55,8 +56,7 @@ export function useMockApproval(slug: string, mockId: string, reload: () => unkn
     busy,
     heldRequestId,
     error,
-    approve: version => change(() => $api.put(path, { version })),
-    withdraw: version => change(() =>
-      $api.delete(apiPath`/projects/${slug}/mocks/${mockId}/approval?version=${version}`)),
+    approve: version => change(() => $api.put(path as string, { version })),
+    withdraw: version => change(() => $api.delete(`${path}?version=${encodeURIComponent(version)}`)),
   }
 }
