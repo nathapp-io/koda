@@ -557,9 +557,18 @@ describe('MockManageService', () => {
       await svc.rename(USER, MINE, 'mock-1', 'Sidebar', false);
 
       expect(entries).toEqual([
-        { key: 'mock.workspace.manage', resourceType: 'mock', resourceId: 'mock-1', projectId: null, summary: 'renamed inbox-row' },
+        { key: 'mock.workspace.manage', resourceType: 'mock', resourceId: 'mock-1', projectId: null, summary: 'renamed mock-1' },
       ]);
       expect(threadGet).not.toHaveBeenCalled();
+    });
+
+    it('names the mock by its id in every summary: the slug is made from the title of a private mock', async () => {
+      await svc.archive(USER, MINE, 'mock-1', false);
+      await svc.restore(USER, MINE, 'mock-1', false);
+      await svc.remove(USER, MINE, 'mock-1', false);
+
+      const summaries = (entries as { summary: string }[]).map((entry) => entry.summary);
+      expect(summaries).toEqual(['archived mock-1', 'restored mock-1', expect.stringMatching(/^deleted mock-1 \(\d+ versions\)$/)]);
     });
 
     it('is closed to the project door and to every other person, whatever they hold', async () => {

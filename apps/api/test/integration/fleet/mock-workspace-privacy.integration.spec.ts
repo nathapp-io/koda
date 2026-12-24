@@ -1,7 +1,7 @@
 /**
  * mock-workspace-threads: a mock of a workspace thread is stored under its creator's home project and belongs to no
  * project. Every project door answers it as it answers a mock that does not exist, and writes nothing — for its own
- * creator too, and for another member, both holding every key of the home project.
+ * creator too, for another member, both holding every key of the home project, and for the global admin.
  *
  * Run: cd apps/api && bun run test:db:up && bun run test:scoped test/integration/fleet/mock-workspace-privacy.integration.spec.ts
  */
@@ -14,6 +14,7 @@ import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
 import { ARTIFACT_STORE, type ArtifactStore } from '../../../src/fleet/artifacts/artifact-store';
+import { AssistantToolExecutor } from '../../../src/fleet/assistant/assistant-tool.executor';
 import { MockCommentsService } from '../../../src/fleet/mocks/mock-comments.service';
 import { MockManageService } from '../../../src/fleet/mocks/mock-manage.service';
 import { MockReadService } from '../../../src/fleet/mocks/mock-read.service';
@@ -21,7 +22,7 @@ import { MocksService } from '../../../src/fleet/mocks/mocks.service';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
-import { enrollRunner, FLEET_CAPS, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { enrollRunner, FLEET_CAPS, seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { bootHttpApp, data, loginToken, resetThrottle, TEST_PASSWORD_HASH } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -32,7 +33,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const HTML = '<!doctype html><html><body><p>private</p></body></html>';
 const MISSING = 'missing-mock-id';
 
-type Who = 'owner' | 'other';
+type Who = 'owner' | 'other' | 'admin';
 type Verb = 'get' | 'post' | 'put' | 'patch' | 'delete';
 /** A project route under one mock id; `comment` is the workspace mock's own comment in both calls. */
 type Door = [name: string, verb: Verb, path: (mockId: string, comment: string) => string, body?: object];
@@ -154,6 +155,8 @@ describeIntegration('workspace mocks stay off project surfaces (PG)', () => {
     ownerId = owner.id;
     tokens.owner = owner.token;
     tokens.other = other.token;
+    // The GLOBAL admin, who holds every key there is.
+    tokens.admin = world.tokens.root;
     ticketId = (await prisma.ticket.create({
       data: { projectId: world.projectId, number: 41, type: 'TASK', title: 'Checkout' },
     })).id;
@@ -186,7 +189,7 @@ describeIntegration('workspace mocks stay off project surfaces (PG)', () => {
     await expect(reads.readContent(mine, workspaceMockId, '1')).resolves.toMatchObject({ bytes: Buffer.byteLength(HTML) });
   });
 
-  describe.each(['owner', 'other'] as const)('asked by the %s, a project admin of the home project', (who) => {
+  describe.each(['owner', 'other', 'admin'] as const)('asked by the %s (project admins, and the global admin)', (who) => {
     it.each(DOORS)('%s answers as for a missing mock and writes nothing', async (name, verb, path, body) => {
       const sent = name === 'comment reply' ? { ...body, parentId: commentId } : body;
       const before = await written();
@@ -220,6 +223,132 @@ describeIntegration('workspace mocks stay off project surfaces (PG)', () => {
       expect(control.status).toBe(404);
       expect(answerOf(response)).toEqual(answerOf(control));
     });
+  });
+
+  it("a project mock's comment path refuses a workspace mock's comment", async () => {
+    const attempts: [Verb, string, object?][] = [
+      ['patch', `mocks/${projectMockId}/comments/${commentId}`, { body: 'Rewritten' }],
+      ['put', `mocks/${projectMockId}/comments/${commentId}/resolved`, { resolved: true }],
+      ['delete', `mocks/${projectMockId}/comments/${commentId}`],
+    ];
+    const before = await written();
+
+    for (const [verb, path, body] of attempts) {
+      const control = await call('admin', verb, path.replace(commentId, 'missing-comment-id'), body);
+      const response = await call('admin', verb, path, body);
+
+      expect(control.status).toBe(404);
+      expect(answerOf(response)).toEqual(answerOf(control));
+    }
+    const reply = await call('admin', 'post', `mocks/${projectMockId}/comments`, { version: 1, body: 'x', parentId: commentId });
+    expect(reply.status).toBe(400);
+    expect(await written()).toEqual(before);
+  });
+
+  describe('approval held by policy', () => {
+    // An agent's approval is held by the policy; a person's own decision is not.
+    let agentKey: string;
+    const approveAsAgent = (mockId: string) => request(server).put(`/api/projects/web/mocks/${mockId}/approval`)
+      .set({ Authorization: `Bearer ${agentKey}` }).send({ version: 1 });
+
+    beforeAll(async () => {
+      const agent = await seedFleetHttpAgent(server, world.tokens.root);
+      await grantRole(prisma, { type: 'AGENT', id: agent.id }, 'project-admin', world.projectId);
+      agentKey = agent.apiKey;
+      await prisma.approvalPolicy.create({ data: {
+        selector: 'privacy-mock-approve', permissionPattern: 'mock.approve', mode: 'human',
+        updatedByType: 'USER', updatedById: ownerId,
+      } });
+    });
+
+    afterAll(async () => {
+      await prisma.approvalPolicy.deleteMany();
+    });
+
+    it('opens no request for a workspace mock: the route answers 404 first', async () => {
+      const before = await written();
+
+      await approveAsAgent(workspaceMockId).expect(404);
+
+      expect(await written()).toEqual(before);
+    });
+
+    /** Holds an agent's approval of an unapproved project mock, lets `change` act on its thread, then approves it. */
+    const holdThenDecide = async (slug: string, change: (threadId: string) => Promise<unknown>) => {
+      const threadId = await newThread(ownerId, 'PROJECT');
+      const { mockId } = await newMock(threadId, slug);
+      await prisma.mock.update({
+        where: { id: mockId }, data: { approvedVersion: null, approvedAt: null, approvedByType: null, approvedById: null },
+      });
+      const held = data<{ id: string }>(await approveAsAgent(mockId).expect(202));
+      await change(threadId);
+      await request(server).post(`/api/approvals/${held.id}/decisions`)
+        .set({ Authorization: `Bearer ${world.tokens.root}` }).send({ decision: 'approve' }).expect(200);
+      return {
+        request: await prisma.approvalRequest.findUniqueOrThrow({ where: { id: held.id } }),
+        mock: await prisma.mock.findUniqueOrThrow({ where: { id: mockId } }),
+        audits: await prisma.auditEntry.count({ where: { key: 'mock.approve', resourceId: mockId } }),
+      };
+    };
+
+    // No request can be opened for a workspace mock, so one is held for a project mock whose thread then changes.
+    it('a held approval whose mock is a workspace mock when it runs fails and marks nothing', async () => {
+      const refused = await holdThenDecide('held-row', (threadId) =>
+        prisma.chatThread.update({ where: { id: threadId }, data: { kind: 'WORKSPACE' } }));
+
+      // The engine keeps the error's class, not its message; the case below shows the thread's kind is the cause.
+      expect(refused.request).toMatchObject({ status: 'failed', result: { name: 'MockException' } });
+      expect(refused.mock).toMatchObject({ approvedVersion: null, approvedById: null });
+      expect(refused.audits).toBe(0);
+    });
+
+    it('the same held approval executes while the thread stays a project thread', async () => {
+      const ran = await holdThenDecide('held-control', async () => undefined);
+
+      expect(ran.request.status).toBe('executed');
+      expect(ran.mock).toMatchObject({ approvedVersion: 1 });
+      expect(ran.audits).toBe(1);
+    });
+  });
+
+  it('the mock write tools answer a project thread as for a missing mock, and a WORKSPACE thread gets no mock tool', async () => {
+    const executor = app.get(AssistantToolExecutor, { strict: false });
+    const threadJob = async (threadPath: string) => {
+      await request(server).post(`${threadPath}/messages`).set({ Authorization: `Bearer ${world.tokens.dev}` })
+        .send({ text: 'mock', clientMessageId: `tools-${threadPath.split('/').pop()}` }).expect(201);
+      const threadId = threadPath.split('/').pop() as string;
+      return (await prisma.fleetJob.findFirstOrThrow({ where: { threadId, command: 'THREAD' } })).id;
+    };
+    const created = async (path: string, body: object) => `${path}/${data<{ id: string }>(
+      await request(server).post(path).set({ Authorization: `Bearer ${world.tokens.dev}` }).send(body).expect(201),
+    ).id}`;
+    const projectJob = await threadJob(await created('/api/projects/web/threads', {
+      kind: 'PROJECT', title: 'Tools', backend: { kind: 'native', model: 'm1' },
+    }));
+    const workspaceJob = await threadJob(await created('/api/threads', {
+      title: 'Tools', backend: { kind: 'native', model: 'm1' }, homeProject: 'web',
+    }));
+    let calls = 0;
+    const run = (jobId: string, name: string, input: unknown) =>
+      executor.execute({ jobId, toolCallId: `privacy-tool-${++calls}`, name, input });
+    const writes = (mockId: string): [string, object][] => [
+      ['koda_publish_mock', { title: 'Taken', html: HTML, mockId }],
+      ['koda_edit_mock', { mockId, edits: [{ oldText: 'private', newText: 'taken' }] }],
+    ];
+    const before = await written();
+
+    for (const [index, [name, input]] of writes(workspaceMockId).entries()) {
+      const control = await run(projectJob, name, writes(MISSING)[index][1]);
+      expect(control).toEqual({ content: 'not_found', isError: true });
+      expect(await run(projectJob, name, input)).toEqual(control);
+    }
+    for (const name of ['koda_publish_mock', 'koda_list_mocks', 'koda_get_mock']) {
+      expect(await run(workspaceJob, name, { title: 'Mine', html: HTML, mockId: workspaceMockId, project: 'web' }))
+        .toEqual({ content: `invalid_input: ${name} is not available in workspace threads`, isError: true });
+    }
+    expect(await run(workspaceJob, 'koda_publish_mock', { title: 'Mine', html: HTML, project: 'web' })).toMatchObject({ isError: true });
+    const after = await written();
+    expect({ ...after, messages: 0 }).toEqual({ ...before, messages: 0 });
   });
 
   it('the project mock is still served, so the refusals above are about the thread', async () => {
@@ -275,6 +404,8 @@ describeIntegration('workspace mocks stay off project surfaces (PG)', () => {
     const entries = await prisma.auditEntry.findMany({ where: { key: { startsWith: 'mock.workspace.' } } });
     expect(entries.map((entry) => entry.key).sort()).toEqual(['mock.workspace.comment', 'mock.workspace.manage']);
     expect(entries.map((entry) => entry.projectId)).toEqual([null, null]);
+    // The slug is made from the title, so it names a private mock to whoever reads the global log.
+    expect(JSON.stringify(entries.map((entry) => entry.summary))).not.toContain('audited-row');
     const log = await request(server).get(`/api/audit?projectId=${world.projectId}`)
       .set({ Authorization: `Bearer ${world.tokens.root}` }).expect(200);
     expect(JSON.stringify(log.body)).not.toContain(mockId);

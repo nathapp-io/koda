@@ -20,6 +20,7 @@ import {
   type ToolCallContext, type ToolCallCreator, type ToolCallOutcome, type UserToolCallCreator,
 } from './assistant-tool-call.domain';
 import { AssistantToolRegistry } from './assistant-tool.registry';
+import { MOCK_TOOL_DESCRIPTORS } from './koda-mock-tool-descriptors';
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolCaller, type ToolContext, type ToolResult } from './assistant-tool.types';
 
 /** The most bytes of one tool result the agent reads (S5b-R5). */
@@ -27,6 +28,13 @@ export const RESULT_CAP_BYTES = 16_384;
 
 /** 2a-D4: the answer at `MAX_PENDING_ACTIONS`; the cap is in the text because the model can only lower the backlog. */
 const REFUSED_CONTENT = `refused: ${MAX_PENDING_ACTIONS} actions are pending in this thread; wait for the user to decide them`;
+
+/**
+ * mock-workspace-threads: a WORKSPACE thread does not have the mock tools yet. Leaving them out of its tool list is not
+ * a refusal: a call that named one with a `project` argument would write into that project. This check, and the set
+ * it reads, give way to the `thread` tool scope that offers them to every thread kind.
+ */
+const NOT_YET_IN_WORKSPACE: ReadonlySet<string> = new Set(MOCK_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name));
 
 export interface ToolCall {
   jobId: string;
@@ -155,6 +163,9 @@ export class AssistantToolExecutor {
     if (caller.disabled) return refusal('forbidden', 'forbidden: the thread creator is disabled');
     const origin = caller.origin;
     const workspace = origin.kind === 'mcp' || origin.threadKind === 'WORKSPACE';
+    if (origin.kind === 'thread' && workspace && NOT_YET_IN_WORKSPACE.has(name)) {
+      return refusal('invalid_input', `invalid_input: ${name} is not available in workspace threads`);
+    }
     const workspaceTool = tool.scope === 'workspace';
     if (workspaceTool && !workspace) return refusal('invalid_input', `invalid_input: ${name} is only available in workspace threads`);
     if (hasProjectKey(call.input) && (!workspace || workspaceTool)) return refusal('invalid_input', 'invalid_input: project');

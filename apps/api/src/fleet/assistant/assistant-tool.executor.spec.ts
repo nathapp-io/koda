@@ -10,6 +10,7 @@ import { ApprovalPolicyResolver } from '../../approvals/approval-policy.resolver
 import { ASSISTANT_ACTION_REQUEST_REPOSITORY } from './requests/assistant-action-request.domain';
 import { AssistantModule } from './assistant.module';
 import { AssistantToolExecutor } from './assistant-tool.executor';
+import { MOCK_TOOL_DESCRIPTORS } from './koda-mock-tool-descriptors';
 import { AssistantToolRegistry } from './assistant-tool.registry';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from './assistant-tool.types';
 import { ASSISTANT_TOOL_CALL_REPOSITORY, type AssistantToolCallRecord, type AssistantToolCallRepository, type ToolCallContext } from './assistant-tool-call.domain';
@@ -563,3 +564,46 @@ describe('a tool that keeps less than its result in the audit row (mocks-core)',
     expect(rows[0]).toMatchObject({ content: 'that version was removed' });
   });
 });
+
+/** mock-workspace-threads: the mock tools are not yet a WORKSPACE thread's, whether or not its list offers them. */
+describe('AssistantToolExecutor mock tools by thread kind', () => {
+  const NAMES = [
+    'koda_publish_mock', 'koda_edit_mock', 'koda_list_mocks', 'koda_get_mock',
+    'koda_list_mock_comments', 'koda_reply_mock_comment',
+  ];
+  const mockTool = (name: string) => {
+    const descriptor = MOCK_TOOL_DESCRIPTORS.find((entry) => entry.name === name);
+    if (!descriptor) throw new Error(`${name} has no descriptor`);
+    return makeTool({ descriptor, parse: vi.fn((input: unknown) => input) });
+  };
+
+  it('names every mock tool there is', () => {
+    expect(MOCK_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name)).toEqual(NAMES);
+  });
+
+  it.each(NAMES.flatMap((name) => [[name, { project: 'web' }], [name, {}]] as const))(
+    'refuses %s from a WORKSPACE thread with input %j',
+    async (name, input) => {
+      const tool = mockTool(name);
+      const { executor, access, permissions } = setup(tool, { kind: 'WORKSPACE' });
+
+      expect(await executor.execute(call({ name, input })))
+        .toEqual({ content: `invalid_input: ${name} is not available in workspace threads`, isError: true });
+      expect(tool.parse).not.toHaveBeenCalled();
+      expect(tool.execute).not.toHaveBeenCalled();
+      expect(access.findProjectIdBySlug).not.toHaveBeenCalled();
+      expect(permissions.can).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each((['REPO', 'PROJECT'] as const).flatMap((kind) => NAMES.map((name) => [name, kind] as const)))(
+    'still runs %s from a %s thread',
+    async (name, kind) => {
+      const tool = mockTool(name);
+      const { executor } = setup(tool, { kind });
+
+      expect(await executor.execute(call({ name, input: {} }))).toEqual({ content: 'tool text', isError: false });
+    },
+  );
+});
+

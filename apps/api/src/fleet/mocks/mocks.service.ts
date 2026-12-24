@@ -90,7 +90,7 @@ export class MocksService {
 
   async edit(actor: Actor, call: CallRef, input: { mockId: string; edits: MockEdit[]; note?: string }): Promise<Published> {
     return this.once(call, async () => {
-      const base = this.assertWritable(call, await this.mocks.findById(input.mockId));
+      const base = await this.assertWritable(call, await this.mocks.findById(input.mockId));
       // `assertWritable` has resolved the mock: it is one of the calling thread.
       const html = await textOf((await this.openVersion(base.id, base.latestVersion)).body);
       const edited = applyMockEdits(html, input.edits);
@@ -233,13 +233,20 @@ export class MocksService {
     return slug;
   }
 
+  /** Decided on an unlocked read first, so a mock the call may not write is never locked; then again under the lock. */
   private async lockWritable(call: CallRef, mockId: string): Promise<MockRecord> {
+    await this.assertWritable(call, await this.mocks.findById(mockId));
     return this.assertWritable(call, await this.mocks.lockById(mockId));
   }
 
-  private assertWritable(call: CallRef, mock: MockRecord | null): MockRecord {
+  private async assertWritable(call: CallRef, mock: MockRecord | null): Promise<MockRecord> {
     if (!mock || mock.projectId !== call.projectId) throw new MockException(404, 'mocks.notFound');
-    if (mock.threadId !== call.threadId) throw new MockException(409, 'mocks.notThisThread');
+    if (mock.threadId !== call.threadId) {
+      // A project's members share its threads' mocks; a workspace thread's mock does not exist for any other thread.
+      const door = await this.mocks.findThreadDoor(mock.threadId);
+      if (!door || door.kind === 'WORKSPACE') throw new MockException(404, 'mocks.notFound');
+      throw new MockException(409, 'mocks.notThisThread');
+    }
     if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
     return mock;
   }

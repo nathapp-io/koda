@@ -8,7 +8,7 @@ import { ARTIFACT_STORE, type ArtifactStore } from '../artifacts/artifact-store'
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import { ownsMockThread } from './mock-owner';
 import { MOCK_LIMITS, cleanMockTitle } from './mock-rules';
-import { auditProjectId, mockInScope, mockKey, projectMockScope, type MockScope } from './mock-scope';
+import { auditName, auditProjectId, mockInScope, mockKey, projectMockScope, type MockScope } from './mock-scope';
 import { MAX_TARGET_REPOS, MAX_TARGET_REPO_ID } from './mock-targets';
 import { MockException } from './mock.exception';
 import { MOCK_REPOSITORY, type MockRecord, type MockRepository } from './mock.repository';
@@ -108,7 +108,7 @@ export class MockManageService {
       if (cleaned.ok === false) throw new MockException(400, 'mocks.titleInvalid');
       if (cleaned.title === mock.title) return null;
       await this.mocks.setTitle(mockId, cleaned.title);
-      return `renamed ${mock.slug}`;
+      return `renamed ${auditName(scope, mock)}`;
     });
   }
 
@@ -129,7 +129,7 @@ export class MockManageService {
     await this.change(LIFECYCLE, actor, scope, mockId, canAny, async (mock) => {
       if (mock.status === 'ARCHIVED') return null;
       await this.mocks.setStatus(mockId, 'ARCHIVED');
-      return `archived ${mock.slug}`;
+      return `archived ${auditName(scope, mock)}`;
     });
   }
 
@@ -140,7 +140,7 @@ export class MockManageService {
         throw new MockException(409, 'mocks.tooMany');
       }
       await this.mocks.setStatus(mockId, 'ACTIVE');
-      return `restored ${mock.slug}`;
+      return `restored ${auditName(scope, mock)}`;
     });
   }
 
@@ -155,7 +155,7 @@ export class MockManageService {
       keys = await this.mocks.findStorageKeys(mockId);
       await this.mocks.delete(mockId);
       // A version row is never removed on its own, so the latest number is how many there were.
-      return `deleted ${mock.slug} (${mock.latestVersion} versions)`;
+      return `deleted ${auditName(scope, mock)} (${mock.latestVersion} versions)`;
     });
     await this.onceCommitted(() => this.deleteObjects(keys));
   }

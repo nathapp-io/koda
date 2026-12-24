@@ -2,6 +2,7 @@ import { createMock } from '@golevelup/ts-vitest';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { MockException } from '../../mocks/mock.exception';
 import { MOCK_LIMITS } from '../../mocks/mock-rules';
+import type { MockRepository } from '../../mocks/mock.repository';
 import { MocksService } from '../../mocks/mocks.service';
 import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
@@ -447,5 +448,64 @@ describe('mock tools', () => {
       mockId: 'm1',
       edits: [{ oldText: 'x'.repeat(MOCK_LIMITS.editTextMax), newText: 'x'.repeat(MOCK_LIMITS.editTextMax) }],
     })).not.toThrow();
+  });
+});
+
+/**
+ * mock-workspace-threads: the write tools name a mock by id. Another thread's workspace mock must be answered as a mock
+ * that does not exist, and its row never locked; these run the tools over the real service.
+ */
+describe('mock write tools and another thread\'s mock', () => {
+  const doors: Record<string, { kind: string; createdById: string }> = {
+    'thread-workspace': { kind: 'WORKSPACE', createdById: 'u1' },
+    'thread-other-workspace': { kind: 'WORKSPACE', createdById: 'u1' },
+    'thread-project': { kind: 'PROJECT', createdById: 'u1' },
+    'thread-other-project': { kind: 'PROJECT', createdById: 'u1' },
+  };
+  const row = (id: string, threadId: string) => ({ id, projectId: 'p1', threadId, status: 'ACTIVE', latestVersion: 1 });
+  const mocks = new Map([
+    ['mock-workspace', row('mock-workspace', 'thread-workspace')],
+    ['mock-project', row('mock-project', 'thread-project')],
+  ]);
+
+  const callFrom = async (threadId: string, name: string, mockId: string) => {
+    const rows = createMock<MockRepository>();
+    rows.findById.mockImplementation(async (id) => (mocks.get(id) ?? null) as never);
+    rows.lockById.mockImplementation(async (id) => (mocks.get(id) ?? null) as never);
+    rows.findThreadDoor.mockImplementation(async (id) => doors[id] ?? null);
+    rows.findReplay.mockResolvedValue(null);
+    const audit = { audited: (fn: () => Promise<unknown>) => fn() };
+    const service = new MocksService(rows, null as never, audit as never, null as never, null as never, null as never);
+    const registry = new AssistantToolRegistry();
+    new MockTools(registry, service).onModuleInit();
+    const tool = registry.get(name) as AssistantTool;
+    const ctx = { projectId: 'p1', actor: { actorType: 'user', id: 'u1' }, threadId, jobId: 'j1', toolCallId: 'c1' } as ToolContext;
+    const input = name === 'koda_publish_mock' ? { ...publishInput, mockId } : { ...editInput, mockId };
+    const error: unknown = await tool.execute(ctx, tool.parse(input)).then(() => null, (e: unknown) => e);
+    return { error, rows };
+  };
+
+  describe.each(['koda_publish_mock', 'koda_edit_mock'])('%s', (name) => {
+    it.each([
+      ['a project thread', 'thread-project'],
+      ['another workspace thread of the same person', 'thread-other-workspace'],
+    ])('answers a workspace mock to %s as a missing mock, without locking it', async (_from, threadId) => {
+      const control = await callFrom(threadId, name, 'mock-none');
+      const refused = await callFrom(threadId, name, 'mock-workspace');
+
+      expect(control.error).toBeInstanceOf(NotFoundAppException);
+      expect(refused.error).toEqual(control.error);
+      expect(refused.rows.lockById).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['another project thread', 'thread-other-project'],
+      ['a workspace thread', 'thread-workspace'],
+    ])('still tells %s that a project mock is of another thread, without locking it', async (_from, threadId) => {
+      const refused = await callFrom(threadId, name, 'mock-project');
+
+      expect(refused.error).toEqual(new ToolInputError('mockId'));
+      expect(refused.rows.lockById).not.toHaveBeenCalled();
+    });
   });
 });

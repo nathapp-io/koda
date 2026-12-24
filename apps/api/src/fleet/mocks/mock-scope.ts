@@ -25,6 +25,14 @@ export function auditProjectId(scope: MockScope, mock: Pick<MockRecord, 'project
   return scope.kind === 'project' ? mock.projectId : null;
 }
 
+/**
+ * How an audit summary names a mock. The slug is made from the title, and a workspace mock's summary is read by whoever
+ * reads the global log, so there it is the id.
+ */
+export function auditName(scope: MockScope, mock: Pick<MockRecord, 'id' | 'slug'>): string {
+  return scope.kind === 'project' ? mock.slug : mock.id;
+}
+
 /** The thread read rule of this door. */
 export function threadScopeOf(scope: MockScope): ThreadScope {
   return scope.kind === 'project'
