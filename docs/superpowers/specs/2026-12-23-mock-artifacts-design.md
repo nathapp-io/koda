@@ -161,7 +161,10 @@ What was built for feature 3 (section 5.9, ruling M-7); all are Claude's calls.
 - **What a live send carries.** It uses the "Send to agent" route with `{ mine: true }`: the unsent comments the person
   wrote, and those they were the last person to reply to, edit or reopen. Two new columns on `MockComment` record that
   last person; only people are recorded, not agents.
-- **What counts as a save:** a new comment, a reply, an edit or a reopen by the person.
+- **What counts as a save:** a new comment, a reply to an open comment, an edit of an open top-level comment, or a
+  reopen by the person. An edit of your own reply, and a reply to or edit of a resolved comment, send nothing.
+- **Changed while being sent.** A comment edited or replied to while its send is in flight stays unsent and travels
+  with the next send: the send marks a comment only if it has not changed since it was read.
 - **Nothing to send** answers success with zero sent, so the web can tell it from a refusal. Every other failure is
   shown as not sent, and the comments stay saved.
 - **An open turn.** Comments saved while the thread has an open turn are held in the page and sent as one message when
@@ -191,6 +194,16 @@ Not built, or different from section 5.9:
   and unsent.
 - The viewer has no stop control of its own; a turn is stopped from the thread, as before.
 - The cost beside the switch comes from the thread's own cost and cap fields, and is hidden while they cannot be read.
+
+Open points:
+
+- The web's API client has no request timeout: a send caught across an off and on of the switch that never answers
+  blocks live sends, showing "Sending…", until the page is reloaded. The comments stay saved, and "Send to agent" still
+  works unless the send is hung on the server.
+- Turning the switch off and on, or reloading, forgets an approval wait. A person cannot reach this today, because a
+  person's own send is not held.
+- "Agent is working on this" also shows while the message is only queued, and during a turn about something else.
+- If the live event stream stops for good, a held comment waits until a reload or a plain send.
 
 Open points:
 
