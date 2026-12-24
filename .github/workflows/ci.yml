@@ -144,6 +144,12 @@ jobs:
         if: steps.setup.outcome == 'success'
         run: bun run type-check
 
+      # `type-check` leaves specs out. This holds the spec files that pass today to passing; the ones that do not
+      # are listed in apps/api/type-check-spec.baseline.txt, and the list may only shrink.
+      - name: Type check API specs
+        if: steps.setup.outcome == 'success'
+        run: cd apps/api && bun run type-check:spec
+
       - name: Build web
         if: steps.setup.outcome == 'success'
         run: bun run build --filter=@nathapp/koda-web
