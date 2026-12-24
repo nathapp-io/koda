@@ -101,10 +101,10 @@ Decided while planning and building the first half of feature 5; all are Claude'
 - **Skip `not_committed`:** the publish's commit does not hold every file of the set, as when the repository ignores `.nax/`.
 - **Skip `too_many_paths`:** the changed paths with the mocks would not fit the `published` line.
 - **Skip `write_failed`:** a filesystem error while writing the files.
-- **A publish removes only its own thread's mocks (#772):** a committed file is this thread's when the last commit that
-  touched it names this thread alone on its `Koda-Thread:` lines. Any other committed mock is put back as committed and
+- **A publish removes only its own thread's mocks (#772):** a committed file is this thread's when every commit that
+  touched it since it was added names this thread alone on its `Koda-Thread:` lines. Any other committed mock is put back as committed and
   left out of the publish. Commits the agent made itself (no thread line, on no remote) do not count, so neither a mock
-  nor a change they bring is published. A mock with the same file name as one in the set is still replaced.
+  nor a change they bring is published. This prevents accidents; it does not stop an agent that forges the line. A mock with the same file name as one in the set is still replaced.
 - **When mocks cannot be written the publish still succeeds without them;** the mocks directory is then left out of the commit in every mode.
 - **With no set sent, publish behaves exactly as before the feature.**
 - **A skip never withholds Start** (ruling M-4): the bar shows a line, and for every known reason a secondary "Publish again".

@@ -215,7 +215,7 @@ export async function syncThreadMocks(input: SyncThreadMocksInput): Promise<Thre
   // The reads take time: the chain is checked again before anything in it is read or written.
   const planned = await writeFailedOnError(async () => {
     if (!await isStillSafe(worktree, segments, paths)) return null;
-    const others = await input.findOthers?.(new Set(paths), input.signal);
+    const others = await input.findOthers?.(new Set(paths));
     return { ...await planChanges(worktree, segments, files, others?.paths ?? []), others };
   });
   if (planned === null) return refused('write_failed');

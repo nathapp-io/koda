@@ -117,6 +117,38 @@ describe('publishThreadDocs with a mock set', () => {
     expect(await git(worktree, 'show', `HEAD:${MOCKS}/edited.html`)).toBe('e');
   });
 
+  test('a publish that left the mocks out does not make what the agent committed before it acceptable', async () => {
+    const worktree = await repo({ [`${MOCKS}/edited.html`]: 'e' }, 'docs(f): x\n\nKoda-Thread: t2');
+    await writeFile(join(worktree, MOCKS, 'edited.html'), 'changed');
+    await writeFile(join(worktree, MOCKS, 'stray.html'), 'not approved');
+    await git(worktree, 'add', '-A', '-f');
+    await git(worktree, 'commit', '-q', '-m', 'wip');
+    await writeFile(join(worktree, 'code.ts'), 'x\n');
+    const skipped = await publish(worktree, { bodies: { mine: 'm' }, mode: 'full', fetch: async () => { throw new Error('gone'); } });
+    expect(skipped).toMatchObject({ ok: true, paths: ['code.ts'], mockSkip: 'fetch_failed' });
+
+    expect(await publish(worktree, { bodies: { mine: 'm' }, mode: 'full' })).toMatchObject({ ok: true, mockSetSha256: SET_SHA });
+    expect(await git(worktree, 'ls-tree', '-r', '--name-only', 'HEAD', `${MOCKS}/`)).toBe(['edited', 'mine'].map((slug) => `${MOCKS}/${slug}.html`).join('\n'));
+    expect(await git(worktree, 'show', `HEAD:${MOCKS}/edited.html`)).toBe('e');
+  });
+
+  test('a mock of another thread that this thread changed in a publish stays', async () => {
+    const worktree = await repo({ [`${MOCKS}/theirs.html`]: 'e' }, 'docs(f): x\n\nKoda-Thread: t2');
+    await writeFile(join(worktree, MOCKS, 'theirs.html'), 'changed as code');
+    expect(await publish(worktree, { mode: 'full' })).toMatchObject({ ok: true, paths: [`${MOCKS}/theirs.html`] });
+    expect(await publish(worktree, { bodies: {}, mode: 'full' })).toMatchObject({ ok: true, paths: [] });
+    expect(await git(worktree, 'ls-tree', '-r', '--name-only', 'HEAD', `${MOCKS}/`)).toBe(`${MOCKS}/theirs.html`);
+  });
+
+  test('a name another thread removed and this one took is this thread\'s to remove', async () => {
+    const worktree = await repo({ [`${MOCKS}/inbox.html`]: 'theirs' }, 'docs(f): x\n\nKoda-Thread: t2');
+    await git(worktree, 'rm', '-q', `${MOCKS}/inbox.html`);
+    await git(worktree, 'commit', '-q', '-m', 'docs(f): y\n\nKoda-Thread: t2');
+    expect(await publish(worktree, { bodies: { inbox: 'mine' } })).toMatchObject({ ok: true, paths: [`${MOCKS}/inbox.html`] });
+    expect(await publish(worktree, { bodies: {} })).toMatchObject({ ok: true, paths: [`${MOCKS}/inbox.html`] });
+    expect(await git(worktree, 'ls-tree', '-r', '--name-only', 'HEAD', `${MOCKS}/`)).toBe('');
+  });
+
   test('changes to many mocks of another thread do not use up the room of the published line', async () => {
     const files = Object.fromEntries(Array.from({ length: 700 }, (_, index) => [`${MOCKS}/${'long-name-'.repeat(5)}${index}.html`, 'x']));
     const worktree = await repo(files, 'docs(f): x\n\nKoda-Thread: t2');

@@ -3,8 +3,6 @@ import { GitError, type Git, type GitOptions } from '../../executor/git';
 
 /** The line every thread publish ends its commit message with (`thread-publish.ts`). A squash merge can hold several. */
 const THREAD_LINE = /^\s*Koda-Thread: (\S+)\s*$/gm;
-/** How many `git log` processes read the owners at once: a publish holds the repository meanwhile. */
-const LOOKUPS_AT_ONCE = 8;
 
 /** The feature's committed mocks that are not this thread's to change. */
 export interface OtherMocks {
@@ -16,18 +14,36 @@ export interface OtherMocks {
 }
 
 /** Finds the mocks of others, leaving out the paths in `mine`, which the publish writes itself. */
-export type FindOtherMocks = (mine: ReadonlySet<string>, signal?: AbortSignal) => Promise<OtherMocks>;
+export type FindOtherMocks = (mine: ReadonlySet<string>) => Promise<OtherMocks>;
 
-const NONE: OtherMocks = { paths: [], changed: [], restore: async () => undefined };
+/** What one commit did to one file. */
+interface Touch { readonly sha: string; readonly status: string; readonly threads: ReadonlySet<string>; readonly agent: boolean }
 
 const threadsOf = (message: string): ReadonlySet<string> => new Set([...message.matchAll(THREAD_LINE)].map((match) => match[1]));
 
+/** `git log -z --name-status` in the format below, as what each commit did to each file, newest first. */
+function touchesByPath(log: string, local: ReadonlySet<string>): Map<string, Touch[]> {
+  const byPath = new Map<string, Touch[]>();
+  for (const entry of log.split('\x1e').slice(1)) {
+    const [sha, message, listed = ''] = entry.split('\x1f');
+    const threads = threadsOf(message);
+    const fields = listed.split('\0').map((field) => field.replace(/^\n/, '')).filter((field) => field !== '');
+    for (let at = 0; at + 1 < fields.length; at += 2) {
+      const touch = { sha, status: fields[at], threads, agent: threads.size === 0 && local.has(sha) };
+      byPath.set(fields[at + 1], [...byPath.get(fields[at + 1]) ?? [], touch]);
+    }
+  }
+  return byPath;
+}
+
 /**
- * Whose a mock file is, read from the commit that last touched it. A file with no thread in that commit (a person's
- * commit, a merge that dropped the message) is somebody else's: left over is easier to notice than gone.
+ * Whose a mock file is, read from the commits that made it what it is since it was last added. It is this thread's
+ * when each of them names this thread alone. One with no thread (a person's commit, a merge that dropped the message)
+ * makes it somebody else's: left over is easier to notice than gone.
  *
- * Only history the agent did not write counts: its own commits, which carry no thread line and are on no remote, are
- * skipped, and with them the files and the changes they brought.
+ * The agent's own commits, which carry no thread line and are on no remote, count for nothing: a file only they added
+ * is nobody's, and one they changed goes back to the version before. This keeps an accident out of a publish. It is no
+ * defence against an agent that forges the line; one with that access can put any code in the publish as it is.
  */
 export function otherThreadsMocks(git: Git, options: GitOptions, feature: string, threadId: string): FindOtherMocks {
   const directory = threadMockPath(feature, 'x').split('/').slice(0, -1).join('/');
@@ -37,43 +53,31 @@ export function otherThreadsMocks(git: Git, options: GitOptions, feature: string
     if (result.code !== 0) throw new GitError(args, result);
     return result.stdout;
   };
-  const mocksIn = (listed: string): string[] => listed.split('\0').filter((path) => isThreadMockPath(path, feature));
 
-  /** The newest commit up to `HEAD` that a publish made or a remote has; null when there is none. */
-  const trustedCommit = async (): Promise<string | null> => {
-    const log = await read(['log', '-z', '--first-parent', '--format=%H %P%n%B', 'HEAD', '--not', '--remotes=origin']);
-    let next = (await read(['rev-parse', 'HEAD'])).trim();
-    for (const entry of log.split('\0').filter((text) => text !== '')) {
-      const [hashes, ...message] = entry.split('\n');
-      const [sha, parent] = hashes.split(' ');
-      if (threadsOf(message.join('\n')).size > 0) return sha;
-      if (!parent) return null;
-      next = parent;
-    }
-    return next;
-  };
-  const isOwn = async (from: string, path: string): Promise<boolean> => {
-    const threads = threadsOf(await read(['log', '-1', '--format=%B', from, '--', literal(path)]));
-    return threads.size === 1 && threads.has(threadId);
-  };
-
-  return async (mine, signal) => {
-    const from = await trustedCommit();
-    if (from === null) return NONE;
-    const candidates = mocksIn(await read(['ls-tree', '-z', '--name-only', from, `${directory}/`])).filter((path) => !mine.has(path));
+  return async (mine) => {
+    const local = new Set((await read(['rev-list', 'HEAD', '--not', '--remotes=origin'])).split('\n'));
+    const log = await read(['log', '-z', '--no-renames', '--name-status', '--format=%x1e%H%x1f%B%x1f', 'HEAD', '--', literal(directory)]);
     const paths: string[] = [];
-    for (let start = 0; start < candidates.length; start += LOOKUPS_AT_ONCE) {
-      signal?.throwIfAborted();
-      const batch = candidates.slice(start, start + LOOKUPS_AT_ONCE);
-      const own = await Promise.all(batch.map((path) => isOwn(from, path)));
-      paths.push(...batch.filter((_path, index) => !own[index]));
+    const changed: string[] = [];
+    const versions = new Map<string, string[]>();
+    for (const [path, touches] of touchesByPath(log, local)) {
+      if (!isThreadMockPath(path, feature) || mine.has(path)) continue;
+      const known = touches.filter((touch) => !touch.agent);
+      const [newest] = known;
+      if (newest === undefined || newest.status === 'D') continue;
+      const added = known.findIndex((touch) => touch.status === 'A');
+      const since = added === -1 ? known : known.slice(0, added + 1);
+      if (since.every(({ threads }) => threads.size === 1 && threads.has(threadId))) continue;
+      paths.push(path);
+      if (touches[0] !== newest) changed.push(path);
+      versions.set(newest.sha, [...versions.get(newest.sha) ?? [], path]);
     }
-    if (paths.length === 0) return NONE;
-    const differing = new Set(mocksIn(await read(['diff', '-z', '--no-renames', '--name-only', from, 'HEAD', '--', literal(directory)])));
     return {
       paths,
-      changed: paths.filter((path) => differing.has(path)),
-      restore: async () => { await read(['checkout', '-q', from, '--', ...paths.map(literal)]); },
+      changed,
+      restore: async () => {
+        for (const [sha, files] of versions) await read(['checkout', '-q', sha, '--', ...files.map(literal)]);
+      },
     };
   };
 }
