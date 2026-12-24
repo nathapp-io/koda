@@ -89,7 +89,7 @@ describeIntegration('fleet mock approval (PG)', () => {
 
     await approve(mockId, 1);
 
-    expect(await asDev(() => reads.get(world.projectId, mockId))).toMatchObject({
+    expect(await asDev(() => reads.get({ kind: 'project', projectId: world.projectId }, mockId))).toMatchObject({
       approvedVersion: 1,
       approvedAt: expect.any(Date),
       approvedBy: { type: 'USER', id: world.ids.dev, name: expect.not.stringMatching(/^Unknown$/) },
@@ -111,7 +111,7 @@ describeIntegration('fleet mock approval (PG)', () => {
 
     const expired = await prisma.mockVersion.findMany({ where: { mockId, expiredAt: { not: null } } });
     expect(expired.map((row) => row.version)).toEqual([2]);
-    expect((await asDev(() => svc.readHtml(world.projectId, mockId, 1))).html).toBe(HTML);
+    expect((await asDev(() => svc.readHtml({ kind: 'project', projectId: world.projectId }, mockId, 1))).html).toBe(HTML);
   }, 120_000);
 
   it('two approvals of different versions started together leave one approved version', async () => {

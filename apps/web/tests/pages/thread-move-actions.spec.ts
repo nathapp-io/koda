@@ -24,7 +24,7 @@ import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
  */
 
 const projectPage = webFile('pages', '[project]', 'threads', '[id].vue')
-const workspacePage = webFile('pages', 'threads', '[id].vue')
+const workspacePage = webFile('pages', 'threads', '[id]', 'index.vue')
 
 /** The real English copy of one key, so an assertion reads what the browser would render. */
 const copy = (key: string): string => {

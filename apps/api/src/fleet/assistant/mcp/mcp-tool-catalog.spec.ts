@@ -27,8 +27,14 @@ type Schema = { required?: string[]; properties?: Record<string, unknown> };
  */
 const MCP_EXCLUDED = 'koda_list_approvals';
 const assistantWorkspace = () => kodaToolDescriptorsFor('WORKSPACE');
-/** The WORKSPACE projection as the MCP catalog lists it: every descriptor but the assistant approval tool. */
-const projectedWorkspace = () => assistantWorkspace().filter((descriptor) => descriptor.name !== MCP_EXCLUDED);
+/** The mock tools are a thread's own: an MCP call has none, so the catalog leaves all six out. */
+const MCP_EXCLUDED_MOCKS = [
+  'koda_publish_mock', 'koda_edit_mock', 'koda_list_mocks', 'koda_get_mock',
+  'koda_list_mock_comments', 'koda_reply_mock_comment',
+];
+/** The WORKSPACE projection as the MCP catalog lists it: all but the assistant approval tool and the mock tools. */
+const projectedWorkspace = () => assistantWorkspace()
+  .filter((descriptor) => descriptor.name !== MCP_EXCLUDED && !MCP_EXCLUDED_MOCKS.includes(descriptor.name));
 const mcp = () => mcpToolDescriptors();
 const byName = (name: string) => mcp().find((descriptor) => descriptor.name === name);
 /** Whether one tool's description comes from the fixed MCP map rather than the sentence rewrite. */
@@ -48,6 +54,14 @@ describe('US-006 AC-1, AC-2: the MCP catalog is the WORKSPACE catalog, in its or
     expect(names).not.toContain('koda_list_fleet_approvals');
     // The assistant registry keeps its own tool of that name: only the MCP projection leaves it to the engine.
     expect(KODA_TOOL_DESCRIPTORS.map((d) => d.name)).toContain('koda_list_approvals');
+  });
+
+  it('holds none of the six mock tools, which the WORKSPACE catalog does', () => {
+    const names = mcp().map((descriptor) => descriptor.name);
+    for (const name of MCP_EXCLUDED_MOCKS) {
+      expect(assistantWorkspace().map((descriptor) => descriptor.name)).toContain(name);
+      expect(names).not.toContain(name);
+    }
   });
 
   it('AC-2: names koda_my_projects first', () => {
@@ -204,8 +218,8 @@ describe('US-006 (3-D16): the projection never touches the catalog', () => {
     const workspace = kodaToolDescriptorsFor('WORKSPACE');
     const projected = mcp();
     expect(projected).not.toBe(workspace);
-    for (const [index, descriptor] of projected.entries()) expect(descriptor).not.toBe(workspace[index]);
-    for (const descriptor of workspace.slice(1)) {
+    for (const descriptor of projected) expect(workspace).not.toContain(descriptor);
+    for (const descriptor of projectedWorkspace().slice(1)) {
       expect(descriptor.description).toContain(WORKSPACE_SENTENCE);
       expect(descriptor.description).not.toContain('Name the project with');
     }

@@ -5,12 +5,13 @@ import { isAgentPrincipal } from '../../../auth/principal/koda-principal.types';
 import { MockException } from '../../mocks/mock.exception';
 import { anchorLabel, MOCK_COMMENT_LIMITS } from '../../mocks/mock-comment-rules';
 import { MockCommentsService, type CommentActor, type CommentView } from '../../mocks/mock-comments.service';
+import { MocksService } from '../../mocks/mocks.service';
 import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
 import { fenceData, maskSecrets } from '../assistant-tool-safety';
 import { KODA_LIST_MOCK_COMMENTS, KODA_REPLY_MOCK_COMMENT } from '../koda-mock-tool-descriptors';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
-import { callRef } from './mock-tools';
+import { callRef, mockScopeOf, reachableScope, threadMockTool } from './mock-tools';
 import { asRecord } from './tool-input';
 
 /** The descriptor's bound on `mockId` and `commentId`. */
@@ -26,20 +27,24 @@ interface ListInput { mockId: string; open: boolean; page: number; commentId?: s
 /** At least one of `body` and `resolve` is set; the parser refuses a call with neither. */
 interface ReplyInput { commentId: string; body?: string; resolve: boolean }
 
-/** mock-comments: the comment tools of a REPO or PROJECT thread. None is of kind `write`, as no mock tool is. */
+/** mock-comments: the comment tools of a thread. None is of kind `write`, as no mock tool is. */
 @Injectable()
 export class MockCommentTools implements OnModuleInit {
   private readonly logger = new Logger(MockCommentTools.name);
 
-  constructor(private readonly registry: AssistantToolRegistry, private readonly comments: MockCommentsService) {}
+  constructor(
+    private readonly registry: AssistantToolRegistry,
+    private readonly comments: MockCommentsService,
+    private readonly mocks: MocksService,
+  ) {}
 
   onModuleInit(): void {
     const list: AssistantTool<ListInput> = {
-      descriptor: KODA_LIST_MOCK_COMMENTS, key: 'mock.read',
+      descriptor: KODA_LIST_MOCK_COMMENTS, ...threadMockTool('read'),
       parse: listInputOf,
       execute: async (ctx, { mockId, open, page, commentId }) => {
-        const { projectId } = callRef(ctx);
-        const all = await answer(() => this.comments.list(projectId, mockId));
+        callRef(ctx);
+        const all = await answer(async () => this.comments.list(await reachableScope(this.mocks, ctx, mockId), mockId));
         const token = randomBytes(8).toString('hex');
         if (commentId !== undefined) return fullComment(mockId, all, commentId, token);
         const shown = open ? all.filter((comment) => !comment.deleted && comment.resolvedAt === null) : all;
@@ -47,7 +52,7 @@ export class MockCommentTools implements OnModuleInit {
       },
     };
     const reply: AssistantTool<ReplyInput> = {
-      descriptor: KODA_REPLY_MOCK_COMMENT, key: 'mock.comment',
+      descriptor: KODA_REPLY_MOCK_COMMENT, ...threadMockTool('comment'),
       parse: replyInputOf,
       execute: (ctx, input) => this.answerComment(ctx, input),
     };
@@ -56,17 +61,21 @@ export class MockCommentTools implements OnModuleInit {
 
   /** Replies, resolves, or both: the reply first, so a comment is never resolved without the answer given for it. */
   private async answerComment(ctx: ToolContext, { commentId, body, resolve }: ReplyInput): Promise<string> {
-    const { projectId } = callRef(ctx);
+    callRef(ctx);
     const actor = commentActorOf(ctx);
-    const markResolved = () => answer(() => this.comments.setResolved(actor, projectId, commentId, true));
+    const scope = mockScopeOf(ctx);
+    // Decided on an unlocked read, so a comment this call may not touch never takes its mock's lock.
+    const { mockId, version } = await answer(async () => {
+      const found = await this.comments.locate(scope, commentId);
+      await reachableScope(this.mocks, ctx, found.mockId);
+      return found;
+    });
+    const markResolved = () => answer(() => this.comments.setResolved(actor, scope, commentId, true));
     if (body === undefined) {
       await markResolved();
       return `comment ${commentId}: resolved`;
     }
-    const created = await answer(async () => {
-      const { mockId, version } = await this.comments.locate(projectId, commentId);
-      return this.comments.create(actor, projectId, mockId, { version, body, parentId: commentId });
-    });
+    const created = await answer(() => this.comments.create(actor, scope, mockId, { version, body, parentId: commentId }));
     const replied = `reply ${created.id} on comment ${commentId}`;
     if (!resolve) return replied;
     try {

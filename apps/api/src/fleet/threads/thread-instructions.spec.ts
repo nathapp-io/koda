@@ -275,9 +275,13 @@ describe('buildWorkspaceThreadInstructions (S5b 1d2-D9)', () => {
     expect(lines[1]).not.toContain('no koda tools');
   });
 
-  it('AC-14: the koda tools line sits immediately before the skills block', () => {
-    expect(lineBeforeSkills(buildWorkspaceThreadInstructions({ skills: [] }))).toBe(workspaceKodaToolsLine());
-    expect(lineBeforeSkills(buildWorkspaceThreadInstructions({ skills: [source] }))).toBe(workspaceKodaToolsLine());
+  it('AC-14: the koda tools line and then the mock line sit immediately before the skills block', () => {
+    for (const skills of [[], [source]]) {
+      const lines = buildWorkspaceThreadInstructions({ skills }).split('\n');
+      const koda = lines.indexOf(workspaceKodaToolsLine());
+      expect(lines[koda + 1]).toMatch(/^Mocks: /);
+      expect(lines[koda + 2]).toMatch(/^Skills available/);
+    }
   });
 
   it('AC-14: still carries no project brief and no repository context', () => {
@@ -315,8 +319,18 @@ describe('the mock tools line (mocks-core)', () => {
     }
   });
 
-  it('a WORKSPACE thread does not carry it, because the mock tools are not offered there', () => {
-    expect(buildWorkspaceThreadInstructions({ skills: [source] })).not.toContain(MOCK_TOOLS_LINE);
+  it('a WORKSPACE thread carries its own form of it, without what needs a repository', () => {
+    const text = buildWorkspaceThreadInstructions({ skills: [source] });
+    const line = text.split('\n').find((candidate) => candidate.startsWith('Mocks: '));
+
+    expect(line).toBe(
+      'Mocks: when the request changes what a person sees, show it with a mock: publish an HTML mock with koda_publish_mock and revise it with koda_edit_mock (preferred for a change; koda_publish_mock with mockId replaces the whole file). A mock is one self-contained HTML file starting with <!doctype html>: inline CSS and scripts, images as data: URIs, no outside requests (they are blocked). Put data-mock-id="<short-name>" on the elements a person would point at, and say in the mock where its data is invented. Keep a mock\'s sample data in one `<script type="application/json" id="mock-data">` block and render the screen from it. Links inside a mock should be buttons or same-page #anchors; do not navigate with location.hash or to other pages. People comment on a mock; read them with koda_list_mock_comments. When a message lists mock comments, change what each asks with koda_edit_mock, reply to that comment in one line with koda_reply_mock_comment, and set resolve to true when your change answers it. The mock tools take no `project` argument.',
+    );
+    expect(text).not.toContain('styles and components');
+    expect(text).not.toContain('.nax/features');
+    expect(text).not.toContain('UI impact');
+    expect(text).not.toContain('before the spec');
+    expect(lineBeforeSkills(text)).toBe(line);
   });
 });
 
@@ -398,7 +412,11 @@ describe('mock-publish: where an approved mock ends up', () => {
     expect(text.length).toBeLessThanOrEqual(RUNNER_INSTRUCTIONS_MAX_CHARS);
   });
 
-  it('says nothing of it to a workspace thread, which has no mock tools', () => {
+  it('keeps a workspace thread\'s instructions inside the size the runner accepts', () => {
+    expect(buildWorkspaceThreadInstructions({ skills: [source] }).length).toBeLessThanOrEqual(RUNNER_INSTRUCTIONS_MAX_CHARS);
+  });
+
+  it('says nothing of it to a workspace thread, which has no repository', () => {
     expect(buildWorkspaceThreadInstructions({ skills: [] })).not.toContain(sentence);
   });
 });

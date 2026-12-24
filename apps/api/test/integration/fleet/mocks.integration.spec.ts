@@ -96,7 +96,7 @@ describeIntegration('fleet mocks service (PG)', () => {
     ]);
 
     expect([a.version, b.version].sort()).toEqual([2, 3]);
-    expect((await asDev(() => svc.readHtml(world.projectId, mockId))).html).toBe(HTML);
+    expect((await asDev(() => svc.readHtml({ kind: 'project', projectId: world.projectId }, mockId))).html).toBe(HTML);
   });
 
   it('two concurrent new mocks of one title get two slugs', async () => {
@@ -118,13 +118,13 @@ describeIntegration('fleet mocks service (PG)', () => {
     expect(results[0].mockId).toBe(results[1].mockId);
     expect(await prisma.mockVersion.count({ where: { toolCallId: 'same' } })).toBe(1);
     expect(await prisma.mock.count({ where: { threadId } })).toBe(1);
-    expect((await asDev(() => svc.readHtml(world.projectId, results[0].mockId))).html).toBe(HTML);
+    expect((await asDev(() => svc.readHtml({ kind: 'project', projectId: world.projectId }, results[0].mockId))).html).toBe(HTML);
   });
 
   it('lists the most recently updated mock first', async () => {
     const first = await publish('o1', { title: 'First', html: HTML });
     const second = await publish('o2', { title: 'Second', html: HTML });
-    const ids = async () => (await asDev(() => svc.listForThread(world.projectId, threadId))).map((m) => m.id);
+    const ids = async () => (await asDev(() => svc.listForThread({ kind: 'project', projectId: world.projectId }, threadId))).map((m) => m.id);
     expect(await ids()).toEqual([second.mockId, first.mockId]);
 
     await publish('o3', { title: 'First', html: HTML, mockId: first.mockId });
@@ -137,11 +137,11 @@ describeIntegration('fleet mocks service (PG)', () => {
 
     await asDev(() => svc.edit(actor(), call('e2'), { mockId, edits: [{ oldText: 'one', newText: 'two' }] }));
 
-    const listed = await asDev(() => svc.listForThread(world.projectId, threadId));
+    const listed = await asDev(() => svc.listForThread({ kind: 'project', projectId: world.projectId }, threadId));
     expect(listed).toHaveLength(1);
     expect(listed[0]).toMatchObject({ id: mockId, latestVersion: 2, ticketId: null });
     expect(listed[0].versions.map((v) => v.version)).toEqual([2, 1]);
-    expect((await asDev(() => svc.readHtml(world.projectId, mockId))).html).toBe(HTML.replace('one', 'two'));
+    expect((await asDev(() => svc.readHtml({ kind: 'project', projectId: world.projectId }, mockId))).html).toBe(HTML.replace('one', 'two'));
     expect(await prisma.auditEntry.count({ where: { resourceId: mockId, key: 'mock.create' } })).toBe(2);
   });
 
@@ -170,7 +170,7 @@ describeIntegration('fleet mocks service (PG)', () => {
       return created;
     });
     const read = vi.spyOn(mockRows, 'findUnexpired').mockImplementationOnce(async (id) => {
-      commenting = asDev(() => comments.create(actor(), world.projectId, mockId, { version: 1, body: 'Keep this one' }));
+      commenting = asDev(() => comments.create(actor(), { kind: 'project', projectId: world.projectId }, mockId, { version: 1, body: 'Keep this one' }));
       await holding;
       return findUnexpired(id);
     });
@@ -184,7 +184,7 @@ describeIntegration('fleet mocks service (PG)', () => {
 
     const expired = await prisma.mockVersion.findMany({ where: { mockId, expiredAt: { not: null } } });
     expect(expired.map((row) => row.version)).toEqual([2]);
-    expect((await asDev(() => svc.readHtml(world.projectId, mockId, 1))).html).toBe(HTML);
+    expect((await asDev(() => svc.readHtml({ kind: 'project', projectId: world.projectId }, mockId, 1))).html).toBe(HTML);
   });
 
   describe('through the runner tool route', () => {

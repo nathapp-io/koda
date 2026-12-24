@@ -9,8 +9,11 @@ import { MockException } from './mock.exception';
 import { MocksService, type CallRef } from './mocks.service';
 import { EMPTY_MOCK_SET_SHA256, mockSetOf } from './mock-set';
 import { Prisma } from '../../generated/prisma/client';
+import { projectMockScope, type MockScope } from './mock-scope';
 
 const HTML = '<!doctype html><html><body><p>one</p></body></html>';
+const PROJECT = projectMockScope('project-1');
+const OTHER_PROJECT = projectMockScope('project-2');
 const ACTOR = { type: 'AGENT', id: 'agent-1' } as const;
 
 const call = (toolCallId: string, over: Partial<CallRef> = {}): CallRef => ({
@@ -30,6 +33,9 @@ class FakeMocks implements MockRepository {
 
   async findThread(projectId: string, threadId: string) {
     return projectId === 'project-1' ? { ticketId: threadId === 'thread-1' ? 'ticket-9' : null } : null;
+  }
+  async findThreadDoor() {
+    return { kind: 'PROJECT', createdById: 'user-kl' };
   }
   async countActive(threadId: string) {
     return this.state.mocks.filter((m) => m.threadId === threadId && m.status === 'ACTIVE').length;
@@ -72,8 +78,10 @@ class FakeMocks implements MockRepository {
     const mock = await this.findById(mockId);
     return mock && this.withVersions(mock);
   }
-  async listByThread(projectId: string, threadId: string) {
-    return this.state.mocks.filter((m) => m.projectId === projectId && m.threadId === threadId).map((m) => this.withVersions(m));
+  async listByThread(scope: MockScope, threadId: string) {
+    return this.state.mocks
+      .filter((m) => scope.kind === 'project' && m.projectId === scope.projectId && m.threadId === threadId)
+      .map((m) => this.withVersions(m));
   }
   async listApproved(threadId: string) {
     return this.state.mocks
@@ -248,7 +256,7 @@ describe('MocksService', () => {
     expect(next).toMatchObject({ mockId, slug: 'inbox-row', version: 2 });
     expect(repo.state.mocks).toHaveLength(1);
     expect(repo.state.mocks[0].title).toBe('Inbox row');
-    expect((await svc.get('project-1', mockId)).versions.map((v) => [v.version, v.note])).toEqual([[2, 'tweak'], [1, '']]);
+    expect((await svc.get(PROJECT, mockId)).versions.map((v) => [v.version, v.note])).toEqual([[2, 'tweak'], [1, '']]);
   });
 
   it('refuses a mockId of another thread with mocks.notThisThread', async () => {
@@ -256,6 +264,38 @@ describe('MocksService', () => {
 
     expect(await refusal(svc.publish(ACTOR, call('b', { threadId: 'thread-2' }), { title: 'x', html: HTML, mockId })))
       .toMatchObject({ status: 409, prefix: 'mocks.notThisThread' });
+  });
+
+  describe('a workspace thread', () => {
+    const doors = (workspaceThreads: readonly string[]) =>
+      vi.spyOn(repo, 'findThreadDoor').mockImplementation(async (threadId?: string) => ({
+        kind: workspaceThreads.includes(threadId ?? '') ? 'WORKSPACE' : 'PROJECT', createdById: 'user-kl',
+      }));
+
+    it('audits a publish and an edit under the workspace key, with no project and by the mock id', async () => {
+      doors(['thread-1']);
+      const { mockId } = await seed('a');
+      await svc.edit(ACTOR, call('b'), { mockId, edits: [{ oldText: '</html>', newText: ' </html>' }] });
+
+      expect(entries).toHaveLength(2);
+      for (const entry of entries) {
+        expect(entry).toMatchObject({ key: 'mock.workspace.create', resourceId: mockId, projectId: null });
+        expect((entry as { summary: string }).summary).toContain(mockId);
+        expect((entry as { summary: string }).summary).not.toContain('inbox-row');
+      }
+    });
+
+    it('answers another thread\'s mock as missing, without locking it', async () => {
+      const { mockId } = await seed('a');
+      doors(['thread-2']);
+      vi.mocked(repo.lockById).mockClear();
+
+      expect(await refusal(svc.publish(ACTOR, call('b', { threadId: 'thread-2' }), { title: 'x', html: HTML, mockId })))
+        .toMatchObject({ status: 404, prefix: 'mocks.notFound' });
+      expect(await refusal(svc.edit(ACTOR, call('c', { threadId: 'thread-2' }), { mockId, edits: [{ oldText: 'a', newText: 'b' }] })))
+        .toMatchObject({ status: 404, prefix: 'mocks.notFound' });
+      expect(repo.lockById).not.toHaveBeenCalled();
+    });
   });
 
   it('refuses a mockId of another project with mocks.notFound', async () => {
@@ -292,8 +332,8 @@ describe('MocksService', () => {
     const edited = await svc.edit(ACTOR, call('b'), { mockId, edits: [{ oldText: 'one', newText: 'two' }] });
 
     expect(edited).toMatchObject({ mockId, version: 2, replayed: false });
-    expect(await svc.readHtml('project-1', mockId)).toEqual({ version: 2, html: HTML.replace('one', 'two') });
-    expect(await svc.readHtml('project-1', mockId, 1)).toEqual({ version: 1, html: HTML });
+    expect(await svc.readHtml(PROJECT, mockId)).toEqual({ version: 2, html: HTML.replace('one', 'two') });
+    expect(await svc.readHtml(PROJECT, mockId, 1)).toEqual({ version: 1, html: HTML });
   });
 
   it('edit answers a replay without applying the edits again', async () => {
@@ -316,7 +356,7 @@ describe('MocksService', () => {
     const edited = await svc.edit(ACTOR, call('b'), { mockId, edits: [{ oldText: 'one', newText: 'two' }] });
 
     expect(edited.version).toBe(3);
-    expect((await svc.readHtml('project-1', mockId)).html).toBe(HTML.replace('<p>', '<p class="n">').replace('one', 'two'));
+    expect((await svc.readHtml(PROJECT, mockId)).html).toBe(HTML.replace('<p>', '<p class="n">').replace('one', 'two'));
   });
 
   it('edit that does not apply throws mocks.editFailed { index, reason } and stores nothing', async () => {
@@ -381,7 +421,7 @@ describe('MocksService', () => {
 
     expect(store.delete).toHaveBeenCalledTimes(1);
     expect(store.delete).toHaveBeenCalledWith(`mocks/${mockId}/1`);
-    const { versions } = await svc.get('project-1', mockId);
+    const { versions } = await svc.get(PROJECT, mockId);
     expect(versions.filter((v) => v.expired).map((v) => v.version)).toEqual([1]);
   });
 
@@ -392,7 +432,7 @@ describe('MocksService', () => {
     return mockId;
   };
   const expiredOf = async (mockId: string) =>
-    (await svc.get('project-1', mockId)).versions.filter((v) => v.expired).map((v) => v.version);
+    (await svc.get(PROJECT, mockId)).versions.filter((v) => v.expired).map((v) => v.version);
 
   it('does not prune a version that carries an open comment and prunes the next oldest instead', async () => {
     const mockId = await fill();
@@ -466,34 +506,34 @@ describe('MocksService', () => {
 
   it('readContent throws mocks.versionExpired for an expired version and mocks.notFound for another project', async () => {
     const { mockId } = await seed('a');
-    expect((await svc.readContent('project-1', mockId, 1)).bytes).toBe(Buffer.byteLength(HTML));
+    expect((await svc.readContent(PROJECT, mockId, 1)).bytes).toBe(Buffer.byteLength(HTML));
 
-    expect(await refusal(svc.readContent('project-2', mockId, 1))).toMatchObject({ prefix: 'mocks.notFound' });
-    expect(await refusal(svc.readContent('project-1', mockId, 7))).toMatchObject({ prefix: 'mocks.notFound' });
-    expect(await refusal(svc.readContent('project-1', 'nope', 1))).toMatchObject({ prefix: 'mocks.notFound' });
-    expect(await refusal(svc.get('project-2', mockId))).toMatchObject({ prefix: 'mocks.notFound' });
+    expect(await refusal(svc.readContent(OTHER_PROJECT, mockId, 1))).toMatchObject({ prefix: 'mocks.notFound' });
+    expect(await refusal(svc.readContent(PROJECT, mockId, 7))).toMatchObject({ prefix: 'mocks.notFound' });
+    expect(await refusal(svc.readContent(PROJECT, 'nope', 1))).toMatchObject({ prefix: 'mocks.notFound' });
+    expect(await refusal(svc.get(OTHER_PROJECT, mockId))).toMatchObject({ prefix: 'mocks.notFound' });
 
     await repo.markExpired(`${mockId}-v1`, new Date());
-    expect(await refusal(svc.readContent('project-1', mockId, 1))).toMatchObject({ status: 410, prefix: 'mocks.versionExpired' });
+    expect(await refusal(svc.readContent(PROJECT, mockId, 1))).toMatchObject({ status: 410, prefix: 'mocks.versionExpired' });
   });
 
   it('answers mocks.versionExpired when the bytes are already gone', async () => {
     const { mockId } = await seed('a');
     store.get.mockRejectedValue(Object.assign(new Error('gone'), { code: 'ENOENT' }));
 
-    expect(await refusal(svc.readContent('project-1', mockId, 1))).toMatchObject({ prefix: 'mocks.versionExpired' });
+    expect(await refusal(svc.readContent(PROJECT, mockId, 1))).toMatchObject({ prefix: 'mocks.versionExpired' });
   });
 
   it('lists a thread mocks with their versions', async () => {
     await seed('a');
 
-    expect(await svc.listForThread('project-1', 'thread-1')).toEqual([{
+    expect(await svc.listForThread(PROJECT, 'thread-1')).toEqual([{
       id: 'mock-1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: 1, threadId: 'thread-1', ticketId: 'ticket-9',
       updatedAt: expect.any(Date),
       approvedVersion: null, approvedAt: null, approvedBy: null, targetRepoIds: [],
       versions: [{ version: 1, bytes: Buffer.byteLength(HTML), note: '', jobId: 'job-1', toolCallId: 'a', createdAt: expect.any(Date), expired: false }],
     }]);
-    expect(await svc.listForThread('project-2', 'thread-1')).toEqual([]);
+    expect(await svc.listForThread(OTHER_PROJECT, 'thread-1')).toEqual([]);
   });
 
   it('publishes one thread event per stored version', async () => {

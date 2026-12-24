@@ -12,9 +12,11 @@ import { ProjectMembershipGuard } from '../../projects/project-membership.guard'
 import type { ProjectContext } from '../../projects/project-context';
 import { CreateMockCommentDto, EditMockCommentDto, MockCommentDto, ResolveMockCommentDto, SendMockCommentsDto, SendMockCommentsResultDto, parseSendMine } from './dto/mock-comment.dto';
 import { toMockActor } from './mock-actor';
+import { commentDeletePermissions } from './mock-comment-delete-permissions';
 import { MockCommentSendService } from './mock-comment-send.service';
 import { MockCommentsService } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
+import { projectMockScope, type MockScope } from './mock-scope';
 
 /**
  * The comments of a mock. Every route first applies the mock read rule of `MockReadService`; a `:commentId` route
@@ -40,7 +42,7 @@ export class MockCommentsController {
   @ApiResponse({ status: 200, type: [MockCommentDto] })
   @ApiResponse({ status: 403, description: 'Project membership or mock.read is missing' })
   async list(@Param('mockId') mockId: string, @CurrentProject() ctx: ProjectContext) {
-    return JsonResponse.Ok(await this.reads.listComments(ctx.project.id, mockId));
+    return JsonResponse.Ok(await this.reads.listComments(projectMockScope(ctx.project.id), mockId));
   }
 
   @Post()
@@ -57,8 +59,9 @@ export class MockCommentsController {
     @CurrentProject() ctx: ProjectContext,
     @Principal() principal: KodaPrincipal,
   ) {
-    await this.reads.requireVisibleMock(ctx.project.id, mockId);
-    const created = await this.comments.create(toMockActor(principal), ctx.project.id, mockId, dto);
+    const scope = projectMockScope(ctx.project.id);
+    await this.reads.requireVisibleMock(scope, mockId);
+    const created = await this.comments.create(toMockActor(principal), scope, mockId, dto);
     return JsonResponse.Ok(await this.reads.presentComment(created));
   }
 
@@ -80,7 +83,7 @@ export class MockCommentsController {
     @Principal() principal: KodaPrincipal,
   ) {
     const options = { mine: parseSendMine(dto?.mine), actor: toMockActor(principal) };
-    return JsonResponse.Ok(await this.sender.send(ctx.project, mockId, options));
+    return JsonResponse.Ok(await this.sender.send({ ...projectMockScope(ctx.project.id), slug: ctx.project.slug }, mockId, options));
   }
 
   @Patch(':commentId')
@@ -98,8 +101,9 @@ export class MockCommentsController {
     @CurrentProject() ctx: ProjectContext,
     @Principal() principal: KodaPrincipal,
   ) {
-    await this.requireComment(ctx.project.id, mockId, commentId);
-    const edited = await this.comments.edit(toMockActor(principal), ctx.project.id, commentId, dto.body);
+    const scope = projectMockScope(ctx.project.id);
+    await this.requireComment(scope, mockId, commentId);
+    const edited = await this.comments.edit(toMockActor(principal), scope, commentId, dto.body);
     return JsonResponse.Ok(await this.reads.presentComment(edited));
   }
 
@@ -117,14 +121,10 @@ export class MockCommentsController {
     @CurrentProject() ctx: ProjectContext,
     @Principal() principal: KodaPrincipal,
   ): Promise<void> {
-    const projectId = ctx.project.id;
-    await this.requireComment(projectId, mockId, commentId);
-    const comment = await this.permissions.can(principal, 'mock.comment', { projectId });
-    const manage = await this.permissions.can(principal, 'mock.manage', { projectId });
-    // `not-owner` is an own-row manager: the service compares the thread's creator.
-    const manages = manage.allowed || manage.reason === 'not-owner' ? { canAny: manage.allowed } : undefined;
-    const permissions = { canComment: comment.allowed, manage: manages };
-    await this.comments.remove(toMockActor(principal), projectId, commentId, permissions);
+    const scope = projectMockScope(ctx.project.id);
+    await this.requireComment(scope, mockId, commentId);
+    const permissions = await commentDeletePermissions(this.permissions, principal, scope);
+    await this.comments.remove(toMockActor(principal), scope, commentId, permissions);
   }
 
   @Put(':commentId/resolved')
@@ -142,13 +142,14 @@ export class MockCommentsController {
     @CurrentProject() ctx: ProjectContext,
     @Principal() principal: KodaPrincipal,
   ) {
-    await this.requireComment(ctx.project.id, mockId, commentId);
-    const current = await this.comments.setResolved(toMockActor(principal), ctx.project.id, commentId, dto.resolved);
+    const scope = projectMockScope(ctx.project.id);
+    await this.requireComment(scope, mockId, commentId);
+    const current = await this.comments.setResolved(toMockActor(principal), scope, commentId, dto.resolved);
     return JsonResponse.Ok(await this.reads.presentComment(current));
   }
 
-  private async requireComment(projectId: string, mockId: string, commentId: string): Promise<void> {
-    await this.reads.requireVisibleMock(projectId, mockId);
+  private async requireComment(scope: MockScope, mockId: string, commentId: string): Promise<void> {
+    await this.reads.requireVisibleMock(scope, mockId);
     await this.comments.requireOnMock(mockId, commentId);
   }
 }

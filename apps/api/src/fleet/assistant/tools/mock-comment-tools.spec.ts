@@ -1,5 +1,6 @@
 import { createMock } from '@golevelup/ts-vitest';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
+import { MocksService } from '../../mocks/mocks.service';
 import { MockException } from '../../mocks/mock.exception';
 import { MockCommentsService, type CommentView } from '../../mocks/mock-comments.service';
 import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
@@ -7,6 +8,7 @@ import { AssistantToolRegistry } from '../assistant-tool.registry';
 import { maskSecrets } from '../assistant-tool-safety';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { MockCommentTools } from './mock-comment-tools';
+import { projectMockScope } from '../../mocks/mock-scope';
 
 vi.mock('../assistant-tool-safety', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../assistant-tool-safety')>();
@@ -40,10 +42,11 @@ const many = (count: number, over: Partial<CommentView> = {}): CommentView[] =>
 function setup(over: Partial<ToolContext> = {}) {
   const service = createMock<MockCommentsService>();
   const registry = new AssistantToolRegistry();
-  new MockCommentTools(registry, service).onModuleInit();
+  const mocks = createMock<MocksService>();
+  new MockCommentTools(registry, service, mocks).onModuleInit();
   const ctx = {
     projectId: 'p1', projectSlug: 'web', actor: { actorType: 'user', id: 'u1' }, threadId: 't1', jobId: 'j1', toolCallId: 'c1',
-    now: new Date(), data: (text: string) => `<data>${text}</data>`, can: async () => true, ...over,
+    threadKind: 'PROJECT', now: new Date(), data: (text: string) => `<data>${text}</data>`, can: async () => true, ...over,
   } as ToolContext;
   const tool = (name: string): AssistantTool => {
     const found = registry.get(name);
@@ -55,7 +58,7 @@ function setup(over: Partial<ToolContext> = {}) {
     service.list.mockResolvedValue(comments);
     return run('koda_list_mock_comments', { mockId: 'm1', ...input });
   };
-  return { service, tool, run, list };
+  return { service, mocks, tool, run, list };
 }
 
 const RESULT = /^(mock m1: \d+ comments, page \d+ of \d+)\n<<koda-data-([0-9a-f]{16})>>\n([\s\S]*)\n<<end-koda-data-\2>>(?:\n(more: .*))?$/;
@@ -77,6 +80,8 @@ async function allPages(s: ReturnType<typeof setup>, comments: CommentView[]) {
   for (let page = 2; page <= total; page += 1) pages.push(parts(await s.list(comments, { page })));
   return pages.map((read) => read.lines.flatMap((line) => /^\[([^\]]+)\]/.exec(line)?.[1] ?? []));
 }
+
+const PROJECT = projectMockScope('p1');
 
 describe('mock comment tools', () => {
   it('registers each tool with its permission key, none of kind write and none with a stored form', () => {
@@ -143,7 +148,7 @@ describe('mock comment tools', () => {
     it('answers only the header when there are no comments', async () => {
       const s = setup();
       expect(await s.list([])).toBe('mock m1: 0 comments, page 1 of 1');
-      expect(s.service.list).toHaveBeenCalledWith('p1', 'm1');
+      expect(s.service.list).toHaveBeenCalledWith(PROJECT, 'm1');
       await expect(s.list([], { page: 2 })).rejects.toEqual(new ToolInputError('page'));
     });
 
@@ -469,8 +474,8 @@ describe('mock comment tools', () => {
       s.service.locate.mockResolvedValue({ mockId: 'm7', version: 3 });
       s.service.create.mockResolvedValue(view('r9', { parentId: 'c1' }));
       expect(await s.run('koda_reply_mock_comment', { commentId: 'c1', body: 'done' })).toBe('reply r9 on comment c1');
-      expect(s.service.locate).toHaveBeenCalledWith('p1', 'c1');
-      expect(s.service.create).toHaveBeenCalledWith({ type: 'AGENT', id: 'a1' }, 'p1', 'm7', { version: 3, body: 'done', parentId: 'c1' });
+      expect(s.service.locate).toHaveBeenCalledWith(PROJECT, 'c1');
+      expect(s.service.create).toHaveBeenCalledWith({ type: 'AGENT', id: 'a1' }, PROJECT, 'm7', { version: 3, body: 'done', parentId: 'c1' });
     });
 
     it('answers not found for a comment the project does not have', async () => {
@@ -504,8 +509,8 @@ describe('mock comment tools', () => {
       s.service.locate.mockResolvedValue({ mockId: 'm1', version: 1 });
       s.service.create.mockResolvedValue(view('r9', { parentId: 'c1' }));
       await s.run('koda_reply_mock_comment', { commentId: 'c1', body: 'done', resolve: true });
-      expect(s.service.create).toHaveBeenCalledWith({ type, id: 'x1' }, 'p1', 'm1', { version: 1, body: 'done', parentId: 'c1' });
-      expect(s.service.setResolved).toHaveBeenCalledWith({ type, id: 'x1' }, 'p1', 'c1', true);
+      expect(s.service.create).toHaveBeenCalledWith({ type, id: 'x1' }, PROJECT, 'm1', { version: 1, body: 'done', parentId: 'c1' });
+      expect(s.service.setResolved).toHaveBeenCalledWith({ type, id: 'x1' }, PROJECT, 'c1', true);
     });
   });
 
@@ -523,9 +528,10 @@ describe('mock comment tools', () => {
     it('resolves alone as the caller, adds no reply and answers the same line each time', async () => {
       const s = ready();
       for (let i = 0; i < 2; i += 1) expect(await call(s, { resolve: true })).toBe('comment c1: resolved');
-      expect(s.service.setResolved).toHaveBeenCalledWith({ type: 'ASSISTANT', id: 'u1' }, 'p1', 'c1', true);
+      expect(s.service.setResolved).toHaveBeenCalledWith({ type: 'ASSISTANT', id: 'u1' }, PROJECT, 'c1', true);
       expect(s.service.create).not.toHaveBeenCalled();
-      expect(s.service.locate).not.toHaveBeenCalled();
+      // The comment is found on an unlocked read before the change takes its lock.
+      expect(s.service.locate).toHaveBeenCalledWith(PROJECT, 'c1');
     });
 
     it('adds the reply and then resolves when both are given', async () => {
@@ -587,5 +593,59 @@ describe('mock comment tools', () => {
       expect(description).toContain('Reply to a comment on a mock, resolve it, or both');
       expect(description).toContain('only when your change answers it');
     });
+  });
+});
+
+describe('mock comment tools in a WORKSPACE thread', () => {
+  const MINE = { kind: 'workspace', userId: 'u1' } as const;
+  const workspace = (threadId = 't1') => {
+    const s = setup({ threadKind: 'WORKSPACE' });
+    s.mocks.get.mockResolvedValue({ threadId } as never);
+    s.service.list.mockResolvedValue([]);
+    s.service.locate.mockResolvedValue({ mockId: 'm1', version: 2 });
+    s.service.create.mockResolvedValue(reply('r1'));
+    return s;
+  };
+
+  it.each([['koda_list_mock_comments', 'read'], ['koda_reply_mock_comment', 'comment']])(
+    '%s is a thread tool whose key follows the thread kind',
+    (name, action) => {
+      const tool = setup().tool(name);
+      expect(tool.scope).toBe('thread');
+      expect(tool.keyFor?.('WORKSPACE')).toBe(`mock.workspace.${action}`);
+      expect(tool.keyFor?.('REPO')).toBe(`mock.${action}`);
+    },
+  );
+
+  it('lists and replies through the workspace door', async () => {
+    const s = workspace();
+    await s.run('koda_list_mock_comments', { mockId: 'm1' });
+    await s.run('koda_reply_mock_comment', { commentId: 'c1', body: 'done', resolve: true });
+
+    expect(s.service.list).toHaveBeenCalledWith(MINE, 'm1');
+    expect(s.service.locate).toHaveBeenCalledWith(MINE, 'c1');
+    expect(s.service.create).toHaveBeenCalledWith({ type: 'ASSISTANT', id: 'u1' }, MINE, 'm1', expect.anything());
+    expect(s.service.setResolved).toHaveBeenCalledWith({ type: 'ASSISTANT', id: 'u1' }, MINE, 'c1', true);
+  });
+
+  it.each([
+    ['koda_list_mock_comments', { mockId: 'm1' }],
+    ['koda_reply_mock_comment', { commentId: 'c1', body: 'done' }],
+    ['koda_reply_mock_comment', { commentId: 'c1', resolve: true }],
+  ])('%s answers a mock of another thread as a missing one and changes nothing (%j)', async (name, input) => {
+    const s = workspace('t2');
+
+    await expect(s.run(name, input)).rejects.toBeInstanceOf(NotFoundAppException);
+    expect(s.service.list).not.toHaveBeenCalled();
+    expect(s.service.create).not.toHaveBeenCalled();
+    expect(s.service.setResolved).not.toHaveBeenCalled();
+  });
+
+  it('a resolve alone decides from a read before the change takes its lock', async () => {
+    const s = setup();
+    s.service.locate.mockRejectedValue(new MockException(404, 'mocks.commentNotFound'));
+
+    await expect(s.run('koda_reply_mock_comment', { commentId: 'c1', resolve: true })).rejects.toBeInstanceOf(NotFoundAppException);
+    expect(s.service.setResolved).not.toHaveBeenCalled();
   });
 });

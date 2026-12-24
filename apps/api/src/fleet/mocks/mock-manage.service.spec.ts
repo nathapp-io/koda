@@ -9,6 +9,7 @@ import { MOCK_LIMITS } from './mock-rules';
 import { MockManageService } from './mock-manage.service';
 import { MockException } from './mock.exception';
 import type { MockApproval, MockRecord, MockRepository, MockVersionRecord } from './mock.repository';
+import { projectMockScope } from './mock-scope';
 
 const USER = { type: 'USER', id: 'user-kl' } as const;
 const AGENT = { type: 'AGENT', id: 'agent-1' } as const;
@@ -23,6 +24,9 @@ const version = (n: number, expiredAt: Date | null = null): MockVersionRecord =>
   id: `mock-1-v${n}`, mockId: 'mock-1', version: n, storageKey: `mocks/mock-1/${n}`, bytes: 1, sha256: 'x', note: '',
   jobId: null, toolCallId: null, createdByType: 'AGENT', createdById: 'agent-1', createdAt: new Date(), expiredAt,
 });
+
+const PROJECT = projectMockScope('project-1');
+const OTHER_PROJECT = projectMockScope('project-2');
 
 describe('MockManageService', () => {
   let mock: MockRecord;
@@ -43,6 +47,7 @@ describe('MockManageService', () => {
   let deleted: boolean;
   let warn: ReturnType<typeof vi.spyOn>;
   let svc: MockManageService;
+  let threadDoor: { kind: string; createdById: string };
 
   beforeEach(() => {
     mock = { ...MOCK };
@@ -66,8 +71,9 @@ describe('MockManageService', () => {
       };
     });
     const mocks: Pick<MockRepository,
-    'findById' | 'lockById' | 'findVersion' | 'setApproval' | 'setTitle' | 'setStatus' | 'countActive' | 'findStorageKeys' | 'delete' | 'listLiveWorktrees' | 'setTargets'> = {
+    'findById' | 'findThreadDoor' | 'lockById' | 'findVersion' | 'setApproval' | 'setTitle' | 'setStatus' | 'countActive' | 'findStorageKeys' | 'delete' | 'listLiveWorktrees' | 'setTargets'> = {
       findById: async (id) => (id === mock.id ? mock : null),
+      findThreadDoor: async () => threadDoor,
       listLiveWorktrees: async () => liveRepoIds.map((repoId) => ({ repoId, latestSpecUiImpact: null })),
       setTargets: async (_id, targetRepoIds) => {
         expect(inTransaction).toBe(true);
@@ -106,6 +112,7 @@ describe('MockManageService', () => {
     };
     publish = vi.fn(() => { publishedInside.push(inTransaction); });
     threadGet = vi.fn(async () => ({ createdById: USER.id, createdByType: 'USER' }));
+    threadDoor = { kind: 'PROJECT', createdById: USER.id };
     afterCommit = new AfterCommitService();
     svc = new MockManageService(
       mocks as MockRepository,
@@ -405,10 +412,10 @@ describe('MockManageService', () => {
   describe('managing a mock', () => {
     const manageEntry = (summary: string) =>
       ({ key: 'mock.manage', resourceType: 'mock', resourceId: 'mock-1', projectId: 'project-1', summary });
-    const rename = (title = 'Sidebar', canAny = true) => svc.rename(USER, 'project-1', 'mock-1', title, canAny);
-    const archive = (canAny = true) => svc.archive(USER, 'project-1', 'mock-1', canAny);
-    const restore = (canAny = true) => svc.restore(USER, 'project-1', 'mock-1', canAny);
-    const remove = (canAny = true) => svc.remove(USER, 'project-1', 'mock-1', canAny);
+    const rename = (title = 'Sidebar', canAny = true) => svc.rename(USER, PROJECT, 'mock-1', title, canAny);
+    const archive = (canAny = true) => svc.archive(USER, PROJECT, 'mock-1', canAny);
+    const restore = (canAny = true) => svc.restore(USER, PROJECT, 'mock-1', canAny);
+    const remove = (canAny = true) => svc.remove(USER, PROJECT, 'mock-1', canAny);
     const all = (canAny: boolean) => [() => rename('Sidebar', canAny), () => archive(canAny), () => restore(canAny), () => remove(canAny)];
 
     it('rename stores the cleaned title, keeps the slug, and audits the slug only', async () => {
@@ -516,10 +523,10 @@ describe('MockManageService', () => {
     it('refuses a missing mock and a mock of another project', async () => {
       const notFound = { status: 404, prefix: 'mocks.notFound' };
 
-      expect(await refusal(svc.rename(USER, 'project-2', 'mock-1', 'x', false))).toEqual(notFound);
-      expect(await refusal(svc.archive(USER, 'project-1', 'absent', false))).toEqual(notFound);
-      expect(await refusal(svc.restore(USER, 'project-2', 'mock-1', false))).toEqual(notFound);
-      expect(await refusal(svc.remove(USER, 'project-2', 'mock-1', false))).toEqual(notFound);
+      expect(await refusal(svc.rename(USER, OTHER_PROJECT, 'mock-1', 'x', false))).toEqual(notFound);
+      expect(await refusal(svc.archive(USER, PROJECT, 'absent', false))).toEqual(notFound);
+      expect(await refusal(svc.restore(USER, OTHER_PROJECT, 'mock-1', false))).toEqual(notFound);
+      expect(await refusal(svc.remove(USER, OTHER_PROJECT, 'mock-1', false))).toEqual(notFound);
       expect(storeDelete).not.toHaveBeenCalled();
     });
 
@@ -538,6 +545,45 @@ describe('MockManageService', () => {
       expect(entries).toEqual([]);
       expect(storeDelete).not.toHaveBeenCalled();
       expect(mock).toMatchObject({ title: 'Inbox row', status });
+    });
+  });
+
+  describe('through the workspace door', () => {
+    const MINE = { kind: 'workspace', userId: USER.id } as const;
+
+    beforeEach(() => { threadDoor = { kind: 'WORKSPACE', createdById: USER.id }; });
+
+    it('treats the caller as the owner and records the change in no project\'s log', async () => {
+      await svc.rename(USER, MINE, 'mock-1', 'Sidebar', false);
+
+      expect(entries).toEqual([
+        { key: 'mock.workspace.manage', resourceType: 'mock', resourceId: 'mock-1', projectId: null, summary: 'renamed mock-1' },
+      ]);
+      expect(threadGet).not.toHaveBeenCalled();
+    });
+
+    it('names the mock by its id in every summary: the slug is made from the title of a private mock', async () => {
+      await svc.archive(USER, MINE, 'mock-1', false);
+      await svc.restore(USER, MINE, 'mock-1', false);
+      await svc.remove(USER, MINE, 'mock-1', false);
+
+      const summaries = (entries as { summary: string }[]).map((entry) => entry.summary);
+      expect(summaries).toEqual(['archived mock-1', 'restored mock-1', expect.stringMatching(/^deleted mock-1 \(\d+ versions\)$/)]);
+    });
+
+    it('is closed to the project door and to every other person, whatever they hold', async () => {
+      const notFound = { status: 404, prefix: 'mocks.notFound' };
+
+      for (const scope of [PROJECT, { kind: 'workspace', userId: 'user-other' } as const]) {
+        expect(await refusal(svc.rename(USER, scope, 'mock-1', 'x', true))).toEqual(notFound);
+        expect(await refusal(svc.archive(USER, scope, 'mock-1', true))).toEqual(notFound);
+        expect(await refusal(svc.restore(USER, scope, 'mock-1', true))).toEqual(notFound);
+        expect(await refusal(svc.remove(USER, scope, 'mock-1', true))).toEqual(notFound);
+      }
+      expect(await refusal(svc.approve(USER, 'project-1', 'mock-1', 2, true))).toEqual(notFound);
+      expect(await refusal(svc.withdrawApproval(USER, 'project-1', 'mock-1', true))).toEqual(notFound);
+      expect(await refusal(svc.setTargets(USER, 'project-1', 'mock-1', [], true))).toEqual(notFound);
+      expect(entries).toEqual([]);
     });
   });
 });

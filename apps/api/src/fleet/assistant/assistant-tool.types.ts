@@ -24,6 +24,8 @@ export interface ToolContext {
   now: Date;
   /** Masks secrets, then wraps the text in this call's fence. Every user-written field goes through it. */
   data(text: string): string;
+  /** The kind of the calling thread; null for a caller outside a thread, and for an approved action's run. */
+  threadKind: ChatThreadKind | null;
   /**
    * Permissions P1 US-004: whether the context's actor holds a permission key in the context's project, read from
    * `PermissionService.can` — the one decision point a tool needs before it acts. An implicit key answers true.
@@ -59,8 +61,14 @@ export interface AssistantTool<I = unknown> {
    * command as every other write tool does.
    */
   commandVariant?: string;
-  /** 1d2-D3: `workspace` tools run only in WORKSPACE threads and take no `project`; absent means `project`. */
-  scope?: 'project' | 'workspace';
+  /**
+   * 1d2-D3: `workspace` tools run only in WORKSPACE threads and take no `project`. mock-workspace-threads: `thread`
+   * tools act in the calling thread, so every thread kind has them, none takes a `project`, and a caller outside a
+   * thread has none. Absent means `project`.
+   */
+  scope?: 'project' | 'workspace' | 'thread';
+  /** For a `thread` tool whose key depends on the thread: the key a thread of this kind checks in place of `key`. */
+  keyFor?(threadKind: ChatThreadKind): string;
   /** 2a-D2: a `write` tool is previewed and proposed, never executed; absent means `read`. */
   kind?: 'read' | 'write';
   /** 2a-D2: what the user approves, so a `write` tool must have one. The executor calls it instead of `execute`. */

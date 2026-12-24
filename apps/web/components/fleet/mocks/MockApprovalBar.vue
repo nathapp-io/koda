@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useMockApproval } from '~/composables/useMockApproval'
-import { apiPath } from '~/lib/api-path'
 import { inboxHref } from '~/lib/approval-requests'
+import type { MockApi } from '~/lib/mock-api'
 import type { MockDto } from '~/lib/mock-types'
 
 /** Which version of the mock is approved, and the approve and withdraw actions. Names are interpolated only. */
 const props = defineProps<{
-  slug: string
+  api: MockApi
   mock: MockDto
   /** The version on screen; null until known. */
   version: number | null
@@ -19,7 +19,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const { confirm } = useConfirm()
-const { busy, heldRequestId, error, approve, withdraw } = useMockApproval(props.slug, props.mock.id, () => props.reload())
+const { busy, heldRequestId, error, approve, withdraw } = useMockApproval(props.api, props.mock.id, () => props.reload())
 
 const approved = computed(() => props.mock.approvedVersion)
 const approvedLabel = computed(() => {
@@ -38,7 +38,7 @@ const approvable = computed(() => {
   return shown && !shown.expired ? shown.version : null
 })
 
-const heldHref = computed(() => heldRequestId.value === null ? null : inboxHref(props.slug, heldRequestId.value))
+const heldHref = computed(() => heldRequestId.value === null ? null : inboxHref(props.api.inboxSlug, heldRequestId.value))
 // A decided request shows as a change of the approval: there is nothing left to wait for.
 watch(approved, () => { heldRequestId.value = null })
 // A refusal is about the version and the approval it was made against.
@@ -53,8 +53,8 @@ const locked = computed(() => asking.value || busy.value || heldRequestId.value 
 /** An approval was changed from this page: the repository has it only after the thread is published. */
 const changedHere = ref(false)
 const publishHint = computed(() =>
-  changedHere.value && props.mock.status !== 'ARCHIVED' && !props.mock.threadArchived)
-const threadHref = computed(() => apiPath`/${props.slug}/threads/${props.mock.threadId}`)
+  props.api.features.publishHint && changedHere.value && props.mock.status !== 'ARCHIVED' && !props.mock.threadArchived)
+const threadHref = computed(() => props.api.threadLink)
 const visible = computed(() => publishHint.value ||
   approvedLabel.value !== null || approvable.value !== null || heldRequestId.value !== null || error.value !== null)
 

@@ -1,3 +1,5 @@
+import type { MockScope } from './mock-scope';
+
 /**
  * The `Mock` / `MockVersion` repository contract. A mock is one HTML document of a thread; each stored
  * version names its bytes in the artifact store by `storageKey`.
@@ -107,6 +109,8 @@ export interface LiveWorktree {
 export interface MockRepository {
   /** The thread a new mock would belong to; null when the project has no such thread. */
   findThread(projectId: string, threadId: string): Promise<{ ticketId: string | null } | null>;
+  /** What decides through which door the mocks of a thread are reached; null when there is no such thread. */
+  findThreadDoor(threadId: string): Promise<{ kind: string; createdById: string } | null>;
   countActive(threadId: string): Promise<number>;
   /** The slugs of the thread's mocks that start with `prefix`. */
   findSlugs(threadId: string, prefix: string): Promise<string[]>;
@@ -119,8 +123,8 @@ export interface MockRepository {
   findReplay(jobId: string, toolCallId: string): Promise<StoredMockCall | null>;
   findVersion(mockId: string, version: number): Promise<MockVersionRecord | null>;
   findWithVersions(mockId: string): Promise<MockWithVersions | null>;
-  /** The thread's mocks, most recently updated first. */
-  listByThread(projectId: string, threadId: string): Promise<MockWithVersions[]>;
+  /** The thread's mocks, most recently updated first; none when the scope's door does not reach the thread. */
+  listByThread(scope: MockScope, threadId: string): Promise<MockWithVersions[]>;
   /** The thread's ACTIVE mocks with an approved version whose bytes are still stored. */
   listApproved(threadId: string): Promise<ApprovedMock[]>;
   listLiveWorktrees(threadId: string): Promise<LiveWorktree[]>;
@@ -136,6 +140,9 @@ export interface MockRepository {
   findStorageKeys(mockId: string): Promise<string[]>;
   /** Removes the mock; its versions and comments go by cascade. */
   delete(mockId: string): Promise<void>;
-  /** A page of the project's mocks, most recently updated first, and how many match in all. */
+  /**
+   * A page of the project's mocks, most recently updated first, and how many match in all. A workspace thread's mocks
+   * are not the project's, though they carry its id.
+   */
   listByProject(projectId: string, filter: MockListFilter, skip: number, take: number): Promise<{ rows: MockListRow[]; total: number }>;
 }

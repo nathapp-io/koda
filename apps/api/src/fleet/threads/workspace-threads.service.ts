@@ -19,6 +19,7 @@ import { decisionPayload, validateAnswerRequestId, validateApprovalDecision, val
 import type { AnswerQuestionDto, SendMessageDto } from './dto/thread.dto';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { cancelUnstartedTurn } from './thread-stop';
+import { requireOwnedWorkspaceThread } from './owned-workspace-thread';
 import { PlacementService } from '../jobs/placement.service';
 import { AfterCommitService } from '../../permissions/after-commit.service';
 
@@ -122,10 +123,8 @@ export class WorkspaceThreadsService {
    * — another principal's, a global admin's, or another kind — answers 404, and the events guard shares this
    * fence.
    */
-  async requireOwnedThread(userId: string, id: string): Promise<ChatThreadRecord> {
-    const thread = await this.threads.get({ kind: 'workspace', userId }, id);
-    if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
-    return thread;
+  requireOwnedThread(userId: string, id: string): Promise<ChatThreadRecord> {
+    return requireOwnedWorkspaceThread(this.threads, userId, id);
   }
 
   async history(principal: UserPrincipal | AgentPrincipal, scope: 'all' | 'personal' | 'projects',

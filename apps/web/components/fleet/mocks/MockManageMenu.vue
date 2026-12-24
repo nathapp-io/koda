@@ -3,12 +3,12 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import MockTargetsDialog from '~/components/fleet/mocks/MockTargetsDialog.vue'
 import { useMockManage } from '~/composables/useMockManage'
 import type { MockTargetRepo } from '~/composables/useMockRights'
-import { apiPath } from '~/lib/api-path'
+import type { MockApi } from '~/lib/mock-api'
 import type { MockDto } from '~/lib/mock-types'
 
 /** Rename, target repositories, archive or restore, and delete. The title is untrusted text and is interpolated only. */
 const props = defineProps<{
-  slug: string
+  api: MockApi
   mock: MockDto
   canManage: boolean
   /** The comments and replies of the mock; null while they have not loaded. */
@@ -27,7 +27,7 @@ const TITLE_MAX = '120'
 const { t } = useI18n()
 const { confirm } = useConfirm()
 const { busy, error, rename, setTargets, archive, restore, remove } =
-  useMockManage(props.slug, props.mock.id, () => props.reload(), () => props.reloadRepos?.())
+  useMockManage(props.api, props.mock.id, () => props.reload(), () => props.reloadRepos?.())
 
 const archived = computed(() => props.mock.status === 'ARCHIVED')
 const inputId = useId()
@@ -79,7 +79,7 @@ const changeStatus = async (change: () => Promise<unknown>): Promise<void> => {
 
 const aiming = ref(false)
 /** With one repository there is nothing to choose between. */
-const canAim = computed(() => !archived.value && props.repos.length > 1)
+const canAim = computed(() => props.api.features.targets && !archived.value && props.repos.length > 1)
 
 const openTargets = (): void => {
   error.value = null
@@ -126,7 +126,8 @@ const onDelete = async (): Promise<void> => {
   // Left from here, not by an event: the live read of a deleted mock can take this menu off the page first.
   if (!confirmed) return
   if (await remove()) {
-    await navigateTo(apiPath`/${props.slug}/mocks`)
+    // Where there is no list of mocks, the thread is where it was made.
+    await navigateTo(props.api.listLink ?? props.api.threadLink)
     return
   }
   // Refused: the button was disabled while the delete ran, which drops its focus.

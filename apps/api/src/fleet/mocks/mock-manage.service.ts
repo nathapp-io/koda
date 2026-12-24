@@ -8,6 +8,7 @@ import { ARTIFACT_STORE, type ArtifactStore } from '../artifacts/artifact-store'
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import { ownsMockThread } from './mock-owner';
 import { MOCK_LIMITS, cleanMockTitle } from './mock-rules';
+import { auditName, auditProjectId, mockInScope, mockKey, projectMockScope, type MockScope } from './mock-scope';
 import { MAX_TARGET_REPOS, MAX_TARGET_REPO_ID } from './mock-targets';
 import { MockException } from './mock.exception';
 import { MOCK_REPOSITORY, type MockRecord, type MockRepository } from './mock.repository';
@@ -18,17 +19,19 @@ interface Outcome {
   threadId: string;
   /** Null when nothing changed. */
   summary: string | null;
+  /** The project whose audit log shows the change; null for a workspace mock. */
+  projectId: string | null;
 }
 
-/** The key a change is audited under, and whether it applies to an archived mock. */
+/** What a change is audited as, and whether it applies to an archived mock. */
 interface ChangeRule {
-  key: 'mock.approve' | 'mock.manage';
+  action: 'approve' | 'manage';
   onArchived: 'refuse' | 'apply';
 }
 
-const APPROVAL: ChangeRule = { key: 'mock.approve', onArchived: 'refuse' };
-const EDIT: ChangeRule = { key: 'mock.manage', onArchived: 'refuse' };
-const LIFECYCLE: ChangeRule = { key: 'mock.manage', onArchived: 'apply' };
+const APPROVAL: ChangeRule = { action: 'approve', onArchived: 'refuse' };
+const EDIT: ChangeRule = { action: 'manage', onArchived: 'refuse' };
+const LIFECYCLE: ChangeRule = { action: 'manage', onArchived: 'apply' };
 
 /**
  * The changes a person or an agent makes to a stored mock. Each runs in one transaction that takes the mock's row
@@ -36,6 +39,7 @@ const LIFECYCLE: ChangeRule = { key: 'mock.manage', onArchived: 'apply' };
  * approved, and none can be added to a mock while it is deleted.
  *
  * `canAny` says the caller holds the any-row key; without it only the creator of the mock's thread may change it.
+ * Approval and targets exist for project mocks only, so those methods take a project id and have no scope to give.
  */
 @Injectable()
 export class MockManageService {
@@ -51,7 +55,7 @@ export class MockManageService {
   ) {}
 
   async approve(actor: Actor, projectId: string, mockId: string, version: number, canAny: boolean): Promise<void> {
-    await this.change(APPROVAL, actor, projectId, mockId, canAny, async (mock) => {
+    await this.change(APPROVAL, actor, projectMockScope(projectId), mockId, canAny, async (mock) => {
       await this.assertApprovable(mockId, version);
       if (mock.approvedVersion === version) return null;
       await this.mocks.setApproval(mockId, { version, byType: actor.type, byId: actor.id, at: new Date() });
@@ -67,7 +71,7 @@ export class MockManageService {
     canAny: boolean,
     expectedVersion?: number,
   ): Promise<void> {
-    await this.change(APPROVAL, actor, projectId, mockId, canAny, async (mock) => {
+    await this.change(APPROVAL, actor, projectMockScope(projectId), mockId, canAny, async (mock) => {
       const version = withdrawableVersion(mock, expectedVersion);
       await this.mocks.setApproval(mockId, null);
       return `withdrew approval of ${mock.slug} v${version}`;
@@ -79,7 +83,7 @@ export class MockManageService {
    * change that cannot run. `approve` checks again when it runs.
    */
   async assertCanApprove(actor: Actor, projectId: string, mockId: string, version: number, canAny: boolean): Promise<void> {
-    const mock = await this.accessible(actor, projectId, await this.mocks.findById(mockId), canAny);
+    const mock = await this.accessible(actor, projectMockScope(projectId), await this.mocks.findById(mockId), canAny);
     assertNotArchived(mock);
     await this.assertApprovable(mockId, version);
   }
@@ -92,19 +96,19 @@ export class MockManageService {
     canAny: boolean,
     expectedVersion?: number,
   ): Promise<number> {
-    const mock = await this.accessible(actor, projectId, await this.mocks.findById(mockId), canAny);
+    const mock = await this.accessible(actor, projectMockScope(projectId), await this.mocks.findById(mockId), canAny);
     assertNotArchived(mock);
     return withdrawableVersion(mock, expectedVersion);
   }
 
   /** The slug stays, so links and file names made from it still hold. */
-  async rename(actor: Actor, projectId: string, mockId: string, rawTitle: string, canAny: boolean): Promise<void> {
-    await this.change(EDIT, actor, projectId, mockId, canAny, async (mock) => {
+  async rename(actor: Actor, scope: MockScope, mockId: string, rawTitle: string, canAny: boolean): Promise<void> {
+    await this.change(EDIT, actor, scope, mockId, canAny, async (mock) => {
       const cleaned = cleanMockTitle(rawTitle);
       if (cleaned.ok === false) throw new MockException(400, 'mocks.titleInvalid');
       if (cleaned.title === mock.title) return null;
       await this.mocks.setTitle(mockId, cleaned.title);
-      return `renamed ${mock.slug}`;
+      return `renamed ${auditName(scope, mock)}`;
     });
   }
 
@@ -113,7 +117,7 @@ export class MockManageService {
    * nothing, so the same repositories in another order change nothing.
    */
   async setTargets(actor: Actor, projectId: string, mockId: string, repoIds: string[], canAny: boolean): Promise<void> {
-    await this.change(EDIT, actor, projectId, mockId, canAny, async (mock) => {
+    await this.change(EDIT, actor, projectMockScope(projectId), mockId, canAny, async (mock) => {
       await this.assertTargets(mock.threadId, repoIds);
       if (sameIds(mock.targetRepoIds, repoIds)) return null;
       await this.mocks.setTargets(mockId, repoIds);
@@ -121,22 +125,22 @@ export class MockManageService {
     });
   }
 
-  async archive(actor: Actor, projectId: string, mockId: string, canAny: boolean): Promise<void> {
-    await this.change(LIFECYCLE, actor, projectId, mockId, canAny, async (mock) => {
+  async archive(actor: Actor, scope: MockScope, mockId: string, canAny: boolean): Promise<void> {
+    await this.change(LIFECYCLE, actor, scope, mockId, canAny, async (mock) => {
       if (mock.status === 'ARCHIVED') return null;
       await this.mocks.setStatus(mockId, 'ARCHIVED');
-      return `archived ${mock.slug}`;
+      return `archived ${auditName(scope, mock)}`;
     });
   }
 
-  async restore(actor: Actor, projectId: string, mockId: string, canAny: boolean): Promise<void> {
-    await this.change(LIFECYCLE, actor, projectId, mockId, canAny, async (mock) => {
+  async restore(actor: Actor, scope: MockScope, mockId: string, canAny: boolean): Promise<void> {
+    await this.change(LIFECYCLE, actor, scope, mockId, canAny, async (mock) => {
       if (mock.status === 'ACTIVE') return null;
       if ((await this.mocks.countActive(mock.threadId)) >= MOCK_LIMITS.activePerThread) {
         throw new MockException(409, 'mocks.tooMany');
       }
       await this.mocks.setStatus(mockId, 'ACTIVE');
-      return `restored ${mock.slug}`;
+      return `restored ${auditName(scope, mock)}`;
     });
   }
 
@@ -144,14 +148,14 @@ export class MockManageService {
    * Deletes the rows in the audited transaction, then the stored documents once it has committed: bytes go only when
    * no row can name them again. An object left behind is logged, not an error of the delete.
    */
-  async remove(actor: Actor, projectId: string, mockId: string, canAny: boolean): Promise<void> {
+  async remove(actor: Actor, scope: MockScope, mockId: string, canAny: boolean): Promise<void> {
     let keys: readonly string[] = [];
-    await this.change(LIFECYCLE, actor, projectId, mockId, canAny, async (mock) => {
+    await this.change(LIFECYCLE, actor, scope, mockId, canAny, async (mock) => {
       // Read under the lock and before the cascade takes the rows that name them.
       keys = await this.mocks.findStorageKeys(mockId);
       await this.mocks.delete(mockId);
       // A version row is never removed on its own, so the latest number is how many there were.
-      return `deleted ${mock.slug} (${mock.latestVersion} versions)`;
+      return `deleted ${auditName(scope, mock)} (${mock.latestVersion} versions)`;
     });
     await this.onceCommitted(() => this.deleteObjects(keys));
   }
@@ -160,20 +164,21 @@ export class MockManageService {
   private async change(
     rule: ChangeRule,
     actor: Actor,
-    projectId: string,
+    scope: MockScope,
     mockId: string,
     canAny: boolean,
     apply: (mock: MockRecord) => Promise<string | null>,
   ): Promise<void> {
+    const key = rule.action === 'approve' ? 'mock.approve' : mockKey(scope, rule.action);
     const { threadId, summary } = await this.audit.audited(
       async (): Promise<Outcome> => {
-        const mock = await this.accessible(actor, projectId, await this.mocks.lockById(mockId), canAny);
+        const mock = await this.accessible(actor, scope, await this.mocks.lockById(mockId), canAny);
         if (rule.onArchived === 'refuse') assertNotArchived(mock);
-        return { threadId: mock.threadId, summary: await apply(mock) };
+        return { threadId: mock.threadId, summary: await apply(mock), projectId: auditProjectId(scope) };
       },
-      (outcome) => (outcome.summary === null
+      ({ summary: changed, projectId }) => (changed === null
         ? []
-        : { key: rule.key, resourceType: 'mock', resourceId: mockId, projectId, summary: outcome.summary }),
+        : { key, resourceType: 'mock', resourceId: mockId, projectId, summary: changed }),
     );
     if (summary !== null) await this.announce(threadId);
   }
@@ -182,9 +187,9 @@ export class MockManageService {
    * The mock the caller may change, else 404 or 403. Both come before any other refusal, so a caller who may not
    * change the mock learns nothing of its state.
    */
-  private async accessible(actor: Actor, projectId: string, mock: MockRecord | null, canAny: boolean): Promise<MockRecord> {
-    if (!mock || mock.projectId !== projectId) throw new MockException(404, 'mocks.notFound');
-    if (!canAny && !(await ownsMockThread(this.threads, actor, mock))) {
+  private async accessible(actor: Actor, scope: MockScope, mock: MockRecord | null, canAny: boolean): Promise<MockRecord> {
+    if (!mock || !(await mockInScope(this.mocks, scope, mock))) throw new MockException(404, 'mocks.notFound');
+    if (!canAny && !(await ownsMockThread(this.threads, actor, mock, scope))) {
       throw new ForbiddenAppException({}, 'permissions');
     }
     return mock;

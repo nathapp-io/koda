@@ -3,7 +3,9 @@ import * as Vue from 'vue'
 import { loadSourceModule, webFile } from '../helpers/mount-sfc'
 import { mockDto } from '../helpers/mock-fixtures'
 import { ApiError } from '~/composables/useApi'
-import type { ThreadMocks } from '~/composables/useThreadMocks'
+import type { ThreadMocks, ThreadMocksOptions } from '~/composables/useThreadMocks'
+import { projectMockApi } from '~/lib/mock-api'
+import type { MockApi } from '~/lib/mock-api'
 
 /** useThreadMocks over the real thread event stream; only the connection and the API read are fakes. */
 
@@ -30,17 +32,17 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i += 1) await new Promise((resolve) => { setImmediate(resolve) })
 }
 
-function mountMocks(get: jest.Mock) {
+function mountMocks(get: jest.Mock, options?: ThreadMocksOptions) {
   const live = fakeSource()
   const { useThreadMocks } = loadSourceModule(
     webFile('composables', 'useThreadMocks.ts'),
     { useApi: () => ({ $api: { get } }), useAuth: () => ({ refreshSession: async () => 'ok' }) },
     { '~/composables/useLiveMux': { useLiveMux: () => ({ createEventSource: () => live.source }) } },
-  ) as { useThreadMocks: (slug: string, threadId: string) => ThreadMocks }
+  ) as { useThreadMocks: (door: MockApi, options?: ThreadMocksOptions) => ThreadMocks }
   let state: ThreadMocks | undefined
   const host = Vue.defineComponent({
     setup() {
-      state = useThreadMocks('web', 'th1')
+      state = useThreadMocks(projectMockApi('web', 'th1'), options)
       return () => Vue.h('div')
     },
   })
@@ -102,6 +104,39 @@ describe('useThreadMocks', () => {
     await settle()
     expect(get).toHaveBeenCalledTimes(1)
     mocks.unmount()
+  })
+
+  test('reads nothing until the person may, then reads once', async () => {
+    const allowed = Vue.ref(false)
+    const get = jest.fn(async () => [mockDto()])
+    const mocks = mountMocks(get, { allowed: () => allowed.value })
+    await settle()
+    mocks.live.emit('thread')
+    await mocks.state().load()
+    expect(get).not.toHaveBeenCalled()
+
+    allowed.value = true
+    await settle()
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(mocks.state().mocks.value).toHaveLength(1)
+    mocks.unmount()
+  })
+
+  test("follows the page's own subscription and opens no stream of its own", async () => {
+    const get = jest.fn(async () => [mockDto()])
+    let changed: (() => void) | null = null
+    const unsubscribe = jest.fn()
+    const mocks = mountMocks(get, { subscribe: (listener) => { changed = listener; return unsubscribe } })
+    await settle()
+    mocks.live.emit('thread')
+    await settle()
+    expect(get).toHaveBeenCalledTimes(1)
+
+    ;(changed as unknown as () => void)()
+    await settle()
+    expect(get).toHaveBeenCalledTimes(2)
+    mocks.unmount()
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
   })
 
   test('keeps reading after a failure that is not a refusal', async () => {

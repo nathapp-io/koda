@@ -2,6 +2,7 @@ import { readFileSync } from 'fs'
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import { defineComponent, getCurrentInstance, h, nextTick, onMounted } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { projectMockApi } from '~/lib/mock-api'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import { mockDto, mockVersion } from '../helpers/mock-fixtures'
@@ -53,7 +54,7 @@ function mountBar(setup: Setup = {}) {
   const app = mountSfc(barFile, {
     props: {
       reload,
-      slug: 'web', mock: setup.mock ?? mockDto(), version: setup.version === undefined ? 2 : setup.version,
+      api: projectMockApi('web', 'th1'), mock: setup.mock ?? mockDto(), version: setup.version === undefined ? 2 : setup.version,
       canApprove: setup.canApprove ?? true, openCount: setup.openCount ?? 0,
     },
     components: setup.button ? { ...uiStubs, Button: setup.button } : uiStubs,

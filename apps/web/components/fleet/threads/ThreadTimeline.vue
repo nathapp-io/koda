@@ -5,6 +5,7 @@ import ThreadMcpStatus from './ThreadMcpStatus.vue'
 import type { HandoffJobs } from '~/lib/thread-timeline'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
 import { buildThreadTimeline } from '~/lib/thread-timeline'
+import type { MockLinks } from '~/lib/mock-api'
 import type { MockDto } from '~/lib/mock-types'
 import { canDiscardMessage, turnActivity, type DiscardAuthority } from '~/lib/thread-view'
 
@@ -38,6 +39,8 @@ const props = withDefaults(defineProps<{
   discardAuthority?: DiscardAuthority
   /** The thread's mocks, for the cards under the messages. */
   mocks?: MockDto[]
+  /** Where those mocks open where that is not the project of `slug`. */
+  mockLinks?: MockLinks
 }>(), {
   mocks: () => [],
   jobs: () => ({ plan: null, run: null }),
@@ -133,6 +136,7 @@ watch([viewport, transcript, () => props.thread.id], ([node, content], _, cleanu
             :steered="entry.steered"
             :slug="props.slug"
             :mocks="props.mocks"
+            :mock-links="props.mockLinks"
             :image-base-path="props.imageBasePath"
             :can-discard="canDiscardMessage(entry.message, props.discardAuthority)"
             @discard="onDiscard"

@@ -4,6 +4,8 @@ import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { isAgentPrincipal } from '../../../auth/principal/koda-principal.types';
 import { MockException } from '../../mocks/mock.exception';
 import { MOCK_LIMITS, type MockEdit } from '../../mocks/mock-rules';
+import { mockKey, projectMockScope, type MockAction, type MockScope } from '../../mocks/mock-scope';
+import type { ChatThreadKind } from '../../common/thread-jobs';
 import { MocksService, type Actor, type CallRef, type Published } from '../../mocks/mocks.service';
 import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
@@ -24,7 +26,7 @@ interface EditInput { mockId: string; edits: MockEdit[]; note?: string }
 interface GetInput { mockId: string; version?: number; offset: number }
 
 /**
- * mocks-core: the four mock tools of a REPO or PROJECT thread. None is of kind `write`: a mock is a preview file, so
+ * mocks-core: the four mock tools of a thread. None is of kind `write`: a mock is a preview file, so
  * it is stored at once. The service writes the audit entry inside the executor's action context.
  */
 @Injectable()
@@ -33,7 +35,7 @@ export class MockTools implements OnModuleInit {
 
   onModuleInit(): void {
     const publish: AssistantTool<PublishInput> = {
-      descriptor: KODA_PUBLISH_MOCK, key: 'mock.create',
+      descriptor: KODA_PUBLISH_MOCK, ...threadMockTool('create'),
       parse(raw) {
         const obj = asRecord(raw);
         return {
@@ -49,7 +51,7 @@ export class MockTools implements OnModuleInit {
       },
     };
     const edit: AssistantTool<EditInput> = {
-      descriptor: KODA_EDIT_MOCK, key: 'mock.create',
+      descriptor: KODA_EDIT_MOCK, ...threadMockTool('create'),
       parse(raw) {
         const obj = asRecord(raw);
         const mockId = mockIdOf(obj['mockId']);
@@ -66,11 +68,11 @@ export class MockTools implements OnModuleInit {
       },
     };
     const list: AssistantTool<Record<string, never>> = {
-      descriptor: KODA_LIST_MOCKS, key: 'mock.read',
+      descriptor: KODA_LIST_MOCKS, ...threadMockTool('read'),
       parse: () => ({}),
       execute: async (ctx) => {
-        const { projectId, threadId } = callRef(ctx);
-        const mocks = await this.mocks.listForThread(projectId, threadId);
+        const { threadId } = callRef(ctx);
+        const mocks = await this.mocks.listForThread(mockScopeOf(ctx), threadId);
         if (mocks.length === 0) return 'no mocks in this thread';
         // The service answers the most recently updated mock first, so those are the ones kept.
         // Each line is masked alone: a title such as `TOKEN="` must not mask the lines after it. So the joined text is
@@ -84,7 +86,7 @@ export class MockTools implements OnModuleInit {
       },
     };
     const get: AssistantTool<GetInput> = {
-      descriptor: KODA_GET_MOCK, key: 'mock.read',
+      descriptor: KODA_GET_MOCK, ...threadMockTool('read'),
       parse(raw) {
         const obj = asRecord(raw);
         const version = obj['version'];
@@ -95,8 +97,9 @@ export class MockTools implements OnModuleInit {
         };
       },
       execute: async (ctx, { mockId, version, offset }) => {
-        const { projectId } = callRef(ctx);
-        const { html, version: stored } = await answer(() => this.mocks.readHtml(projectId, mockId, version));
+        callRef(ctx);
+        const { html, version: stored } = await answer(async () =>
+          this.mocks.readHtml(await reachableScope(this.mocks, ctx, mockId), mockId, version));
         // Masked as a whole before it is cut, so no page boundary can part a secret from what gives it away.
         // Offsets and the total are positions in the masked text.
         const masked = maskSecrets(html);
@@ -126,6 +129,33 @@ export function callRef({ projectId, threadId, jobId, toolCallId }: ToolContext)
 
 export function actorOf({ actor }: ToolContext): Actor {
   return { type: isAgentPrincipal(actor) ? 'AGENT' : 'USER', id: actor.id };
+}
+
+/** What every mock tool declares: it acts in the calling thread, under that thread kind's key for the action. */
+export function threadMockTool(action: MockAction): Pick<AssistantTool, 'key' | 'keyFor' | 'scope'> {
+  return {
+    scope: 'thread',
+    key: mockKey({ kind: 'project' }, action),
+    keyFor: (threadKind: ChatThreadKind) => mockKey({ kind: threadKind === 'WORKSPACE' ? 'workspace' : 'project' }, action),
+  };
+}
+
+/** The door of the calling thread: its creator's own for a workspace thread, else the home project's. */
+export function mockScopeOf({ threadKind, actor, projectId }: ToolContext): MockScope {
+  return threadKind === 'WORKSPACE' ? { kind: 'workspace', userId: actor.id } : projectMockScope(projectId);
+}
+
+/**
+ * The door for a call that names a mock, once the call may touch that mock. A project thread reaches the mocks of its
+ * project's threads, which the services check. A workspace thread reaches its own alone, and the workspace door covers
+ * every workspace thread of its person, so the thread is checked here; another's mock answers as a missing one.
+ */
+export async function reachableScope(mocks: Pick<MocksService, 'get'>, ctx: ToolContext, mockId: string): Promise<MockScope> {
+  const scope = mockScopeOf(ctx);
+  if (scope.kind === 'workspace' && (await mocks.get(scope, mockId)).threadId !== ctx.threadId) {
+    throw new MockException(404, 'mocks.notFound');
+  }
+  return scope;
 }
 
 function publishedLine({ mockId, version, slug, bytes, outsideRefs }: Published): string {

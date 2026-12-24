@@ -45,7 +45,7 @@ describe('MockApprovalController', () => {
       key: 'mock.approve', variant: 'rest:mocks.approve', projectId: 'p1',
       input: { slug: 'web', projectId: 'p1', mockId: 'm1', version: 2 },
     });
-    expect(reads.get).toHaveBeenCalledWith('p1', 'm1');
+    expect(reads.get).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 'm1');
     expect(order).toEqual(['visible', 'precheck', 'gate', 'read']);
   });
 

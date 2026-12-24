@@ -14,6 +14,7 @@ import { RenameMockDto, SetMockTargetsDto } from './dto/mock-manage.dto';
 import { toMockActor } from './mock-actor';
 import { MockManageService } from './mock-manage.service';
 import { MockReadService } from './mock-read.service';
+import { projectMockScope } from './mock-scope';
 import type { Actor } from './mocks.service';
 
 /**
@@ -48,7 +49,7 @@ export class MockManageController {
     @Principal() principal: KodaPrincipal,
   ) {
     const { actor, canAny } = await this.caller(ctx.project.id, mockId, principal);
-    await this.manage.rename(actor, ctx.project.id, mockId, dto.title, canAny);
+    await this.manage.rename(actor, projectMockScope(ctx.project.id), mockId, dto.title, canAny);
     return this.current(ctx.project.id, mockId);
   }
 
@@ -78,7 +79,7 @@ export class MockManageController {
   @ApiResponse({ status: 200, type: MockDto })
   async archive(@Param('mockId') mockId: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
     const { actor, canAny } = await this.caller(ctx.project.id, mockId, principal);
-    await this.manage.archive(actor, ctx.project.id, mockId, canAny);
+    await this.manage.archive(actor, projectMockScope(ctx.project.id), mockId, canAny);
     return this.current(ctx.project.id, mockId);
   }
 
@@ -91,7 +92,7 @@ export class MockManageController {
   @ApiResponse({ status: 409, description: 'mocks.tooMany' })
   async restore(@Param('mockId') mockId: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
     const { actor, canAny } = await this.caller(ctx.project.id, mockId, principal);
-    await this.manage.restore(actor, ctx.project.id, mockId, canAny);
+    await this.manage.restore(actor, projectMockScope(ctx.project.id), mockId, canAny);
     return this.current(ctx.project.id, mockId);
   }
 
@@ -107,18 +108,18 @@ export class MockManageController {
     @Principal() principal: KodaPrincipal,
   ): Promise<void> {
     const { actor, canAny } = await this.caller(ctx.project.id, mockId, principal);
-    await this.manage.remove(actor, ctx.project.id, mockId, canAny);
+    await this.manage.remove(actor, projectMockScope(ctx.project.id), mockId, canAny);
   }
 
   /** Who asks, once the mock is one they may see. */
   private async caller(projectId: string, mockId: string, principal: KodaPrincipal): Promise<{ actor: Actor; canAny: boolean }> {
-    await this.reads.requireVisibleMock(projectId, mockId);
+    await this.reads.requireVisibleMock(projectMockScope(projectId), mockId);
     // The guard has proved the key or its own-row form; an own-row holder is not `allowed` without the row.
     const { allowed } = await this.permissions.can(principal, 'mock.manage', { projectId });
     return { actor: toMockActor(principal), canAny: allowed };
   }
 
   private async current(projectId: string, mockId: string) {
-    return JsonResponse.Ok(await this.reads.get(projectId, mockId));
+    return JsonResponse.Ok(await this.reads.get(projectMockScope(projectId), mockId));
   }
 }

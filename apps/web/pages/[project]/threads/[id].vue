@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { projectMockApi } from '~/lib/mock-api'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { draftWorktrees, panelWorktrees, type SpecPanelTab } from '~/lib/thread-spec-panel'
 import { extractApiError } from '~/composables/useApi'
@@ -52,7 +53,7 @@ const slug = route.params.project as string
 const threadId = route.params.id as string
 const needsYouState = createThreadNeedsYouState()
 const controller = useThread(slug, threadId)
-const { mocks } = useThreadMocks(slug, threadId)
+const { mocks } = useThreadMocks(projectMockApi(slug, threadId))
 const specSheetOpen = ref(false)
 const { collapsed: specPanelCollapsed } = useThreadPanelState(threadId)
 /**

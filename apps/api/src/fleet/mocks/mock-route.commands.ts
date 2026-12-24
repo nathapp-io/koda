@@ -11,6 +11,7 @@ import { ApproveMockDto } from './dto/mock-approval.dto';
 import { toMockActor } from './mock-actor';
 import { MockManageService } from './mock-manage.service';
 import { MockReadService } from './mock-read.service';
+import { projectMockScope } from './mock-scope';
 import type { Actor } from './mocks.service';
 
 export const MOCK_ROUTE_VARIANTS = {
@@ -70,7 +71,7 @@ export class MockRouteCommands implements OnModuleInit {
     const { allowed, reason } = await this.permissions.can(principal, 'mock.approve', { projectId: input.projectId });
     // `not-owner` is an own-row holder: the service compares the thread's creator.
     if (!allowed && reason !== 'not-owner') throw new ForbiddenAppException({}, 'permissions');
-    await this.reads.requireVisibleMock(input.projectId, input.mockId);
+    await this.reads.requireVisibleMock(projectMockScope(input.projectId), input.mockId);
     return { actor: toMockActor(principal), canAny: allowed };
   }
 }

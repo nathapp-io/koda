@@ -2,6 +2,7 @@ import { describe, expect, jest, test } from '@jest/globals'
 import { nextTick } from 'vue'
 import { loadSourceModule, webFile } from '../helpers/mount-sfc'
 import type { MockManage } from '~/composables/useMockManage'
+import { projectMockApi, type MockApi } from '~/lib/mock-api'
 
 const file = webFile('composables', 'useMockManage.ts')
 const PATH = '/projects/acme/mocks/m1'
@@ -18,8 +19,8 @@ function setup() {
   const remove = jest.fn(async (_path: string): Promise<unknown> => undefined)
   const reload = jest.fn(async (): Promise<void> => undefined)
   const module = loadSourceModule(file, { useApi: () => ({ $api: { patch, post, put, delete: remove } }) })
-  const make = module.useMockManage as (slug: string, mockId: string, reload: () => unknown) => MockManage
-  return { manage: make('acme', 'm1', reload), patch, post, put, remove, reload }
+  const make = module.useMockManage as (api: MockApi, mockId: string, reload: () => unknown) => MockManage
+  return { manage: make(projectMockApi('acme', 'th1'), 'm1', reload), patch, post, put, remove, reload }
 }
 
 describe('useMockManage', () => {

@@ -702,6 +702,17 @@ describe('US-004 thread-controller: the threadPath option', () => {
     expect(post).toHaveBeenCalledWith('/threads/t1/messages', { text: 'hello', clientMessageId: expect.any(String) })
   })
 
+  test('a held send of a WORKSPACE thread resolves its approval request and drops the echo', async () => {
+    const { ctl, post } = make({ threadPath: '/threads/t1' })
+    post.mockImplementation(async () => pendingApproval('thread.workspace.message.send') as never)
+
+    const result = await ctl.send('hello')
+
+    expect(result).toEqual({ ok: false, pendingApproval: 'approval-thread.workspace.message.send' })
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(ctl.messages.value).toHaveLength(0)
+  })
+
   test('AC-5: without threadPath the thread path still comes from slug', async () => {
     const { ctl, get } = make({ slug: 'web' })
 

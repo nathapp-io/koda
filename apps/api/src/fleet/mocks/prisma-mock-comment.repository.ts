@@ -70,9 +70,9 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
     return this.db.mockComment.count({ where: { mockId, deletedAt: null } });
   }
 
-  async findOpen(projectId: string, mockIds: readonly string[]): Promise<{ mockId: string; sentAt: Date | null }[]> {
+  async findOpen(projectId: string | null, mockIds: readonly string[]): Promise<{ mockId: string; sentAt: Date | null }[]> {
     return this.db.mockComment.findMany({
-      where: { ...OPEN, mockId: { in: [...mockIds] }, mock: { projectId } },
+      where: { ...OPEN, mockId: { in: [...mockIds] }, ...(projectId === null ? {} : { mock: { projectId } }) },
       select: { mockId: true, sentAt: true },
     });
   }

@@ -27,6 +27,8 @@ describe('permission contract checker', () => {
     'member.remove',
     'fleet.job.shell.escalate',
     'fleet.budget.override',
+    // mock-workspace-threads declared the four `mock.workspace.*` keys on the workspace mock routes and tools, so
+    // they are no longer pending.
     // mock-approval-manage declared `mock.approve` on the approval routes, so it is no longer pending.
     // mock-approval-manage declared `mock.manage` on the manage routes, so it is no longer pending.
     // mock-comments declared `mock.comment` on the comment routes, so it is no longer pending.

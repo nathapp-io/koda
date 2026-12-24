@@ -4,6 +4,7 @@ import { enI18n } from '../helpers/fleet-harness'
 import { ApiError } from '~/composables/useApi'
 import { anchor, comment } from '../helpers/mock-comment-fixtures'
 import type { MockComments } from '~/composables/useMockComments'
+import { projectMockApi, type MockApi } from '~/lib/mock-api'
 import type { MockCommentDto } from '~/lib/mock-comment-types'
 
 const BASE = '/projects/acme/mocks/mk1/comments'
@@ -22,7 +23,7 @@ function setup(initial: MockCommentDto[] = [comment('c1')]) {
   const globals = { useI18n: enI18n, useApi: () => ({ $api: { get, post, patch, put, delete: remove } }) }
   const mod = loadSourceModule(webFile('composables', 'useMockComments.ts'), globals)
   let api!: MockComments
-  app = mountSetup(() => { api = (mod.useMockComments as (slug: string, id: string) => MockComments)('acme', 'mk1') })
+  app = mountSetup(() => { api = (mod.useMockComments as (api: MockApi, id: string) => MockComments)(projectMockApi('acme', 'th1'), 'mk1') })
   return { api, get, post, patch, put, remove, setList: (next: MockCommentDto[]) => { list = next } }
 }
 

@@ -7,6 +7,7 @@ import { parseSystemNote } from '~/lib/thread-system-note'
 import { formatTurnSeconds, turnTiming } from '~/lib/thread-view'
 import { useLocalDates } from '~/lib/local-dates'
 import { mockForEntry } from '~/lib/mock-frame'
+import { projectMockLinks, type MockLinks } from '~/lib/mock-api'
 import type { MockDto } from '~/lib/mock-types'
 import FleetThreadsThreadMockCard from '~/components/fleet/threads/ThreadMockCard.vue'
 import FleetThreadsThreadToolChip from '~/components/fleet/threads/ThreadToolChip.vue'
@@ -59,8 +60,10 @@ const props = withDefaults(defineProps<{
   canDiscard?: boolean
   /** True only when the timeline positioned this steered message inside its assistant turn. */
   steered?: boolean
-  /** The thread's mocks; a workspace thread has none. */
+  /** The thread's mocks. */
   mocks?: MockDto[]
+  /** Where those mocks open; without it the project of `slug`. */
+  mockLinks?: MockLinks
 }>(), { canDiscard: true, steered: false, mocks: () => [] })
 const emit = defineEmits<{
   /** thread-steer US-007: take back this waiting message (the page runs the discard route). */
@@ -128,10 +131,17 @@ const systemNotePr = computed(() => systemNote.value && 'prNumber' in systemNote
   : '')
 const calls = computed(() => props.message.toolSummary ?? [])
 /** The mock versions this message's successful calls stored; they show outside the folded activity. */
-const mockCards = computed(() => !props.slug ? [] : calls.value.flatMap((call) => {
-  const found = mockForEntry(props.mocks, call)
-  return found ? [{ callId: call.callId, ...found }] : []
-}))
+const resolvedMockLinks = computed(() => props.mockLinks ?? (props.slug ? projectMockLinks(props.slug) : null))
+const mockCards = computed(() => {
+  const links = resolvedMockLinks.value
+  if (!links) return []
+  return calls.value.flatMap((call) => {
+    const found = mockForEntry(props.mocks, call)
+    return found
+      ? [{ callId: call.callId, to: links.viewer(found.mock.id, found.version.version), approval: links.features.approval, ...found }]
+      : []
+  })
+})
 const problems = computed(() => calls.value.filter(call => call.decision === 'deny' || call.isError
   || (call.isError === null && props.message.status !== 'streaming')).length)
 </script>
@@ -242,7 +252,8 @@ const problems = computed(() => calls.value.filter(call => call.decision === 'de
       <FleetThreadsThreadMockCard
         v-for="card in mockCards"
         :key="card.callId"
-        :slug="props.slug ?? ''"
+        :to="card.to"
+        :approval="card.approval"
         :mock="card.mock"
         :version="card.version"
       />

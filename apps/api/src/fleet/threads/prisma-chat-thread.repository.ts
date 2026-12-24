@@ -1494,9 +1494,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
           authorType: actorTypeFor(input.userId),
           clientMessageId: input.clientMessageId, content: input.text,
         } });
-        if (input.scope.kind !== 'workspace') {
-          await this.created?.run({ threadId: thread.id, messageId: messageRow.id, clientMessageId: input.clientMessageId });
-        }
+        await this.created?.run({ threadId: thread.id, messageId: messageRow.id, clientMessageId: input.clientMessageId });
         await this.prisma.client.chatThread.update({ where: { id: thread.id }, data: { lastActivityAt: new Date() } });
         // thread-images US-005: the images attach in this transaction, after the message row exists and before the
         // command or the job, so the message and its images commit together.

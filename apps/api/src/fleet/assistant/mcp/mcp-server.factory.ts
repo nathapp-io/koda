@@ -4,6 +4,7 @@ import type { AgentPrincipal } from '../../../auth/principal/koda-principal.type
 import { findCatalogEntry } from '../../../permissions/catalog';
 import type { PermissionService } from '../../../permissions/permission.service';
 import type { AssistantToolExecutor } from '../assistant-tool.executor';
+import type { AssistantTool } from '../assistant-tool.types';
 import type { AssistantToolRegistry } from '../assistant-tool.registry';
 import { mcpToolDescriptors, toMcpToolResult } from './mcp-tool-catalog';
 
@@ -82,7 +83,7 @@ export async function visibleMcpToolNames(
 }
 
 /** A tool every agent reaches without holding a project key: a workspace-scope tool, or one on an implicit key. */
-function holdsWithoutProjectKey(tool: { key: string; scope?: 'project' | 'workspace' }): boolean {
+function holdsWithoutProjectKey(tool: Pick<AssistantTool, 'key' | 'scope'>): boolean {
   return tool.scope === 'workspace' || findCatalogEntry(tool.key)?.access === 'implicit';
 }
 

@@ -19,6 +19,7 @@ import {
   ASSISTANT_TOOL_CALL_REPOSITORY, type AgentToolCallCreator, type AssistantToolCallRecord, type AssistantToolCallRepository,
   type ToolCallContext, type ToolCallCreator, type ToolCallOutcome, type UserToolCallCreator,
 } from './assistant-tool-call.domain';
+import { holdsToolKey, isGlobalKey } from './assistant-tool-permission';
 import { AssistantToolRegistry } from './assistant-tool.registry';
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolCaller, type ToolContext, type ToolResult } from './assistant-tool.types';
 
@@ -153,6 +154,7 @@ export class AssistantToolExecutor {
   private async run(call: RunCall, tool: AssistantTool, caller: ToolCaller): Promise<RunOutcome> {
     const name = tool.descriptor.name;
     if (caller.disabled) return refusal('forbidden', 'forbidden: the thread creator is disabled');
+    if (tool.scope === 'thread') return this.runInCallingThread(call, tool, caller);
     const origin = caller.origin;
     const workspace = origin.kind === 'mcp' || origin.threadKind === 'WORKSPACE';
     const workspaceTool = tool.scope === 'workspace';
@@ -165,6 +167,23 @@ export class AssistantToolExecutor {
     }
     if (origin.kind === 'thread' && !workspace) return this.runInHomeProject(call, tool, caller, origin.homeProject);
     return this.runInNamedProject(call, tool, caller);
+  }
+
+  /**
+   * mock-workspace-threads: a `thread` tool runs in the thread's home project for every kind. A WORKSPACE thread is
+   * private to its creator, whose turn this is, and its home project is only where its rows are stored: the permission
+   * key alone decides there, as no membership is asked for the thread's other tools.
+   */
+  private async runInCallingThread(call: RunCall, tool: AssistantTool, caller: ToolCaller): Promise<RunOutcome> {
+    const origin = caller.origin;
+    if (origin.kind !== 'thread') {
+      return refusal('invalid_input', `invalid_input: ${tool.descriptor.name} needs a thread`);
+    }
+    if (hasProjectKey(call.input)) return refusal('invalid_input', 'invalid_input: project');
+    if (origin.threadKind !== 'WORKSPACE') return this.runInHomeProject(call, tool, caller, origin.homeProject);
+    const parsed = parseInput(tool, call.input);
+    if ('refusal' in parsed) return parsed.refusal;
+    return this.execParsed(call, tool, caller, { ...origin.homeProject, actor: caller.principal, input: parsed.value });
   }
 
   /** REPO and PROJECT threads retain parse-before-membership and their home project. */
@@ -217,15 +236,13 @@ export class AssistantToolExecutor {
    * `PermissionService.can` itself, so no tool has to special-case one.
    */
   private async execParsed(call: RunCall, tool: AssistantTool, caller: ToolCaller, scope: ToolScope): Promise<RunOutcome> {
-    if (!(await this.can(scope.actor, tool.key, scope.id))) {
-      return { ...refusal('forbidden', `forbidden: ${tool.descriptor.name} needs ${tool.key} on ${scope.slug}`), projectId: scope.id };
+    const origin = caller.origin;
+    const key = origin.kind === 'thread' ? tool.keyFor?.(origin.threadKind) ?? tool.key : tool.key;
+    if (!(await holdsToolKey(this.permissions, scope.actor, key, scope.id))) {
+      const where = isGlobalKey(key) ? '' : ` on ${scope.slug}`;
+      return { ...refusal('forbidden', `forbidden: ${tool.descriptor.name} needs ${key}${where}`), projectId: scope.id };
     }
     return this.execTool(call, tool, caller, scope);
-  }
-
-  /** Whether `actor` holds `key` in `projectId`; the one place the executor reads a permission decision. */
-  private async can(actor: UserPrincipal | AgentPrincipal, key: string, projectId: string): Promise<boolean> {
-    return (await this.permissions.can(actor, key, { projectId })).allowed;
   }
 
   private async execTool(call: RunCall, tool: AssistantTool, caller: ToolCaller, scope: ToolScope): Promise<RunOutcome> {
@@ -240,7 +257,8 @@ export class AssistantToolExecutor {
       toolCallId: call.toolCallId,
       now: new Date(),
       data: (text) => fenceData(maskSecrets(text), token),
-      can: (key) => this.can(scope.actor, key, scope.id),
+      threadKind: caller.origin.kind === 'thread' ? caller.origin.threadKind : null,
+      can: (key) => holdsToolKey(this.permissions, scope.actor, key, scope.id),
     };
     if (tool.kind === 'write') return this.writeTool(call, tool, caller, scope, ctx);
     try {

@@ -83,8 +83,9 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // 171 after the PIN rule for passkey sign-in; 172 after sending a mock's comments to its thread (mock-comments);
   // 174 after approving a mock version and withdrawing the approval (mock-approval-manage).
   // The OpenAPI contract pins the same operations.
-  it('AC-12 (US-007): collects exactly 174 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(174);
+  // 175 after sending a workspace mock's comments (mock-workspace-threads).
+  it('AC-12 (US-007): collects exactly 175 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(175);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

@@ -38,8 +38,8 @@ describeIntegration('fleet mock comments service (PG)', () => {
   const actor = () => ({ type: 'USER' as const, id: world.ids.dev });
   const asDev = <T>(fn: () => Promise<T>) => withTestActor(actor(), fn);
   const add = (body: string, over: { parentId?: string; anchor?: unknown } = {}) =>
-    asDev(() => svc.create(actor(), world.projectId, mockId, { version: 1, body, ...over }));
-  const list = () => asDev(() => svc.list(world.projectId, mockId));
+    asDev(() => svc.create(actor(), { kind: 'project', projectId: world.projectId }, mockId, { version: 1, body, ...over }));
+  const list = () => asDev(() => svc.list({ kind: 'project', projectId: world.projectId }, mockId));
 
   beforeAll(async () => {
     artifactDir = mkdtempSync(join(tmpdir(), 'koda-mock-comments-'));
@@ -118,7 +118,7 @@ describeIntegration('fleet mock comments service (PG)', () => {
     const parent = await add('parent');
     await add('reply', { parentId: parent.id });
 
-    await asDev(() => svc.remove(actor(), world.projectId, parent.id, { canComment: true }));
+    await asDev(() => svc.remove(actor(), { kind: 'project', projectId: world.projectId }, parent.id, { canComment: true }));
 
     expect(await prisma.mockComment.count({ where: { mockId } })).toBe(2);
     expect(await list()).toEqual([expect.objectContaining({ id: parent.id, deleted: true, body: '' })]);
@@ -131,12 +131,12 @@ describeIntegration('fleet mock comments service (PG)', () => {
     const sent = await add('secret-one');
     const unsent = await add('secret-two');
     const resolved = await add('secret-three');
-    await asDev(() => svc.setResolved(actor(), world.projectId, resolved.id, true));
+    await asDev(() => svc.setResolved(actor(), { kind: 'project', projectId: world.projectId }, resolved.id, true));
     await asDev(() => svc.markSent([{ id: sent.id, sendSeq: 0 }], 'message-1', new Date()));
 
-    const counts = await asDev(() => svc.counts(world.projectId, [mockId]));
+    const counts = await asDev(() => svc.counts({ kind: 'project', projectId: world.projectId }, [mockId]));
     expect(counts.get(mockId)).toEqual({ open: 2, unsent: 1 });
-    expect((await asDev(() => svc.openUnsent(world.projectId, mockId, 10))).map((c) => c.id)).toEqual([unsent.id]);
+    expect((await asDev(() => svc.openUnsent({ kind: 'project', projectId: world.projectId }, mockId, 10))).map((c) => c.id)).toEqual([unsent.id]);
     const entries = await prisma.auditEntry.findMany({ where: { key: 'mock.comment', resourceId: resolved.id } });
     expect(entries).toHaveLength(2);
     expect(JSON.stringify(entries)).not.toContain('secret-');

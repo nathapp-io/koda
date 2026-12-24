@@ -19222,6 +19222,776 @@
         ]
       }
     },
+    "/api/threads/{id}/mocks": {
+      "get": {
+        "operationId": "WorkspaceMocksController_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MockDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "mock.workspace.read is missing"
+          },
+          "404": {
+            "description": "threads.notFound when the thread is not the caller’s WORKSPACE thread"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the mocks of one of the caller's workspace threads (mock.workspace.read)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/threads/{id}/mocks/{mockId}": {
+      "get": {
+        "operationId": "WorkspaceMocksController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "mock.workspace.read is missing"
+          },
+          "404": {
+            "description": "threads.notFound, or mocks.notFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read one mock of one of the caller's workspace threads (mock.workspace.read)",
+        "tags": [
+          "fleet mocks"
+        ]
+      },
+      "patch": {
+        "operationId": "WorkspaceMockManageController_rename",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameMockDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.titleInvalid, or a malformed request"
+          },
+          "403": {
+            "description": "mock.workspace.manage is missing"
+          },
+          "404": {
+            "description": "threads.notFound, or mocks.notFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename a workspace mock; its slug does not change (mock.workspace.manage)",
+        "tags": [
+          "fleet mocks"
+        ]
+      },
+      "delete": {
+        "operationId": "WorkspaceMockManageController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "mock.workspace.manage is missing"
+          },
+          "404": {
+            "description": "threads.notFound, or mocks.notFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a workspace mock with its versions, comments and stored documents (mock.workspace.manage)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/threads/{id}/mocks/{mockId}/versions/{version}/content": {
+      "get": {
+        "operationId": "WorkspaceMocksController_content",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw bytes as an attachment; private cache and nosniff headers",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.input: the version is not a positive integer"
+          },
+          "403": {
+            "description": "mock.workspace.read is missing"
+          },
+          "404": {
+            "description": "threads.notFound, or mocks.notFound"
+          },
+          "410": {
+            "description": "mocks.versionExpired"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Download the document of one version of a workspace mock (mock.workspace.read)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/threads/{id}/mocks/{mockId}/comments": {
+      "get": {
+        "operationId": "WorkspaceMockCommentsController_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MockCommentDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "mock.workspace.read is missing"
+          },
+          "404": {
+            "description": "threads.notFound, mocks.notFound, or mocks.commentNotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List a workspace mock's comments with their replies, oldest first (mock.workspace.read)",
+        "tags": [
+          "fleet mocks"
+        ]
+      },
+      "post": {
+        "operationId": "WorkspaceMockCommentsController_create",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMockCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockCommentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.commentInvalid, mocks.commentVersion, or a malformed request"
+          },
+          "403": {
+            "description": "mock.workspace.comment is missing"
+          },
+          "404": {
+            "description": "threads.notFound, mocks.notFound, or mocks.commentNotFound"
+          },
+          "409": {
+            "description": "mocks.archived, or mocks.commentTooMany"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Comment on a version of a workspace mock, or reply to a comment (mock.workspace.comment)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/threads/{id}/mocks/{mockId}/comments/send": {
+      "post": {
+        "operationId": "WorkspaceMockCommentsController_send",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMockCommentsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "With mine and nothing to send: sent 0, messageId null",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendMockCommentsResultDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.input: mine is not a boolean"
+          },
+          "403": {
+            "description": "mock.workspace.comment or thread.workspace.message.send is missing, or thread.create is refused in the home project"
+          },
+          "404": {
+            "description": "threads.notFound, mocks.notFound, or mocks.commentNotFound"
+          },
+          "409": {
+            "description": "mocks.nothingToSend (only without mine), mocks.sendDiscarded, mocks.archived, threads.archived, or any other refusal of the thread's message route"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send a workspace mock's open unsent comments to its thread as one message (mock.workspace.comment and thread.workspace.message.send)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/threads/{id}/mocks/{mockId}/comments/{commentId}": {
+      "patch": {
+        "operationId": "WorkspaceMockCommentsController_edit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditMockCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockCommentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.commentInvalid, or a malformed request"
+          },
+          "403": {
+            "description": "mocks.commentNotYours, or mock.workspace.comment is missing"
+          },
+          "404": {
+            "description": "threads.notFound, mocks.notFound, or mocks.commentNotFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit your own comment on a workspace mock (mock.workspace.comment)",
+        "tags": [
+          "fleet mocks"
+        ]
+      },
+      "delete": {
+        "operationId": "WorkspaceMockCommentsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "mocks.commentNotYours, or the key this comment needs is missing"
+          },
+          "404": {
+            "description": "threads.notFound, mocks.notFound, or mocks.commentNotFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete your own comment (mock.workspace.comment), or another author's (mock.workspace.manage); its replies stay",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/threads/{id}/mocks/{mockId}/comments/{commentId}/resolved": {
+      "put": {
+        "operationId": "WorkspaceMockCommentsController_setResolved",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveMockCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockCommentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.commentInvalid (a reply), or a malformed request"
+          },
+          "403": {
+            "description": "mock.workspace.comment is missing"
+          },
+          "404": {
+            "description": "threads.notFound, mocks.notFound, or mocks.commentNotFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resolve or reopen a top-level comment of a workspace mock (mock.workspace.comment)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/threads/{id}/mocks/{mockId}/archive": {
+      "post": {
+        "operationId": "WorkspaceMockManageController_archive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "mock.workspace.manage is missing"
+          },
+          "404": {
+            "description": "threads.notFound, or mocks.notFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Archive a workspace mock; an archived one stays as it is (mock.workspace.manage)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
+    "/api/threads/{id}/mocks/{mockId}/restore": {
+      "post": {
+        "operationId": "WorkspaceMockManageController_restore",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "mock.workspace.manage is missing"
+          },
+          "404": {
+            "description": "threads.notFound, or mocks.notFound"
+          },
+          "409": {
+            "description": "mocks.tooMany"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Restore an archived workspace mock; an active one stays as it is (mock.workspace.manage)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
     "/api/fleet/runner/jobs/{jobId}/tools/{name}": {
       "post": {
         "operationId": "RunnerToolController_call",

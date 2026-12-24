@@ -35,8 +35,6 @@ const withDraft = (drafts: Drafts, id: string, value: string | null): Drafts => 
 }
 
 export function useMockReview(
-  slug: string,
-  mockId: string,
   store: MockComments,
   version: Ref<number | null>,
   /**

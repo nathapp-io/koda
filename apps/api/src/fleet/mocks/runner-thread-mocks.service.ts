@@ -33,7 +33,7 @@ export class RunnerThreadMocksService {
     mockId: string,
     versionRaw: string,
   ): Promise<Readable> {
-    const { projectId, version } = await readFencedThreadJob(
+    const version = await readFencedThreadJob(
       { txManager: this.txManager, jobs: this.jobs, fence: this.fence },
       { runnerId, jobId, leaseEpochRaw, notFound: () => new MockException(404, 'mocks.notFound') },
       async (job) => {
@@ -43,10 +43,11 @@ export class RunnerThreadMocksService {
           || !VERSION_PATH.test(versionRaw) || wanted !== mock.approvedVersion) {
           return null;
         }
-        return { projectId: mock.projectId, version: wanted };
+        return wanted;
       },
     );
     // An expired or missing object answers as the download route does (410).
-    return (await this.mocks.readContent(projectId, mockId, version)).body;
+    // The job's thread is the whole rule, whatever its kind, so no door's scope applies.
+    return (await this.mocks.openVersion(mockId, version)).body;
   }
 }

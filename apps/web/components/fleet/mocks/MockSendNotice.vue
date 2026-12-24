@@ -4,7 +4,8 @@ import { inboxHref } from '~/lib/approval-requests'
 
 /** What the last send did, and the approval any unsent comment is waiting on. */
 const props = defineProps<{
-  slug: string
+  /** The project whose approvals inbox holds the request; null for the global inbox. */
+  slug: string | null
   notice: string | null
   /** Some unsent comment is covered by a held send. */
   waiting: boolean

@@ -197,6 +197,18 @@ const workspaceCrumbLeaves: Record<string, string> = {
   'settings/notifications': 'nav.settings',
 }
 
+/** A workspace thread's mock reads through the threads section, down to its thread. */
+function threadMockBreadcrumb(threadId: string): { label: string; to?: string }[] {
+  const title = mockCrumb.value && mockCrumb.value.id === route.params.mockId ? mockCrumb.value.title : null
+  return [
+    { label: 'Koda', to: '/' },
+    { label: t('nav.sectionWorkspace') },
+    { label: t('nav.myThreads'), to: '/threads' },
+    { label: t('fleet.threads.detail.title'), to: `/threads/${threadId}` },
+    { label: title ?? t('fleet.mocks.list.detailTitle') },
+  ]
+}
+
 /** Crumbs for a page outside any project: `Koda › Workspace|Admin › <page>`, so the header does not shift. */
 function globalBreadcrumb(path: string): { label: string; to?: string }[] {
   const crumbs = (section: string, leaf: string) => [{ label: 'Koda', to: '/' }, { label: t(section) }, { label: t(leaf) }]
@@ -205,6 +217,8 @@ function globalBreadcrumb(path: string): { label: string; to?: string }[] {
     return Object.hasOwn(adminCrumbLeaves, page) ? crumbs('nav.sectionAdmin', adminCrumbLeaves[page]) : []
   }
   const page = path.replace(/^\//, '')
+  const threadMock = /^threads\/([^/]+)\/mocks\/[^/]+$/.exec(page)
+  if (threadMock) return threadMockBreadcrumb(threadMock[1])
   if (page.startsWith('threads/')) {
     return crumbs('nav.sectionWorkspace', page === 'threads/new' ? 'fleet.threads.new.title' : 'fleet.threads.detail.title')
   }

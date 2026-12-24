@@ -162,12 +162,12 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
   const threadPath = deps.threadPath ?? apiPath`/projects/${deps.slug ?? ''}/threads/${deps.threadId}`
   const messagesPath = `${threadPath}/messages`
   /**
-   * thread-steer (branch fix B4): the send key each discard route is gated on. A project thread discards under
+   * thread-steer (branch fix B4): the key the send and discard routes are gated on. A project thread writes under
    * `thread.message.send`; a WORKSPACE thread names the global `thread.workspace.message.send`. The routes answer the
    * approval summary instead of the result when the engine holds the write, and the key is how that answer is told
    * apart from a 202 that really did the work.
    */
-  const discardPermissionKey = deps.threadPath === undefined ? 'thread.message.send' : 'thread.workspace.message.send'
+  const sendPermissionKey = deps.threadPath === undefined ? 'thread.message.send' : 'thread.workspace.message.send'
 
   let stream: { close: () => void } | null = null
   let pollTimer: unknown = null
@@ -485,7 +485,7 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
     for (;;) {
       try {
         const answer = await deps.api.post<{ message: ChatMessageDto } | ApprovalRequestSummary>(messagesPath, body)
-        if (pendingApproval(answer, 'thread.message.send')) {
+        if (pendingApproval(answer, sendPermissionKey)) {
           dropOptimistic(cid)
           syncPolling()
           return { ok: false, pendingApproval: answer.id }
@@ -600,7 +600,7 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
       )
       // branch fix B4: an approval-gated route answers the request for a held write, and nothing was discarded. The
       // page names that request instead of claiming the message went away.
-      if (pendingApproval(answer, discardPermissionKey)) return { ok: false, pendingApproval: answer.id }
+      if (pendingApproval(answer, sendPermissionKey)) return { ok: false, pendingApproval: answer.id }
       await refreshMessages()
       await reloadThread()
       return { ok: true }

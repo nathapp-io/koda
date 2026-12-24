@@ -877,10 +877,12 @@ export function withProjectArgument(d: KodaToolDescriptor): KodaToolDescriptor {
  * thread-spec-panel-flow US-008: `koda_start_flow` is appended for REPO and PROJECT only. A WORKSPACE thread has
  * no worktree and no spec panel, so its catalog — which is also what MCP projects — carries no start-flow tool.
  *
- * mocks-core: the mock tools follow it, for REPO and PROJECT only: a mock belongs to a project thread.
+ * mocks-core: the mock tools follow, for every kind: a mock belongs to the thread that made it.
+ * mock-workspace-threads: a WORKSPACE thread gets them as they are, with no `project` argument. That puts its list
+ * exactly at `KODA_TOOL_LIMITS.maxTools`, which the runner's assign parser enforces: no further workspace tool fits.
  */
 export function kodaToolDescriptorsFor(kind: ChatThreadKind): readonly KodaToolDescriptor[] {
   return kind === 'WORKSPACE'
-    ? [KODA_MY_PROJECTS, ...KODA_TOOL_DESCRIPTORS.map(withProjectArgument)]
+    ? [KODA_MY_PROJECTS, ...KODA_TOOL_DESCRIPTORS.map(withProjectArgument), ...MOCK_TOOL_DESCRIPTORS]
     : [...KODA_TOOL_DESCRIPTORS, KODA_START_FLOW, ...MOCK_TOOL_DESCRIPTORS];
 }

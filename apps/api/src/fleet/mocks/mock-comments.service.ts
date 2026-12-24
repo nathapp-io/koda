@@ -17,6 +17,7 @@ import {
 } from './mock-comment.repository';
 import { ownsMockThread } from './mock-owner';
 import { MockException } from './mock.exception';
+import { auditProjectId, mockInScope, mockKey, type MockKey, type MockScope } from './mock-scope';
 import { MOCK_REPOSITORY, type MockRecord, type MockRepository } from './mock.repository';
 import { MocksService, type Actor } from './mocks.service';
 
@@ -65,9 +66,9 @@ type Locked = { comment: MockCommentRecord; mock: MockRecord };
 const MAX_VERSION = 2_147_483_647;
 
 /**
- * Comments on mocks. A mock of another project does not exist here, and neither do its comments. Every change
- * runs under a lock on the `Mock` row, so the per-mock limit and the state it checks still hold when it writes.
- * Who may read a thread's mocks is the caller's rule, as with `MocksService`.
+ * Comments on mocks. A mock the scope's door does not reach does not exist here, and neither do its comments. Every
+ * change runs under a lock on the `Mock` row, so the per-mock limit and the state it checks still hold when it writes.
+ * Who may read a thread's mocks within a door is the caller's rule, as with `MocksService`.
  */
 @Injectable()
 export class MockCommentsService {
@@ -82,13 +83,14 @@ export class MockCommentsService {
   ) {}
 
   /** Top-level comments oldest first. A deleted one is kept, emptied, while it still has replies. */
-  async list(projectId: string, mockId: string): Promise<CommentView[]> {
-    await this.mocks.get(projectId, mockId);
+  async list(scope: MockScope, mockId: string): Promise<CommentView[]> {
+    await this.mocks.get(scope, mockId);
     return (await this.comments.listThreads(mockId)).map(toThreadView);
   }
 
-  async counts(projectId: string, mockIds: string[]): Promise<Map<string, CommentCounts>> {
-    const open = await this.comments.findOpen(projectId, mockIds);
+  /** For mocks the caller has resolved through this scope. */
+  async counts(scope: MockScope, mockIds: string[]): Promise<Map<string, CommentCounts>> {
+    const open = await this.comments.findOpen(scope.kind === 'project' ? scope.projectId : null, mockIds);
     return new Map(
       mockIds.map((mockId) => {
         const rows = open.filter((row) => row.mockId === mockId);
@@ -97,11 +99,11 @@ export class MockCommentsService {
     );
   }
 
-  async create(actor: CommentActor, projectId: string, mockId: string, input: NewCommentInput): Promise<CommentView> {
+  async create(actor: CommentActor, scope: MockScope, mockId: string, input: NewCommentInput): Promise<CommentView> {
     const { row, threadId } = await this.audit.audited(
       async () => {
         const mock = await this.mockRows.lockById(mockId);
-        if (!mock || mock.projectId !== projectId) throw new MockException(404, 'mocks.notFound');
+        if (!mock || !(await mockInScope(this.mockRows, scope, mock))) throw new MockException(404, 'mocks.notFound');
         if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
         const body = checkedBody(input.body);
         const parent = input.parentId ? await this.parentOf(mockId, input.parentId) : null;
@@ -117,10 +119,11 @@ export class MockCommentsService {
           await this.comments.returnChanged(parent.id);
           await this.comments.update(parent.id, lastActedBy(actor));
         }
-        return { row: created, threadId: mock.threadId };
+        return { row: created, threadId: mock.threadId, projectId: auditProjectId(scope) };
       },
-      ({ row: created }) =>
+      ({ row: created, projectId }) =>
         auditEntry(
+          scope,
           projectId,
           created,
           `commented on mock ${mockId} v${created.version}: comment ${created.id}, ${created.body.length} characters`,
@@ -130,10 +133,10 @@ export class MockCommentsService {
     return toView(row);
   }
 
-  async edit(actor: CommentActor, projectId: string, commentId: string, body: string): Promise<CommentView> {
+  async edit(actor: CommentActor, scope: MockScope, commentId: string, body: string): Promise<CommentView> {
     const { view, threadId } = await this.audit.audited(
       async () => {
-        const { comment, mock } = await this.lockComment(projectId, commentId);
+        const { comment, mock } = await this.lockComment(scope, commentId);
         assertAuthor(actor, comment);
         const open = comment.parentId === null && comment.resolvedAt === null;
         const changes = { body: checkedBody(body), editedAt: new Date(), ...(open ? lastActedBy(actor) : {}) };
@@ -142,41 +145,42 @@ export class MockCommentsService {
         if (actor.type === 'USER') await this.comments.returnChanged(commentId);
         else await this.comments.returnToUnsent(commentId);
         const updated = await this.comments.update(commentId, changes);
-        return { updated, view: await this.viewWithReplies(updated), threadId: mock.threadId };
+        const projectId = auditProjectId(scope);
+        return { updated, view: await this.viewWithReplies(updated), threadId: mock.threadId, projectId };
       },
-      ({ updated }) => auditEntry(projectId, updated, changeSummary('edited', updated)),
+      ({ updated, projectId }) => auditEntry(scope, projectId, updated, changeSummary('edited', updated)),
     );
     this.announce(threadId);
     return view;
   }
 
   /**
-   * Soft: the row stays, and so do its replies. The author deletes with `mock.comment` (`canComment`); anyone else
-   * needs `manage`, the caller's `mock.manage`, whose own-row form covers the threads they created.
+   * Soft: the row stays, and so do its replies. The author deletes with the scope's comment key (`canComment`); anyone
+   * else needs `manage`, the caller's manage key, whose own-row form covers the threads they created.
    */
   async remove(
     actor: CommentActor,
-    projectId: string,
+    scope: MockScope,
     commentId: string,
     permissions: CommentDeletePermissions,
   ): Promise<void> {
     const { threadId } = await this.audit.audited(
       async () => {
-        const { comment, mock } = await this.lockComment(projectId, commentId);
-        const key = await this.deletionKey(actor, comment, mock, permissions);
+        const { comment, mock } = await this.lockComment(scope, commentId);
+        const key = await this.deletionKey(actor, scope, comment, mock, permissions);
         await this.comments.update(commentId, { deletedAt: new Date(), pendingSendId: null });
-        return { comment, key, threadId: mock.threadId };
+        return { comment, key, threadId: mock.threadId, projectId: auditProjectId(scope) };
       },
-      ({ comment, key }) => ({ ...auditEntry(projectId, comment, changeSummary('deleted', comment)), key }),
+      ({ comment, key, projectId }) => ({ ...auditEntry(scope, projectId, comment, changeSummary('deleted', comment)), key }),
     );
     this.announce(threadId);
   }
 
   /** Changes nothing when the comment is already as asked, so the first resolver stays recorded. */
-  async setResolved(actor: CommentActor, projectId: string, commentId: string, resolved: boolean): Promise<CommentView> {
+  async setResolved(actor: CommentActor, scope: MockScope, commentId: string, resolved: boolean): Promise<CommentView> {
     const { view, threadId, changed } = await this.audit.audited(
       async () => {
-        const { comment, mock } = await this.lockComment(projectId, commentId);
+        const { comment, mock } = await this.lockComment(scope, commentId);
         if (comment.parentId !== null) throw new MockException(400, 'mocks.commentInvalid', { field: 'commentId' });
         const changes = (comment.resolvedAt !== null) !== resolved;
         // What a person reopens was not answered to their liking: the agent has to hear of it again.
@@ -189,11 +193,14 @@ export class MockCommentsService {
               ...(resolved ? {} : lastActedBy(actor)),
             })
           : comment;
-        return { view: await this.viewWithReplies(current), threadId: mock.threadId, changed: changes ? current : null };
+        return {
+          view: await this.viewWithReplies(current), threadId: mock.threadId, changed: changes ? current : null,
+          projectId: auditProjectId(scope),
+        };
       },
       (result) =>
         result.changed
-          ? auditEntry(projectId, result.changed, changeSummary(resolved ? 'resolved' : 'reopened', result.changed))
+          ? auditEntry(scope, result.projectId, result.changed, changeSummary(resolved ? 'resolved' : 'reopened', result.changed))
           : [],
     );
     if (changed) this.announce(threadId);
@@ -201,10 +208,10 @@ export class MockCommentsService {
   }
 
   /** For a caller that names a comment alone: its mock and version. A deleted comment is not found. */
-  async locate(projectId: string, commentId: string): Promise<{ mockId: string; version: number }> {
+  async locate(scope: MockScope, commentId: string): Promise<{ mockId: string; version: number }> {
     const comment = await this.comments.findById(commentId);
     const mock = comment && (await this.mockRows.findById(comment.mockId));
-    if (!comment || comment.deletedAt !== null || mock?.projectId !== projectId) {
+    if (!comment || comment.deletedAt !== null || !mock || !(await mockInScope(this.mockRows, scope, mock))) {
       throw new MockException(404, 'mocks.commentNotFound');
     }
     return { mockId: comment.mockId, version: comment.version };
@@ -222,14 +229,14 @@ export class MockCommentsService {
   }
 
   /** The open comments not yet sent to the agent, oldest first; with `by`, only those `by` wrote or was the last to act on. */
-  async openUnsent(projectId: string, mockId: string, limit: number, by?: CommentActor): Promise<UnsentCommentView[]> {
-    await this.mocks.get(projectId, mockId);
+  async openUnsent(scope: MockScope, mockId: string, limit: number, by?: CommentActor): Promise<UnsentCommentView[]> {
+    await this.mocks.get(scope, mockId);
     const rows = await this.comments.listOpenUnsent(mockId, limit, by);
     return rows.map((row) => ({ ...toThreadView(row), sendSeq: row.sendSeq }));
   }
 
   /**
-   * For the sender, which has already checked the comments against its project. Answers how many of them are sent
+   * For the sender, which has already checked the comments against its scope. Answers how many of them are sent
    * as this message. One changed since it was read stays unsent. One marked before is left as it is, and counted
    * only if it was marked with this message.
    */
@@ -275,10 +282,10 @@ export class MockCommentsService {
   }
 
   /** For a change to a comment: call inside a transaction. The comment is read again once the lock is held. */
-  private async lockComment(projectId: string, commentId: string): Promise<Locked> {
+  private async lockComment(scope: MockScope, commentId: string): Promise<Locked> {
     const found = await this.comments.findById(commentId);
     const mock = found && (await this.mockRows.lockById(found.mockId));
-    const comment = mock && mock.projectId === projectId ? await this.comments.findById(commentId) : null;
+    const comment = mock && (await mockInScope(this.mockRows, scope, mock)) ? await this.comments.findById(commentId) : null;
     if (!comment || comment.deletedAt !== null) throw new MockException(404, 'mocks.commentNotFound');
     if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
     return { comment, mock };
@@ -287,15 +294,16 @@ export class MockCommentsService {
   /** The key the caller deletes this comment under, else the refusal. */
   private async deletionKey(
     actor: CommentActor,
+    scope: MockScope,
     comment: MockCommentRecord,
     mock: MockRecord,
     { canComment, manage }: CommentDeletePermissions,
-  ): Promise<'mock.comment' | 'mock.manage'> {
+  ): Promise<MockKey> {
     if (isAuthor(actor, comment)) {
       if (!canComment) throw new ForbiddenAppException({}, 'permissions');
-      return 'mock.comment';
+      return mockKey(scope, 'comment');
     }
-    if (manage && (manage.canAny || (await ownsMockThread(this.threads, actor, mock)))) return 'mock.manage';
+    if (manage && (manage.canAny || (await ownsMockThread(this.threads, actor, mock, scope)))) return mockKey(scope, 'manage');
     throw new MockException(403, 'mocks.commentNotYours');
   }
 
@@ -335,8 +343,8 @@ function changeSummary(verb: string, comment: MockCommentRecord): string {
   return `${verb} comment ${comment.id} on mock ${comment.mockId}, ${comment.body.length} characters`;
 }
 
-function auditEntry(projectId: string, comment: MockCommentRecord, summary: string): AuditRecordInput {
-  return { key: 'mock.comment', resourceType: 'mock-comment', resourceId: comment.id, projectId, summary };
+function auditEntry(scope: MockScope, projectId: string | null, comment: MockCommentRecord, summary: string): AuditRecordInput {
+  return { key: mockKey(scope, 'comment'), resourceType: 'mock-comment', resourceId: comment.id, projectId, summary };
 }
 
 function toView(row: MockCommentRecord, replies: CommentView[] = []): CommentView {

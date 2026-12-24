@@ -36,6 +36,11 @@ describe('assistantToolCommand', () => {
     expect(s.permissions.can).not.toHaveBeenCalled(); expect(await ctx.can('ticket.update')).toBe(true); expect(s.permissions.can).toHaveBeenCalledWith(ctx.actor, 'ticket.update', { projectId: 'p1' });
     await s.run(); const next: ToolContext = vi.mocked(s.tool.execute).mock.calls[1][0]; expect(next.data('text')).not.toBe(ctx.data('text')); expect(ctx.data('text')).toBe(ctx.data('text'));
   });
+  it('asks a global key with no project, as a route with no project does', async () => {
+    const s = setup(); await s.run(); const ctx = vi.mocked(s.tool.execute).mock.calls[0][0];
+    expect(await ctx.can('mock.workspace.read')).toBe(true);
+    expect(s.permissions.can).toHaveBeenCalledExactlyOnceWith(ctx.actor, 'mock.workspace.read', {});
+  });
   it('AC-9: reconstructs agent actor', async () => { const s = setup(); await runWithActionContext({ actor: { type: 'AGENT', id: 'a1' }, origin: 'mcp' }, () => s.command.execute(input)); expect(s.calls.findAgentActor).toHaveBeenCalledWith('a1'); expect(vi.mocked(s.tool.execute).mock.calls[0][0].actor).toEqual(agentPrincipal(await s.calls.findAgentActor())); });
   it.each(['missing', 'disabled', 'paused', 'membership', 'missing-agent', 'no-context', 'system'])('AC-10: refuses %s without execution', async (reason) => {
     const s = setup();
