@@ -221,6 +221,13 @@ export function useMockReview(
     if (value === null) setBoxFocus('edit', id, false)
   }
 
+  /** The mock is gone, and what was being typed on it with it. */
+  const discardAll = (): void => {
+    composer.value = null
+    replyDrafts.value = {}
+    editDrafts.value = {}
+  }
+
   const escapeReply = async (id: string): Promise<void> => {
     if (!hasText(replyDrafts.value, id) || await confirmDiscard()) setReplyDraft(id, null)
   }
@@ -279,7 +286,7 @@ export function useMockReview(
   return {
     commenting, composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, error, notice,
     pendingIds, saving, busy, unfinished, hasDraft, pinned, openCount, unsent, waiting, allPending, heldRequestId,
-    openComposer, toggleCommenting, cancel, escape, escapeReply, escapeEdit, confirmDiscard, onPick, onPlaced, onPin, save, setComposerBody,
+    openComposer, toggleCommenting, cancel, escape, escapeReply, escapeEdit, discardAll, confirmDiscard, onPick, onPlaced, onPin, save, setComposerBody,
     setReplyDraft, setEditDraft, setBoxFocus, submitReply, submitEdit, resolve, remove, send,
   }
 }

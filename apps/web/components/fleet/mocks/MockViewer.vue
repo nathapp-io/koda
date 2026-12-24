@@ -96,7 +96,9 @@ watch(composer, async (now, before) => {
 
 useHead(() => ({ title: `${mock.value?.title ?? t('fleet.mocks.list.detailTitle')} · Koda` }))
 
-const confirmLeave = (): boolean | Promise<boolean> => !review.hasDraft.value || review.confirmDiscard()
+/** Leaving would lose text that is on screen: an archived or deleted mock has no box to type in. */
+const wouldLose = computed(() => canWrite.value && state.value !== 'notFound' && review.hasDraft.value)
+const confirmLeave = (): boolean | Promise<boolean> => !wouldLose.value || review.confirmDiscard()
 onBeforeRouteLeave(to => to.path === '/login' || confirmLeave())
 // Another version of the same mock is a query change, which keeps what is being typed.
 onBeforeRouteUpdate((to, from) => JSON.stringify(to.params) === JSON.stringify(from.params) || confirmLeave())
@@ -105,15 +107,18 @@ const warnBeforeUnload = (event: BeforeUnloadEvent): void => {
   event.preventDefault()
   event.returnValue = true
 }
-watch(review.hasDraft, (dirty, _before, onCleanup) => {
+watch(wouldLose, (dirty, _before, onCleanup) => {
   if (!dirty || typeof window === 'undefined') return
   window.addEventListener('beforeunload', warnBeforeUnload)
   onCleanup(() => window.removeEventListener('beforeunload', warnBeforeUnload))
 })
 
 /** Escape leaves comment mode, or else closes the composer. The text boxes stop the key themselves. */
-const onEscape = (): void => {
-  if (commenting.value || composer.value) void review.escape()
+const onEscape = (event: KeyboardEvent): void => {
+  if (!commenting.value && !(composer.value && canWrite.value)) return
+  // The confirm opens before this key press reaches the window, where it would close the confirm again.
+  event.stopPropagation()
+  void review.escape()
 }
 
 const width = ref<number | 'fit'>('fit')
@@ -197,6 +202,7 @@ const threadLink = computed(() => mock.value ? api.threadLink : null)
               :repos="liveRepos"
               :closed-repos="closedRepos"
               :reload="refresh"
+              :deleted="review.discardAll"
               :reload-repos="reloadRepos"
             />
           </div>
