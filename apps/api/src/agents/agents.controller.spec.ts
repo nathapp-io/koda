@@ -34,7 +34,6 @@ describe('AgentsController', () => {
     name: 'test-agent',
     slug: 'test-agent',
     status: 'ACTIVE' as const,
-    agentRoles: ['DEVELOPER'] as const,
     capabilities: [],
     blacklisted: false,
     revoked: false,

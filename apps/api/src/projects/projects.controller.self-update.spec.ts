@@ -10,7 +10,7 @@ describe('ProjectsController.updateProjectAgent shutdown-only self updates', () 
   const ctx: ProjectContext = { project: { id: 'project-id', slug: 'alpha' } };
   const self: KodaPrincipal = {
     actorType: 'agent', id: 'agent-id', name: 'agent-a', slug: 'agent-a', status: 'ACTIVE',
-    agentRoles: ['DEVELOPER'], capabilities: [], blacklisted: false, revoked: false, authorities: ['WORKER'],
+    capabilities: [], blacklisted: false, revoked: false, authorities: ['WORKER'],
   };
   let agentsService: { isOnProjectRosterBySlug: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; findRosteredAgentIdentity: ReturnType<typeof vi.fn> };
   let permissions: { can: ReturnType<typeof vi.fn> };

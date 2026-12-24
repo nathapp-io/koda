@@ -9,7 +9,7 @@ import { AssistantToolRegistry } from './assistant-tool.registry';
 import type { AssistantToolCallRecord, AssistantToolCallRepository } from './assistant-tool-call.domain';
 import type { AssistantTool, ToolCaller } from './assistant-tool.types';
 
-const principal: AgentPrincipal = { actorType: 'agent', id: 'claude-id', slug: 'claude', name: 'claude', status: 'ACTIVE', agentRoles: ['DEVELOPER'], capabilities: [], authorities: [], blacklisted: false, revoked: false };
+const principal: AgentPrincipal = { actorType: 'agent', id: 'claude-id', slug: 'claude', name: 'claude', status: 'ACTIVE', capabilities: [], authorities: [], blacklisted: false, revoked: false };
 const caller: ToolCaller = { principal, origin: { kind: 'mcp' }, disabled: false };
 const threadCall = { jobId: 'j1', toolCallId: 'c1', name: 'koda_get_ticket', input: { ref: 'WEB-1' } };
 function setup(workspace = false) {

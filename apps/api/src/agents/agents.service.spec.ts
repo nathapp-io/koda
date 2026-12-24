@@ -960,7 +960,6 @@ describe('AgentsService', () => {
       name: 'test-agent',
       slug: 'test-agent',
       status: 'ACTIVE',
-      agentRoles: ['DEVELOPER'],
       capabilities: [],
       blacklisted: false,
       revoked: false,

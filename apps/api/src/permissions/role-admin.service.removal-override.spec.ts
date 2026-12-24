@@ -19,6 +19,10 @@ const principal = (id: string): KodaPrincipal => ({
   id,
   role: 'MEMBER',
   email: `${id}@koda.test`,
+  name: 'Test',
+  blacklisted: false,
+  revoked: false,
+  authorities: [],
 });
 
 /** The transaction manager double the in-memory store expects: it runs the callback immediately. */

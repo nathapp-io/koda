@@ -10,7 +10,7 @@ import { AssistantToolRegistry } from './assistant-tool.registry';
 import type { AssistantToolCallRecord, AssistantToolCallRepository } from './assistant-tool-call.domain';
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolCaller } from './assistant-tool.types';
 
-const principal: AgentPrincipal = { actorType: 'agent', id: 'claude-id', slug: 'claude', name: 'claude', status: 'ACTIVE', agentRoles: ['DEVELOPER'], capabilities: [], authorities: [], blacklisted: false, revoked: false };
+const principal: AgentPrincipal = { actorType: 'agent', id: 'claude-id', slug: 'claude', name: 'claude', status: 'ACTIVE', capabilities: [], authorities: [], blacklisted: false, revoked: false };
 const caller: ToolCaller = { principal, origin: { kind: 'mcp' }, disabled: false };
 const call = { name: 'koda_add_comment', input: { project: 'web', ref: 'WEB-1', body: 'from mcp' } };
 const text = 'comment c1 added to WEB-1 /web/tickets/WEB-1';

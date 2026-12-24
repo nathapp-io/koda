@@ -13,7 +13,7 @@ import type { AgentPrincipal, KodaPrincipal, RunnerPrincipal } from '../../../sr
  */
 const agent: AgentPrincipal = {
   actorType: 'agent', id: 'agent-a', sub: 'agent-a', slug: 'agent-a', status: 'ACTIVE',
-  agentRoles: [], capabilities: [], name: 'Agent A', blacklisted: false, revoked: false,
+  capabilities: [], name: 'Agent A', blacklisted: false, revoked: false,
   authorities: ['WORKER'],
 };
 const runner: RunnerPrincipal = {

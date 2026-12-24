@@ -119,7 +119,6 @@ describe('CommentsController', () => {
     name: 'test-agent',
     slug: 'test-agent',
     status: 'ACTIVE' as const,
-    agentRoles: ['DEVELOPER'] as const,
     capabilities: [],
     blacklisted: false,
     revoked: false,
@@ -375,7 +374,6 @@ describe('CommentsController', () => {
         name: 'other-agent',
         slug: 'other-agent',
         status: 'ACTIVE' as const,
-        agentRoles: ['DEVELOPER'] as const,
         capabilities: [],
         blacklisted: false,
         revoked: false,
@@ -477,7 +475,6 @@ describe('CommentsController', () => {
         name: 'other-agent',
         slug: 'other-agent',
         status: 'ACTIVE' as const,
-        agentRoles: ['DEVELOPER'] as const,
         capabilities: [],
         blacklisted: false,
         revoked: false,
@@ -588,7 +585,7 @@ describe('CommentsController', () => {
 describe('CommentsController delete refuses workflow comments (US-008)', () => {
   const principal = {
     actorType: 'user' as const, id: 'user-123', role: 'MEMBER' as const, email: 'member@example.com',
-    blacklisted: false, revoked: false, authorities: ['MEMBER'],
+    name: 'Member', blacklisted: false, revoked: false, authorities: ['MEMBER'],
   };
   const ownership = {
     project: { id: 'p1', slug: 'koda', key: 'KODA', deletedAt: null },

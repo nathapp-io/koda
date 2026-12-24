@@ -499,7 +499,6 @@ describe('ProjectsController', () => {
       name: slug,
       slug,
       status: 'ACTIVE',
-      agentRoles: ['DEVELOPER'],
       capabilities: [],
       blacklisted: false,
       revoked: false,

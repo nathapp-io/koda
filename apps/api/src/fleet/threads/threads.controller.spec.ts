@@ -5,7 +5,7 @@ import type { AgentPrincipal } from '../../auth/principal/koda-principal.types';
 import type { ThreadsService } from './threads.service';
 import { ThreadsController } from './threads.controller';
 
-const principal = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [] } satisfies AgentPrincipal;
+const principal = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] } satisfies AgentPrincipal;
 const ctx = { project: { id: 'p1', slug: 'web' } };
 /** #399, US-001: the create route asks the service whether some runner can host the thread before the gate. */
 const served = () => ({ assertThreadServed: vi.fn(async () => undefined), assertModeServed: vi.fn(async () => undefined), assertModeAllowed: vi.fn(async () => undefined) }) as unknown as ThreadsService;

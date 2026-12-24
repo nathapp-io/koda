@@ -24,8 +24,8 @@ const token = (payload: Record<string, unknown>): string =>
  * else (1d-D2), and the refusal happens before a stream slot is taken.
  */
 describe('workspace thread events guard', () => {
-  const dev: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'dev@koda.test' };
-  const agent: AgentPrincipal = { actorType: 'agent', id: 'a', slug: 'a', status: 'ACTIVE', agentRoles: [], capabilities: [] };
+  const dev: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'dev@koda.test', name: 'Test', blacklisted: false, revoked: false, authorities: [] };
+  const agent: AgentPrincipal = { actorType: 'agent', id: 'a', slug: 'a', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] };
   let threads: { requireOwnedThread: ReturnType<typeof vi.fn> };
   let streams: LiveStreamRegistry;
   let guard: WorkspaceThreadEventsGuard;

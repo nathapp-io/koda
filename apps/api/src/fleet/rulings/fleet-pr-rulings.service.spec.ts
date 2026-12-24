@@ -8,7 +8,7 @@ import { currentActor, currentContext, runWithActor } from '../../action-context
 const targetRepo = { provider: 'github', owner: 'acme', name: 'app', githubInstallationId: 77n };
 
 describe('FleetPrRulingsService', () => {
-  const agent: AgentPrincipal = { actorType: 'agent', id: 'agent', slug: 'ruler', status: 'ACTIVE', capabilities: [] };
+  const agent: AgentPrincipal = { actorType: 'agent', id: 'agent', slug: 'ruler', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] };
   const setup = () => {
     const order: string[] = [];
     const repo: IFleetPrRulingRepository = {
@@ -55,13 +55,13 @@ describe('FleetPrRulingsService', () => {
     audit.record.mockImplementation(async () => undefined);
     const { runWithActionContext } = await import('../../action-context/action-context');
     const row = await runWithActionContext({ actor: { type: 'USER', id: 'user' }, origin: 'rest', approval: { requiredMode: 'human', satisfiedBy: 'human', requestId: 'approval' } }, () =>
-      service.create({ actorType: 'user', id: 'user', role: 'MEMBER', email: 'u@test.local' }, 'slug', 'run', { itemId: 'D-1', text: 'verified' }));
+      service.create({ actorType: 'user', id: 'user', role: 'MEMBER', email: 'u@test.local', name: 'Test', blacklisted: false, revoked: false, authorities: [] }, 'slug', 'run', { itemId: 'D-1', text: 'verified' }));
     expect(row).toMatchObject({ actorType: 'USER', actorId: 'user', approvalRequestId: 'approval' });
     expect(repo.insert).toHaveBeenCalledOnce();
   });
   it('refuses runners before beginning a transaction', async () => {
     const { service, tx } = setup();
-    await expect(service.create({ actorType: 'runner', id: 'runner', runnerName: 'runner', labels: [], enabled: true, capacity: 1 }, 'slug', 'run', { itemId: 'D-1', text: 'verified' })).rejects.toThrow('runner principals cannot author domain records');
+    await expect(service.create({ actorType: 'runner', id: 'runner', runnerName: 'runner', labels: [], enabled: true, capacity: 1, name: 'Test', blacklisted: false, revoked: false, authorities: [] }, 'slug', 'run', { itemId: 'D-1', text: 'verified' })).rejects.toThrow('runner principals cannot author domain records');
     expect(tx.run).not.toHaveBeenCalled();
   });
   it('refuses a RUN without a PR without replacing anything', async () => {

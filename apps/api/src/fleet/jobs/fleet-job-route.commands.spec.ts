@@ -9,7 +9,7 @@ import { FleetJobRouteCommands, FLEET_JOB_ROUTE_VARIANTS } from './fleet-job-rou
 const dto = { repoId: 'r1', command: 'RUN', feature: 'gated', maxCostUsd: 5 };
 function build() {
   const registry = new ApprovalCommandRegistry();
-  const principal = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [] } satisfies AgentPrincipal;
+  const principal = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] } satisfies AgentPrincipal;
   const loader = { forContext: vi.fn().mockResolvedValue(principal) };
   const result = { job: { id: 'j1' }, placement: {} };
   const permissions = { can: vi.fn().mockResolvedValue({ allowed: false }) };

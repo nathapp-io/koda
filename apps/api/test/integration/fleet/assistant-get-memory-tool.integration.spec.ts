@@ -111,7 +111,7 @@ describeIntegration('fleet assistant get-memory tool (PG, memory-notes US-002)',
     await rosterFleetAgent(prisma, agent.id, world.projectId);
     return {
       actorType: 'agent', id: agent.id, slug: agent.slug, name: 'claude', status: 'ACTIVE',
-      agentRoles: [...AGENT_ROLES], capabilities: [], authorities: [], blacklisted: false, revoked: false,
+      capabilities: [], authorities: [], blacklisted: false, revoked: false,
     };
   }
 

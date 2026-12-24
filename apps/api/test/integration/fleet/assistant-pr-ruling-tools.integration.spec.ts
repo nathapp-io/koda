@@ -24,7 +24,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
     world = await seedFleetHttpWorld(app.getHttpServer(), db);
     agent = await seedFleetHttpAgent(app.getHttpServer(), world.tokens.root);
     await rosterFleetAgent(db, agent.id, world.projectId);
-    caller = { principal: { actorType: 'agent', id: agent.id, slug: agent.slug, name: 'claude', status: 'ACTIVE', agentRoles: ['DEVELOPER'], capabilities: [], authorities: [], blacklisted: false, revoked: false }, origin: { kind: 'mcp' }, disabled: false };
+    caller = { principal: { actorType: 'agent', id: agent.id, slug: agent.slug, name: 'claude', status: 'ACTIVE', capabilities: [], authorities: [], blacklisted: false, revoked: false }, origin: { kind: 'mcp' }, disabled: false };
   }, 120000);
   afterAll(async () => {
     await app?.close();

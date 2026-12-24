@@ -114,7 +114,7 @@ function errorLogger(): ReturnType<typeof vi.spyOn> {
   return logger;
 }
 
-const AGENT = { actorType: 'agent', id: 'a1', slug: 'a1', status: 'ACTIVE', agentRoles: [], capabilities: [] } as unknown as KodaPrincipal;
+const AGENT = { actorType: 'agent', id: 'a1', slug: 'a1', status: 'ACTIVE', capabilities: [] } as unknown as KodaPrincipal;
 const USER = { actorType: 'user', id: 'u1', role: 'MEMBER', email: 'u1@koda.test' } as KodaPrincipal;
 const RUNNER = { actorType: 'runner', id: 'r1', runnerName: 'r1', labels: [], enabled: true, capacity: 1 } as unknown as KodaPrincipal;
 

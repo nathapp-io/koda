@@ -104,7 +104,6 @@ const agentPrincipal: AgentPrincipal = {
   name: 'bot',
   slug: 'bot',
   status: 'ACTIVE',
-  agentRoles: ['DEVELOPER'],
   capabilities: [],
   blacklisted: false,
   revoked: false,

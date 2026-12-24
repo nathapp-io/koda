@@ -4,7 +4,7 @@ import { FleetPrRulingsService } from '../rulings/fleet-pr-rulings.service';
 import { HttpException } from '@nestjs/common';
 import type { IFleetPrRulingRepository } from '../rulings/fleet-pr-ruling.domain';
 
-const principal: import('../../auth/principal/koda-principal.types').AgentPrincipal = { actorType: 'agent', id: 'agent', slug: 'ruler', status: 'ACTIVE', capabilities: [] };
+const principal: import('../../auth/principal/koda-principal.types').AgentPrincipal = { actorType: 'agent', id: 'agent', slug: 'ruler', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] };
 const setup = () => {
   const order: string[] = [];
   const repo = {

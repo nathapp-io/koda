@@ -110,7 +110,7 @@ describe('TicketsService — agent permissions', () => {
     it('resolves without throwing when actorType is agent', async () => {
       // BUG #19: tickets.service.ts lines 293-295 explicitly throw ForbiddenAppException
       // for agents — this test will FAIL until the bug is fixed (RED phase).
-      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-001', sub: 'agent-001', slug: 'agent-001', status: 'ACTIVE', agentRoles: [], capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
+      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-001', sub: 'agent-001', slug: 'agent-001', status: 'ACTIVE', capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
       const deletedTicket = { ...mockTicket, labels: undefined, links: undefined, deletedAt: new Date() };
 
       mockPrisma.client.project.findUnique.mockResolvedValue(mockProject);
@@ -124,7 +124,7 @@ describe('TicketsService — agent permissions', () => {
 
     it('sets deletedAt on the ticket when called by agent', async () => {
       // BUG #19: will FAIL until fixed.
-      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-001', sub: 'agent-001', slug: 'agent-001', status: 'ACTIVE', agentRoles: [], capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
+      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-001', sub: 'agent-001', slug: 'agent-001', status: 'ACTIVE', capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
       const now = new Date();
       const deletedTicket = { ...mockTicket, labels: undefined, links: undefined, deletedAt: now };
 
@@ -138,7 +138,7 @@ describe('TicketsService — agent permissions', () => {
     });
 
     it('only soft-deletes an active ticket when the actor is an agent', async () => {
-      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-001', sub: 'agent-001', slug: 'agent-001', status: 'ACTIVE', agentRoles: [], capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
+      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-001', sub: 'agent-001', slug: 'agent-001', status: 'ACTIVE', capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
       const deletedTicket = { ...mockTicket, labels: undefined, links: undefined, deletedAt: new Date() };
 
       mockPrisma.client.project.findUnique.mockResolvedValue(mockProject);
@@ -155,7 +155,7 @@ describe('TicketsService — agent permissions', () => {
 
     it('does not perform a hard delete when actor is agent', async () => {
       // BUG #19: will FAIL until fixed.
-      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-001', sub: 'agent-001', slug: 'agent-001', status: 'ACTIVE', agentRoles: [], capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
+      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-001', sub: 'agent-001', slug: 'agent-001', status: 'ACTIVE', capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
       const deletedTicket = { ...mockTicket, labels: undefined, links: undefined, deletedAt: new Date() };
 
       mockPrisma.client.project.findUnique.mockResolvedValue(mockProject);

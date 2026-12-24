@@ -50,7 +50,7 @@ describe('MemoryRouteCommands', () => {
   it('AC-1 (US-011) runs memory.create for the note-retire variant with the validated body', async () => {
     const registered = new Map<string, { parse(input: unknown): unknown; execute(input: unknown): Promise<unknown> }>();
     const registry = { register: vi.fn((command: { key: string; variant: string; parse(input: unknown): unknown; execute(input: unknown): Promise<unknown> }) => registered.set(`${command.key}:${command.variant}`, command)) };
-    const principal = { actorType: 'agent', id: 'agent-1', slug: 'agent', status: 'ACTIVE', capabilities: [], authorities: [], agentRoles: [] };
+    const principal = { actorType: 'agent', id: 'agent-1', slug: 'agent', status: 'ACTIVE', capabilities: [], authorities: [] };
     const loader = { forContext: vi.fn().mockResolvedValue(principal) };
     const memoryWrites = {
       create: vi.fn(), recordDecision: vi.fn(), extract: vi.fn(),
@@ -72,7 +72,7 @@ describe('MemoryRouteCommands', () => {
   it('AC-9 runs memory.create with the rebuilt principal and parsed memory DTO', async () => {
     const registered = new Map<string, { parse(input: unknown): unknown; execute(input: unknown): Promise<unknown> }>();
     const registry = { register: vi.fn((command: { key: string; variant: string; parse(input: unknown): unknown; execute(input: unknown): Promise<unknown> }) => { registered.set(`${command.key}:${command.variant}`, command); }) };
-    const principal = { actorType: 'agent', id: 'agent-1', slug: 'agent', status: 'ACTIVE', capabilities: [], authorities: [], agentRoles: [] };
+    const principal = { actorType: 'agent', id: 'agent-1', slug: 'agent', status: 'ACTIVE', capabilities: [], authorities: [] };
     const loader = { forContext: vi.fn().mockResolvedValue(principal) };
     const memoryWrites = { create: vi.fn().mockResolvedValue({ id: 'memory-1' }), recordDecision: vi.fn(), extract: vi.fn() };
     new MemoryRouteCommands(registry as unknown as ApprovalCommandRegistry, memoryWrites as unknown as MemoryWriteService, loader as unknown as ActorPrincipalLoader).onModuleInit();

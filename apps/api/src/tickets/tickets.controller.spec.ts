@@ -17,6 +17,7 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { TransitionWithCommentDto } from './dto/transition-with-comment.dto';
 import { TicketStatus } from '../common/enums';
 import { TicketHistoryReader } from './ticket-history';
+import type { KodaPrincipal } from '../auth/principal/koda-principal.types';
 
 describe('TicketsController', () => {
   let controller: TicketsController;
@@ -96,7 +97,6 @@ describe('TicketsController', () => {
     name: 'test-agent',
     slug: 'test-agent',
     status: 'ACTIVE' as const,
-    agentRoles: ['DEVELOPER'] as const,
     capabilities: [],
     blacklisted: false,
     revoked: false,
@@ -310,7 +310,7 @@ describe('TicketsController', () => {
 
     it('assignedTo=self resolves to the calling agent', async () => {
       mockTicketsService.findAll.mockResolvedValue(new Page({ current: 1, size: 20 }, 0, []));
-      const agent = { actorType: 'agent', id: 'agent-3', slug: 'bot', status: 'ACTIVE', agentRoles: [], capabilities: [] } as never;
+      const agent = { actorType: 'agent', id: 'agent-3', slug: 'bot', status: 'ACTIVE', capabilities: [] } as never;
 
       await controller.findAll('koda', { assignedTo: 'self' } as never, agent);
 

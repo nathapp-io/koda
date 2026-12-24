@@ -75,7 +75,7 @@ describe('LabelsService — agent permissions', () => {
   describe('create — AC-1: agent actor allowed', () => {
     it('resolves with the created label when actorType is agent', async () => {
       const dto: CreateLabelDto = { name: 'bug', color: '#e11d48' };
-      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-001', sub: 'agent-001', slug: 'agent-001', status: 'ACTIVE', agentRoles: [], capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
+      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-001', sub: 'agent-001', slug: 'agent-001', status: 'ACTIVE', capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
 
       mockPrisma.client.project.findUnique.mockResolvedValue(mockProject);
       mockPrisma.client.label.create.mockResolvedValue(mockLabel);
@@ -87,7 +87,7 @@ describe('LabelsService — agent permissions', () => {
 
     it('does not throw ForbiddenAppException for agent actor', async () => {
       const dto: CreateLabelDto = { name: 'enhancement' };
-      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-002', sub: 'agent-002', slug: 'agent-002', status: 'ACTIVE', agentRoles: [], capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
+      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-002', sub: 'agent-002', slug: 'agent-002', status: 'ACTIVE', capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
 
       mockPrisma.client.project.findUnique.mockResolvedValue(mockProject);
       mockPrisma.client.label.create.mockResolvedValue({ ...mockLabel, name: 'enhancement', color: null });
@@ -99,7 +99,7 @@ describe('LabelsService — agent permissions', () => {
 
     it('calls label.create when actor is agent', async () => {
       const dto: CreateLabelDto = { name: 'task' };
-      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-003', sub: 'agent-003', slug: 'agent-003', status: 'ACTIVE', agentRoles: [], capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
+      const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-003', sub: 'agent-003', slug: 'agent-003', status: 'ACTIVE', capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
 
       mockPrisma.client.project.findUnique.mockResolvedValue(mockProject);
       mockPrisma.client.label.create.mockResolvedValue({ ...mockLabel, name: 'task', color: null });

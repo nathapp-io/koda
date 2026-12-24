@@ -31,7 +31,6 @@ const makeAgentPrincipal = (): AgentPrincipal => ({
   authorities: [],
   slug: 'agent-one',
   status: 'ACTIVE',
-  agentRoles: ['DEVELOPER'],
   capabilities: [],
 });
 

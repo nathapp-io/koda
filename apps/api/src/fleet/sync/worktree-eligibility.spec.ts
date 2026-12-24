@@ -31,6 +31,7 @@ describe('done-worktree eligibility', () => {
     h.threads.doneWorktreesFor.mockResolvedValue([offer]);
     const result = await h.controller.checkDoneWorktree({
       actorType: 'runner', id: 'ours', runnerName: 'box', labels: [], enabled: true, capacity: 1,
+      name: 'box', blacklisted: false, revoked: false, authorities: [],
     }, { ...offer, runnerId: 'other' });
     expect(h.threads.doneWorktreesFor).toHaveBeenCalledExactlyOnceWith('ours', offer);
     expect(result).toMatchObject({ ret: 0, data: { eligible: true } });

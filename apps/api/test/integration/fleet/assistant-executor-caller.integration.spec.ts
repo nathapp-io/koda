@@ -34,7 +34,7 @@ describeIntegration('MCP caller project isolation (PG)', () => {
   async function seedCaller(): Promise<ToolCaller> {
     const agent = await seedFleetHttpAgent(app.getHttpServer(), world.tokens.root);
     await rosterFleetAgent(prisma, agent.id, world.projectId);
-    return { principal: { actorType: 'agent', id: agent.id, slug: agent.slug, name: 'claude', status: 'ACTIVE', agentRoles: [...AGENT_ROLES], capabilities: [], authorities: [], blacklisted: false, revoked: false }, origin: { kind: 'mcp' }, disabled: false };
+    return { principal: { actorType: 'agent', id: agent.id, slug: agent.slug, name: 'claude', status: 'ACTIVE', capabilities: [], authorities: [], blacklisted: false, revoked: false }, origin: { kind: 'mcp' }, disabled: false };
   }
 
   it('writes need an action context', async () => {

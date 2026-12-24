@@ -10,7 +10,7 @@ import { addMemoryTool } from './add-memory-tool';
 import { recordDecisionTool } from './record-decision-tool';
 import { listApprovalsTool } from './fleet-tools';
 
-const agent: AgentPrincipal = { actorType: 'agent', id: 'claude', slug: 'claude', name: 'Claude', status: 'ACTIVE', agentRoles: [], capabilities: [], authorities: [], blacklisted: false, revoked: false };
+const agent: AgentPrincipal = { actorType: 'agent', id: 'claude', slug: 'claude', name: 'Claude', status: 'ACTIVE', capabilities: [], authorities: [], blacklisted: false, revoked: false };
 const context = (over: Partial<ToolContext> = {}): ToolContext => ({ actor: agent, projectId: 'p1', projectSlug: 'web', threadId: null, jobId: null, now: new Date(), data: text => text, ...over });
 /** US-008: the tools take the replace guard; these cases are about provenance, so it always allows. */
 const guard = {
