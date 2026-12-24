@@ -28,7 +28,8 @@ interface State {
 /** In-memory repository whose state `audited` can snapshot and restore, standing in for a rollback. */
 class FakeMocks implements MockRepository {
   state: State = { mocks: [], versions: [] };
-  liveWorktrees = [{ repoId: 'repo-web', latestSpecUiImpact: null as string | null }];
+  /** Every worktree of the thread; one with `removedAt` set is a removed one. */
+  liveWorktrees: { repoId: string; latestSpecUiImpact: string | null; removedAt?: Date | null }[] = [{ repoId: 'repo-web', latestSpecUiImpact: null }];
   private nextId = 0;
 
   async findThread(projectId: string, threadId: string) {
@@ -90,8 +91,8 @@ class FakeMocks implements MockRepository {
         .filter((v) => v.mockId === m.id && v.version === m.approvedVersion && v.expiredAt === null)
         .map((v) => ({ id: m.id, slug: m.slug, version: v.version, sha256: v.sha256, bytes: v.bytes, targetRepoIds: m.targetRepoIds })));
   }
-  async listLiveWorktrees() {
-    return this.liveWorktrees;
+  async listWorktrees() {
+    return this.liveWorktrees.map((worktree) => ({ removedAt: null, ...worktree }));
   }
   async findUnexpired(mockId: string) {
     return this.newestFirst(mockId).filter((v) => v.expiredAt === null);
@@ -563,6 +564,18 @@ describe('MocksService', () => {
 
     expect((await svc.publishSet('thread-1', 'repo-web')).sha256).toBe(EMPTY_MOCK_SET_SHA256);
     expect((await svc.publishSet('thread-1', 'repo-api')).mocks).toMatchObject([{ id: mockId }]);
+  });
+
+  it('gives a live worktree nothing of a mock that was for a removed one, whose say still counts', async () => {
+    const { mockId } = await seed('removed-1');
+    await repo.setApproval(mockId, { version: 1, byType: 'USER', byId: 'u1', at: new Date() });
+    repo.liveWorktrees = [
+      { repoId: 'repo-web', latestSpecUiImpact: 'none' },
+      { repoId: 'repo-api', latestSpecUiImpact: 'changes', removedAt: new Date(0) },
+    ];
+
+    expect((await svc.publishSet('thread-1', 'repo-web')).sha256).toBe(EMPTY_MOCK_SET_SHA256);
+    expect((await svc.publishSet('thread-1', 'repo-api')).sha256).toBe(EMPTY_MOCK_SET_SHA256);
   });
 });
 

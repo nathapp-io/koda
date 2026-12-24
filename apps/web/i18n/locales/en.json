@@ -1847,9 +1847,9 @@
         "menu": "Target repositories",
         "title": "Target repositories",
         "default": "Default: every repository whose spec changes UI",
-        "explain": "With no repository chosen, the mock goes to every repository of the thread whose spec says it changes UI, or to all of them when none says so.",
+        "explain": "With no repository chosen, the mock goes to every repository of the thread whose spec says it changes UI, or to all of them when none says so. A repository that is no longer open in the thread still counts as having said so.",
         "removal": "A repository that no longer gets this mock has its file removed at that repository's next publish.",
-        "gone": "The repositories this mock was aimed at are no longer open in the thread.",
+        "gone": "The repositories this mock was aimed at are no longer open in the thread. Choose a repository, or save with none chosen to use the default.",
         "lost": "A repository you chose is no longer open in the thread. Check the list and save again.",
         "keep": "Keep this selection",
         "publishedTo": "Published to: {names}"

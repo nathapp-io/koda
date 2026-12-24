@@ -116,8 +116,8 @@ export class MocksService {
 
   /** mock-publish: what a publish writes into the thread's worktree of `repoId`. The caller has checked access. */
   async publishSet(threadId: string, repoId: string): Promise<ThreadMockSet> {
-    const live = await this.mocks.listLiveWorktrees(threadId);
-    return mockSetOf(mocksForWorktree(await this.mocks.listApproved(threadId), { repoId }, live));
+    const worktrees = await this.mocks.listWorktrees(threadId);
+    return mockSetOf(mocksForWorktree(await this.mocks.listApproved(threadId), { repoId }, worktrees));
   }
 
   async get(scope: MockScope, mockId: string): Promise<MockSummary & { versions: VersionSummary[] }> {

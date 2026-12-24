@@ -128,7 +128,7 @@ What was built for the second half of feature 5 (6.1 target repositories, 6.1a, 
 - **The flow page line** is neutral ("Without a committed approved mock") in every state, because the API exposes no "ever started" fact.
 - **The sentences** say "no approved mock is committed with it" (the design had "has no approved mock"), because the gap is about what is committed.
 - **Target repositories** are edited from the viewer's Manage menu only, not the approve dialog.
-- **The mock set is per worktree.** Ids of repositories that have no live worktree are ignored, and the default applies when none of the chosen ones is live.
+- **The mock set is per worktree.** Ids of repositories that have no worktree in the thread are ignored, and the default applies when none of the chosen ones has one. (Changed 2026-12-24: a removed worktree keeps its say, see Open points.)
 - **Narrowing** a mock removes its file from a repository at that repository's next publish.
 - **A flow feature snapshots its mock paths** at creation only when the committed set is current.
 - **The PRD review prompt** lists the paths under "Mocks committed on this branch:" with "(named in the spec)" or "(not named in the spec)" by a text match.
@@ -145,9 +145,18 @@ Open points:
 - The check's forge read is awaited, so a slow forge can hold up other flows in the same tick.
 - An empty missing-list does not say whether a check ran.
 - The notice wording differs from the one the owner saw in the design.
-- When the only repository whose spec says `changes` (or the only named target) is removed, the default falls back to
-  every live worktree, so a UI mock can be published to a repository whose spec says `none`. Nothing is stuck; the owner
-  may want to leave `none` worktrees out of the fallback.
+- SETTLED 2026-12-24 (owner took the builder's recommendation). Before: when the only repository whose spec says
+  `changes` (or the only named target) was removed, the default fell back to every live worktree, so a UI mock could be
+  published to a repository whose spec says `none`, most often right after the first repository's pull request merged.
+  Now a removed worktree keeps its say: its `changes` still counts when deciding whether any spec changes UI, and a
+  list that names it is still a list. The mock no longer falls to the other repositories by that removal alone; it
+  still reaches one that a person aims it at, or (with no list) one whose own spec says `changes`. The Manage menu
+  offers "Target repositories" with a single open repository when the thread has a closed one, so a person can aim
+  the mock there. Leaving `none` worktrees out of the fallback was not taken: a single-repository thread whose spec
+  says `none` would silently lose its approved mock. A worktree that already received such a mock has the file
+  removed at its next publish by a runner that writes mocks.
+  Known gap, accepted: when the removed repository is opened again its old row is deleted and the new one declares
+  nothing until its first draft arrives, so for that while a mock with no list falls to every live worktree again.
 - The `UI impact` value also decides the default mock targets, so a line the parser reads as missing can widen where a
   mock goes.
 
@@ -513,7 +522,19 @@ scripts on for now. Script-free by default with a per-view "run scripts" switch,
 later work and should come before mocks are used on projects whose repositories or tickets carry outside
 content.
 
-Builder: Firefox and Safari have not been checked.
+Reviewed 2026-12-24 (owner took the builder's recommendation): scripts stay on, and the switch is not built
+now. A frame without `allow-scripts` runs no script at all, so it would also stop koda's own helper (comment
+anchors and pins, the link-click guard) and the mock's own rendering of its sample data block (section 6.1a).
+A script-free view would therefore show most mocks empty and could not be commented on, and people would
+switch scripts on to use it, which closes nothing. The condition above stands unchanged: revisit before mocks
+are used on a project whose repositories or tickets carry outside content. Options seen then: a script-free
+snapshot that koda renders from the mock, or a same-origin script-free frame that the page reads from outside;
+both need their own security review.
+
+Firefox 146, Playwright WebKit and Safari 26.5 were checked on 2026-12-24: the frame has an opaque origin, a
+request from inside it is refused and the embedding page is unreadable from it, as in Chromium. The WebRTC and
+link-hint measurements above were not repeated in those browsers.
+
 
 ### 5.5 Comments and anchors
 

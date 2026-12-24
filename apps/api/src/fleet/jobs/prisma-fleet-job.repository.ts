@@ -752,15 +752,16 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
   async findPublishMockSource(jobId: string): Promise<PublishMockSource | null> {
     const turn = await this.db.fleetThreadTurn.findUnique({ where: { jobId }, select: { threadId: true, repoId: true } });
     if (!turn) return null;
-    // All the live worktrees: which mocks one of them gets depends on what the others declare.
-    const live = await this.db.threadWorktree.findMany({
-      where: { threadId: turn.threadId, removedAt: null },
-      select: { repoId: true, latestSpecUiImpact: true, publishedMockSetSha256: true },
+    // All the worktrees, removed ones included: which mocks one of them gets depends on what the others declare(d).
+    const worktrees = await this.db.threadWorktree.findMany({
+      where: { threadId: turn.threadId },
+      select: { repoId: true, latestSpecUiImpact: true, publishedMockSetSha256: true, removedAt: true },
     });
+    const live = worktrees.filter((worktree) => worktree.removedAt === null);
     // A turn from before `repoId` addresses its thread's only worktree.
     const addressed = turn.repoId ? live.filter((worktree) => worktree.repoId === turn.repoId) : live;
     if (addressed.length !== 1) return null;
-    const approved = mocksForWorktree(await readApprovedMocks(this.db, [turn.threadId]), addressed[0], live);
+    const approved = mocksForWorktree(await readApprovedMocks(this.db, [turn.threadId]), addressed[0], worktrees);
     return { approved, publishedMockSetSha256: addressed[0].publishedMockSetSha256 };
   }
 

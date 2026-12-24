@@ -279,7 +279,7 @@ describeIntegration('fleet mock publish set (PG)', () => {
     await archive().expect(200);
   });
 
-  it('applies the default again once the only named worktree is removed', async () => {
+  it('keeps a mock aimed at a removed worktree away from the others: a removed worktree keeps its say', async () => {
     const { mockId } = await publish('Inbox row', page('one'));
     await approve(mockId, 1);
     await setTargets(mockId, [secondRepoId]);
@@ -287,8 +287,27 @@ describeIntegration('fleet mock publish set (PG)', () => {
 
     await prisma.threadWorktree.updateMany({ where: { threadId, repoId: secondRepoId }, data: { removedAt: new Date() } });
 
+    // The list still names a worktree of the thread, so the default does not come back for the first repository.
+    expect(await digestOf(world.repoId)).toBe(EMPTY_MOCK_SET_SHA256);
+    expect(flags(await detail())).toEqual([[false, false], [false, false]]);
+    await expect(setTargets(mockId, [secondRepoId])).rejects.toMatchObject({ prefix: 'mocks.targetInvalid' });
+
+    // A person can still aim it at the repository that is open, and then it has a mock to publish.
+    await setTargets(mockId, [world.repoId]);
     expect(await digestOf(world.repoId)).not.toBe(EMPTY_MOCK_SET_SHA256);
     expect(flags(await detail())).toEqual([[true, true], [false, false]]);
-    await expect(setTargets(mockId, [secondRepoId])).rejects.toMatchObject({ prefix: 'mocks.targetInvalid' });
+  });
+
+  it('keeps an undeclared mock away from the others once the only worktree whose spec changes UI is removed', async () => {
+    const { mockId } = await publish('Inbox row', page('one'));
+    await approve(mockId, 1);
+    await prisma.threadWorktree.updateMany({ where: { threadId, repoId: secondRepoId }, data: { latestSpecUiImpact: 'changes' } });
+    await prisma.threadWorktree.updateMany({ where: { threadId, repoId: world.repoId }, data: { latestSpecUiImpact: 'none' } });
+    expect(await digestOf(world.repoId)).toBe(EMPTY_MOCK_SET_SHA256);
+
+    await prisma.threadWorktree.updateMany({ where: { threadId, repoId: secondRepoId }, data: { removedAt: new Date() } });
+
+    expect(await digestOf(world.repoId)).toBe(EMPTY_MOCK_SET_SHA256);
+    expect(flags(await detail())).toEqual([[false, false], [false, false]]);
   });
 });

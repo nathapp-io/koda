@@ -18,6 +18,11 @@ export interface MockRights {
   canManage: ComputedRef<boolean>
   /** Empty while the thread is not read, or cannot be. */
   liveRepos: ComputedRef<MockTargetRepo[]>
+  /**
+   * How many repositories the thread no longer has open. A closed one still counts in where a mock is published, so
+   * with one of them even a single open repository is a choice a person may need to make.
+   */
+  closedRepos: ComputedRef<number>
   /** Reads the thread once more, for a list that turned out stale; a failed read keeps the last one. */
   reloadRepos: () => Promise<void>
   /** What the thread has cost and may cost; null while unknown, or when the last read for it failed. */
@@ -113,10 +118,11 @@ export function useMockRights(slug: string, threadId: Ref<string | null>, target
   const liveRepos = computed(() => (thread.value?.worktrees ?? [])
     .filter(worktree => !worktree.removedAt)
     .map(worktree => ({ repoId: worktree.repoId, name: worktree.repo ?? worktree.repoId })))
+  const closedRepos = computed(() => (thread.value?.worktrees ?? []).filter(worktree => Boolean(worktree.removedAt)).length)
 
   return {
     userId, canComment, canSend: may('thread.message.send'), canApprove: may('mock.approve'), canManage: may('mock.manage'),
-    liveRepos, reloadRepos, cost, readCost,
+    liveRepos, closedRepos, reloadRepos, cost, readCost,
   }
 }
 
@@ -137,6 +143,7 @@ export function useWorkspaceMockRights(threadId: string): MockRights {
     canApprove: computed(() => false),
     canManage: computed(() => permissions.value.has('mock.workspace.manage')),
     liveRepos: computed(() => []),
+    closedRepos: computed(() => 0),
     reloadRepos: async () => undefined,
     cost,
     readCost,

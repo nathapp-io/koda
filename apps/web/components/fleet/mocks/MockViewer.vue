@@ -56,7 +56,7 @@ watch(threadId, (id) => { if (id) emit('thread', id) }, { flush: 'sync' })
 /** An older API omits the field: nothing is named, which is the default. */
 const targetIds = computed(() => mock.value?.targetRepoIds ?? [])
 const targeted = computed(() => api.features.targets && targetIds.value.length > 0)
-const { userId, canComment, canSend, canApprove, canManage, liveRepos, reloadRepos, cost, readCost } = props.rights(threadId, targeted)
+const { userId, canComment, canSend, canApprove, canManage, liveRepos, closedRepos, reloadRepos, cost, readCost } = props.rights(threadId, targeted)
 const live = useMockLiveEdit(mockId, { store, mock, userId, canComment, canSend, readCost, refresh })
 const review = useMockReview(store, version, live.saved)
 // Following the latest version starts with live edit and ends with it; a comment being written holds it back.
@@ -176,6 +176,7 @@ const threadLink = computed(() => mock.value ? api.threadLink : null)
               :can-manage="canManage"
               :comment-count="commentCount"
               :repos="liveRepos"
+              :closed-repos="closedRepos"
               :reload="refresh"
               :reload-repos="reloadRepos"
             />

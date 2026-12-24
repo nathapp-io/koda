@@ -29,6 +29,7 @@ interface Setup {
   commentCount?: number | null
   agree?: boolean
   repos?: { repoId: string; name: string }[]
+  closedRepos?: number
 }
 
 function mountMenu(setup: Setup = {}) {
@@ -43,7 +44,7 @@ function mountMenu(setup: Setup = {}) {
   const app = mountSfc(menuFile, {
     props: {
       api: projectMockApi('web', 'th1'), mock: setup.mock ?? mockDto(), canManage: setup.canManage ?? true,
-      commentCount: setup.commentCount === undefined ? 3 : setup.commentCount, reload, reloadRepos, repos: setup.repos ?? [],
+      commentCount: setup.commentCount === undefined ? 3 : setup.commentCount, reload, reloadRepos, repos: setup.repos ?? [], closedRepos: setup.closedRepos ?? 0,
     },
     components: uiStubs,
     globals: {
@@ -288,9 +289,9 @@ describe('MockManageMenu: target repositories', () => {
   const API = { repoId: 'r1', name: 'acme/api' }
   const WEB = { repoId: 'r2', name: 'acme/web' }
   const repos = [API, WEB]
-  const EXPLAIN = 'With no repository chosen, the mock goes to every repository of the thread whose spec says it changes UI, or to all of them when none says so.'
+  const EXPLAIN = 'With no repository chosen, the mock goes to every repository of the thread whose spec says it changes UI, or to all of them when none says so. A repository that is no longer open in the thread still counts as having said so.'
   const REMOVAL = "A repository that no longer gets this mock has its file removed at that repository's next publish."
-  const GONE = 'The repositories this mock was aimed at are no longer open in the thread.'
+  const GONE = 'The repositories this mock was aimed at are no longer open in the thread. Choose a repository, or save with none chosen to use the default.'
 
   const isChecked = (app: Mounted, id: string): unknown => byTestId(app, id).props.checked
   const toggle = async (app: Mounted, repoId: string, checked: boolean): Promise<void> => {
@@ -307,9 +308,21 @@ describe('MockManageMenu: target repositories', () => {
     ['mock-targets-default', 'mock-target-r1', 'mock-target-r3'].map(id => isChecked(app, id))
   const LOST = 'A repository you chose is no longer open in the thread. Check the list and save again.'
 
+  test('is offered with one live worktree when the thread has a closed one: the mock may have been for it', async () => {
+    const { app, put } = mountMenu({ repos: [API], closedRepos: 1, mock: mockDto({ targetRepoIds: ['gone'] }) })
+    await select(app, 'mock-targets')
+    expect(app.textOf(byTestId(app, 'mock-targets-gone'))).toBe(GONE)
+
+    await toggle(app, 'r1', true)
+    await save(app)
+
+    expect(put).toHaveBeenCalledWith(`${PATH}/targets`, { repoIds: ['r1'] })
+  })
+
   test.each([
     ['one live worktree', { repos: [API] }],
     ['no live worktree', { repos: [] }],
+    ['no live worktree and a closed one', { repos: [], closedRepos: 1 }],
     ['a viewer who may not manage', { repos, canManage: false }],
     ['an archived mock', { repos, mock: mockDto({ status: 'ARCHIVED' }) }],
   ])('is not offered with %s', (_name, setup: Setup) => {

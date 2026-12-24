@@ -4,7 +4,7 @@ import type { Mock as MockRow, MockVersion as MockVersionRow, Prisma, PrismaClie
 import { readApprovedMocks } from './approved-mocks.queries';
 import type {
   ApprovedMock,
-  LiveWorktree,
+  ThreadTargetWorktree,
   MockApproval,
   MockListFilter,
   MockListRow,
@@ -90,10 +90,10 @@ export class PrismaMockRepository implements MockRepository {
     return rows.map(({ id, slug, version, sha256, bytes, targetRepoIds }) => ({ id, slug, version, sha256, bytes, targetRepoIds }));
   }
 
-  async listLiveWorktrees(threadId: string): Promise<LiveWorktree[]> {
+  async listWorktrees(threadId: string): Promise<ThreadTargetWorktree[]> {
     return this.db.threadWorktree.findMany({
-      where: { threadId, removedAt: null },
-      select: { repoId: true, latestSpecUiImpact: true },
+      where: { threadId },
+      select: { repoId: true, latestSpecUiImpact: true, removedAt: true },
     });
   }
 
