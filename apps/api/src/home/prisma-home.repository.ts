@@ -5,7 +5,7 @@ import { accessibleProjectIds } from '../permissions/membership.queries';
 import { visibleRequestWhere } from '../approvals/approval-visibility';
 import { readPrincipalNames, readTicketLabels } from '../common/utils/event-labels';
 import { fleetTypeOfKey } from '../fleet/approvals/domain/approval.domain';
-import { readableThreadWhere } from '../fleet/common/readable-thread';
+import { jobFeatureFor, readableThreadWhere } from '../fleet/common/readable-thread';
 import { findAttentionFailureIds } from '../fleet/jobs/attention-failures.query';
 import {
   ACTIVE_JOB_STATES, OPEN_TICKET_STATUSES, type HomeActivityRow, type HomeApprovalRow, type HomeApprovalScope,
@@ -95,7 +95,7 @@ export class PrismaHomeRepository {
     project: { slug: string }; thread: { title: string } | null;
   }): HomeJobRow => {
     const { thread, ...row } = r;
-    return { ...row, threadTitle: thread?.title ?? null, costSpentUsd: r.costSpentUsd.toString() };
+    return { ...row, feature: jobFeatureFor(r, thread !== null), threadTitle: thread?.title ?? null, costSpentUsd: r.costSpentUsd.toString() };
   };
 
   async findFailedJobs(projectIds: string[], since: Date, take: number, viewerId: string): Promise<HomeJobRow[]> {

@@ -16,4 +16,19 @@ describe('PrismaHomeRepository thread titles (#760)', () => {
 
     expect(findMany.mock.calls[0]?.[0].select.thread).toEqual(readable);
   });
+
+  it.each(['findFailedJobs', 'findBlockedJobs'] as const)('%s leaves the thread id out of a job whose thread is hidden', async (method) => {
+    const row = {
+      id: 'j1', projectId: 'p1', feature: 'thread-th1', command: 'THREAD', state: 'FAILED', stateReason: null, costSpentUsd: '0',
+      resultPrUrl: null, queuedAt: new Date(), finishedAt: new Date(), project: { slug: 'p' },
+    };
+    const findMany = vi.fn(async () => [{ ...row, thread: null }, { ...row, thread: { title: 'Mine' } }]);
+    const repository = new PrismaHomeRepository({ client: { fleetJob: { findMany } } } as unknown as PrismaService<PrismaClient>);
+
+    const rows = method === 'findFailedJobs'
+      ? await repository.findFailedJobs(['p1'], new Date(), 5, 'u1')
+      : await repository.findBlockedJobs(['j1'], 5, 'u1');
+
+    expect(rows.map((job) => job.feature)).toEqual(['thread', 'thread-th1']);
+  });
 });

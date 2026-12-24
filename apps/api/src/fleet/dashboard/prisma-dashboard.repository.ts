@@ -5,7 +5,7 @@ import { FleetJobKind, FleetJobState } from '../../common/enums';
 import type { BashMode } from '../common/protocol';
 import type { ThreadAction, ThreadBackend, ThreadMode } from '../common/thread-jobs';
 import { type ActiveJobRef, agentInputOf, type FleetJobPrRulings, type FleetJobStory } from '../jobs/domain/fleet-job.domain';
-import { readableThreadWhere } from '../common/readable-thread';
+import { jobFeatureFor, readableThreadWhere } from '../common/readable-thread';
 import { ACTIVE_STATES, RUNNER_HELD_STATES, TERMINAL_STATES } from '../jobs/job-state';
 import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardScope, DashboardThreadTurn, PendingSummary } from './dashboard.types';
 import type { IDashboardRepository, RawRunnerRow } from './domain/dashboard.domain';
@@ -51,7 +51,7 @@ type RecentSelected = Prisma.FleetJobGetPayload<{ select: ReturnType<typeof rece
 const toJobRow = (r: JobSelected): DashboardJobRow => ({
   id: r.id, projectId: r.projectId, projectSlug: r.project.slug, projectDeleted: r.project.deletedAt !== null,
   repoId: r.repoId, repoOwner: r.repo.owner, repoName: r.repo.name, provider: r.repo.provider as DashboardJobRow['provider'],
-  feature: r.feature, threadTitle: r.thread?.title ?? null, command: r.command as FleetJobKind, state: r.state as FleetJobState, runnerId: r.runnerId,
+  feature: jobFeatureFor(r, Boolean(r.thread)), threadTitle: r.thread?.title ?? null, command: r.command as FleetJobKind, state: r.state as FleetJobState, runnerId: r.runnerId,
   currentStoryId: r.currentStoryId, currentPhase: r.currentPhase, stories: r.stories as unknown as FleetJobStory[] | null,
   storiesTruncated: r.storiesTruncated, costSpentUsd: r.costSpentUsd.toString(), maxCostUsd: r.maxCostUsd.toString(),
   queuedAt: r.queuedAt, assignedAt: r.assignedAt, startedAt: r.startedAt, lastHeartbeatAt: r.lastHeartbeatAt,
@@ -73,13 +73,15 @@ const toThreadTurn = (turn: NonNullable<QueuedSelected['threadTurn']>, imageLead
 
 const toQueuedJobRow = (r: QueuedSelected, imageLeads: ReadonlySet<string>): DashboardQueuedJobRow => ({
   ...toJobRow(r),
+  // No viewer here, and the attention items name the job by it: only a workspace thread is one person's alone.
+  feature: jobFeatureFor(r, r.threadTurn !== null && r.threadTurn?.thread.kind !== 'WORKSPACE'),
   agentInput: agentInputOf(r.agentInput), flowId: r.flowId, flowStep: r.flowStep,
   prRulings: r.prRulings as unknown as FleetJobPrRulings | null,
   ...(r.command === 'THREAD' && r.threadTurn ? { threadTurn: toThreadTurn(r.threadTurn, imageLeads) } : {}),
 });
 
 const toRecentRow = (r: RecentSelected): DashboardRecentRow => ({
-  id: r.id, projectSlug: r.project.slug, repoOwner: r.repo.owner, repoName: r.repo.name, feature: r.feature,
+  id: r.id, projectSlug: r.project.slug, repoOwner: r.repo.owner, repoName: r.repo.name, feature: jobFeatureFor(r, Boolean(r.thread)),
   threadTitle: r.thread?.title ?? null, command: r.command as FleetJobKind, state: r.state as FleetJobState, stateReason: r.stateReason, runnerName: r.runner?.name ?? null,
   costSpentUsd: r.costSpentUsd.toString(), startedAt: r.startedAt, finishedAt: r.finishedAt as Date, resultPrUrl: r.resultPrUrl,
 });

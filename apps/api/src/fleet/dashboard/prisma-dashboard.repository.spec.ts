@@ -79,4 +79,31 @@ describe('PrismaDashboardRepository thread titles (#760)', () => {
 
     expect(findMany.mock.calls[0]?.[0].select.thread).toEqual(readable);
   });
+
+  const row = (over: Record<string, unknown>) => ({
+    id: 'j1', projectId: 'p1', repoId: 'r1', feature: 'thread-th1', command: 'THREAD', state: 'QUEUED', costSpentUsd: '0', maxCostUsd: '1',
+    project: { slug: 'p', deletedAt: null }, repo: { owner: 'acme', name: 'app', provider: 'github' }, finishedAt: T0, ...over,
+  });
+  const repositoryOf = (rows: unknown[]) =>
+    new PrismaDashboardRepository({ client: { fleetJob: { findMany: vi.fn(async () => rows) } } } as unknown as PrismaService<PrismaClient>);
+
+  it.each(['findActiveJobs', 'findRecentJobs'] as const)('%s leaves the thread id out of a job whose thread is hidden', async (method) => {
+    const repository = repositoryOf([row({ thread: null }), row({ thread: { title: 'Mine' } })]);
+
+    const jobs = method === 'findActiveJobs'
+      ? await repository.findActiveJobs({ kind: 'global' }, 5, 'u1')
+      : await repository.findRecentJobs({ kind: 'global' }, T0, 5, 'u1');
+
+    expect(jobs.map((job) => job.feature)).toEqual(['thread', 'thread-th1']);
+  });
+
+  it('findQueuedWindow, which has no viewer, leaves out the id of a workspace thread only', async () => {
+    const turn = (kind: string) => ({
+      threadTurn: { action: 'SESSION', backend: {}, mode: 'read', initialMessageId: null, thread: { kind, _count: { worktrees: 0 } } },
+    });
+
+    const jobs = await repositoryOf([row(turn('WORKSPACE')), row(turn('REPO')), row({ command: 'RUN', feature: 'login' })]).findQueuedWindow(5);
+
+    expect(jobs.map((job) => job.feature)).toEqual(['thread', 'thread-th1', 'login']);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readableThreadWhere } from './readable-thread';
+import { jobFeatureFor, readableThreadWhere } from './readable-thread';
 
 describe('readableThreadWhere (#760)', () => {
   it('shows a viewer every shared thread and their own workspace threads', () => {
@@ -8,5 +8,16 @@ describe('readableThreadWhere (#760)', () => {
 
   it.each([[''], [undefined], [null]])('shows no workspace thread when the viewer is %p', (viewer) => {
     expect(readableThreadWhere(viewer as unknown as string)).toEqual({ kind: { not: 'WORKSPACE' } });
+  });
+});
+
+describe('jobFeatureFor (#760)', () => {
+  it('leaves the thread id out of a thread job the viewer may not see', () => {
+    expect(jobFeatureFor({ command: 'THREAD', feature: 'thread-th1' }, false)).toBe('thread');
+    expect(jobFeatureFor({ command: 'THREAD', feature: 'thread-th1' }, true)).toBe('thread-th1');
+  });
+
+  it('never changes the feature of another job', () => {
+    expect(jobFeatureFor({ command: 'RUN', feature: 'thread-pool' }, false)).toBe('thread-pool');
   });
 });
