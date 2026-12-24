@@ -62,6 +62,7 @@ interface Setup {
   commentsRead?: () => Promise<MockCommentDto[]>
   getThread?: () => Promise<unknown>
   confirm?: (options: { title: string; body?: string }) => Promise<boolean>
+  globals?: Record<string, unknown>
   stored?: Record<string, string>
 }
 
@@ -111,6 +112,7 @@ async function mountPage(setup: Setup = {}) {
     useRoute: () => route,
     useRouter: () => ({ replace }),
     useAuth: () => ({ refreshSession: async () => 'ok', user: ref({ id: 'u1' }) }),
+    ...setup.globals,
     ...(setup.confirm ? { useConfirm: () => ({ confirm: setup.confirm }) } : {}),
   }
   const crumb = ref<{ id: string; title: string } | null>(null)
@@ -119,6 +121,7 @@ async function mountPage(setup: Setup = {}) {
     components: {
       ...stubs,
       ...setup.components,
+      ErrorState: loadSfc(webFile('components', 'ErrorState.vue'), globals),
       FleetMocksMockFrame: loadSfc(webFile('components', 'fleet', 'mocks', 'MockFrame.vue'), globals),
     },
     fleetComponents: ['FleetNativeSelect'],
@@ -278,6 +281,27 @@ describe('mock viewer page', () => {
     expect(app.one('iframe')).toBeUndefined()
   })
 
+  test.each(['mock', 'content'] as const)('Retry reads again after the %s could not be loaded, and listens for changes', async (what) => {
+    let broken = true
+    const guard = (): void => { if (broken) throw apiError(500) }
+    const { app, sources } = await mountPage({
+      getMock: async () => { if (what === 'mock') guard(); return threeVersions() },
+      getContent: async (n) => { if (what === 'content') guard(); return htmlOf(n) },
+    })
+    expect(maybe(app, 'mock-error')).toBeDefined()
+    broken = false
+    await click(found(app.find('[data-stub="button"]', byTestId(app, 'mock-error'))[0], 'Retry'))
+    expect(maybe(app, 'mock-error')).toBeUndefined()
+    expect(srcdoc(app)).toBe(buildMockSrcdoc(htmlOf(3)))
+    expect(sources).toHaveLength(1)
+  })
+
+  test('names the browser tab after the mock', async () => {
+    const heads: (() => { title: string })[] = []
+    await mountPage({ globals: { useHead: (head: () => { title: string }) => { heads.push(head) } } })
+    expect(heads.map(head => head().title)).toEqual(['Inbox row · Koda'])
+  })
+
   test('keeps the latest choice when an older content answer arrives late', async () => {
     let release: (html: string) => void = () => undefined
     const { app } = await mountPage({
@@ -383,7 +407,7 @@ describe('mock viewer page: comments', () => {
     expect(maybe(app, 'mock-composer')).toBeUndefined()
     await click(byTestId(app, 'mock-comment-mode'))
     const onKeydown = byTestId(app, 'mock-viewer').props.onKeydown as (event: unknown) => void
-    onKeydown({ key: 'Escape' })
+    onKeydown({ key: 'Escape', stopPropagation: () => undefined })
     await flush()
     expect(pressed(app)).toBe(false)
   })
@@ -393,7 +417,7 @@ describe('mock viewer page: comments', () => {
     await say({ type: 'ready' })
     const column = () => String(byTestId(app, 'mock-comments').props.class)
     const escape = async (): Promise<void> => {
-      (byTestId(app, 'mock-viewer').props.onKeydown as (event: unknown) => void)({ key: 'Escape' })
+      (byTestId(app, 'mock-viewer').props.onKeydown as (event: unknown) => void)({ key: 'Escape', stopPropagation: () => undefined })
       await flush()
     }
     await click(byTestId(app, 'mock-comment-mode'))
@@ -672,7 +696,7 @@ describe('mock viewer page: writes in flight', () => {
     await click(byTestId(app, 'mock-composer-save'))
     expect(disabled(app, ['mock-composer-input', 'mock-composer-save', 'mock-composer-cancel'])).toEqual([true, true, true])
     const onKeydown = byTestId(app, 'mock-viewer').props.onKeydown as (event: unknown) => void
-    onKeydown({ key: 'Escape' })
+    onKeydown({ key: 'Escape', stopPropagation: () => undefined })
     await flush()
     write.fail(apiError(500))
     await flush()
@@ -973,7 +997,7 @@ describe('mock viewer page: managing the mock', () => {
   })
 
   test.each([
-    ['counts comments and replies once they have loaded', {}, 'and 2 comments.'],
+    ['counts comments and replies once they have loaded', {}, 'and 2 comments and replies.'],
     ['leaves the comments out until they have loaded', { commentsRead: () => new Promise<MockCommentDto[]>(() => undefined) }, '3 versions.'],
   ])('the delete confirm %s', async (_name, setup: Setup, expected) => {
     const bodies: string[] = []
@@ -1000,7 +1024,7 @@ describe('mock viewer page: managing the mock', () => {
 
     await chooseFromMenu(app, 'mock-delete')
 
-    expect(bodies[0]).toContain('and 2 comments.')
+    expect(bodies[0]).toContain('and 2 comments and replies.')
   })
 })
 
@@ -1569,5 +1593,156 @@ describe('mock viewer page: follow latest', () => {
     threadEvent(sources[0])
     await flush()
     expect(app.textOf(byTestId(app, 'mock-comment-c1'))).not.toContain('Agent is working on this')
+  })
+})
+
+describe('mock viewer page: unfinished text', () => {
+  const press = async (app: Mounted, testid: string, isComposing = false): Promise<void> => {
+    (byTestId(app, testid).props.onKeydown as (event: unknown) => void)({ key: 'Escape', isComposing, stopPropagation: () => undefined })
+    await flush()
+  }
+  const asked = { title: 'Discard this text?', body: 'What you typed has not been saved.', confirmLabel: 'Discard', destructive: true }
+  const boxes: [string, string, string][] = [
+    ['new comment', 'mock-comment-whole', 'mock-composer-input'],
+    ['reply', 'mock-comment-reply', 'mock-reply-input'],
+    ['edit', 'mock-comment-edit', 'mock-edit-input'],
+  ]
+
+  test.each(boxes)('Escape in a %s asks before it drops typed text', async (_name, open, box) => {
+    let agree = false
+    const confirm = jest.fn(async () => agree)
+    const { app } = await mountPage({ comments: [openComment('c1')], confirm })
+    await click(byTestId(app, open))
+    await input(app, box, 'half a thought')
+
+    await press(app, box, true)
+    expect(confirm).not.toHaveBeenCalled()
+    await press(app, box)
+    expect(confirm).toHaveBeenCalledWith(asked)
+    expect(byTestId(app, box).props['model-value']).toBe('half a thought')
+
+    agree = true
+    await press(app, box)
+    expect(maybe(app, box)).toBeUndefined()
+  })
+
+  test.each(boxes)('Escape in a %s with nothing typed closes it at once', async (_name, open, box) => {
+    const confirm = jest.fn(async () => false)
+    const { app } = await mountPage({ comments: [openComment('c1')], confirm })
+    await click(byTestId(app, open))
+    await press(app, box)
+    expect(maybe(app, box)).toBeUndefined()
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  test('leaving the page asks only while there is typed text', async () => {
+    type Guard = (to: unknown, from?: unknown) => unknown
+    let leave: Guard = () => undefined
+    let update: Guard = () => undefined
+    const confirm = jest.fn(async () => false)
+    const { app } = await mountPage({ confirm, globals: {
+      onBeforeRouteLeave: (guard: Guard) => { leave = guard }, onBeforeRouteUpdate: (guard: Guard) => { update = guard },
+    } })
+    const here = { path: '/acme/mocks/m1', params: { project: 'acme', id: 'm1' } }
+    const other = { path: '/acme/mocks/m2', params: { project: 'acme', id: 'm2' } }
+    expect(await leave({ path: '/acme' })).toBe(true)
+    await click(byTestId(app, 'mock-comment-whole'))
+    expect(await leave({ path: '/acme' })).toBe(true)
+    await input(app, 'mock-composer-input', 'half a thought')
+    expect(await leave({ path: '/acme' })).toBe(false)
+    expect(await update(other, here)).toBe(false)
+    expect(confirm).toHaveBeenCalledTimes(2)
+    // Another version of the same mock keeps the text, and a sign-in redirect must not be held up.
+    expect(await update(here, here)).toBe(true)
+    expect(await leave({ path: '/login' })).toBe(true)
+    expect(confirm).toHaveBeenCalledTimes(2)
+  })
+
+  test('Escape beside the text box is kept from the window, where it would close the confirm it opened', async () => {
+    const { app } = await mountPage({ confirm: async () => false })
+    const stopPropagation = jest.fn()
+    const escape = (): void => {
+      (byTestId(app, 'mock-viewer').props.onKeydown as (event: unknown) => void)({ key: 'Escape', stopPropagation })
+    }
+    escape()
+    expect(stopPropagation).not.toHaveBeenCalled()
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'half a thought')
+    escape()
+    expect(stopPropagation).toHaveBeenCalledTimes(1)
+  })
+
+  /** Mounts with typed text and answers the page's own leave guard. */
+  const leaving = async (setup: Setup = {}) => {
+    let leave: (to: unknown) => unknown = () => undefined
+    const confirm = jest.fn(async ({ title }: { title: string }) => title !== asked.title)
+    const page = await mountPage({ ...setup, confirm, globals: {
+      ...setup.globals, onBeforeRouteLeave: (guard: typeof leave) => { leave = guard },
+    } })
+    await click(byTestId(page.app, 'mock-comment-whole'))
+    await input(page.app, 'mock-composer-input', 'half a thought')
+    return { ...page, confirm, leave: () => leave({ path: '/acme' }) }
+  }
+
+  test('deleting the mock drops the text with it, so the way out asks nothing more', async () => {
+    let answer: unknown
+    const page = await leaving({
+      permissions: ['mock.read', 'mock.comment', 'mock.manage'],
+      globals: { navigateTo: async () => { answer = await page.leave() } },
+    })
+    await chooseFromMenu(page.app, 'mock-delete')
+    expect(page.remove).toHaveBeenCalledWith('/projects/acme/mocks/m1')
+    expect(answer).toBe(true)
+    expect(page.confirm).toHaveBeenCalledTimes(1)
+  })
+
+  test('an archived mock, which shows no box, does not hold anyone up, and a restore brings the text back', async () => {
+    const { app, sources, setDto, leave } = await leaving()
+    const reread = async (status: MockDto['status']): Promise<void> => {
+      setDto({ ...threeVersions(), status })
+      threadEvent(sources[0])
+      await flush()
+    }
+    expect(await leave()).toBe(false)
+    await reread('ARCHIVED')
+    expect(maybe(app, 'mock-composer')).toBeUndefined()
+    expect(await leave()).toBe(true)
+    await reread('ACTIVE')
+    expect(byTestId(app, 'mock-composer-input').props['model-value']).toBe('half a thought')
+  })
+
+  test('closing the tab warns only while there is typed text', async () => {
+    const { app } = await mountPage()
+    const warnings = new Set<unknown>()
+    g.window = {
+      addEventListener: (type: string, listener: unknown) => { if (type === 'beforeunload') warnings.add(listener) },
+      removeEventListener: (_type: string, listener: unknown) => { warnings.delete(listener) },
+    }
+    await click(byTestId(app, 'mock-comment-whole'))
+    expect(warnings.size).toBe(0)
+    await input(app, 'mock-composer-input', 'half a thought')
+    expect(warnings.size).toBe(1)
+    await click(byTestId(app, 'mock-composer-cancel'))
+    expect(warnings.size).toBe(0)
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'again')
+    app.unmount()
+    mounted = null
+    expect(warnings.size).toBe(0)
+  })
+
+  test('closing a comment on the whole mock gives the focus back to its own button', async () => {
+    const focused: unknown[] = []
+    const { app } = await mountPage({ components: { Button: defineComponent({
+      inheritAttrs: false,
+      setup(_props, { attrs, slots }) {
+        const self = getCurrentInstance()
+        onMounted(() => { Object.assign(self?.proxy?.$el as object, { focus: () => { focused.push(attrs['data-testid']) } }) })
+        return () => h('x-button', { ...attrs, 'data-stub': 'button' }, slots.default?.())
+      },
+    }) } })
+    await click(byTestId(app, 'mock-comment-whole'))
+    await click(byTestId(app, 'mock-composer-cancel'))
+    expect(focused).toEqual(['mock-comment-whole'])
   })
 })

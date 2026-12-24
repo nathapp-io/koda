@@ -72,28 +72,31 @@ export function useMockReview(
   const allPending = computed(() => waiting.value && pendingUnsent.value.length === unsent.value.length)
   const saving = computed(() => pendingIds.value.has(COMPOSER))
   const busy = computed(() => sending.value || pendingIds.value.size > 0)
+  const hasText = (drafts: Drafts, id: string, saved = ''): boolean => {
+    const typed = drafts[id]?.trim() ?? ''
+    return typed !== '' && typed !== saved.trim()
+  }
   /**
    * A box holds text the person typed, or has the focus. `saved` is what it opened with: an edit box starts with the
    * comment's text. An empty box, or one left as it opened, does not count.
    */
-  const inUse = (kind: DraftKind, drafts: Drafts, id: string, saved = ''): boolean => {
-    const draft = drafts[id]
-    if (draft === undefined) return false
-    const typed = draft.trim()
-    return focusedBox.value === `${kind}:${id}` || (typed !== '' && typed !== saved.trim())
+  const inUse = (kind: DraftKind, drafts: Drafts, id: string, saved = ''): boolean =>
+    drafts[id] !== undefined && (focusedBox.value === `${kind}:${id}` || hasText(drafts, id, saved))
+  /** Whether a reply or edit box that is on screen passes the test. */
+  const someBox = (test: typeof inUse): boolean => {
+    const shown = store.comments.value.filter(entry => !entry.deleted)
+    return shown.some(entry => test('reply', replyDrafts.value, entry.id))
+      || store.comments.value.flatMap(entry => [entry, ...entry.replies])
+        .some(entry => !entry.deleted && test('edit', editDrafts.value, entry.id, entry.body))
   }
   /**
    * The person is in the middle of a comment: picking its element, with the composer open, or in a reply or edit box.
    * A draft whose comment was deleted or is gone has no box on screen, so it does not count.
    */
-  const unfinished = computed(() => {
-    if (commenting.value || composer.value !== null) return true
-    const shown = store.comments.value.filter(entry => !entry.deleted)
-    const replying = shown.some(entry => inUse('reply', replyDrafts.value, entry.id))
-    return replying || store.comments.value
-      .flatMap(entry => [entry, ...entry.replies])
-      .some(entry => !entry.deleted && inUse('edit', editDrafts.value, entry.id, entry.body))
-  })
+  const unfinished = computed(() => commenting.value || composer.value !== null || someBox(inUse))
+  /** Leaving the page would lose text the person typed. */
+  const hasDraft = computed(() => Boolean(composer.value?.body.trim())
+    || someBox((_kind, drafts, id, saved) => hasText(drafts, id, saved)))
 
   watch(waiting, (value) => {
     if (!value) heldRequestId.value = null
@@ -126,10 +129,21 @@ export function useMockReview(
     commenting.value = false
   }
 
-  /** Escape during a re-pick only leaves comment mode: the composer and its text stay, in sight on a phone too. */
-  const escape = (): void => {
+  const confirmDiscard = (): Promise<boolean> => confirm({
+    title: t('fleet.mocks.comments.discardTitle'),
+    body: t('fleet.mocks.comments.discardBody'),
+    confirmLabel: t('fleet.mocks.comments.discard'),
+    destructive: true,
+  })
+
+  /**
+   * Escape during a re-pick only leaves comment mode: the composer and its text stay, in sight on a phone too.
+   * Otherwise it closes the composer. It is easy to press by accident, so typed text is dropped only after a confirm.
+   */
+  const escape = async (): Promise<void> => {
     if (!commenting.value) {
-      cancel()
+      if (saving.value) return
+      if (!composer.value?.body.trim() || await confirmDiscard()) cancel()
       return
     }
     commenting.value = false
@@ -207,6 +221,21 @@ export function useMockReview(
     if (value === null) setBoxFocus('edit', id, false)
   }
 
+  /** The mock is gone, and what was being typed on it with it. */
+  const discardAll = (): void => {
+    composer.value = null
+    replyDrafts.value = {}
+    editDrafts.value = {}
+  }
+
+  const escapeReply = async (id: string): Promise<void> => {
+    if (!hasText(replyDrafts.value, id) || await confirmDiscard()) setReplyDraft(id, null)
+  }
+  const escapeEdit = async (id: string): Promise<void> => {
+    const saved = store.comments.value.flatMap(entry => [entry, ...entry.replies]).find(entry => entry.id === id)?.body
+    if (!hasText(editDrafts.value, id, saved) || await confirmDiscard()) setEditDraft(id, null)
+  }
+
   /** The API sends nothing for a resolved comment, nor again for an edited reply: the message only counts replies. */
   const leftToSend = (id: string): boolean => !store.comments.value.some(entry =>
     (entry.id === id && entry.resolvedAt !== null) || entry.replies.some(reply => reply.id === id))
@@ -256,8 +285,8 @@ export function useMockReview(
 
   return {
     commenting, composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, error, notice,
-    pendingIds, saving, busy, unfinished, pinned, openCount, unsent, waiting, allPending, heldRequestId,
-    openComposer, toggleCommenting, cancel, escape, onPick, onPlaced, onPin, save, setComposerBody,
+    pendingIds, saving, busy, unfinished, hasDraft, pinned, openCount, unsent, waiting, allPending, heldRequestId,
+    openComposer, toggleCommenting, cancel, escape, escapeReply, escapeEdit, discardAll, confirmDiscard, onPick, onPlaced, onPin, save, setComposerBody,
     setReplyDraft, setEditDraft, setBoxFocus, submitReply, submitEdit, resolve, remove, send,
   }
 }

@@ -1,4 +1,5 @@
 import { describe, expect, jest, test } from '@jest/globals'
+import { enI18n } from '../helpers/fleet-harness'
 import { nextTick, ref } from 'vue'
 import { loadSourceModule, mountSetup, webFile } from '../helpers/mount-sfc'
 import { permissionSet } from '~/lib/permissions'
@@ -20,7 +21,7 @@ function setup() {
   const put = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => ({ id: 'm1' }))
   const remove = jest.fn(async (_path: string): Promise<unknown> => ({ id: 'm1' }))
   const reload = jest.fn(async () => undefined)
-  const module = loadSourceModule(approvalFile, { useApi: () => ({ $api: { put, delete: remove } }) })
+  const module = loadSourceModule(approvalFile, { useI18n: enI18n, useApi: () => ({ $api: { put, delete: remove } }) })
   const make = module.useMockApproval as (api: MockApi, mockId: string, reload: () => unknown) => MockApproval
   return { approval: make(projectMockApi('acme', 'th1'), 'm1', reload), put, remove, reload }
 }

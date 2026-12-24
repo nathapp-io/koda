@@ -3,7 +3,7 @@
  * followed by a fresh read, and one held by an approval policy changes nothing until the request is decided.
  */
 import { ref, type Ref } from 'vue'
-import { extractApiError } from '~/composables/useApi'
+import { apiErrorText } from '~/composables/useApi'
 import { pendingApproval } from '~/lib/approval-requests'
 import type { MockApi } from '~/lib/mock-api'
 
@@ -21,6 +21,7 @@ export interface MockApproval {
 
 export function useMockApproval(api: MockApi, mockId: string, reload: () => unknown): MockApproval {
   const { $api } = useApi()
+  const { t } = useI18n()
   const path = api.approval(mockId)
   const busy = ref(false)
   const heldRequestId = ref<string | null>(null)
@@ -43,7 +44,7 @@ export function useMockApproval(api: MockApi, mockId: string, reload: () => unkn
     } catch (refusal) {
       // A refusal can mean the page is out of date: the version expired, the mock was archived, and so on. It is
       // shown after the read, whose changes drop an error already on screen.
-      const message = extractApiError(refusal)
+      const message = apiErrorText(refusal, t)
       await reload()
       error.value = message
       return false

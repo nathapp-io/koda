@@ -3,7 +3,7 @@
  * by a fresh read, so a refused one leaves the list as the server has it.
  */
 import { ref, shallowRef, type Ref, type ShallowRef } from 'vue'
-import { extractApiError, extractErrorStatus } from '~/composables/useApi'
+import { apiErrorText, extractErrorStatus } from '~/composables/useApi'
 import { pendingApproval, type ApprovalRequestSummary } from '~/lib/approval-requests'
 import type { MockApi } from '~/lib/mock-api'
 import { unsentOf } from '~/lib/mock-comment-view'
@@ -86,7 +86,7 @@ export function useMockComments(api: MockApi, mockId: string): MockComments {
     try {
       answer = await call()
     } catch (error) {
-      return { ok: false, error: extractApiError(error) }
+      return { ok: false, error: apiErrorText(error, t) }
     }
     await load()
     const id = (answer as { id?: unknown } | null | undefined)?.id
@@ -114,7 +114,7 @@ export function useMockComments(api: MockApi, mockId: string): MockComments {
       // Every send refusal is a 409 with a localized message; for a send of everything, "nothing to send" is the one
       // that leaves nothing unsent. A send of one's own is never refused for that.
       if (!mine && extractErrorStatus(error) === 409 && unsentOf(comments.value).length === 0) return { kind: 'nothing' }
-      return { kind: 'refused', error: extractApiError(error) }
+      return { kind: 'refused', error: apiErrorText(error, t) }
     }
   }
 

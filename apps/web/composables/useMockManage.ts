@@ -3,7 +3,7 @@
  * read, except a delete, after which there is nothing left to read.
  */
 import { ref, type Ref } from 'vue'
-import { extractApiError } from '~/composables/useApi'
+import { apiErrorText } from '~/composables/useApi'
 import type { MockApi } from '~/lib/mock-api'
 
 export interface MockManage {
@@ -27,6 +27,7 @@ export function useMockManage(
   onTargetRefused: () => unknown = () => undefined,
 ): MockManage {
   const { $api } = useApi()
+  const { t } = useI18n()
   const path = api.manage(mockId)
   const targets = api.targets(mockId)
   const busy = ref(false)
@@ -46,7 +47,7 @@ export function useMockManage(
       return true
     } catch (refusal) {
       // A refusal can mean the page is out of date: the mock was archived or deleted meanwhile.
-      const message = extractApiError(refusal)
+      const message = apiErrorText(refusal, t)
       await refused(refusal)
       await reload()
       error.value = message

@@ -19,6 +19,8 @@ const props = defineProps<{
   closedRepos?: number
   /** The mock may have changed: the page reads it again. */
   reload: () => unknown
+  /** The mock was deleted here. Not an event: the live read can take this menu off the page first. */
+  deleted?: () => void
   /** The repository list may be out of date: the page reads the thread again. */
   reloadRepos?: () => unknown
 }>()
@@ -132,6 +134,7 @@ const onDelete = async (): Promise<void> => {
   // Left from here, not by an event: the live read of a deleted mock can take this menu off the page first.
   if (!confirmed) return
   if (await remove()) {
+    props.deleted?.()
     // Where there is no list of mocks, the thread is where it was made.
     await navigateTo(props.api.listLink ?? props.api.threadLink)
     return
@@ -163,7 +166,8 @@ const onDelete = async (): Promise<void> => {
         <DropdownMenuItem v-if="archived" data-testid="mock-restore" @select="choose(() => changeStatus(restore))">
           {{ t('fleet.mocks.manage.restore') }}
         </DropdownMenuItem>
-        <DropdownMenuItem data-testid="mock-delete" @select="choose(onDelete)">
+        <DropdownMenuSeparator />
+        <DropdownMenuItem data-testid="mock-delete" class="text-status-rejected focus:text-status-rejected" @select="choose(onDelete)">
           {{ t('fleet.mocks.manage.delete') }}
         </DropdownMenuItem>
       </DropdownMenuContent>
