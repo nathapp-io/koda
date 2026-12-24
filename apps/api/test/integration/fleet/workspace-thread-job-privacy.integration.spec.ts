@@ -128,6 +128,7 @@ describeIntegration('workspace thread privacy in job views (PG)', () => {
           return { status: response.status, message: (response.body as { message?: unknown }).message };
         };
         const missing = await answer('cknothingthreadid000000000');
+        expect(missing.status).toBe(404);
         expect([path, await answer(running.threadId)]).toEqual([path, missing]);
       }
     });
