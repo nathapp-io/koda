@@ -63,6 +63,7 @@ interface Setup {
   getThread?: () => Promise<unknown>
   confirm?: (options: { title: string; body?: string }) => Promise<boolean>
   globals?: Record<string, unknown>
+  phone?: boolean
   stored?: Record<string, string>
 }
 
@@ -94,7 +95,14 @@ async function mountPage(setup: Setup = {}) {
   const keys = setup.permissions ?? ['mock.read', 'mock.comment', 'thread.message.send']
   const listeners: ((event: unknown) => void)[] = []
   const rootListeners = { add: (type: string, listener: (event: unknown) => void) => { if (type === 'message') listeners.push(listener) } }
-  g.window = { addEventListener: rootListeners.add, removeEventListener: () => undefined }
+  let turn: (event: { matches: boolean }) => void = () => undefined
+  g.window = {
+    addEventListener: rootListeners.add, removeEventListener: () => undefined,
+    matchMedia: () => ({
+      matches: setup.phone === true,
+      addEventListener: (_type: string, listener: typeof turn) => { turn = listener }, removeEventListener: () => undefined,
+    }),
+  }
   const route = reactive({ params: { project: 'acme', id: 'm1' }, query: { ...(setup.query ?? {}) } as Record<string, string> })
   const replace = jest.fn(async (to: { query: Record<string, string> }) => { route.query = to.query })
   g.EventSource = class {}
@@ -152,6 +160,7 @@ async function mountPage(setup: Setup = {}) {
   return {
     app, get, post, patch, put, remove, replace, route, sources, posted, say, attach, crumb,
     setDto: (next: MockDto) => { dto = next },
+    setPhone: async (matches: boolean) => { turn({ matches }); await flush() },
     setComments: (next: MockCommentDto[]) => { comments = next },
   }
 }
@@ -1744,5 +1753,90 @@ describe('mock viewer page: unfinished text', () => {
     await click(byTestId(app, 'mock-comment-whole'))
     await click(byTestId(app, 'mock-composer-cancel'))
     expect(focused).toEqual(['mock-comment-whole'])
+  })
+})
+
+describe('mock viewer page: on a phone', () => {
+  const everything = ['mock.read', 'mock.comment', 'mock.manage', 'mock.approve', 'thread.message.send']
+  const sheet = (app: Mounted): FakeNode => byTestId(app, 'mock-options')
+  const inSheet = (app: Mounted, id: string): boolean => app.find(`[data-testid="${id}"]`, sheet(app)).length === 1
+  /** Picks a row and closes the sheet, as the dialog does when it is told to. */
+  const pick = async (app: Mounted, id: string): Promise<void> => {
+    const row = byTestId(app, id)
+    await click(row)
+    ;(sheet(app).props.onCloseAutoFocus as (event: unknown) => void)({ preventDefault: () => undefined })
+    await flush()
+  }
+  const approvedV3 = (): MockDto => ({ ...threeVersions(), approvedVersion: 3, approvedBy: { type: 'USER', id: 'u1', name: 'Ann' } } as MockDto)
+
+  test('keeps the comment buttons on the page and moves the rest into the sheet, once each', async () => {
+    const { app } = await mountPage({ phone: true, permissions: everything, dto: approvedV3 })
+    for (const id of ['mock-comment-mode', 'mock-comments-toggle', 'mock-send']) {
+      expect([id, app.find(`[data-testid="${id}"]`, byTestId(app, 'mock-actions')).length]).toEqual([id, 1])
+    }
+    for (const id of ['mock-live-switch', 'mock-withdraw', 'mock-back-to-thread', 'mock-rename', 'mock-archive', 'mock-delete']) {
+      expect([id, inSheet(app, id), app.find(`[data-testid="${id}"]`).length]).toEqual([id, true, 1])
+    }
+    expect(app.textOf(sheet(app))).toContain('Each send starts a paid agent turn.')
+    expect(maybe(app, 'mock-width-390')).toBeUndefined()
+    expect(app.textOf(byTestId(app, 'mock-send'))).toBe('Send (0)')
+    expect(app.textOf(byTestId(app, 'mock-approval-state'))).toBe('Approved: v3 by Ann')
+  })
+
+  test('keeps Approve on the page', async () => {
+    const { app } = await mountPage({ phone: true, permissions: everything })
+    expect(maybe(app, 'mock-approve')).toBeDefined()
+    expect(inSheet(app, 'mock-approve')).toBe(false)
+    expect(maybe(app, 'mock-withdraw')).toBeUndefined()
+  })
+
+  test('withdraws from the sheet, after asking', async () => {
+    const confirm = jest.fn(async () => true)
+    const { app, remove } = await mountPage({ phone: true, permissions: everything, dto: approvedV3, confirm })
+    await pick(app, 'mock-withdraw')
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(remove).toHaveBeenCalledWith('/projects/acme/mocks/m1/approval')
+  })
+
+  test('a choice waits until the sheet has closed', async () => {
+    const { app } = await mountPage({ phone: true, permissions: everything })
+    await click(byTestId(app, 'mock-rename'))
+    expect(maybe(app, 'mock-rename-input')).toBeUndefined()
+    ;(sheet(app).props.onCloseAutoFocus as (event: unknown) => void)({ preventDefault: () => undefined })
+    await flush()
+    expect(maybe(app, 'mock-rename-input')).toBeDefined()
+  })
+
+  test('says on the page that live edit is on, and what it costs', async () => {
+    const { app } = await mountPage({
+      phone: true, permissions: everything, getThread: async () => ({ createdById: 'u1', costUsd: '1.20', maxCostUsd: '5.00' }),
+    })
+    expect(maybe(app, 'mock-live-on')).toBeUndefined()
+    ;(byTestId(app, 'mock-live-switch').props['onUpdate:checked'] as (v: boolean) => void)(true)
+    await flush()
+    expect(app.textOf(byTestId(app, 'mock-live-on'))).toBe('Live edit is on')
+    expect(inSheet(app, 'mock-live-on')).toBe(false)
+    expect(app.find('[data-testid="mock-live-cost"]')).toHaveLength(1)
+    expect(inSheet(app, 'mock-live-cost')).toBe(false)
+  })
+
+  test('without the right to manage, the sheet still leads back to the thread', async () => {
+    const navigateTo = jest.fn(async () => undefined)
+    const { app } = await mountPage({ phone: true, permissions: ['mock.read'], creatorId: 'other', globals: { navigateTo } })
+    expect(maybe(app, 'mock-rename')).toBeUndefined()
+    expect(maybe(app, 'mock-comment-mode')).toBeUndefined()
+    await pick(app, 'mock-back-to-thread')
+    expect(navigateTo).toHaveBeenCalledWith('/acme/threads/th1')
+  })
+
+  test('turning the screen keeps the text being typed and the frame', async () => {
+    const { app, setPhone } = await mountPage({ phone: true, permissions: everything })
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'half a thought')
+    const frame = one(app, 'iframe')
+    await setPhone(false)
+    expect(one(app, 'iframe')).toBe(frame)
+    expect(maybe(app, 'mock-width-390')).toBeDefined()
+    expect(byTestId(app, 'mock-composer-input').props['model-value']).toBe('half a thought')
   })
 })

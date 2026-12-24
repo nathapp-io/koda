@@ -24,6 +24,8 @@ const props = withDefaults(defineProps<{
   commenting?: boolean
   pins?: PagePin[]
   restoreScroll?: ScrollPosition | null
+  /** A phone: one line of warning, and the height the page leaves. */
+  phone?: boolean
 }>(), { commenting: false, pins: () => [], restoreScroll: null })
 
 const emit = defineEmits<{
@@ -189,8 +191,11 @@ onBeforeUnmount(() => {
       </Button>
     </div>
     <div class="inline-block max-w-full rounded-t-md border border-b-0 border-border bg-card px-2.5 py-0.5 text-xs text-muted-foreground">
-      <p>{{ t('fleet.mocks.frameLabel') }}</p>
-      <p>{{ t('fleet.mocks.frameWarning') }}</p>
+      <p v-if="props.phone">{{ t('fleet.mocks.frameShort') }}</p>
+      <template v-else>
+        <p>{{ t('fleet.mocks.frameLabel') }}</p>
+        <p>{{ t('fleet.mocks.frameWarning') }}</p>
+      </template>
     </div>
     <iframe
       :key="reloads"
@@ -199,7 +204,8 @@ onBeforeUnmount(() => {
       :srcdoc="srcdoc"
       referrerpolicy="no-referrer"
       :title="title"
-      class="block h-[70vh] min-h-[340px] w-full rounded-b-md rounded-tr-md border border-border bg-white"
+      class="block min-h-[340px] w-full rounded-b-md rounded-tr-md border border-border bg-white"
+      :class="props.phone ? 'h-[calc(100dvh-20rem)]' : 'h-[70vh]'"
       @load="onLoad"
     />
   </div>

@@ -1739,6 +1739,7 @@
       "expired": "This version was removed to save space.",
       "notFound": "This mock does not exist, or you cannot open it.",
       "error": "The mock could not be loaded.",
+      "frameShort": "Locked frame. Do not type real passwords or secrets into it.",
       "frameLabel": "Locked frame: cannot reach koda or load outside content",
       "frameWarning": "A mock is written by an agent. Do not type real passwords or secrets into it.",
       "backToThread": "Back to the thread",
@@ -1793,6 +1794,7 @@
         "notFound": "This comment no longer exists."
       },
       "live": {
+        "on": "Live edit is on",
         "label": "Live edit: send each comment as I save it",
         "hint": "Each send starts a paid agent turn.",
         "cost": "{cost} of {max}",
@@ -1809,6 +1811,7 @@
         "turnedOff": "Live edit turned off. Your comments are saved; they have not been sent."
       },
       "send": {
+        "short": "Send ({n})",
         "button": "Send to agent ({n})",
         "sentOne": "Sent 1 comment to the thread.",
         "sentMany": "Sent {n} comments to the thread.",
@@ -1859,6 +1862,7 @@
         "publishedTo": "Published to: {names}"
       },
       "manage": {
+        "options": "Mock options",
         "menu": "Manage",
         "rename": "Rename",
         "renameTitle": "Rename this mock",

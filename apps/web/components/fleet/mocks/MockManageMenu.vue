@@ -1,16 +1,24 @@
 <script setup lang="ts">
+import { MoreHorizontal } from 'lucide-vue-next'
 import { computed, nextTick, ref, useId, watch } from 'vue'
+import MockOptionRow from '~/components/fleet/mocks/MockOptionRow.vue'
 import MockTargetsDialog from '~/components/fleet/mocks/MockTargetsDialog.vue'
 import { useMockManage } from '~/composables/useMockManage'
 import type { MockTargetRepo } from '~/composables/useMockRights'
 import type { MockApi } from '~/lib/mock-api'
 import type { MockDto } from '~/lib/mock-types'
 
-/** Rename, target repositories, archive or restore, and delete. The title is untrusted text and is interpolated only. */
+/**
+ * Rename, target repositories, archive or restore, and delete. The title is untrusted text and is interpolated only.
+ *
+ * On a phone the menu is a sheet, which also holds what the page has no room for: the default slot, above the choices.
+ * Its `choose` runs an action once the sheet has closed.
+ */
 const props = defineProps<{
   api: MockApi
   mock: MockDto
   canManage: boolean
+  phone?: boolean
   /** The comments and replies of the mock; null while they have not loaded. */
   commentCount: number | null
   /** The repositories of the thread's live worktrees. */
@@ -72,6 +80,19 @@ const onMenuClosed = (event: Event): void => {
   event.preventDefault()
   focusMenuButton()
   void action()
+}
+
+const sheet = ref(false)
+watch(() => props.phone, () => { sheet.value = false })
+const chooseInSheet = (action: () => unknown): void => {
+  choose(action)
+  sheet.value = false
+}
+/** The sheet has no trigger the library knows of, so focus goes back by hand with or without a choice. */
+const onSheetClosed = (event: Event): void => {
+  if (chosen) return onMenuClosed(event)
+  event.preventDefault()
+  focusMenuButton()
 }
 
 /** The button is disabled while the change runs, which drops its focus. */
@@ -146,8 +167,44 @@ const onDelete = async (): Promise<void> => {
 </script>
 
 <template>
-  <div v-if="props.canManage" class="flex flex-wrap items-center gap-2" data-testid="mock-manage">
-    <DropdownMenu>
+  <div v-if="props.canManage || props.phone" class="flex flex-wrap items-center gap-2" data-testid="mock-manage">
+    <template v-if="props.phone">
+      <Button
+        ref="menuButton"
+        type="button"
+        variant="outline"
+        size="icon"
+        class="h-11 w-11"
+        data-testid="mock-manage-menu"
+        aria-haspopup="dialog"
+        :aria-expanded="sheet"
+        :aria-label="t('fleet.mocks.manage.options')"
+        :disabled="busy"
+        @click="sheet = true"
+      >
+        <MoreHorizontal class="h-4 w-4" />
+      </Button>
+      <Dialog :open="sheet" @update:open="(open: boolean) => (sheet = open)">
+        <DialogContent
+          data-testid="mock-options"
+          class="bottom-0 left-0 top-auto max-h-[85dvh] max-w-none translate-x-0 translate-y-0 gap-0 rounded-t-xl border-x-0 border-b-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] data-[state=closed]:slide-out-to-bottom data-[state=closed]:slide-out-to-left-0 data-[state=open]:slide-in-from-bottom data-[state=open]:slide-in-from-left-0"
+          @close-auto-focus="onSheetClosed"
+        >
+          <DialogHeader class="pb-3 text-left">
+            <DialogTitle>{{ t('fleet.mocks.manage.options') }}</DialogTitle>
+          </DialogHeader>
+          <slot :choose="chooseInSheet" />
+          <template v-if="props.canManage">
+            <MockOptionRow v-if="!archived" data-testid="mock-rename" @click="chooseInSheet(openRename)">{{ t('fleet.mocks.manage.rename') }}</MockOptionRow>
+            <MockOptionRow v-if="canAim" data-testid="mock-targets" @click="chooseInSheet(openTargets)">{{ t('fleet.mocks.targets.menu') }}</MockOptionRow>
+            <MockOptionRow v-if="!archived" data-testid="mock-archive" @click="chooseInSheet(() => changeStatus(archive))">{{ t('fleet.mocks.manage.archive') }}</MockOptionRow>
+            <MockOptionRow v-if="archived" data-testid="mock-restore" @click="chooseInSheet(() => changeStatus(restore))">{{ t('fleet.mocks.manage.restore') }}</MockOptionRow>
+            <MockOptionRow destructive data-testid="mock-delete" @click="chooseInSheet(onDelete)">{{ t('fleet.mocks.manage.delete') }}</MockOptionRow>
+          </template>
+        </DialogContent>
+      </Dialog>
+    </template>
+    <DropdownMenu v-else>
       <DropdownMenuTrigger as-child>
         <Button ref="menuButton" type="button" variant="outline" size="sm" data-testid="mock-manage-menu" :disabled="busy">
           {{ t('fleet.mocks.manage.menu') }}
