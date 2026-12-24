@@ -131,9 +131,9 @@ const systemNotePr = computed(() => systemNote.value && 'prNumber' in systemNote
   : '')
 const calls = computed(() => props.message.toolSummary ?? [])
 /** The mock versions this message's successful calls stored; they show outside the folded activity. */
-const mockLinks = computed(() => props.mockLinks ?? (props.slug ? projectMockLinks(props.slug) : null))
+const resolvedMockLinks = computed(() => props.mockLinks ?? (props.slug ? projectMockLinks(props.slug) : null))
 const mockCards = computed(() => {
-  const links = mockLinks.value
+  const links = resolvedMockLinks.value
   if (!links) return []
   return calls.value.flatMap((call) => {
     const found = mockForEntry(props.mocks, call)

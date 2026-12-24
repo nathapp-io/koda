@@ -248,7 +248,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend: isCreator })"
         :show-stop="homePermissions.permissions.value.hasOwn('thread.stop') && turnRunning"
         :hold-key="`thread.message.send:${threadId}`"
-        :inbox-slug="controller.thread.value.homeProject?.slug ?? null"
+        :inbox-slug="null"
         :send="onSend"
         :upload-path="uploadPath"
         :can-upload-images="canUploadImages"

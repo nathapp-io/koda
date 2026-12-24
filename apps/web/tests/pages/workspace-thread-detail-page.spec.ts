@@ -677,7 +677,7 @@ describe('US-006 AC-7..AC-9: pages/threads/[id].vue — send and archive', () =>
       sendAnswer: () => ({
         id: 'approval-thread.message.send',
         permissionKey: 'thread.workspace.message.send',
-        projectId: 'p1',
+        projectId: null,
         actorType: 'USER',
         actorId: 'u1',
         onBehalfOfType: null,
@@ -707,13 +707,13 @@ describe('US-006 AC-7..AC-9: pages/threads/[id].vue — send and archive', () =>
     m.app.unmount()
   })
 
-  test('branch fix B4: the composer pending notice links to the home project approvals inbox', async () => {
+  test('branch fix B4: the composer pending notice links to the global approvals inbox', async () => {
     const m = mountPage({
       real: true,
       sendAnswer: () => ({
         id: 'approval-workspace-send',
         permissionKey: 'thread.workspace.message.send',
-        projectId: 'p1',
+        projectId: null,
         actorType: 'USER',
         actorId: 'u1',
         onBehalfOfType: null,
@@ -739,7 +739,7 @@ describe('US-006 AC-7..AC-9: pages/threads/[id].vue — send and archive', () =>
     const note = byTestId(m.app, 'thread-composer-pending')
     expect(note).toBeDefined()
     const link = note ? m.app.one('[data-testid="thread-composer-pending-link"]', note) : undefined
-    expect(link?.props.to).toBe('/acme/approvals?id=approval-workspace-send')
+    expect(link?.props.to).toBe('/approvals?id=approval-workspace-send')
     expect(link ? m.app.textOf(link) : '').toBe('approvals.inbox.title')
     m.app.unmount()
   })
@@ -750,7 +750,7 @@ describe('US-006 AC-7..AC-9: pages/threads/[id].vue — send and archive', () =>
       sendAnswer: () => ({
         id: 'approval-workspace-send',
         permissionKey: 'thread.workspace.message.send',
-        projectId: 'p1',
+        projectId: null,
         actorType: 'USER',
         actorId: 'u1',
         onBehalfOfType: null,
