@@ -527,7 +527,7 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
 
     await withTestActor({ type: 'SYSTEM', id: 'ingest' }, () => service.replacePendingTools(project.id, 'docs', discovered, null));
 
-    expect((await stored(project.id, 'docs'))?.pendingTools.map(({ name }) => name)).toEqual(['fetch']);
+    expect(((await stored(project.id, 'docs'))?.pendingTools as { name: string }[] | undefined)?.map(({ name }) => name)).toEqual(['fetch']);
   }, TEST_TIMEOUT_MS);
 
   describe('endpoint changes invalidate stale approvals and stale session reports (pre-release review R6)', () => {
@@ -617,7 +617,7 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
         service.replacePendingTools(project.id, 'docs', discovered, null)),
     ]);
 
-    expect((await stored(project.id, 'docs'))?.pendingTools.map(({ name }) => name)).not.toContain('search');
+    expect(((await stored(project.id, 'docs'))?.pendingTools as { name: string }[] | undefined)?.map(({ name }) => name)).not.toContain('search');
   }, TEST_TIMEOUT_MS);
 
   it('US-005 AC-4: an empty approval revokes all tools', async () => {

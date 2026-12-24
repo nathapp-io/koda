@@ -45,7 +45,7 @@ class StalledSocket extends EventEmitter {
   setKeepAlive(): void {}
   setNoDelay(): void {}
   setTimeout(): void {}
-  override destroy(): void {
+  destroy(): void {
     this.destroyed = true;
     this.emit('close');
   }

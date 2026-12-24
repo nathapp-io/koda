@@ -8,6 +8,7 @@ import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext }
 import { KODA_DISPATCH_JOB } from '../koda-tool-descriptors';
 import { dispatchJobTool, type DispatchJobInput } from './dispatch-job-tool';
 import type { DispatchPreCheckService } from '../../repo-config/dispatch-pre-check.service';
+import type { ToolPreview } from '../assistant-tool.types';
 
 /**
  * Fleet S5b 2b2 US-003: `koda_dispatch_job`'s parser, its masked preview and the dispatch it runs on approval. The
@@ -60,11 +61,11 @@ interface HarnessOptions {
 /** The tool over its two collaborators, with both calls spied. */
 function harness(options: HarnessOptions = {}) {
   const resolveProjectRepo = vi.fn(async () => (options.repo === undefined ? REPO : options.repo));
-  const dispatch = vi.fn(async () => {
+  const dispatch = vi.fn(async (..._args: Parameters<FleetJobsService['dispatch']>) => {
     if (options.fails !== undefined) throw options.fails;
     return options.answer ?? RESULT;
   });
-  const check = vi.fn(async () => ({ kind: 'ok' as const }));
+  const check = vi.fn<DispatchPreCheckService['check']>(async () => ({ kind: 'ok' }));
   const tool = dispatchJobTool(
     { dispatch } as unknown as FleetJobsService,
     { resolveProjectRepo } as unknown as KnowledgeIndexService,
@@ -95,7 +96,7 @@ async function failureOf(run: () => Promise<unknown>): Promise<unknown> {
 }
 
 /** The tool's preview; fails loudly when a write tool declares none. */
-function previewOf(tool: AssistantTool<DispatchJobInput>, input: DispatchJobInput): Promise<string> {
+function previewOf(tool: AssistantTool<DispatchJobInput>, input: DispatchJobInput): Promise<string | ToolPreview> {
   const preview = tool.preview;
   if (!preview) throw new Error('koda_dispatch_job declares no preview');
   return preview(ctx, input);
@@ -231,7 +232,7 @@ describe('koda_dispatch_job preview (US-003)', () => {
     const { tool, check } = harness();
     check.mockResolvedValue({ kind: 'unchecked' });
     const preview = await previewOf(tool, tool.parse(VALID));
-    expect(preview.split('\n').at(-1)).toBe('pre-check: not run (repository host unavailable)');
+    expect(String(preview).split('\n').at(-1)).toBe('pre-check: not run (repository host unavailable)');
   });
   it('AC-2: a PLAN answers the masked six-line proposal, the default branch standing in for the ref', async () => {
     const { tool } = harness();

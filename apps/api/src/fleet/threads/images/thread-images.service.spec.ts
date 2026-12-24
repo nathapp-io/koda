@@ -20,7 +20,7 @@ const PNG = ((): Buffer => {
   return bytes;
 })();
 
-type Store = Pick<ArtifactStore, 'put' | 'delete'>;
+type Store = Pick<ArtifactStore, 'put' | 'get' | 'delete'>;
 
 describe('ThreadImagesService (thread-images US-004)', () => {
   /** The recorder double runs the write it is handed, as the real `audited` does inside its transaction. */
@@ -29,6 +29,7 @@ describe('ThreadImagesService (thread-images US-004)', () => {
 
   const store = (): Store & { put: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> } => ({
     put: vi.fn(async () => ({ sizeBytes: PNG.byteLength, sha256: sha256(PNG) })),
+    get: vi.fn(async () => { throw new Error('the upload reads nothing back'); }),
     delete: vi.fn(async () => undefined),
   }) as unknown as Store & { put: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
 
@@ -39,7 +40,7 @@ describe('ThreadImagesService (thread-images US-004)', () => {
       countUnattached: vi.fn(async () => 0),
       create: vi.fn(async () => { throw failure; }),
     } as unknown as ChatImageRepository;
-    const service = new ThreadImagesService(images, artifacts, auditRecorder());
+    const service = new ThreadImagesService(images, artifacts, auditRecorder(), {} as never, {} as never, {} as never, {} as never);
 
     await expect(service.upload({ projectId: 'project-1' }, 'user-1', 'image/png', Readable.from([PNG])))
       .rejects.toBe(failure);
@@ -82,7 +83,7 @@ describe('ThreadImagesService (thread-images US-004)', () => {
       countUnattached: vi.fn(async () => 0),
       create: vi.fn(async (row: unknown) => ({ ...created, ...(row as object) })),
     } as unknown as ChatImageRepository;
-    const service = new ThreadImagesService(images, artifacts, auditRecorder());
+    const service = new ThreadImagesService(images, artifacts, auditRecorder(), {} as never, {} as never, {} as never, {} as never);
 
     const uploaded = await service.upload({ projectId: null }, 'user-1', 'image/png', Readable.from([jpeg]));
 

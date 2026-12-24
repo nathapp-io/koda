@@ -112,7 +112,7 @@ describeIntegration('gated role-binding routes (US-005)', () => {
       where: { principalType: 'AGENT', principalId: agent.id, projectId: null },
       include: { role: true },
     });
-    const binding = bindings.find(({ role }) => role.permissions.includes('role.binding.global'));
+    const binding = bindings.find(({ role }) => (role.permissions as string[]).includes('role.binding.global'));
     if (!binding) throw new Error('fixture global role.binding.global role was not found');
     await db.role.update({ where: { id: binding.roleId }, data: { permissions: ['role.binding.global', 'role.binding.owner'] } });
     await app.get(PermissionCache).invalidate();

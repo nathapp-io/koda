@@ -20,29 +20,29 @@ describe('isToolProvider', () => {
 describe('buildModelProviders', () => {
   it('AC-4: unions sorted runner and koda model providers while excluding tools', () => {
     const result = buildModelProviders([runner({ capabilities: capabilities({
-      credentials: [{ providerId: 'anthropic', available: true, stored: null }],
-      profiles: { coding: { providers: ['openai'] } } as RunnerCapabilities['profiles'],
+      credentials: [{ providerId: 'anthropic', available: true, stored: null, ambient: false }],
+      profiles: { coding: { protocol: 'native', providers: ['openai'], sandbox: false } },
     }) })], new Set(['deepseek', 'mcp-github', 'tavily']));
     expect(ids(result)).toEqual(['anthropic', 'deepseek', 'openai']);
   });
   it('AC-5: includes providers reported by offline runners', () => {
-    const result = buildModelProviders([runner({ online: false, capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: true, stored: null }] }) })], new Set());
+    const result = buildModelProviders([runner({ online: false, capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: true, stored: null, ambient: false }] }) })], new Set());
     expect(ids(result)).toContain('anthropic');
   });
   it('AC-6: offline credentials do not count as a login', () => {
-    const result = buildModelProviders([runner({ online: false, capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: true, stored: null }] }) })], new Set());
+    const result = buildModelProviders([runner({ online: false, capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: true, stored: null, ambient: false }] }) })], new Set());
     expect(provider(result, 'anthropic')?.runnerLogin).toBe(false);
   });
   it('AC-7: counts an available login on a usable runner', () => {
-    const result = buildModelProviders([runner({ capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: true, stored: null }] }) })], new Set());
+    const result = buildModelProviders([runner({ capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: true, stored: null, ambient: false }] }) })], new Set());
     expect(provider(result, 'anthropic')?.runnerLogin).toBe(true);
   });
   it('AC-8: does not count an unavailable credential', () => {
-    const result = buildModelProviders([runner({ capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: false, stored: null }] }) })], new Set());
+    const result = buildModelProviders([runner({ capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: false, stored: null, ambient: false }] }) })], new Set());
     expect(provider(result, 'anthropic')?.runnerLogin).toBe(false);
   });
   it('AC-9: counts available OAuth even when the stored token is expired', () => {
-    const result = buildModelProviders([runner({ capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: true, stored: { kind: 'oauth', expired: true } }] }) })], new Set());
+    const result = buildModelProviders([runner({ capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: true, stored: { kind: 'oauth', expired: true }, ambient: false }] }) })], new Set());
     expect(provider(result, 'anthropic')?.runnerLogin).toBe(true);
   });
   it('AC-10: ignores unreadable capabilities when building provider inventory', () => {
@@ -65,7 +65,7 @@ describe('buildModelProviders', () => {
     expect(result.modelAvailable).toBe(false);
   });
   it('AC-14: a runner login makes the model available without a vault', () => {
-    const result = buildModelProviders([runner({ capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: true, stored: null }] }) })], new Set());
+    const result = buildModelProviders([runner({ capabilities: capabilities({ credentials: [{ providerId: 'anthropic', available: true, stored: null, ambient: false }] }) })], new Set());
     expect(result.vaultRunners).toBe(0);
     expect(result.modelAvailable).toBe(true);
   });

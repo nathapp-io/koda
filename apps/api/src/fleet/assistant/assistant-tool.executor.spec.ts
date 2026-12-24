@@ -14,13 +14,13 @@ import { AssistantToolExecutor } from './assistant-tool.executor';
 import { MOCK_TOOL_DESCRIPTORS } from './koda-mock-tool-descriptors';
 import { AssistantToolRegistry } from './assistant-tool.registry';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from './assistant-tool.types';
-import { ASSISTANT_TOOL_CALL_REPOSITORY, type AssistantToolCallRecord, type AssistantToolCallRepository, type ToolCallContext } from './assistant-tool-call.domain';
+import { ASSISTANT_TOOL_CALL_REPOSITORY, type AssistantToolCallRecord, type AssistantToolCallRepository, type ToolCallContext, type UserToolCallCreator } from './assistant-tool-call.domain';
 import type { PermissionService } from '../../permissions/permission.service';
 import { stableStringify } from '../sync/stable-json';
 
 const GHP = `ghp_${'a1B2c3D4e5'.repeat(4).slice(0, 36)}`;
 
-const context = (over: Partial<ToolCallContext['creator']> = {}): ToolCallContext => ({
+const context = (over: Partial<UserToolCallCreator> = {}): ToolCallContext => ({
   project: { id: 'p1', slug: 'web' },
   threadId: 't1',
   creator: { id: 'u1', email: 'u1@koda.test', role: 'MEMBER', disabled: false, ...over },
@@ -46,7 +46,7 @@ function makeRepo(ctx: ToolCallContext | null) {
  */
 function permissionDouble(refused: readonly string[] = []) {
   return {
-    can: vi.fn(async (_actor: unknown, key: string) => ({ allowed: !refused.includes(key), reason: 'granted' })),
+    can: vi.fn(async (_actor: unknown, key: string, _context?: unknown) => ({ allowed: !refused.includes(key), reason: 'granted' })),
   };
 }
 
@@ -66,7 +66,7 @@ function makeTool(over: Partial<AssistantTool<string>> = {}): AssistantTool<stri
 const PROJECT_IDS: Record<string, string> = { web: 'p1', b: 'p2' };
 
 interface SetupOptions {
-  creator?: Partial<ToolCallContext['creator']>;
+  creator?: Partial<UserToolCallCreator>;
   role?: string | null;
   membership?: Error;
   kind?: ToolCallContext['kind'];
@@ -575,7 +575,7 @@ describe('AssistantToolExecutor thread-scope tools', () => {
     key: 'mock.create',
     keyFor: (kind) => (kind === 'WORKSPACE' ? 'mock.workspace.create' : 'mock.create'),
     scope: 'thread',
-    parse: vi.fn((input: unknown) => input),
+    parse: vi.fn((input: unknown) => input as string),
     execute: vi.fn(async (ctx: ToolContext) => `${ctx.threadKind} ${ctx.projectSlug} ${await ctx.can('mock.workspace.read')}`),
   });
 

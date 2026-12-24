@@ -2,6 +2,7 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import { currentContext } from '../action-context/action-context';
 import { SYSTEM_WRITER_METADATA } from '../permissions/system-writer.decorator';
 import { PrismaOutboxStore } from './prisma-outbox.store';
+import type { PrismaClient } from '../generated/prisma/client';
 
 type LazyResult = PromiseLike<{ count: number }>;
 
@@ -24,7 +25,7 @@ describe('PrismaOutboxStore system context', () => {
   beforeEach(() => {
     observed = [];
     const client = { outboxEvent: { updateMany: vi.fn(() => lazyUpdateMany(observed)) } };
-    store = new PrismaOutboxStore({ client } as unknown as PrismaService);
+    store = new PrismaOutboxStore({ client } as unknown as PrismaService<PrismaClient>);
   });
 
   it('AC-1: awaits markPublished update in SYSTEM/outbox context', async () => {

@@ -177,7 +177,7 @@ describe('FleetRepoRouteCommands rule override variants (US-007)', () => {
       clearRuleOverride: vi.fn().mockResolvedValue(result),
     };
     const loader = { forContext: vi.fn().mockResolvedValue({ id: 'a1', actorType: 'agent' }) };
-    new FleetRepoRouteCommands(registry, repos as unknown as FleetReposService, loader as unknown as ActorPrincipalLoader).onModuleInit();
+    new FleetRepoRouteCommands(registry, repos as unknown as FleetReposService, loader as unknown as ActorPrincipalLoader, {} as never).onModuleInit();
     return { registry, repos, loader, result };
   }
 

@@ -11,7 +11,7 @@ const SCOPE = { projectId: 'p1', repoId: null };
 
 const runner = (over: Partial<RawRunnerRow> = {}): RawRunnerRow => ({
   id: 'r1', name: 'wk-mac', os: 'darwin', arch: 'arm64', labels: [], enabled: true, lastSeenAt: secAgo(10), capacity: 1,
-  daemonVersion: '0.4.0', capabilities: dashCaps(), ...over,
+  daemonVersion: '0.4.0', capabilities: dashCaps(), threadCapacity: 2, protocolVersion: 4, ...over,
 });
 
 /** Capabilities carrying one available login for `providerId` and nothing else. */

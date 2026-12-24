@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { currentBookkeepingReason, type BookkeepingReason } from '../../action-context/audit-coverage';
+import { currentBookkeepingReason } from '../../action-context/audit-coverage';
+import type { BookkeepingReason } from '../../action-context/audit-coverage.reasons';
 import { SYSTEM_WRITER_METADATA } from '../../permissions/system-writer.decorator';
 import type { FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import type { FleetPrCommandRecord, InsertPrCommand } from './domain/fleet-pr-command.domain';

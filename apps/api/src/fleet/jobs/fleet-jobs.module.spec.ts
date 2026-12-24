@@ -22,7 +22,7 @@ describe('FleetJobsModule', () => {
     try {
       const labels = moduleRef.get(PrismaFleetJobLabelsRepository);
       expect(labels).toBeDefined();
-      expect(moduleRef.get(FleetJobsService).labels).toBe(labels);
+      expect(moduleRef.get(FleetJobsService)['labels']).toBe(labels);
     } finally {
       await moduleRef.close();
     }

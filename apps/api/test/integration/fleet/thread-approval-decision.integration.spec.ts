@@ -22,6 +22,7 @@ import { bootHttpApp, data, loginToken, resetThrottle, TEST_PASSWORD } from '../
 import { enrollRunner, FLEET_CAPS, FleetHttpWorld, seedFleetHttpAgent, seedFleetHttpWorld, syncBody } from '../../helpers/fleet-fixtures';
 import { seedThreadJobFor, ThreadJobSeed } from '../../helpers/thread-fixtures';
 import { fixtureDb } from '../../helpers/action-context';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -79,7 +80,7 @@ describeIntegration('fleet thread approval decisions (PG, US-008)', () => {
   const fresh = (name: string): Promise<ThreadJobSeed> => seedThreadJobFor(prisma, world, runner, { feature: name });
   /** Writes the fixture-pending list the ingest fold would have written. */
   const pending = (s: ThreadJobSeed, requestIds: string[]): Promise<unknown> =>
-    prisma.chatThread.update({ where: { id: s.threadId }, data: { pendingApprovals: requestIds.map((id) => approval(id)) } });
+    prisma.chatThread.update({ where: { id: s.threadId }, data: { pendingApprovals: requestIds.map((id) => approval(id) as object) } });
   const decide = (s: ThreadJobSeed, requestId: string, body: unknown, token = world.tokens.dev) =>
     request(server).post(`${projectPath}/${s.threadId}/approvals/${requestId}`).set(auth(token)).send(body as object);
   const commandsOf = (s: ThreadJobSeed) => prisma.fleetCommand.findMany({ where: { jobId: s.jobId } });
@@ -195,13 +196,13 @@ describeIntegration('fleet thread approval decisions (PG, US-008)', () => {
       data: {
         kind: 'WORKSPACE', projectId: world.projectId, repoId: null, baseRef: null, feature: null, title: 'Workspace decision',
         createdById: agent.id, createdByType: 'AGENT', backend: { kind: 'native', model: 'm1' }, skills: [],
-        pendingApprovals: [approval('w1')],
+        pendingApprovals: [approval('w1') as object],
       },
     });
     const workspaceRunner = await prisma.runner.create({
       data: {
         name: 'workspace-decision-runner', apiKeyHash: 'workspace-decision-hash', os: 'linux', arch: 'x64', labels: [], capacity: 1,
-        capabilities: { ...FLEET_CAPS, threadWrite: true }, daemonVersion: '0.1.0', protocolVersion: 4, bootId: 'workspace-decision-boot',
+        capabilities: { ...FLEET_CAPS, threadWrite: true } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0', protocolVersion: 4, bootId: 'workspace-decision-boot',
         enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
       },
     });

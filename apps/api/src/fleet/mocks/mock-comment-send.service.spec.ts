@@ -21,7 +21,7 @@ const comment = (n: number): UnsentCommentView => ({
   id: `comment-${String(n).padStart(2, '0')}`, mockId: MOCK_ID, version: 1, parentId: null,
   author: n % 2 ? { type: 'USER', id: 'user-kl' } : { type: 'AGENT', id: 'agent-gone' },
   body: `change number ${n}`, anchor: null, resolvedAt: null, resolvedBy: null, sentAt: null,
-  createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, n)), editedAt: null, deleted: false, replies: [], sendSeq: 0,
+  createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, n)), editedAt: null, deleted: false, replies: [], sendSeq: 0, pendingSend: false,
 });
 
 /** The service over in-memory collaborators; the gate deduplicates on `clientMessageId` as the thread does. */

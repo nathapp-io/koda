@@ -1,6 +1,7 @@
 import { FleetJobOutcomeRecorder } from './job-outcome.recorder';
 import type { FleetJobRecord } from './domain/fleet-job.domain';
 import { FLEET_THREAD_OUTCOME, jobThreadNote, parseThreadOutcomePayload } from '../common/thread-outcome-events';
+import type { OutboxService } from '@nathapp/nestjs-outbox';
 
 const job = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
   id: 'j1', projectId: 'p1', repoId: 'r1', feature: 'add', leaseEpoch: 2, state: 'FAILED', requestedById: 'u1', resultPrUrl: null,
@@ -10,7 +11,7 @@ const job = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
 
 describe('FleetJobOutcomeRecorder (S4a §2.4, D513)', () => {
   const repo = { findRepo: vi.fn(async () => ({ owner: 'acme', name: 'app' })) };
-  const outbox = { record: vi.fn(async () => undefined) };
+  const outbox = { record: vi.fn(async (..._args: Parameters<OutboxService['record']>) => undefined) };
   const recorder = new FleetJobOutcomeRecorder(repo as never, outbox as never);
   afterEach(() => vi.clearAllMocks());
 

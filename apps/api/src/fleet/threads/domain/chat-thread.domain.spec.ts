@@ -10,7 +10,7 @@ const a: ThreadWorktreeRecord = {
   prRequestedById: null, prRequestedByType: null, prReviewJobId: null, prReviewError: null,
   latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
   prState: null, removedAt: null, removedReason: null, unpublished: false, mocksAhead: false, mockSkipReason: null, uiMockGap: null, mockRefsUnnamed: [],
-  createdAt: new Date(), updatedAt: new Date(),
+  createdAt: new Date(), updatedAt: new Date(), specRefusal: null,
 };
 
 describe('resolveThreadWorktree', () => {

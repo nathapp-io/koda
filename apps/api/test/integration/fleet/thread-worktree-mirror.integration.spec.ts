@@ -27,6 +27,7 @@ import { CommandAckProcessor } from '../../../src/fleet/sync/command-ack.process
 import { ThreadsService } from '../../../src/fleet/threads/threads.service';
 import { FLEET_CFG, IFleetConfig } from '../../../src/config/fleet.config';
 import { FleetCommandType } from '../../../src/common/enums';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -65,7 +66,7 @@ describeIntegration('thread worktree write mirror (PG, US-003)', () => {
       where: { id: runner.runnerId },
       data: {
         protocolVersion: 4, lastSeenAt: new Date(), enabled: true, capacity: 1,
-        capabilities: { ...FLEET_CAPS, threadWrite: true, threadPublishPr: true } as object,
+        capabilities: { ...FLEET_CAPS, threadWrite: true, threadPublishPr: true } satisfies RunnerCapabilities as object,
       },
     });
     acks = app.get(CommandAckProcessor, { strict: false });

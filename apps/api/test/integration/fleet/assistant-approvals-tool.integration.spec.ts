@@ -56,7 +56,7 @@ describeIntegration('assistant koda_list_approvals reads the engine (US-004)', (
   let openedIds: string[] = [];
 
   /** Opens a pending request of `projectId` as `actor`, the way a fleet ask does: an AGENT subject waits. */
-  const openRequest = async (actorId: string, projectId: string): Promise<{ id: string; permissionKey: string }> => {
+  const openRequest = async (actorId: string, projectId: string): Promise<{ id: string; permissionKey: string; createdAt: Date }> => {
     const gate = app.get(ApprovalGate, { strict: false });
     const outcome = await withTestActor({ type: 'AGENT', id: actorId }, () =>
       gate.gate('label.delete', { labelId: randomUUID() }, { projectId }, new Date()));

@@ -23,7 +23,7 @@ describeDb('profile update (PG)', () => {
 
   const login = async (): Promise<Pair> =>
     data<Pair>(await request(server).post('/api/auth/login').send({ email, password: TEST_PASSWORD }).expect(200));
-  const update = (body: unknown) =>
+  const update = (body: object) =>
     request(server).patch('/api/auth/me').set('Authorization', `Bearer ${pair.accessToken}`).send(body);
   const storedUser = () => db.user.findUniqueOrThrow({ where: { id: userId } });
   const profileAudit = () => db.auditEntry.findMany({ where: { key: 'auth.me.update', resourceId: userId } });

@@ -349,7 +349,7 @@ describeIntegration('fleet thread mcp_status ingest (PG, US-008)', () => {
     await put(s, [started(), catalogLine('docs')]);
     await seedCatalog(s.threadId);
     const before = await catalogOf(s.threadId);
-    await put(s, [{ type: 'session_closed', at: AT, reason: 'done' }], (await prisma.fleetJobLog.findFirstOrThrow({ where: { jobId: s.jobId, stream: 'thread' } })).sizeBytes);
+    await put(s, [{ type: 'session_closed', at: AT, reason: 'done' }], Number((await prisma.fleetJobLog.findFirstOrThrow({ where: { jobId: s.jobId, stream: 'thread' } })).sizeBytes));
     expect(await catalogOf(s.threadId)).toEqual(before);
   });
 

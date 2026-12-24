@@ -11,7 +11,7 @@ describe('PrismaProjectInvitesMembersRepository account creation', () => {
       createdAt: new Date(), updatedAt: new Date(),
     });
     const prisma = createMock<PrismaService<PrismaClient>>({
-      client: createMock<PrismaClient>({ user: { create } } as Partial<PrismaClient>),
+      client: createMock<PrismaClient>({ user: { create } } as unknown as Partial<PrismaClient>),
     });
     const repo = new PrismaProjectInvitesMembersRepository(prisma);
     const user = await repo.createInvitedUser(input);

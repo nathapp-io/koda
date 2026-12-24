@@ -243,7 +243,7 @@ describe('assistant ruling tool preflight', () => {
   };
   const ctx: ToolContext = {
     projectId: 'project', projectSlug: 'web', actor: agent, threadId: null, jobId: null, now: new Date(),
-    data: (text: string) => text, can: async () => true,
+    data: (text: string) => text, can: async () => true, toolCallId: null, threadKind: null,
   };
   const input = { jobId: 'run', itemId: 'D-1', text: 'confirm: green' };
 

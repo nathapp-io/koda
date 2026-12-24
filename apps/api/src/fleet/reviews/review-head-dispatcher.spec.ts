@@ -1,4 +1,5 @@
-import { currentBookkeepingReason, type BookkeepingReason } from '../../action-context/audit-coverage';
+import { currentBookkeepingReason } from '../../action-context/audit-coverage';
+import type { BookkeepingReason } from '../../action-context/audit-coverage.reasons';
 import type { OpenPullRequest } from '../git-broker/github-app-client';
 import type { FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import type { FleetPrReviewRecord } from './domain/fleet-pr-review.domain';

@@ -48,7 +48,7 @@ describeDb('passkey removal and reset answer (PG)', () => {
   let token: string;
 
   const auth = (t: string = token) => ({ Authorization: `Bearer ${t}` });
-  const remove = (id: string, body: unknown, t?: string) =>
+  const remove = (id: string, body: object, t?: string) =>
     request(server).post(`/api/auth/passkeys/${id}/remove`).set(auth(t)).send(body);
   const list = (t?: string) => request(server).get('/api/auth/passkeys').set(auth(t));
   const seed = (uid: string, name: string) =>

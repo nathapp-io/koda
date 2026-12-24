@@ -3,7 +3,7 @@ import { findCoverageViolations } from './audit-coverage-contract';
 
 describe('findCoverageViolations', () => {
   const declarations = (routes: string[] = [], writers: string[] = []): PermissionDeclarations => ({
-    routes: routes.map((route) => ({ route, requires: undefined, hasRequiresGuard: false })),
+    routes: routes.map((route) => ({ route, method: route.split(' ')[0], gated: false, requires: undefined, hasRequiresGuard: false })),
     tools: [{ tool: 'example', key: 'example' }],
     systemWriters: writers.map((writer) => ({ writer, key: 'system.example' })),
   });

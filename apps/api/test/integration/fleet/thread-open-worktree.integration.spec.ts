@@ -81,7 +81,7 @@ describeIntegration('fleet runner open-worktree route (PG, US-009)', () => {
   const open = (
     apiKey: string,
     jobId: string,
-    over: { leaseEpoch?: string | number | null; body?: unknown } = {},
+    over: { leaseEpoch?: string | number | null; body?: object } = {},
   ) => request(server)
     .post(openUrl(jobId, over.leaseEpoch))
     .set({ Authorization: `Bearer ${apiKey}` })
@@ -298,7 +298,7 @@ describeIntegration('fleet runner open-worktree route (PG, US-009)', () => {
 
     const answers = [body<OpenAnswer>(ra), body<OpenAnswer>(rb)];
     expect(answers.filter((answer) => answer.ok && answer.created === true)).toHaveLength(1);
-    expect(answers.filter((answer) => !answer.ok && answer.reason === 'feature_taken')).toHaveLength(1);
+    expect(answers.filter((answer) => 'reason' in answer && answer.reason === 'feature_taken')).toHaveLength(1);
     expect(await prisma.threadWorktree.count({ where: { repoId: world.repoId, feature: 'f' } })).toBe(1);
   });
 

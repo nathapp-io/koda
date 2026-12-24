@@ -63,7 +63,7 @@ describe('EnrollmentService', () => {
     repo.consumeEnrollment.mockResolvedValue({ id: 'e1', labels: [], createdById: 'u1' });
     repo.createRunner.mockImplementation(async (d) => ({ id: 'r1', ...d }));
     let capturedActor: ReturnType<typeof currentActor>;
-    mockAuditRecorder.record.mockImplementation(async () => { capturedActor = currentActor(); });
+    vi.mocked(mockAuditRecorder.record).mockImplementation(async () => { capturedActor = currentActor(); });
 
     await service.enroll(body as never);
 

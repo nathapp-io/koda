@@ -10,6 +10,7 @@ import { RepoCheckException } from '../git-broker/repo-check.exception';
 import { FlowMockRefsService } from './flow-mock-refs.service';
 import { buildStepDispatch } from './flow-step-dispatch';
 import { testFleetConfig } from '../../common/test-helpers/fleet-config';
+import type { FleetActivityService } from '../activity/fleet-activity.service';
 
 const NOW = new Date('2026-11-07T12:30:00Z');
 const APPROVED_AT = new Date('2026-11-07T12:00:00Z');
@@ -26,7 +27,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'REQUEST', approverId: 'u1',
   approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
-  endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], ...over,
+  endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], setSha: 's1', ...over,
 });
 /** The verdict a PRD_REVIEW job returns: its findings and the edits it wants applied. */
 const verdict = (findings: unknown[], prdEdits: unknown[] = [EDIT]): string =>
@@ -96,7 +97,7 @@ function build(opts: Options = {}) {
     findReviewRepo: vi.fn(async () => ({ id: row.repoId, owner: 'o', name: 'r', githubInstallationId: 1n })),
   };
   const threads = { lockForFlowTransition: vi.fn(async () => { assertTx(); return { publishedSha: row.specSha }; }) };
-  const activity = { record: vi.fn(async () => { assertTx(); }) };
+  const activity = { record: vi.fn(async (..._args: Parameters<FleetActivityService['record']>) => { assertTx(); }) };
   const audit = { record: vi.fn(async () => { assertTx(); }) };
   const txManager = { run: vi.fn(async <T>(fn: () => Promise<T>) => {
     expect(inTransaction).toBe(false);
@@ -150,7 +151,7 @@ describe('FleetFlowAdvanceService PRD edit dispatch', () => {
     const service = new FleetFlowAdvanceService(
       {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       { dispatch } as never, {} as never, {} as never, {} as never, {} as never, testFleetConfig(),
-      {} as never, {} as never, {} as never,
+      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
     );
     const invoke = service as unknown as {
       dispatchStep(pass: {
@@ -223,7 +224,7 @@ describe('FleetFlowAdvanceService.advance PRD edits', () => {
   it('AC-9: keeps an accepted finding whose summary carries a lone surrogate', async () => {
     const h = build({
       planCount: 2,
-      latest: { agentResult: { status: 'completed', output: verdict([{ id: 'F1', class: 'minor', summary: 'bad \uD800 text', fix: 'fix' }]) } },
+      latest: { agentResult: { status: 'completed', output: verdict([{ id: 'F1', class: 'minor', summary: 'bad \uD800 text', fix: 'fix' }]), truncated: false, deniedAsks: [], deniedAsksTruncated: false } },
     });
     await h.service.advance('flow-1', NOW);
     expect(h.calls.applyPrdEdits).toHaveBeenCalledExactlyOnceWith(h.row, {
@@ -237,7 +238,7 @@ describe('FleetFlowAdvanceService.advance PRD edits', () => {
   it('AC-9: keeps an accepted finding whose summary carries a NUL, and the flow still reaches RUN', async () => {
     const h = build({
       planCount: 2,
-      latest: { agentResult: { status: 'completed', output: verdict([{ id: 'F1', class: 'minor', summary: 'bad \u0000 text', fix: 'fix' }]) } },
+      latest: { agentResult: { status: 'completed', output: verdict([{ id: 'F1', class: 'minor', summary: 'bad \u0000 text', fix: 'fix' }]), truncated: false, deniedAsks: [], deniedAsksTruncated: false } },
     });
     h.steps.recordPrdEdits.mockImplementation(async (_flowId, _featureId, jobId) => {
       h.row.features[0].prdEditsJobId = jobId;
@@ -269,7 +270,7 @@ describe('FleetFlowAdvanceService.advance PRD edits', () => {
     expect(h.flows.stop).toHaveBeenCalledExactlyOnceWith('flow-1', 'calls_failed', NOW, 'PRD_REVIEW edits: prd.json unreadable');
     expect(h.steps.recordPrdEdits).not.toHaveBeenCalled();
   });
-  it.each([{ state: 'STOPPED' }, { approvedAt: NOW }])(
+  it.each<Partial<FleetFlowRecord>>([{ state: 'STOPPED' }, { approvedAt: NOW }])(
     'AC-12: records nothing when the flow is no longer live after the commit: %j', async (changed) => {
       const h = build({ locks: [{}, changed] });
       await h.service.advance('flow-1', NOW);

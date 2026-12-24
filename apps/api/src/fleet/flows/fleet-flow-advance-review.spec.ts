@@ -33,7 +33,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'REQUEST', approverId: 'u1',
   approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
   endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT,
-  features: [feature({ state: 'RUNNING', currentStep: 'RUN', prNumber: 12 })], ...over,
+  features: [feature({ state: 'RUNNING', currentStep: 'RUN', prNumber: 12 })], setSha: 'a'.repeat(40), ...over,
 });
 
 const job = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
@@ -118,7 +118,7 @@ function build(opts: Options = {}) {
     expect(inTransaction).toBe(true);
     return true;
   });
-  const markDispatched = vi.fn(async () => undefined);
+  const markDispatched = vi.fn(async (_claimId: string, _jobId: string) => undefined);
   /** #721: ends the job this pass dispatched when the record transaction finds the flow stopped. */
   const cancelled = { cancelled: ['j3'], requested: [], live: [], wake: [] };
   const cancelDispatchedForFlowStop = vi.fn(async () => {
@@ -145,7 +145,7 @@ function build(opts: Options = {}) {
     { reaskLocked: vi.fn(async () => record) } as never,
     { mintReadOnlyToken: vi.fn(async () => ({ token: 'test-only-token', expiresAt: NOW })), getBranchHead: vi.fn(async () => record.specSha) } as never,
     reviews as never, testFleetConfig(), { apply: vi.fn() } as never, { record: vi.fn() } as never,
-    { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never,
+    { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never, {} as never, {} as never, {} as never,
   );
   /** Every write the pass could make; each "writes nothing" claim holds over all of them. */
   const wrote = (): boolean => [
@@ -165,7 +165,7 @@ function build(opts: Options = {}) {
 }
 
 const conflicted = () => new ConflictAppException({}, 'fleet.jobs');
-const paused = () => new BudgetPausedException({ id: 'b1', scopeType: 'GLOBAL', scopeId: null, scopeKey: 'global' });
+const paused = () => new BudgetPausedException({ id: 'b1', scopeType: 'global', scopeId: null, scopeKey: 'global' });
 
 describe('FleetFlowAdvanceService.advance, REVIEW through the head claim', () => {
   it('AC-1: claims the RUN head outside the dispatch transaction', async () => {

@@ -20,6 +20,7 @@ import { grantRole } from '../../../src/permissions/test-helpers/permission-fixt
 import { PermissionCache } from '../../../src/permissions/permission-cache';
 import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
 import { FLEET_JOB_REPOSITORY, type IFleetJobRepository } from '../../../src/fleet/jobs/domain/fleet-job.domain';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 const EN_OTHER = (JSON.parse(readFileSync(join(__dirname, '../../../src/i18n/en/threads.json'), 'utf8')) as { sessionOtherPrincipal: { '409': string } }).sessionOtherPrincipal['409'];
@@ -61,7 +62,7 @@ describeIntegration('thread web trust decisions (PG, US-005)', () => {
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const fresh = (name: string): Promise<ThreadJobSeed> => seedThreadJobFor(prisma, world, runner, { feature: name });
   const pending = (s: ThreadJobSeed, row: Record<string, unknown>) =>
-    prisma.chatThread.update({ where: { id: s.threadId }, data: { pendingApprovals: [row] } });
+    prisma.chatThread.update({ where: { id: s.threadId }, data: { pendingApprovals: [row as object] } });
   const decide = (s: ThreadJobSeed, body: unknown) =>
     request(server).post(`/api/projects/web/threads/${s.threadId}/approvals/req1`).set(auth(world.tokens.dev)).send(body as object);
   /** A workspace thread owned by the agent with a RUNNING session, holding `row` as its pending approval. */
@@ -69,13 +70,13 @@ describeIntegration('thread web trust decisions (PG, US-005)', () => {
     const thread = await prisma.chatThread.create({
       data: {
         kind: 'WORKSPACE', projectId: world.projectId, repoId: null, baseRef: null, feature: null, title: 'Workspace trust',
-        createdById: agent.id, createdByType: 'AGENT', backend: { kind: 'native', model: 'm1' }, skills: [], pendingApprovals: [row],
+        createdById: agent.id, createdByType: 'AGENT', backend: { kind: 'native', model: 'm1' }, skills: [], pendingApprovals: [row as object],
       },
     });
     const wr = await prisma.runner.create({
       data: {
         name: `trust-ws-${thread.id}`, apiKeyHash: `trust-ws-${thread.id}`, os: 'linux', arch: 'x64', labels: [], capacity: 1,
-        capabilities: { ...FLEET_CAPS, threadWrite: true }, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `trust-ws-${thread.id}`,
+        capabilities: { ...FLEET_CAPS, threadWrite: true } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `trust-ws-${thread.id}`,
         enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
       },
     });

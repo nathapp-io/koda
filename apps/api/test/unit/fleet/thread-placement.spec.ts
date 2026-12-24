@@ -28,7 +28,7 @@ const job = (overrides: Record<string, unknown> = {}): PlacementJob => ({
 const threadJob = (overrides: Record<string, unknown> = {}) => job({
   command: 'THREAD', thread: { backend: { kind: 'native' }, enabled: true }, ...overrides,
 });
-const load = (overrides: Record<string, unknown> = {}): RunnerLoad => ({ active: 0, repoIds: new Set<string>(), ...overrides } as RunnerLoad);
+const load = (overrides: Record<string, unknown> = {}): RunnerLoad => ({ active: 0, repoIds: new Set<string>(), projectIds: new Set<string>(), rawProjectIds: new Set<string>(), ...overrides } as RunnerLoad);
 const misfit = (j: PlacementJob, r: PlacementRunner, l = EMPTY_LOAD) => firstMisfit(j, r, l, NOW, 90);
 const threadCaps = (threadBackends: { native: string[]; acp: string[] }) => capabilities({ threadBackends });
 

@@ -18,6 +18,7 @@ import { bootHttpApp } from '../../helpers/http-app';
 import { FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { seedFleetAsk, type SeedFleetAskSpec } from '../../helpers/fleet-ask-fixtures';
 import { fixtureDb } from '../../helpers/action-context';
+import type { PendingCount } from '../../../src/fleet/approvals/domain/approval.domain';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeDb = canRunDbTests() ? describe : describe.skip;

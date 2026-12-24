@@ -10,7 +10,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
  *
  * Run: cd apps/api && bun run test:db:up && bun run test:scoped test/integration/fleet/thread-approval-decision-http-boundary.integration.spec.ts
  */
-import type { FastifyInstance, HTTPMethods } from 'fastify';
+import type { FastifyServer, InjectMethod } from '../../helpers/fastify-server';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
@@ -21,6 +21,7 @@ import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, TEST_PASSWORD } from '../../helpers/http-app';
 import { FLEET_CAPS } from '../../helpers/fleet-fixtures';
 import { fixtureDb } from '../../helpers/action-context';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -30,7 +31,7 @@ const LONGEST_ID = 'r'.repeat(128);
 
 describeIntegration('fleet thread approval decision HTTP boundary (PG, US-008)', () => {
   let app: NathApplication;
-  let http: FastifyInstance;
+  let http: FastifyServer;
   let db: PrismaClient;
   let projectId: string;
   let repoId: string;
@@ -43,7 +44,7 @@ describeIntegration('fleet thread approval decision HTTP boundary (PG, US-008)',
   let n = 0;
 
   /** One request through the real Fastify/Nest pipeline, as the audit suites do (no socket, no proxy). */
-  const api = async (method: HTTPMethods, url: string, status: number, payload?: object, token?: string): Promise<{ statusCode: number; body: string }> => {
+  const api = async (method: InjectMethod, url: string, status: number, payload?: object, token?: string): Promise<{ statusCode: number; body: string }> => {
     const response = await http.inject({
       method, url, ...(payload === undefined ? {} : { payload }),
       headers: token ? { authorization: `Bearer ${token}` } : {},
@@ -56,7 +57,7 @@ describeIntegration('fleet thread approval decision HTTP boundary (PG, US-008)',
   beforeAll(async () => {
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: true, ownerEmail: null, listen: false });
-    http = app.getHttpAdapter().getInstance<FastifyInstance>();
+    http = app.getHttpAdapter().getInstance();
     db = fixtureDb(app);
     app.get<IFleetConfig>(FLEET_CFG).threadsEnabled = true;
 
@@ -85,7 +86,7 @@ describeIntegration('fleet thread approval decision HTTP boundary (PG, US-008)',
     runnerId = (await db.runner.create({
       data: {
         name: 'boundary-runner', apiKeyHash: 'boundary-runner-hash', os: 'linux', arch: 'x64', labels: [], capacity: 2,
-        capabilities: { ...FLEET_CAPS, threadWrite: true }, daemonVersion: '0.1.0', protocolVersion: 4, bootId: 'boundary-boot',
+        capabilities: { ...FLEET_CAPS, threadWrite: true } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0', protocolVersion: 4, bootId: 'boundary-boot',
         enabled: true, lastSeenAt: new Date(), createdById: rootId,
       },
     })).id;
@@ -95,7 +96,7 @@ describeIntegration('fleet thread approval decision HTTP boundary (PG, US-008)',
     await app?.close();
   });
 
-  const pending = (requestId: string): Record<string, unknown> => ({
+  const pending = (requestId: string) => ({
     requestId, tool: 'bash', summary: 'Run the test suite', command: 'bun run test', expiresAt: EXPIRES_AT,
   });
 

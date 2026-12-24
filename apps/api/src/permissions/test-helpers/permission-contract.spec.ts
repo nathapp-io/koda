@@ -105,31 +105,31 @@ describe('permission contract checker', () => {
   });
 
   it('requires a guard only when a route is guard-enforced', () => {
-    const catalog = [{ key: 'k.one' }] as const;
+    const catalog = [entry('k.one', false)];
     contains(findContractViolations(declarations({ routes: [route(['k.one'], 'guard', false)] }), catalog, new Set()), { kind: 'guard-missing', route: 'GET /x' });
     expect(findContractViolations(declarations({ routes: [route(['k.one'], 'service', false)] }), catalog, new Set()).some(({ kind }) => kind === 'guard-missing')).toBe(false);
   });
 
   it('reports exactly the catalog key not declared by a route', () => {
-    const violations = findContractViolations(declarations({ routes: [route(['k.one'])] }), [{ key: 'k.one' }, { key: 'k.two' }], new Set());
+    const violations = findContractViolations(declarations({ routes: [route(['k.one'])] }), [entry('k.one', false), entry('k.two', false)], new Set());
     expect(asSet(violations)).toEqual(new Set([JSON.stringify({ kind: 'unused-key', key: 'k.two' })]));
   });
 
   it('still checks unused catalog keys when a route lacks Requires metadata', () => {
-    const violations = findContractViolations(declarations({ routes: [route(undefined)] }), [{ key: 'k.one' }, { key: 'k.two' }], new Set());
+    const violations = findContractViolations(declarations({ routes: [route(undefined)] }), [entry('k.one', false), entry('k.two', false)], new Set());
     contains(violations, { kind: 'unused-key', key: 'k.one' });
     contains(violations, { kind: 'unused-key', key: 'k.two' });
   });
 
   it('exempts pending keys until declared, then reports the pending declaration', () => {
-    const catalog = [{ key: 'k.one' }, { key: 'k.two' }] as const;
+    const catalog = [entry('k.one', false), entry('k.two', false)];
     const pending = new Set(['k.two']);
     expect(findContractViolations(declarations({ routes: [route(['k.one'])] }), catalog, pending)).toEqual([]);
     contains(findContractViolations(declarations({ routes: [route(['k.one', 'k.two'])] }), catalog, pending), { kind: 'pending-key-declared', source: 'GET /x', key: 'k.two' });
   });
 
   it('counts tools and system writers as declarations', () => {
-    expect(findContractViolations(declarations({ tools: [{ tool: 'koda_x', key: 'k.one' }], systemWriters: [{ writer: 'XSweeper', key: 'k.two' }] }), [{ key: 'k.one' }, { key: 'k.two' }], new Set())).toEqual([]);
+    expect(findContractViolations(declarations({ tools: [{ tool: 'koda_x', key: 'k.one' }], systemWriters: [{ writer: 'XSweeper', key: 'k.two' }] }), [entry('k.one', false), entry('k.two', false)], new Set())).toEqual([]);
   });
 
   /**

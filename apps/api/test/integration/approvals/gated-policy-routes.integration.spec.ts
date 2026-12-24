@@ -22,7 +22,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
   const remove = (id: string, token = agent.apiKey) => request(server()).delete(`/api/approval-policies/${id}`).set('Authorization', `Bearer ${token}`);
   const approve = async (id: string) => request(server()).post(`/api/approvals/${id}/decisions`).set('Authorization', `Bearer ${world.tokens.root}`).send({ decision: 'approve' }).expect(200);
   const decide = async (res: { body: { data: { id: string } } }) => approve(res.body.data.id);
-  const makePolicy = (extra: object = {}) => ({ permissionPattern: 'label.delete', appliesTo: { kind: 'type', principalType: 'USER' }, mode: 'agent', ...extra });
+  const makePolicy = (extra: object = {}) => ({ permissionPattern: 'label.delete', appliesTo: { kind: 'type', principalType: 'USER' }, mode: 'agent' as const, ...extra });
   const message = (key: string, status: string) => {
     const catalog = JSON.parse(readFileSync(join(__dirname, '../../../src/i18n/en/approvals.json'), 'utf8')) as Record<string, Record<string, string>>;
     return catalog[key]?.[status];

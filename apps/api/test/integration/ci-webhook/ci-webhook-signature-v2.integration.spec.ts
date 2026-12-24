@@ -16,7 +16,6 @@
  */
 import { createHmac } from 'node:crypto';
 import request from 'supertest';
-import type { FastifyInstance } from 'fastify';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -86,7 +85,7 @@ describeIntegration('CI webhook v2-only delivery over HTTP (US-005)', () => {
     signature: string,
     payload?: Buffer,
   ) =>
-    app.getHttpAdapter().getInstance<FastifyInstance>().inject({
+    app.getHttpAdapter().getInstance().inject({
       method: 'POST',
       url: ROUTE,
       headers: {

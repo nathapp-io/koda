@@ -4,6 +4,9 @@ import type { IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import type { RunnerNotifier } from '../jobs/runner-notifier';
 import type { SyncResponse } from '../common/protocol';
 import { SyncService } from './sync.service';
+import type { CommandAckProcessor } from './command-ack.processor';
+import type { PlacementService } from '../jobs/placement.service';
+import type { ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 
 // A current runner reports its idle thread sessions; the release tests need one to release.
 const base = { protocolVersion: 4, bootId: 'b1', daemonVersion: '1', freeSlots: 0, jobs: [], commandAcks: [], idleThreadSessions: 1 };
@@ -22,9 +25,9 @@ function harness(pressure?: number) {
   repository.findById.mockResolvedValue({ state: 'QUEUED' } as never);
   const notifier = createMock<RunnerNotifier>();
   const service = new SyncService(
-    repository, createMock(), createMock({ process: async () => ({ live: [] }) }), createMock({ fillRunnerThreads: async () => pressure ? { jobId: 'j1', capacity: pressure } : undefined }), createMock(), notifier,
+    repository, createMock(), createMock<CommandAckProcessor>({ process: async () => ({ live: [] }) }), createMock<PlacementService>({ fillRunnerThreads: async () => pressure ? { jobId: 'j1', capacity: pressure } : undefined }), createMock(), notifier,
     { syncWaitMs: 5_000 }, createMock(), createMock(), createMock(), createMock(), createMock(),
-    createMock(), createMock({ archivedThreadIds: async () => [] }), createMock(), createMock(),
+    createMock(), createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }), createMock(), createMock(),
     createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
   );
   return {

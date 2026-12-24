@@ -2,6 +2,7 @@ import { DASH_NOW, DASH_THRESHOLDS, dashCaps, dashJob, dashRunner, secAgo } from
 import type { RunnerLoad } from '../jobs/placement-rules';
 import { DryRunInput, jobUnplaceableItems } from './attention-unplaceable';
 import type { DashboardRunnerRow } from './dashboard.types';
+import type { RunnerCapabilities } from '../common/protocol';
 
 const QUEUED = dashJob({ state: 'QUEUED', runnerId: null, assignedAt: null, startedAt: null, lastHeartbeatAt: null, queuedAt: secAgo(120) });
 const NO_PAUSE = { runnerPaused: () => false, match: () => null };
@@ -21,7 +22,7 @@ describe('job_unplaceable (S2b (c) §2.3)', () => {
    * The turn carries what placement needs (backend, action, kind, mode); the kill switch comes from the config.
    */
   const THREAD_TURN = { backend: { kind: 'native', model: 'm1' }, action: 'SESSION', kind: 'REPO', mode: 'read', images: false, worktreeCount: 0 } as const;
-  const THREAD = { ...QUEUED, command: 'THREAD', threadTurn: THREAD_TURN };
+  const THREAD = { ...QUEUED, command: 'THREAD' as const, threadTurn: THREAD_TURN };
   /** A protocol-4 runner that offers the backend and has a free thread slot. */
   const threadHost = (over: Partial<DashboardRunnerRow> = {}) => dashRunner({
     protocolVersion: 4, threadCapacity: 2, capabilities: dashCaps({ threadBackends: { native: ['m1'], acp: [] } }), ...over,
@@ -70,7 +71,7 @@ describe('job_unplaceable (S2b (c) §2.3)', () => {
   });
 
   it('#746: names thread_worktrees for a queued read turn of a PROJECT thread with open worktrees', () => {
-    const caps = { threadBackends: { native: ['m1'], acp: [] }, projectThreads: true } as const;
+    const caps = { threadBackends: { native: ['m1'], acp: [] }, projectThreads: true } satisfies Partial<RunnerCapabilities>;
     const turn = (worktreeCount: number) => [{ ...THREAD, threadTurn: { ...THREAD_TURN, kind: 'PROJECT' as const, worktreeCount } }];
     const without = [threadHost({ capabilities: dashCaps(caps) })];
     expect(only({ queued: turn(1), runners: without }).item).toMatchObject({
@@ -139,7 +140,7 @@ describe('job_unplaceable (S2b (c) §2.3)', () => {
   });
 
   it('reports waiting_capacity (warning) when every runner is busy', () => {
-    const loads = new Map([['r1', { active: 1, repoIds: new Set(['other']) }]]);
+    const loads = new Map([['r1', { active: 1, repoIds: new Set(['other']), projectIds: new Set<string>(), rawProjectIds: new Set<string>() }]]);
     expect(only({ loads }).item).toMatchObject({ verdict: 'waiting_capacity', severity: 'warning', reasons: [{ runnerName: 'wk-mac', reason: 'capacity' }] });
   });
 

@@ -7,6 +7,7 @@ type OpenApiOperation = {
 };
 type OpenApiDocument = {
   paths: Record<string, Record<string, OpenApiOperation>>;
+  components: { schemas: Record<string, { properties?: Record<string, unknown> }> };
 };
 
 const openapi = JSON.parse(

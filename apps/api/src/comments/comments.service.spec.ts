@@ -297,7 +297,7 @@ describe('CommentsService', () => {
   };
   const mockAudit = {
     record: vi.fn(async () => undefined),
-    audited: vi.fn(async <T>(fn: () => Promise<T>) => fn()),
+    audited: vi.fn(async <T>(fn: () => Promise<T>, _entriesOf?: (result: T) => unknown) => fn()),
   };
 
   beforeEach(async () => {

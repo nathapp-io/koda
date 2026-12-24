@@ -5270,7 +5270,7 @@ describeIntegration('API Integration Tests', () => {
     });
 
     it('US-007 AC-3: refuses to run when the latest plan failed, even after an earlier completed plan', async () => {
-      const thread = body<{ id: string; specPath: string }>(await createThread('run-failed-plan').expect(201));
+      const thread = body<{ id: string; repoId: string; specPath: string }>(await createThread('run-failed-plan').expect(201));
       await db().threadWorktree.updateMany({ where: { threadId: thread.id }, data: { specPublished: true } });
       await db().fleetJob.create({ data: {
         projectId: world.projectId, repoId: thread.repoId, ref: 'feat/run-failed-plan', command: 'PLAN', feature: 'run-failed-plan',
@@ -6093,7 +6093,7 @@ describeIntegration('API Integration Tests', () => {
         roles: { reviewer: 'acp:claude', supervisor: 'native:fast' }, costCapUsd: 25,
         handoff: { feature: handoffFeature, headSha, record: handoffRecord },
       });
-      const post = (body: unknown) => request(httpServer).post('/api/fleet/flows')
+      const post = (body: object) => request(httpServer).post('/api/fleet/flows')
         .set('Authorization', `Bearer ${world.tokens.dev}`).send(body);
       const flowsOn = (branch: string) => db().fleetFlow.count({ where: { repoId: world.repoId, branch } });
 

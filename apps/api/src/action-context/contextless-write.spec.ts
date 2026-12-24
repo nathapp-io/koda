@@ -84,7 +84,7 @@ describe('contextlessWriteHandler', () => {
           actor = currentContext()?.actor;
           resolve('created');
         },
-      }));
+      }) as unknown as PromiseLike<unknown>);
 
       await expect(contextlessWriteHandler('record')({ model: 'User', operation: 'create', args: {}, query }))
         .resolves.toBe('created');

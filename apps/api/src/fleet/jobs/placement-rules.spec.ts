@@ -8,6 +8,7 @@ import {
   servesThreadBackend, threadCapabilityMisfit,
 } from './placement-rules';
 import type { ThreadAssign, ThreadImageRef } from '../common/thread-jobs';
+import type { ThreadBackends } from '../common/thread-jobs';
 
 const NOW = new Date('2026-10-01T12:00:00.000Z');
 const cred = (over: Record<string, unknown> = {}) => ({ providerId: 'deepseek', available: true, stored: null, ambient: false, ...over });
@@ -167,8 +168,8 @@ describe('placement rules (spec §4)', () => {
 
   it('reports busy_repo before capacity, and capacity when full', () => {
     expect(misfit(job(), runner({ capacity: 2 }), { active: 1, repoIds: new Set(['repo-1']), projectIds: new Set(), rawProjectIds: new Set() })).toBe('busy_repo');
-    expect(misfit(job(), runner({ capacity: 2 }), { active: 2, repoIds: new Set(['other']) })).toBe('capacity');
-    expect(misfit(job(), runner({ capacity: 2 }), { active: 1, repoIds: new Set(['other']) })).toBeNull();
+    expect(misfit(job(), runner({ capacity: 2 }), { active: 2, repoIds: new Set(['other']), projectIds: new Set<string>(), rawProjectIds: new Set<string>() })).toBe('capacity');
+    expect(misfit(job(), runner({ capacity: 2 }), { active: 1, repoIds: new Set(['other']), projectIds: new Set<string>(), rawProjectIds: new Set<string>() })).toBeNull();
   });
 
   it('skips the needs check for a profile the runner does not know (repo-provided, spec §2.1)', () => {
@@ -213,10 +214,10 @@ describe('placement rules (spec §4)', () => {
   });
 
   it('orders by fewest active jobs, then oldest lastSeenAt, then id', () => {
-    const a = { runner: runner({ id: 'a', lastSeenAt: new Date(3) }), load: { active: 1, repoIds: new Set<string>() } };
-    const b = { runner: runner({ id: 'b', lastSeenAt: new Date(2) }), load: { active: 0, repoIds: new Set<string>() } };
-    const c = { runner: runner({ id: 'c', lastSeenAt: new Date(1) }), load: { active: 0, repoIds: new Set<string>() } };
-    const d = { runner: runner({ id: 'd', lastSeenAt: new Date(1) }), load: { active: 0, repoIds: new Set<string>() } };
+    const a = { runner: runner({ id: 'a', lastSeenAt: new Date(3) }), load: { ...EMPTY_LOAD, active: 1 } };
+    const b = { runner: runner({ id: 'b', lastSeenAt: new Date(2) }), load: { ...EMPTY_LOAD, active: 0 } };
+    const c = { runner: runner({ id: 'c', lastSeenAt: new Date(1) }), load: { ...EMPTY_LOAD, active: 0 } };
+    const d = { runner: runner({ id: 'd', lastSeenAt: new Date(1) }), load: { ...EMPTY_LOAD, active: 0 } };
     expect(orderCandidates([a, b, d, c]).map((x) => x.runner.id)).toEqual(['c', 'd', 'b', 'a']);
   });
 
@@ -250,8 +251,8 @@ describe('placement rules (spec §4)', () => {
       expect(misfit(cfg(), { ...ok, enabled: false })).toBe('disabled');
       expect(misfit(cfg(), { ...ok, lastSeenAt: new Date(NOW.getTime() - 91_000) })).toBe('offline');
       expect(misfit(cfg({ selectorLabels: ['mac'] }), ok)).toBe('labels');
-      expect(misfit(cfg(), ok, { active: 0, repoIds: new Set(['repo-1']) })).toBe('busy_repo');
-      expect(misfit(cfg(), ok, { active: 1, repoIds: new Set(['other']) })).toBe('capacity');
+      expect(misfit(cfg(), ok, { active: 0, repoIds: new Set(['repo-1']), projectIds: new Set<string>(), rawProjectIds: new Set<string>() })).toBe('busy_repo');
+      expect(misfit(cfg(), ok, { active: 1, repoIds: new Set(['other']), projectIds: new Set<string>(), rawProjectIds: new Set<string>() })).toBe('capacity');
     });
 
     it('carries the command through toPlacementJob', () => {
@@ -283,10 +284,10 @@ describe('THREAD placement (US-006)', () => {
   });
   it('fits THREAD despite finite capacity, same-repo load, and broken interaction/sandbox', () => {
     const capsWithIssues = caps({ threadBackends: { native: ['m1'], acp: [] }, interaction: TG_FAILED, sandbox: { available: false, probedAt: 'x' } });
-    expect(misfit(threadJob(), threadRunner({ capabilities: capsWithIssues }), { active: 1, repoIds: new Set(['repo-1']), threads: 0 })).toBeNull();
+    expect(misfit(threadJob(), threadRunner({ capabilities: capsWithIssues }), { active: 1, repoIds: new Set(['repo-1']), threads: 0, projectIds: new Set<string>(), rawProjectIds: new Set<string>() })).toBeNull();
   });
   it('reports thread capacity after backend fit', () => {
-    expect(misfit(threadJob(), threadRunner(), { active: 0, repoIds: new Set(), threads: 2 })).toBe('thread_capacity');
+    expect(misfit(threadJob(), threadRunner(), { active: 0, repoIds: new Set(), threads: 2, projectIds: new Set<string>(), rawProjectIds: new Set<string>() })).toBe('thread_capacity');
   });
   it.each([
     [{ kind: 'native', model: 'm2' }, { native: ['m1'], acp: [] }],
@@ -309,7 +310,7 @@ describe('PROJECT thread placement (US-005)', () => {
   const threadRunner = (over: Partial<RunnerCapabilities> = {}, runnerOver: Partial<PlacementRunner> = {}) => runner({
     protocolVersion: 4, threadCapacity: 2, capabilities: caps({ threadBackends: { native: ['m1'], acp: [] }, ...over }), ...runnerOver,
   });
-  const freeCapacity = { active: 0, repoIds: new Set<string>(), threads: 0 };
+  const freeCapacity = EMPTY_LOAD;
 
   it('AC-8: reports project_threads for a PROJECT thread on a runner without projectThreads', () => {
     expect(misfit(threadJob('PROJECT', 'm1'), threadRunner(), freeCapacity)).toBe('project_threads');
@@ -372,7 +373,7 @@ describe('ACP thread placement on every kind (thread-agents-modes US-001)', () =
 
   it('US-002 AC-1..6: admits keyed model efforts only with a confirmed offer, while preserving unkeyed and inherited model rules', () => {
     const offer = { agent: 'cursor' as const, launchable: true, loggedIn: true, models: ['gpt-5.5', 'constructor'], efforts: [] };
-    const backends = { native: [], acp: ['cursor'], acpOffers: [offer] };
+    const backends: ThreadBackends = { native: [], acp: ['cursor'], acpOffers: [offer] };
     const efforts = { cursor: { 'gpt-5.5': ['low', 'high'] } };
     expect(servesThreadBackend(backends, { kind: 'acp', agent: 'cursor', model: 'gpt-5.5', effort: 'high' }, undefined, efforts)).toBe(true);
     expect(servesThreadBackend(backends, { kind: 'acp', agent: 'cursor', model: 'gpt-5.5', effort: 'medium' }, undefined, efforts)).toBe(false);
@@ -426,7 +427,7 @@ describe('ACP thread placement on every kind (thread-agents-modes US-001)', () =
 
 describe('evaluateRunners (S2b (c) §2.3)', () => {
   it('returns one verdict per runner, applying each runner pause and load', () => {
-    const loads = new Map([['r2', { active: 1, repoIds: new Set(['other-repo']) }]]);
+    const loads = new Map([['r2', { ...EMPTY_LOAD, active: 1, repoIds: new Set(['other-repo']) }]]);
     const out = evaluateRunners(job(), [runner({ id: 'r1' }), runner({ id: 'r2' }), runner({ id: 'r3' })], loads, (id) => id === 'r3', NOW, 90);
     expect(out.map((v) => [v.runner.id, v.reason])).toEqual([['r1', null], ['r2', 'capacity'], ['r3', 'budget_paused']]);
     expect(out[2].runner.budgetPaused).toBe(true);
@@ -592,7 +593,7 @@ describe('firstMisfit with a provider-vault runner (C10)', () => {
 
 describe('workspace placement AC-2/3/4', () => {
   const workspace = job({ command: 'THREAD', thread: { kind: 'WORKSPACE', enabled: true, backend: { kind: 'native', model: 'm1' } } });
-  const host = (workspaceThreads?: boolean) => runner({ protocolVersion: 4, threadCapacity: 2, capabilities: caps({ projectThreads: true, workspaceThreads, threadBackends: { native: ['m1'], acp: [] } }) });
+  const host = (workspaceThreads?: true) => runner({ protocolVersion: 4, threadCapacity: 2, capabilities: caps({ projectThreads: true, workspaceThreads, threadBackends: { native: ['m1'], acp: [] } }) });
   it('requires workspaceThreads', () => expect(misfit(workspace, host())).toBe('workspace_threads'));
   it('fits a workspace host', () => expect(misfit(workspace, host(true))).toBeNull());
   it('keeps workspace_threads recoverable', () => expect((PERMANENT_MISFITS as ReadonlySet<string>).has('workspace_threads')).toBe(false));
@@ -645,7 +646,7 @@ describe('servesThreadBackend (#399)', () => {
   it('AC-12: admits an automatic native backend when only the catalog is non-empty', () => {
     expect(servesThreadBackend({ native: [], acp: [] }, { kind: 'native' }, ['zai/glm-5'])).toBe(true);
   });
-  const backends = { native: ['opencode-go/deepseek-v4.1-flash'], acp: ['claude'] };
+  const backends: ThreadBackends = { native: ['opencode-go/deepseek-v4.1-flash'], acp: ['claude'] };
   it('a native backend without a model takes any native model the runner offers', () => {
     expect(servesThreadBackend(backends, { kind: 'native' })).toBe(true);
   });

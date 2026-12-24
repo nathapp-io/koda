@@ -8,6 +8,7 @@ import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { FLEET_CAPS, seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 interface Pending { id: string; permissionKey: string; projectId: string }
@@ -31,7 +32,7 @@ describeIntegration('gated project thread publish and discard routes', () => {
   const thread = async () => {
     const runner = await db.runner.create({ data: {
       name: `gated-thread-runner-${++n}`, apiKeyHash: `gated-thread-hash-${n}`, os: 'linux', arch: 'x64', labels: [], capacity: 2,
-      capabilities: { ...FLEET_CAPS, threadWrite: true }, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `gated-thread-boot-${n}`,
+      capabilities: { ...FLEET_CAPS, threadWrite: true } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `gated-thread-boot-${n}`,
       enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
     } });
     return db.chatThread.create({ data: {

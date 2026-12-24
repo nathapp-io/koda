@@ -39,7 +39,7 @@ describe('TwoFactorController', () => {
 
   beforeEach(() => {
     twoFactor = {
-      status: vi.fn(async (): Promise<TwoFactorStatusDto> => ({ enabled: false, available: true, recoveryCodesRemaining: 0 })),
+      status: vi.fn(async (): Promise<TwoFactorStatusDto> => ({ enabled: false, available: true, recoveryCodesRemaining: 0, required: false })),
       setup: vi.fn(async (): Promise<TwoFactorSetupDto> => ({
         secret: 'AVTXUTQZEFDAEY32D4FA4CTDIBNDSGZKDFRCGGSILRQSULJYGMZA',
         otpauthUrl: 'otpauth://totp/Koda:u1%40example.test?secret=X',
@@ -56,7 +56,7 @@ describe('TwoFactorController', () => {
     const result = await controller.status(user);
 
     expect(result).toBeInstanceOf(JsonResponse);
-    expect(result.data).toEqual({ enabled: false, available: true, recoveryCodesRemaining: 0 });
+    expect(result.data).toEqual({ enabled: false, available: true, recoveryCodesRemaining: 0, required: false });
     expect(twoFactor.status.mock.calls).toEqual([['u1']]);
   });
 
@@ -83,7 +83,7 @@ describe('TwoFactorController', () => {
   });
 
   it('declares the implicit read key on GET behind RequiresGuard', () => {
-    const handler = TwoFactorController.prototype.status as unknown as object;
+    const handler = TwoFactorController.prototype.status;
 
     expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({
       keys: ['auth.twoFactor.read'], mode: 'all', enforcedBy: 'guard',
@@ -94,7 +94,7 @@ describe('TwoFactorController', () => {
   });
 
   it('declares the implicit manage key on setup behind RequiresGuard and CurrentPasswordGuard', () => {
-    const handler = TwoFactorController.prototype.setup as unknown as object;
+    const handler = TwoFactorController.prototype.setup;
 
     expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({
       keys: ['auth.twoFactor.manage'], mode: 'all', enforcedBy: 'guard',
@@ -107,7 +107,7 @@ describe('TwoFactorController', () => {
   });
 
   it('declares the implicit manage key on enable behind RequiresGuard only', () => {
-    const handler = TwoFactorController.prototype.enable as unknown as object;
+    const handler = TwoFactorController.prototype.enable;
 
     expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({
       keys: ['auth.twoFactor.manage'], mode: 'all', enforcedBy: 'guard',
@@ -136,14 +136,14 @@ describe('TwoFactorController', () => {
   });
 
   it('AC-11: enable carries the login throttle limit and window', () => {
-    const handler = TwoFactorController.prototype.enable as unknown as object;
+    const handler = TwoFactorController.prototype.enable;
 
     expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(AUTH_LOGIN_LIMIT);
     expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
   });
 
   it('AC-12: setup carries the login throttle limit and window', () => {
-    const handler = TwoFactorController.prototype.setup as unknown as object;
+    const handler = TwoFactorController.prototype.setup;
 
     expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(AUTH_LOGIN_LIMIT);
     expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
@@ -152,14 +152,14 @@ describe('TwoFactorController', () => {
   });
 
   it('AC-9: disable carries the login throttle limit and window', () => {
-    const handler = TwoFactorController.prototype.disable as unknown as object;
+    const handler = TwoFactorController.prototype.disable;
 
     expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(AUTH_LOGIN_LIMIT);
     expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
   });
 
   it('AC-5: disable orders RequiresGuard, CurrentPasswordGuard, step-up fence and core force guard', async () => {
-    const handler = TwoFactorController.prototype.disable as unknown as object;
+    const handler = TwoFactorController.prototype.disable;
     expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({ keys: ['auth.twoFactor.manage'], mode: 'all', enforcedBy: 'guard' });
     const guards = Reflect.getMetadata(GUARDS_METADATA, handler) as unknown[];
     expect(guards).toEqual([RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard, TwoFactorForceGuard]);
@@ -182,14 +182,14 @@ describe('TwoFactorController', () => {
   });
 
   it('AC-14: POST /auth/2fa/recovery-codes carries the login throttle limit and window', () => {
-    const handler = TwoFactorController.prototype.regenerateRecoveryCodes as unknown as object;
+    const handler = TwoFactorController.prototype.regenerateRecoveryCodes;
 
     expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(AUTH_LOGIN_LIMIT);
     expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
   });
 
   it('AC-6: declares recovery codes behind RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard and TwoFactorForceGuard in order', () => {
-    const handler = TwoFactorController.prototype.regenerateRecoveryCodes as unknown as object;
+    const handler = TwoFactorController.prototype.regenerateRecoveryCodes;
 
     expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({
       keys: ['auth.twoFactor.manage'], mode: 'all', enforcedBy: 'guard',

@@ -62,8 +62,8 @@ function publishRepo(opts: Opts = {}) {
       fleetThreadTurn: { findFirst: vi.fn(async () => null), create: vi.fn(async (args: { data: unknown }) => { created.push(args); return {}; }) },
       fleetRepo: { findUnique: vi.fn(async () => ({ owner: 'acme', name: 'app' })) },
       runner: { findUnique: vi.fn(async () => runner) },
-      chatMessage: { findFirst: vi.fn(async () => null) },
-      fleetCommand: { findFirst: vi.fn(async () => (opts.activeClosed ? { id: 'close' } : null)) },
+      chatMessage: { findFirst: vi.fn(async (_query: { where: { status?: { in?: string[] } } }) => null) },
+      fleetCommand: { findFirst: vi.fn(async (_query: { where: Record<string, unknown> }) => (opts.activeClosed ? { id: 'close' } : null)) },
       // The row locks and the approved-mock read share `$queryRaw`; a lock's answer is never read.
       $queryRaw: vi.fn(async () => opts.approvedMocks ?? []),
     },

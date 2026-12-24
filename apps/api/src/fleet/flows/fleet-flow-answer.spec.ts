@@ -11,7 +11,7 @@ function record(over: Partial<FleetFlowRecord> = {}): FleetFlowRecord {
     createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01'),
     features: [{ id: 'feature-1', flowId: 'flow', position: 0, feature: 'feature', specPath: 'feature.md', dependsOn: [],
       state: 'WAITING_ANSWER', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [], questionsJobId: 'j1', questions: [{ id: '2', question: 'Q2' }, { id: '4', question: 'Q4' }] }],
-    ...over,
+    setSha: 'a'.repeat(40), ...over,
   };
 }
 

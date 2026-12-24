@@ -27,6 +27,7 @@ import { bootHttpApp } from '../../helpers/http-app';
 import { enrollRunner, FLEET_CAPS, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { putThreadLines, seedThreadJobFor, type ThreadJobSeed } from '../../helpers/thread-fixtures';
 import { resetDb } from '../../helpers/reset-db';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -37,7 +38,7 @@ const ENV = ['FLEET_ARTIFACT_DIR', 'FLEET_THREADS_ENABLED'] as const;
 const RUNNER_ORIGIN = (runnerId: string) => ({ type: 'RUNNER' as const, id: runnerId });
 
 /** The suite runner's capabilities: a native thread backend (no threadSteer), so a recovered turn can be placed. */
-const THREAD_CAPS = {
+const THREAD_CAPS: RunnerCapabilities = {
   ...FLEET_CAPS, threadWrite: true, projectThreads: true, threadModes: true, threadBackends: { native: ['m1'], acp: [] },
 };
 

@@ -42,7 +42,7 @@ describe('remaining route permission declarations', () => {
   it('AC-1: declares keys, mode and enforcement for every specified handler', () => {
     for (const [controller, name, keys, mode, enforcedBy] of declarations) {
       const handler = (controller as { prototype: Record<string, unknown> }).prototype[name];
-      expect(reflector.get<RequiresMetadata>(REQUIRES_METADATA, handler as object)).toEqual({ keys, mode, enforcedBy });
+      expect(reflector.get<RequiresMetadata>(REQUIRES_METADATA, handler as () => unknown)).toEqual({ keys, mode, enforcedBy });
     }
   });
 

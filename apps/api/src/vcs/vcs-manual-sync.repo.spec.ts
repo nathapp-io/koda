@@ -408,7 +408,7 @@ describe('VcsManualSync — a repo-bound import', () => {
     // The project also holds a repo-bound record; the project-scoped sync still targets the legacy one.
     w.answer(record({ id: 'bound-conn', fleetRepoId: OTHER_REPO_ID, fleetRepo: boundRepo({ id: OTHER_REPO_ID }) }));
     const fullSync = vi.spyOn(w.sync, 'fullSync').mockResolvedValue({
-      issuesSynced: 2, issuesSkipped: 1, createdTickets: [], errors: [],
+      issuesSynced: 2, issuesSkipped: 1, createdTickets: [], errors: [], cursor: null, capped: false,
     });
 
     const result = await w.manualSync.syncAll(PROJECT.slug);

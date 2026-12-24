@@ -1,5 +1,5 @@
 import { canRunDbTests } from '../../helpers/test-environment';
-import type { FastifyInstance, HTTPMethods } from 'fastify';
+import type { FastifyServer, InjectMethod } from '../../helpers/fastify-server';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
@@ -10,7 +10,7 @@ import { fixtureDb } from '../../helpers/action-context';
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 describeIntegration('US-007 audited roles, bindings and members', () => {
   let app: NathApplication;
-  let http: FastifyInstance;
+  let http: FastifyServer;
   let db: PrismaClient;
   let token: string;
   let adminId: string;
@@ -18,7 +18,7 @@ describeIntegration('US-007 audited roles, bindings and members', () => {
   let next = 0;
   // Inject through the real Fastify/Nest pipeline without opening a loopback socket. Environment
   // proxies and sandbox egress interception must not decide the result of these database tests.
-  const api = async <T = unknown>(method: HTTPMethods, url: string, status: number,
+  const api = async <T = unknown>(method: InjectMethod, url: string, status: number,
     payload?: Record<string, unknown>, accessToken = token): Promise<T> => {
     expect(http.server.listening).toBe(false);
     const response = await http.inject({
@@ -46,7 +46,7 @@ describeIntegration('US-007 audited roles, bindings and members', () => {
   beforeAll(async () => {
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false, ownerEmail: null, listen: false });
-    http = app.getHttpAdapter().getInstance<FastifyInstance>();
+    http = app.getHttpAdapter().getInstance();
     db = fixtureDb(app);
     const registered = await api<{ accessToken: string; user: { id: string } }>('POST', '/api/auth/register', 201, {
       email: 'audit007-owner@koda.test', name: 'Owner', password: TEST_PASSWORD,

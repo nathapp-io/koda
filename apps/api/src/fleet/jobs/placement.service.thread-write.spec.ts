@@ -50,7 +50,7 @@ function fixture(runner: PlacementRunnerRow, action: 'SESSION' | 'PUBLISH' | 'DI
     budgets as never,
     txManager as never,
     { threadsEnabled: true, runnerOfflineSec: 90 } as never,
-    { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never,
+    { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never, {} as never, {} as never,
   );
   return { service, repo };
 }

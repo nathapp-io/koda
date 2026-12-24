@@ -6,6 +6,7 @@ import type { AssistantTool, ToolContext } from './assistant-tool.types';
 import type { AssistantToolCallRecord, AssistantToolCallRepository, ToolCallContext } from './assistant-tool-call.domain';
 import type { ProjectAccessService } from '../../projects/project-access.service';
 import type { PermissionService } from '../../permissions/permission.service';
+import type { KodaUserRole } from '../../auth/principal/koda-principal.types';
 
 type Kind = NonNullable<ToolCallContext['kind']>;
 
@@ -14,7 +15,7 @@ const PROJECTS: Record<string, string> = { b: 'b-id', c: 'c-id' };
 
 interface Options {
   kind?: Kind;
-  creatorRole?: string;
+  creatorRole?: KodaUserRole;
   roles?: Record<string, string | undefined>;
   omitKind?: boolean;
 }

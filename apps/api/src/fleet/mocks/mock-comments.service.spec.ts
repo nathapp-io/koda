@@ -26,9 +26,12 @@ const asRead = (...ids: string[]): CommentRead[] => ids.map((id) => ({ id, sendS
 const unchanged = (read: readonly CommentRead[], row: MockCommentRecord) =>
   read.some(({ id, sendSeq }) => id === row.id && sendSeq === row.sendSeq);
 
+/** The stored column the record leaves out: the message that carried the comment. */
+type StoredComment = MockCommentRecord & { sentMessageId?: string | null };
+
 /** In-memory comment rows; each insert gets a later `createdAt`, so "oldest first" is decidable. */
 class FakeComments implements MockCommentRepository {
-  rows: readonly MockCommentRecord[] = [];
+  rows: readonly StoredComment[] = [];
   private nextId = 0;
 
   constructor(private readonly projectOf: (mockId: string) => string) {}
@@ -77,7 +80,7 @@ class FakeComments implements MockCommentRepository {
   async markSent(read: readonly CommentRead[], sentMessageId: string, sentAt: Date) {
     this.rows = this.rows.map((row) =>
       unchanged(read, row) && row.sentAt === null
-        ? { ...row, sentAt, sentMessageId, pendingSendId: null } as MockCommentRecord
+        ? { ...row, sentAt, sentMessageId, pendingSendId: null }
         : row,
     );
     return this.rows.filter((row) => read.some(({ id }) => id === row.id) && row.sentMessageId === sentMessageId).length;
@@ -93,22 +96,25 @@ class FakeComments implements MockCommentRepository {
   async returnChanged(commentId: string) {
     this.rows = this.rows.map((row) =>
       row.id === commentId && row.parentId === null
-        ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 } as MockCommentRecord
+        ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 }
         : row,
     );
   }
   async returnToUnsent(commentId: string) {
     this.rows = this.rows.map((row) =>
       row.id === commentId && row.parentId === null && (row.sentAt !== null || row.pendingSendId !== null)
-        ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 } as MockCommentRecord
+        ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 }
         : row,
     );
   }
+  async markDelivered(): Promise<number> {
+    throw new Error('not used by MockCommentsService');
+  }
   async unmarkForMessages(messageIds: readonly string[]) {
-    const sent = (row: MockCommentRecord) => row.sentMessageId != null && messageIds.includes(row.sentMessageId);
+    const sent = (row: StoredComment) => row.sentMessageId != null && messageIds.includes(row.sentMessageId);
     const marked = this.rows.filter(sent).length;
     this.rows = this.rows.map((row) =>
-      sent(row) ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 } as MockCommentRecord : row,
+      sent(row) ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 } : row,
     );
     return marked;
   }
@@ -614,7 +620,7 @@ describe('MockCommentsService', () => {
 
     await expect(svc.locate(PROJECT, id)).resolves.toEqual({ mockId: 'mock-1', version: 1 });
     for (const [projectId, commentId] of [['project-2', id], ['project-1', 'nope']]) {
-      expect(await refusal(svc.locate(projectId, commentId))).toMatchObject({ status: 404, prefix: 'mocks.commentNotFound' });
+      expect(await refusal(svc.locate({ kind: 'project', projectId }, commentId))).toMatchObject({ status: 404, prefix: 'mocks.commentNotFound' });
     }
     await svc.remove(KL, PROJECT, id, { canComment: true });
     expect(await refusal(svc.locate(PROJECT, id))).toMatchObject({ prefix: 'mocks.commentNotFound' });

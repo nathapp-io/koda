@@ -79,7 +79,7 @@ const handlerWritingUnrecorded = (): CallHandler =>
 
 /** The emitted context, read with a completion-observing subscription. */
 const emittedContext = async (user?: KodaPrincipal, route: Route = NO_ROUTE) =>
-  firstValueFrom(new ActionContextInterceptor().intercept(requestWith(user, route), handlerRecordingContext()));
+  firstValueFrom(new ActionContextInterceptor().intercept(requestWith(user, route), handlerRecordingContext()) as Observable<ReturnType<typeof currentContext>>);
 
 interface Outcome {
   values: unknown[];
@@ -154,7 +154,9 @@ describe('ActionContextInterceptor', () => {
   });
 
   it("AC-9: uses logging request id as correlation id", async () => {
-    const observed = await runWithContext({ requestId: 'req-9' }, () => emittedContext(USER));
+    const observed = await new Promise<ReturnType<typeof currentContext>>((resolve) => {
+      runWithContext({ requestId: 'req-9' }, () => resolve(emittedContext(USER)));
+    });
     expect(observed?.correlationId).toBe('req-9');
   });
 

@@ -1,13 +1,5 @@
-import {
-  bookkeeping,
-  currentAuditScope,
-  currentBookkeepingReason,
-  noteAuditEntry,
-  noteAuditWrite,
-  openAuditScope,
-  runInAuditScope,
-  type BookkeepingReason,
-} from './audit-coverage';
+import { bookkeeping, currentAuditScope, currentBookkeepingReason, noteAuditEntry, noteAuditWrite, openAuditScope, runInAuditScope } from './audit-coverage';
+import type { BookkeepingReason } from './audit-coverage.reasons';
 import { BOOKKEEPING_REASONS } from './audit-coverage.reasons';
 import { UNAUDITED_SURFACES } from './audit-coverage.allowlist';
 

@@ -30,7 +30,7 @@ describeDb('gated KB document deletion', () => {
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const remove = (token = agent.apiKey, slug = 'web') => request(server()).delete(`/api/projects/${slug}/kb/documents/${sourceId}`).set(auth(token));
   const seed = async (creator = { type: 'USER' as const, id: world.ids.root }) => {
-    for (const source of ['doc', 'manual']) await rag.indexDocument(world.projectId, { source, sourceId, content: 'document text', metadata: {}, createdBy: creator });
+    for (const source of ['doc', 'manual'] as const) await rag.indexDocument(world.projectId, { source, sourceId, content: 'document text', metadata: {}, createdBy: creator });
   };
   const creators = async () => Promise.all(['doc', 'manual'].map(source => rag.findSourceCreators(world.projectId, source, sourceId)));
   const pending = (res: request.Response) => {
@@ -125,7 +125,7 @@ describeDb('gated KB document deletion', () => {
     } finally { lookup.mockRestore(); }
   });
   it('AC-6: changed ownership fails at execution and keeps replacement rows', async () => {
-    for (const source of ['doc', 'manual']) await rag.indexDocument(world.projectId, { source, sourceId, content: 'own', metadata: {}, createdBy: { type: 'AGENT', id: own.id } });
+    for (const source of ['doc', 'manual'] as const) await rag.indexDocument(world.projectId, { source, sourceId, content: 'own', metadata: {}, createdBy: { type: 'AGENT', id: own.id } });
     const id = pending(await remove(own.apiKey));
     await seed();
     expect(await approve(id)).toMatchObject({ status: 'failed' });

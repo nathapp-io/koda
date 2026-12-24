@@ -96,7 +96,7 @@ describe('AGENT dispatch input', () => {
     expect(normalizeDispatch(dto({ command: 'AGENT', feature: 'flow-a', ref: 'feat/flow-a', agent: input }), 'main'))
       .toEqual(expect.objectContaining({ ref: 'feat/flow-a', agentInput: input }));
   });
-  it.each([
+  it.each<[Partial<DispatchFleetJobDto>, string]>([
     [{ agent: undefined }, 'agent required for AGENT'],
     [{ agent: null as unknown as DispatchFleetJobDto['agent'] }, 'agent required for AGENT'],
     [{ command: 'PLAN', planFrom: 'docs/a.md', agent }, 'agent is only for AGENT'],
@@ -104,7 +104,7 @@ describe('AGENT dispatch input', () => {
     [{ command: 'AGENT', agent, ticketRefs: ['KD-1'] }, 'ticketRefs is not for AGENT'],
     [{ command: 'AGENT', agent, planFrom: 'docs/a.md' }, 'planFrom is only for PLAN'],
     [{ command: 'AGENT', agent, prNumber: 2 }, 'prNumber is only for REVIEW and FIX'],
-  ] as const)('rejects incompatible AGENT dispatch %#', (over, reason) => {
+  ])('rejects incompatible AGENT dispatch %#', (over, reason) => {
     expect(() => normalizeDispatch(dto({ command: 'AGENT', feature: 'flow-a', agent, ...over }), 'main'))
       .toThrow(expect.objectContaining({ args: { reason } }));
   });

@@ -261,7 +261,7 @@ describe('RunnerThreadWorktreeService.open (US-009)', () => {
     expect(h.threads.insertWorktree).not.toHaveBeenCalled();
   });
 
-  it.each([
+  it.each<[string, { repo?: string; feature?: string; baseRef?: string }, string]>([
     ['a repository the project does not have', { repo: 'acme/other' }, 'repo_unknown'],
     ['a repository name that is not owner/name', { repo: 'acme' }, 'repo_unknown'],
     ['a feature outside the dispatch pattern', { feature: 'no spaces' }, 'feature_invalid'],

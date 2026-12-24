@@ -47,7 +47,7 @@ describe('PasswordResetController', () => {
   });
 
   it('AC-13 setup: declares the public reset-request key behind RequiresGuard and @Public', () => {
-    const handler = PasswordResetController.prototype.requestReset as unknown as object;
+    const handler = PasswordResetController.prototype.requestReset;
 
     expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({
       keys: ['session.password.reset.request'], mode: 'all', enforcedBy: 'guard',
@@ -57,7 +57,7 @@ describe('PasswordResetController', () => {
   });
 
   it('AC-12: is throttled with the login limit and window', () => {
-    const handler = PasswordResetController.prototype.requestReset as unknown as object;
+    const handler = PasswordResetController.prototype.requestReset;
 
     expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(AUTH_LOGIN_LIMIT);
     expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
@@ -66,7 +66,7 @@ describe('PasswordResetController', () => {
   });
 
   it('answers 200 and carries no @ApiBearerAuth, because both reset routes are public', () => {
-    const handler = PasswordResetController.prototype.requestReset as unknown as object;
+    const handler = PasswordResetController.prototype.requestReset;
 
     expect(Reflect.getMetadata('__httpCode__', handler)).toBe(200);
     expect(Reflect.getMetadata('swagger/apiSecurity', PasswordResetController)).toBeUndefined();
@@ -88,7 +88,7 @@ describe('PasswordResetController', () => {
     });
 
     it('AC-13 setup: declares the public confirm key behind RequiresGuard and @Public', () => {
-      const handler = PasswordResetController.prototype.confirmReset as unknown as object;
+      const handler = PasswordResetController.prototype.confirmReset;
 
       expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({
         keys: ['session.password.reset.confirm'], mode: 'all', enforcedBy: 'guard',
@@ -98,7 +98,7 @@ describe('PasswordResetController', () => {
     });
 
     it('AC-12: is throttled with the login limit and window', () => {
-      const handler = PasswordResetController.prototype.confirmReset as unknown as object;
+      const handler = PasswordResetController.prototype.confirmReset;
 
       expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(AUTH_LOGIN_LIMIT);
       expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
@@ -107,7 +107,7 @@ describe('PasswordResetController', () => {
     });
 
     it('AC-14: answers 200, is a POST and carries no @ApiBearerAuth', () => {
-      const handler = PasswordResetController.prototype.confirmReset as unknown as object;
+      const handler = PasswordResetController.prototype.confirmReset;
 
       expect(Reflect.getMetadata('__httpCode__', handler)).toBe(200);
       expect(Reflect.getMetadata('path', handler)).toBe('password-reset/confirm');

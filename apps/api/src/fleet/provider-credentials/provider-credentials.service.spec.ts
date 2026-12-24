@@ -20,6 +20,7 @@ function setup(enabled = true) {
   const repository: IProviderCredentialRepository = {
     findById: vi.fn().mockResolvedValue(null),
     findActiveCandidates: vi.fn().mockResolvedValue([]),
+    hasActiveRepoKeyInProject: vi.fn().mockResolvedValue(false),
     findRepoProject: vi.fn().mockResolvedValue(null),
     lockById: vi.fn().mockResolvedValue(null),
     listGlobal: vi.fn(), listForProject: vi.fn(), insert: vi.fn(), patch: vi.fn(), remove: vi.fn(), recordIssue: vi.fn(),

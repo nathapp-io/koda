@@ -4,6 +4,7 @@ import { TicketsService } from '../../../tickets/tickets.service';
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { KODA_UPDATE_TICKET } from '../koda-tool-descriptors';
 import { updateTicketTool, type UpdateTicketInput } from './update-ticket-tool';
+import type { ToolPreview } from '../assistant-tool.types';
 
 /**
  * Fleet S5b 2b1 US-004: the ticket update tool's parser, masked field-diff preview and prechecked execution. The
@@ -75,7 +76,7 @@ async function failureOf(run: () => Promise<unknown>): Promise<unknown> {
 }
 
 /** The tool's preview; fails loudly when a write tool declares none. */
-function previewOf(tool: AssistantTool<UpdateTicketInput>, input: UpdateTicketInput): Promise<string> {
+function previewOf(tool: AssistantTool<UpdateTicketInput>, input: UpdateTicketInput): Promise<string | ToolPreview> {
   const preview = tool.preview;
   if (!preview) throw new Error('koda_update_ticket declares no preview');
   return preview(ctx, input);
@@ -156,7 +157,7 @@ describe('koda_update_ticket preview (US-004)', () => {
 
     const preview = await tool.preview?.(ctx, tool.parse({ ref: 'KODA-1', priority: 'HIGH' }));
 
-    expect(preview?.split('\n')[0]).toBe('Update KODA-1 "Fix login" in web:');
+    expect(String(preview).split('\n')[0]).toBe('Update KODA-1 "Fix login" in web:');
   });
 
   it('AC-4: a priority proposal answers the change as its second line', async () => {
@@ -164,7 +165,7 @@ describe('koda_update_ticket preview (US-004)', () => {
 
     const preview = await tool.preview?.(ctx, tool.parse({ ref: 'KODA-1', priority: 'HIGH' }));
 
-    expect(preview?.split('\n')[1]).toBe('priority: MEDIUM -> HIGH');
+    expect(String(preview).split('\n')[1]).toBe('priority: MEDIUM -> HIGH');
   });
 
   it('AC-5: a field-only proposal never asks for a transition key', async () => {
@@ -201,7 +202,7 @@ describe('koda_update_ticket preview (US-004)', () => {
 
     const preview = await previewOf(tool, tool.parse({ ref: 'KODA-1', status: 'IN_PROGRESS' }));
 
-    expect(preview.split('\n').at(-1)).toBe('status: CREATED -> IN_PROGRESS');
+    expect(String(preview).split('\n').at(-1)).toBe('status: CREATED -> IN_PROGRESS');
   });
 
   it('AC-7: a start proposal on a VERIFY_FIX ticket refuses with reason status', async () => {
@@ -245,7 +246,7 @@ describe('koda_update_ticket preview (US-004)', () => {
       ref: 'KODA-1', title: 'New title', description: 'one\ntwo', priority: 'HIGH', status: 'IN_PROGRESS',
     }));
 
-    expect(preview?.split('\n')).toEqual([
+    expect(String(preview).split('\n')).toEqual([
       'Update KODA-1 "Fix login" in web:',
       'title: Fix login -> New title',
       'description:',

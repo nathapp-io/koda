@@ -4,6 +4,7 @@ import { MemoryReplaceRefusedError, type MemoryWriteGuard } from '../../../memor
 import type { AuditRecorder } from '../../../audit/audit-recorder.service';
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { addMemoryTool, type AddMemoryInput } from './add-memory-tool';
+import type { ToolPreview } from '../assistant-tool.types';
 
 const ctx = {
   projectId: 'project-1', projectSlug: 'web', actor: { id: 'dev-1', actorType: 'user', email: 'dev@koda.test' },
@@ -39,7 +40,7 @@ function reasonOf(run: () => unknown): string {
   }
   throw new Error('expected the parser to refuse this input');
 }
-function previewOf(tool: AssistantTool<AddMemoryInput>, input: AddMemoryInput): Promise<string> {
+function previewOf(tool: AssistantTool<AddMemoryInput>, input: AddMemoryInput): Promise<string | ToolPreview> {
   if (!tool.preview) throw new Error('koda_add_memory declares no preview');
   return tool.preview(ctx, input);
 }

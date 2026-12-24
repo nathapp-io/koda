@@ -9,6 +9,7 @@ import { bootHttpApp, data } from '../../helpers/http-app';
 import { enrollRunner, type FleetHttpWorld, seedFleetHttpWorld, syncBody } from '../../helpers/fleet-fixtures';
 import type { SyncRequest, SyncResponse } from '../../../src/fleet/common/protocol';
 import { fixtureDb } from '../../helpers/action-context';
+import type { RunnerEvent } from '../../../src/fleet/common/protocol';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 vi.setConfig({ testTimeout: 20_000 });
@@ -65,7 +66,7 @@ describeIntegration('audit runner sync integration (PG)', () => {
     await sync({ jobs: [{ jobId: j.id, leaseEpoch: j.leaseEpoch, events: [
       { seq: 2, type: 'state', payload: { to: 'UPLOADING' } }, { seq: 3, type: 'state', payload: { to: 'COMPLETED' } },
     ] }] });
-    const events = [{ seq: 2, type: 'state', payload: { to: 'UPLOADING' } }, { seq: 3, type: 'state', payload: { to: 'COMPLETED' } }];
+    const events: RunnerEvent[] = [{ seq: 2, type: 'state', payload: { to: 'UPLOADING' } }, { seq: 3, type: 'state', payload: { to: 'COMPLETED' } }];
     await sync({ jobs: [{ jobId: j.id, leaseEpoch: j.leaseEpoch, events }] });
     const rows = await jobEntries(j.id);
     expect(rows.map((row) => row.summary)).toEqual(['ASSIGNED -> RUNNING', 'RUNNING -> UPLOADING', 'UPLOADING -> COMPLETED']);

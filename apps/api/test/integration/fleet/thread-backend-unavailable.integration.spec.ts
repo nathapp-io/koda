@@ -15,6 +15,8 @@ import { bootHttpApp } from '../../helpers/http-app';
 import { FLEET_CAPS, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { FLEET_CFG, IFleetConfig } from '../../../src/config/fleet.config';
 import { fixtureDb } from '../../helpers/action-context';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
+import type { ThreadAgent } from '../../../src/fleet/common/thread-jobs';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -34,10 +36,10 @@ describeIntegration('thread create refuses a backend no runner offers (PG, #399)
   const asDev = () => ({ Authorization: `Bearer ${world.tokens.dev}` });
   const createThread = (backend: Record<string, unknown>) =>
     request(server).post('/api/projects/web/threads').set(asDev()).send({ kind: 'PROJECT', title: `Thread ${++seq}`, backend });
-  const threadRunner = (over: { enabled?: boolean; lastSeenAt?: Date; protocolVersion?: number; native?: string[]; acp?: string[] } = {}) =>
+  const threadRunner = (over: { enabled?: boolean; lastSeenAt?: Date; protocolVersion?: number; native?: string[]; acp?: ThreadAgent[] } = {}) =>
     prisma.runner.create({ data: {
       name: `backend-runner-${++seq}`, apiKeyHash: `backend-runner-hash-${seq}`, os: 'linux', arch: 'x64', labels: ['linux'], capacity: 1,
-      capabilities: { ...FLEET_CAPS, projectThreads: true, workspaceThreads: true, threadBackends: { native: over.native ?? [OFFERED], acp: over.acp ?? ['claude'] } } as object,
+      capabilities: { ...FLEET_CAPS, projectThreads: true, workspaceThreads: true, threadBackends: { native: over.native ?? [OFFERED], acp: over.acp ?? ['claude'] } } satisfies RunnerCapabilities as object,
       daemonVersion: '0.1.0', protocolVersion: over.protocolVersion ?? 4, bootId: `backend-boot-${seq}`, enabled: over.enabled ?? true,
       lastSeenAt: over.lastSeenAt ?? new Date(), createdById: world.ids.root,
     } });

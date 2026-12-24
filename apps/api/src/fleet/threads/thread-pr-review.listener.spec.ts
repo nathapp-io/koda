@@ -179,11 +179,11 @@ describe('ThreadPrReviewListener / first-PR review dispatch', () => {
   });
 
   it.each([
-    ['AC-5', 'budget pause', new BudgetPausedException({ id: 'b1', scopeType: 'PROJECT', scopeId: 'p1', scopeKey: 'project:p1' }), 'budget_paused'],
+    ['AC-5', 'budget pause', new BudgetPausedException({ id: 'b1', scopeType: 'project', scopeId: 'p1', scopeKey: 'project:p1' }), 'budget_paused'],
     ['AC-6', 'conflict', new ConflictAppException({}, 'test'), 'dispatch_refused'],
     ['AC-7', 'validation refusal', new ValidationAppException({}, 'test'), 'dispatch_refused'],
     ['AC-8', 'not found', new NotFoundAppException({}, 'test'), 'dispatch_refused'],
-    ['AC-9', 'fleet dispatch refusal', new FleetDispatchException('runner_misfit'), 'dispatch_refused'],
+    ['AC-9', 'fleet dispatch refusal', new FleetDispatchException('labels'), 'dispatch_refused'],
   ])('%s: records %s as %s', async (_ac, _case, error, expected) => {
     const { listener, threads } = build({ dispatch: async () => { throw error; } });
     await listener.onThreadSpecPublished(event());

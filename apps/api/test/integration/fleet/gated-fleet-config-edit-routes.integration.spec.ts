@@ -1,3 +1,4 @@
+import type { MockInstance } from 'vitest';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { grantKeys, seedWaitPolicy } from '../../../src/approvals/test-helpers/approval-fixtures';
@@ -20,7 +21,7 @@ describeIntegration('gated fleet config edit routes', () => {
   let world: FleetHttpWorld;
   let agent: Awaited<ReturnType<typeof seedFleetHttpAgent>>;
   let reader: FleetRepoFilesReader;
-  let list: ReturnType<typeof vi.spyOn<FleetRepoFilesReader, 'list'>>;
+  let list: MockInstance<FleetRepoFilesReader['list']>;
   const server = () => app.getHttpServer();
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const route = () => `/api/projects/web/fleet/repos/${world.repoId}/config-edits`;

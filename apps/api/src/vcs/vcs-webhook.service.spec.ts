@@ -47,6 +47,8 @@ function createMockVcsRepository(sharedEnqueuedEvents?: SharedEnqueuedEvent[]): 
     findTicketLinkForConnectionPr: vi.fn().mockResolvedValue(null),
     updateTicketLinkWithPrState: vi.fn().mockResolvedValue({ result: 'updated', previousState: null }),
     applyMergedPrTransition: vi.fn(),
+    deactivateConnectionsForProject: vi.fn().mockResolvedValue([]),
+    updateVcsConnectionById: vi.fn(),
     findPendingOutboxEvents: vi.fn().mockImplementation((query: OutboxDedupQuery) => {
       if (!sharedEnqueuedEvents) return Promise.resolve([]);
       const dedupWindowMs = 5 * 60 * 1000;

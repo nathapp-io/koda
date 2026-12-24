@@ -13,7 +13,7 @@ function record(over: Partial<FleetFlowRecord> = {}): FleetFlowRecord {
     branch: 'feat/x', specSha: 'a'.repeat(40), pinnedRunnerId: null, reviewerRole: 'reviewer', supervisorRole: 'supervisor', costCapUsd: '25.0000', spentUsd: '0.0000',
     state: 'PENDING', approvalMode: null, approverId: null, approvedAt: null, approvalRequestId: 'start-ask', stopReason: null, uiMockGap: null, uiMockGapAcked: false, endedAt: null,
     createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01'), features: [1, 0].map((position) => ({ id: `f${position}`, flowId: 'flow', position,
-      feature: `feature-${position}`, specPath: `${position}.md`, dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [] })), ...over };
+      feature: `feature-${position}`, specPath: `${position}.md`, dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [] })), setSha: 'a'.repeat(40), ...over };
 }
 function setup(over: Partial<FleetFlowRecord> = {}) {
   const row = record(over);
@@ -52,7 +52,7 @@ async function projectController(service: FleetFlowsService, gate = { run: vi.fn
 function globalController(service: FleetFlowsService) {
   const projects = { findReachableById: vi.fn().mockResolvedValue({ id: 'project', slug: 'web' }), findAllForPrincipal: vi.fn() };
   const permissions = { can: vi.fn().mockResolvedValue({ allowed: true }) };
-  const controller = new FleetFlowsController({} as never, projects as never, permissions as never, {} as never, {} as never, service);
+  const controller = new FleetFlowsController({} as never, projects as never, permissions as never, {} as never, {} as never, service, {} as never, {} as never);
   return { controller, projects, permissions };
 }
 

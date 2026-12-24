@@ -22,7 +22,7 @@ const runningJob: FleetJobRecord = {
   costCarriedUsd: '0', firstStartedAt: NOW, cancelReason: null, scheduleId: null, coalescedCount: 0, scheduleCountedAt: null,
   lastHeartbeatAt: null, finishResult: null, escalationReason: null, exitCode: null, resultBranch: null, resultSha: null,
   resultPrUrl: null, wipPush: null, stories: null, storiesTruncated: false, postRun: null, configResult: null, eventSeq: 0, ackedRunnerSeq: 0, attributedAt: null,
-  updatedAt: NOW,
+  updatedAt: NOW, workflow: null,
 };
 
 type StoredEvent = { leaseEpoch: number; runnerSeq: number | null; type: string; payload: unknown };
@@ -33,7 +33,7 @@ function makeRepo() {
   let nextEventId = 0;
   return {
     seed: (j: FleetJobRecord) => { job = { ...j }; events.length = 0; },
-    lockById: vi.fn(async () => job),
+    lockById: vi.fn(async (_id: string) => job),
     findRunnerEvents: vi.fn(async (_jobId: string, _epoch: number, seqs: readonly number[]) =>
       events.filter((e) => seqs.includes(e.runnerSeq as number))),
     appendEvent: vi.fn(async (jobId: string, e: StoredEvent) => {

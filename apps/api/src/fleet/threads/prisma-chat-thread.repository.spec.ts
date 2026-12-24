@@ -6,7 +6,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { MAX_PENDING_ACTIONS } from '../assistant/requests/assistant-action-request.domain';
 import { DELIVERABLE_STATUSES, DELIVERY_HEADER, deliveryText, MAX_DELIVERED_NOTES } from '../assistant/actions/outcome-delivery';
 import { requestOutcomeNote } from '../assistant/requests/request-outcome-note';
-import type { ApprovalRequestStatus } from '../../../approvals/domain/approval.domain';
+import type { ApprovalRequestStatus } from '../../approvals/domain/approval.domain';
 import { THREAD_LIMITS } from '../common/thread-jobs';
 import { PrismaChatThreadRepository } from './prisma-chat-thread.repository';
 
@@ -408,12 +408,12 @@ describe('PrismaChatThreadRepository listing filters and creator names (US-001)'
   });
 
   it('AC-2/3: counts running SESSION jobs by runner without filtering thread scope', async () => {
-    const groupBy = vi.fn(async () => [{ runnerId: 'r1', _count: { _all: 2 } }, { runnerId: 'r2', _count: { _all: 4 } }]);
+    const groupBy = vi.fn(async (_query: { where: Record<string, unknown> }) => [{ runnerId: 'r1', _count: { _all: 2 } }, { runnerId: 'r2', _count: { _all: 4 } }]);
     const prisma = { client: { fleetJob: { groupBy } } } as never;
     const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
 
     await expect(repo.slotSessionCounts(['r1', 'r2'])).resolves.toEqual(new Map([['r1', 2], ['r2', 4]]));
-    const [query] = groupBy.mock.calls[0] ?? [];
+    const [query] = groupBy.mock.calls[0];
     expect(query).toMatchObject({ by: ['runnerId'], where: { state: 'RUNNING', runnerId: { in: ['r1', 'r2'] }, threadTurn: { is: { action: 'SESSION' } } } });
     expect(query.where.thread).toBeUndefined();
   });
@@ -564,7 +564,7 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
       lastActivityAt: new Date(0), createdAt: new Date(0),
     };
     const { repo } = createRepo(vi.fn(async () => createdRow));
-    const thread = await repo.create({ kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5' });
+    const thread = await repo.create({ kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5', ticketId: null });
     expect(thread).toMatchObject({ id: 'T', worktrees: [] });
     for (const field of ['writtenPaths', 'publishedSha', 'specPublished', 'lastWrite', 'prUrl', 'prNumber', 'prError', 'prReviewJobId', 'prReviewError']) {
       expect(Object.hasOwn(thread as object, field)).toBe(false);
@@ -749,7 +749,7 @@ describe('PrismaChatThreadRepository.create on a WORKSPACE row (US-001)', () => 
 
   const createWorkspace = (repo: PrismaChatThreadRepository) => repo.create({
     kind: 'WORKSPACE', projectId: 'P', repoId: null, baseRef: null, feature: null, title: 'x', createdById: 'U',
-    backend: { kind: 'native' }, skills: [], maxCostUsd: '5',
+    backend: { kind: 'native' }, skills: [], maxCostUsd: '5', ticketId: null,
   });
 
   it('AC-8: create() returns kind WORKSPACE for a row stored with kind WORKSPACE', async () => {
@@ -1935,7 +1935,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
   });
 
   it('M1: handoffs reads every addressed worktree\'s newest PLAN and RUN in one DISTINCT ON query', async () => {
-    const queryRaw = vi.fn(async () => [
+    const queryRaw = vi.fn(async (..._args: unknown[]) => [
       { id: 'p2', repoId: 'R1', command: 'PLAN', state: 'COMPLETED', stateReason: null },
       { id: 'r1', repoId: 'R1', command: 'RUN', state: 'RUNNING', stateReason: null },
       { id: 'p3', repoId: 'R2', command: 'PLAN', state: 'FAILED', stateReason: 'nax_failed' },
@@ -1990,7 +1990,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
     await expect(repo.create({
       kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U',
-      backend: { kind: 'native' }, skills: [], maxCostUsd: '5',
+      backend: { kind: 'native' }, skills: [], maxCostUsd: '5', ticketId: null,
     })).rejects.toMatchObject({ code: 409, prefix: 'threads.featureTaken', args: { feature: 'f' } });
     expect(create).not.toHaveBeenCalled();
     // The repository lock is taken before the holder lookup, never after.
@@ -2005,7 +2005,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
     const thread = await repo.create({
       kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U',
-      backend: { kind: 'native' }, skills: [], maxCostUsd: '5',
+      backend: { kind: 'native' }, skills: [], maxCostUsd: '5', ticketId: null,
     });
 
     expect(queryRaw).toHaveBeenCalled();
@@ -2080,7 +2080,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     const rows = Array.from({ length: 100 }, (_, i) => ({
       id: `w${i}`, threadId: `t${i}`, repoId: 'R', feature: `f${i}`, prHeadSha: null,
     }));
-    const queryRaw = vi.fn(async () => rows);
+    const queryRaw = vi.fn(async (..._args: unknown[]) => rows);
     const updateMany = vi.fn(async () => ({ count: 100 }));
     const repo = repositoryOf({ $queryRaw: queryRaw, threadWorktree: { updateMany } });
 

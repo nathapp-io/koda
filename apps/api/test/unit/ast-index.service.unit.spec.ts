@@ -5,6 +5,7 @@ import { SymbolStore } from '../../src/code-intel/symbol-store';
 import { CodeGraphService } from '../../src/code-intel/code-graph.service';
 import { CodeExtractor } from '../../src/code-intel/code-extractor';
 import { TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
+import type { FileExtraction } from '../../src/code-intel/code-graph.service';
 
 describe('AstIndexService', () => {
   let service: AstIndexService;
@@ -18,7 +19,7 @@ describe('AstIndexService', () => {
   };
 
   const mockCodeGraph = {
-    extractBatch: vi.fn((files: Array<{ path: string }>) => files.map(({ path }) => ({ path, symbols: [] }))),
+    extractBatch: vi.fn((files: Array<{ path: string }>): FileExtraction[] => files.map(({ path }) => ({ path, symbols: [] }))),
     extractCallers: vi.fn(),
     extractCallees: vi.fn(),
     resolveRelationships: vi.fn(),

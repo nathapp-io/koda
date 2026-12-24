@@ -103,6 +103,8 @@ function createMockRepo(): Mocked<IVcsRepository> {
     createVcsSyncLog: vi.fn().mockResolvedValue({} as never),
     findLatestSyncLogs: vi.fn().mockResolvedValue([]),
     deleteVcsConnectionById: vi.fn().mockResolvedValue(false),
+    deactivateConnectionsForProject: vi.fn().mockResolvedValue([]),
+    updateVcsConnectionById: vi.fn(),
     findPendingOutboxEvents: vi.fn().mockResolvedValue([]),
   } as Mocked<IVcsRepository>;
 }

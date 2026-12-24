@@ -46,7 +46,7 @@ describeIntegration('fleet review settings routes (PG)', () => {
   const server = () => app.getHttpServer();
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const get = (token?: string) => request(server()).get('/api/fleet/review-settings').set(auth(token ?? world.tokens.root));
-  const patch = (body: unknown, token?: string) =>
+  const patch = (body: object, token?: string) =>
     request(server()).patch('/api/fleet/review-settings').set(auth(token ?? world.tokens.root)).send(body);
   /** The one stored row, or null when nothing was ever written. */
   const stored = () => db.fleetReviewSetting.findUnique({ where: { id: 'default' } });

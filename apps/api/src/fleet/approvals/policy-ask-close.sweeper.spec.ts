@@ -21,8 +21,8 @@ function build(over: { claims?: PolicyAskClose[] } = {}) {
   const store = { claimPendingPolicyAsks: vi.fn(async () => over.claims ?? [claim()]) };
   const closer = { closePolicyAsk: vi.fn(async (requestId: string) => ({ approval: { id: requestId } })) };
   const txManager = { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
-  mockAuditRecorder.record.mockReset();
-  mockAuditRecorder.record.mockImplementation(async () => undefined);
+  vi.mocked(mockAuditRecorder.record).mockReset();
+  vi.mocked(mockAuditRecorder.record).mockImplementation(async () => undefined);
   const sweeper = new PolicyAskCloseSweeper(
     store as unknown as FleetApprovalAskStore, closer as unknown as ApprovalCloser,
     txManager as never, { sweepEnabled: false, approvalSweepMs: 60_000 },

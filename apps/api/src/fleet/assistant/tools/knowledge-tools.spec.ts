@@ -74,7 +74,7 @@ const page = (records: MemoryItem[], over: Partial<IPageResult<MemoryItem>> = {}
 
 /** The tool under test, with the service's own page answer stubbed. */
 const toolWith = (answer: IPageResult<MemoryItem>) => {
-  const getProjectMemory = vi.fn(async () => answer);
+  const getProjectMemory = vi.fn(async (..._args: Parameters<MemoryGovernanceService['getProjectMemory']>) => answer);
   return { getProjectMemory, tool: memorySearchTool({ getProjectMemory } as unknown as MemoryGovernanceService) };
 };
 
@@ -184,7 +184,7 @@ describe('koda_memory_search execute (US-004)', () => {
 
     await tool.execute(ctx, tool.parse({ text: 'deploy', kind: 'FACT', status: 'active', page: 3 }));
 
-    const query = getProjectMemory.mock.calls[0][0] as Record<string, unknown>;
+    const query = getProjectMemory.mock.calls[0][0];
     expect(query).toEqual({
       projectId: 'project-1', text: 'deploy', kind: 'FACT', status: 'active', owner: CTX_OWNER,
     });

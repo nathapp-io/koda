@@ -21,7 +21,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'REQUEST', approverId: 'u1',
   approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
-  endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], ...over,
+  endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], setSha: 's1', ...over,
 });
 const job = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
   id: 'j1', projectId: 'p1', repoId: 'repo-1', ref: 's1', command: 'AGENT', feature: 'f',
@@ -182,7 +182,7 @@ describe('FleetFlowAdvanceService.advance calls', () => {
       getFile: vi.fn(async () => ({ sha: 'blob', content: Buffer.from('# Spec\n') })),
       putFile: vi.fn(async () => ({ kind: 'committed', commitSha: 'calls-sha' })),
     };
-    const calls = new FleetFlowCallsService(h.repos as never, forge as never);
+    const calls = new FleetFlowCallsService(h.repos as never, forge as never, {} as never, {} as never);
     h.calls.apply.mockImplementation((...args) => calls.apply(...args));
     await h.service.advance('flow-1', NOW);
     expect(h.row.branch).toBe('prd/output');
@@ -212,7 +212,7 @@ describe('FleetFlowAdvanceService.advance calls', () => {
       h.github.mintReadOnlyToken.mockRejectedValue(new RepoCheckException(reason));
       const calls = new FleetFlowCallsService(h.repos as never, {
         mintInstallationToken: vi.fn(async () => { throw new RepoCheckException(reason); }),
-      } as never);
+      } as never, {} as never, {} as never);
       h.calls.apply.mockImplementation((...args) => calls.apply(...args));
       await h.service.advance('flow-1', NOW);
       expect(h.github.mintReadOnlyToken).not.toHaveBeenCalled();

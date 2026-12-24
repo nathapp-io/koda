@@ -142,7 +142,7 @@ function build(opts: Options = {}) {
     flows as never, steps as never, threads as never, repos as never, activity as never, audit as never,
     txManager as never, jobs as never, permissions as never, flowService as never, github as never,
     { claimHead: vi.fn(), markDispatched: vi.fn(), release: vi.fn() } as never, testFleetConfig(),
-    calls as never, outbox as never, rulings as never,
+    calls as never, outbox as never, rulings as never, {} as never, {} as never, {} as never,
   );
   return { service, row, flows, steps, repos, threads, activity, audit, txManager, jobs, permissions,
     flowService, github, calls, outbox, rulings, files };

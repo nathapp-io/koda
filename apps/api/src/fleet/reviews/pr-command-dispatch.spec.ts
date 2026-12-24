@@ -101,7 +101,7 @@ describe('PrCommandService dispatchCommand', () => {
 
   it('AC-10/11: budget pause settles budget_paused without releasing its slot', async () => {
     const h = make();
-    h.dispatch.mockRejectedValue(new BudgetPausedException({ id: 'b1', scopeType: 'PROJECT', scopeId: 'p1', scopeKey: 'p1' }));
+    h.dispatch.mockRejectedValue(new BudgetPausedException({ id: 'b1', scopeType: 'project', scopeId: 'p1', scopeKey: 'p1' }));
     await h.service.process(accepted());
     expect(h.limiter.release).not.toHaveBeenCalled();
     expect(h.settle).toHaveBeenCalledExactlyOnceWith('cmd-1', { outcome: 'refused:budget_paused' });

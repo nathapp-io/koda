@@ -7,7 +7,7 @@ import { FleetApprovalAskStore } from './fleet-approval-ask.store';
 
 const record = (over: Partial<FleetApprovalAskRecord> = {}): FleetApprovalAskRecord => ({
   requestId: 'req-1', kind: 'bash', projectId: 'project-1', jobId: 'job-1', leaseEpoch: 2, naxAskId: 'ask-1',
-  budgetPolicyId: null, resolvedBy: null, outcome: null, createdAt: new Date(1), updatedAt: new Date(2), ...over,
+  budgetPolicyId: null, resolvedBy: null, outcome: null, createdAt: new Date(1), updatedAt: new Date(2), pendingClose: null, recordedStatus: null, ...over,
 });
 
 /** The fleet view of one ask, as the read methods answer it. */
@@ -29,6 +29,9 @@ function mockRepository() {
     findPendingForJobPage: vi.fn(async (_jobId: string, _after?: string, _limit?: number) => [record()]),
     claimEndedJobAsks: vi.fn(async (_limit: number) => [{ requestId: 'req-1', jobId: 'job-1', projectId: 'project-1' }]),
     findPendingForPolicyPage: vi.fn(async (_budgetPolicyId: string, _after?: string, _limit?: number) => [record()]),
+    markPendingPolicyAsks: vi.fn(async () => 0),
+    claimPendingPolicyAsks: vi.fn(async () => []),
+    setRecordedStatus: vi.fn(async (_requestId: string, _recordedStatus: string) => record()),
     setResolvedBy: vi.fn(async (_requestId: string, _resolvedBy: ApprovalResolvedBy) => record({ resolvedBy: 'job_ended' })),
     setOutcome: vi.fn(async (_requestId: string, _outcome: Record<string, unknown>) => record({ outcome: { requeueResults: [] } })),
     findApproval: vi.fn(async (_requestId: string) => view()),

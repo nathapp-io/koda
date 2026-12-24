@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
-import { currentBookkeepingReason, noteAuditWrite, type BookkeepingReason } from '../../action-context/audit-coverage';
+import { currentBookkeepingReason, noteAuditWrite } from '../../action-context/audit-coverage';
+import type { BookkeepingReason } from '../../action-context/audit-coverage.reasons';
 import { currentContext, type ActionContext } from '../../action-context/action-context';
 import { testFleetConfig } from '../../common/test-helpers/fleet-config';
 import type { PrincipalRef } from '../../permissions/permissions.types';
@@ -7,6 +8,8 @@ import type { OpenPullRequest } from '../git-broker/github-app-client';
 import type { FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import { EnablerGate } from './enabler-gate';
 import { FleetPrReviewPass } from './fleet-pr-review.pass';
+import type { DispatchRepoOptions } from './review-head-dispatcher';
+import type { FleetReposService } from '../repos/fleet-repos.service';
 
 const NOW = new Date('2026-11-14T10:00:00.000Z');
 const CLAIM_STALE_MS = 300_000;
@@ -61,10 +64,10 @@ function build(options: BuildOptions = {}) {
   /** The bookkeeping reason active at each stamp, so a test can pin that the stamp is marked as such. */
   const stampReasons: (BookkeepingReason | undefined)[] = [];
   const repoService = {
-    listDueAutoReviewRepos: vi.fn(async () => [...listed]),
+    listDueAutoReviewRepos: vi.fn(async (..._args: Parameters<FleetReposService['listDueAutoReviewRepos']>) => [...listed]),
     /** US-004: `runRepo`'s own read, so a follow-up run the scheduler owes can run inside these tests. */
     findAutoReviewRepo: vi.fn(async (repoId: string) => listed.find((row) => row.id === repoId) ?? null),
-    markAutoReviewPolled: vi.fn(async (repoId: string) => {
+    markAutoReviewPolled: vi.fn(async (repoId: string, _at: Date) => {
       stampReasons.push(currentBookkeepingReason());
       if (options.stampFailsFor?.includes(repoId) === true) throw new Error('stamp boom');
       // The real write counts into the entry point's audit scope through the Prisma write guard. Counting it
@@ -82,7 +85,7 @@ function build(options: BuildOptions = {}) {
     dispatchRepo: vi.fn(async (
       _repo: FleetRepoRecord,
       _prs: readonly OpenPullRequest[],
-      opts: { reserveAttempt: () => boolean },
+      opts: DispatchRepoOptions,
     ) => {
       contexts.push(currentContext());
       // The real dispatcher reserves every attempt before making it, and stops when the budget refuses.
@@ -136,7 +139,7 @@ function build(options: BuildOptions = {}) {
   );
   const repoSeenBy = (call: number) => dispatcher.dispatchRepo.mock.calls[call][0];
   const remainingSeenBy = (call: number) =>
-    (dispatcher.dispatchRepo.mock.calls[call][2] as { remaining: number }).remaining;
+    dispatcher.dispatchRepo.mock.calls[call][2].remaining;
   const optionsSeenBy = (call: number) => dispatcher.dispatchRepo.mock.calls[call][2];
   return {
     pass, repoService, settings, gate, github, dispatcher, config, scheduler, limiter, sleep, stampReasons,
@@ -468,7 +471,7 @@ describe('FleetPrReviewPass.run', () => {
       const h = build();
       // The real scheduler drains the follow-ups a request made during the run: `runRepo` runs before
       // `tryRun` answers, exactly as ReviewRepoScheduler.tryRun does.
-      h.scheduler.tryRun.mockImplementation(async (repoId: string, fn: () => Promise<unknown>) => {
+      h.scheduler.tryRun.mockImplementation(async (repoId: string, fn: () => Promise<number>) => {
         const outcome = await fn();
         await h.pass.runRepo(repoId, { prNumber: 7, headSha: 'sha7' });
         return outcome;

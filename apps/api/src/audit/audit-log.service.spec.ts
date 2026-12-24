@@ -61,7 +61,7 @@ describe('AuditLogService.list', () => {
     let error: unknown;
     try { await service.list({ from: '2026-10-25', to: '2026-10-24' }, pageOption); } catch (caught) { error = caught; }
     expect(error).toBeInstanceOf(ValidationAppException);
-    expect((error as ValidationAppException).response).toMatchObject({ prefix: 'audit.auditQuery', args: { reason: 'from must not be after to' } });
+    expect((error as ValidationAppException)['response']).toMatchObject({ prefix: 'audit.auditQuery', args: { reason: 'from must not be after to' } });
     expect(findPage).not.toHaveBeenCalled();
   });
 

@@ -4,6 +4,7 @@ import { formatFindings } from './flow-verdict';
 import type { FlowOpenItem, FlowRuling } from './flow-rulings';
 import { decideFlowStep, type FlowJobView, type FlowStepInput } from './flow-step-decision';
 import type { FlowPrdEdit } from './flow-prd-edits';
+import type { FlowFinding } from './flow-verdict';
 
 const approvedAt = new Date('2026-11-07T12:00:00.000Z');
 const input = (overrides: Partial<FlowStepInput> = {}): FlowStepInput => ({
@@ -232,8 +233,8 @@ describe('decideFlowStep', () => {
       .toMatchObject({ kind: 'stop', reason: 'step_failed' });
   });
 
-  const minor = { id: 'm1', class: 'minor', summary: 'Small issue', fix: 'Fix it' };
-  const ambiguous = { id: 'a1', class: 'ambiguous', summary: 'Need user input', question: 'Which option?' };
+  const minor: FlowFinding = { id: 'm1', class: 'minor', summary: 'Small issue', fix: 'Fix it' };
+  const ambiguous: FlowFinding = { id: 'a1', class: 'ambiguous', summary: 'Need user input', question: 'Which option?' };
   const classifiedReview = (step: 'SPEC_REVIEW' | 'PRD_REVIEW', findings: unknown[], id = 'j1') =>
     job({ id, step, agentOutput: JSON.stringify({ findings }) });
 

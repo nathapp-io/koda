@@ -7,6 +7,7 @@ import { KnowledgeIndexService } from '../../knowledge/knowledge-index.service';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { KODA_CANCEL_JOB } from '../koda-tool-descriptors';
 import { cancelJobTool, type CancelJobInput } from './cancel-job-tool';
+import type { ToolPreview } from '../assistant-tool.types';
 
 /**
  * Fleet S5b 2b2 US-005: `koda_cancel_job`'s parser, its masked preview and the cancel it runs on approval. The
@@ -95,7 +96,7 @@ async function failureOf(run: () => Promise<unknown>): Promise<unknown> {
 }
 
 /** The tool's preview; fails loudly when a write tool declares none. */
-function previewOf(tool: AssistantTool<CancelJobInput>, input: CancelJobInput): Promise<string> {
+function previewOf(tool: AssistantTool<CancelJobInput>, input: CancelJobInput): Promise<string | ToolPreview> {
   const preview = tool.preview;
   if (!preview) throw new Error('koda_cancel_job declares no preview');
   return preview(ctx, input);
@@ -208,7 +209,7 @@ describe('koda_cancel_job preview (US-005)', () => {
     }
     for (const state of ['QUEUED', 'ASSIGNED', 'RUNNING', 'UPLOADING']) {
       const { tool } = harness({ job: { ...JOB, state } as FleetJobDto });
-      expect((await previewOf(tool, tool.parse({ jobId: 'j1' }))).split('\n')[1]).toBe(`RUN add-auth on acme/app @ trunk, now ${state}`);
+      expect(String(await previewOf(tool, tool.parse({ jobId: 'j1' }))).split('\n')[1]).toBe(`RUN add-auth on acme/app @ trunk, now ${state}`);
     }
   });
 
@@ -241,7 +242,7 @@ describe('koda_cancel_job preview (US-005)', () => {
 
     const preview = await previewOf(tool, tool.parse({ jobId: 'j1' }));
 
-    expect(preview.split('\n')[1]).toBe('RUN add-auth on r1 @ trunk, now RUNNING');
+    expect(String(preview).split('\n')[1]).toBe('RUN add-auth on r1 @ trunk, now RUNNING');
   });
 
   it('lets a refusal of the job read through untouched, so a foreign job still answers not_found', async () => {

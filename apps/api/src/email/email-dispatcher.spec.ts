@@ -15,7 +15,7 @@ const row = (over: Partial<EmailScheduleRow> = {}): EmailScheduleRow => ({
 
 function setup() {
   const schedule = {
-    closeAbandonedInvites: vi.fn(async () => 0),
+    closeAbandonedInvites: vi.fn(async (_now: Date) => 0),
     claimDue: vi.fn(async () => [] as EmailScheduleRow[]),
     markSent: vi.fn(async () => undefined),
     markSkipped: vi.fn(async () => undefined),
@@ -23,7 +23,7 @@ function setup() {
     retryAt: vi.fn(async () => undefined),
   };
   const builder = { build: vi.fn() };
-  const notify = { send: vi.fn(async (_req?: { recipient?: string }) => undefined) };
+  const notify = { send: vi.fn(async (_req?: { recipient?: string; templateCode?: string }) => undefined) };
   const email: {
     smtpUrl: string | null;
     webPublicUrl: string;

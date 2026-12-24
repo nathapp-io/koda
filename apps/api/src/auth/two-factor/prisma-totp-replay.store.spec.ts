@@ -1,6 +1,7 @@
 import { Prisma } from '../../generated/prisma/client';
 import { currentContext, runWithActionContext, type ActionContext } from '../../action-context/action-context';
-import { currentBookkeepingReason, type BookkeepingReason } from '../../action-context/audit-coverage';
+import { currentBookkeepingReason } from '../../action-context/audit-coverage';
+import type { BookkeepingReason } from '../../action-context/audit-coverage.reasons';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 

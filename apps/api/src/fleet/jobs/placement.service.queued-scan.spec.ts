@@ -91,7 +91,7 @@ function fixture(jobs: JobSpec[], over: { pausedScope?: string } = {}) {
     { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) } as never,
     { threadsEnabled: true, runnerOfflineSec: 90 } as never,
     { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never,
-    { record: vi.fn(async () => undefined) } as never,
+    { record: vi.fn(async () => undefined) } as never, {} as never,
   );
   return { service, repo, transitions, assigned };
 }

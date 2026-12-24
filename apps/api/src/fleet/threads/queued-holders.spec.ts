@@ -6,7 +6,7 @@ describe('withSlotHolders (US-006)', () => {
   const scope: ThreadScope = { kind: 'project', projectId: 'p1' };
   const verdict: QueuedVerdict = {
     jobId: 'queued', queuedAt: new Date(0), verdict: 'no_fit',
-    reasons: [{ runnerId: 'r1', runnerName: 'Runner 1', reason: 'thread_slots' }],
+    reasons: [{ runnerId: 'r1', runnerName: 'Runner 1', reason: 'thread_capacity' }],
   };
   const holder = { runnerId: 'r1', id: 't2', title: 'Visible thread', jobId: 'j2', turnId: 'turn2', createdById: 'u2' };
   const repository = (counts: Map<string, number>) => ({

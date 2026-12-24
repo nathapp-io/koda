@@ -24,8 +24,8 @@ function makeProject(id = 'proj-1', slug = 'my-project') {
  * resolved (project membership and role are asserted by ProjectMembershipGuard,
  * covered by project-membership.guard.spec.ts and the integration specs).
  */
-function makeCtx(id = 'proj-1', slug = 'my-project', role: string | null = 'ADMIN'): ProjectContext {
-  return { project: makeProject(id, slug), role };
+function makeCtx(id = 'proj-1', slug = 'my-project'): ProjectContext {
+  return { project: makeProject(id, slug) };
 }
 
 function makeIndexResult(): SymbolIndexResult {

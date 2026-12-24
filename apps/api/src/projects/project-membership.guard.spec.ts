@@ -21,6 +21,7 @@ import {
   KodaPrincipal,
   UserPrincipal,
 } from '../auth/principal/koda-principal.types';
+import type { ProjectContext } from './project-context';
 
 interface MembershipRepoStub {
   findBySlug: Mock;
@@ -415,7 +416,7 @@ describe('ProjectMembershipGuard (US-001)', () => {
       membershipRepo.findMembershipRole.mockResolvedValue('DEVELOPER');
     });
 
-    const request = (body: unknown, params: Record<string, unknown> = {}, query: Record<string, unknown> = {}) => ({
+    const request = (body: unknown, params: Record<string, unknown> = {}, query: Record<string, unknown> = {}): { params: unknown; query: unknown; body: unknown; user: unknown; projectContext?: ProjectContext } => ({
       params, query, body, user: memberUser,
     });
     const activate = (req: object, handler: () => string) =>

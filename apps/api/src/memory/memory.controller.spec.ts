@@ -122,7 +122,7 @@ describe('MemoryController gated writes', () => {
 
   it('create runs replacement authorization and the audit hook through the real service', async () => {
     const { controller, repository, permissions, audit, invoke, item } = setupController();
-    repository.upsert.mockImplementation(async (_input: unknown, options?: { beforeSupersede?: (existing: typeof item) => Promise<void>; onWritten?: (written: { item: typeof item; superseded: null }) => Promise<void> }) => {
+    repository.upsert.mockImplementation(async (_input: unknown, options?: { beforeSupersede?: (existing: typeof item & { ownerId: string; ownerType: string }) => Promise<void>; onWritten?: (written: { item: typeof item; superseded: null }) => Promise<void> }) => {
       await options?.beforeSupersede?.({ ...item, ownerId: 'other', ownerType: 'USER' });
       await options?.onWritten?.({ item, superseded: null });
       return item;

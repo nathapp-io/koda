@@ -75,7 +75,7 @@ describeIntegration('the fleet repo GitLab credential rotation (PG)', () => {
     return { write: write.token, read: read.token };
   };
 
-  const rotate = (repoId: string, body: unknown, token = admin) =>
+  const rotate = (repoId: string, body: object, token = admin) =>
     request(server).patch(`/api/fleet/repos/${repoId}/gitlab-credentials`).set(auth(token)).send(body);
 
   beforeAll(async () => {

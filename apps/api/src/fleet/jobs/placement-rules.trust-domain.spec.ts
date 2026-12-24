@@ -1,12 +1,13 @@
 import { EMPTY_LOAD, addJobToLoad, firstMisfit, PERMANENT_MISFITS, toPlacementJob } from './placement-rules';
 import type { PlacementJob, PlacementRunner, RunnerLoad } from './placement-rules';
+import type { RunnerCapabilities } from '../common/protocol';
 
 const now = new Date('2026-10-01T12:00:00.000Z');
-const capabilities = { nax: { version: '1', protocols: ['native'] }, sandbox: { available: true, probedAt: now.toISOString() }, profiles: {}, credentials: [], tools: { git: true, gh: true, glab: false }, executors: ['host'], configJobs: true, botReview: true, projectThreads: true, threadBackends: { native: ['m1'], acp: [] } } as const;
+const capabilities: RunnerCapabilities = { nax: { version: '1', protocols: ['native'] }, sandbox: { available: true, probedAt: now.toISOString() }, profiles: {}, credentials: [], tools: { git: true, gh: true, glab: false }, executors: ['host'], configJobs: true, botReview: true, projectThreads: true, threadBackends: { native: ['m1'], acp: [] } };
 const runner: PlacementRunner = { id: 'r1', name: 'runner', enabled: true, lastSeenAt: now, labels: [], capacity: 4, protocolVersion: 4, threadCapacity: 4, capabilities };
 const job = (over: Partial<PlacementJob> = {}): PlacementJob => ({ command: 'RUN', repoId: 'repo1', projectId: 'p1', provider: 'github', profiles: [], selectorLabels: [], pinnedRunnerId: null, bashMode: 'raw', ...over });
 const load = (projectIds: string[] = [], rawProjectIds: string[] = []): RunnerLoad => ({ active: 0, repoIds: new Set(), projectIds: new Set(projectIds), rawProjectIds: new Set(rawProjectIds), threads: 0 });
-const fittingRunner = { ...runner, capabilities: { ...capabilities, approvals: { relay: true } } } as PlacementRunner;
+const fittingRunner: PlacementRunner = { ...runner, capabilities: { ...capabilities, approvals: { relay: true } } };
 const misfit = (j: PlacementJob, l: RunnerLoad) => firstMisfit(j, fittingRunner, l, now, 90);
 
 describe('placement trust domains (US-003)', () => {

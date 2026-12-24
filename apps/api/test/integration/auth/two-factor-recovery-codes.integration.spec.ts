@@ -70,7 +70,7 @@ describeDb('account 2FA recovery-code regeneration (PG)', () => {
     data<Pair>(await request(server).post('/api/auth/login').send({ email, password: TEST_PASSWORD }).expect(200));
   const auth = (token: string = pair.accessToken) => ({ Authorization: `Bearer ${token}` });
 
-  const regenerate = (body: unknown, token?: string) =>
+  const regenerate = (body: object, token?: string) =>
     request(server).post('/api/auth/2fa/recovery-codes').set(auth(token)).send(body);
 
   /**

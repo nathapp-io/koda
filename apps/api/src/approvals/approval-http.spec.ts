@@ -47,7 +47,7 @@ describe('approval HTTP boundary', () => {
     expect(ApprovalRequestSummaryDto.from(record).redeem).toBe(false);
   });
   it('AC-3: detail serializes redeem and the stored redacted input', () => {
-    const request = { ...record, redeem: true, input: { name: 'agent' } };
+    const request = { ...record, redeem: true as const, input: { name: 'agent' } };
     const detail = ApprovalRequestDto.from({ request, decisions: [] });
     expect(detail.redeem).toBe(true);
     expect(detail.input).toEqual({ name: 'agent' });

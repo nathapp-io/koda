@@ -1470,7 +1470,7 @@ describe('PrismaThreadIngestRepository expansion notes in one pass (branch fix M
     streamRound: null, streamRoundStart: null,
   });
   const note = (messageId: string, noteText = '12 lines'): ThreadLine => ({
-    type: 'input_expanded', messageId, mentions: [{ ref: 'docs://intro', status: 'attached', note: noteText }],
+    type: 'input_expanded', at: '2026-10-01T00:00:00.000Z', messageId, mentions: [{ ref: 'docs://intro', status: 'attached', note: noteText }],
   });
   const notes = (noteText: string) => ({ mentions: [{ ref: 'docs://intro', status: 'attached', note: noteText }] });
   const expansionOf = (messages: Msg[], id: string): unknown =>

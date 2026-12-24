@@ -30,6 +30,8 @@ describe('AgentsService', () => {
     apiKeyHash: 'hashed-key',
     status: 'ACTIVE',
     maxConcurrentTickets: 3,
+    lastUsedAt: null,
+    deletedAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };

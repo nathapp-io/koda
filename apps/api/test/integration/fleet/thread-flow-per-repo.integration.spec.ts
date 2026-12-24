@@ -44,7 +44,7 @@ integration('thread flows scoped by repository', () => {
   const foldPublished = async (jobId: string, repoId: string) => withTestActor({ type: 'SYSTEM', id: 'thread' }, () => app.get(PrismaThreadIngestRepository).fold({
     jobId, leaseEpoch: 1, badLines: 0, endOffset: 10,
     lines: [{ line: parseThreadLine(JSON.stringify({ type: 'published', repoId, sha: NEXT, previousSha: OLD, paths: [], ignored: [], specPresent: true })), endOffset: 1 }]
-      .filter(({ line }) => !('bad' in line) && !isIgnoredLine(line)),
+      .flatMap(({ line, endOffset }) => ('bad' in line || isIgnoredLine(line) ? [] : [{ line, endOffset }])),
   }));
 
   beforeAll(async () => {

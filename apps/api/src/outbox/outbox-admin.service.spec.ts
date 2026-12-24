@@ -10,7 +10,7 @@ describe('OutboxAdminService', () => {
     findById: vi.fn(),
     resetForRetry: vi.fn().mockResolvedValue(1),
   };
-  const record = vi.fn(async () => undefined);
+  const record = vi.fn(async (_entry: unknown) => undefined);
   const audited = vi.fn(async <T>(fn: () => Promise<T>, entriesOf: (result: T) => unknown) => {
     const result = await fn();
     const entries = entriesOf(result);

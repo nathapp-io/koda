@@ -7,6 +7,7 @@ import { KbDocumentDeletion } from './kb-document-deletion.service';
 
 import { RagService } from './rag.service';
 import { AuditRecorder } from '../audit/audit-recorder.service';
+import type { Mock } from 'vitest';
 
 describe('KB graphify and optimize commands', () => {
   const nodes = [{ id: 'n1', label: 'Node' }];
@@ -14,7 +15,7 @@ describe('KB graphify and optimize commands', () => {
   const result = { imported: 1, cleared: 2 };
   let registry: ApprovalCommandRegistry;
   let rag: { importGraphify: ReturnType<typeof vi.fn>; optimizeTable: ReturnType<typeof vi.fn> };
-  let audit: { record: ReturnType<typeof vi.fn>; audited: ReturnType<typeof vi.fn> };
+  let audit: { record: Mock<(entry: unknown) => Promise<void>>; audited: ReturnType<typeof vi.fn> };
   beforeEach(() => {
     registry = new ApprovalCommandRegistry();
     rag = { importGraphify: vi.fn().mockResolvedValue(result), optimizeTable: vi.fn().mockResolvedValue(undefined) };

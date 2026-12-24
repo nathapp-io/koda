@@ -30,7 +30,7 @@ const acmeListing = (...repos: Array<{ owner: string; name: string }>): Availabl
     installationId: 7n,
     account: 'acme',
     accountType: 'Organization',
-    repos: repos.map(({ owner, name }) => ({ owner, name, private: false, defaultBranch: 'main' })),
+    repos: repos.map(({ owner, name }) => ({ owner, name, private: false, defaultBranch: 'main' })), error: null,
   }],
   truncated: false,
 });

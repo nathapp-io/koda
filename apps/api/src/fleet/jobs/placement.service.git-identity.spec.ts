@@ -1,6 +1,7 @@
 import { FleetCommandType, FleetJobState } from '../../common/enums';
 import type { PlacementRunnerRow } from './domain/fleet-job.domain';
 import { PlacementService } from './placement.service';
+import type { IFleetJobRepository } from './domain/fleet-job.domain';
 
 const NOW = new Date('2026-11-17T12:00:00.000Z');
 
@@ -35,7 +36,7 @@ it('US-003 AC-9: passes the GitLab write user through findRepo into the REVIEW A
     casAssign: vi.fn(async () => 1),
     findRuleOverride: vi.fn(async () => null),
     setRuleOverrideSummary: vi.fn(async () => undefined),
-    createCommand: vi.fn(async () => undefined),
+    createCommand: vi.fn(async (..._args: Parameters<IFleetJobRepository['createCommand']>) => undefined),
   };
   const service = new PlacementService(
     repository as never,

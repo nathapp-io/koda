@@ -40,7 +40,7 @@ const record = (overrides: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
       dependsOn: [], state: 'RUNNING', currentStep: 'spec-review', prNumber: 12, mockPaths: [], mockRefsMissing: [],
     },
   ],
-  ...overrides,
+  setSha: 'a'.repeat(40), ...overrides,
 });
 
 describe('FleetFlowDto', () => {

@@ -24,6 +24,7 @@ import { createMemberWithToken } from '../../helpers/user-fixtures';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { FLEET_CAPS } from '../../helpers/fleet-fixtures';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -129,7 +130,7 @@ describeIntegration('project thread keys and ownership (US-002)', () => {
   /** An online runner advertising threadWrite, as Publish, Discard and a live session require. */
   const runner = () => prisma.runner.create({ data: {
     name: `thread-runner-${(n += 1)}`, apiKeyHash: `thread-runner-hash-${n}`, os: 'linux', arch: 'x64', labels: ['linux'],
-    capacity: 2, capabilities: { ...FLEET_CAPS, threadWrite: true },
+    capacity: 2, capabilities: { ...FLEET_CAPS, threadWrite: true } satisfies RunnerCapabilities as object,
     daemonVersion: '0.1.0', protocolVersion: 4, bootId: `thread-boot-${n}`, enabled: true, lastSeenAt: new Date(),
     createdById: ids.root,
   } });

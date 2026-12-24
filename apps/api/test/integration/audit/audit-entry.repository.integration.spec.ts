@@ -7,6 +7,7 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import { TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { withTestActor } from '../../helpers/action-context';
 import { PrismaAuditEntryRepository } from '../../../src/audit/prisma-audit-entry.repository';
+import type { AuditEntryFilters } from '../../../src/audit/domain/audit-entry.domain';
 
 const describeDb = canRunDbTests() ? describe : describe.skip;
 describeDb('AuditEntry repository (PG)', () => {
@@ -41,7 +42,7 @@ describeDb('AuditEntry repository (PG)', () => {
     await expect(withTestActor({ type: 'USER', id: 'u1' }, () => repo.findById(createdId))).resolves.toEqual(created);
     await expect(withTestActor({ type: 'USER', id: 'u1' }, () => repo.update(createdId, { summary: 'x' }))).rejects.toThrow('audit entries are append-only');
   });
-  it.each([
+  it.each<[AuditEntryFilters, Parameters<typeof create>[0][]]>([
     [{ key: 'ticket.create' }, [row(), row({ key: 'comment.create' })]],
     [{ actorType: 'AGENT', actorId: 'a1' }, [row({ actorType: 'AGENT' }), row(), row({ actorType: 'AGENT', actorId: 'a2' })]],
     [{ approverId: 'u2' }, [row({ approverId: 'u2' }), row({ approverId: 'u3' }), row()]],

@@ -129,7 +129,7 @@ describe('koda_create_tickets preview (US-003)', () => {
 
     const preview = await tool.preview?.(ctx, tool.parse({ tickets: [{ type: 'TASK', title: 'a' }, { type: 'BUG', title: 'b' }] }));
 
-    expect(preview?.split('\n')[0]).toBe('Create 2 ticket(s) in web:');
+    expect(String(preview).split('\n')[0]).toBe('Create 2 ticket(s) in web:');
   });
 
   it('AC-6: a ticket with no priority reads the default MEDIUM', async () => {
@@ -137,7 +137,7 @@ describe('koda_create_tickets preview (US-003)', () => {
 
     const preview = await tool.preview?.(ctx, tool.parse({ tickets: [{ type: 'TASK', title: 'Add login' }] }));
 
-    expect(preview?.split('\n')[1]).toBe('1. [TASK, MEDIUM] Add login');
+    expect(String(preview).split('\n')[1]).toBe('1. [TASK, MEDIUM] Add login');
   });
 
   it('AC-7: a description holding a token is masked, and the token never appears', async () => {
@@ -161,7 +161,7 @@ describe('koda_create_tickets preview (US-003)', () => {
       ],
     }));
 
-    expect(preview?.split('\n')).toEqual([
+    expect(String(preview).split('\n')).toEqual([
       'Create 2 ticket(s) in web:',
       '1. [BUG, MEDIUM] a',
       '    one',

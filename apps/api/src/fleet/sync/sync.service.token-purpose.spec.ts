@@ -13,6 +13,7 @@ import { SyncService } from './sync.service';
 import type { ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import { FleetActivityService } from '../activity/fleet-activity.service';
 import type { ProviderCredentialsService } from '../provider-credentials/provider-credentials.service';
+import type { CommandAckProcessor } from './command-ack.processor';
 
 const base = { protocolVersion: 4, bootId: 'b1', daemonVersion: '1', freeSlots: 0, jobs: [], commandAcks: [] };
 const repo: FleetRepoRef = { id: 'repo-1', projectId: 'project-1', provider: 'github', owner: 'acme', name: 'repo', defaultBranch: 'main', githubInstallationId: 42n };
@@ -40,7 +41,7 @@ function harness(command: FleetJobKind, provider: 'github' | 'gitlab' = 'github'
   const fence = createMock<FenceService>();
   fence.holds.mockReturnValue(true);
   const service = new SyncService(
-    repository, createMock(), createMock({ process: async () => ({ live: [] }) }), createMock(), createMock(), createMock(),
+    repository, createMock(), createMock<CommandAckProcessor>({ process: async () => ({ live: [] }) }), createMock(), createMock(), createMock(),
     { syncWaitMs: 0 }, broker, fence, createMock(), createMock(), txManager, createMock(),
     createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }),
     createMock<ProviderCredentialsService>(), createMock<FleetActivityService>(),
@@ -79,7 +80,7 @@ describe('SyncService repo-less token purpose', () => {
     [FleetJobKind.REVIEW, true, true, 'AC-11'],
     [FleetJobKind.RUN, true, false, 'AC-12'],
     [FleetJobKind.FIX, false, false, 'AC-13'],
-  ])('%s fresh=%s forwards only the authorized fresh flag (%s)', async (command, requestFresh, expectedFresh) => {
+  ])('%s fresh=%s forwards only the authorized fresh flag (%s)', async (command, requestFresh, expectedFresh, _label) => {
     const h = harness(command);
     const mint = vi.spyOn(h.broker, 'mint').mockResolvedValue({ ok: false, error: { jobId: 'job-1', reason: 'provider_error' } });
     await h.sync(requestFresh);

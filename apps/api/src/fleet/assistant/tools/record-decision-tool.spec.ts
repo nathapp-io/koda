@@ -6,6 +6,7 @@ import { MemoryReplaceRefusedError, MemoryWriteGuard } from '../../../memory/mem
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { KODA_RECORD_DECISION } from '../koda-tool-descriptors';
 import { recordDecisionTool, type RecordDecisionInput } from './record-decision-tool';
+import type { ToolPreview } from '../assistant-tool.types';
 
 /**
  * Fleet S5b 2b1 US-007: the decision tool's parser, its masked requester-scoped preview (with the supersession line)
@@ -51,7 +52,7 @@ function toolDeps(over: {
   const beforeSupersede = vi.fn(async (): Promise<void> => {
     if (over.refusesReplace) throw new MemoryReplaceRefusedError('m2');
   });
-  const recordDecision = vi.fn(async () => {
+  const recordDecision = vi.fn(async (..._args: RecordDecisionArgs) => {
     if (over.failsReplace) throw new MemoryReplaceRefusedError('m2');
     return { canonicalId: 'c1', memoryId: over.memoryId ?? 'm4' };
   });
@@ -88,7 +89,7 @@ function reasonOf(run: () => unknown): string {
 }
 
 /** The tool's preview; fails loudly when a write tool declares none. */
-function previewOf(tool: AssistantTool<RecordDecisionInput>, input: RecordDecisionInput): Promise<string> {
+function previewOf(tool: AssistantTool<RecordDecisionInput>, input: RecordDecisionInput): Promise<string | ToolPreview> {
   const preview = tool.preview;
   if (!preview) throw new Error('koda_record_decision declares no preview');
   return preview(ctx, input);
@@ -170,7 +171,7 @@ describe('koda_record_decision preview (US-007)', () => {
 
     const preview = await previewOf(tool, tool.parse(draft()));
 
-    expect(preview.split('\n').at(-1)).toBe('Supersedes memory:m2: use sqlite');
+    expect(String(preview).split('\n').at(-1)).toBe('Supersedes memory:m2: use sqlite');
     expect(preview).toBe('Record a decision in web on "db": use postgres\nSupersedes memory:m2: use sqlite');
   });
 

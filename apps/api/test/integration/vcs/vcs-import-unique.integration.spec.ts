@@ -74,7 +74,7 @@ describeIntegration('Ticket (projectId, externalVcsId) uniqueness (US-003)', () 
       },
     } as unknown as PrismaService<PrismaClient>;
     repo = new PrismaVcsRepository(tx, transactionalPrisma);
-    sync = new VcsSyncService(repo, { record: auditRecord } as unknown as AuditRecorder);
+    sync = new VcsSyncService(repo, { record: auditRecord } as unknown as AuditRecorder, {} as never);
   });
 
   afterAll(async () => {

@@ -1,6 +1,7 @@
 import { FleetJobState } from '../../common/enums';
 import type { PlacementRunnerRow } from './domain/fleet-job.domain';
 import { PlacementService } from './placement.service';
+import type { IFleetJobRepository } from './domain/fleet-job.domain';
 
 /**
  * US-005 AC-13: an AGENT job is placed only on a runner that reports `agentsRun`. When no runner does, the job stays
@@ -40,7 +41,7 @@ function fixture(runners: PlacementRunnerRow[], job = agentJob()) {
     // US-008: an AGENT job is a nax command, so placement reads the repo's rule override for it.
     findRuleOverride: vi.fn(async () => null),
     setRuleOverrideSummary: vi.fn(async () => undefined),
-    createCommand: vi.fn(async () => ({})),
+    createCommand: vi.fn(async (..._args: Parameters<IFleetJobRepository['createCommand']>) => ({})),
     casAssign: vi.fn(async () => 1),
     findById: vi.fn(async () => job),
   };

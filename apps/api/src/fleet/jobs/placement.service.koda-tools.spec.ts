@@ -3,6 +3,7 @@ import { kodaToolDescriptorsFor } from '../assistant/koda-tool-descriptors';
 import type { PlacementRunnerRow } from './domain/fleet-job.domain';
 import { PlacementService } from './placement.service';
 import { currentBookkeepingReason } from '../../action-context/audit-coverage';
+import type { IFleetJobRepository } from './domain/fleet-job.domain';
 
 /**
  * US-005 (1b-D3): a THREAD job's ASSIGN carries the static koda tool descriptors only for a SESSION turn placed on a
@@ -56,7 +57,7 @@ function fixture(action: 'SESSION' | 'PUBLISH' | 'DISCARD', runners: PlacementRu
     findThreadAssign: vi.fn(async () => threadAssign(action)),
     findPublishMockSource: vi.fn(async () => null),
     recordTurnMockSet: vi.fn(async () => undefined),
-    createCommand: vi.fn(async () => {
+    createCommand: vi.fn(async (..._args: Parameters<IFleetJobRepository['createCommand']>) => {
       expect(currentBookkeepingReason()).toBe('fleet.placement');
       return {};
     }),
@@ -75,11 +76,11 @@ function fixture(action: 'SESSION' | 'PUBLISH' | 'DISCARD', runners: PlacementRu
     { snapshot: vi.fn(async () => ({ runnerPaused: () => false, match: () => null })) } as never,
     { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) } as never,
     { threadsEnabled: true, runnerOfflineSec: 90 } as never,
-    { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never,
+    { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never, {} as never, {} as never,
   );
   /** The payload of the one ASSIGN command the service queued. */
   const assignPayload = (): Record<string, unknown> => {
-    const call = repo.createCommand.mock.calls.find(([c]: [{ type: FleetCommandType }]) => c.type === FleetCommandType.ASSIGN);
+    const call = repo.createCommand.mock.calls.find(([c]) => c.type === FleetCommandType.ASSIGN);
     expect(call).toBeDefined();
     return (call as unknown as [{ payload: Record<string, unknown> }])[0].payload;
   };

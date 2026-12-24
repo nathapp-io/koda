@@ -21,6 +21,7 @@ import { fixtureDb } from '../../helpers/action-context';
 import { bootHttpApp, data } from '../../helpers/http-app';
 import { FLEET_CAPS, insertRunner, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -47,9 +48,9 @@ describeIntegration('thread message discard (PG, thread-steer US-005)', () => {
   const savedThreadsEnabled = process.env['FLEET_THREADS_ENABLED'];
 
   /** A thread-capable runner: native `m1`, ACP `claude`, images, modes, steering, protocol v4. */
-  const THREAD_CAPS = {
+  const THREAD_CAPS: RunnerCapabilities = {
     ...FLEET_CAPS, threadWrite: true, projectThreads: true, workspaceThreads: true, threadModes: true,
-    threadBackends: { native: ['m1'], acp: ['claude'] }, threadImages: true as const, threadSteer: true as const,
+    threadBackends: { native: ['m1'], acp: ['claude'] }, threadImages: true, threadSteer: true,
   };
 
   const asDev = () => ({ Authorization: `Bearer ${world.tokens.dev}` });

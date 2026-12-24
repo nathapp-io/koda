@@ -221,7 +221,7 @@ const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({
   jobId: 'thread-job-1',
   now: new Date('2026-10-15T00:00:00.000Z'),
   data: (text: string) => `<<koda-data-0000000000000000>>\n${text}\n<<end-koda-data-0000000000000000>>`,
-  ...over,
+  toolCallId: null, threadKind: null, can: async () => true, ...over,
 });
 
 /** The three lines `ctx.data` produces in these tests. */

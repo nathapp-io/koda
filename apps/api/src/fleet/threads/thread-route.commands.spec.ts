@@ -299,7 +299,7 @@ describe('ThreadRouteCommands', () => {
     const command = registry.get('thread.archive', THREAD_ROUTE_VARIANTS.archive);
     if (!command) throw new Error('Missing archive command');
     for (const force of [undefined, false, 'yes', 1, null]) {
-      const input = command.parse({ slug: 'web', projectId: 'p1', id: 't1', force });
+      const input = command.parse({ slug: 'web', projectId: 'p1', id: 't1', force }) as { force: unknown };
       expect(input.force).toBe(false);
     }
     await command.execute(command.parse({ slug: 'web', projectId: 'p1', id: 't1' }));

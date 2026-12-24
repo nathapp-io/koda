@@ -45,7 +45,7 @@ describeIntegration('GitLab nax handoff flow entry (PG)', () => {
     roles: { reviewer: 'acp:claude', supervisor: 'native:fast' }, costCapUsd: 25,
     handoff: { feature, headSha, record },
   });
-  const post = (body: unknown) => request(server()).post('/api/fleet/flows')
+  const post = (body: object) => request(server()).post('/api/fleet/flows')
     .set('Authorization', `Bearer ${world.tokens.dev}`).send(body);
   const flowsOn = (branch: string) => db.fleetFlow.count({ where: { repoId, branch } });
 

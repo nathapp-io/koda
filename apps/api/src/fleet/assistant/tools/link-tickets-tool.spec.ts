@@ -6,6 +6,7 @@ import { TicketsService } from '../../../tickets/tickets.service';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { KODA_LINK_TICKETS } from '../koda-tool-descriptors';
 import { linkTicketsTool, type LinkTicketsInput } from './link-tickets-tool';
+import type { ToolPreview } from '../assistant-tool.types';
 
 /**
  * Fleet S5b 2b1 US-005: the ticket link tool's parser, its masked project-scoped preview and its serial,
@@ -67,7 +68,7 @@ async function failureOf(run: () => Promise<unknown>): Promise<unknown> {
 }
 
 /** The tool's preview; fails loudly when a write tool declares none. */
-function previewOf(tool: AssistantTool<LinkTicketsInput>, input: LinkTicketsInput): Promise<string> {
+function previewOf(tool: AssistantTool<LinkTicketsInput>, input: LinkTicketsInput): Promise<string | ToolPreview> {
   const preview = tool.preview;
   if (!preview) throw new Error('koda_link_tickets declares no preview');
   return preview(ctx, input);
@@ -195,7 +196,7 @@ describe('koda_link_tickets preview (US-005)', () => {
       ],
     }));
 
-    expect(preview.split('\n').slice(1)).toEqual([
+    expect(String(preview).split('\n').slice(1)).toEqual([
       `- KODA-1 "Fix login" <- pr https://gitlab.com/o/r/-/merge_requests/7`,
       `- KODA-1 "Fix login" <- pr https://bitbucket.org/o/r/pull-requests/7`,
       `- KODA-1 "Fix login" <- url https://x.dev/a`,
@@ -210,7 +211,7 @@ describe('koda_link_tickets preview (US-005)', () => {
       links: [{ ref: 'KODA-1', url: PR_URL }, { ref: 'KODA-2', url: `https://x.dev/a?token=${TOKEN}` }],
     }));
 
-    expect(preview.split('\n')[0]).toBe('Link 2 URL(s) in web:');
+    expect(String(preview).split('\n')[0]).toBe('Link 2 URL(s) in web:');
     expect(preview).not.toContain(TOKEN);
     expect(preview).toContain('Fix login token=[masked]');
   });

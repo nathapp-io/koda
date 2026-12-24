@@ -85,7 +85,7 @@ describeIntegration('fleet runner spec-version upload route (PG, US-002)', () =>
   const upload = (
     apiKey: string,
     jobId: string,
-    over: { leaseEpoch?: string | number | null; body?: unknown } = {},
+    over: { leaseEpoch?: string | number | null; body?: object } = {},
   ) => request(server)
     .post(uploadUrl(jobId, over.leaseEpoch))
     .set({ Authorization: `Bearer ${apiKey}` })

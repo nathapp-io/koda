@@ -6,7 +6,11 @@ const thread = (overrides: Partial<ThreadAssign> = {}): ThreadAssign => ({
   threadId: 'thread-1', action: 'SESSION', kind: 'REPO', feature: 'feature', resume: false,
   instructions: '', backend: { kind: 'native', model: 'm1' }, skills: [], initialMessage: null, ...overrides,
 });
-const capable: RunnerCapabilities = { threadWeb: true };
+const incapable: RunnerCapabilities = {
+  nax: { version: '1', protocols: ['native'] }, sandbox: { available: true, probedAt: '2026-10-01T00:00:00.000Z' }, profiles: {}, credentials: [],
+  tools: { git: true, gh: true, glab: true }, executors: ['host'],
+};
+const capable: RunnerCapabilities = { ...incapable, threadWeb: true };
 const projectWeb = (webSearchBackend: string | null, webSearchBaseUrl: string | null = null) => ({
   webEnabled: true, webSearchBackend, webSearchBaseUrl,
 });
@@ -36,7 +40,7 @@ describe('withThreadWeb', () => {
   });
   it('AC-8: returns the thread unchanged without threadWeb capability', () => {
     const input = thread();
-    expect(withThreadWeb(input, {}, projectWeb('tavily'))).toBe(input);
+    expect(withThreadWeb(input, incapable, projectWeb('tavily'))).toBe(input);
   });
   it('AC-9: returns the thread unchanged when project web is disabled', () => {
     const input = thread();

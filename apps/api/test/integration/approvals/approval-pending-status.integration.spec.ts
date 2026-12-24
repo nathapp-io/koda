@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance, HTTPMethods } from 'fastify';
+import type { FastifyServer, InjectMethod } from '../../helpers/fastify-server';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { grantKeys } from '../../../src/approvals/test-helpers/approval-fixtures';
 import { PermissionCache } from '../../../src/permissions/permission-cache';
@@ -36,12 +36,12 @@ interface PendingSummary {
 
 describeIntegration('approval pending status on Fastify (US-004)', () => {
   let app: NathApplication;
-  let http: FastifyInstance;
+  let http: FastifyServer;
   let db: ReturnType<typeof fixtureDb>;
   let rootToken: string;
   let agentApiKey: string;
 
-  const api = async <T>(method: HTTPMethods, url: string, status: number, payload?: object, token?: string): Promise<T> => {
+  const api = async <T>(method: InjectMethod, url: string, status: number, payload?: object, token?: string): Promise<T> => {
     // Fastify inject needs no listening socket; a listening server here would mean the test never
     // proved the adapter's own status handling.
     expect(http.server.listening).toBe(false);
@@ -59,7 +59,7 @@ describeIntegration('approval pending status on Fastify (US-004)', () => {
   beforeAll(async () => {
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: true, ownerEmail: null, listen: false });
-    http = app.getHttpAdapter().getInstance<FastifyInstance>();
+    http = app.getHttpAdapter().getInstance();
     db = fixtureDb(app);
     app.get(ApprovalCommandRegistry).register(configurableTestCommand('label.delete').command);
     // The first registration is the installation's Owner; it also holds `role.manage` globally.

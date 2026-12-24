@@ -20,6 +20,7 @@ import { JobTransitionsService } from '../../../src/fleet/jobs/job-transitions.s
 import { SYSTEM_ACTOR } from '../../../src/fleet/common/system-actor';
 import { FLEET_JOB_REPOSITORY, type FleetJobRecord, type IFleetJobRepository } from '../../../src/fleet/jobs/domain/fleet-job.domain';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -49,7 +50,7 @@ describeIntegration('fleet thread assistant lifecycle (PG, US-003)', () => {
     // A send refuses an offline runner or one below protocol v4, so the shared runner is online and current.
     await prisma.runner.update({ where: { id: runner.runnerId }, data: { protocolVersion: 4, lastSeenAt: new Date(), enabled: true, capacity: 1,
       // #436: a send that queues a turn is judged against the fleet, so the shared runner must host the fixture threads.
-      capabilities: { ...FLEET_CAPS, projectThreads: true, threadBackends: { native: ['m1'], acp: [] } } as object } });
+      capabilities: { ...FLEET_CAPS, projectThreads: true, threadBackends: { native: ['m1'], acp: [] } } satisfies RunnerCapabilities as object } });
   });
   afterAll(async () => {
     try {

@@ -116,7 +116,7 @@ describe('MockRouteCommands', () => {
       { audited: (fn: () => Promise<unknown>) => fn() } as unknown as AuditRecorder,
       { publish: vi.fn() } as unknown as ThreadEventBus,
       { get: async () => ({ createdById: 'a2', createdByType: 'AGENT' }) } as unknown as ChatThreadRepository,
-      new AfterCommitService(),
+      new AfterCommitService(), {} as never,
     );
     const { run, permissions } = build(manage);
     permissions.can.mockResolvedValue({ allowed: false, reason: 'not-owner' });

@@ -88,7 +88,7 @@ describeIntegration('shared merge step (PG)', () => {
     } as unknown as ReturnType<typeof factory.createVcsProvider>);
 
     await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () => prSync.syncPrStatus(
-      { id: world.projectId, key: 'WEB' }, connection, 'ab'.repeat(32), 'system.vcs.poll-issues',
+      { id: world.projectId, key: 'WEB' }, connection, 'system.vcs.poll-issues',
     ));
 
     expect((await prisma.ticketLink.findUniqueOrThrow({ where: { id: link.id } })).prState).toBe('merged');
@@ -115,7 +115,7 @@ describeIntegration('shared merge step (PG)', () => {
       }),
     } as unknown as ReturnType<typeof factory.createVcsProvider>);
     await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () => prSync.syncPrStatus(
-      { id: project.id, key: project.key }, connection, 'ab'.repeat(32), 'system.vcs.poll-issues',
+      { id: project.id, key: project.key }, connection, 'system.vcs.poll-issues',
     ));
 
     const payload = { action: 'closed', pull_request: {

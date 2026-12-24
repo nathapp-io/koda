@@ -16,6 +16,7 @@ import { AuditRecorder } from '../audit/audit-recorder.service';
 import type { EventEmitter2 } from '@nestjs/event-emitter';
 import type { AfterCommitService, AfterCommitTask } from '../permissions/after-commit.service';
 import { PROJECT_SOFT_DELETED } from './project-events';
+import type { UpdateProjectDto } from './dto/update-project.dto';
 
 /** The rejection of `promise`, or undefined when it resolved. */
 async function rejectionOf(promise: Promise<unknown>): Promise<HttpException | undefined> {
@@ -668,7 +669,7 @@ describe('ProjectsService', () => {
       expect(patchedData().webSearchBaseUrl).toBeUndefined();
     });
 
-    it.each([
+    it.each<[string, UpdateProjectDto]>([
       ['the patch sets another backend', { webSearchBackend: 'tavily', webSearchBaseUrl: 'https://search.example.com' }],
       ['the stored backend is another one', { webSearchBaseUrl: 'https://search.example.com' }],
     ])('answers 400 projects.webSearchBaseUrlNeedsSearxng when %s', async (_label, patch) => {
@@ -692,7 +693,7 @@ describe('ProjectsService', () => {
       expect(result.webSearchBaseUrl).toBe('https://old.example.com');
     });
 
-    it.each([
+    it.each<[string, UpdateProjectDto]>([
       ['another backend', { webSearchBackend: 'brave' }],
       ['null', { webSearchBackend: null }],
     ])('clears the stored base URL when the patch sets the backend to %s', async (_label, patch) => {

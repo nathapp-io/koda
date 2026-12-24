@@ -7,6 +7,7 @@ import { FleetPrRulingsService, NAX_ITEM_INDEX_MARKER, type FlowRulingInput, typ
 import { FleetFlowAdvanceService } from './fleet-flow-advance.service';
 import { isWellFormedFlowText } from './flow-calls';
 import { testFleetConfig } from '../../common/test-helpers/fleet-config';
+import type { FleetActivityService } from '../activity/fleet-activity.service';
 
 /**
  * US-010: the RULE verdict's rulings leave the decide transaction. Every ruling owns its own
@@ -37,7 +38,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'REQUEST', approverId: 'approver-1',
   approvedAt: APPROVED_AT, approvalRequestId: 'approval-1', stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
-  endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], ...over,
+  endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], setSha: 's1', ...over,
 });
 
 const job = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
@@ -91,7 +92,7 @@ function build(opts: Options = {}) {
   const latest = job({
     ...opts.latest,
     agentResult: opts.latest?.agentResult
-      ?? { status: 'completed', output: JSON.stringify({ rulings: verdict, questions: [] }) },
+      ?? { status: 'completed', output: JSON.stringify({ rulings: verdict, questions: [] }), truncated: false, deniedAsks: [], deniedAsksTruncated: false },
   });
   const row = flow({ features: [feature({ currentStep: latest.flowStep ?? null })], ...opts.flow });
   const run = runJob({
@@ -134,7 +135,7 @@ function build(opts: Options = {}) {
     findReviewRepo: vi.fn(async () => ({ id: row.repoId, owner: 'o', name: 'r', githubInstallationId: 1n })),
   };
   const threads = { lockForFlowTransition: vi.fn(async () => { assertTx(); return { publishedSha: row.specSha }; }) };
-  const activity = { record: vi.fn(async () => { assertTx(); }) };
+  const activity = { record: vi.fn(async (..._args: Parameters<FleetActivityService['record']>) => { assertTx(); }) };
   const audit = { record: vi.fn(async () => { assertTx(); }) };
   const txManager = { run: vi.fn(async <T>(fn: () => Promise<T>) => {
     expect(inTransaction).toBe(false);
@@ -179,7 +180,7 @@ function build(opts: Options = {}) {
   const service = new FleetFlowAdvanceService(
     flows as never, steps as never, threads as never, repos as never, activity as never, audit as never,
     txManager as never, jobs as never, permissions as never, flowService as never, github as never,
-    {} as never, testFleetConfig(), calls as never, outbox as never, rulings as never,
+    {} as never, testFleetConfig(), calls as never, outbox as never, rulings as never, {} as never, {} as never, {} as never,
   );
   const wrote = () => [flows.stop, steps.setSpent, steps.complete, steps.markStep, steps.recordCalls,
     steps.recordRulings, steps.setWaiting, activity.record, audit.record, flowService.reaskLocked]
@@ -195,11 +196,11 @@ function realRulings(openItems: FleetJobWorkflowItem[]) {
   const repo: IFleetPrRulingRepository = {
     findTarget: vi.fn(async (projectId: string) => ({
       projectId, repoId: 'repo-1', command: 'RUN', outcome: 'draft', prNumber: 42, openItems: items,
-      repo: { provider: 'github', owner: 'acme', name: 'app', githubInstallationId: 77n },
+      repo: { id: 'repo-1', provider: 'github', owner: 'acme', name: 'app', githubInstallationId: 77n },
     })),
     lockTarget: vi.fn(async () => ({
       projectId: 'p1', repoId: 'repo-1', prNumber: 42, openItems: items,
-      repo: { provider: 'github', owner: 'acme', name: 'app', githubInstallationId: 77n },
+      repo: { id: 'repo-1', provider: 'github', owner: 'acme', name: 'app', githubInstallationId: 77n },
     })),
     latestRunForPr: vi.fn(async () => RUN_JOB),
     latestRuling: vi.fn(async (jobId: string, itemId: string) =>
@@ -243,7 +244,7 @@ function realRulings(openItems: FleetJobWorkflowItem[]) {
     listIssueComments: vi.fn(async () => [`published ${NAX_ITEM_INDEX_MARKER}`]),
   };
   const service = new FleetPrRulingsService(
-    repo, tx as never, audit as never, effects as never, github as never, actors as never,
+    repo, tx as never, audit as never, effects as never, github as never, actors as never, {} as never, {} as never,
   );
   return { service, repo, effects, audit, tickets, rows };
 }
@@ -454,7 +455,7 @@ describe('FleetFlowAdvanceService.advance, the RULE verdict', () => {
     const h = build({
       latest: {
         flowStep: 'SPEC_REVIEW',
-        agentResult: { status: 'completed', output: JSON.stringify({ findings: [FINDING] }) },
+        agentResult: { status: 'completed', output: JSON.stringify({ findings: [FINDING] }), truncated: false, deniedAsks: [], deniedAsksTruncated: false },
       },
     });
 

@@ -21,6 +21,7 @@ import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { seedThreadJobFor, type SeedThreadOptions, type ThreadJobSeed } from '../../helpers/thread-fixtures';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 vi.setConfig({ testTimeout: 30_000 });
@@ -143,7 +144,7 @@ describeIntegration('workspace mock routes (PG)', () => {
     runner = await enrollRunner(server, world.tokens.root, 'workspace-viewer');
     // A send into a thread with a live session needs its runner to be a current, thread-capable one.
     await prisma.runner.update({
-      where: { id: runner.runnerId }, data: { protocolVersion: 4, capabilities: { ...FLEET_CAPS, threadWrite: true } },
+      where: { id: runner.runnerId }, data: { protocolVersion: 4, capabilities: { ...FLEET_CAPS, threadWrite: true } satisfies RunnerCapabilities as object },
     });
     mine = await seedJob({ kind: 'WORKSPACE' });
     second = await seedJob({ kind: 'WORKSPACE' });

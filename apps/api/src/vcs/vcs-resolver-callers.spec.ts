@@ -126,7 +126,7 @@ describe('US-004 — VCS readers take their credential from the resolver', () =>
   describe('VcsPollingService.poll', () => {
     let repo: { findVcsConnectionById: Mock; updateVcsConnectionLastSynced: Mock; createVcsSyncLog: Mock };
     let registry: { addInterval: Mock; deleteInterval: Mock };
-    let sync: { filterByAllowedAuthors: Mock; syncIssue: Mock };
+    let sync: { filterByAllowedAuthors: Mock; importIdentity: Mock; syncIssue: Mock };
     let prSync: { syncPrStatus: Mock };
     let credentials: ResolverStub;
     let service: VcsPollingService;

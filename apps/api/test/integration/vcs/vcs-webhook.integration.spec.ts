@@ -45,7 +45,7 @@ describe('VCS Webhook Handler (VCS-P1-004-C)', () => {
     webhookService?.handleWebhook.mockClear();
     syncService?.syncIssue.mockClear();
     // Reset to default behaviors
-    projectsService.findBySlug.mockResolvedValue(mockProject);
+    projectsService.findBySlug.mockResolvedValue(mockProject as any);
     connectionService.findByProject.mockResolvedValue(mockVcsConnection as any);
     connectionService.getFullByProject.mockResolvedValue(mockVcsConnection as any);
     connectionService.findInboundTarget.mockResolvedValue(mockTarget as any);

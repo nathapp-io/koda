@@ -22,7 +22,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
   const patch = (id: string, payload: object, token = agent.apiKey) => request(server()).patch(`${path}/${id}`).set('Authorization', `Bearer ${token}`).send(payload);
   const remove = (id: string, token = agent.apiKey) => request(server()).delete(`${path}/${id}`).set('Authorization', `Bearer ${token}`);
   const approve = (id: string) => request(server()).post(`/api/approvals/${id}/decisions`).set('Authorization', `Bearer ${world.tokens.root}`).send({ decision: 'approve' });
-  const makePolicy = (extra: object = {}) => ({ permissionPattern: 'label.delete', appliesTo: { kind: 'type', principalType: 'USER' }, mode: 'agent', ...extra });
+  const makePolicy = (extra: object = {}) => ({ permissionPattern: 'label.delete', appliesTo: { kind: 'type' as const, principalType: 'USER' as const }, mode: 'agent' as const, ...extra });
   const message = (key: string) => {
     const catalog = JSON.parse(readFileSync(join(__dirname, '../../../src/i18n/en/approvals.json'), 'utf8')) as Record<string, Record<string, string>>;
     return catalog[key]?.['404'] ?? catalog[key]?.['400'];

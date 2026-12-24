@@ -27,7 +27,7 @@ function setup() {
   registry.register(tool);
   const permissions = { can: vi.fn(async () => ({ allowed: true, reason: 'granted' })) } as unknown as PermissionService;
   const doubles = gateDouble('none');
-  const gate = vi.spyOn(doubles.deps[0], 'gate').mockResolvedValue({ status: 'executed', result: { text } });
+  const gate = vi.spyOn(doubles.deps[0], 'gate').mockResolvedValue({ status: 'executed', result: { text }, approval: { requiredMode: 'none', satisfiedBy: 'none' } });
   const executor = new AssistantToolExecutor(registry, calls, { findProjectIdBySlug: async () => 'p1', resolveMembership: async () => null } as unknown as ProjectAccessService, permissions, ...doubles.deps);
   return { executor, tool, preview, rows, permissions, ...doubles, gate };
 }
@@ -37,7 +37,7 @@ describe('MCP writes through the approval gate', () => {
     gate.mockImplementation(async () => {
       expect(currentContext()).toMatchObject({ actor: { type: 'AGENT', id: principal.id }, origin: 'mcp' });
       expect(currentContext()?.onBehalfOf).toBeUndefined();
-      return { status: 'executed', result: { text } };
+      return { status: 'executed' as const, result: { text }, approval: { requiredMode: 'none' as const, satisfiedBy: 'none' as const } };
     });
     expect(await executor.executeFor(caller, call)).toEqual({ content: text, isError: false });
     expect(gate).toHaveBeenCalledExactlyOnceWith('comment.create', { projectId: 'p1', threadId: null, jobId: null, args: { ref: 'WEB-1', body: 'from mcp' } }, { projectId: 'p1' });

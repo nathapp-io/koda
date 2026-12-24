@@ -5,6 +5,10 @@ import type { JobReportProcessor } from './job-report.processor';
 import type { RunnerNotifier } from '../jobs/runner-notifier';
 import type { SyncResponse } from '../common/protocol';
 import { SyncService } from './sync.service';
+import type { CommandAckProcessor } from './command-ack.processor';
+import type { PlacementService } from '../jobs/placement.service';
+import type { ChatThreadRepository } from '../threads/domain/chat-thread.domain';
+import type { ProjectMcpOAuthTokens } from '../../projects/mcp/oauth/project-mcp-oauth-tokens';
 
 const base = { protocolVersion: 4, bootId: 'b1', daemonVersion: '1', freeSlots: 0, jobs: [], commandAcks: [] };
 
@@ -20,11 +24,11 @@ function harness(options: { pressure?: number; idleThreadSessions?: number; sync
   reports.process.mockImplementation(async (_runnerId, report) => ({ ack: { jobId: report.jobId, ackedSeq: 0 }, unknown: false, live: [] }));
   const logger = vi.spyOn(Logger.prototype, 'warn');
   const service = new SyncService(
-    repository, reports, createMock({ process: async () => ({ live: [] }) }),
-    createMock({ fillRunnerThreads: async () => options.pressure ? { jobId: 'j1', capacity: options.pressure } : undefined }),
+    repository, reports, createMock<CommandAckProcessor>({ process: async () => ({ live: [] }) }),
+    createMock<PlacementService>({ fillRunnerThreads: async () => options.pressure ? { jobId: 'j1', capacity: options.pressure } : undefined }),
     createMock(), notifier, { syncWaitMs: options.syncWaitMs ?? 25_000 }, createMock(), createMock(), createMock(), createMock(), createMock(),
-    createMock(), createMock({ archivedThreadIds: async () => [] }), createMock(), createMock(),
-    createMock({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
+    createMock(), createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }), createMock(), createMock(),
+    createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
   );
   const sync = (overrides: Record<string, unknown> = {}) => service.sync('runner-1', {
     ...base, ...(options.idleThreadSessions !== undefined ? { idleThreadSessions: options.idleThreadSessions } : {}), ...overrides,

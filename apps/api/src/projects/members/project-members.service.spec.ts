@@ -118,7 +118,7 @@ describe('ProjectMembersService', () => {
   it('writes never assert the caller\'s admin role — the route key is the gate', async () => {
     repo.findUserByEmail.mockResolvedValue({ id: 'u1', disabled: false });
     // add reads the member once to refuse a duplicate and once to return the written row.
-    repo.findMember.mockResolvedValueOnce(null).mockResolvedValueOnce(member('u1', 'DEVELOPER'));
+    repo.findMember.mockResolvedValueOnce(null).mockResolvedValueOnce(member('u1'));
 
     // US-006: the written member answers its bindings, not a display role.
     await expect(service.add('proj', { email: 'u1@k.t', roleKey: 'developer' }, projectAdmin))
