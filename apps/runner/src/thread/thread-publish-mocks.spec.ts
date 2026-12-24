@@ -149,6 +149,47 @@ describe('publishThreadDocs with a mock set', () => {
     expect(await git(worktree, 'ls-tree', '-r', '--name-only', 'HEAD', `${MOCKS}/`)).toBe('');
   });
 
+  /** Two branches that change the mocks of thread t2, merged with `settle` deciding what the merge holds. */
+  const merged = async (settle: (worktree: string) => Promise<void>): Promise<string> => {
+    const worktree = await repo({ [`${MOCKS}/theirs.html`]: 'base' }, 'docs(f): x\n\nKoda-Thread: t2');
+    const base = await git(worktree, 'rev-parse', 'HEAD');
+    const change = async (body: string): Promise<string> => {
+      await git(worktree, 'checkout', '-q', '--detach', base);
+      await writeFile(join(worktree, MOCKS, 'theirs.html'), body);
+      await git(worktree, 'commit', '-q', '-a', '-m', 'docs(f): y\n\nKoda-Thread: t2');
+      return git(worktree, 'rev-parse', 'HEAD');
+    };
+    const side = await change('side');
+    await change('main');
+    await createGit().run(['merge', '--no-commit', '--no-ff', side], { cwd: worktree });
+    await settle(worktree);
+    await git(worktree, 'commit', '-q', '-m', 'Merge side');
+    await git(worktree, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    return worktree;
+  };
+
+  test('keeps the version of another thread\'s mock that a merge settled, also after the agent changed it', async () => {
+    const worktree = await merged(async (root) => {
+      await writeFile(join(root, MOCKS, 'theirs.html'), 'settled');
+      await git(root, 'add', '-A', '-f');
+    });
+    expect(await publish(worktree, { bodies: { mine: 'm' } })).toMatchObject({ ok: true, paths: [`${MOCKS}/mine.html`] });
+    expect(await git(worktree, 'show', `HEAD:${MOCKS}/theirs.html`)).toBe('settled');
+
+    await writeFile(join(worktree, MOCKS, 'theirs.html'), 'changed');
+    await git(worktree, 'commit', '-q', '-a', '-m', 'wip');
+    await git(worktree, 'update-ref', 'refs/heads/feat/f', 'HEAD');
+    expect(await publish(worktree, { bodies: { mine: 'm' }, mode: 'full' })).toMatchObject({ ok: true, paths: [`${MOCKS}/theirs.html`] });
+    expect(await git(worktree, 'show', `HEAD:${MOCKS}/theirs.html`)).toBe('settled');
+  });
+
+  test('does not bring back a mock that a merge removed', async () => {
+    const worktree = await merged(async (root) => { await git(root, 'rm', '-q', '-f', `${MOCKS}/theirs.html`); });
+    const result = await publish(worktree, { bodies: { mine: 'm' } });
+    expect(result).toMatchObject({ ok: true, paths: [`${MOCKS}/mine.html`] });
+    expect(result).not.toHaveProperty('mockSkip');
+  });
+
   test('changes to many mocks of another thread do not use up the room of the published line', async () => {
     const files = Object.fromEntries(Array.from({ length: 700 }, (_, index) => [`${MOCKS}/${'long-name-'.repeat(5)}${index}.html`, 'x']));
     const worktree = await repo(files, 'docs(f): x\n\nKoda-Thread: t2');

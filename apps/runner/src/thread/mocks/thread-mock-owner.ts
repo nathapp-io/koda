@@ -54,29 +54,43 @@ export function otherThreadsMocks(git: Git, options: GitOptions, feature: string
     return result.stdout;
   };
 
+  const mocksAt = async (commit: string): Promise<ReadonlySet<string>> => {
+    const listed = await read(['ls-tree', '-z', '--name-only', commit, `${directory}/`]);
+    return new Set(listed.split('\0').filter((path) => isThreadMockPath(path, feature)));
+  };
+
   return async (mine) => {
     const local = new Set((await read(['rev-list', 'HEAD', '--not', '--remotes=origin'])).split('\n'));
     const log = await read(['log', '-z', '--no-renames', '--name-status', '--format=%x1e%H%x1f%B%x1f', 'HEAD', '--', literal(directory)]);
-    const paths: string[] = [];
-    const changed: string[] = [];
-    const versions = new Map<string, string[]>();
-    for (const [path, touches] of touchesByPath(log, local)) {
+    const byPath = touchesByPath(log, local);
+    // By where each file is put back from: `HEAD`, or the commit before the agent's newest changes to it. Not the commit
+    // that last touched it, because the log leaves out what a merge settled.
+    const sources = new Map<string, string[]>();
+    for (const path of new Set([...await mocksAt('HEAD'), ...byPath.keys()])) {
       if (!isThreadMockPath(path, feature) || mine.has(path)) continue;
+      const touches = byPath.get(path) ?? [];
       const known = touches.filter((touch) => !touch.agent);
-      const [newest] = known;
-      if (newest === undefined || newest.status === 'D') continue;
       const added = known.findIndex((touch) => touch.status === 'A');
       const since = added === -1 ? known : known.slice(0, added + 1);
-      if (since.every(({ threads }) => threads.size === 1 && threads.has(threadId))) continue;
-      paths.push(path);
-      if (touches[0] !== newest) changed.push(path);
-      versions.set(newest.sha, [...versions.get(newest.sha) ?? [], path]);
+      if (since.length > 0 && since.every(({ threads }) => threads.size === 1 && threads.has(threadId))) continue;
+      const agents = touches.findIndex((touch) => !touch.agent);
+      // Everything done to it was the agent's: nobody's file.
+      if (touches.length > 0 && agents === -1) continue;
+      const source = agents > 0 ? `${touches[agents - 1].sha}^` : 'HEAD';
+      sources.set(source, [...sources.get(source) ?? [], path]);
+    }
+    const versions: { source: string; files: string[] }[] = [];
+    for (const [source, files] of sources) {
+      // A file that was already gone there stays gone; one the agent alone brought back is then nobody's.
+      const there = await mocksAt(source);
+      const kept = files.filter((path) => there.has(path));
+      if (kept.length > 0) versions.push({ source, files: kept });
     }
     return {
-      paths,
-      changed,
+      paths: versions.flatMap(({ files }) => files),
+      changed: versions.filter(({ source }) => source !== 'HEAD').flatMap(({ files }) => files),
       restore: async () => {
-        for (const [sha, files] of versions) await read(['checkout', '-q', sha, '--', ...files.map(literal)]);
+        for (const { source, files } of versions) await read(['checkout', '-q', source, '--', ...files.map(literal)]);
       },
     };
   };
