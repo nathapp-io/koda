@@ -124,6 +124,9 @@ export class CiWebhookController {
    * The delivery id must also be short enough for the replay table's unique index: a longer one would
    * authenticate and then fail the replay insert with a 5xx, so it is refused here, before the guard,
    * and never consumes a delivery id (review B2).
+   *
+   * A delivery id that contains `.` is refused too: the signed text is `<timestamp>.<deliveryId>.<body>`, and a
+   * dot in the id would let the same signature fit another id and body.
    */
   private verifySignatureV2(
     secret: string,
