@@ -240,8 +240,11 @@ describeIntegration('workspace mocks stay off project surfaces (PG)', () => {
       expect(control.status).toBe(404);
       expect(answerOf(response)).toEqual(answerOf(control));
     }
-    const reply = await call('admin', 'post', `mocks/${projectMockId}/comments`, { version: 1, body: 'x', parentId: commentId });
+    const replyTo = (parentId: string) => call('admin', 'post', `mocks/${projectMockId}/comments`, { version: 1, body: 'x', parentId });
+    const control = await replyTo('missing-comment-id');
+    const reply = await replyTo(commentId);
     expect(reply.status).toBe(400);
+    expect(answerOf(reply)).toEqual(answerOf(control));
     expect(await written()).toEqual(before);
   });
 
@@ -311,7 +314,7 @@ describeIntegration('workspace mocks stay off project surfaces (PG)', () => {
     });
   });
 
-  it('the mock write tools answer a project thread as for a missing mock, and a WORKSPACE thread gets no mock tool', async () => {
+  it('the mock write tools answer a project thread as for a missing mock, and a WORKSPACE thread takes no project argument', async () => {
     const executor = app.get(AssistantToolExecutor, { strict: false });
     const threadJob = async (threadPath: string) => {
       await request(server).post(`${threadPath}/messages`).set({ Authorization: `Bearer ${world.tokens.dev}` })
@@ -344,7 +347,7 @@ describeIntegration('workspace mocks stay off project surfaces (PG)', () => {
     }
     for (const name of ['koda_publish_mock', 'koda_list_mocks', 'koda_get_mock']) {
       expect(await run(workspaceJob, name, { title: 'Mine', html: HTML, mockId: workspaceMockId, project: 'web' }))
-        .toEqual({ content: `invalid_input: ${name} is not available in workspace threads`, isError: true });
+        .toEqual({ content: 'invalid_input: project', isError: true });
     }
     expect(await run(workspaceJob, 'koda_publish_mock', { title: 'Mine', html: HTML, project: 'web' })).toMatchObject({ isError: true });
     const after = await written();

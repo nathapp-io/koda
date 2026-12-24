@@ -22,7 +22,7 @@ function setup(over: Partial<ToolContext> = {}) {
   new MockTools(registry, service).onModuleInit();
   const ctx = {
     projectId: 'p1', projectSlug: 'web', actor: { actorType: 'user', id: 'u1' }, threadId: 't1', jobId: 'j1', toolCallId: 'c1',
-    now: new Date(), data: (text: string) => `<data>${text}</data>`, can: async () => true, ...over,
+    threadKind: 'PROJECT', now: new Date(), data: (text: string) => `<data>${text}</data>`, can: async () => true, ...over,
   } as ToolContext;
   const tool = (name: string): AssistantTool => {
     const found = registry.get(name);
@@ -498,14 +498,61 @@ describe('mock write tools and another thread\'s mock', () => {
       expect(refused.rows.lockById).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ['another project thread', 'thread-other-project'],
-      ['a workspace thread', 'thread-workspace'],
-    ])('still tells %s that a project mock is of another thread, without locking it', async (_from, threadId) => {
-      const refused = await callFrom(threadId, name, 'mock-project');
+    it('still tells another project thread that a project mock is of another thread, without locking it', async () => {
+      const refused = await callFrom('thread-other-project', name, 'mock-project');
 
       expect(refused.error).toEqual(new ToolInputError('mockId'));
       expect(refused.rows.lockById).not.toHaveBeenCalled();
     });
+
+    it('answers a project mock to a workspace thread as a missing mock, without locking it', async () => {
+      const control = await callFrom('thread-workspace', name, 'mock-none');
+      const refused = await callFrom('thread-workspace', name, 'mock-project');
+
+      expect(refused.error).toEqual(control.error);
+      expect(refused.error).toBeInstanceOf(NotFoundAppException);
+      expect(refused.rows.lockById).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('mock tools in a WORKSPACE thread', () => {
+  const MINE = { kind: 'workspace', userId: 'u1' } as const;
+  const workspace = () => {
+    const s = setup({ threadKind: 'WORKSPACE' });
+    s.service.get.mockResolvedValue({ threadId: 't1' } as never);
+    s.service.listForThread.mockResolvedValue([]);
+    s.service.readHtml.mockResolvedValue({ version: 1, html: HTML });
+    return s;
+  };
+
+  it.each([
+    ['koda_publish_mock', 'create'], ['koda_edit_mock', 'create'], ['koda_list_mocks', 'read'], ['koda_get_mock', 'read'],
+  ])('%s is a thread tool whose key follows the thread kind', (name, action) => {
+    const tool = setup().tool(name);
+    expect(tool.scope).toBe('thread');
+    expect(tool.keyFor?.('WORKSPACE')).toBe(`mock.workspace.${action}`);
+    expect(tool.keyFor?.('REPO')).toBe(`mock.${action}`);
+    expect(tool.keyFor?.('PROJECT')).toBe(`mock.${action}`);
+  });
+
+  it('lists the calling thread through the workspace door', async () => {
+    const s = workspace();
+    await s.run('koda_list_mocks', {});
+    expect(s.service.listForThread).toHaveBeenCalledWith(MINE, 't1');
+  });
+
+  it('reads a mock of the calling thread through the workspace door', async () => {
+    const s = workspace();
+    await s.run('koda_get_mock', { mockId: 'm1' });
+    expect(s.service.get).toHaveBeenCalledWith(MINE, 'm1');
+    expect(s.service.readHtml).toHaveBeenCalledWith(MINE, 'm1', undefined);
+  });
+
+  it('answers a mock of another thread of the same person as a missing one, without reading it', async () => {
+    const s = workspace();
+    s.service.get.mockResolvedValue({ threadId: 't2' } as never);
+    await expect(s.run('koda_get_mock', { mockId: 'm1' })).rejects.toBeInstanceOf(NotFoundAppException);
+    expect(s.service.readHtml).not.toHaveBeenCalled();
   });
 });

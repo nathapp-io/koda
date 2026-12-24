@@ -2,7 +2,7 @@ import type { KodaToolDescriptor } from '@nathapp/fleet-protocol';
 import { MOCK_COMMENT_LIMITS } from '../mocks/mock-comment-rules';
 import { MOCK_LIMITS } from '../mocks/mock-rules';
 
-/** mocks-core: the descriptors of the mock and mock comment tools, which a REPO or PROJECT thread ASSIGN carries. */
+/** mocks-core: the descriptors of the mock and mock comment tools, which every thread's ASSIGN carries. */
 
 const MOCK_ID = { type: 'string', minLength: 1, maxLength: 64, description: 'Id of a mock of this project' } as const;
 /** `koda_get_mock` shows a masked document, so its placeholder must never be written back as content. */
@@ -148,8 +148,11 @@ export const KODA_REPLY_MOCK_COMMENT: KodaToolDescriptor = {
   },
 };
 
-/** mocks-core: appended for REPO and PROJECT threads only, as `koda_start_flow` is. */
+/** mocks-core: appended for every thread kind, as they are: a mock tool takes no `project` argument. */
 export const MOCK_TOOL_DESCRIPTORS: readonly KodaToolDescriptor[] = [
   KODA_PUBLISH_MOCK, KODA_EDIT_MOCK, KODA_LIST_MOCKS, KODA_GET_MOCK,
   KODA_LIST_MOCK_COMMENTS, KODA_REPLY_MOCK_COMMENT,
 ];
+
+/** mock-workspace-threads: the tools that act in a calling thread, which an MCP client, having none, is not offered. */
+export const MOCK_TOOL_NAMES: ReadonlySet<string> = new Set(MOCK_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name));

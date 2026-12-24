@@ -69,16 +69,20 @@ describe('US-001 AC-3, AC-4: the WORKSPACE catalog leads with koda_my_projects',
     expect(kodaToolDescriptorsFor('WORKSPACE')[0]).toBe(KODA_MY_PROJECTS);
   });
 
-  it('AC-4: has exactly one descriptor more than the catalog, in the catalog order after the first', () => {
+  it('AC-4: has koda_my_projects, then the catalog in its order, then the mock tools', () => {
     const workspace = kodaToolDescriptorsFor('WORKSPACE');
-    expect(workspace).toHaveLength(KODA_TOOL_DESCRIPTORS.length + 1);
-    expect(workspace.slice(1).map((d) => d.name)).toEqual(KODA_TOOL_DESCRIPTORS.map((d) => d.name));
+    expect(workspace).toHaveLength(KODA_TOOL_DESCRIPTORS.length + 1 + MOCK_TOOL_DESCRIPTORS.length);
+    expect(workspace.slice(1).map((d) => d.name))
+      .toEqual([...KODA_TOOL_DESCRIPTORS, ...MOCK_TOOL_DESCRIPTORS].map((d) => d.name));
   });
 });
 
+/** The WORKSPACE descriptors that name their project: all but `koda_my_projects` and the thread's mock tools. */
+const projectArgumentTools = () => kodaToolDescriptorsFor('WORKSPACE').slice(1, -MOCK_TOOL_DESCRIPTORS.length);
+
 describe('US-001 AC-5, AC-6: every catalog descriptor requires project first', () => {
   it('AC-5: lists project as the first required entry', () => {
-    for (const descriptor of kodaToolDescriptorsFor('WORKSPACE').slice(1)) {
+    for (const descriptor of projectArgumentTools()) {
       expect(schemaOf(descriptor.name).required?.[0]).toBe('project');
       expect(schemaOf(descriptor.name).properties).toHaveProperty('project');
     }
@@ -114,7 +118,7 @@ describe('US-001 AC-7, AC-8: the project argument and its sentence', () => {
   });
 
   it('appends the sentence to every rewritten descriptor exactly once', () => {
-    for (const descriptor of kodaToolDescriptorsFor('WORKSPACE').slice(1)) {
+    for (const descriptor of projectArgumentTools()) {
       expect(descriptor.description.endsWith(WORKSPACE_SENTENCE)).toBe(true);
       expect(descriptor.description.split(WORKSPACE_SENTENCE)).toHaveLength(2);
     }
@@ -198,12 +202,14 @@ describe('US-003 (2a-D15): the action group is appended, never woven in', () => 
     ]);
   });
 
-  it('gives REPO and PROJECT 32 descriptors and WORKSPACE 26, all under the runner limit', () => {
+  it('gives REPO and PROJECT 32 descriptors and WORKSPACE 32, all under the runner limit', () => {
     expect(kodaToolDescriptorsFor('REPO')).toHaveLength(32);
     expect(kodaToolDescriptorsFor('PROJECT')).toHaveLength(32);
-    expect(kodaToolDescriptorsFor('WORKSPACE')).toHaveLength(26);
+    expect(kodaToolDescriptorsFor('WORKSPACE')).toHaveLength(32);
     expect(kodaToolDescriptorsFor('REPO').at(-1)?.name).toBe('koda_reply_mock_comment');
-    expect(kodaToolDescriptorsFor('WORKSPACE').at(-1)?.name).toBe('koda_rule_pr_item');
+    expect(kodaToolDescriptorsFor('WORKSPACE').at(-1)?.name).toBe('koda_reply_mock_comment');
+    // Exactly at the runner limit: no further workspace tool fits.
+    expect(kodaToolDescriptorsFor('WORKSPACE')).toHaveLength(KODA_TOOL_LIMITS.maxTools);
     for (const kind of ['REPO', 'PROJECT', 'WORKSPACE'] as const) {
       expect(kodaToolDescriptorsFor(kind).length).toBeLessThanOrEqual(KODA_TOOL_LIMITS.maxTools);
     }
@@ -245,8 +251,8 @@ describe('US-002 (2b1-D3): the five write descriptors form the last group', () =
     expect(kodaToolDescriptorsFor('REPO')).toHaveLength(32);
   });
 
-  it('AC-5: WORKSPACE answers 26 descriptors', () => {
-    expect(kodaToolDescriptorsFor('WORKSPACE')).toHaveLength(26);
+  it('AC-5: WORKSPACE answers 32 descriptors', () => {
+    expect(kodaToolDescriptorsFor('WORKSPACE')).toHaveLength(32);
   });
 
   it('AC-6: every write description says the change happens only after the user approves', () => {
@@ -262,7 +268,7 @@ describe('US-002 (2b1-D3): the five write descriptors form the last group', () =
       expect(descriptor.description.length).toBeLessThanOrEqual(KODA_TOOL_DESCRIPTION_MAX_CHARS);
     }
     // The case the cap exists for: the workspace sentence is appended to every catalog entry (not koda_my_projects).
-    for (const descriptor of kodaToolDescriptorsFor('WORKSPACE').slice(1)) {
+    for (const descriptor of projectArgumentTools()) {
       expect(descriptor.description).toContain(WORKSPACE_SENTENCE);
     }
   });
@@ -395,8 +401,8 @@ describe('US-001 (2b2-D1, 2b2-D3): the fleet write descriptors are appended last
     expect(kodaToolDescriptorsFor('REPO')).toHaveLength(32);
   });
 
-  it('AC-5: WORKSPACE answers 26 descriptors', () => {
-    expect(kodaToolDescriptorsFor('WORKSPACE')).toHaveLength(26);
+  it('AC-5: WORKSPACE answers 32 descriptors', () => {
+    expect(kodaToolDescriptorsFor('WORKSPACE')).toHaveLength(32);
   });
 
   it('AC-6: every fleet write description says the job acts only after the user approves', () => {
@@ -485,19 +491,19 @@ describe('US-008: koda_start_flow is appended for REPO and PROJECT only', () => 
     expect(named(mcpToolDescriptors())).not.toContain(KODA_START_FLOW.name);
   });
 
-  it('AC-15: WORKSPACE still returns 26 descriptors with koda_rule_pr_item last', () => {
+  it('AC-15: WORKSPACE returns 32 descriptors, koda_rule_pr_item last before the mock tools', () => {
     const workspace = kodaToolDescriptorsFor('WORKSPACE');
 
-    expect(workspace).toHaveLength(26);
-    expect(workspace.at(-1)?.name).toBe(KODA_RULE_PR_ITEM.name);
+    expect(workspace).toHaveLength(32);
+    expect(workspace.at(-1 - MOCK_TOOL_DESCRIPTORS.length)?.name).toBe(KODA_RULE_PR_ITEM.name);
     // The shared catalog is untouched: the WORKSPACE projection is still koda_my_projects plus every catalog tool.
-    expect(workspace.slice(1).map((descriptor) => descriptor.name)).toEqual(
+    expect(workspace.slice(1, -MOCK_TOOL_DESCRIPTORS.length).map((descriptor) => descriptor.name)).toEqual(
       KODA_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name),
     );
-    // The preservation claim itself: REPO carries koda_start_flow and the mock tools, and WORKSPACE does not.
+    // The preservation claim itself: REPO carries koda_start_flow, and WORKSPACE does not.
     const workspaceNames = workspace.map((descriptor) => descriptor.name);
     expect(kodaToolDescriptorsFor('REPO').filter((descriptor) => !workspaceNames.includes(descriptor.name))
-      .map((descriptor) => descriptor.name)).toEqual([KODA_START_FLOW.name, ...MOCK_TOOL_DESCRIPTORS.map((d) => d.name)]);
+      .map((descriptor) => descriptor.name)).toEqual([KODA_START_FLOW.name]);
   });
 
   it('keeps the catalog itself and the fleet write group free of koda_start_flow', () => {
@@ -526,13 +532,18 @@ describe('mocks-core: the mock tools', () => {
     'koda_list_mock_comments', 'koda_reply_mock_comment',
   ];
 
-  it('offers them to REPO and PROJECT threads and not to WORKSPACE or the MCP catalog', () => {
-    for (const kind of ['REPO', 'PROJECT'] as const) {
+  it('offers them to every thread kind and not to the MCP catalog', () => {
+    for (const kind of ['REPO', 'PROJECT', 'WORKSPACE'] as const) {
       expect(kodaToolDescriptorsFor(kind).map((d) => d.name)).toEqual(expect.arrayContaining(NAMES));
     }
-    expect(kodaToolDescriptorsFor('WORKSPACE').some((d) => d.name.includes('mock'))).toBe(false);
     expect(KODA_TOOL_DESCRIPTORS.some((d) => d.name.includes('mock'))).toBe(false);
     expect(mcpToolDescriptors().some((d) => d.name.includes('mock'))).toBe(false);
+  });
+
+  it('gives a WORKSPACE thread the six mock tools as they are, none with a project argument', () => {
+    const mocks = kodaToolDescriptorsFor('WORKSPACE').slice(-NAMES.length);
+    mocks.forEach((descriptor, index) => expect(descriptor).toBe(MOCK_TOOL_DESCRIPTORS[index]));
+    for (const descriptor of mocks) expect((descriptor.inputSchema as { properties?: object }).properties ?? {}).not.toHaveProperty('project');
   });
 
   // The runner refuses a whole ASSIGN whose catalog is over the limit, so one tool too many stops every session.

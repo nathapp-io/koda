@@ -95,6 +95,7 @@ async function toolRun(tool: AssistantTool, input: AssistantCommandInput, deps: 
       projectId: input.projectId, projectSlug, actor: principal, threadId: input.threadId, jobId: input.jobId,
       // An approved action runs after the call that asked for it, under no call id of its own.
       toolCallId: null,
+      threadKind: null,
       now: new Date(), data: (text) => fenceData(maskSecrets(text), token),
       can: async (key) => (await deps.permissions.can(principal, key, { projectId: input.projectId })).allowed,
     },

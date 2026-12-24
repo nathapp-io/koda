@@ -5,6 +5,7 @@ import { ForbiddenAppException, KeyedAsyncLock, NotFoundAppException } from '@na
 import { isAgentPrincipal, type AgentPrincipal, type KodaAgentStatus, type UserPrincipal } from '../../auth/principal/koda-principal.types';
 import { runWithActionContext, type ActionActor } from '../../action-context/action-context';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
+import { findCatalogEntry } from '../../permissions/catalog';
 import { PermissionService } from '../../permissions/permission.service';
 import { ProjectAccessService } from '../../projects/project-access.service';
 import { stableStringify } from '../sync/stable-json';
@@ -20,7 +21,6 @@ import {
   type ToolCallContext, type ToolCallCreator, type ToolCallOutcome, type UserToolCallCreator,
 } from './assistant-tool-call.domain';
 import { AssistantToolRegistry } from './assistant-tool.registry';
-import { MOCK_TOOL_DESCRIPTORS } from './koda-mock-tool-descriptors';
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolCaller, type ToolContext, type ToolResult } from './assistant-tool.types';
 
 /** The most bytes of one tool result the agent reads (S5b-R5). */
@@ -28,13 +28,6 @@ export const RESULT_CAP_BYTES = 16_384;
 
 /** 2a-D4: the answer at `MAX_PENDING_ACTIONS`; the cap is in the text because the model can only lower the backlog. */
 const REFUSED_CONTENT = `refused: ${MAX_PENDING_ACTIONS} actions are pending in this thread; wait for the user to decide them`;
-
-/**
- * mock-workspace-threads: a WORKSPACE thread does not have the mock tools yet. Leaving them out of its tool list is not
- * a refusal: a call that named one with a `project` argument would write into that project. This check, and the set
- * it reads, give way to the `thread` tool scope that offers them to every thread kind.
- */
-const NOT_YET_IN_WORKSPACE: ReadonlySet<string> = new Set(MOCK_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name));
 
 export interface ToolCall {
   jobId: string;
@@ -161,11 +154,9 @@ export class AssistantToolExecutor {
   private async run(call: RunCall, tool: AssistantTool, caller: ToolCaller): Promise<RunOutcome> {
     const name = tool.descriptor.name;
     if (caller.disabled) return refusal('forbidden', 'forbidden: the thread creator is disabled');
+    if (tool.scope === 'thread') return this.runInCallingThread(call, tool, caller);
     const origin = caller.origin;
     const workspace = origin.kind === 'mcp' || origin.threadKind === 'WORKSPACE';
-    if (origin.kind === 'thread' && workspace && NOT_YET_IN_WORKSPACE.has(name)) {
-      return refusal('invalid_input', `invalid_input: ${name} is not available in workspace threads`);
-    }
     const workspaceTool = tool.scope === 'workspace';
     if (workspaceTool && !workspace) return refusal('invalid_input', `invalid_input: ${name} is only available in workspace threads`);
     if (hasProjectKey(call.input) && (!workspace || workspaceTool)) return refusal('invalid_input', 'invalid_input: project');
@@ -176,6 +167,23 @@ export class AssistantToolExecutor {
     }
     if (origin.kind === 'thread' && !workspace) return this.runInHomeProject(call, tool, caller, origin.homeProject);
     return this.runInNamedProject(call, tool, caller);
+  }
+
+  /**
+   * mock-workspace-threads: a `thread` tool runs in the thread's home project for every kind. A WORKSPACE thread is
+   * private to its creator, whose turn this is, and its home project is only where its rows are stored: the permission
+   * key alone decides there, as no membership is asked for the thread's other tools.
+   */
+  private async runInCallingThread(call: RunCall, tool: AssistantTool, caller: ToolCaller): Promise<RunOutcome> {
+    const origin = caller.origin;
+    if (origin.kind !== 'thread') {
+      return refusal('invalid_input', `invalid_input: ${tool.descriptor.name} is not available in workspace threads`);
+    }
+    if (hasProjectKey(call.input)) return refusal('invalid_input', 'invalid_input: project');
+    if (origin.threadKind !== 'WORKSPACE') return this.runInHomeProject(call, tool, caller, origin.homeProject);
+    const parsed = parseInput(tool, call.input);
+    if ('refusal' in parsed) return parsed.refusal;
+    return this.execParsed(call, tool, caller, { ...origin.homeProject, actor: caller.principal, input: parsed.value });
   }
 
   /** REPO and PROJECT threads retain parse-before-membership and their home project. */
@@ -228,15 +236,21 @@ export class AssistantToolExecutor {
    * `PermissionService.can` itself, so no tool has to special-case one.
    */
   private async execParsed(call: RunCall, tool: AssistantTool, caller: ToolCaller, scope: ToolScope): Promise<RunOutcome> {
-    if (!(await this.can(scope.actor, tool.key, scope.id))) {
-      return { ...refusal('forbidden', `forbidden: ${tool.descriptor.name} needs ${tool.key} on ${scope.slug}`), projectId: scope.id };
+    const origin = caller.origin;
+    const key = origin.kind === 'thread' ? tool.keyFor?.(origin.threadKind) ?? tool.key : tool.key;
+    if (!(await this.can(scope.actor, key, scope.id))) {
+      const where = isGlobalKey(key) ? '' : ` on ${scope.slug}`;
+      return { ...refusal('forbidden', `forbidden: ${tool.descriptor.name} needs ${key}${where}`), projectId: scope.id };
     }
     return this.execTool(call, tool, caller, scope);
   }
 
-  /** Whether `actor` holds `key` in `projectId`; the one place the executor reads a permission decision. */
+  /**
+   * Whether `actor` holds `key` for a call in `projectId`; the one place the executor reads a permission decision. A
+   * global key belongs to no project, so it is asked with none, as `RequiresGuard` asks it for a route with no project.
+   */
   private async can(actor: UserPrincipal | AgentPrincipal, key: string, projectId: string): Promise<boolean> {
-    return (await this.permissions.can(actor, key, { projectId })).allowed;
+    return (await this.permissions.can(actor, key, isGlobalKey(key) ? {} : { projectId })).allowed;
   }
 
   private async execTool(call: RunCall, tool: AssistantTool, caller: ToolCaller, scope: ToolScope): Promise<RunOutcome> {
@@ -251,6 +265,7 @@ export class AssistantToolExecutor {
       toolCallId: call.toolCallId,
       now: new Date(),
       data: (text) => fenceData(maskSecrets(text), token),
+      threadKind: caller.origin.kind === 'thread' ? caller.origin.threadKind : null,
       can: (key) => this.can(scope.actor, key, scope.id),
     };
     if (tool.kind === 'write') return this.writeTool(call, tool, caller, scope, ctx);
@@ -402,6 +417,8 @@ type RunCall = { name: string; input: unknown; jobId: string | null; toolCallId:
  * keyless `assistant` system id of `SYSTEM_ACTOR_IDS`.
  */
 const ASSISTANT_ACTOR: ActionActor = Object.freeze({ type: 'SYSTEM', id: 'assistant' });
+
+const isGlobalKey = (key: string): boolean => findCatalogEntry(key)?.scope === 'global';
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 

@@ -11,7 +11,7 @@ import { MOCK_COMMENT_REPOSITORY, type MockCommentRepository } from './mock-comm
 import { mockSetOf } from './mock-set';
 import { mocksForWorktree } from './mock-targets';
 import { MOCK_LIMITS, applyMockEdits, checkMockHtml, mockSlug, prunableVersions, type MockEdit } from './mock-rules';
-import { mockInScope, type MockScope } from './mock-scope';
+import { auditName, auditProjectId, mockInScope, mockKey, projectMockScope, type MockScope } from './mock-scope';
 import { MockException } from './mock.exception';
 import {
   MOCK_REPOSITORY,
@@ -172,9 +172,10 @@ export class MocksService {
     let put: PutObject | null = null;
     let published: Published;
     try {
-      published = await this.audit.audited(
+      ({ published } = await this.audit.audited(
         async () => {
           const mock = await target();
+          const scope = await this.doorOf(call);
           const version = mock.latestVersion + 1;
           const key = `mocks/${mock.id}/${version}`;
           await this.store.put(key, Readable.from(draft.content), { maxBytes: MOCK_LIMITS.maxBytes, expectedSha256: draft.sha256 });
@@ -184,16 +185,17 @@ export class MocksService {
             jobId: call.jobId, toolCallId: call.toolCallId, createdByType: actor.type, createdById: actor.id,
           });
           await this.mocks.setLatestVersion(mock.id, version);
-          return { mockId: mock.id, slug: mock.slug, version, bytes, outsideRefs: draft.outsideRefs, replayed: false };
+          const result = { mockId: mock.id, slug: mock.slug, version, bytes, outsideRefs: draft.outsideRefs, replayed: false };
+          return { published: result, scope, mock };
         },
-        (result) => ({
-          key: 'mock.create',
+        ({ published: result, scope, mock }) => ({
+          key: mockKey(scope, 'create'),
           resourceType: 'mock',
           resourceId: result.mockId,
-          projectId: call.projectId,
-          summary: `published ${result.slug} v${result.version}, ${result.bytes} bytes`,
+          projectId: auditProjectId(scope, mock),
+          summary: `published ${auditName(scope, mock)} v${result.version}, ${result.bytes} bytes`,
         }),
-      );
+      ));
     } catch (error) {
       if (put) await this.discard(put);
       throw error;
@@ -242,13 +244,28 @@ export class MocksService {
   private async assertWritable(call: CallRef, mock: MockRecord | null): Promise<MockRecord> {
     if (!mock || mock.projectId !== call.projectId) throw new MockException(404, 'mocks.notFound');
     if (mock.threadId !== call.threadId) {
-      // A project's members share its threads' mocks; a workspace thread's mock does not exist for any other thread.
-      const door = await this.mocks.findThreadDoor(mock.threadId);
-      if (!door || door.kind === 'WORKSPACE') throw new MockException(404, 'mocks.notFound');
+      // A project's members share its threads' mocks. A workspace thread's mock exists for no other thread, and a
+      // workspace thread has no mock but its own.
+      if (await this.isWorkspaceThread(mock.threadId) || await this.isWorkspaceThread(call.threadId)) {
+        throw new MockException(404, 'mocks.notFound');
+      }
       throw new MockException(409, 'mocks.notThisThread');
     }
     if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
     return mock;
+  }
+
+  /** A thread that is not found counts as one, so nothing is told about its mocks. */
+  private async isWorkspaceThread(threadId: string): Promise<boolean> {
+    const thread = await this.mocks.findThreadDoor(threadId);
+    return !thread || thread.kind === 'WORKSPACE';
+  }
+
+  /** The door the calling thread writes through, read from the thread itself; it decides how the write is audited. */
+  private async doorOf({ threadId, projectId }: CallRef): Promise<MockScope> {
+    const thread = await this.mocks.findThreadDoor(threadId);
+    if (!thread) throw new MockException(404, 'mocks.notFound');
+    return thread.kind === 'WORKSPACE' ? { kind: 'workspace', userId: thread.createdById } : projectMockScope(projectId);
   }
 
   private async requireMock(scope: MockScope, mockId: string): Promise<MockRecord> {

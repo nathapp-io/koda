@@ -1,3 +1,4 @@
+import type { KodaToolDescriptor } from '@nathapp/fleet-protocol';
 import { gateDouble } from '../../../test/helpers/assistant-gate-double';
 import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
@@ -565,45 +566,74 @@ describe('a tool that keeps less than its result in the audit row (mocks-core)',
   });
 });
 
-/** mock-workspace-threads: the mock tools are not yet a WORKSPACE thread's, whether or not its list offers them. */
-describe('AssistantToolExecutor mock tools by thread kind', () => {
-  const NAMES = [
-    'koda_publish_mock', 'koda_edit_mock', 'koda_list_mocks', 'koda_get_mock',
-    'koda_list_mock_comments', 'koda_reply_mock_comment',
-  ];
-  const mockTool = (name: string) => {
-    const descriptor = MOCK_TOOL_DESCRIPTORS.find((entry) => entry.name === name);
-    if (!descriptor) throw new Error(`${name} has no descriptor`);
-    return makeTool({ descriptor, parse: vi.fn((input: unknown) => input) });
-  };
-
-  it('names every mock tool there is', () => {
-    expect(MOCK_TOOL_DESCRIPTORS.map((descriptor) => descriptor.name)).toEqual(NAMES);
+/** mock-workspace-threads: a `thread` tool acts in the calling thread, in the thread's home project, for every kind. */
+describe('AssistantToolExecutor thread-scope tools', () => {
+  const [descriptor] = MOCK_TOOL_DESCRIPTORS as [KodaToolDescriptor];
+  const name = descriptor.name;
+  const threadTool = () => makeTool({
+    descriptor,
+    key: 'mock.create',
+    keyFor: (kind) => (kind === 'WORKSPACE' ? 'mock.workspace.create' : 'mock.create'),
+    scope: 'thread',
+    parse: vi.fn((input: unknown) => input),
+    execute: vi.fn(async (ctx: ToolContext) => `${ctx.threadKind} ${ctx.projectSlug} ${await ctx.can('mock.workspace.read')}`),
   });
 
-  it.each(NAMES.flatMap((name) => [[name, { project: 'web' }], [name, {}]] as const))(
-    'refuses %s from a WORKSPACE thread with input %j',
-    async (name, input) => {
-      const tool = mockTool(name);
-      const { executor, access, permissions } = setup(tool, { kind: 'WORKSPACE' });
+  it.each(['REPO', 'PROJECT'] as const)('runs from a %s thread in the home project, after the membership check', async (kind) => {
+    const tool = threadTool();
+    const { executor, access, permissions } = setup(tool, { kind });
 
-      expect(await executor.execute(call({ name, input })))
-        .toEqual({ content: `invalid_input: ${name} is not available in workspace threads`, isError: true });
-      expect(tool.parse).not.toHaveBeenCalled();
-      expect(tool.execute).not.toHaveBeenCalled();
-      expect(access.findProjectIdBySlug).not.toHaveBeenCalled();
-      expect(permissions.can).not.toHaveBeenCalled();
-    },
-  );
+    expect(await executor.execute(call({ name, input: {} }))).toEqual({ content: `${kind} web true`, isError: false });
+    expect(access.resolveMembership).toHaveBeenCalled();
+    expect(permissions.can).toHaveBeenNthCalledWith(1, expect.anything(), 'mock.create', { projectId: 'p1' });
+  });
 
-  it.each((['REPO', 'PROJECT'] as const).flatMap((kind) => NAMES.map((name) => [name, kind] as const)))(
-    'still runs %s from a %s thread',
-    async (name, kind) => {
-      const tool = mockTool(name);
-      const { executor } = setup(tool, { kind });
+  it('runs from a WORKSPACE thread with no membership check, its key and ctx.can asked with no project', async () => {
+    const tool = threadTool();
+    const { executor, access, permissions, rows } = setup(tool, { kind: 'WORKSPACE' });
 
-      expect(await executor.execute(call({ name, input: {} }))).toEqual({ content: 'tool text', isError: false });
-    },
-  );
+    expect(await executor.execute(call({ name, input: {} }))).toEqual({ content: `WORKSPACE web true`, isError: false });
+    expect(access.resolveMembership).not.toHaveBeenCalled();
+    expect(access.findProjectIdBySlug).not.toHaveBeenCalled();
+    expect(vi.mocked(permissions.can).mock.calls.map(([, key, context]) => [key, context]))
+      .toEqual([['mock.workspace.create', {}], ['mock.workspace.read', {}]]);
+    expect(rows[0]).toMatchObject({ projectId: 'p1', outcome: 'ok' });
+  });
+
+  it('refuses a WORKSPACE caller who does not hold the workspace key', async () => {
+    const tool = threadTool();
+    const { executor, permissions } = setup(tool, { kind: 'WORKSPACE' });
+    vi.mocked(permissions.can).mockImplementation(async (_actor: unknown, key: string) =>
+      ({ allowed: key !== 'mock.workspace.create', reason: 'not-granted' }) as never);
+
+    expect(await executor.execute(call({ name, input: {} })))
+      .toEqual({ content: `forbidden: ${name} needs mock.workspace.create`, isError: true });
+    expect(tool.execute).not.toHaveBeenCalled();
+  });
+
+  it.each(['REPO', 'PROJECT', 'WORKSPACE'] as const)('refuses a project argument from a %s thread', async (kind) => {
+    const tool = threadTool();
+    const { executor, access, permissions } = setup(tool, { kind });
+
+    expect(await executor.execute(call({ name, input: { project: 'web' } })))
+      .toEqual({ content: 'invalid_input: project', isError: true });
+    expect(tool.parse).not.toHaveBeenCalled();
+    expect(tool.execute).not.toHaveBeenCalled();
+    expect(access.findProjectIdBySlug).not.toHaveBeenCalled();
+    expect(permissions.can).not.toHaveBeenCalled();
+  });
+
+  it('refuses a caller outside a thread (MCP)', async () => {
+    const tool = threadTool();
+    const { executor, access, permissions } = setup(tool);
+    const caller = {
+      principal: { actorType: 'user', id: 'u1' } as never, disabled: false, origin: { kind: 'mcp' } as const,
+    };
+
+    expect(await executor.executeFor(caller, { name, input: { project: 'web' } }))
+      .toEqual({ content: `invalid_input: ${name} is not available in workspace threads`, isError: true });
+    expect(tool.execute).not.toHaveBeenCalled();
+    expect(access.findProjectIdBySlug).not.toHaveBeenCalled();
+    expect(permissions.can).not.toHaveBeenCalled();
+  });
 });
-

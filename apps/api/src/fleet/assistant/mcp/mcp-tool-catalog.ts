@@ -1,5 +1,6 @@
 import type { KodaToolDescriptor } from '@nathapp/fleet-protocol';
 import type { ToolResult } from '../assistant-tool.types';
+import { MOCK_TOOL_NAMES } from '../koda-mock-tool-descriptors';
 import { KODA_LIST_APPROVALS, kodaToolDescriptorsFor } from '../koda-tool-descriptors';
 
 /**
@@ -100,10 +101,12 @@ export const MCP_DESCRIPTIONS: Readonly<Record<string, string>> = {
  * Permissions P3 US-004: `koda_list_approvals` is left out. Over MCP that name is the approval engine's own tool
  * (`ApprovalMcpTools`), which reads `ApprovalRequestQueries`, so the thread turns' assistant descriptor of the same
  * name — and the `koda_list_fleet_approvals` alias that used to carry it — are not projected here.
+ *
+ * mock-workspace-threads: the mock tools are left out too. They act in a calling thread, which an MCP call has none of.
  */
 export function mcpToolDescriptors(): readonly KodaToolDescriptor[] {
   return kodaToolDescriptorsFor('WORKSPACE')
-    .filter((descriptor) => descriptor.name !== KODA_LIST_APPROVALS.name)
+    .filter((descriptor) => descriptor.name !== KODA_LIST_APPROVALS.name && !MOCK_TOOL_NAMES.has(descriptor.name))
     .map((descriptor) => ({ ...descriptor, description: mcpDescriptionOf(descriptor) }));
 }
 

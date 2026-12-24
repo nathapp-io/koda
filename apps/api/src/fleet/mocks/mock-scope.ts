@@ -16,7 +16,7 @@ export type MockKey = `mock.${MockAction}` | `mock.workspace.${MockAction}`;
 export const projectMockScope = (projectId: string): ProjectMockScope => ({ kind: 'project', projectId });
 
 /** The permission key of an action through this door, which its audit entry is recorded under too. */
-export function mockKey(scope: MockScope, action: MockAction): MockKey {
+export function mockKey(scope: Pick<MockScope, 'kind'>, action: MockAction): MockKey {
   return scope.kind === 'project' ? `mock.${action}` : `mock.workspace.${action}`;
 }
 

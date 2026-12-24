@@ -266,6 +266,38 @@ describe('MocksService', () => {
       .toMatchObject({ status: 409, prefix: 'mocks.notThisThread' });
   });
 
+  describe('a workspace thread', () => {
+    const doors = (workspaceThreads: readonly string[]) =>
+      vi.spyOn(repo, 'findThreadDoor').mockImplementation(async (threadId?: string) => ({
+        kind: workspaceThreads.includes(threadId ?? '') ? 'WORKSPACE' : 'PROJECT', createdById: 'user-kl',
+      }));
+
+    it('audits a publish and an edit under the workspace key, with no project and by the mock id', async () => {
+      doors(['thread-1']);
+      const { mockId } = await seed('a');
+      await svc.edit(ACTOR, call('b'), { mockId, edits: [{ oldText: '</html>', newText: ' </html>' }] });
+
+      expect(entries).toHaveLength(2);
+      for (const entry of entries) {
+        expect(entry).toMatchObject({ key: 'mock.workspace.create', resourceId: mockId, projectId: null });
+        expect((entry as { summary: string }).summary).toContain(mockId);
+        expect((entry as { summary: string }).summary).not.toContain('inbox-row');
+      }
+    });
+
+    it('answers another thread\'s mock as missing, without locking it', async () => {
+      const { mockId } = await seed('a');
+      doors(['thread-2']);
+      vi.mocked(repo.lockById).mockClear();
+
+      expect(await refusal(svc.publish(ACTOR, call('b', { threadId: 'thread-2' }), { title: 'x', html: HTML, mockId })))
+        .toMatchObject({ status: 404, prefix: 'mocks.notFound' });
+      expect(await refusal(svc.edit(ACTOR, call('c', { threadId: 'thread-2' }), { mockId, edits: [{ oldText: 'a', newText: 'b' }] })))
+        .toMatchObject({ status: 404, prefix: 'mocks.notFound' });
+      expect(repo.lockById).not.toHaveBeenCalled();
+    });
+  });
+
   it('refuses a mockId of another project with mocks.notFound', async () => {
     const { mockId } = await seed('a');
 
