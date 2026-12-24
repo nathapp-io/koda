@@ -17,15 +17,23 @@ type CloseEvent = { target: unknown; defaultPrevented: boolean; preventDefault: 
 /** The dialog a menu yielded to, and the button the focus goes to when that dialog closes. One per tab. */
 let handOff: { dialog: unknown; button: Focusable | null } | null = null
 
-const closest = (target: unknown, selector: string): { getAttribute: (name: string) => string | null } | null => {
+type Named = { getAttribute: (name: string) => string | null }
+
+const closest = (target: unknown, selector: string): Named | null => {
   const element = target as { closest?: (selector: string) => unknown } | null
-  return (element?.closest?.(selector) ?? null) as { getAttribute: (name: string) => string | null } | null
+  return (element?.closest?.(selector) ?? null) as Named | null
+}
+
+/** The event comes from the element that holds the focus for the menu, which wraps the menu itself. */
+const menuOf = (target: unknown): Named | null => {
+  const element = target as { querySelector?: (selector: string) => unknown } | null
+  return closest(target, '[role="menu"]') ?? (element?.querySelector?.('[role="menu"]') ?? null) as Named | null
 }
 
 /** For a menu's `close-auto-focus`. A close the caller has already handled is left alone. */
 export function leaveFocusInDialog(event: CloseEvent, page: Page | undefined = globalThis.document as unknown as Page | undefined): void {
   if (event.defaultPrevented || !page) return
-  const buttonId = closest(event.target, '[role="menu"]')?.getAttribute('aria-labelledby')
+  const buttonId = menuOf(event.target)?.getAttribute('aria-labelledby')
   const button = (buttonId ? page.getElementById(buttonId) : null) as Focusable | null
   // A dialog that holds the menu was open before it; only one opened over the menu takes the focus.
   const dialog = Array.from(page.querySelectorAll(OPEN_DIALOG)).reverse().find(open => !button || !open.contains(button as never))

@@ -12,7 +12,8 @@ type Fake = {
   focus: () => void
   contains: (other: unknown) => boolean
   getAttribute: (name: string) => string | null
-  closest: () => Fake
+  closest: () => Fake | null
+  querySelector?: () => Fake | null
 }
 
 const element = (id: string, over: Partial<Fake> = {}): Fake => {
@@ -126,6 +127,16 @@ describe('a dialog opened from a menu item', () => {
     helper.returnFocusToMenuButton(event(outer))
     expect(button.focused).toBe(0)
     helper.returnFocusToMenuButton(event(inner))
+    expect(button.focused).toBe(1)
+  })
+
+  test('the menu is found inside the element that reports the close', () => {
+    const button = element('b1')
+    const dialog = element('d1')
+    const menu = element('m1', { labelledBy: 'b1' })
+    const wrapper = element('w1', { closest: () => null, querySelector: () => menu })
+    helper.leaveFocusInDialog(event(wrapper), page([dialog], [button]))
+    helper.returnFocusToMenuButton(event(dialog))
     expect(button.focused).toBe(1)
   })
 
