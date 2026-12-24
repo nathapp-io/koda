@@ -2,15 +2,18 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import MockApprovalBar from '~/components/fleet/mocks/MockApprovalBar.vue'
 import MockCommentColumn from '~/components/fleet/mocks/MockCommentColumn.vue'
+import MockLiveSwitch from '~/components/fleet/mocks/MockLiveSwitch.vue'
 import MockManageMenu from '~/components/fleet/mocks/MockManageMenu.vue'
 import MockSendNotice from '~/components/fleet/mocks/MockSendNotice.vue'
 import { useMock } from '~/composables/useMock'
 import { useMockComments } from '~/composables/useMockComments'
+import { useMockLiveEdit } from '~/composables/useMockLiveEdit'
 import { useMockReview } from '~/composables/useMockReview'
 import { useMockRights } from '~/composables/useMockRights'
 import { apiPath } from '~/lib/api-path'
 import { mockCrumb } from '~/lib/mock-crumb'
 import { MOCK_WIDTHS } from '~/lib/mock-frame'
+import type { ScrollPosition } from '~/lib/mock-frame-protocol'
 
 /** One mock: its document in a locked frame, a version switch, width presets and the comments on it. */
 definePageMeta({ layout: 'default' })
@@ -20,15 +23,33 @@ const slug = route.params.project as string
 const { t } = useI18n()
 const mockId = route.params.id as string
 const store = useMockComments(slug, mockId)
-const { mock, version, html, state, newVersion, selectVersion, refresh } = useMock(slug, mockId, {
+/**
+ * Where the document on screen says it is scrolled, and where the followed version is to start. The mock can forge
+ * the former, so it is only ever handed back to the frame of the same mock's next version.
+ */
+let position: ScrollPosition | null = null
+const restoreScroll = ref<ScrollPosition | null>(null)
+const onScrolled = (next: ScrollPosition): void => { position = next }
+const { mock, version, html, state, newVersion, follow, followHeld, followWaiting, selectVersion, refresh } = useMock(slug, mockId, {
   onThreadChange: () => { void store.load() },
+  onSwitch: (followed) => {
+    restoreScroll.value = followed ? position : null
+    if (!followed) position = null
+  },
 })
-const review = useMockReview(slug, mockId, store, version)
+// A newly shown document is where it is about to be restored to until it reports for itself, so a version that
+// follows before then carries the position on. Between versions, while there is none, the last position stands.
+watch(html, (next) => { if (next) position = restoreScroll.value })
 const threadId = computed(() => mock.value?.threadId ?? null)
 /** An older API omits the field: nothing is named, which is the default. */
 const targetIds = computed(() => mock.value?.targetRepoIds ?? [])
 const targeted = computed(() => targetIds.value.length > 0)
-const { userId, canComment, canSend, canApprove, canManage, liveRepos, reloadRepos } = useMockRights(slug, threadId, targeted)
+const { userId, canComment, canSend, canApprove, canManage, liveRepos, reloadRepos, cost, readCost } = useMockRights(slug, threadId, targeted)
+const live = useMockLiveEdit(slug, mockId, { store, mock, userId, canComment, canSend, readCost, refresh })
+const review = useMockReview(slug, mockId, store, version, live.saved)
+// Following the latest version starts with live edit and ends with it; a comment being written holds it back.
+watch(live.on, (on) => { follow.value = on }, { immediate: true })
+watch(review.unfinished, (value) => { followHeld.value = value }, { immediate: true })
 /** The live repositories the mock is aimed at, by name; empty on the default. */
 const targetNames = computed(() => liveRepos.value
   .filter(repo => targetIds.value.includes(repo.repoId))
@@ -141,6 +162,19 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
             />
           </div>
         </div>
+        <MockLiveSwitch
+          :available="live.available.value"
+          :on="live.on.value"
+          :status="live.status.value"
+          :refusal="live.refusal.value"
+          :cost-usd="cost?.costUsd ?? null"
+          :max-cost-usd="cost?.maxCostUsd ?? null"
+          :turned-off="live.turnedOff.value"
+          :follow="follow"
+          :waiting-version="followWaiting"
+          @toggle="live.toggle"
+          @follow="(value: boolean) => (follow = value)"
+        />
         <p v-if="targetNames" data-testid="mock-targets-line" class="break-words text-sm text-muted-foreground">
           {{ t('fleet.mocks.targets.publishedTo', { names: targetNames }) }}
         </p>
@@ -156,7 +190,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           :reload="refresh"
         />
         <p v-if="commenting" role="status" class="text-sm text-muted-foreground">{{ t('fleet.mocks.comments.pickHint') }}</p>
-        <MockSendNotice :slug="slug" :notice="review.notice.value" :waiting="waiting" :all-pending="allPending" :held-request-id="heldRequestId" :can-send="sendAllowed" />
+        <MockSendNotice :slug="slug" :notice="review.notice.value" :waiting="waiting" :all-pending="allPending" :held-request-id="heldRequestId ?? live.heldRequestId.value" :can-send="sendAllowed" />
       </template>
 
       <div class="gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -175,9 +209,11 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
               :title="mock.title"
               :commenting="commenting"
               :pins="pinned.pins"
+              :restore-scroll="restoreScroll"
               @pick="review.onPick"
               @pin="review.onPin"
               @placed="review.onPlaced"
+              @scrolled="onScrolled"
             />
             <div role="group" :aria-label="t('fleet.mocks.width')" class="flex flex-wrap items-center justify-center gap-1 text-sm text-muted-foreground">
               <span class="mr-1">{{ t('fleet.mocks.width') }}</span>
@@ -203,6 +239,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           :version="version"
           :can-comment="canWrite"
           :can-moderate="canManage && !archived"
+          :turn-open="mock.threadTurnOpen ?? false"
           :user-id="userId"
           @version="selectVersion"
         />

@@ -87,7 +87,7 @@ describe('useMockComments', () => {
   test('send answers what happened and reloads', async () => {
     const { api, post, get } = setup()
     await api.load()
-    expect(await api.send()).toEqual({ kind: 'sent', n: 1 })
+    expect(await api.send()).toEqual({ kind: 'sent', n: 1, changed: 0 })
     expect(post).toHaveBeenCalledWith(`${BASE}/send`, {})
     expect(get).toHaveBeenCalledTimes(2)
     post.mockResolvedValueOnce({ sent: 0, messageId: 'm' })
@@ -105,6 +105,20 @@ describe('useMockComments', () => {
     await api.load()
     expect(await api.reply('gone', 'yes')).toEqual({ ok: false, error: 'This comment no longer exists.' })
     expect(post).not.toHaveBeenCalled()
+  })
+
+  test('a held send whose reload failed says the list was not read', async () => {
+    const { api, post, get } = setup()
+    await api.load()
+    post.mockResolvedValueOnce({ id: 'req1', permissionKey: 'thread.message.send', status: 'pending' })
+    get.mockRejectedValueOnce(apiError(500))
+    expect(await api.send()).toEqual({ kind: 'held', requestId: 'req1', unread: true })
+  })
+
+  test('a create answers the new comment id', async () => {
+    const { api, post } = setup()
+    post.mockResolvedValueOnce({ id: 'c9' })
+    expect(await api.create({ version: 2, body: 'hi', anchor: null })).toEqual({ ok: true, id: 'c9' })
   })
 
   test('a held send reloads, so the pending flags show', async () => {
@@ -131,5 +145,49 @@ describe('useMockComments', () => {
     await api.load()
     post.mockRejectedValueOnce(apiError(409, 'The earlier sends were discarded'))
     expect(await api.send()).toEqual({ kind: 'refused', error: 'The earlier sends were discarded' })
+  })
+
+  test('a send of the viewer\'s own comments says so in the body', async () => {
+    const { api, post } = setup()
+    await api.send({ mine: true })
+    expect(post).toHaveBeenCalledWith(`${BASE}/send`, { mine: true })
+  })
+
+  test.each([
+    // An API that does not count the changed comments answers without the field.
+    [{ sent: 2, messageId: 'm' }, { kind: 'sent', n: 2, changed: 0 }],
+    [{ sent: 2, changed: 1, messageId: 'm' }, { kind: 'sent', n: 2, changed: 1 }],
+    [{ sent: 0, changed: 1, messageId: 'm' }, { kind: 'sent', n: 0, changed: 1 }],
+    [{ sent: 0, changed: 0, messageId: 'm' }, { kind: 'undelivered' }],
+    [{ sent: 0, changed: 0, messageId: null }, { kind: 'nothing' }],
+    [{ sent: 0, messageId: null }, { kind: 'nothing' }],
+    [{ sent: 0, messageId: 'm' }, { kind: 'undelivered' }],
+    [{ id: 'req1', permissionKey: 'thread.message.send', status: 'pending' }, { kind: 'held', requestId: 'req1' }],
+  ])('a send of one\'s own answered %j is %j', async (answer, outcome) => {
+    const { api, post } = setup()
+    post.mockResolvedValueOnce(answer)
+    expect(await api.send({ mine: true })).toEqual(outcome)
+  })
+
+  test('every failure of a send of one\'s own is a refusal, a 409 with nothing unsent included', async () => {
+    const { api, post } = setup([])
+    post.mockRejectedValueOnce(apiError(409, 'This thread already holds five queued messages'))
+    expect(await api.send({ mine: true }))
+      .toEqual({ kind: 'refused', error: 'This thread already holds five queued messages' })
+  })
+
+  test('a load overtaken by a newer one resolves only once the list is current', async () => {
+    const { api, get } = setup()
+    let release: (value: unknown) => void = () => undefined
+    get.mockImplementationOnce(async () => [comment('old')])
+    get.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    let first = false
+    const older = api.load().then(() => { first = true })
+    const newer = api.load()
+    for (let i = 0; i < 3; i += 1) await new Promise(resolve => setImmediate(resolve))
+    expect(first).toBe(false)
+    release([comment('new')])
+    await Promise.all([older, newer])
+    expect(api.comments.value.map(entry => entry.id)).toEqual(['new'])
   })
 })

@@ -18549,9 +18549,19 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMockCommentsDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "",
+            "description": "With mine and nothing to send: sent 0, messageId null",
             "content": {
               "application/json": {
                 "schema": {
@@ -18578,6 +18588,9 @@
               }
             }
           },
+          "400": {
+            "description": "mocks.input: mine is not a boolean"
+          },
           "403": {
             "description": "Project membership, mock.comment or thread.message.send is missing, or the caller may not send into this thread"
           },
@@ -18585,7 +18598,7 @@
             "description": "mocks.notFound, or mocks.commentNotFound"
           },
           "409": {
-            "description": "mocks.nothingToSend, mocks.sendDiscarded, mocks.archived, threads.archived, or any other refusal of the thread's message route"
+            "description": "mocks.nothingToSend (only without mine), mocks.sendDiscarded, mocks.archived, threads.archived, or any other refusal of the thread's message route"
           }
         },
         "security": [
@@ -35465,6 +35478,10 @@
           "threadArchived": {
             "type": "boolean",
             "description": "True when the mock's thread is archived"
+          },
+          "threadTurnOpen": {
+            "type": "boolean",
+            "description": "True on one mock when its thread has a message in a turn or queued for one; always false in a list"
           }
         },
         "required": [
@@ -35483,7 +35500,8 @@
           "versions",
           "openComments",
           "unsentComments",
-          "threadArchived"
+          "threadArchived",
+          "threadTurnOpen"
         ]
       },
       "MockListItemDto": {
@@ -35777,20 +35795,35 @@
           "body"
         ]
       },
+      "SendMockCommentsDto": {
+        "type": "object",
+        "properties": {
+          "mine": {
+            "type": "boolean",
+            "description": "True sends only comments you wrote, and comments you were the last person to reply to, edit or reopen"
+          }
+        }
+      },
       "SendMockCommentsResultDto": {
         "type": "object",
         "properties": {
           "sent": {
             "type": "number",
-            "description": "How many comments the message carries"
+            "description": "How many comments are marked sent with this message"
+          },
+          "changed": {
+            "type": "number",
+            "description": "How many comments the delivered message carried that a person changed while it was being sent; they stay unsent and go with the next send. 0 for a message that never reaches the agent"
           },
           "messageId": {
             "type": "string",
-            "description": "The thread message that carries them"
+            "nullable": true,
+            "description": "The thread message that carries them; null when a `mine` send found nothing to send and made none"
           }
         },
         "required": [
           "sent",
+          "changed",
           "messageId"
         ]
       },

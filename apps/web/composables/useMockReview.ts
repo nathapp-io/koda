@@ -22,6 +22,7 @@ export interface MockComposerDraft {
 
 export type CommentTab = 'open' | 'resolved'
 type Drafts = Readonly<Record<string, string>>
+type DraftKind = 'reply' | 'edit'
 
 /** The write key of the new comment; every other write is keyed by its comment's id. */
 const COMPOSER = 'composer'
@@ -38,6 +39,11 @@ export function useMockReview(
   mockId: string,
   store: MockComments,
   version: Ref<number | null>,
+  /**
+   * Called when a save of the viewer's left something to send: a new comment, a reply to an open comment, an edit of
+   * an open top-level comment, or a reopen. A reply gives its parent's id.
+   */
+  onSaved: (id?: string) => void = () => undefined,
 ) {
   const { t } = useI18n()
   const { confirm } = useConfirm()
@@ -46,6 +52,8 @@ export function useMockReview(
   const composer = ref<MockComposerDraft | null>(null)
   const replyDrafts = ref<Drafts>({})
   const editDrafts = ref<Drafts>({})
+  /** The reply or edit box that has the focus. */
+  const focusedBox = ref<string | null>(null)
   const tab = ref<CommentTab>('open')
   const sheetOpen = ref(false)
   const hotId = ref<string | null>(null)
@@ -66,6 +74,28 @@ export function useMockReview(
   const allPending = computed(() => waiting.value && pendingUnsent.value.length === unsent.value.length)
   const saving = computed(() => pendingIds.value.has(COMPOSER))
   const busy = computed(() => sending.value || pendingIds.value.size > 0)
+  /**
+   * A box holds text the person typed, or has the focus. `saved` is what it opened with: an edit box starts with the
+   * comment's text. An empty box, or one left as it opened, does not count.
+   */
+  const inUse = (kind: DraftKind, drafts: Drafts, id: string, saved = ''): boolean => {
+    const draft = drafts[id]
+    if (draft === undefined) return false
+    const typed = draft.trim()
+    return focusedBox.value === `${kind}:${id}` || (typed !== '' && typed !== saved.trim())
+  }
+  /**
+   * The person is in the middle of a comment: picking its element, with the composer open, or in a reply or edit box.
+   * A draft whose comment was deleted or is gone has no box on screen, so it does not count.
+   */
+  const unfinished = computed(() => {
+    if (commenting.value || composer.value !== null) return true
+    const shown = store.comments.value.filter(entry => !entry.deleted)
+    const replying = shown.some(entry => inUse('reply', replyDrafts.value, entry.id))
+    return replying || store.comments.value
+      .flatMap(entry => [entry, ...entry.replies])
+      .some(entry => !entry.deleted && inUse('edit', editDrafts.value, entry.id, entry.body))
+  })
 
   watch(waiting, (value) => {
     if (!value) heldRequestId.value = null
@@ -134,14 +164,14 @@ export function useMockReview(
   const run = async (
     key: string,
     call: () => Promise<WriteResult>,
-    done: () => void = () => undefined,
+    done: (saved: { id?: string }) => void = () => undefined,
   ): Promise<void> => {
     if (pendingIds.value.has(key)) return
     pendingIds.value = new Set([...pendingIds.value, key])
     error.value = null
     try {
       const result = await call()
-      if (result.ok) done()
+      if (result.ok) done(result)
       else error.value = result.error
     } finally {
       pendingIds.value = new Set([...pendingIds.value].filter(entry => entry !== key))
@@ -155,30 +185,46 @@ export function useMockReview(
     if (!draft || !body || shown === null) return Promise.resolve()
     const on = draft.anchor ? draft.version : shown
     commenting.value = false
-    return run(COMPOSER, () => store.create({ version: on, anchor: draft.anchor, body }), () => {
+    return run(COMPOSER, () => store.create({ version: on, anchor: draft.anchor, body }), ({ id }) => {
       composer.value = null
+      onSaved(id)
     })
   }
 
   const setComposerBody = (body: string): void => {
     if (composer.value) composer.value = { ...composer.value, body }
   }
+  const setBoxFocus = (kind: DraftKind, id: string, focused: boolean): void => {
+    const box = `${kind}:${id}`
+    if (focused) focusedBox.value = box
+    else if (focusedBox.value === box) focusedBox.value = null
+  }
+  // A box that is closed may never report that it lost the focus.
   const setReplyDraft = (id: string, value: string | null): void => {
     replyDrafts.value = withDraft(replyDrafts.value, id, value)
+    if (value === null) setBoxFocus('reply', id, false)
   }
   const setEditDraft = (id: string, value: string | null): void => {
     editDrafts.value = withDraft(editDrafts.value, id, value)
+    if (value === null) setBoxFocus('edit', id, false)
   }
 
+  /** The API sends nothing for a resolved comment, nor again for an edited reply: the message only counts replies. */
+  const leftToSend = (id: string): boolean => !store.comments.value.some(entry =>
+    (entry.id === id && entry.resolvedAt !== null) || entry.replies.some(reply => reply.id === id))
   const submitReply = (id: string): Promise<void> => {
     const body = replyDrafts.value[id]?.trim()
-    return body ? run(id, () => store.reply(id, body), () => setReplyDraft(id, null)) : Promise.resolve()
+    const done = (): void => { setReplyDraft(id, null); if (leftToSend(id)) onSaved(id) }
+    return body ? run(id, () => store.reply(id, body), done) : Promise.resolve()
   }
   const submitEdit = (id: string): Promise<void> => {
     const body = editDrafts.value[id]?.trim()
-    return body ? run(id, () => store.edit(id, body), () => setEditDraft(id, null)) : Promise.resolve()
+    const done = (): void => { setEditDraft(id, null); if (leftToSend(id)) onSaved(id) }
+    return body ? run(id, () => store.edit(id, body), done) : Promise.resolve()
   }
-  const resolve = (id: string, resolved: boolean): Promise<void> => run(id, () => store.setResolved(id, resolved))
+  // Reopening leaves a comment to send; resolving does not.
+  const resolve = (id: string, resolved: boolean): Promise<void> =>
+    run(id, () => store.setResolved(id, resolved), resolved ? undefined : () => onSaved(id))
   const remove = async (id: string): Promise<void> => {
     const confirmed = await confirm({
       title: t('fleet.mocks.comments.deleteTitle'),
@@ -187,6 +233,11 @@ export function useMockReview(
       destructive: true,
     })
     if (confirmed) await run(id, () => store.remove(id))
+  }
+
+  const sentNotice = ({ n, changed }: { n: number; changed: number }): string => {
+    if (changed > 0) return t(n === 0 ? 'fleet.mocks.send.sentAllChanged' : 'fleet.mocks.send.sentSomeChanged', { n, changed })
+    return t(n === 1 ? 'fleet.mocks.send.sentOne' : 'fleet.mocks.send.sentMany', { n })
   }
 
   const send = async (): Promise<void> => {
@@ -198,9 +249,8 @@ export function useMockReview(
       const outcome = await store.send()
       heldRequestId.value = outcome.kind === 'held' ? outcome.requestId : null
       if (outcome.kind === 'refused') error.value = outcome.error
-      else if (outcome.kind === 'sent') {
-        notice.value = t(outcome.n === 1 ? 'fleet.mocks.send.sentOne' : 'fleet.mocks.send.sentMany', { n: outcome.n })
-      } else if (outcome.kind !== 'held') notice.value = t(`fleet.mocks.send.${outcome.kind}`)
+      else if (outcome.kind === 'sent') notice.value = sentNotice(outcome)
+      else if (outcome.kind !== 'held') notice.value = t(`fleet.mocks.send.${outcome.kind}`)
     } finally {
       sending.value = false
     }
@@ -208,9 +258,9 @@ export function useMockReview(
 
   return {
     commenting, composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, error, notice,
-    pendingIds, saving, busy, pinned, openCount, unsent, waiting, allPending, heldRequestId,
+    pendingIds, saving, busy, unfinished, pinned, openCount, unsent, waiting, allPending, heldRequestId,
     openComposer, toggleCommenting, cancel, escape, onPick, onPlaced, onPin, save, setComposerBody,
-    setReplyDraft, setEditDraft, submitReply, submitEdit, resolve, remove, send,
+    setReplyDraft, setEditDraft, setBoxFocus, submitReply, submitEdit, resolve, remove, send,
   }
 }
 

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { Prisma, type PrismaClient } from '../../../src/generated/prisma/client';
+import { ApprovalRouteGate } from '../../../src/approvals/route/approval-route-gate';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
 import { AssistantToolExecutor } from '../../../src/fleet/assistant/assistant-tool.executor';
 import { MockCommentsService } from '../../../src/fleet/mocks/mock-comments.service';
@@ -279,6 +280,27 @@ describeIntegration('mock comment routes (PG)', () => {
     expect([...after.many.values()].map((mock) => mock.threadArchived)).toEqual([true, true]);
   });
 
+  it("says on one mock whether its thread has an open turn, and never on the thread's list", async () => {
+    let seq = 0;
+    const message = (status: string) => prisma.chatMessage.create({
+      data: { threadId, seq: ++seq, role: 'user', status, content: 'work', clientMessageId: `turn-${seq}` },
+    });
+    const one = async () => data<{ threadTurnOpen: boolean }>(await request(server).get(base()).set(as()).expect(200));
+    await message('complete');
+    expect(await one()).toMatchObject({ threadTurnOpen: false });
+
+    for (const status of ['pending', 'streaming', 'steering', 'waiting']) {
+      const { id } = await message(status);
+      expect([status, (await one()).threadTurnOpen]).toEqual([status, true]);
+      const many = data<{ threadTurnOpen: boolean }[]>(
+        await request(server).get(`/api/projects/web/threads/${threadId}/mocks`).set(as()).expect(200),
+      );
+      expect(many.map((mock) => mock.threadTurnOpen)).toEqual([false]);
+      await prisma.chatMessage.update({ where: { id }, data: { status: 'complete' } });
+    }
+    expect(await one()).toMatchObject({ threadTurnOpen: false });
+  });
+
   describe('POST comments/send', () => {
     let previousThreadsEnabled: boolean;
     let senderAgent: { id: string; apiKey: string };
@@ -323,7 +345,7 @@ describeIntegration('mock comment routes (PG)', () => {
 
       const [message, ...rest] = await messages();
       expect(rest).toEqual([]);
-      expect(result).toEqual({ sent: 2, messageId: message.id });
+      expect(result).toEqual({ sent: 2, messageId: message.id, changed: 0 });
       expect(message).toMatchObject({ role: 'user', authorType: 'USER', authorUserId: world.ids.dev });
       expect(message.content).toContain(`by "Mei" (user:${meiId}): Make it blue`);
       expect(message.content).toContain(`(1 reply; read it with koda_list_mock_comments and commentId ${first.id})`);
@@ -516,6 +538,170 @@ describeIntegration('mock comment routes (PG)', () => {
       });
     });
 
+    const sendWith = (body: object | undefined, token?: string) => {
+      const call = request(server).post(`${comments()}/send`).set(as(token));
+      return body === undefined ? call : call.send(body);
+    };
+
+    it("sends only the caller's comments with mine, and a later plain send carries the other's", async () => {
+      // Both sends are the dev's: another principal could not feed the session the first send starts.
+      const theirs = await add({ body: 'Mei asks for red' }, meiToken);
+      const mine = await add({ body: 'Make it blue' });
+
+      const result = data<{ sent: number; messageId: string }>(await sendWith({ mine: true }).expect(200));
+
+      const [message, ...rest] = await messages();
+      expect(rest).toEqual([]);
+      expect(result).toEqual({ sent: 1, messageId: message.id, changed: 0 });
+      expect(message.content).toContain('Make it blue');
+      expect(message.content).not.toContain('Mei asks for red');
+      expect((await rows()).map((row) => [row.id, row.sentMessageId])).toEqual([[theirs.id, null], [mine.id, message.id]]);
+      expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null, changed: 0 });
+      expect(await messages()).toHaveLength(1);
+
+      const later = data<{ sent: number; messageId: string }>(await sendWith(undefined).expect(200));
+
+      expect(later.sent).toBe(1);
+      expect((await prisma.chatMessage.findUniqueOrThrow({ where: { id: later.messageId } })).content)
+        .toContain('Mei asks for red');
+    });
+
+    describe('with mine, a comment the caller was the last to act on', () => {
+      const lastActor = async (id: string) => {
+        const row = await prisma.mockComment.findUniqueOrThrow({ where: { id } });
+        return [row.lastActorType, row.lastActorId];
+      };
+      const textOf = async (res: request.Response) => (await prisma.chatMessage
+        .findUniqueOrThrow({ where: { id: data<{ messageId: string }>(res).messageId } })).content;
+      /** Mei's comment, sent by the dev, beside one of hers that was never sent. */
+      const sentByDev = async () => {
+        const theirs = await add({ body: 'Mei asks for red' }, meiToken);
+        await sendWith(undefined).expect(200);
+        const unsent = await add({ body: 'Mei asks for bold' }, meiToken);
+        return { theirs, unsent };
+      };
+      const resolve = (id: string, resolved: boolean, token?: string) =>
+        request(server).put(`${comments()}/${id}/resolved`).set(as(token)).send({ resolved }).expect(200);
+
+      it('carries a comment the caller replied to, with its replies', async () => {
+        const { theirs, unsent } = await sentByDev();
+        await add({ body: 'Darker, please', parentId: theirs.id });
+        expect(await lastActor(theirs.id)).toEqual(['USER', world.ids.dev]);
+
+        const res = await sendWith({ mine: true }).expect(200);
+
+        expect(data(res)).toMatchObject({ sent: 1 });
+        expect(await textOf(res)).toContain(`(1 reply; read it with koda_list_mock_comments and commentId ${theirs.id})`);
+        expect(await textOf(res)).not.toContain('Mei asks for bold');
+        expect((await rows()).find((row) => row.id === unsent.id)?.sentAt).toBeNull();
+      });
+
+      it('carries a comment the caller reopened', async () => {
+        const { theirs } = await sentByDev();
+        await resolve(theirs.id, true, meiToken);
+        await resolve(theirs.id, false);
+
+        const res = await sendWith({ mine: true }).expect(200);
+
+        expect(data(res)).toMatchObject({ sent: 1 });
+        expect(await textOf(res)).toContain('Mei asks for red');
+      });
+
+      it("carries the caller's own comment that another person returned", async () => {
+        const own = await add({ body: 'Make it blue' });
+        await sendWith(undefined).expect(200);
+        await add({ body: 'Which blue?', parentId: own.id }, meiToken);
+        expect(await lastActor(own.id)).toEqual(['USER', meiId]);
+
+        const res = await sendWith({ mine: true }).expect(200);
+
+        expect(data(res)).toMatchObject({ sent: 1 });
+        expect(await textOf(res)).toContain('Make it blue');
+      });
+
+      it('carries it again after its message is discarded', async () => {
+        const { theirs } = await sentByDev();
+        await add({ body: 'Darker, please', parentId: theirs.id });
+        const first = data<{ messageId: string }>(await sendWith({ mine: true }).expect(200));
+
+        await request(server).post(`/api/projects/web/threads/${threadId}/messages/${first.messageId}/discard`).set(as()).expect(200);
+        const again = await sendWith({ mine: true }).expect(200);
+
+        expect(data(again)).toMatchObject({ sent: 1 });
+        expect(data<{ messageId: string }>(again).messageId).not.toBe(first.messageId);
+        expect(await textOf(again)).toContain('Mei asks for red');
+      });
+
+      it('goes by the last person to reply to a comment that was never sent', async () => {
+        const theirs = await add({ body: 'Mei asks for red' }, meiToken);
+        const carriedFor = async (id: string) => (await withTestActor({ type: 'USER', id: world.ids.dev }, () =>
+          app.get(MockCommentsService, { strict: false }).openUnsent(world.projectId, mockId, 50, { type: 'USER', id })))
+          .map((comment) => comment.id);
+
+        await add({ body: 'Darker, please', parentId: theirs.id });
+        expect(await carriedFor(world.ids.dev)).toEqual([theirs.id]);
+        expect(await carriedFor(meiId)).toEqual([theirs.id]);
+
+        await add({ body: 'Much darker', parentId: theirs.id }, world.tokens.root);
+        expect(await lastActor(theirs.id)).toEqual(['USER', world.ids.root]);
+        expect(await carriedFor(world.ids.dev)).toEqual([]);
+        expect(await carriedFor(world.ids.root)).toEqual([theirs.id]);
+        expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null, changed: 0 });
+      });
+
+      it('leaves a comment that someone else wrote and returned', async () => {
+        const { theirs } = await sentByDev();
+        await add({ body: 'Darker, please', parentId: theirs.id }, meiToken);
+
+        expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null, changed: 0 });
+      });
+    });
+
+    it('sends and marks the comments a held mine send was requested for, once approved', async () => {
+      const other = await add({ body: 'from a person' });
+      const own = await add({ body: 'from the agent' }, senderAgent.apiKey);
+      await seedWaitPolicy(prisma, 'thread.message.send', world.projectId);
+
+      const ask = data<{ id: string }>(await sendWith({ mine: true }, senderAgent.apiKey).expect(202));
+      await request(server).post(`/api/approvals/${ask.id}/decisions`).set(as(world.tokens.root)).send({ decision: 'approve' }).expect(200);
+
+      const [message, ...rest] = await messages();
+      expect(rest).toEqual([]);
+      expect(message.content).toContain('from the agent');
+      expect(message.content).not.toContain('from a person');
+      expect((await rows()).map((row) => [row.id, row.sentMessageId, row.pendingSendId]))
+        .toEqual([[other.id, null, null], [own.id, message.id, null]]);
+    });
+
+    it("takes an agent's own comments with mine", async () => {
+      await add({ body: 'from a person' });
+      const own = await add({ body: 'from the agent' }, senderAgent.apiKey);
+
+      expect(data(await sendWith({ mine: true }, senderAgent.apiKey).expect(200))).toMatchObject({ sent: 1 });
+
+      expect((await rows()).filter((row) => row.sentAt !== null).map((row) => row.id)).toEqual([own.id]);
+    });
+
+    it.each([undefined, {}, { mine: false }])('sends everyone\'s comments with the body %j', async (body) => {
+      await add({ body: 'first' }, meiToken);
+      await add({ body: 'second' });
+
+      expect(data(await sendWith(body).expect(200))).toMatchObject({ sent: 2 });
+    });
+
+    it('answers 400 mocks.input for a mine that is not a boolean, and sends nothing', async () => {
+      await add();
+
+      for (const mine of ['true', 'false', 1, 0, null, {}, []]) {
+        const res = await sendWith({ mine });
+        expect([mine, res.status]).toEqual([mine, 400]);
+        expect(res.body.message).toContain('Invalid mock request: mine');
+      }
+
+      expect(await messages()).toEqual([]);
+      expect(await unmarked()).toBe(true);
+    });
+
     it('answers 404 for a mock of another project', async () => {
       await add();
 
@@ -533,7 +719,7 @@ describeIntegration('mock comment routes (PG)', () => {
       const result = data<{ sent: number; messageId: string }>(await send(ownToken).expect(200));
 
       const [message] = await messages();
-      expect(result).toEqual({ sent: 1, messageId: message.id });
+      expect(result).toEqual({ sent: 1, messageId: message.id, changed: 0 });
       expect(message).toMatchObject({ authorUserId: ownId });
       expect((await rows())[0].sentMessageId).toBe(message.id);
     });
@@ -648,7 +834,7 @@ describeIntegration('mock comment routes (PG)', () => {
 
       const [message, ...rest] = await messages();
       expect(rest).toEqual([]);
-      expect(result).toEqual({ sent: 2, messageId: message.id });
+      expect(result).toEqual({ sent: 2, messageId: message.id, changed: 0 });
       const entries = await prisma.auditEntry.findMany({ where: { key: 'mock.comment', resourceType: 'mock', resourceId: mockId } });
       expect(entries.map((entry) => entry.summary)).toEqual([`sent 2 comments on mock ${mockId} as message ${message.id}`]);
     });
@@ -670,6 +856,62 @@ describeIntegration('mock comment routes (PG)', () => {
       const sent = await prisma.chatMessage.findUniqueOrThrow({ where: { id: next.messageId } });
       expect(sent.content).toContain('Make it green');
       expect(sent.content).not.toContain('Bigger title');
+    });
+
+    describe('when a comment changes while its send is in flight', () => {
+      /** The send has read and composed its comments; `act` lands before it hands the text to the thread. */
+      const beforeDelivery = (act: () => Promise<unknown>) => {
+        const gate = app.get(ApprovalRouteGate, { strict: false });
+        const run = gate.run.bind(gate);
+        return vi.spyOn(gate, 'run').mockImplementationOnce(async (call) => {
+          await act();
+          return run(call);
+        });
+      };
+      const contentOf = async (id: string) => (await prisma.chatMessage.findUniqueOrThrow({ where: { id } })).content;
+      const state = async () => (await rows()).filter((row) => row.parentId === null)
+        .map((row) => [row.id, row.sentAt !== null, row.pendingSendId, row.sendSeq]);
+      const changes: [string, (id: string) => Promise<unknown>, string][] = [
+        ['edited', (id) => request(server).patch(`${comments()}/${id}`).set(as()).send({ body: 'Make it green' }).expect(200),
+          'Make it green'],
+        ['replied to', (id) => add({ body: 'Darker, please', parentId: id }), '(1 reply; read it'],
+      ];
+      afterEach(() => { vi.restoreAllMocks(); });
+
+      it.each(changes)('leaves a comment %s mid-send unsent, and the next mine send carries it', async (_name, act, carried) => {
+        const first = await add({ body: 'Make it blue' });
+        const second = await add({ body: 'Bigger title' });
+        const spy = beforeDelivery(() => act(first.id));
+
+        const result = data<{ sent: number; changed: number; messageId: string }>(await sendWith({ mine: true }).expect(200));
+
+        expect(spy).toHaveBeenCalled();
+        expect(result).toMatchObject({ sent: 1, changed: 1 });
+        expect(await contentOf(result.messageId)).toContain('Make it blue');
+        expect(await state()).toEqual([[first.id, false, null, 1], [second.id, true, null, 0]]);
+        const next = data<{ sent: number; messageId: string }>(await sendWith({ mine: true }).expect(200));
+        expect(next.sent).toBe(1);
+        expect(await contentOf(next.messageId)).toContain(carried);
+        expect(await state()).toEqual([[first.id, true, null, 1], [second.id, true, null, 0]]);
+      });
+
+      it.each(changes)('does not hold a comment %s before the held send records it, nor mark it on approval', async (_name, act, carried) => {
+        const first = await add({ body: 'Make it blue' });
+        const second = await add({ body: 'Bigger title' });
+        await seedWaitPolicy(prisma, 'thread.message.send', world.projectId);
+        const spy = beforeDelivery(() => act(first.id));
+
+        const ask = data<{ id: string }>(await send(senderAgent.apiKey).expect(202));
+
+        expect(spy).toHaveBeenCalled();
+        expect((await list()).map((row) => [row.id, row.pendingSend])).toEqual([[first.id, false], [second.id, true]]);
+        await approve(ask.id);
+        expect(await state()).toEqual([[first.id, false, null, 1], [second.id, true, null, 0]]);
+        await prisma.approvalPolicy.deleteMany();
+        const next = data<{ sent: number; messageId: string }>(await send().expect(200));
+        expect(next.sent).toBe(1);
+        expect(await contentOf(next.messageId)).toContain(carried);
+      });
     });
 
     it('refuses a public message under a reserved id, so a held send cannot be forged as delivered', async () => {

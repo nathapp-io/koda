@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ValidationAppException } from '@nathapp/nestjs-common';
 import { Allow, IsBoolean, IsInt, IsString, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 /** Where on a mock version a comment is pinned. */
@@ -97,9 +98,32 @@ export class MockCommentDto {
   replies: MockCommentDto[];
 }
 
+export class SendMockCommentsDto {
+  // `unknown`: `parseSendMine` refuses a non-boolean under the mocks' own key.
+  @ApiPropertyOptional({ type: Boolean, description: 'True sends only comments you wrote, and comments you were the last person to reply to, edit or reopen' })
+  @Allow()
+  mine?: unknown;
+}
+
+/** Whether a send asks for the caller's comments only; absent is no. */
+export function parseSendMine(raw: unknown): boolean {
+  if (raw === undefined) return false;
+  if (typeof raw === 'boolean') return raw;
+  throw new ValidationAppException({ reason: 'mine' }, 'mocks.input');
+}
+
 export class SendMockCommentsResultDto {
-  @ApiProperty({ description: 'How many comments the message carries' })
+  @ApiProperty({ description: 'How many comments are marked sent with this message' })
   sent: number;
-  @ApiProperty({ description: 'The thread message that carries them' })
-  messageId: string;
+  @ApiProperty({
+    description: 'How many comments the delivered message carried that a person changed while it was being sent; ' +
+      'they stay unsent and go with the next send. 0 for a message that never reaches the agent',
+  })
+  changed: number;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'The thread message that carries them; null when a `mine` send found nothing to send and made none',
+  })
+  messageId: string | null;
 }

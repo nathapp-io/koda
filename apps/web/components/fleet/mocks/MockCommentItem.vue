@@ -17,10 +17,13 @@ const props = defineProps<{
   draft?: string
   /** A write on this comment is in flight. */
   busy?: boolean
+  /** The agent is working on this comment; said in place of "sent". */
+  working?: boolean
 }>()
 
 const emit = defineEmits<{
   'edit-draft': [id: string, value: string | null]
+  'edit-focus': [id: string, focused: boolean]
   'submit-edit': [id: string]
   remove: [id: string]
 }>()
@@ -34,6 +37,7 @@ const { t } = useI18n()
       <span class="font-medium text-foreground">{{ authorLabel(props.comment.author, t) }}</span>
       <span v-if="props.comment.editedAt && !props.comment.deleted">{{ t('fleet.mocks.comments.edited') }}</span>
       <span v-if="props.comment.pendingSend" class="rounded border border-border px-1">{{ t('fleet.mocks.comment.pendingSend') }}</span>
+      <span v-else-if="props.working" data-testid="mock-comment-working" class="rounded border border-border px-1">{{ t('fleet.mocks.comments.working') }}</span>
       <span v-else-if="props.comment.sentAt" class="rounded border border-border px-1">{{ t('fleet.mocks.comments.sent') }}</span>
     </p>
 
@@ -49,6 +53,8 @@ const { t } = useI18n()
         :disabled="props.busy"
         @update:model-value="(value: string) => emit('edit-draft', props.comment.id, value)"
         @keydown.esc.stop="props.busy || emit('edit-draft', props.comment.id, null)"
+        @focus="emit('edit-focus', props.comment.id, true)"
+        @blur="emit('edit-focus', props.comment.id, false)"
       />
       <div class="flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" data-testid="mock-edit-cancel" :disabled="props.busy" @click="emit('edit-draft', props.comment.id, null)">

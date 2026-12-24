@@ -43,7 +43,7 @@ const version = (n: number, over: Partial<MockVersionDto> = {}): MockVersionDto 
 const mockDto = (versions: MockVersionDto[]): MockDto => ({
   id: 'm1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: Math.max(...versions.map(entry => entry.version)),
   threadId: 'th1', ticketId: null, updatedAt: '2026-12-23T00:00:00.000Z', versions,
-  openComments: 0, unsentComments: 0, threadArchived: false,
+  openComments: 0, unsentComments: 0, threadArchived: false, threadTurnOpen: false,
   approvedVersion: null, approvedAt: null, approvedBy: null, targetRepoIds: [],
 })
 
@@ -62,6 +62,7 @@ interface Setup {
   commentsRead?: () => Promise<MockCommentDto[]>
   getThread?: () => Promise<unknown>
   confirm?: (options: { title: string; body?: string }) => Promise<boolean>
+  stored?: Record<string, string>
 }
 
 const flush = async (): Promise<void> => {
@@ -96,6 +97,12 @@ async function mountPage(setup: Setup = {}) {
   const route = reactive({ params: { project: 'acme', id: 'm1' }, query: { ...(setup.query ?? {}) } as Record<string, string> })
   const replace = jest.fn(async (to: { query: Record<string, string> }) => { route.query = to.query })
   g.EventSource = class {}
+  let items = { ...(setup.stored ?? {}) }
+  g.localStorage = {
+    getItem: (key: string) => items[key] ?? null,
+    setItem: (key: string, value: string) => { items = { ...items, [key]: value } },
+    removeItem: (key: string) => { const { [key]: _gone, ...rest } = items; items = rest },
+  }
   const useI18n = enI18n
   const globals = {
     useI18n,
@@ -182,6 +189,7 @@ afterEach(() => {
   mounted = null
   delete g.EventSource
   delete g.window
+  delete g.localStorage
   jest.restoreAllMocks()
 })
 
@@ -575,6 +583,16 @@ describe('mock viewer page: send to agent', () => {
     post.mockResolvedValueOnce({ sent: 0, messageId: 'msg' })
     await click(send(app))
     expect(status(app)).toBe('Nothing was sent: the message did not reach the agent. Try again.')
+  })
+
+  test.each([
+    [0, 1, 'The message was sent. 1 comment(s) changed while sending and will go with the next send.'],
+    [2, 1, 'Sent 2 comment(s). 1 changed while sending and will go with the next send.'],
+  ])('says a comment changed while %i were sent and %i changed', async (sent, changed, notice) => {
+    const { app, post } = await mountPage({ comments: two() })
+    post.mockResolvedValueOnce({ sent, changed, messageId: 'msg' })
+    await click(send(app))
+    expect(status(app)).toBe(notice)
   })
 
   test('says there is nothing new when another person already sent', async () => {
@@ -1060,4 +1078,496 @@ test('reads the thread again after a target repository is refused', async () => 
   await flush()
 
   expect(threadReads()).toBe(before + 1)
+})
+
+describe('mock viewer page: live edit', () => {
+  const thread = async () => ({ createdById: 'u1', costUsd: '1.20', maxCostUsd: '5.00' })
+  const flip = async (app: Mounted, value: boolean): Promise<void> => {
+    (byTestId(app, 'mock-live-switch').props['onUpdate:checked'] as (v: boolean) => void)(value)
+    await flush()
+  }
+  const comment1 = async (app: Mounted): Promise<void> => {
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'Nice')
+    await click(byTestId(app, 'mock-composer-save'))
+  }
+  const sends = (post: jest.Mock): unknown[][] => post.mock.calls.filter(([path]) => String(path).endsWith('/send'))
+
+  test('is off by default: saving sends nothing and no thread is read for its cost', async () => {
+    const { app, post, get } = await mountPage({ getThread: thread })
+    expect(byTestId(app, 'mock-live-switch').props.checked).toBe(false)
+    await comment1(app)
+    expect(sends(post)).toEqual([])
+    expect(get.mock.calls.some(([path]) => path.includes('/threads/'))).toBe(false)
+  })
+
+  const composeNew = comment1
+  const replyTo = async (app: Mounted): Promise<void> => {
+    await click(byTestId(app, 'mock-comment-reply'))
+    await input(app, 'mock-reply-input', 'yes')
+    await click(byTestId(app, 'mock-reply-submit'))
+  }
+  const editIt = async (app: Mounted): Promise<void> => {
+    await click(byTestId(app, 'mock-comment-edit'))
+    await input(app, 'mock-edit-input', 'better')
+    await click(byTestId(app, 'mock-edit-submit'))
+  }
+  const reopen = async (app: Mounted): Promise<void> => {
+    await click(byTestId(app, 'mock-tab-resolved'))
+    await click(byTestId(app, 'mock-comment-resolve'))
+  }
+  const resolveIt = async (app: Mounted): Promise<void> => click(byTestId(app, 'mock-comment-resolve'))
+  const deleteIt = async (app: Mounted): Promise<void> => click(byTestId(app, 'mock-comment-delete'))
+
+  const onResolvedTab = (act: (app: Mounted) => Promise<void>) => async (app: Mounted): Promise<void> => {
+    await click(byTestId(app, 'mock-tab-resolved'))
+    await act(app)
+  }
+  const editReply = async (app: Mounted): Promise<void> => {
+    await click(found(app.find('[data-testid="mock-comment-edit"]')[1], 'the edit button of the reply'))
+    await input(app, 'mock-edit-input', 'better')
+    await click(byTestId(app, 'mock-edit-submit'))
+  }
+  const open = [openComment('c1')]
+  const done = [openComment('done', { resolvedAt: 'x' })]
+  const replied = [openComment('c1', { replies: [openComment('r1', { parentId: 'c1' })] })]
+
+  test.each([
+    ['a new comment', composeNew, open, 1],
+    ['a reply to an open comment', replyTo, open, 1],
+    ['an edit of an open comment', editIt, open, 1],
+    ['a reopen', reopen, done, 1],
+    ['an edit of your own reply', editReply, replied, 0],
+    ['a reply to a resolved comment', onResolvedTab(replyTo), done, 0],
+    ['an edit of a resolved comment', onResolvedTab(editIt), done, 0],
+    ['a resolve', resolveIt, open, 0],
+    ['a delete', deleteIt, open, 0],
+  ])('after %s it sends the right number of messages', async (_name, act, comments, expected) => {
+    const { app, post } = await mountPage({ comments, getThread: thread })
+    await flip(app, true)
+    await act(app)
+    expect(sends(post)).toEqual(expected ? [[`${PATH}/send`, { mine: true }]] : [])
+  })
+
+  test('a refused save sends nothing', async () => {
+    const { app, post } = await mountPage({ getThread: thread })
+    await flip(app, true)
+    post.mockRejectedValueOnce(new ApiError(403, 'You may not comment', undefined, 403))
+    await comment1(app)
+    expect(sends(post)).toEqual([])
+  })
+
+  test('comes back on for the person who turned it on, with the cost', async () => {
+    const { app, post } = await mountPage({ getThread: thread, stored: { 'koda.mock.live.m1': 'u1' } })
+    expect(byTestId(app, 'mock-live-switch').props.checked).toBe(true)
+    expect(app.textOf(byTestId(app, 'mock-live-cost'))).toBe('$1.20 of $5.00')
+    expect(sends(post)).toEqual([])
+  })
+
+  test('holds saves while the thread has an open turn and sends once when it ends', async () => {
+    const open = (): MockDto => ({ ...threeVersions(), threadTurnOpen: true })
+    const { app, post, sources, setDto } = await mountPage({ dto: open, getThread: thread })
+    await flip(app, true)
+    await comment1(app)
+    await comment1(app)
+    expect(sends(post)).toEqual([])
+    expect(app.textOf(byTestId(app, 'mock-live-status')))
+      .toBe('The agent is working. Your comments will be sent when it finishes.')
+
+    setDto(threeVersions())
+    threadEvent(sources[0])
+    await flush()
+    threadEvent(sources[0])
+    await flush()
+    expect(sends(post)).toEqual([[`${PATH}/send`, { mine: true }]])
+  })
+
+  test('shows the thread cost while on', async () => {
+    const { app } = await mountPage({ getThread: thread })
+    expect(maybe(app, 'mock-live-cost')).toBeUndefined()
+    await flip(app, true)
+    expect(app.textOf(byTestId(app, 'mock-live-cost'))).toBe('$1.20 of $5.00')
+  })
+
+  test('shows no cost and no error when the thread cannot be read', async () => {
+    const { app } = await mountPage({ getThread: async () => { throw apiError(500) } })
+    await flip(app, true)
+    expect(maybe(app, 'mock-live-cost')).toBeUndefined()
+    expect(maybe(app, 'mock-comment-error')).toBeUndefined()
+  })
+
+  test('is not offered without thread.message.send', async () => {
+    const { app } = await mountPage({ permissions: ['mock.read', 'mock.comment'] })
+    expect(maybe(app, 'mock-live')).toBeUndefined()
+  })
+
+  test('a live send held for approval shows the held notice with the inbox link', async () => {
+    const { app, post, setComments } = await mountPage({ getThread: thread })
+    await flip(app, true)
+    post.mockImplementationOnce(async () => ({}))
+    post.mockImplementationOnce(async () => {
+      setComments([openComment('c1', { pendingSend: true })])
+      return { id: 'req7', permissionKey: 'thread.message.send', status: 'pending' }
+    })
+    await comment1(app)
+    expect(byTestId(app, 'mock-send-pending-link').props.to).toContain('req7')
+    expect(app.textOf(byTestId(app, 'mock-live-status'))).toBe('Waiting for approval before your comments are sent.')
+  })
+
+  test('says in place of the switch that unsent comments stayed when the mock is archived', async () => {
+    const open = (): MockDto => ({ ...threeVersions(), threadTurnOpen: true })
+    const { app, post, sources, setDto } = await mountPage({ dto: open, getThread: thread })
+    await flip(app, true)
+    await comment1(app)
+    setDto({ ...threeVersions(), status: 'ARCHIVED' })
+    threadEvent(sources[0])
+    await flush()
+    expect(maybe(app, 'mock-live-switch')).toBeUndefined()
+    expect(app.textOf(byTestId(app, 'mock-live-turned-off')))
+      .toBe('Live edit turned off. Your comments are saved; they have not been sent.')
+    expect(sends(post)).toEqual([])
+  })
+
+  test('leaves "Send to agent" as it was: every unsent comment, no body', async () => {
+    const comments = [openComment('c1'), openComment('c2')]
+    const { app, post } = await mountPage({ comments, getThread: thread })
+    await flip(app, true)
+    expect(app.textOf(byTestId(app, 'mock-send'))).toBe('Send to agent (2)')
+    await click(byTestId(app, 'mock-send'))
+    expect(sends(post)).toEqual([[`${PATH}/send`, {}]])
+    expect(app.textOf(byTestId(app, 'mock-send-notice'))).toBe('Sent 1 comment to the thread.')
+  })
+})
+
+describe('mock viewer page: follow latest', () => {
+  const upTo = (n: number): MockDto =>
+    mockDto(Array.from({ length: n }, (_, i) => version(n - i)))
+  const threeLive = (): MockDto => upTo(3)
+
+  const flip = async (app: Mounted, id: string, value: boolean): Promise<void> => {
+    (byTestId(app, id).props['onUpdate:checked'] as (v: boolean) => void)(value)
+    await flush()
+  }
+  async function page(setup: Setup = {}, liveOn = true) {
+    const state = await mountPage({ dto: threeLive, comments: [openComment('c1')], ...setup })
+    if (liveOn) await flip(state.app, 'mock-live-switch', true)
+    const arrive = async (n: number): Promise<void> => {
+      state.setDto(upTo(n))
+      threadEvent(state.sources[0])
+      await flush()
+    }
+    return { ...state, arrive }
+  }
+  const shown = (app: Mounted): unknown => byTestId(app, 'mock-version-select').props.value
+
+  test('selects a new version at once, keeping the width preset', async () => {
+    const { app, arrive, replace } = await page()
+    expect(byTestId(app, 'mock-live-follow').props.checked).toBe(true)
+    await click(byTestId(app, 'mock-width-768'))
+    await arrive(4)
+    expect(shown(app)).toBe('4')
+    expect(srcdoc(app)).toBe(buildMockSrcdoc(htmlOf(4)))
+    expect(replace).toHaveBeenCalledWith({ query: { v: '4' } })
+    expect(byTestId(app, 'mock-frame').props.style).toEqual({ maxWidth: '768px' })
+    expect(maybe(app, 'mock-new-version')).toBeUndefined()
+  })
+
+  type Viewer = Awaited<ReturnType<typeof page>>
+  const restores = (state: Viewer): unknown[] => state.posted.mock.calls
+    .map(call => call[0] as { type: string; x: number; y: number })
+    .filter(message => message.type === 'restoreScroll')
+    .map(({ x, y }) => ({ x, y }))
+  /** The iframe now on screen says it is ready. */
+  const frameReady = async (state: Viewer): Promise<void> => {
+    state.attach()
+    await state.say({ type: 'ready' })
+  }
+  const scrolled = (state: Viewer, y: number): Promise<void> => state.say({ type: 'scroll', x: 0, y })
+
+  test('hands the last scroll position to the version it follows', async () => {
+    const state = await page()
+    await frameReady(state)
+    await scrolled(state, 120)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await frameReady(state)
+    expect(restores(state)).toEqual([{ x: 0, y: 450 }])
+  })
+
+  test('takes the position of a version it held back from, at the moment it follows', async () => {
+    const state = await page()
+    await frameReady(state)
+    await composing(state.app)
+    await scrolled(state, 100)
+    await state.arrive(4)
+    await scrolled(state, 300)
+    await click(byTestId(state.app, 'mock-composer-cancel'))
+    await frameReady(state)
+    expect(restores(state)).toEqual([{ x: 0, y: 300 }])
+  })
+
+  test('keeps the position when a newer version overtakes one still loading', async () => {
+    let release: (html: string) => void = () => undefined
+    const getContent = async (n: number): Promise<string> =>
+      n === 4 ? new Promise<string>((resolve) => { release = resolve }) : htmlOf(n)
+    const state = await page({ getContent })
+    await frameReady(state)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await state.arrive(5)
+    release(htmlOf(4))
+    await frameReady(state)
+    expect(restores(state)).toEqual([{ x: 0, y: 450 }])
+  })
+
+  test('keeps the position when a newer version arrives before the followed one is ready', async () => {
+    const state = await page()
+    await frameReady(state)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await state.arrive(5)
+    await frameReady(state)
+    expect(restores(state)).toEqual([{ x: 0, y: 450 }])
+  })
+
+  test('keeps the position until the followed version reports one of its own', async () => {
+    const state = await page()
+    await frameReady(state)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await frameReady(state)
+    await state.arrive(5)
+    await frameReady(state)
+    await scrolled(state, 0)
+    await state.arrive(6)
+    await frameReady(state)
+    expect(restores(state)).toEqual([{ x: 0, y: 450 }, { x: 0, y: 450 }, { x: 0, y: 0 }])
+  })
+
+  test('does not carry a followed position past a version chosen by hand', async () => {
+    const state = await page()
+    await frameReady(state)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await choose(state.app, '2')
+    await state.arrive(5)
+    await frameReady(state)
+    expect(restores(state)).toEqual([])
+  })
+
+  test.each<[string, (state: Viewer) => Promise<void>]>([
+    ['the select', state => choose(state.app, '2')],
+    ['a changed ?v=', async (state) => {
+      state.route.query = { v: '2' }
+      await flush()
+    }],
+  ])('starts at the top after a version chosen with %s, also once followed again', async (_name, act) => {
+    const state = await page()
+    await frameReady(state)
+    await scrolled(state, 450)
+    await act(state)
+    await frameReady(state)
+    await state.arrive(4)
+    await frameReady(state)
+    expect(restores(state)).toEqual([])
+  })
+
+  test('starts at the top on the first load and on a version taken with the button', async () => {
+    const state = await page({}, false)
+    await frameReady(state)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await click(byTestId(state.app, 'mock-new-version'))
+    await frameReady(state)
+    expect(restores(state)).toEqual([])
+  })
+
+  test('leaves the manual control alone while live edit is off', async () => {
+    const { app, arrive } = await page({}, false)
+    expect(maybe(app, 'mock-live-follow')).toBeUndefined()
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+    expect(byTestId(app, 'mock-new-version')).toBeDefined()
+    expect(maybe(app, 'mock-live-follow-waiting')).toBeUndefined()
+  })
+
+  test('leaves the manual control alone with "Follow latest" off, or once live edit is turned off', async () => {
+    const { app, arrive } = await page()
+    await flip(app, 'mock-live-follow', false)
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+    await flip(app, 'mock-live-follow', true)
+    expect(shown(app)).toBe('4')
+    await flip(app, 'mock-live-switch', false)
+    await arrive(5)
+    expect(shown(app)).toBe('4')
+    expect(byTestId(app, 'mock-new-version')).toBeDefined()
+  })
+
+  type Act = (app: Mounted) => Promise<void>
+  const composing: Act = async (app) => {
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'typed')
+  }
+  const replying: Act = async (app) => {
+    await click(byTestId(app, 'mock-comment-reply'))
+    await input(app, 'mock-reply-input', 'typed')
+  }
+  const editing: Act = async (app) => {
+    await click(byTestId(app, 'mock-comment-edit'))
+    await input(app, 'mock-edit-input', 'typed')
+  }
+  const picking: Act = async app => click(byTestId(app, 'mock-comment-mode'))
+
+  test.each([
+    ['the composer is cancelled', composing, (app: Mounted) => click(byTestId(app, 'mock-composer-cancel'))],
+    ['the comment is saved', composing, (app: Mounted) => click(byTestId(app, 'mock-composer-save'))],
+    ['the reply is cancelled', replying, (app: Mounted) => click(byTestId(app, 'mock-reply-cancel'))],
+    ['the reply is posted', replying, (app: Mounted) => click(byTestId(app, 'mock-reply-submit'))],
+    ['the edit is cancelled', editing, (app: Mounted) => click(byTestId(app, 'mock-edit-cancel'))],
+    ['the edit is saved', editing, (app: Mounted) => click(byTestId(app, 'mock-edit-submit'))],
+    ['comment mode is left', picking, picking],
+  ])('waits with a new version until %s', async (_name, start, finish) => {
+    const { app, arrive } = await page()
+    await start(app)
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+    expect(srcdoc(app)).toBe(buildMockSrcdoc(htmlOf(3)))
+    expect(byTestId(app, 'mock-new-version')).toBeDefined()
+    expect(app.textOf(byTestId(app, 'mock-live-follow-waiting')))
+      .toBe('v4 is ready. It will be shown when you finish this comment.')
+    await finish(app)
+    expect(shown(app)).toBe('4')
+    expect(maybe(app, 'mock-live-follow-waiting')).toBeUndefined()
+  })
+
+  const boxes: [string, Act, string][] = [
+    ['reply', async app => click(byTestId(app, 'mock-comment-reply')), 'mock-reply-input'],
+    ['edit', async (app) => {
+      await click(byTestId(app, 'mock-comment-edit'))
+      await input(app, 'mock-edit-input', '')
+    }, 'mock-edit-input'],
+  ]
+  const fire = async (app: Mounted, testid: string, handler: 'onFocus' | 'onBlur'): Promise<void> => {
+    (byTestId(app, testid).props[handler] as () => void)()
+    await flush()
+  }
+
+  test.each(boxes)('an empty %s box without focus does not hold a new version', async (_name, open) => {
+    const { app, arrive } = await page()
+    await open(app)
+    await arrive(4)
+    expect(shown(app)).toBe('4')
+    expect(maybe(app, 'mock-live-follow-waiting')).toBeUndefined()
+  })
+
+  test.each(boxes)('an empty %s box with focus holds it until the focus leaves', async (_name, open, testid) => {
+    const { app, arrive } = await page()
+    await open(app)
+    await fire(app, testid, 'onFocus')
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+    expect(byTestId(app, 'mock-live-follow-waiting')).toBeDefined()
+    await fire(app, testid, 'onBlur')
+    expect(shown(app)).toBe('4')
+  })
+
+  const editUntouched: Act = async app => click(byTestId(app, 'mock-comment-edit'))
+
+  test('an edit box left as the comment reads does not hold a new version', async () => {
+    const { app, arrive } = await page()
+    await editUntouched(app)
+    await arrive(4)
+    expect(shown(app)).toBe('4')
+    expect(maybe(app, 'mock-live-follow-waiting')).toBeUndefined()
+  })
+
+  test('a focused edit box holds a new version although nothing was changed', async () => {
+    const { app, arrive } = await page()
+    await editUntouched(app)
+    await fire(app, 'mock-edit-input', 'onFocus')
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+    await fire(app, 'mock-edit-input', 'onBlur')
+    expect(shown(app)).toBe('4')
+  })
+
+  test('a changed edit box holds a new version after the focus leaves', async () => {
+    const { app, arrive } = await page()
+    await editing(app)
+    await fire(app, 'mock-edit-input', 'onFocus')
+    await fire(app, 'mock-edit-input', 'onBlur')
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+  })
+
+  test('a box with text holds a new version after the focus leaves', async () => {
+    const { app, arrive } = await page()
+    await replying(app)
+    await fire(app, 'mock-reply-input', 'onFocus')
+    await fire(app, 'mock-reply-input', 'onBlur')
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+  })
+
+  test('a box closed while it had the focus does not hold it when opened again', async () => {
+    const { app, arrive } = await page()
+    await click(byTestId(app, 'mock-comment-reply'))
+    await fire(app, 'mock-reply-input', 'onFocus')
+    await click(byTestId(app, 'mock-reply-cancel'))
+    await click(byTestId(app, 'mock-comment-reply'))
+    await arrive(4)
+    expect(shown(app)).toBe('4')
+  })
+
+  test('a comment on the whole mock saved while a version waits is on the version that was shown', async () => {
+    const { app, arrive, post } = await page()
+    await composing(app)
+    await arrive(4)
+    await click(byTestId(app, 'mock-composer-save'))
+    expect(post).toHaveBeenCalledWith(PATH, { version: 3, body: 'typed' })
+  })
+
+  test('does not wait for a draft whose comment is gone', async () => {
+    const { app, arrive, setComments } = await page()
+    await replying(app)
+    setComments([])
+    await arrive(4)
+    expect(shown(app)).toBe('4')
+  })
+
+  test('does not jump back after an older version was chosen, until a newer one arrives', async () => {
+    const { app, arrive } = await page()
+    await composing(app)
+    await arrive(4)
+    await choose(app, '2')
+    await click(byTestId(app, 'mock-composer-cancel'))
+    expect(shown(app)).toBe('2')
+    expect(byTestId(app, 'mock-new-version')).toBeDefined()
+    await arrive(4)
+    expect(shown(app)).toBe('2')
+    await arrive(5)
+    expect(shown(app)).toBe('5')
+  })
+
+  test('treats a ?v= changed outside the select as the person choosing', async () => {
+    const { app, arrive, route } = await page()
+    await composing(app)
+    await arrive(4)
+    route.query = { v: '1' }
+    await flush()
+    await click(byTestId(app, 'mock-composer-cancel'))
+    expect(shown(app)).toBe('1')
+  })
+
+  test('shows that the agent works on a sent comment, live edit off', async () => {
+    const sentAt = '2026-12-24T10:00:00.000Z'
+    const open = (): MockDto => ({ ...threeVersions(), threadTurnOpen: true })
+    const { app, sources, setDto } = await mountPage({ dto: open, comments: [openComment('c1', { sentAt })] })
+    expect(app.textOf(byTestId(app, 'mock-comment-c1'))).toContain('Agent is working on this')
+    setDto(threeVersions())
+    threadEvent(sources[0])
+    await flush()
+    expect(app.textOf(byTestId(app, 'mock-comment-c1'))).not.toContain('Agent is working on this')
+  })
 })

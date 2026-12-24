@@ -41,6 +41,9 @@ const appPage = (mock: string, prelude: string) => `<!doctype html><body style="
 const exports = {}
 ${protocolScript}
 window.received = []
+// The scroll positions the page would keep: the same parser and the same gate as MockFrame.
+window.scrolls = []
+let scrollTimes = []
 window.addEventListener('message', (event) => {
   const frame = document.querySelector('iframe')
   window.received.push({
@@ -48,6 +51,13 @@ window.addEventListener('message', (event) => {
     raw: event.data,
     parsed: exports.parseFrameMessage(event.data),
   })
+  const { fromFrame, parsed } = window.received.at(-1)
+  if (!fromFrame || parsed?.type !== 'scroll') return
+  const at = performance.now()
+  const next = exports.admitScroll(scrollTimes, at)
+  if (!next) return
+  scrollTimes = next
+  window.scrolls.push({ x: parsed.x, y: parsed.y, at })
 })
 </script><iframe style="width:800px;height:600px;border:0" sandbox="${MOCK_FRAME_SANDBOX}" srcdoc="${attribute(frameDocument(mock, prelude))}" referrerpolicy="no-referrer"></iframe>`
 
@@ -73,6 +83,28 @@ async function routeHosts(context: BrowserContext, mock: string, prelude: string
 
 export const received = (page: Page) => page.evaluate(() => (window as unknown as { received: Received[] }).received)
 export const ofType = async (page: Page, type: string) => (await received(page)).filter(entry => entry.raw.type === type)
+
+export interface Position { x: number, y: number }
+export const keptScrolls = (page: Page) =>
+  page.evaluate(() => (window as unknown as { scrolls: (Position & { at: number })[] }).scrolls)
+
+/**
+ * Shows another document in a new iframe, as a version switch does in `MockFrame`'s page, and waits until its helper
+ * is ready. The list of kept positions is left as it was.
+ */
+export async function switchTo(page: Page, mock: string): Promise<Frame> {
+  const before = (await ofType(page, 'ready')).length
+  await page.evaluate((srcdoc) => {
+    const old = document.querySelector('iframe')
+    const next = old?.cloneNode() as HTMLIFrameElement
+    next.srcdoc = srcdoc
+    old?.replaceWith(next)
+  }, buildMockSrcdoc(mock))
+  await expect.poll(async () => (await ofType(page, 'ready')).length).toBe(before + 1)
+  const frame = await (await page.waitForSelector('iframe')).contentFrame()
+  if (!frame) throw new Error('the page has no mock frame')
+  return frame
+}
 
 export interface Opened { frame: Frame, errors: string[], leaks: string[] }
 

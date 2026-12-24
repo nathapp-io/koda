@@ -16,6 +16,7 @@ const props = defineProps<{
   canComment: boolean
   userId: string | null
   canModerate: boolean
+  turnOpen: boolean
 }>()
 
 const emit = defineEmits<{ version: [version: number] }>()
@@ -80,10 +81,13 @@ const tabs = computed<{ value: CommentTab; label: string }[]>(() => [
       :reply-drafts="replyDrafts"
       :edit-drafts="editDrafts"
       :pending-ids="pendingIds"
+      :turn-open="props.turnOpen"
       @select="(id: string) => (hotId = id)"
       @version="(n: number) => emit('version', n)"
       @reply-draft="props.review.setReplyDraft"
       @edit-draft="props.review.setEditDraft"
+      @reply-focus="(id: string, focused: boolean) => props.review.setBoxFocus('reply', id, focused)"
+      @edit-focus="(id: string, focused: boolean) => props.review.setBoxFocus('edit', id, focused)"
       @submit-reply="props.review.submitReply"
       @submit-edit="props.review.submitEdit"
       @remove="props.review.remove"

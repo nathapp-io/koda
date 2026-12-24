@@ -35,7 +35,7 @@ export class MockReadService {
   constructor(
     private readonly mocks: MocksService,
     private readonly comments: MockCommentsService,
-    @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'get'>,
+    @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'get' | 'hasOpenMessage'>,
   ) {}
 
   async listForThread(projectId: string, threadId: string): Promise<MockDto[]> {
@@ -44,7 +44,7 @@ export class MockReadService {
     const mocks = await this.mocks.listForThread(projectId, threadId);
     const counts = await this.comments.counts(projectId, mocks.map((mock) => mock.id));
     const names = await this.approverNames(mocks);
-    return mocks.map((mock) => toDto(mock, counts.get(mock.id), thread.status, names));
+    return mocks.map((mock) => toDto(mock, counts.get(mock.id), { status: thread.status, turnOpen: false }, names));
   }
 
   /**
@@ -74,7 +74,8 @@ export class MockReadService {
   async get(projectId: string, mockId: string): Promise<MockDto> {
     const { mock, thread } = await this.requireVisible(projectId, mockId);
     const counts = await this.comments.counts(projectId, [mockId]);
-    return toDto(mock, counts.get(mockId), thread.status, await this.approverNames([mock]));
+    const facts = { status: thread.status, turnOpen: await this.threads.hasOpenMessage(mock.threadId) };
+    return toDto(mock, counts.get(mockId), facts, await this.approverNames([mock]));
   }
 
   async readContent(projectId: string, mockId: string, rawVersion: string): Promise<MockContent> {
@@ -134,7 +135,7 @@ export class MockReadService {
 function toDto(
   { versions, approvedBy, ...mock }: MockWithVersions,
   counts: CommentCounts | undefined,
-  threadStatus: string,
+  thread: { status: string; turnOpen: boolean },
   names: ReadonlyMap<string, string>,
 ): MockDto {
   return {
@@ -143,7 +144,8 @@ function toDto(
     versions: versions.map(({ jobId: _jobId, ...version }) => version),
     openComments: counts?.open ?? 0,
     unsentComments: counts?.unsent ?? 0,
-    threadArchived: threadStatus === 'ARCHIVED',
+    threadArchived: thread.status === 'ARCHIVED',
+    threadTurnOpen: thread.turnOpen,
   };
 }
 

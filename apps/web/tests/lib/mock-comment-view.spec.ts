@@ -1,9 +1,9 @@
 import { describe, expect, test } from '@jest/globals'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { anchorLabel, authorLabel, QUOTE_LIKE_CHARACTERS } from '~/lib/mock-comment-view'
+import { anchorLabel, authorLabel, isAgentWorkingOn, QUOTE_LIKE_CHARACTERS } from '~/lib/mock-comment-view'
 import { enI18n } from '../helpers/fleet-harness'
-import { anchor } from '../helpers/mock-comment-fixtures'
+import { anchor, comment } from '../helpers/mock-comment-fixtures'
 
 /** The label is shown between quotes koda writes, so nothing from the mock may close them. */
 
@@ -67,5 +67,35 @@ describe('authorLabel', () => {
 
   test('says the assistant wrote it, and for whom', () => {
     expect(authorLabel({ type: 'ASSISTANT', id: 'u1', name: 'Mei' }, t)).toBe('Assistant, for Mei')
+  })
+})
+
+describe('isAgentWorkingOn', () => {
+  const SENT = '2026-12-24T10:00:00.000Z'
+  const sent = (over = {}) => comment('c1', { sentAt: SENT, ...over })
+  const reply = (type: 'USER' | 'AGENT' | 'ASSISTANT', createdAt: string) =>
+    comment('r1', { parentId: 'c1', author: { type, id: 'x', name: 'KL' }, createdAt })
+
+  test('is true for a sent, open comment while the thread has an open turn', () => {
+    expect(isAgentWorkingOn(sent(), true)).toBe(true)
+  })
+
+  test.each([
+    ['the turn is closed', sent(), false],
+    ['the comment was not sent', comment('c1'), true],
+    ['the comment is resolved', sent({ resolvedAt: SENT }), true],
+    ['the comment is deleted', sent({ deleted: true }), true],
+    ['it is a reply', sent({ parentId: 'c0' }), true],
+    ['the agent replied after the send', sent({ replies: [reply('AGENT', '2026-12-24T10:00:01.000Z')] }), true],
+    ['the assistant replied at the send', sent({ replies: [reply('ASSISTANT', SENT)] }), true],
+  ])('is false when %s', (_name, entry, turnOpen) => {
+    expect(isAgentWorkingOn(entry, turnOpen)).toBe(false)
+  })
+
+  test.each([
+    ['an agent reply from before the send', reply('AGENT', '2026-12-24T09:59:59.000Z')],
+    ["a person's reply after the send", reply('USER', '2026-12-24T10:00:01.000Z')],
+  ])('stays true with %s', (_name, entry) => {
+    expect(isAgentWorkingOn(sent({ replies: [entry] }), true)).toBe(true)
   })
 })

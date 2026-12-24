@@ -132,7 +132,7 @@ describeIntegration('fleet mock comments service (PG)', () => {
     const unsent = await add('secret-two');
     const resolved = await add('secret-three');
     await asDev(() => svc.setResolved(actor(), world.projectId, resolved.id, true));
-    await asDev(() => svc.markSent([sent.id], 'message-1', new Date()));
+    await asDev(() => svc.markSent([{ id: sent.id, sendSeq: 0 }], 'message-1', new Date()));
 
     const counts = await asDev(() => svc.counts(world.projectId, [mockId]));
     expect(counts.get(mockId)).toEqual({ open: 2, unsent: 1 });

@@ -8,7 +8,7 @@
  */
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { apiPath } from '~/lib/api-path'
-import type { ThreadWorktreeDto } from '~/lib/thread-types'
+import type { ThreadDto, ThreadWorktreeDto } from '~/lib/thread-types'
 
 export interface MockRights {
   userId: ComputedRef<string | null>
@@ -20,6 +20,9 @@ export interface MockRights {
   liveRepos: ComputedRef<MockTargetRepo[]>
   /** Reads the thread once more, for a list that turned out stale; a failed read keeps the last one. */
   reloadRepos: () => Promise<void>
+  /** What the thread has cost and may cost; null while unknown, or when the last read for it failed. */
+  cost: ComputedRef<Pick<ThreadDto, 'costUsd' | 'maxCostUsd'> | null>
+  readCost: () => Promise<void>
 }
 
 /** The repository of a live worktree of the thread. The name is untrusted text. */
@@ -32,6 +35,8 @@ interface ThreadRead {
   createdById: string
   createdByType?: string
   worktrees?: ThreadWorktreeDto[]
+  costUsd?: string
+  maxCostUsd?: string
 }
 
 export function useMockRights(slug: string, threadId: Ref<string | null>, targeted?: Ref<boolean>): MockRights {
@@ -65,6 +70,28 @@ export function useMockRights(slug: string, threadId: Ref<string | null>, target
       // The last read stays: the refusal that asked for this one is already on screen.
     }
   }
+  // Apart from the read itself: a failed cost read must not take the rights of the last good one.
+  const costStale = ref(false)
+  let costSeq = 0
+  const readCost = async (): Promise<void> => {
+    const id = threadId.value
+    if (!id) return
+    const seq = ++costSeq
+    try {
+      const read = await readThread(id)
+      if (seq !== costSeq) return
+      thread.value = read
+      costStale.value = false
+    } catch {
+      if (seq === costSeq) costStale.value = true
+    }
+  }
+  const cost = computed(() => {
+    const read = thread.value
+    if (costStale.value || read?.costUsd === undefined || read.maxCostUsd === undefined) return null
+    return { costUsd: read.costUsd, maxCostUsd: read.maxCostUsd }
+  })
+
   watch([threadNeeded, threadId], async ([needed, id]) => {
     if (!needed || !id) return
     try {
@@ -80,6 +107,6 @@ export function useMockRights(slug: string, threadId: Ref<string | null>, target
 
   return {
     userId, canComment, canSend: may('thread.message.send'), canApprove: may('mock.approve'), canManage: may('mock.manage'),
-    liveRepos, reloadRepos,
+    liveRepos, reloadRepos, cost, readCost,
   }
 }

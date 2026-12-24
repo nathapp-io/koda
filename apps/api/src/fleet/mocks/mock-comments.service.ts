@@ -9,6 +9,8 @@ import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/do
 import { MOCK_COMMENT_LIMITS, cleanCommentBody, parseAnchor, type MockAnchor } from './mock-comment-rules';
 import {
   MOCK_COMMENT_REPOSITORY,
+  type CommentRead,
+  type MockCommentChanges,
   type MockCommentRecord,
   type MockCommentRepository,
   type MockCommentWithReplies,
@@ -41,7 +43,10 @@ export type CommentView = {
   replies: CommentView[];
 };
 
-/** A comment the next send carries, with the count that is part of that send's client message id. */
+/**
+ * A comment the next send carries, with the count that is part of that send's client message id and that its
+ * marks are conditional on.
+ */
 export type UnsentCommentView = CommentView & { sendSeq: number };
 
 export type CommentCounts = { open: number; unsent: number };
@@ -108,7 +113,10 @@ export class MockCommentsService {
         }
         const created = await this.comments.create({ mockId, ...placement, body, authorType: actor.type, authorId: actor.id });
         // A person's answer is news to the agent. A resolved comment is not sent to it, so it stays as it is.
-        if (parent && actor.type === 'USER' && parent.resolvedAt === null) await this.comments.returnToUnsent(parent.id);
+        if (parent && actor.type === 'USER' && parent.resolvedAt === null) {
+          await this.comments.returnChanged(parent.id);
+          await this.comments.update(parent.id, lastActedBy(actor));
+        }
         return { row: created, threadId: mock.threadId };
       },
       ({ row: created }) =>
@@ -127,9 +135,12 @@ export class MockCommentsService {
       async () => {
         const { comment, mock } = await this.lockComment(projectId, commentId);
         assertAuthor(actor, comment);
-        const changes = { body: checkedBody(body), editedAt: new Date() };
-        // A sent or held message carries the old text, so the comment goes to the agent again.
-        await this.comments.returnToUnsent(commentId);
+        const open = comment.parentId === null && comment.resolvedAt === null;
+        const changes = { body: checkedBody(body), editedAt: new Date(), ...(open ? lastActedBy(actor) : {}) };
+        // A message that was sent, is held or is being sent carries the old text, so the comment goes again. A
+        // person's edit counts even on an unsent comment, resolved or not: a send may have read it already.
+        if (actor.type === 'USER') await this.comments.returnChanged(commentId);
+        else await this.comments.returnToUnsent(commentId);
         const updated = await this.comments.update(commentId, changes);
         return { updated, view: await this.viewWithReplies(updated), threadId: mock.threadId };
       },
@@ -169,12 +180,13 @@ export class MockCommentsService {
         if (comment.parentId !== null) throw new MockException(400, 'mocks.commentInvalid', { field: 'commentId' });
         const changes = (comment.resolvedAt !== null) !== resolved;
         // What a person reopens was not answered to their liking: the agent has to hear of it again.
-        if (changes && !resolved && actor.type === 'USER') await this.comments.returnToUnsent(commentId);
+        if (changes && !resolved && actor.type === 'USER') await this.comments.returnChanged(commentId);
         const current = changes
           ? await this.comments.update(commentId, {
               resolvedAt: resolved ? new Date() : null,
               resolvedByType: resolved ? actor.type : null,
               resolvedById: resolved ? actor.id : null,
+              ...(resolved ? {} : lastActedBy(actor)),
             })
           : comment;
         return { view: await this.viewWithReplies(current), threadId: mock.threadId, changed: changes ? current : null };
@@ -209,24 +221,30 @@ export class MockCommentsService {
     return this.comments.findPrincipalNames(ids);
   }
 
-  /** The open comments not yet sent to the agent, oldest first. */
-  async openUnsent(projectId: string, mockId: string, limit: number): Promise<UnsentCommentView[]> {
+  /** The open comments not yet sent to the agent, oldest first; with `by`, only those `by` wrote or was the last to act on. */
+  async openUnsent(projectId: string, mockId: string, limit: number, by?: CommentActor): Promise<UnsentCommentView[]> {
     await this.mocks.get(projectId, mockId);
-    const rows = await this.comments.listOpenUnsent(mockId, limit);
+    const rows = await this.comments.listOpenUnsent(mockId, limit, by);
     return rows.map((row) => ({ ...toThreadView(row), sendSeq: row.sendSeq }));
   }
 
   /**
    * For the sender, which has already checked the comments against its project. Answers how many of them are sent
-   * as this message. One marked before is left as it is, and counted only if it was marked with this message.
+   * as this message. One changed since it was read stays unsent. One marked before is left as it is, and counted
+   * only if it was marked with this message.
    */
-  async markSent(commentIds: string[], messageId: string, at: Date): Promise<number> {
-    return this.comments.markSent(commentIds, messageId, at);
+  async markSent(read: readonly CommentRead[], messageId: string, at: Date): Promise<number> {
+    return this.comments.markSent(read, messageId, at);
+  }
+
+  /** For the sender, in the transaction of its mark: how many of those comments that mark passed over as changed. */
+  async countChanged(read: readonly CommentRead[]): Promise<number> {
+    return this.comments.countChanged(read);
   }
 
   /** For the sender, whose send is held: the comments wait for the message of that id. */
-  async markPending(commentIds: string[], sendId: string): Promise<void> {
-    await bookkeeping('mock.comment-pending', () => this.comments.markPending(commentIds, sendId));
+  async markPending(read: readonly CommentRead[], sendId: string): Promise<void> {
+    await bookkeeping('mock.comment-pending', () => this.comments.markPending(read, sendId));
   }
 
   /** The message a held send waited for now exists: its comments are sent. Answers how many. */
@@ -289,6 +307,11 @@ export class MockCommentsService {
   private announce(threadId: string): void {
     this.threadEvents.publish({ id: randomUUID(), threadId, type: 'thread', at: new Date().toISOString() });
   }
+}
+
+/** What a person's reply, edit or reopening records on the comment; an agent or the assistant records nothing. */
+function lastActedBy({ type, id }: CommentActor): MockCommentChanges {
+  return type === 'USER' ? { lastActorType: type, lastActorId: id } : {};
 }
 
 function checkedBody(raw: unknown): string {

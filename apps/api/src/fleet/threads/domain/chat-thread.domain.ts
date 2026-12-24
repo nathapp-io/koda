@@ -400,6 +400,8 @@ export interface ChatThreadRepository {
   pendingActions(scope: ThreadScope, threadId: string): Promise<ChatThreadPendingAction[]>;
   sendRefusalOf(projectId: string, thread: ChatThreadRecord): Promise<ThreadSendRefusal | null>;
   messages(threadId: string, afterSeq: number, limit: number): Promise<ChatMessageRecord[]>;
+  /** Whether a message of the thread is in a turn (pending, streaming) or queued for one (steering, waiting). */
+  hasOpenMessage(threadId: string): Promise<boolean>;
   /** The status of one message, or null when there is no such message. */
   messageStatus(messageId: string): Promise<string | null>;
   /**

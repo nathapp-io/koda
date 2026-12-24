@@ -930,7 +930,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // Mode changes do not need send budget/runner eligibility, but those earlier send refusals must
       // not hide a queued/running turn. UPLOADING and a close already sent are closing, not new turns.
       const closing = active?.state === 'UPLOADING' || (active?.state === 'RUNNING' && close !== null);
-      if (!closing && (active?.state === 'QUEUED' || active?.state === 'ASSIGNED' || await this.prisma.client.chatMessage.findFirst({ where: { threadId, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES, ...THREAD_QUEUED_INPUT_STATUSES] } }, select: { id: true } }))) {
+      if (!closing && (active?.state === 'QUEUED' || active?.state === 'ASSIGNED' || await this.hasOpenMessage(threadId))) {
         throw new ConflictAppException({}, 'threads.turnRunning');
       }
       let runnerId: string | null = null;
@@ -1198,7 +1198,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // the follow-up a turn already queued. The check runs before either dispatch branch and regardless of an active
       // SESSION: between a job's terminal commit and the asynchronous waiting start there is no active job at all, and
       // a PUBLISH job created there would run ahead of the queued follow-up the waiting start is about to place.
-      const inFlight = await this.prisma.client.chatMessage.findFirst({ where: { threadId, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES, ...THREAD_QUEUED_INPUT_STATUSES] } }, select: { id: true } });
+      const inFlight = await this.hasOpenMessage(threadId);
       if (active?.command === 'THREAD' && active.action === 'SESSION') {
         const close = await this.prisma.client.fleetCommand.findFirst({ where: effectiveCloseWhere(active.id, active.leaseEpoch), select: { id: true } });
         if (active.state === 'UPLOADING' || (active.state === 'RUNNING' && close)) throw new ConflictAppException({}, 'threads.closing');
@@ -1399,6 +1399,13 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   /** thread-steer US-005: only the message's own author may discard it, unless the caller holds the any-row send key. */
   private assertMessageAuthor(message: { authorUserId: string | null }, userId: string, canOperate: boolean): void {
     if (!canOperate && message.authorUserId !== userId) throw new ForbiddenAppException({}, 'permissions');
+  }
+
+  async hasOpenMessage(threadId: string): Promise<boolean> {
+    const open = await this.prisma.client.chatMessage.findFirst({
+      where: { threadId, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES, ...THREAD_QUEUED_INPUT_STATUSES] } }, select: { id: true },
+    });
+    return open !== null;
   }
 
   async messageStatus(messageId: string): Promise<string | null> {

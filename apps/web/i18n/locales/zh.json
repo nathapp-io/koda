@@ -1768,6 +1768,7 @@
         "versionTag": "v{n}",
         "show": "{author} 对 {label} 的评论",
         "deleted": "已删除",
+        "working": "代理正在处理此评论",
         "sent": "已发送",
         "edited": "已编辑",
         "reply": "回复",
@@ -1787,10 +1788,28 @@
         "anchorChip": "“{label}”",
         "notFound": "该评论已不存在。"
       },
+      "live": {
+        "label": "实时编辑：保存每条评论时即发送",
+        "hint": "每次发送都会启动一次付费的代理回合。",
+        "cost": "{cost} / {max}",
+        "status": {
+          "working": "正在发送…",
+          "holding": "代理正在工作。完成后将发送你的评论。",
+          "waitingApproval": "发送评论前正在等待审批。"
+        },
+        "follow": "跟随最新版本",
+        "followWaiting": "v{n} 已就绪。完成这条评论后将显示。",
+        "heldIdle": "线程下次变化后将发送你的评论。",
+        "saved": "你的评论已保存。线程下次变化后将发送，也可以点击“发送给代理”。",
+        "savedUntilNextSave": "你的评论已保存。下次保存评论时将发送，也可以点击“发送给代理”。",
+        "turnedOff": "实时编辑已关闭。你的评论已保存，但尚未发送。"
+      },
       "send": {
         "button": "发送给代理（{n}）",
         "sentOne": "已将 1 条评论发送到线程。",
         "sentMany": "已将 {n} 条评论发送到线程。",
+        "sentSomeChanged": "已发送 {n} 条评论。{changed} 条评论在发送过程中有改动，将随下次发送一起发出。",
+        "sentAllChanged": "消息已发送。{changed} 条评论在发送过程中有改动，将随下次发送一起发出。",
         "undelivered": "未发送任何内容：消息没有到达代理。请重试。",
         "held": "等待审批。审批通过后将发送这些评论。",
         "nothing": "没有新的内容可发送。",

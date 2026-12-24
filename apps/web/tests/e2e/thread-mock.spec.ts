@@ -16,6 +16,9 @@ import { ScriptedRunner, type Lease } from './fixtures/scripted-runner';
  * mock approval and management: the person (a project admin, so holding `mock.approve` and `mock.manage`) approves a
  * version, finds it on the project Mocks page, renames the mock and archives it. Where focus lands after those two
  * changes, and the narrow-screen layout, are checked here because only a real browser can tell.
+ *
+ * live edit: on a second, tall mock the person turns live edit on, and each comment reaches the agent as it is saved,
+ * or when its turn ends; the viewer follows new versions and keeps where the frame was scrolled.
  */
 const SLUG = 'fleet-e2e';
 const suffix = Date.now().toString().slice(-6);
@@ -29,6 +32,14 @@ const HTML_V1 = '<!doctype html><html><body><h1 data-mock-id="heading">First dra
 /** Version 3 tries to take its own frame to an outside address, and says so first. */
 const LEAVING = 'mock-leaving';
 const LEAVE_SCRIPT = `<script>console.info('${LEAVING}'); location.href = 'http://leak.test/x'</script>`;
+const LIVE_TITLE = 'Receipt';
+/** Each is sent, or not, on its own: none contains another. */
+const LIVE_FIRST = 'Show the total at the top';
+const LIVE_HELD = 'Name the shop under the total';
+const LIVE_OFF_COMMENT = 'Leave room for a signature';
+const tallMock = (heading: string): string =>
+  `<!doctype html><html><body><h1>${heading}</h1><div style="height:4000px"></div></body></html>`;
+const SCROLLED_TO = 900;
 
 /** Creates a REPO thread on the seeded repo through /threads/new, the page left on the thread. */
 async function createThread(page: Page, repoId: string): Promise<string> {
@@ -118,7 +129,24 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
   ).toBeLessThanOrEqual(0);
 }
 
-test('thread mock: publish, comments in a locked frame, approval and management', async ({ page }) => {
+/** The content of each message people (or the page for them) put into the thread. */
+async function userMessages(token: string, threadId: string): Promise<string[]> {
+  const { items } = await call<{ items: Array<{ role: string; content: string }> }>(
+    'GET', `/projects/${SLUG}/threads/${threadId}/messages?afterSeq=0&limit=200`, token,
+  );
+  return items.filter((message) => message.role === 'user').map((message) => message.content);
+}
+
+/** Posts a comment on the whole mock. */
+async function commentOnMock(page: Page, body: string): Promise<void> {
+  await page.getByTestId('mock-comment-whole').click();
+  const composer = page.getByTestId('mock-composer');
+  await composer.getByRole('textbox').fill(body);
+  await composer.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(composer).toHaveCount(0);
+}
+
+test('thread mock: publish, comments in a locked frame, approval, management and live edit', async ({ page }) => {
   test.setTimeout(240_000);
   const { token } = await login(E2E_ADMIN.email, E2E_ADMIN.password);
   const runner = await ScriptedRunner.enroll(token, `e2e-mock-runner-${suffix}`, { threads: true, threadModel });
@@ -256,10 +284,10 @@ test('thread mock: publish, comments in a locked frame, approval and management'
   const message = page.getByTestId('thread-message').getByText(/^1 comment from people on the mock/);
   await expect(message).toContainText(COMMENT);
 
-  // Back on the mock the comment reads as sent, and nothing is left to send.
+  // Back on the mock the comment reads as sent, its turn still open, and nothing is left to send.
   await page.getByRole('link', { name: `Mock: ${MOCK_TITLE}, v2` }).click();
   await page.waitForURL(new RegExp(`/${SLUG}/mocks/${mockId}\\?v=2$`));
-  await expect(item.getByText('sent', { exact: true })).toBeVisible();
+  await expect(item.getByText('Agent is working on this')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send to agent (0)' })).toBeDisabled();
   await expect(pin).toBeVisible();
 
@@ -365,5 +393,113 @@ test('thread mock: publish, comments in a locked frame, approval and management'
   await expect(page.getByTestId('mock-list-card').filter({ hasText: NEW_TITLE })).toBeVisible();
   await expect(page.getByTestId('mock-list-row').first()).toBeHidden();
   await expectNoSidewaysScroll(page);
+
+  // Live edit, on a second mock: the first is archived.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const second = await runner.callTool(
+    lease, 'koda_publish_mock', `publish-live-${suffix}`, { title: LIVE_TITLE, html: tallMock('Receipt one') },
+  );
+  expect(second.isError, second.content).toBe(false);
+  const liveMockId = /^mock (\S+) v1:/.exec(second.content)?.[1] ?? '';
+  expect(liveMockId, second.content).not.toBe('');
+  const sends: unknown[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith(`/mocks/${liveMockId}/comments/send`)) {
+      sends.push(request.postDataJSON());
+    }
+  });
+  const mentioning = async (text: string): Promise<number> =>
+    (await userMessages(token, threadId)).filter((content) => content.includes(text)).length;
+
+  await page.goto(`/${SLUG}/mocks/${liveMockId}`);
+  await waitForHydration(page);
+  const liveHeading = page.getByTestId('mock-frame').frameLocator('iframe').getByRole('heading');
+  await expect(liveHeading).toHaveText('Receipt one', { timeout: 20_000 });
+  const liveSwitch = page.getByRole('switch', { name: 'Live edit: send each comment as I save it' });
+  const followSwitch = page.getByRole('switch', { name: 'Follow latest version' });
+  await expect(liveSwitch).not.toBeChecked();
+  await expect(followSwitch).toHaveCount(0);
+  await liveSwitch.click();
+  await expect(liveSwitch).toBeChecked();
+  await expect(followSwitch).toBeChecked();
+  await expect(page.getByTestId('mock-live-cost')).toHaveText('$0 of $5');
+
+  // The switch is remembered across a reload, and turning it on sent nothing.
+  await page.reload();
+  await waitForHydration(page);
+  await expect(liveSwitch).toBeChecked();
+  await expect(followSwitch).toBeChecked();
+  await expect(liveHeading).toHaveText('Receipt one', { timeout: 20_000 });
+  expect(sends).toEqual([]);
+
+  // A saved comment goes to the agent at once, as one message.
+  await commentOnMock(page, LIVE_FIRST);
+  const first = await runner.takeCommand('THREAD_INPUT', jobId, { result: 'ok' });
+  expect(first.payload.text).toContain(LIVE_FIRST);
+  expect(await mentioning(LIVE_FIRST)).toBe(1);
+  expect(sends).toEqual([{ mine: true }]);
+  await expect(item.filter({ hasText: LIVE_FIRST }).getByText('Agent is working on this')).toBeVisible();
+  await append(
+    { type: 'input_consumed', messageId: first.payload.messageId },
+    { type: 'turn_start', turnId: 't3' },
+  );
+
+  // A comment saved while that turn is open is held.
+  await commentOnMock(page, LIVE_HELD);
+  await expect(page.getByTestId('mock-live-status'))
+    .toHaveText('The agent is working. Your comments will be sent when it finishes.');
+  expect(sends).toHaveLength(1);
+
+  // The agent edits the mock: with no draft open, the new version is shown without a click.
+  const version = page.getByTestId('mock-version-select');
+  await useTool(
+    'koda_edit_mock', `live-2-${suffix}`,
+    { mockId: liveMockId, edits: [{ oldText: 'Receipt one', newText: 'Receipt two' }] },
+    { mockId: liveMockId, edits: 1 }, 't3',
+  );
+  await expect(version).toHaveValue('2', { timeout: 20_000 });
+  await expect(liveHeading).toHaveText('Receipt two', { timeout: 20_000 });
+
+  // Scrolled down, the next version is shown at about the same place. The page hears of the scroll from the frame.
+  const scrollY = async (): Promise<number> => (await mockFrame(page)).evaluate(() => window.scrollY);
+  await (await mockFrame(page)).evaluate((y) => window.scrollTo(0, y), SCROLLED_TO);
+  await expect.poll(scrollY, { timeout: 5_000 }).toBe(SCROLLED_TO);
+  // Lets the frame's scroll message reach the page, which keeps the position in memory only: nothing shows it arrived.
+  await page.waitForTimeout(500);
+  await useTool(
+    'koda_edit_mock', `live-3-${suffix}`,
+    { mockId: liveMockId, edits: [{ oldText: 'Receipt two', newText: 'Receipt three' }] },
+    { mockId: liveMockId, edits: 1 }, 't3',
+  );
+  await expect(version).toHaveValue('3', { timeout: 20_000 });
+  await expect(liveHeading).toHaveText('Receipt three', { timeout: 20_000 });
+  await expect.poll(async () => Math.abs(await scrollY() - SCROLLED_TO), { timeout: 10_000 }).toBeLessThanOrEqual(2);
+
+  // The turn ends: what was held goes as one message of its own.
+  await endTurn('t3', 'Edited the receipt');
+  const held = await runner.takeCommand('THREAD_INPUT', jobId, { result: 'ok' });
+  expect(held.payload.text).toContain(LIVE_HELD);
+  expect(held.payload.text).not.toContain(LIVE_FIRST);
+  expect(await mentioning(LIVE_HELD)).toBe(1);
+  expect(sends).toHaveLength(2);
+  await expect(item.filter({ hasText: LIVE_HELD }).getByText('Agent is working on this')).toBeVisible();
+  await append(
+    { type: 'input_consumed', messageId: held.payload.messageId },
+    { type: 'turn_start', turnId: 't4' },
+  );
+  await endTurn('t4', 'Done');
+  await expect(item.filter({ hasText: LIVE_HELD }).getByText('sent', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(item.filter({ hasText: LIVE_FIRST }).getByText('sent', { exact: true })).toBeVisible();
+
+  // With the switch off, a comment stays for the batch button.
+  await liveSwitch.click();
+  await expect(liveSwitch).not.toBeChecked();
+  await expect(followSwitch).toHaveCount(0);
+  await commentOnMock(page, LIVE_OFF_COMMENT);
+  await expect(page.getByRole('button', { name: 'Send to agent (1)' })).toBeEnabled();
+  // Gives a wrongly made send time to go out: it is the absence of a request that is checked, which nothing shows.
+  await page.waitForTimeout(1_500);
+  expect(sends).toHaveLength(2);
+  expect(await mentioning(LIVE_OFF_COMMENT)).toBe(0);
   expect(leaks).toEqual([]);
 });

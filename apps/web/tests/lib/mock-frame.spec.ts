@@ -37,6 +37,7 @@ const mock = (id: string, versions: MockVersionDto[]): MockDto => ({
   openComments: 0,
   unsentComments: 0,
   threadArchived: false,
+  threadTurnOpen: false,
   approvedVersion: null,
   approvedAt: null,
   approvedBy: null,
