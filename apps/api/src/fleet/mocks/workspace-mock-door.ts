@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
+import { requireOwnedWorkspaceThread } from '../threads/owned-workspace-thread';
 import { MockCommentsService } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
 import { MockException } from './mock.exception';
@@ -22,11 +22,9 @@ export class WorkspaceMockDoor {
     private readonly comments: MockCommentsService,
   ) {}
 
-  /** The rule of `WorkspaceThreadsService.requireOwnedThread`. */
   async thread(userId: string, threadId: string): Promise<WorkspaceMockScope> {
-    const scope: WorkspaceMockScope = { kind: 'workspace', userId };
-    if (!(await this.threads.get(scope, threadId))) throw new NotFoundAppException({}, 'threads.notFound');
-    return scope;
+    await requireOwnedWorkspaceThread(this.threads, userId, threadId);
+    return { kind: 'workspace', userId };
   }
 
   async mock(userId: string, threadId: string, mockId: string): Promise<WorkspaceMockScope> {

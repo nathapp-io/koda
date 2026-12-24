@@ -270,7 +270,8 @@ describeIntegration('workspace mock routes (PG)', () => {
       expect(sent[0]?.clientMessageId).toMatch(/^mock-send-/);
       const entries = await prisma.auditEntry.findMany({ where: { resourceType: 'mock', key: 'mock.workspace.comment' } });
       expect(entries).toHaveLength(2);
-      expect(entries.every((entry) => entry.projectId === null && !entry.summary.includes('quiet-launch'))).toBe(true);
+      expect(entries.every((entry) => entry.projectId === null)).toBe(true);
+      expect(JSON.stringify(entries.map((entry) => entry.summary))).not.toMatch(/quiet|launch/i);
     });
 
     it('returns the comments of a discarded message to unsent', async () => {
@@ -378,6 +379,39 @@ describeIntegration('workspace mock routes (PG)', () => {
     it('answers a project route with a workspace mock as a mock that does not exist', async () => {
       const at = (id: string): Route[] => [{ method: 'get', path: `/api/projects/web/mocks/${id}` }];
       await expectSameAsMissing(world.tokens.dev, at(mockId), at('missing-mock-id'), 404);
+    });
+
+    // The other person holds every `mock.workspace.*` key through the member baseline, and owns a thread and a mock.
+    describe('another person with the same keys', () => {
+      let theirs: ThreadJobSeed;
+      let theirMockId: string;
+      let theirCommentId: string;
+      const asOther = (route: Route) => call(route, world.tokens.viewer);
+
+      beforeAll(async () => {
+        theirs = await seedJob({ kind: 'WORKSPACE', createdById: world.ids.viewer });
+        theirMockId = await publish(theirs, 'Their screen');
+        theirCommentId = data<Comment>(await asOther({
+          method: 'post', path: comments(theirMockId, theirs.threadId), body: { version: 1, body: 'Theirs' },
+        }).expect(201)).id;
+      });
+
+      it('answers them a thread of the creator as a thread that does not exist', async () => {
+        await asOther({ method: 'get', path: base(theirMockId, theirs.threadId) }).expect(200);
+        await expectSameAsMissing(world.tokens.viewer, allRoutes(mine.threadId, mockId, commentId), missing(), 404);
+      });
+
+      it('answers them the creator\'s mock under their own thread as a mock that does not exist', async () => {
+        await expectSameAsMissing(world.tokens.viewer,
+          mockRoutes(theirs.threadId, mockId, commentId),
+          mockRoutes(theirs.threadId, 'missing-mock-id', 'missing-comment-id'), 404);
+      });
+
+      it('answers the creator their mock under the creator\'s thread as a mock that does not exist', async () => {
+        await expectSameAsMissing(world.tokens.dev,
+          mockRoutes(mine.threadId, theirMockId, theirCommentId),
+          mockRoutes(mine.threadId, 'missing-mock-id', 'missing-comment-id'), 404);
+      });
     });
 
     it('refuses an agent, which holds no workspace key', async () => {
