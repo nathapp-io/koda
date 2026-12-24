@@ -115,6 +115,10 @@ export function parseSendMine(raw: unknown): boolean {
 export class SendMockCommentsResultDto {
   @ApiProperty({ description: 'How many comments the message carries' })
   sent: number;
-  @ApiProperty({ description: 'The thread message that carries them' })
-  messageId: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'The thread message that carries them; null when a `mine` send found nothing to send and made none',
+  })
+  messageId: string | null;
 }

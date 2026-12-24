@@ -1177,6 +1177,33 @@ describe('mock viewer page: live edit', () => {
     expect(maybe(app, 'mock-live')).toBeUndefined()
   })
 
+  test('a live send held for approval shows the held notice with the inbox link', async () => {
+    const { app, post, setComments } = await mountPage({ getThread: thread })
+    await flip(app, true)
+    post.mockImplementationOnce(async () => ({}))
+    post.mockImplementationOnce(async () => {
+      setComments([openComment('c1', { pendingSend: true })])
+      return { id: 'req7', permissionKey: 'thread.message.send', status: 'pending' }
+    })
+    await comment1(app)
+    expect(byTestId(app, 'mock-send-pending-link').props.to).toContain('req7')
+    expect(app.textOf(byTestId(app, 'mock-live-status'))).toBe('Waiting for approval before your comments are sent.')
+  })
+
+  test('says in place of the switch that unsent comments stayed when the mock is archived', async () => {
+    const open = (): MockDto => ({ ...threeVersions(), threadTurnOpen: true })
+    const { app, post, sources, setDto } = await mountPage({ dto: open, getThread: thread })
+    await flip(app, true)
+    await comment1(app)
+    setDto({ ...threeVersions(), status: 'ARCHIVED' })
+    threadEvent(sources[0])
+    await flush()
+    expect(maybe(app, 'mock-live-switch')).toBeUndefined()
+    expect(app.textOf(byTestId(app, 'mock-live-turned-off')))
+      .toBe('Live edit turned off. Your comments are saved; they have not been sent.')
+    expect(sends(post)).toEqual([])
+  })
+
   test('leaves "Send to agent" as it was: every unsent comment, no body', async () => {
     const comments = [openComment('c1'), openComment('c2')]
     const { app, post } = await mountPage({ comments, getThread: thread })

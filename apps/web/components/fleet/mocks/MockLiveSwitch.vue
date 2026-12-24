@@ -12,13 +12,17 @@ const props = defineProps<{
   /** The thread's money strings; null while unknown. */
   costUsd: string | null
   maxCostUsd: string | null
+  /** The switch turned itself off with saved comments still to be sent. */
+  turnedOff: boolean
 }>()
 const emit = defineEmits<{ toggle: [value: boolean] }>()
 
 const { t } = useI18n()
-const line = computed(() => props.status === 'idle' || props.status === 'refused'
-  ? null
-  : t(`fleet.mocks.live.status.${props.status}`))
+/** What happens next to the comments of a refused send; null for the other statuses. */
+const savedKey = computed(() => {
+  if (props.status === 'refused') return 'fleet.mocks.live.saved'
+  return props.status === 'undelivered' ? 'fleet.mocks.live.savedUntilNextSave' : null
+})
 </script>
 
 <template>
@@ -32,11 +36,14 @@ const line = computed(() => props.status === 'idle' || props.status === 'refused
     </div>
     <p class="text-xs text-muted-foreground">{{ t('fleet.mocks.live.hint') }}</p>
     <div v-if="props.on && props.status !== 'idle'" role="status" data-testid="mock-live-status" class="break-words text-sm text-muted-foreground">
-      <p v-if="line">{{ line }}</p>
-      <template v-else>
+      <template v-if="savedKey">
         <p>{{ props.refusal }}</p>
-        <p>{{ t('fleet.mocks.live.saved') }}</p>
+        <p>{{ t(savedKey) }}</p>
       </template>
+      <p v-else>{{ t(`fleet.mocks.live.status.${props.status}`) }}</p>
     </div>
   </div>
+  <p v-else-if="props.turnedOff" role="status" data-testid="mock-live-turned-off" class="text-sm text-muted-foreground">
+    {{ t('fleet.mocks.live.turnedOff') }}
+  </p>
 </template>

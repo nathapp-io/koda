@@ -555,7 +555,8 @@ describeIntegration('mock comment routes (PG)', () => {
       expect(message.content).toContain('Make it blue');
       expect(message.content).not.toContain('Mei asks for red');
       expect((await rows()).map((row) => [row.id, row.sentMessageId])).toEqual([[theirs.id, null], [mine.id, message.id]]);
-      expect((await sendWith({ mine: true }).expect(409)).body.message).toContain('no open comments to send');
+      expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null });
+      expect(await messages()).toHaveLength(1);
 
       const later = data<{ sent: number; messageId: string }>(await sendWith(undefined).expect(200));
 
@@ -644,14 +645,14 @@ describeIntegration('mock comment routes (PG)', () => {
         expect(await lastActor(theirs.id)).toEqual(['USER', world.ids.root]);
         expect(await carriedFor(world.ids.dev)).toEqual([]);
         expect(await carriedFor(world.ids.root)).toEqual([theirs.id]);
-        expect((await sendWith({ mine: true }).expect(409)).body.message).toContain('no open comments to send');
+        expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null });
       });
 
       it('leaves a comment that someone else wrote and returned', async () => {
         const { theirs } = await sentByDev();
         await add({ body: 'Darker, please', parentId: theirs.id }, meiToken);
 
-        expect((await sendWith({ mine: true }).expect(409)).body.message).toContain('no open comments to send');
+        expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null });
       });
     });
 

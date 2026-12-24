@@ -17,17 +17,6 @@ export function unsentOf(comments: MockCommentDto[]): MockCommentDto[] {
     entry.parentId === null && isOpen(entry) && entry.sentAt === null)
 }
 
-/**
- * The unsent comments that are the person's own to send, as far as the web can tell: the ones they wrote or replied
- * to last. The API also counts one they were the last to reopen, which it does not expose.
- */
-export function unsentMine(comments: MockCommentDto[], userId: string | null): MockCommentDto[] {
-  const theirs = (entry: MockCommentDto | undefined): boolean =>
-    entry?.author.type === 'USER' && entry.author.id === userId
-  return unsentOf(comments).filter(entry =>
-    theirs(entry) || theirs(entry.replies.filter(reply => !reply.deleted).at(-1)))
-}
-
 /** How an author is named wherever a name is shown or read aloud. */
 export function authorLabel(author: MockCommentPrincipalDto, t: (key: string, named: Record<string, unknown>) => string): string {
   return author.type === 'ASSISTANT' ? t('fleet.mocks.comments.assistantFor', { name: author.name }) : author.name

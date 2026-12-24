@@ -5,9 +5,9 @@
  *
  * Client-only: the memory is read after mount.
  */
-import { computed, onMounted, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 import type { MockComments, SendOutcome } from '~/composables/useMockComments'
-import { unsentMine } from '~/lib/mock-comment-view'
+import { unsentOf } from '~/lib/mock-comment-view'
 import { LIVE_OFF, liveStatus, liveStep, type LiveEvent, type LiveState, type LiveStatus } from '~/lib/mock-live-edit'
 import type { MockDto } from '~/lib/mock-types'
 
@@ -19,14 +19,20 @@ export interface MockLiveEditDeps {
   canSend: Ref<boolean>
   /** Reads the thread for the cost shown beside the switch. */
   readCost: () => Promise<void>
+  /** Reads the mock again. */
+  refresh: () => Promise<void>
 }
 
 export interface MockLiveEdit {
   available: ComputedRef<boolean>
   on: ComputedRef<boolean>
   status: ComputedRef<LiveStatus>
-  /** The server's message while `status` is 'refused'. Untrusted text. */
+  /** The server's message while `status` is 'refused' or 'undelivered'. Untrusted text. */
   refusal: ComputedRef<string | null>
+  /** The request a held live send waits on. */
+  heldRequestId: ComputedRef<string | null>
+  /** The switch turned itself off while saved comments were still to be sent. */
+  turnedOff: Ref<boolean>
   toggle: (value: boolean) => void
   /** To be called after the viewer's own create, reply, edit or reopen succeeded. */
   saved: () => void
@@ -54,33 +60,46 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
   const remembered = memory(mockId)
   const state = shallowRef<LiveState>(LIVE_OFF)
   const mounted = ref(false)
+  const requestId = ref<string | null>(null)
+  const turnedOff = ref(false)
   /** Turning off makes the answer of a send still in flight stale. */
   let generation = 0
+  let inFlight = 0
+  /** A save can resolve after the page was left, which must start nothing. */
+  let disposed = false
 
   const available = computed(() => deps.userId.value !== null && deps.canComment.value && deps.canSend.value
     && deps.mock.value !== null && deps.mock.value.status !== 'ARCHIVED' && deps.mock.value.threadArchived === false)
 
-  const ownPending = (): number =>
-    unsentMine(deps.store.comments.value, deps.userId.value).filter(entry => entry.pendingSend).length
+  const unsent = (): string[] => unsentOf(deps.store.comments.value).map(entry => entry.id)
 
   const dispatch = (event: LiveEvent): void => {
+    if (disposed) return
     const step = liveStep(state.value, event)
     state.value = step.state
     if (step.effect === 'send') void send()
+    else if (step.effect === 'reread') void deps.refresh()
   }
 
   const done = (outcome: SendOutcome): LiveEvent => {
     if (outcome.kind === 'refused') return { type: 'sendDone', kind: 'refused', reason: outcome.error }
     if (outcome.kind === 'undelivered') {
-      return { type: 'sendDone', kind: 'refused', reason: t('fleet.mocks.send.undelivered') }
+      return { type: 'sendDone', kind: 'undelivered', reason: t('fleet.mocks.send.undelivered') }
     }
-    return { type: 'sendDone', kind: outcome.kind }
+    if (outcome.kind !== 'held') return { type: 'sendDone', kind: outcome.kind }
+    // The send has read the list again, so the covered comments are the ones marked now.
+    const pending = unsentOf(deps.store.comments.value).filter(entry => entry.pendingSend).map(entry => entry.id)
+    return { type: 'sendDone', kind: 'held', pending }
   }
 
   const send = async (): Promise<void> => {
     const started = generation
-    const outcome = await deps.store.send({ mine: true, userId: deps.userId.value })
-    if (started === generation) dispatch(done(outcome))
+    inFlight += 1
+    const outcome = await deps.store.send({ mine: true })
+    inFlight -= 1
+    if (started !== generation) return
+    requestId.value = outcome.kind === 'held' ? outcome.requestId : null
+    dispatch(done(outcome))
   }
 
   const turnOff = (): void => {
@@ -89,8 +108,15 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
     dispatch({ type: 'turnedOff' })
   }
 
+  /** The viewer lost the right, or the mock or thread was archived. */
+  const lose = (): void => {
+    if (state.value.held) turnedOff.value = true
+    turnOff()
+  }
+
   const turnOn = (): void => {
-    dispatch({ type: 'turnedOn' })
+    turnedOff.value = false
+    dispatch({ type: 'turnedOn', sendInFlight: inFlight > 0 })
     void deps.readCost()
   }
 
@@ -108,7 +134,7 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
   watch([mounted, available], ([isMounted, isAvailable]) => {
     if (!isMounted) return
     if (!isAvailable) {
-      if (state.value.on) turnOff()
+      if (state.value.on) lose()
     } else if (!state.value.on && remembered.read() === deps.userId.value) {
       turnOn()
     }
@@ -118,20 +144,23 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
   watch(deps.mock, (mock) => {
     if (!mock) return
     // A read that takes the switch away must not send first.
-    if (state.value.on && !available.value) turnOff()
-    dispatch({ type: 'threadChanged', turnOpen: mock.threadTurnOpen ?? false, ownPending: ownPending() })
+    if (state.value.on && !available.value) lose()
+    dispatch({ type: 'threadChanged', turnOpen: mock.threadTurnOpen ?? false, unsent: unsent() })
     if (state.value.on) void deps.readCost()
   }, { immediate: true })
 
-  watch(deps.store.comments, () => dispatch({ type: 'listRead', ownPending: ownPending() }))
+  watch(deps.store.comments, () => dispatch({ type: 'listRead', unsent: unsent() }))
 
   onMounted(() => { mounted.value = true })
+  onBeforeUnmount(() => { disposed = true })
 
   return {
     available,
     on: computed(() => state.value.on),
     status: computed(() => liveStatus(state.value)),
     refusal: computed(() => state.value.refusal),
+    heldRequestId: computed(() => state.value.attempt === 'waitingApproval' ? requestId.value : null),
+    turnedOff,
     toggle,
     saved: () => dispatch({ type: 'saved' }),
   }

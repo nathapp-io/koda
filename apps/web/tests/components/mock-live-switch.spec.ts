@@ -7,7 +7,9 @@ afterEach(() => { app?.unmount(); app = null })
 
 function mount(props: Record<string, unknown> = {}): Mounted {
   app = mountSfc(webFile('components', 'fleet', 'mocks', 'MockLiveSwitch.vue'), {
-    props: { available: true, on: false, status: 'idle', refusal: null, costUsd: null, maxCostUsd: null, ...props },
+    props: {
+      available: true, on: false, status: 'idle', refusal: null, costUsd: null, maxCostUsd: null, turnedOff: false, ...props,
+    },
     globals: { useI18n: enI18n },
     components: uiStubs,
   })
@@ -24,6 +26,19 @@ describe('MockLiveSwitch', () => {
     const mounted = mount({ available: false, on: true })
     expect(at(mounted, 'mock-live')).toBeUndefined()
     expect(mounted.text()).toBe('')
+  })
+
+  test('says in place of the switch that it turned itself off with comments unsent', () => {
+    const mounted = mount({ available: false, turnedOff: true })
+    expect(textAt(mounted, 'mock-live-turned-off'))
+      .toBe('Live edit turned off. Your comments are saved; they have not been sent.')
+    expect(at(mounted, 'mock-live-switch')).toBeUndefined()
+  })
+
+  test('says an undelivered message is retried on the next save, not on the next change', () => {
+    const line = textAt(mount({ on: true, status: 'undelivered', refusal: 'Did not arrive' }), 'mock-live-status')
+    expect(line).toContain('Did not arrive')
+    expect(line).toContain('Your comments are saved. They will be sent when you save another comment, or press Send to agent.')
   })
 
   test('shows the labelled switch and the paid-turn hint, with no status or cost while off', () => {

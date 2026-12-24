@@ -30,7 +30,7 @@ const threadId = computed(() => mock.value?.threadId ?? null)
 const targetIds = computed(() => mock.value?.targetRepoIds ?? [])
 const targeted = computed(() => targetIds.value.length > 0)
 const { userId, canComment, canSend, canApprove, canManage, liveRepos, reloadRepos, cost, readCost } = useMockRights(slug, threadId, targeted)
-const live = useMockLiveEdit(slug, mockId, { store, mock, userId, canComment, canSend, readCost })
+const live = useMockLiveEdit(slug, mockId, { store, mock, userId, canComment, canSend, readCost, refresh })
 const review = useMockReview(slug, mockId, store, version, live.saved)
 /** The live repositories the mock is aimed at, by name; empty on the default. */
 const targetNames = computed(() => liveRepos.value
@@ -151,6 +151,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           :refusal="live.refusal.value"
           :cost-usd="cost?.costUsd ?? null"
           :max-cost-usd="cost?.maxCostUsd ?? null"
+          :turned-off="live.turnedOff.value"
           @toggle="live.toggle"
         />
         <p v-if="targetNames" data-testid="mock-targets-line" class="break-words text-sm text-muted-foreground">
@@ -168,7 +169,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           :reload="refresh"
         />
         <p v-if="commenting" role="status" class="text-sm text-muted-foreground">{{ t('fleet.mocks.comments.pickHint') }}</p>
-        <MockSendNotice :slug="slug" :notice="review.notice.value" :waiting="waiting" :all-pending="allPending" :held-request-id="heldRequestId" :can-send="sendAllowed" />
+        <MockSendNotice :slug="slug" :notice="review.notice.value" :waiting="waiting" :all-pending="allPending" :held-request-id="heldRequestId ?? live.heldRequestId.value" :can-send="sendAllowed" />
       </template>
 
       <div class="gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">

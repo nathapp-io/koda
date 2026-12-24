@@ -9,11 +9,13 @@ function run(events: LiveEvent[], from: LiveState = LIVE_OFF): { state: LiveStat
   }, { state: from, sends: 0 })
 }
 
-const on: LiveEvent = { type: 'turnedOn' }
+const on: LiveEvent = { type: 'turnedOn', sendInFlight: false }
 const saved: LiveEvent = { type: 'saved' }
-const turn = (turnOpen: boolean, ownPending = 0): LiveEvent => ({ type: 'threadChanged', turnOpen, ownPending })
-const done = (kind: 'sent' | 'held' | 'nothing' | 'refused', reason?: string): LiveEvent =>
+const turn = (turnOpen: boolean, unsent: string[] = []): LiveEvent => ({ type: 'threadChanged', turnOpen, unsent })
+const listed = (unsent: string[]): LiveEvent => ({ type: 'listRead', unsent })
+const done = (kind: 'sent' | 'nothing' | 'refused' | 'undelivered', reason?: string): LiveEvent =>
   ({ type: 'sendDone', kind, reason })
+const heldFor = (...pending: string[]): LiveEvent => ({ type: 'sendDone', kind: 'held', pending })
 
 describe('liveStep', () => {
   test('is off and silent by default', () => {
@@ -66,35 +68,69 @@ describe('liveStep', () => {
     expect(run([turn(false)], reread.state).sends).toBe(1)
   })
 
-  test('a send that waits for approval sends nothing more while the comments are pending', () => {
-    const waiting = run([on, saved, done('held'), saved, saved, turn(false, 1), turn(true, 1), turn(false, 1)])
+  test('a send that waits for approval sends nothing while a covered comment is unsent', () => {
+    const waiting = run([
+      on, saved, heldFor('a', 'b'), saved, turn(false, ['a', 'b', 'c']), saved, turn(true, ['a']), turn(false, ['a']),
+    ])
     expect(waiting.sends).toBe(1)
-    expect(waiting.state).toMatchObject({ attempt: 'waitingApproval', held: true })
+    expect(waiting.state).toMatchObject({ attempt: 'waitingApproval', held: true, awaiting: ['a'] })
     expect(liveStatus(waiting.state)).toBe('waitingApproval')
   })
 
-  test('once nothing of the viewer is pending, what was saved meanwhile is sent once', () => {
-    const waiting = run([on, saved, done('held'), saved])
-    const delivered = run([turn(false, 0), turn(false, 0)], waiting.state)
-    expect(delivered.sends).toBe(1)
+  test('once every covered comment has gone, what was saved meanwhile is sent once', () => {
+    const waiting = run([on, saved, heldFor('a'), saved])
+    expect(run([turn(false, ['z']), turn(false, ['z'])], waiting.state).sends).toBe(1)
   })
 
-  test('the comment list can end the wait, but only a thread change sends', () => {
-    const waiting = run([on, saved, done('held'), saved, turn(false, 1)])
-    const listed = run([{ type: 'listRead', ownPending: 0 }], waiting.state)
-    expect(listed.sends).toBe(0)
-    expect(listed.state).toMatchObject({ attempt: 'idle', held: true })
-    expect(run([turn(false)], listed.state).sends).toBe(1)
+  test('a covered comment that was once seen gone is not waited for again', () => {
+    const waiting = run([on, saved, heldFor('a', 'b'), turn(false, ['b'])])
+    expect(run([turn(false, ['a'])], waiting.state).state.attempt).toBe('idle')
+  })
+
+  test('the comment list ending the wait asks for a fresh read of the mock, and does not send', () => {
+    const waiting = run([on, saved, heldFor('a'), saved]).state
+    const step = liveStep(waiting, listed([]))
+    expect(step.effect).toBe('reread')
+    expect(step.state).toMatchObject({ attempt: 'idle', held: true })
+    expect(run([turn(false)], step.state).sends).toBe(1)
+  })
+
+  test('the comment list ending the wait with nothing held asks for nothing', () => {
+    const waiting = run([on, saved, heldFor('a')]).state
+    expect(liveStep(waiting, listed([])).effect).toBeNull()
   })
 
   test('the comment list changes nothing outside an approval wait', () => {
     const held = run([on, turn(true), saved])
-    expect(run([{ type: 'listRead', ownPending: 0 }], held.state).state).toBe(held.state)
+    expect(run([listed([])], held.state).state).toBe(held.state)
   })
 
   test('off and on again leaves an approval wait', () => {
-    const result = run([on, saved, done('held'), { type: 'turnedOff' }, on, saved])
+    const result = run([on, saved, heldFor('a'), { type: 'turnedOff' }, on, saved])
     expect(result.sends).toBe(2)
+  })
+
+  test('on again while the earlier send is in flight, a save is held until the first re-read', () => {
+    const again = run([on, saved, { type: 'turnedOff' }, { type: 'turnedOn', sendInFlight: true }, saved])
+    expect(again.sends).toBe(1)
+    expect(again.state).toMatchObject({ held: true, turnOpen: true })
+    expect(run([turn(false)], again.state).sends).toBe(1)
+  })
+
+  test('a send that left a message behind waits for the next save, not the next thread change', () => {
+    const dead = run([on, saved, saved, done('undelivered', 'did not reach the agent')])
+    expect(dead.state).toMatchObject({ attempt: 'undelivered', held: true, refusal: 'did not reach the agent' })
+    expect(liveStatus(dead.state)).toBe('undelivered')
+    const burst = run([turn(false), turn(true), turn(false), turn(false), listed([])], dead.state)
+    expect(burst.sends).toBe(0)
+    expect(run([saved], burst.state).sends).toBe(1)
+  })
+
+  test('a save during a turn after such a send is sent when the turn ends', () => {
+    const dead = run([on, saved, done('undelivered', 'x'), turn(true), saved])
+    expect(dead.sends).toBe(1)
+    expect(dead.state).toMatchObject({ attempt: 'idle', held: true, refusal: null })
+    expect(run([turn(false)], dead.state).sends).toBe(1)
   })
 
   test.each([
@@ -114,8 +150,14 @@ describe('liveStep', () => {
     expect(next.state).toMatchObject({ attempt: 'sending', refusal: null, held: false })
   })
 
-  test('nothing to send ends the attempt with nothing held', () => {
-    const result = run([on, saved, saved, done('nothing'), turn(false)])
+  test('nothing to send keeps a save made while that send was in flight', () => {
+    const result = run([on, saved, saved, done('nothing')])
+    expect(result.state).toMatchObject({ attempt: 'idle', held: true })
+    expect(run([turn(false), done('nothing'), turn(false), turn(false)], result.state).sends).toBe(1)
+  })
+
+  test('nothing to send with no later save leaves nothing held', () => {
+    const result = run([on, saved, done('nothing'), turn(false)])
     expect(result.sends).toBe(1)
     expect(result.state).toMatchObject({ attempt: 'idle', held: false })
   })
@@ -128,5 +170,74 @@ describe('liveStep', () => {
 
   test('remembers an open turn seen while off', () => {
     expect(run([turn(true), on, saved]).sends).toBe(0)
+  })
+})
+
+/** mulberry32: the same seed gives the same sequence, so a failure can be replayed. */
+function random(seed: number): () => number {
+  let a = seed
+  return () => {
+    a = (a + 0x6D2B79F5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function anyEvent(next: () => number): LiveEvent {
+  const pick = <T>(items: T[]): T => items[Math.floor(next() * items.length)] as T
+  const ids = (): string[] => ['a', 'b'].filter(() => next() < 0.5)
+  return pick<() => LiveEvent>([
+    () => ({ type: 'turnedOn', sendInFlight: next() < 0.3 }),
+    () => ({ type: 'turnedOff' }),
+    () => saved, () => saved, () => saved,
+    () => turn(next() < 0.4, ids()), () => turn(false, ids()), () => turn(false, ids()),
+    () => listed(ids()),
+    () => done(pick(['sent', 'sent', 'nothing', 'refused', 'undelivered']), 'r'), () => done('sent'),
+    () => heldFor(...ids()),
+  ])()
+}
+
+describe('liveStep over random sequences', () => {
+  test('never sends when it must not, and never strands a held save', () => {
+    let sends = 0
+    for (let seed = 1; seed <= 500; seed += 1) {
+      const next = random(seed)
+      let state = LIVE_OFF
+      /** A save no successful send is known to have carried, and one made since the last send was asked for. */
+      let unsentSave = false
+      let savedSinceSend = false
+      let unanswered = false
+      for (let i = 0; i < 80; i += 1) {
+        const event = anyEvent(next)
+        const before = state
+        const { state: after, effect } = liveStep(before, event)
+        const at = `seed ${seed}, step ${i}, ${event.type}`
+        if (event.type === 'turnedOff') { unsentSave = false; unanswered = false }
+        if (event.type === 'saved' && before.on) { unsentSave = true; savedSinceSend = true }
+        if (event.type === 'sendDone' && before.on && before.attempt === 'sending') {
+          unanswered = false
+          if (event.kind === 'sent') unsentSave = savedSinceSend
+        }
+        if (effect === 'send') {
+          sends += 1
+          expect([at, before.attempt]).not.toEqual([at, 'sending'])
+          if (before.attempt === 'waitingApproval') {
+            const unsent = event.type === 'threadChanged' ? event.unsent : null
+            expect([at, unsent !== null && before.awaiting.every(id => !unsent.includes(id))]).toEqual([at, true])
+          }
+          expect([at, before.on && after.on]).toEqual([at, true])
+          expect([at, unsentSave]).toEqual([at, true])
+          expect([at, unanswered]).toEqual([at, false])
+          unanswered = true
+          savedSinceSend = false
+        }
+        state = after
+        if (state.on && state.attempt === 'idle' && state.held) {
+          expect([at, liveStep(state, turn(false)).effect]).toEqual([at, 'send'])
+        }
+      }
+    }
+    expect(sends).toBeGreaterThan(1000)
   })
 })

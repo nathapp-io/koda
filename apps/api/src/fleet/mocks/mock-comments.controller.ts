@@ -68,10 +68,10 @@ export class MockCommentsController {
   @Requires(['mock.comment', 'thread.message.send'])
   @ApiOperation({ summary: "Send a mock's open unsent comments to its thread as one message (mock.comment and thread.message.send)" })
   @ApiBody({ type: SendMockCommentsDto, required: false })
-  @ApiResponse({ status: 200, type: SendMockCommentsResultDto })
+  @ApiResponse({ status: 200, type: SendMockCommentsResultDto, description: 'With mine and nothing to send: sent 0, messageId null' })
   @ApiResponse({ status: 400, description: 'mocks.input: mine is not a boolean' })
   @ApiResponse({ status: 403, description: 'Project membership, mock.comment or thread.message.send is missing, or the caller may not send into this thread' })
-  @ApiResponse({ status: 409, description: "mocks.nothingToSend, mocks.sendDiscarded, mocks.archived, threads.archived, or any other refusal of the thread's message route" })
+  @ApiResponse({ status: 409, description: "mocks.nothingToSend (only without mine), mocks.sendDiscarded, mocks.archived, threads.archived, or any other refusal of the thread's message route" })
   @ApprovalGated()
   async send(
     @Param('mockId') mockId: string,

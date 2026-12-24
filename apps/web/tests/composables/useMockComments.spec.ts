@@ -135,20 +135,40 @@ describe('useMockComments', () => {
 
   test('a send of the viewer\'s own comments says so in the body', async () => {
     const { api, post } = setup()
-    await api.send({ mine: true, userId: 'u1' })
+    await api.send({ mine: true })
     expect(post).toHaveBeenCalledWith(`${BASE}/send`, { mine: true })
   })
 
   test.each([
-    ['nothing', "only another person's", [comment('c1', { author: { type: 'USER', id: 'u2', name: 'KL' } })]],
-    ['refused', "the viewer's own", [comment('c1', { author: { type: 'USER', id: 'u1', name: 'Mei' } })]],
-    ['refused', 'one the viewer replied to last', [comment('c1', {
-      author: { type: 'USER', id: 'u2', name: 'KL' },
-      replies: [comment('r1', { parentId: 'c1', author: { type: 'USER', id: 'u1', name: 'Mei' } })],
-    })]],
-  ])('a 409 on a send of one\'s own is "%s" when the unsent comments are %s', async (kind, _what, list) => {
-    const { api, post } = setup(list)
-    post.mockRejectedValueOnce(apiError(409, 'This mock has no open comments to send'))
-    expect((await api.send({ mine: true, userId: 'u1' })).kind).toBe(kind)
+    [{ sent: 2, messageId: 'm' }, { kind: 'sent', n: 2 }],
+    [{ sent: 0, messageId: null }, { kind: 'nothing' }],
+    [{ sent: 0, messageId: 'm' }, { kind: 'undelivered' }],
+    [{ id: 'req1', permissionKey: 'thread.message.send', status: 'pending' }, { kind: 'held', requestId: 'req1' }],
+  ])('a send of one\'s own answered %j is %j', async (answer, outcome) => {
+    const { api, post } = setup()
+    post.mockResolvedValueOnce(answer)
+    expect(await api.send({ mine: true })).toEqual(outcome)
+  })
+
+  test('every failure of a send of one\'s own is a refusal, a 409 with nothing unsent included', async () => {
+    const { api, post } = setup([])
+    post.mockRejectedValueOnce(apiError(409, 'This thread already holds five queued messages'))
+    expect(await api.send({ mine: true }))
+      .toEqual({ kind: 'refused', error: 'This thread already holds five queued messages' })
+  })
+
+  test('a load overtaken by a newer one resolves only once the list is current', async () => {
+    const { api, get } = setup()
+    let release: (value: unknown) => void = () => undefined
+    get.mockImplementationOnce(async () => [comment('old')])
+    get.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    let first = false
+    const older = api.load().then(() => { first = true })
+    const newer = api.load()
+    for (let i = 0; i < 3; i += 1) await new Promise(resolve => setImmediate(resolve))
+    expect(first).toBe(false)
+    release([comment('new')])
+    await Promise.all([older, newer])
+    expect(api.comments.value.map(entry => entry.id)).toEqual(['new'])
   })
 })

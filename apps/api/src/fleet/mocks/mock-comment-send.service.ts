@@ -22,7 +22,7 @@ const SEND_ATTEMPTS = 10;
 const UNKNOWN_NAME = 'Unknown';
 
 type SendingProject = { id: string; slug: string };
-type SendResult = { sent: number; messageId: string };
+type SendResult = { sent: number; messageId: string | null };
 /** `mine` narrows the send to the comments `actor` wrote or was the last to act on. */
 type SendOptions = { mine: boolean; actor: Actor };
 type ComposedComment = Pick<UnsentCommentView, 'id' | 'sendSeq'>;
@@ -62,7 +62,11 @@ export class MockCommentSendService {
     if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
     if (mock.threadArchived) throw new ConflictAppException({}, 'threads.archived');
     const open = await this.comments.openUnsent(project.id, mockId, MOCK_COMMENT_LIMITS.sendMax, by);
-    if (open.length === 0) throw new MockException(409, 'mocks.nothingToSend');
+    if (open.length === 0) {
+      // A `mine` caller must tell this apart from a refusal, which leaves its comments to be sent later.
+      if (by) return { sent: 0, messageId: null };
+      throw new MockException(409, 'mocks.nothingToSend');
+    }
 
     const text = composeSendText(mock, await this.authored(open));
     const ids = open.map((comment) => comment.id);

@@ -6,7 +6,7 @@ import { ref, shallowRef, type Ref, type ShallowRef } from 'vue'
 import { extractApiError, extractErrorStatus } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import { pendingApproval, type ApprovalRequestSummary } from '~/lib/approval-requests'
-import { unsentMine, unsentOf } from '~/lib/mock-comment-view'
+import { unsentOf } from '~/lib/mock-comment-view'
 import type { MockAnchor, MockCommentDto } from '~/lib/mock-comment-types'
 
 export type WriteResult = { ok: true } | { ok: false; error: string }
@@ -37,10 +37,9 @@ export interface MockComments {
   send: (options?: MockSendOptions) => Promise<SendOutcome>
 }
 
-/** `mine` sends only the caller's own comments; `userId` says whose those are. */
+/** `mine` sends only the caller's own comments; which those are is the API's to decide. */
 export interface MockSendOptions {
   mine: boolean
-  userId: string | null
 }
 
 export function useMockComments(slug: string, mockId: string): MockComments {
@@ -51,18 +50,25 @@ export function useMockComments(slug: string, mockId: string): MockComments {
   const state = ref<'loading' | 'ready' | 'error'>('loading')
   // Only the newest read may change the list.
   let seq = 0
+  let newest: Promise<void> = Promise.resolve()
 
-  const load = async (): Promise<void> => {
-    const mine = ++seq
+  const read = async (mine: number): Promise<void> => {
     try {
       const loaded = await $api.get<MockCommentDto[]>(path)
-      if (mine !== seq) return
+      // An overtaken read ends with the newer one, so whoever awaits it sees a current list.
+      if (mine !== seq) return newest
       comments.value = loaded
       state.value = 'ready'
     } catch {
+      if (mine !== seq) return newest
       // A failed re-read keeps what is on screen.
-      if (mine === seq && state.value !== 'ready') state.value = 'error'
+      if (state.value !== 'ready') state.value = 'error'
     }
+  }
+
+  const load = (): Promise<void> => {
+    newest = read(++seq)
+    return newest
   }
 
   const write = async (call: () => Promise<unknown>): Promise<WriteResult> => {
@@ -78,7 +84,8 @@ export function useMockComments(slug: string, mockId: string): MockComments {
   const send = async (options?: MockSendOptions): Promise<SendOutcome> => {
     const mine = options?.mine === true
     try {
-      const answer = await $api.post<{ sent: number } | ApprovalRequestSummary>(`${path}/send`, mine ? { mine } : {})
+      const answer = await $api.post<{ sent: number; messageId: string | null } | ApprovalRequestSummary>(
+        `${path}/send`, mine ? { mine } : {})
       // The send is a thread message, so it is held under that route's key.
       if (pendingApproval(answer, 'thread.message.send')) {
         // The covered comments now say `pendingSend`.
@@ -86,13 +93,14 @@ export function useMockComments(slug: string, mockId: string): MockComments {
         return { kind: 'held', requestId: answer.id }
       }
       await load()
-      return answer.sent > 0 ? { kind: 'sent', n: answer.sent } : { kind: 'undelivered' }
+      if (answer.sent > 0) return { kind: 'sent', n: answer.sent }
+      // Only a send of one's own answers with no message: it found nothing to send.
+      return answer.messageId === null ? { kind: 'nothing' } : { kind: 'undelivered' }
     } catch (error) {
       await load()
-      // Every send refusal is a 409 with a localized message; "nothing to send" is the one that leaves nothing unsent
-      // of what was asked for.
-      const left = mine ? unsentMine(comments.value, options.userId) : unsentOf(comments.value)
-      if (extractErrorStatus(error) === 409 && left.length === 0) return { kind: 'nothing' }
+      // Every send refusal is a 409 with a localized message; for a send of everything, "nothing to send" is the one
+      // that leaves nothing unsent. A send of one's own is never refused for that.
+      if (!mine && extractErrorStatus(error) === 409 && unsentOf(comments.value).length === 0) return { kind: 'nothing' }
       return { kind: 'refused', error: extractApiError(error) }
     }
   }

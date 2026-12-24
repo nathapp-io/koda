@@ -156,13 +156,22 @@ describe('MockCommentSendService', () => {
     expect(await service.send(PROJECT, MOCK_ID, { mine: false, actor: KL })).toMatchObject({ sent: 2 });
   });
 
-  it('answers mocks.nothingToSend with mine when the caller has no unsent comment', async () => {
-    const { service, run } = world();
+  it('answers nothing sent and no message with mine when the caller has no unsent comment', async () => {
+    const { service, state, run } = world();
 
-    await expect(service.send(PROJECT, MOCK_ID, { mine: true, actor: { type: 'USER', id: 'user-mei' } }))
-      .rejects.toMatchObject({ prefix: 'mocks.nothingToSend' });
+    expect(await service.send(PROJECT, MOCK_ID, { mine: true, actor: { type: 'USER', id: 'user-mei' } }))
+      .toEqual({ sent: 0, messageId: null });
 
     expect(run).not.toHaveBeenCalled();
+    expect(state.audits).toEqual([]);
+    expect(state.events).toEqual([]);
+  });
+
+  it('still answers 409 mocks.nothingToSend without mine when nothing is unsent', async () => {
+    const { service } = world(0);
+
+    await expect(service.send(PROJECT, MOCK_ID, { mine: false, actor: KL }))
+      .rejects.toMatchObject({ prefix: 'mocks.nothingToSend' });
   });
 
   it('says how many replies each comment has', async () => {

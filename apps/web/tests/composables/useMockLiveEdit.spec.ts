@@ -36,6 +36,7 @@ async function setup(options: { stored?: Record<string, string>; mock?: Partial<
   const comments = shallowRef<MockCommentDto[]>([])
   const send = jest.fn(async (_options?: unknown): Promise<SendOutcome> => ({ kind: 'sent', n: 1 }))
   const readCost = jest.fn(async () => undefined)
+  const refresh = jest.fn(async () => undefined)
   const userId = ref<string | null>('u1')
   const canComment = ref(true)
   const canSend = ref(true)
@@ -43,14 +44,14 @@ async function setup(options: { stored?: Record<string, string>; mock?: Partial<
   const use = mod.useMockLiveEdit as (slug: string, id: string, deps: MockLiveEditDeps) => MockLiveEdit
   let live!: MockLiveEdit
   app = mountSetup(() => {
-    live = use('acme', 'mk1', { store: { send, comments }, mock, userId, canComment, canSend, readCost })
+    live = use('acme', 'mk1', { store: { send, comments }, mock, userId, canComment, canSend, readCost, refresh })
   })
   const reread = async (over: Partial<MockDto> = {}): Promise<void> => {
     mock.value = mockDto({ status: 'ACTIVE', threadTurnOpen: false, ...options.mock, ...over })
     await flush()
   }
   await reread()
-  return { live, local, mock, comments, send, readCost, userId, canComment, canSend, reread }
+  return { live, local, mock, comments, send, readCost, refresh, userId, canComment, canSend, reread }
 }
 
 describe('useMockLiveEdit', () => {
@@ -91,7 +92,7 @@ describe('useMockLiveEdit', () => {
     live.toggle(true)
     live.saved()
     await flush()
-    expect(send).toHaveBeenCalledWith({ mine: true, userId: 'u1' })
+    expect(send).toHaveBeenCalledWith({ mine: true })
     expect(send).toHaveBeenCalledTimes(1)
   })
 
@@ -136,34 +137,103 @@ describe('useMockLiveEdit', () => {
     expect(live.status.value).toBe('idle')
   })
 
-  test('treats an undelivered message as a refusal', async () => {
-    const { live, send } = await setup()
+  test('does not retry an undelivered message on later thread changes', async () => {
+    const { live, send, reread } = await setup()
     send.mockResolvedValueOnce({ kind: 'undelivered' })
     live.toggle(true)
     live.saved()
     await flush()
-    expect(live.status.value).toBe('refused')
+    await reread()
+    await reread()
+    await reread()
+    expect(live.status.value).toBe('undelivered')
     expect(live.refusal.value).toBe('Nothing was sent: the message did not reach the agent. Try again.')
+    expect(send).toHaveBeenCalledTimes(1)
   })
 
-  test("waits for approval until the viewer's comments are no longer pending", async () => {
-    const { live, send, comments, reread } = await setup()
-    const pending = comment('c1', { author: { type: 'USER', id: 'u1', name: 'Mei' }, pendingSend: true })
-    send.mockImplementationOnce(async () => {
-      comments.value = [pending]
+  const pendingOne = comment('c1', { pendingSend: true })
+  const gone = { ...pendingOne, pendingSend: false, sentAt: '2026-12-24T00:00:00.000Z' }
+
+  /** A live send answered "held" over `covered`, as the list shows them after the send's own reload. */
+  async function held(covered: MockCommentDto[] = [pendingOne]) {
+    const state = await setup()
+    state.send.mockImplementationOnce(async () => {
+      state.comments.value = covered
       return { kind: 'held', requestId: 'req1' }
     })
-    live.toggle(true)
-    live.saved()
+    state.live.toggle(true)
+    state.live.saved()
     await flush()
+    return state
+  }
+
+  test.each([
+    ['edited', [{ ...pendingOne, pendingSend: false, body: 'better' }]],
+    ['replied to', [{ ...pendingOne, replies: [comment('r1', { parentId: 'c1' })] }]],
+  ])('keeps waiting when a covered comment is %s while the request is held', async (_name, after) => {
+    const { live, send, comments, reread } = await held()
+    comments.value = after
+    await flush()
+    live.saved()
+    await reread()
+    await reread()
+    expect(live.status.value).toBe('waitingApproval')
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  test("waits for a held send that covers only another person's comment the viewer reopened", async () => {
+    const theirs = comment('c1', { author: { type: 'USER', id: 'u2', name: 'KL' }, pendingSend: true })
+    const { live, send, reread } = await held([theirs])
     live.saved()
     await reread()
     expect(live.status.value).toBe('waitingApproval')
     expect(send).toHaveBeenCalledTimes(1)
-    comments.value = [{ ...pending, pendingSend: false, sentAt: '2026-12-24T00:00:00.000Z' }]
+  })
+
+  test.each([
+    ['delivered', [gone]],
+    ['resolved', [{ ...pendingOne, pendingSend: false, resolvedAt: '2026-12-24T00:00:00.000Z' }]],
+    ['deleted', [] as MockCommentDto[]],
+  ])('ends the wait once the covered comment is %s, and sends what was saved meanwhile', async (_name, after) => {
+    const { live, send, comments, refresh, reread } = await held()
+    live.saved()
+    comments.value = after
     await flush()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledTimes(1)
     await reread()
     expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  test('gives the request a held send waits on, only while it waits', async () => {
+    const { live, comments } = await held()
+    expect(live.heldRequestId.value).toBe('req1')
+    comments.value = [gone]
+    await flush()
+    expect(live.heldRequestId.value).toBeNull()
+  })
+
+  test('does not send twice when turned off and on while a send is in flight', async () => {
+    const { live, send, reread } = await setup()
+    send.mockImplementationOnce(() => new Promise<SendOutcome>(() => undefined))
+    live.toggle(true)
+    live.saved()
+    live.toggle(false)
+    live.toggle(true)
+    live.saved()
+    expect(send).toHaveBeenCalledTimes(1)
+    await reread()
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  test('sends nothing for a save that resolves after the page was left', async () => {
+    const { live, send, readCost } = await setup()
+    live.toggle(true)
+    app?.unmount()
+    app = null
+    live.saved()
+    expect(send).not.toHaveBeenCalled()
+    expect(readCost).toHaveBeenCalledTimes(1)
   })
 
   test('ignores the answer of a send made before the switch was turned off', async () => {
@@ -197,6 +267,25 @@ describe('useMockLiveEdit', () => {
     expect(state.live.status.value).toBe('idle')
     expect(state.local.getItem(KEY)).toBeNull()
     expect(state.send).not.toHaveBeenCalled()
+    expect(state.live.turnedOff.value).toBe(true)
+  })
+
+  test('says nothing about turning off when nothing was held', async () => {
+    const { live, canSend } = await setup()
+    live.toggle(true)
+    canSend.value = false
+    await flush()
+    expect(live.on.value).toBe(false)
+    expect(live.turnedOff.value).toBe(false)
+  })
+
+  test("says nothing about turning off when the viewer's own hand did it", async () => {
+    const { live, reread } = await setup()
+    live.toggle(true)
+    await reread({ threadTurnOpen: true })
+    live.saved()
+    live.toggle(false)
+    expect(live.turnedOff.value).toBe(false)
   })
 
   test('reads the cost after each thread change only while on', async () => {

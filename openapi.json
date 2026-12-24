@@ -18561,7 +18561,7 @@
         },
         "responses": {
           "200": {
-            "description": "",
+            "description": "With mine and nothing to send: sent 0, messageId null",
             "content": {
               "application/json": {
                 "schema": {
@@ -18598,7 +18598,7 @@
             "description": "mocks.notFound, or mocks.commentNotFound"
           },
           "409": {
-            "description": "mocks.nothingToSend, mocks.sendDiscarded, mocks.archived, threads.archived, or any other refusal of the thread's message route"
+            "description": "mocks.nothingToSend (only without mine), mocks.sendDiscarded, mocks.archived, threads.archived, or any other refusal of the thread's message route"
           }
         },
         "security": [
@@ -35813,7 +35813,8 @@
           },
           "messageId": {
             "type": "string",
-            "description": "The thread message that carries them"
+            "nullable": true,
+            "description": "The thread message that carries them; null when a `mine` send found nothing to send and made none"
           }
         },
         "required": [
