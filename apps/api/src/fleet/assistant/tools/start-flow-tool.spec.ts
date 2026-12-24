@@ -38,6 +38,7 @@ interface WorktreeOptions {
   /** worktree-cleanup US-004: an ISO removal instant, so the row is excluded from every cover. */
   removedAt?: string | null;
   uiMockGap?: ThreadWorktreeRecord['uiMockGap'];
+  mockRefsUnnamed?: ThreadWorktreeRecord['mockRefsUnnamed'];
 }
 
 /** One worktree of the thread: published with a matching spec hash unless the caller says otherwise. */
@@ -74,6 +75,7 @@ function worktree(options: WorktreeOptions = {}): ThreadWorktreeRecord {
     removedReason: options.removedAt === undefined || options.removedAt === null ? null : 'pr_done',
     unpublished: false, mocksAhead: false, mockSkipReason: null,
     uiMockGap: options.uiMockGap ?? null,
+    mockRefsUnnamed: options.mockRefsUnnamed ?? [],
     createdAt: new Date('2026-12-18T09:00:00.000Z'),
     updatedAt: new Date('2026-12-18T09:00:00.000Z'),
   };
@@ -643,6 +645,19 @@ describe('koda_start_flow mock notice (mock-flow-checks)', () => {
     const text = await previewOf(tool, context, {});
 
     expect(text.split('\n')).toEqual(expect.arrayContaining([APP, LIB]));
+  });
+
+  it('#765: names each committed mock the published spec does not name, on the card', async () => {
+    const paths = ['.nax/features/add-auth/mocks/inbox-empty.html', '.nax/features/add-auth/mocks/inbox.html'];
+    const { tool, context } = harness({ thread: threadOf({
+      worktrees: [worktree({ repoId: 'r1', repo: 'acme/app', feature: 'add-auth', mockRefsUnnamed: paths })],
+    }) });
+
+    const text = await previewOf(tool, context, {});
+
+    expect(text.split('\n')).toContain(
+      `acme/app: An approved mock is committed, and the published spec does not name its path: ${paths.join(', ')}`,
+    );
   });
 
   it('adds no sentence without a gap', async () => {

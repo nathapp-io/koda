@@ -57,3 +57,41 @@ describe('mock-flow-checks: the single-flow start of a spec with no mock', () =>
     app.unmount()
   })
 })
+
+describe('#765: the single-flow start of a spec that does not name a committed mock', () => {
+  const PATHS = ['.nax/features/f-min/mocks/inbox-empty.html', '.nax/features/f-min/mocks/inbox.html']
+  const NOTICE = 'An approved mock is committed, and the published spec does not name its path.'
+  /** A published worktree with nothing left to publish, so the notice is about the spec a start would use. */
+  const published = (over: Record<string, unknown> = {}) => ({ ...worktree(), publishedSha: 'sha', mocksAhead: false, ...over })
+  const unnamedThread = (over: Record<string, unknown> = {}) => thread({ worktrees: [published(over)] })
+  const notice = (app: ReturnType<typeof mount>) => app.one('[data-testid="flow-start-mock-unnamed"]')
+  const paths = (app: ReturnType<typeof mount>) => app.find('[data-testid="flow-start-mock-unnamed-path"]').map(node => app.textOf(node))
+  const submitted = async (app: ReturnType<typeof mount>) => { await submit(app); return (app.emitted('submit')[0] as unknown[])[0] }
+
+  test('says so, lists each path, and leaves the submit control and the body exactly as without it', async () => {
+    const plain = mount(unnamedThread())
+    const plainBody = await submitted(plain)
+    plain.unmount()
+
+    const app = mount(unnamedThread({ mockRefsUnnamed: PATHS }))
+    expect(app.textOf(notice(app) as never)).toContain(NOTICE)
+    expect(app.textOf(notice(app) as never)).toContain('Ask the agent to name it in each story it covers, then publish again.')
+    expect(paths(app)).toEqual(PATHS)
+    expect(app.textOf(app.one('[data-testid="flow-start-submit"]') as never)).toBe(t('fleet.flows.start.submit'))
+    expect(app.one('[data-testid="flow-start-submit"]')?.props.disabled).toBeUndefined()
+    expect(await submitted(app)).toEqual(plainBody)
+    app.unmount()
+  })
+
+  test.each([
+    ['an empty list', { mockRefsUnnamed: [] }],
+    ['an older API without the field', {}],
+    ['unpublished written paths: a newer draft may already name it', { mockRefsUnnamed: PATHS, writtenPaths: ['.nax/features/f-min/spec.md'] }],
+    ['a worktree never published', { mockRefsUnnamed: PATHS, publishedSha: null }],
+    ['approved mocks still to publish', { mockRefsUnnamed: PATHS, mocksAhead: true }],
+  ])('no notice for %s', (_name, over) => {
+    const app = mount(unnamedThread(over))
+    expect(notice(app)).toBeUndefined()
+    app.unmount()
+  })
+})

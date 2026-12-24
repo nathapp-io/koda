@@ -715,6 +715,13 @@ At Start flow, for each worktree in the bundle:
 
 - The notice is shown once per start, in the bar, as part of the existing start step. It never disables Start.
   (The single-flow start dialog shows it too: see Build amendments, mock-flow-checks.)
+- (#765, 2026-12-24) A second notice, for the opposite miss: an approved mock is committed and the published
+  spec does not name its path, so nothing points the implementer at it. The bar, the single-flow start dialog
+  and the start tool's card say "An approved mock is committed, and the published spec does not name its path." with each
+  path. It is said only: no acknowledgement, no changed button, nothing recorded on the flow, and Start is
+  never disabled. koda works it out on the thread detail read only (the committed set against the published
+  spec text, the same substring test as the PRD check in 6.3). The notice is not shown while the worktree has
+  something to publish, since a newer draft may already name the path.
 - The API does not refuse. The bundle route accepts an acknowledgement flag and records on each `FleetFlow`
   whether it started with a UI-changing (or undeclared) spec and no approved mock, so later analysis can see
   whether skipping the mock costs rework. (The single-flow route and the start tool record it too: see Build

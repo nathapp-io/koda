@@ -193,6 +193,13 @@ const mockGaps = computed(() => new Map(step.value !== 'start' || showStarted.va
     const gap = knownUiMockGap(worktree.uiMockGap)
     return gap === null ? [] : [[worktree.repoId, gap] as const]
   })))
+// #765: said, never a gate. A committed mock the published spec does not name, per listed worktree at the Start step.
+const unnamedMocks = computed(() => new Map(step.value !== 'start' || showStarted.value
+  ? []
+  : worktrees.value.flatMap((worktree) => {
+    const paths = worktree.mockRefsUnnamed ?? []
+    return paths.length === 0 ? [] : [[worktree.repoId, paths] as const]
+  })))
 const actionKey = computed(() => {
   if (step.value === 'publish') return 'fleet.threads.specPanel.bar.publish'
   return mockGaps.value.size > 0 ? 'fleet.threads.bar.mockGap.startAnyway' : 'fleet.threads.specPanel.bar.start'
@@ -370,6 +377,7 @@ async function publishAgain(): Promise<void> {
       <p v-if="worktree.mocksAhead" class="w-full text-muted-foreground" :data-testid="`bundle-mocks-ahead-${worktree.repoId}`">{{ t('fleet.threads.bar.mocksAhead') }}</p>
       <p v-if="worktree.mockSkipReason" role="status" class="w-full text-muted-foreground" :data-testid="`bundle-mock-skip-${worktree.repoId}`">{{ t(mockSkipMessageKey(worktree.mockSkipReason)) }}</p>
       <p v-if="mockGaps.has(worktree.repoId)" role="status" class="w-full text-muted-foreground" :data-testid="`bundle-mock-gap-${worktree.repoId}`">{{ t(`fleet.threads.bar.mockGap.${mockGaps.get(worktree.repoId)}`) }}</p>
+      <p v-if="unnamedMocks.has(worktree.repoId)" role="status" class="w-full text-muted-foreground" :data-testid="`bundle-mock-unnamed-${worktree.repoId}`">{{ t('fleet.threads.bar.mockUnnamed.notice') }} <span class="break-all font-mono">{{ unnamedMocks.get(worktree.repoId)?.join(', ') }}</span></p>
     </div>
     <div v-if="needsRoles" class="flex flex-wrap gap-2 text-xs">
       <label class="flex items-center gap-2">{{ t('fleet.threads.specPanel.bar.reviewer') }}
@@ -379,6 +387,7 @@ async function publishAgain(): Promise<void> {
         <input :value="roles.supervisor" type="text" :disabled="archived" data-testid="bundle-supervisor" class="w-40 rounded border border-input bg-background px-2 py-1" @input="roles.supervisor = ($event.target as HTMLInputElement).value" />
       </label>
     </div>
+    <p v-if="unnamedMocks.size > 0" class="text-xs text-muted-foreground" data-testid="bundle-mock-unnamed-hint">{{ t('fleet.threads.bar.mockUnnamed.hint') }}</p>
     <p v-if="mockGaps.size > 0" class="text-xs text-muted-foreground" data-testid="bundle-mock-gap-hint">{{ t('fleet.threads.bar.mockGap.hint') }}</p>
     <p class="text-xs text-muted-foreground" data-testid="bundle-total">{{ t('fleet.threads.specPanel.bar.total', { total }) }}</p>
     <p v-if="error" role="alert" data-testid="bundle-error">{{ error }}</p>

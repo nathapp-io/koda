@@ -79,6 +79,10 @@ export class ThreadWorktreeDto {
     description: 'The notice before a flow start: the published spec changes UI (`changes`) or does not say (`undeclared`) and no mock is committed; null when there is none',
   }) uiMockGap: 'changes' | 'undeclared' | null;
   @ApiProperty({
+    type: [String],
+    description: 'The committed mock paths the published spec does not name (a notice before a flow start, never a gate); empty on reads that do not look it up, such as the thread list',
+  }) mockRefsUnnamed: string[];
+  @ApiProperty({
     nullable: true, type: String,
     description: 'When the runner reported this worktree removed, as an ISO instant; null while it is live (worktree-cleanup US-004)',
   }) removedAt: string | null;

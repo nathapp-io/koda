@@ -260,6 +260,11 @@ export interface ThreadWorktreeDto {
    * (`undeclared`), with no committed mock; null otherwise. A string, for a value this web does not know.
    */
   uiMockGap: string | null
+  /**
+   * #765: the committed mock paths the published spec does not name. A notice, never a gate. Absent from an older API
+   * and empty on the thread list, which does not look it up.
+   */
+  mockRefsUnnamed?: string[]
   /** mock-flow-checks: what the newest spec draft declares about UI; null when it declares nothing. */
   latestSpecUiImpact: 'none' | 'changes' | null
   prUrl: string | null

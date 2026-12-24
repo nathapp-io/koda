@@ -8,6 +8,7 @@ import type { FlowStartRow, FlowStartFormValues } from '~/lib/fleet-flow-start-f
 import { defaultFlowRoles, tickHint } from '~/lib/fleet-flow-start-defaults'
 import { toFlowStartBody } from '~/lib/fleet-flow-start-body'
 import { knownUiMockGap } from '~/lib/ui-mock-gap'
+import { worktreeNeedsPublish } from '~/lib/thread-flow-bundle'
 
 /**
  * One editable row. Dependencies hold a row id, never a feature name: a name is text the user
@@ -36,6 +37,14 @@ const hint = computed(() => tickHint(props.thread.preApproval, Number(values.cos
 }))
 /** mock-flow-checks: of the one worktree a REPO thread starts from. Asked, never a gate. */
 const mockGap = computed(() => knownUiMockGap(props.thread.worktrees?.[0]?.uiMockGap))
+/**
+ * #765: committed mocks the published spec does not name. Said, never a gate: the submit control stays as it is.
+ * Not said while the worktree has something to publish: a newer draft may already name them.
+ */
+const unnamedMocks = computed(() => {
+  const worktree = props.thread.worktrees?.[0]
+  return !worktree || worktreeNeedsPublish(worktree) ? [] : worktree.mockRefsUnnamed ?? []
+})
 function resetRows(): void {
   const idByName = new Map<string, number>()
   rows.value = flowStartRows(props.thread).map(row => {
@@ -111,6 +120,13 @@ function addRow(): void { rows.value.push({ id: nextRowId++, feature: '', specPa
       <div v-if="mockGap" role="status" class="space-y-1 text-sm">
         <p data-testid="flow-start-mock-gap">{{ t(`fleet.threads.bar.mockGap.${mockGap}`) }}</p>
         <p class="text-muted-foreground">{{ t('fleet.threads.bar.mockGap.hint') }}</p>
+      </div>
+      <div v-if="unnamedMocks.length > 0" role="status" class="space-y-1 text-sm" data-testid="flow-start-mock-unnamed">
+        <p>{{ t('fleet.threads.bar.mockUnnamed.notice') }}</p>
+        <ul class="space-y-1">
+          <li v-for="path in unnamedMocks" :key="path" data-testid="flow-start-mock-unnamed-path" class="break-all font-mono text-xs">{{ path }}</li>
+        </ul>
+        <p class="text-muted-foreground">{{ t('fleet.threads.bar.mockUnnamed.hint') }}</p>
       </div>
       <Button type="submit" data-testid="flow-start-submit">{{ t(mockGap ? 'fleet.threads.bar.mockGap.startAnyway' : 'fleet.flows.start.submit') }}</Button>
       <Button type="button" data-testid="flow-start-add-row" @click="addRow(); changed()">{{ t('fleet.flows.start.addRow') }}</Button>

@@ -54,6 +54,19 @@ describe('thread-worktree domain mapping (US-002)', () => {
     });
   });
 
+  describe('mockRefsUnnamed (#765)', () => {
+    const path = '.nax/features/f/mocks/inbox.html';
+
+    it('answers the paths the read looked up, and none where it looked up nothing', () => {
+      expect(mapThreadWorktree(row(), null, null, [path]).mockRefsUnnamed).toEqual([path]);
+      expect(mapThreadWorktree(row(), null).mockRefsUnnamed).toEqual([]);
+    });
+
+    it('is empty for a removed worktree', () => {
+      expect(mapThreadWorktree(row({ removedAt: new Date(0), removedReason: 'idle' }), null, null, [path]).mockRefsUnnamed).toEqual([]);
+    });
+  });
+
   it('names the repository owner/name and keeps every stored column', () => {
     expect(mapThreadWorktree(row(), null)).toEqual({
       id: 'tw1', threadId: 'T', repoId: 'R', repo: 'acme/app', feature: 'f', baseRef: 'trunk',
@@ -64,7 +77,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
       prState: null, removedAt: null, removedReason: null, unpublished: true, specRefusal: null,
       mocksAhead: false, mockSkipReason: null,
-      uiMockGap: 'undeclared',
+      uiMockGap: 'undeclared', mockRefsUnnamed: [],
       createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     });
   });
@@ -88,7 +101,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
       prState: null, removedAt: null, removedReason: null, unpublished: true, specRefusal: null,
       mocksAhead: false, mockSkipReason: null,
-      uiMockGap: 'undeclared',
+      uiMockGap: 'undeclared', mockRefsUnnamed: [],
       createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     });
   });
@@ -189,7 +202,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       latestSpecVersion: 4, latestSpecSha256: 'c'.repeat(64), latestSpecUiImpact: null, publishedSpecSha256: 'd'.repeat(64),
       prState: 'merged', removedAt: '2026-10-16T12:00:00.000Z', removedReason: 'pr_done', unpublished: false, specRefusal: null,
       mocksAhead: false, mockSkipReason: null,
-      uiMockGap: null,
+      uiMockGap: null, mockRefsUnnamed: [],
       createdAt: new Date('2026-10-14T01:00:00.000Z'), updatedAt: new Date('2026-10-15T02:00:00.000Z'),
     });
   });

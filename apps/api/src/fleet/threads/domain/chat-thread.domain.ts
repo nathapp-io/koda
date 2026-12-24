@@ -371,7 +371,8 @@ export interface ChatThreadRepository {
   threadServeMisfit(need: ThreadServeNeed): Promise<ThreadCapabilityMisfit | null>;
   create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string; ticketId: string | null }): Promise<ChatThreadRecord>;
   list(scope: ThreadScope | ThreadHistoryScope, status: ThreadListStatus | undefined, skip: number, take: number, filter?: ThreadListFilter): Promise<ChatThreadRecord[]>;
-  get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null>;
+  /** `mockRefs` (#765) also answers each worktree's `mockRefsUnnamed`; without it that list is empty. */
+  get(scope: ThreadScope, id: string, options?: { mockRefs?: boolean }): Promise<ChatThreadRecord | null>;
   /**
    * pr-commands US-011 (PUBLISH-ENH-3): can the thread's pinned runner open a draft PR? `true` when its stored
    * capabilities carry `threadPublishPr`, `false` when the pinned runner lacks it (or its row is gone), and `null`
