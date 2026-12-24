@@ -68,4 +68,13 @@ describe('DropdownMenuContent', () => {
     expect(contentPropsFor({ avoidCollisions: false }).avoidCollisions).toBe(false)
     expect(contentPropsFor({ avoidCollisions: true }).avoidCollisions).toBe(true)
   })
+
+  test('hands its close to the helper that leaves the focus in a dialog, after a listener the caller passes', () => {
+    // The mount helper loads its own copy of the helper module, so a listener is known by its name.
+    const names = (props: Record<string, unknown>): string[] =>
+      [contentPropsFor(props).onCloseAutoFocus].flat().map(listener => (listener as { name: string }).name)
+
+    expect(names({})).toEqual(['leaveFocusInDialog'])
+    expect(names({ onCloseAutoFocus: function mine(): void {} })).toEqual(['mine', 'leaveFocusInDialog'])
+  })
 })
