@@ -335,6 +335,9 @@ function isNoCheckoutKind(kind: ChatThreadKind | undefined): boolean {
   return kind === 'PROJECT' || kind === 'WORKSPACE';
 }
 
+/** How long a closing session lets the mock reads of its accepted publishes go on, all of them together. */
+export const THREAD_MOCK_READS_CLOSE_MS = 60_000;
+
 /**
  * Fleet S5a slice B3b: one THREAD job, from ASSIGN to cleanup. It is deliberately not a `JobRun` — a thread
  * spawns no nax, uploads no bundle and reaps no clone. Only PROJECT code mirror refreshes take the mutex
@@ -404,6 +407,8 @@ export class ThreadJobRun {
    */
   private terminalWritten = false;
   private readonly toolLifetime = new AbortController();
+  /** The mock reads of live publishes. A plain close lets accepted publishes finish, so it outlives `toolLifetime`. */
+  private readonly publishReads = new AbortController();
   private worktreeLease?: ThreadWorktreeLease;
   private readonly transcriptLifetime = new AbortController();
   /** Resolves on a halt, so a bounded close wait never outlives the daemon stop that made it pointless. */
@@ -488,6 +493,7 @@ export class ThreadJobRun {
     } finally {
       this.toolLifetime.abort();
       this.transcriptLifetime.abort();
+      this.publishReads.abort();
       // A halt releases the turn immediately. A publish already changing the shared worktree still owns it.
       await this.livePublish?.wait();
       this.worktreeLease?.release();
@@ -702,7 +708,7 @@ export class ThreadJobRun {
         title: thread.title ?? thread.feature, identity: row.assign.gitIdentity, mode: thread.mode ?? 'read',
         ...(request.reservePr ? { reservePr: true } : {}),
         ...(request.target.repoId === undefined ? {} : { repoId: request.target.repoId }),
-        ...(request.mocks === undefined ? {} : { mocks: threadMockSource(request.mocks, this.deps.host.threadMocks, row, this.toolLifetime.signal) }),
+        ...(request.mocks === undefined ? {} : { mocks: threadMockSource(request.mocks, this.deps.host.threadMocks, row, this.publishReads.signal) }),
       }),
       publishPullRequest,
       writer: () => this.writer,
@@ -1903,7 +1909,18 @@ export class ThreadJobRun {
     this.closeStarted = true;
     this.toolLifetime.abort();
     this.worktreeLease?.revoke();
+    this.boundPublishReads();
     void this.finishRun(this.closeReason, this.closeFailed);
+  }
+
+  /**
+   * The close waits for accepted publishes, which still have to commit their mocks, so their reads go on for a bounded
+   * time. A cancel stops them at once (`requestCancel`), as a halt does.
+   */
+  private boundPublishReads(): void {
+    const { signal } = this.publishReads;
+    if (this.livePublish?.publishing !== true || signal.aborted) return;
+    void this.deps.sleep(THREAD_MOCK_READS_CLOSE_MS, signal).then(() => this.publishReads.abort());
   }
 
   /**
@@ -2237,6 +2254,7 @@ export class ThreadJobRun {
     if (row.cancelRequestedAt === null) {
       this.deps.journal.updateJob(this.jobId, this.leaseEpoch, { cancelRequestedAt: this.deps.now().toISOString() });
     }
+    this.publishReads.abort();
     const action = row.assign.thread?.action;
     if (this.events.currentState() !== 'RUNNING') this.toolLifetime.abort();
     if (this.events.currentState() === 'RUNNING' && action !== 'PUBLISH' && action !== 'DISCARD') this.requestClose('cancelled');
@@ -2250,6 +2268,7 @@ export class ThreadJobRun {
   halt(): void {
     this.halted = true;
     this.toolLifetime.abort();
+    this.publishReads.abort();
     this.worktreeLease?.revoke();
     this.transcriptLifetime.abort();
     // US-011: the exposure is unsubscribed at once, so a daemon that is stopping writes no further snapshot. The flush

@@ -6,7 +6,7 @@ import type { ThreadAssign } from '@nathapp/fleet-protocol';
 import type { Git } from '../../src/executor/git';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
-import { ThreadJobRun, type ThreadOpenInput, type ThreadPublishResult } from '../../src/thread/thread-job-run';
+import { THREAD_MOCK_READS_CLOSE_MS, ThreadJobRun, type ThreadOpenInput, type ThreadPublishResult } from '../../src/thread/thread-job-run';
 import { assignFor } from '../helpers/assign';
 import { manualClock } from '../helpers/manual-clock';
 import { waitFor } from '../helpers/wait';
@@ -145,6 +145,51 @@ test('mock-publish: a live publish with a mock set reads each mock through the h
   expect(signal?.aborted).toBe(false);
   ctx.gate.resolve(); ctx.run.halt(); await startedRun; ctx.journal.close();
   expect(signal?.aborted).toBe(true);
+});
+
+async function publishingWithMocks(options: Parameters<typeof setup>[0] = {}) {
+  const ctx = setup(options);
+  Object.assign(ctx.host, { threadMocks: { fetch: async () => new Uint8Array() } });
+  const { started: run } = await started(ctx);
+  const mocks = { sha256: 'c'.repeat(64), mocks: [{ id: 'mock_1', slug: 'inbox', version: 1, sha256: 'b'.repeat(64), bytes: 4 }] };
+  ctx.run.command('THREAD_PUBLISH', { mocks });
+  ctx.run.command('THREAD_PUBLISH', { mocks });
+  await waitFor(() => ctx.calls.length === 2);
+  const signalOf = (call: number) => (ctx.calls[call] as { mocks: { signal: AbortSignal } }).mocks.signal;
+  return { ctx, run, signalOf };
+}
+
+test('mock-publish: ending the session leaves the mock reads of accepted publishes running', async () => {
+  const aborted: boolean[] = [];
+  const { ctx, run, signalOf } = await publishingWithMocks({ publish: async (input) => {
+    aborted.push((input as { mocks: { signal: AbortSignal } }).mocks.signal.aborted);
+    return { ok: true, sha: 'bbb', paths: [], ignored: [], specPresent: false };
+  } });
+  ctx.run.command('THREAD_CLOSE', {});
+  ctx.gate.resolve(); await run;
+  expect(aborted).toEqual([false, false]);
+  expect((await stream(ctx)).filter((line) => line.type === 'published')).toHaveLength(2);
+  expect(signalOf(1).aborted).toBe(true);
+  ctx.journal.close();
+});
+
+test('mock-publish: a close gives the mock reads a bounded time', async () => {
+  const { ctx, run, signalOf } = await publishingWithMocks();
+  ctx.run.command('THREAD_CLOSE', {});
+  await waitFor(() => ctx.clock.sleepingFor(THREAD_MOCK_READS_CLOSE_MS));
+  ctx.clock.advance(THREAD_MOCK_READS_CLOSE_MS - 1); await Bun.sleep(0);
+  expect(signalOf(1).aborted).toBe(false);
+  ctx.clock.advance(1);
+  await waitFor(() => signalOf(1).aborted);
+  ctx.gate.resolve(); await run; ctx.journal.close();
+});
+
+test.each(['cancel', 'halt', 'cancel after close'] as const)('mock-publish: %s stops the mock reads at once', async (how) => {
+  const { ctx, run, signalOf } = await publishingWithMocks();
+  if (how === 'cancel after close') ctx.run.command('THREAD_CLOSE', {});
+  if (how === 'halt') ctx.run.halt(); else ctx.run.requestCancel();
+  expect(signalOf(1).aborted).toBe(true);
+  ctx.gate.resolve(); await run; ctx.journal.close();
 });
 
 test('US-006 AC-3, AC-4, AC-5, AC-6: publish acknowledges, passes assignment and writes result', async () => {
