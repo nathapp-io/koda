@@ -29,11 +29,15 @@ import { PrismaMockCommentRepository } from './prisma-mock-comment.repository';
 import { PrismaMockRepository } from './prisma-mock.repository';
 import { RunnerThreadMocksController } from './runner-thread-mocks.controller';
 import { RunnerThreadMocksService } from './runner-thread-mocks.service';
+import { WorkspaceMockCommentsController } from './workspace-mock-comments.controller';
+import { WorkspaceMockDoor } from './workspace-mock-door';
+import { WorkspaceMockManageController } from './workspace-mock-manage.controller';
+import { WorkspaceMocksController } from './workspace-mocks.controller';
 
 /** Versioned HTML mocks. The agent tools and HTTP routes consume `MocksService`; the routes go through `MockReadService`. */
 @Module({
   imports: [PrismaModule, LiveModule, ArtifactStoreModule, ThreadStoreModule, ProjectAccessModule, ApprovalEngineModule, AuthRepositoryModule, ThreadUndeliveredHooksModule, ThreadMessageCreatedHooksModule, FleetJobsModule, SyncModule],
-  controllers: [MocksController, MockContentController, MockCommentsController, MockApprovalController, MockManageController, RunnerThreadMocksController],
+  controllers: [MocksController, MockContentController, MockCommentsController, MockApprovalController, MockManageController, RunnerThreadMocksController, WorkspaceMocksController, WorkspaceMockCommentsController, WorkspaceMockManageController],
   providers: [
     PrismaMockRepository,
     { provide: MOCK_REPOSITORY, useExisting: PrismaMockRepository },
@@ -48,6 +52,7 @@ import { RunnerThreadMocksService } from './runner-thread-mocks.service';
     MockCommentUnsendHook,
     MockCommentDeliveredHook,
     RunnerThreadMocksService,
+    WorkspaceMockDoor,
   ],
   exports: [MocksService, MockCommentsService, MockManageService],
 })

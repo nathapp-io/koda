@@ -70,11 +70,8 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'member.remove',
   'fleet.job.shell.escalate',
   'fleet.budget.override',
-  // mock-workspace-threads: the workspace mock keys wait for the workspace mock routes.
-  'mock.workspace.read',
-  'mock.workspace.create',
-  'mock.workspace.comment',
-  'mock.workspace.manage',
+  // mock-workspace-threads declared `mock.workspace.read`, `comment` and `manage` on the workspace mock routes and
+  // `mock.workspace.create` on the mock tools of a workspace thread, so they left this list.
   // mock-approval-manage declared `mock.approve` on the approval routes, so it left this list.
   // mock-approval-manage declared `mock.manage` on the manage routes, so it left this list.
   // mock-comments declared `mock.comment` on the comment routes, so it left this list.

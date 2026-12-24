@@ -8,7 +8,8 @@ import { ConflictAppException } from '../../common/exceptions/conflict-app.excep
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 import { MOCK_SEND_ID_PREFIX } from '../threads/reserved-client-message-ids';
-import { sendThreadMessage } from '../threads/send-thread-message';
+import type { SendMessageDto } from '../threads/dto/thread.dto';
+import { sendThreadMessage, sendWorkspaceThreadMessage } from '../threads/send-thread-message';
 import { UNDELIVERED_MESSAGE_STATUSES } from '../threads/thread-undelivered-hooks';
 import { MOCK_COMMENT_LIMITS, composeSendText } from './mock-comment-rules';
 import type { CommentRead } from './mock-comment.repository';
@@ -23,9 +24,8 @@ const SEND_ATTEMPTS = 10;
 /** The name of a user or agent that no longer exists. */
 const UNKNOWN_NAME = 'Unknown';
 
-/** The door a send comes through, with what the project's message route names the project by. */
+/** The door a send comes through; the project's message route also names the project by its slug. */
 export type MockSendScope = (ProjectMockScope & { slug: string }) | Extract<MockScope, { kind: 'workspace' }>;
-type SendingProject = { id: string; slug: string };
 /** `changed` counts the comments the delivered message carried that changed meanwhile, and so stay unsent. */
 type SendResult = { sent: number; messageId: string | null; changed: number };
 type Marked = Pick<SendResult, 'sent' | 'changed'>;
@@ -34,7 +34,7 @@ type SendOptions = { mine: boolean; actor: Actor };
 
 /**
  * Hands a mock's open comments to the thread's agent: one message, sent as the caller through the same gate and
- * command as their own message. Comments are marked sent only once that message is accepted, and never for a
+ * command as their own message to that thread. Comments are marked sent only once that message is accepted, and never for a
  * message that was discarded or errored. One that dies later gives its comments back (`MockCommentUnsendHook`). A
  * held send is recorded on its comments, which are marked when its message is created (`MockCommentDeliveredHook`).
  * Neither mark reaches a comment a person edited, replied to or reopened after the send read it: it goes with the
@@ -60,13 +60,11 @@ export class MockCommentSendService {
   ) {}
 
   async send(scope: MockSendScope, mockId: string, options?: SendOptions): Promise<SendResult> {
-    // `sendThreadMessage` is the project's message route; no workspace door sends yet, so none may fall through to it.
-    if (scope.kind !== 'project') throw new MockException(404, 'mocks.notFound');
     const by = options?.mine ? options.actor : undefined;
     return this.sends.run(mockId, () => this.sendUnsent(scope, mockId, by));
   }
 
-  private async sendUnsent(scope: ProjectMockScope & { slug: string }, mockId: string, by?: Actor): Promise<SendResult> {
+  private async sendUnsent(scope: MockSendScope, mockId: string, by?: Actor): Promise<SendResult> {
     const mock = await this.reads.get(scope, mockId);
     if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
     if (mock.threadArchived) throw new ConflictAppException({}, 'threads.archived');
@@ -79,7 +77,7 @@ export class MockCommentSendService {
 
     const text = composeSendText(mock, await this.authored(open));
     const read = open.map(({ id, sendSeq }) => ({ id, sendSeq }));
-    const messageId = await this.deliver({ id: scope.projectId, slug: scope.slug }, mock, read, text);
+    const messageId = await this.deliver(scope, mock, read, text);
     const { sent, changed } = await this.markSent(scope, mock, read, messageId);
     if (sent > 0) {
       this.threadEvents.publish({ id: randomUUID(), threadId: mock.threadId, type: 'thread', at: new Date().toISOString() });
@@ -92,7 +90,7 @@ export class MockCommentSendService {
    * comes back as it is. It will never reach the agent: the text is sent again under an id that names it.
    */
   private async deliver(
-    project: SendingProject,
+    scope: MockSendScope,
     mock: { id: string; threadId: string },
     read: readonly CommentRead[],
     text: string,
@@ -100,7 +98,7 @@ export class MockCommentSendService {
     let deadId: string | undefined;
     for (let attempt = 0; attempt < SEND_ATTEMPTS; attempt += 1) {
       const clientMessageId = clientMessageIdOf(mock.id, text, read, deadId);
-      const { message } = await sendThreadMessage(this.routeGate, project, mock.threadId, { text, clientMessageId })
+      const { message } = await this.post(scope, mock.threadId, { text, clientMessageId })
         .catch(async (error: unknown) => {
           if (error instanceof ApprovalPending) {
             await this.comments.markPending(read, clientMessageId);
@@ -111,6 +109,13 @@ export class MockCommentSendService {
       deadId = message.id;
     }
     throw new MockException(409, 'mocks.sendDiscarded');
+  }
+
+  /** The message route of the thread behind this door. */
+  private post(scope: MockSendScope, threadId: string, message: SendMessageDto) {
+    return scope.kind === 'project'
+      ? sendThreadMessage(this.routeGate, { id: scope.projectId, slug: scope.slug }, threadId, message)
+      : sendWorkspaceThreadMessage(this.routeGate, threadId, message);
   }
 
   private async authored(comments: readonly UnsentCommentView[]) {
@@ -131,7 +136,7 @@ export class MockCommentSendService {
    * The audit entry holds ids and a count only: a body never reaches the audit log. Nothing marked, no entry.
    */
   private markSent(
-    scope: ProjectMockScope,
+    scope: MockSendScope,
     mock: { id: string; threadId: string },
     read: readonly CommentRead[],
     messageId: string,
@@ -147,7 +152,7 @@ export class MockCommentSendService {
       },
       ({ sent }) => (sent === 0 ? [] : {
         key: mockKey(scope, 'comment'), resourceType: 'mock', resourceId: mock.id,
-        projectId: auditProjectId(scope, { projectId: scope.projectId }),
+        projectId: scope.kind === 'project' ? auditProjectId(scope, scope) : null,
         summary: `sent ${sent} comments on mock ${mock.id} as message ${messageId}`,
       }),
     );

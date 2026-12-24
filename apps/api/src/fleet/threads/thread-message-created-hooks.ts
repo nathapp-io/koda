@@ -5,7 +5,7 @@ export type CreatedUserMessage = { threadId: string; messageId: string; clientMe
 export type ThreadMessageCreatedHook = (message: CreatedUserMessage) => Promise<void>;
 
 /**
- * How another module learns that a person's or agent's message was created in a project thread, without the thread
+ * How another module learns that a person's or agent's message was created in a thread, without the thread
  * modules depending on it. The producer calls `run` inside the transaction that creates the message, on every such
  * send, so a hook's writes commit or roll back with the message and a hook that fails therefore fails the send. A hook
  * must return without a query or a lock for a message that is not its own.

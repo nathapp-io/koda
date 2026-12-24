@@ -186,6 +186,8 @@ const gatedOperations = [
   ['post', '/api/threads/{id}/move'],
   ['post', '/api/threads/{id}/answer'],
   ['post', '/api/threads/{id}/approvals/{requestId}'],
+  // mock-workspace-threads: sending a workspace mock's comments, gated as the workspace message route is.
+  ['post', '/api/threads/{id}/mocks/{mockId}/comments/send'],
   ['post', '/api/fleet/enrollments'],
   // US-012 removed the PAT create and update routes; the rotate route keeps its redeem.
   ['post', '/api/projects/{slug}/vcs/webhook-secret/rotate'],
@@ -234,7 +236,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 174 gated operations', () => {
+describe('OpenAPI contract for 175 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -341,9 +343,9 @@ describe('OpenAPI contract for 174 gated operations', () => {
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 174 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 175 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(174);
+    expect(expected).toHaveLength(175);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });

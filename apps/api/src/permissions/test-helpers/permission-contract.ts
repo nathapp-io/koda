@@ -2,6 +2,7 @@ import { RequestMethod } from '@nestjs/common';
 import { GUARDS_METADATA, METHOD_METADATA } from '@nestjs/common/constants';
 import type { ModulesContainer } from '@nestjs/core';
 import { AssistantToolRegistry } from '../../fleet/assistant/assistant-tool.registry';
+import { CHAT_THREAD_KINDS } from '../../fleet/common/thread-jobs';
 import { APPROVAL_GATED_METADATA } from '../../approvals/route/approval-gated.decorator';
 import { PERMISSION_CATALOG, PENDING_SURFACE_KEYS, type PermissionCatalogEntry } from '../catalog';
 import { routeSurface } from '../route-surface';
@@ -165,9 +166,11 @@ export function collectPermissionDeclarations(
     }
   }
 
-  const tools = registry
-    .list()
-    .map((tool) => ({ tool: tool.descriptor.name, key: tool.key }));
+  // A `thread` tool asks a different key per thread kind, and declares each of them.
+  const tools = registry.list().flatMap((tool) =>
+    [...new Set([tool.key, ...CHAT_THREAD_KINDS.map((kind) => tool.keyFor?.(kind) ?? tool.key)])]
+      .map((key) => ({ tool: tool.descriptor.name, key })),
+  );
 
   return { routes, tools, systemWriters };
 }

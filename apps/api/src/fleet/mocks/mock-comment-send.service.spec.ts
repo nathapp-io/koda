@@ -530,11 +530,29 @@ describe('MockCommentSendService', () => {
     expect(text).not.toContain('change number 1');
   });
 
-  it('refuses a workspace scope as a missing mock, and never takes the project\'s message route', async () => {
-    const { service, comments, run } = world();
+  describe('through the workspace door', () => {
+    const WORKSPACE = { kind: 'workspace', userId: 'user-kl' } as const;
 
-    await expect(service.send({ kind: 'workspace', userId: 'user-kl' }, MOCK_ID)).rejects.toMatchObject({ prefix: 'mocks.notFound' });
-    expect(comments.openUnsent).not.toHaveBeenCalled();
-    expect(run).not.toHaveBeenCalled();
+    it('sends through the workspace thread\'s message route, and audits under the workspace key with no project', async () => {
+      const { service, state, run } = world();
+
+      expect(await service.send(WORKSPACE, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-1', changed: 0 });
+
+      expect(run).toHaveBeenCalledExactlyOnceWith({
+        key: 'thread.workspace.message.send', variant: 'rest:workspace-threads.message', projectId: null,
+        input: { id: 'thread-1', message: { text: expect.any(String), clientMessageId: expect.stringMatching(/^mock-send-/) } },
+      });
+      expect(state.audits).toEqual([expect.objectContaining({ key: 'mock.workspace.comment', projectId: null })]);
+      expect(state.events).toEqual([expect.objectContaining({ type: 'thread', threadId: 'thread-1' })]);
+    });
+
+    it('records a held send on its comments and passes the hold on', async () => {
+      const { service, comments, run } = world();
+      run.mockResolvedValueOnce({ status: 'pending', request: { id: 'approval-1' } } as never);
+
+      await expect(service.send(WORKSPACE, MOCK_ID)).rejects.toBeInstanceOf(ApprovalPending);
+      expect(comments.markPending).toHaveBeenCalledExactlyOnceWith(expect.any(Array), expect.stringMatching(/^mock-send-/));
+      expect(comments.markSent).not.toHaveBeenCalled();
+    });
   });
 });

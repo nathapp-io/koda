@@ -12,6 +12,7 @@ import { ProjectMembershipGuard } from '../../projects/project-membership.guard'
 import type { ProjectContext } from '../../projects/project-context';
 import { CreateMockCommentDto, EditMockCommentDto, MockCommentDto, ResolveMockCommentDto, SendMockCommentsDto, SendMockCommentsResultDto, parseSendMine } from './dto/mock-comment.dto';
 import { toMockActor } from './mock-actor';
+import { commentDeletePermissions } from './mock-comment-delete-permissions';
 import { MockCommentSendService } from './mock-comment-send.service';
 import { MockCommentsService } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
@@ -120,14 +121,9 @@ export class MockCommentsController {
     @CurrentProject() ctx: ProjectContext,
     @Principal() principal: KodaPrincipal,
   ): Promise<void> {
-    const projectId = ctx.project.id;
-    const scope = projectMockScope(projectId);
+    const scope = projectMockScope(ctx.project.id);
     await this.requireComment(scope, mockId, commentId);
-    const comment = await this.permissions.can(principal, 'mock.comment', { projectId });
-    const manage = await this.permissions.can(principal, 'mock.manage', { projectId });
-    // `not-owner` is an own-row manager: the service compares the thread's creator.
-    const manages = manage.allowed || manage.reason === 'not-owner' ? { canAny: manage.allowed } : undefined;
-    const permissions = { canComment: comment.allowed, manage: manages };
+    const permissions = await commentDeletePermissions(this.permissions, principal, scope);
     await this.comments.remove(toMockActor(principal), scope, commentId, permissions);
   }
 
