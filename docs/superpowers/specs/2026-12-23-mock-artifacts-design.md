@@ -232,7 +232,7 @@ What was built for feature 6, mocks in WORKSPACE threads; all are Claude's calls
 - **One viewer component**, `MockViewer.vue`, takes a `MockApi` that says where a mock lives and what it offers.
 
 **Privacy.** Only the thread's creator reaches a workspace thread's mocks, comments and content. A key alone is never
-enough, an admin's included. An agent's tools reach only the mocks of the thread they are called from. Every project
+enough, an admin's included. In a workspace thread, an agent's tools reach only that thread's mocks; a project thread's tools still reach its project's mocks by id, but never a workspace mock. Every project
 surface (lists, the Mocks page, the ticket card, project mock routes, the project audit log) answers a workspace mock
 as it answers a mock that does not exist.
 
