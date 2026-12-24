@@ -68,7 +68,7 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
   }
 
   async listOpenUnsent(mockId: string, limit: number, by?: MockCommentAuthor): Promise<MockCommentWithReplies[]> {
-    const theirs = by && [{ authorType: by.type, authorId: by.id }, { unsentByType: by.type, unsentById: by.id }];
+    const theirs = by && [{ authorType: by.type, authorId: by.id }, { lastActorType: by.type, lastActorId: by.id }];
     const rows = await this.db.mockComment.findMany({
       where: { ...OPEN, mockId, sentAt: null, ...(theirs && { OR: theirs }) },
       include: WITH_REPLIES,
@@ -153,8 +153,8 @@ function toComment(row: MockCommentRow): MockCommentRecord {
     sentAt: row.sentAt,
     pendingSendId: row.pendingSendId,
     sendSeq: row.sendSeq,
-    unsentByType: row.unsentByType,
-    unsentById: row.unsentById,
+    lastActorType: row.lastActorType,
+    lastActorId: row.lastActorId,
     createdAt: row.createdAt,
     editedAt: row.editedAt,
     deletedAt: row.deletedAt,

@@ -299,7 +299,7 @@ export class MockCommentsService {
 
 /** What a person's reply, edit or reopening records on the comment; an agent or the assistant records nothing. */
 function lastActedBy({ type, id }: CommentActor): MockCommentChanges {
-  return type === 'USER' ? { unsentByType: type, unsentById: id } : {};
+  return type === 'USER' ? { lastActorType: type, lastActorId: id } : {};
 }
 
 function checkedBody(raw: unknown): string {

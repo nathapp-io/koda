@@ -30,7 +30,7 @@ class FakeComments implements MockCommentRepository {
     this.nextId += 1;
     const created: MockCommentRecord = {
       ...row, id: `comment-${this.nextId}`, createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, this.nextId)),
-      resolvedAt: null, resolvedByType: null, resolvedById: null, sentAt: null, pendingSendId: null, unsentByType: null, unsentById: null, editedAt: null, deletedAt: null,
+      resolvedAt: null, resolvedByType: null, resolvedById: null, sentAt: null, pendingSendId: null, lastActorType: null, lastActorId: null, editedAt: null, deletedAt: null,
       sendSeq: 0,
     };
     this.rows = [...this.rows, created];
@@ -65,7 +65,7 @@ class FakeComments implements MockCommentRepository {
   async listOpenUnsent(mockId: string, limit: number, by?: { type: string; id: string }) {
     return this.open(mockId).filter((row) => row.sentAt === null)
       .filter((row) => !by || (row.authorType === by.type && row.authorId === by.id)
-        || (row.unsentByType === by.type && row.unsentById === by.id)).slice(0, limit).map((row) => this.withReplies(row));
+        || (row.lastActorType === by.type && row.lastActorId === by.id)).slice(0, limit).map((row) => this.withReplies(row));
   }
   async markSent(commentIds: readonly string[], sentMessageId: string, sentAt: Date) {
     this.rows = this.rows.map((row) =>
@@ -466,7 +466,7 @@ describe('MockCommentsService', () => {
     const SAM = { type: 'USER', id: 'user-sam' } as const;
     const AGENT = { type: 'AGENT', id: 'agent-1' } as const;
     const ASSISTANT = { type: 'ASSISTANT', id: 'user-sam' } as const;
-    const unsentBy = () => [repo.rows[0].unsentByType, repo.rows[0].unsentById];
+    const lastActor = () => [repo.rows[0].lastActorType, repo.rows[0].lastActorId];
     const reply = (actor: typeof KL | typeof SAM | typeof AGENT | typeof ASSISTANT, parentId: string) =>
       svc.create(actor, 'project-1', 'mock-1', { version: 1, body: 'reply', parentId });
     const never = () => svc.create(MEI, 'project-1', 'mock-1', { version: 1, body: 'never sent' });
@@ -479,7 +479,7 @@ describe('MockCommentsService', () => {
       expect(await idsFor(MEI)).toEqual([theirs.id]);
 
       await reply(SAM, theirs.id);
-      expect(unsentBy()).toEqual(['USER', SAM.id]);
+      expect(lastActor()).toEqual(['USER', SAM.id]);
       expect(await idsFor(KL)).toEqual([]);
       expect((await svc.openUnsent('project-1', 'mock-1', 10, SAM)).map((c) => c.id)).toEqual([theirs.id]);
     });
@@ -490,7 +490,7 @@ describe('MockCommentsService', () => {
 
       await svc.edit(MEI, 'project-1', own.id, 'reworded');
 
-      expect(unsentBy()).toEqual(['USER', MEI.id]);
+      expect(lastActor()).toEqual(['USER', MEI.id]);
     });
 
     it('keeps the person once the comment is sent, and carries it for them again if the message is lost', async () => {
@@ -498,7 +498,7 @@ describe('MockCommentsService', () => {
       await reply(KL, theirs.id);
 
       await svc.markSent([theirs.id], 'message-2', new Date());
-      expect(unsentBy()).toEqual(['USER', KL.id]);
+      expect(lastActor()).toEqual(['USER', KL.id]);
       await svc.unmarkForMessages(['message-2']);
 
       expect(await idsFor(KL)).toEqual([theirs.id]);
@@ -510,7 +510,7 @@ describe('MockCommentsService', () => {
 
       await reply(actor, theirs.id);
 
-      expect(unsentBy()).toEqual(['USER', KL.id]);
+      expect(lastActor()).toEqual(['USER', KL.id]);
     });
 
     it('records nothing for a reply to, or an edit of, a resolved comment', async () => {
@@ -520,7 +520,7 @@ describe('MockCommentsService', () => {
       await reply(KL, own.id);
       await svc.edit(MEI, 'project-1', own.id, 'reworded');
 
-      expect(unsentBy()).toEqual([null, null]);
+      expect(lastActor()).toEqual([null, null]);
     });
   });
 
@@ -646,7 +646,7 @@ describe('MockCommentsService', () => {
       await svc.edit(KL, 'project-1', id, 'Make it green');
 
       expect(stored(id)).toEqual({
-        ...before, body: 'Make it green', editedAt: expect.any(Date), unsentByType: 'USER', unsentById: KL.id,
+        ...before, body: 'Make it green', editedAt: expect.any(Date), lastActorType: 'USER', lastActorId: KL.id,
       });
     });
 

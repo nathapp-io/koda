@@ -565,9 +565,9 @@ describeIntegration('mock comment routes (PG)', () => {
     });
 
     describe('with mine, a comment the caller was the last to act on', () => {
-      const unsentBy = async (id: string) => {
+      const lastActor = async (id: string) => {
         const row = await prisma.mockComment.findUniqueOrThrow({ where: { id } });
-        return [row.unsentByType, row.unsentById];
+        return [row.lastActorType, row.lastActorId];
       };
       const textOf = async (res: request.Response) => (await prisma.chatMessage
         .findUniqueOrThrow({ where: { id: data<{ messageId: string }>(res).messageId } })).content;
@@ -584,7 +584,7 @@ describeIntegration('mock comment routes (PG)', () => {
       it('carries a comment the caller replied to, with its replies', async () => {
         const { theirs, unsent } = await sentByDev();
         await add({ body: 'Darker, please', parentId: theirs.id });
-        expect(await unsentBy(theirs.id)).toEqual(['USER', world.ids.dev]);
+        expect(await lastActor(theirs.id)).toEqual(['USER', world.ids.dev]);
 
         const res = await sendWith({ mine: true }).expect(200);
 
@@ -609,7 +609,7 @@ describeIntegration('mock comment routes (PG)', () => {
         const own = await add({ body: 'Make it blue' });
         await sendWith(undefined).expect(200);
         await add({ body: 'Which blue?', parentId: own.id }, meiToken);
-        expect(await unsentBy(own.id)).toEqual(['USER', meiId]);
+        expect(await lastActor(own.id)).toEqual(['USER', meiId]);
 
         const res = await sendWith({ mine: true }).expect(200);
 
@@ -641,7 +641,7 @@ describeIntegration('mock comment routes (PG)', () => {
         expect(await carriedFor(meiId)).toEqual([theirs.id]);
 
         await add({ body: 'Much darker', parentId: theirs.id }, world.tokens.root);
-        expect(await unsentBy(theirs.id)).toEqual(['USER', world.ids.root]);
+        expect(await lastActor(theirs.id)).toEqual(['USER', world.ids.root]);
         expect(await carriedFor(world.ids.dev)).toEqual([]);
         expect(await carriedFor(world.ids.root)).toEqual([theirs.id]);
         expect((await sendWith({ mine: true }).expect(409)).body.message).toContain('no open comments to send');

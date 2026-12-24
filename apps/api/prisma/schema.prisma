@@ -2011,8 +2011,8 @@ model MockComment {
   sentMessageId  String?
   pendingSendId  String?   // clientMessageId of a held send that carries the comment
   sendSeq        Int       @default(0) // times the comment returned to unsent; part of a send's client message id
-  unsentByType   String?   // last person who replied to, edited or reopened the comment (USER); kept after it is sent
-  unsentById     String?
+  lastActorType  String?   // last person who replied to, edited or reopened the comment (USER); kept after it is sent
+  lastActorId    String?
   createdAt      DateTime  @default(now())
   editedAt       DateTime?
   deletedAt      DateTime?

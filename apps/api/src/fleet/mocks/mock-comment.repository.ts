@@ -28,8 +28,8 @@ export interface MockCommentRecord {
   /** How often the comment has returned to unsent. */
   sendSeq: number;
   /** The last person who replied to, edited or reopened this comment; kept after it is sent. Null if nobody did. */
-  unsentByType: string | null;
-  unsentById: string | null;
+  lastActorType: string | null;
+  lastActorId: string | null;
   createdAt: Date;
   editedAt: Date | null;
   deletedAt: Date | null;
@@ -50,7 +50,7 @@ export type MockCommentChanges = Partial<
   Pick<
     MockCommentRecord,
     | 'body' | 'editedAt' | 'deletedAt' | 'resolvedAt' | 'resolvedByType' | 'resolvedById' | 'pendingSendId'
-    | 'unsentByType' | 'unsentById'
+    | 'lastActorType' | 'lastActorId'
   >
 >;
 
