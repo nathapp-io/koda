@@ -34,8 +34,8 @@ export interface MockLiveEdit {
   /** The switch turned itself off while saved comments were still to be sent. */
   turnedOff: Ref<boolean>
   toggle: (value: boolean) => void
-  /** To be called after the viewer's own create, reply, edit or reopen succeeded. */
-  saved: () => void
+  /** To be called after the viewer's own create, reply, edit or reopen succeeded, with the comment's or reply's id. */
+  saved: (id?: string) => void
 }
 
 /** Storage is optional (SSR and privacy modes may refuse it): the switch then lasts as long as the page. */
@@ -65,6 +65,8 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
   /** Turning off makes the answer of a send still in flight stale. */
   let generation = 0
   let inFlight = 0
+  /** What the viewer saved on this page; a save with no known id means "all of it sent" cannot be told. */
+  let savedIds: ReadonlySet<string | undefined> = new Set()
   /** A save can resolve after the page was left, which must start nothing. */
   let disposed = false
 
@@ -72,6 +74,13 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
     && deps.mock.value !== null && deps.mock.value.status !== 'ARCHIVED' && deps.mock.value.threadArchived === false)
 
   const unsent = (): string[] => unsentOf(deps.store.comments.value).map(entry => entry.id)
+  const pending = (): string[] =>
+    unsentOf(deps.store.comments.value).filter(entry => entry.pendingSend).map(entry => entry.id)
+
+  const nothingOfMineUnsent = (): boolean => savedIds.size > 0 && !savedIds.has(undefined)
+    && !unsentOf(deps.store.comments.value)
+      .flatMap(entry => [entry, ...entry.replies])
+      .some(entry => savedIds.has(entry.id))
 
   const dispatch = (event: LiveEvent): void => {
     if (disposed) return
@@ -87,9 +96,8 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
       return { type: 'sendDone', kind: 'undelivered', reason: t('fleet.mocks.send.undelivered') }
     }
     if (outcome.kind !== 'held') return { type: 'sendDone', kind: outcome.kind }
-    // The send has read the list again, so the covered comments are the ones marked now.
-    const pending = unsentOf(deps.store.comments.value).filter(entry => entry.pendingSend).map(entry => entry.id)
-    return { type: 'sendDone', kind: 'held', pending }
+    // The send has read the list again, so the covered comments are the ones marked now, unless that read failed.
+    return { type: 'sendDone', kind: 'held', pending: outcome.unread ? null : pending() }
   }
 
   const send = async (): Promise<void> => {
@@ -97,7 +105,10 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
     inFlight += 1
     const outcome = await deps.store.send({ mine: true })
     inFlight -= 1
-    if (started !== generation) return
+    if (started !== generation) {
+      if (outcome.kind !== 'sent' && inFlight === 0) dispatch({ type: 'staleSendFailed' })
+      return
+    }
     requestId.value = outcome.kind === 'held' ? outcome.requestId : null
     dispatch(done(outcome))
   }
@@ -149,7 +160,11 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
     if (state.value.on) void deps.readCost()
   }, { immediate: true })
 
-  watch(deps.store.comments, () => dispatch({ type: 'listRead', unsent: unsent() }))
+  // The list changes only when a read of it succeeded.
+  watch(deps.store.comments, () => {
+    dispatch({ type: 'listRead', unsent: unsent(), pending: pending() })
+    if (nothingOfMineUnsent()) dispatch({ type: 'nothingOfMineUnsent' })
+  })
 
   onMounted(() => { mounted.value = true })
   onBeforeUnmount(() => { disposed = true })
@@ -162,6 +177,9 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
     heldRequestId: computed(() => state.value.attempt === 'waitingApproval' ? requestId.value : null),
     turnedOff,
     toggle,
-    saved: () => dispatch({ type: 'saved' }),
+    saved: (id) => {
+      savedIds = new Set([...savedIds, id])
+      dispatch({ type: 'saved' })
+    },
   }
 }

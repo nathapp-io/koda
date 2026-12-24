@@ -213,6 +213,94 @@ describe('useMockLiveEdit', () => {
     expect(live.heldRequestId.value).toBeNull()
   })
 
+  test('keeps waiting when the list could not be read after a held answer, and captures from the next read', async () => {
+    const { live, send, comments, reread } = await setup()
+    send.mockResolvedValueOnce({ kind: 'held', requestId: 'req1', unread: true })
+    live.toggle(true)
+    live.saved()
+    await flush()
+    live.saved()
+    await reread()
+    await reread()
+    expect(live.status.value).toBe('waitingApproval')
+    expect(send).toHaveBeenCalledTimes(1)
+    comments.value = [pendingOne]
+    await flush()
+    await reread()
+    expect(live.status.value).toBe('waitingApproval')
+    comments.value = [gone]
+    await flush()
+    await reread()
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  /** A live send that left a message behind, over the viewer's saved comment `c1`. */
+  async function undelivered() {
+    const state = await setup()
+    state.send.mockResolvedValueOnce({ kind: 'undelivered' })
+    state.live.toggle(true)
+    state.comments.value = [comment('c1')]
+    await flush()
+    state.live.saved('c1')
+    await flush()
+    expect(state.live.status.value).toBe('undelivered')
+    return state
+  }
+
+  test('forgets an undelivered refusal once the saved comment has been sent', async () => {
+    const { live, comments, canSend } = await undelivered()
+    comments.value = [gone]
+    await flush()
+    expect(live.status.value).toBe('idle')
+    expect(live.refusal.value).toBeNull()
+    canSend.value = false
+    await flush()
+    expect(live.turnedOff.value).toBe(false)
+  })
+
+  test('keeps the refusal while a saved reply leaves its comment unsent', async () => {
+    const { live, comments, send } = await setup()
+    send.mockResolvedValueOnce({ kind: 'undelivered' })
+    live.toggle(true)
+    comments.value = [comment('c1', { replies: [comment('r1', { parentId: 'c1' })] })]
+    await flush()
+    live.saved('r1')
+    await flush()
+    comments.value = [...comments.value]
+    await flush()
+    expect(live.status.value).toBe('undelivered')
+  })
+
+  test('shows a comment held by a send that found nothing', async () => {
+    const { live, send } = await setup()
+    let release: (outcome: SendOutcome) => void = () => undefined
+    send.mockImplementationOnce(() => new Promise<SendOutcome>((resolve) => { release = resolve }))
+    live.toggle(true)
+    live.saved()
+    live.saved()
+    release({ kind: 'nothing' })
+    await flush()
+    expect(live.status.value).toBe('heldIdle')
+  })
+
+  test('stops assuming an open turn when the send from before off and on fails', async () => {
+    const { live, send, refresh, reread } = await setup()
+    let release: (outcome: SendOutcome) => void = () => undefined
+    send.mockImplementationOnce(() => new Promise<SendOutcome>((resolve) => { release = resolve }))
+    live.toggle(true)
+    live.saved()
+    live.toggle(false)
+    live.toggle(true)
+    live.saved()
+    expect(live.status.value).toBe('holding')
+    release({ kind: 'refused', error: 'late' })
+    await flush()
+    expect(live.status.value).toBe('heldIdle')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await reread()
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
   test('does not send twice when turned off and on while a send is in flight', async () => {
     const { live, send, reread } = await setup()
     send.mockImplementationOnce(() => new Promise<SendOutcome>(() => undefined))

@@ -23,6 +23,8 @@ const savedKey = computed(() => {
   if (props.status === 'refused') return 'fleet.mocks.live.saved'
   return props.status === 'undelivered' ? 'fleet.mocks.live.savedUntilNextSave' : null
 })
+const statusKey = computed(() =>
+  props.status === 'heldIdle' ? 'fleet.mocks.live.heldIdle' : `fleet.mocks.live.status.${props.status}`)
 </script>
 
 <template>
@@ -40,7 +42,7 @@ const savedKey = computed(() => {
         <p>{{ props.refusal }}</p>
         <p>{{ t(savedKey) }}</p>
       </template>
-      <p v-else>{{ t(`fleet.mocks.live.status.${props.status}`) }}</p>
+      <p v-else>{{ t(statusKey) }}</p>
     </div>
   </div>
   <p v-else-if="props.turnedOff" role="status" data-testid="mock-live-turned-off" class="text-sm text-muted-foreground">

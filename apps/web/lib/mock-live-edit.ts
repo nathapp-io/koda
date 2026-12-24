@@ -16,8 +16,13 @@ export interface LiveState {
   refusal: string | null
   /** The thread has a turn open, as far as known. A send counts as one until a re-read says otherwise. */
   turnOpen: boolean
-  /** The comments a held send covers that are still unsent; only meaningful while waiting for approval. */
-  awaiting: readonly string[]
+  /** `turnOpen` is only assumed, for a send from before the switch was turned off and on. */
+  turnAssumed: boolean
+  /**
+   * The comments a held send covers that are still unsent; null until a list read has named them. Only meaningful
+   * while waiting for approval.
+   */
+  awaiting: readonly string[] | null
 }
 
 export type LiveEvent =
@@ -28,12 +33,19 @@ export type LiveEvent =
   | { type: 'saved' }
   /** The mock was read again. `unsent` is the ids of the open unsent comments. */
   | { type: 'threadChanged'; turnOpen: boolean; unsent: readonly string[] }
-  /** The comments were read again. It can end an approval wait, but says nothing about the turn, so sends nothing. */
-  | { type: 'listRead'; unsent: readonly string[] }
+  /**
+   * The comments were read again. It can end an approval wait, but says nothing about the turn, so sends nothing.
+   * `pending`: the unsent comments a held request covers, for a wait that does not know them yet.
+   */
+  | { type: 'listRead'; unsent: readonly string[]; pending: readonly string[] }
+  /** A list read shows that nothing the viewer saved is still unsent. */
+  | { type: 'nothingOfMineUnsent' }
+  /** The last send made before the switch was turned off ended in something other than 'sent'. */
+  | { type: 'staleSendFailed' }
   | { type: 'sendDone'; kind: 'sent' | 'nothing' }
   | { type: 'sendDone'; kind: 'refused' | 'undelivered'; reason?: string }
-  /** `pending`: the comments the held request covers. */
-  | { type: 'sendDone'; kind: 'held'; pending: readonly string[] }
+  /** `pending`: the comments the held request covers; null when the list could not be read. */
+  | { type: 'sendDone'; kind: 'held'; pending: readonly string[] | null }
 
 export interface LiveStepResult {
   state: LiveState
@@ -41,10 +53,10 @@ export interface LiveStepResult {
   effect: 'send' | 'reread' | null
 }
 
-export type LiveStatus = 'idle' | 'working' | 'holding' | 'waitingApproval' | 'refused' | 'undelivered'
+export type LiveStatus = 'idle' | 'working' | 'holding' | 'heldIdle' | 'waitingApproval' | 'refused' | 'undelivered'
 
 export const LIVE_OFF: LiveState =
-  { on: false, held: false, attempt: 'idle', refusal: null, turnOpen: false, awaiting: [] }
+  { on: false, held: false, attempt: 'idle', refusal: null, turnOpen: false, turnAssumed: false, awaiting: [] }
 
 const stay = (state: LiveState): LiveStepResult => ({ state, effect: null })
 
@@ -53,7 +65,7 @@ const send = (state: LiveState): LiveStepResult =>
 
 /** A covered comment seen delivered, resolved or deleted is not waited for again, even if it returns to unsent. */
 function answered(state: LiveState, unsent: readonly string[]): LiveState {
-  if (state.attempt !== 'waitingApproval') return state
+  if (state.attempt !== 'waitingApproval' || state.awaiting === null) return state
   const awaiting = state.awaiting.filter(id => unsent.includes(id))
   return { ...state, awaiting, attempt: awaiting.length === 0 ? 'idle' : 'waitingApproval' }
 }
@@ -75,25 +87,44 @@ function saved(state: LiveState): LiveStepResult {
   return stay({ ...state, attempt: 'idle', refusal: null, held: true })
 }
 
+function listRead(state: LiveState, event: Extract<LiveEvent, { type: 'listRead' }>): LiveStepResult {
+  const uncaptured = state.attempt === 'waitingApproval' && state.awaiting === null
+  const next = answered(uncaptured ? { ...state, awaiting: event.pending } : state, event.unsent)
+  const ended = next.attempt !== state.attempt
+  return { state: next, effect: ended && next.held ? 'reread' : null }
+}
+
+/** A send in flight and an approval wait have their own endings. */
+function mineSent(state: LiveState): LiveState {
+  if (state.attempt === 'sending' || state.attempt === 'waitingApproval') return state
+  return { ...state, attempt: 'idle', held: false, refusal: null }
+}
+
+/** No turn comes of a send that failed, so what was held for it is decided on a fresh read. */
+function dropAssumedTurn(state: LiveState): LiveStepResult {
+  if (!state.turnAssumed) return stay(state)
+  return { state: { ...state, turnOpen: false, turnAssumed: false }, effect: state.held ? 'reread' : null }
+}
+
 export function liveStep(state: LiveState, event: LiveEvent): LiveStepResult {
   // The turn is a fact about the thread, so it is followed while off as well.
-  if (event.type === 'turnedOff') return stay({ ...LIVE_OFF, turnOpen: state.turnOpen })
+  if (event.type === 'turnedOff') return stay({ ...LIVE_OFF, turnOpen: state.turnOpen && !state.turnAssumed })
   if (event.type === 'turnedOn') {
-    return stay(state.on ? state : { ...LIVE_OFF, on: true, turnOpen: state.turnOpen || event.sendInFlight })
+    if (state.on) return stay(state)
+    const turnAssumed = event.sendInFlight && !state.turnOpen
+    return stay({ ...LIVE_OFF, on: true, turnOpen: state.turnOpen || event.sendInFlight, turnAssumed })
   }
   if (event.type === 'threadChanged') {
-    const read = { ...state, turnOpen: event.turnOpen }
+    const read = { ...state, turnOpen: event.turnOpen, turnAssumed: false }
     if (!read.on) return stay(read)
     const next = answered(read, event.unsent)
     const free = next.attempt === 'idle' || next.attempt === 'refused'
     return next.held && !next.turnOpen && free ? send(next) : stay(next)
   }
   if (!state.on) return stay(state)
-  if (event.type === 'listRead') {
-    const next = answered(state, event.unsent)
-    const ended = next.attempt !== state.attempt
-    return { state: next, effect: ended && next.held ? 'reread' : null }
-  }
+  if (event.type === 'listRead') return listRead(state, event)
+  if (event.type === 'nothingOfMineUnsent') return stay(mineSent(state))
+  if (event.type === 'staleSendFailed') return dropAssumedTurn(state)
   if (event.type === 'saved') return saved(state)
   // The answer of a send this switch no longer waits for changes nothing.
   return stay(state.attempt === 'sending' ? sendDone(state, event) : state)
@@ -102,5 +133,6 @@ export function liveStep(state: LiveState, event: LiveEvent): LiveStepResult {
 export function liveStatus(state: LiveState): LiveStatus {
   if (state.attempt === 'sending') return 'working'
   if (state.attempt !== 'idle') return state.attempt
-  return state.held && state.turnOpen ? 'holding' : 'idle'
+  if (!state.held) return 'idle'
+  return state.turnOpen ? 'holding' : 'heldIdle'
 }

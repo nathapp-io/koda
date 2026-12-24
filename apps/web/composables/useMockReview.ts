@@ -38,8 +38,8 @@ export function useMockReview(
   mockId: string,
   store: MockComments,
   version: Ref<number | null>,
-  /** Called when a comment, a reply, an edit or a reopen of the viewer's was saved. */
-  onSaved: () => void = () => undefined,
+  /** Called when a comment, a reply, an edit or a reopen of the viewer's was saved, with its id. */
+  onSaved: (id?: string) => void = () => undefined,
 ) {
   const { t } = useI18n()
   const { confirm } = useConfirm()
@@ -136,14 +136,14 @@ export function useMockReview(
   const run = async (
     key: string,
     call: () => Promise<WriteResult>,
-    done: () => void = () => undefined,
+    done: (saved: { id?: string }) => void = () => undefined,
   ): Promise<void> => {
     if (pendingIds.value.has(key)) return
     pendingIds.value = new Set([...pendingIds.value, key])
     error.value = null
     try {
       const result = await call()
-      if (result.ok) done()
+      if (result.ok) done(result)
       else error.value = result.error
     } finally {
       pendingIds.value = new Set([...pendingIds.value].filter(entry => entry !== key))
@@ -157,9 +157,9 @@ export function useMockReview(
     if (!draft || !body || shown === null) return Promise.resolve()
     const on = draft.anchor ? draft.version : shown
     commenting.value = false
-    return run(COMPOSER, () => store.create({ version: on, anchor: draft.anchor, body }), () => {
+    return run(COMPOSER, () => store.create({ version: on, anchor: draft.anchor, body }), ({ id }) => {
       composer.value = null
-      onSaved()
+      onSaved(id)
     })
   }
 
@@ -175,17 +175,17 @@ export function useMockReview(
 
   const submitReply = (id: string): Promise<void> => {
     const body = replyDrafts.value[id]?.trim()
-    const done = (): void => { setReplyDraft(id, null); onSaved() }
+    const done = (): void => { setReplyDraft(id, null); onSaved(id) }
     return body ? run(id, () => store.reply(id, body), done) : Promise.resolve()
   }
   const submitEdit = (id: string): Promise<void> => {
     const body = editDrafts.value[id]?.trim()
-    const done = (): void => { setEditDraft(id, null); onSaved() }
+    const done = (): void => { setEditDraft(id, null); onSaved(id) }
     return body ? run(id, () => store.edit(id, body), done) : Promise.resolve()
   }
   // Reopening leaves a comment to send; resolving does not.
   const resolve = (id: string, resolved: boolean): Promise<void> =>
-    run(id, () => store.setResolved(id, resolved), resolved ? undefined : onSaved)
+    run(id, () => store.setResolved(id, resolved), resolved ? undefined : () => onSaved(id))
   const remove = async (id: string): Promise<void> => {
     const confirmed = await confirm({
       title: t('fleet.mocks.comments.deleteTitle'),

@@ -9,13 +9,15 @@ import { pendingApproval, type ApprovalRequestSummary } from '~/lib/approval-req
 import { unsentOf } from '~/lib/mock-comment-view'
 import type { MockAnchor, MockCommentDto } from '~/lib/mock-comment-types'
 
-export type WriteResult = { ok: true } | { ok: false; error: string }
+/** `id` is the comment a create or a reply made. */
+export type WriteResult = { ok: true; id?: string } | { ok: false; error: string }
 
 export type SendOutcome =
   | { kind: 'sent'; n: number }
   /** The message died before the comments were marked: nothing reached the agent. */
   | { kind: 'undelivered' }
-  | { kind: 'held'; requestId: string }
+  /** `unread`: the list could not be read afterwards, so it does not show what the request covers. */
+  | { kind: 'held'; requestId: string; unread?: true }
   | { kind: 'nothing' }
   | { kind: 'refused'; error: string }
 
@@ -50,35 +52,44 @@ export function useMockComments(slug: string, mockId: string): MockComments {
   const state = ref<'loading' | 'ready' | 'error'>('loading')
   // Only the newest read may change the list.
   let seq = 0
-  let newest: Promise<void> = Promise.resolve()
+  let newest: Promise<boolean> = Promise.resolve(true)
 
-  const read = async (mine: number): Promise<void> => {
+  /** Whether the list now shows what the server had. */
+  const read = async (mine: number): Promise<boolean> => {
     try {
       const loaded = await $api.get<MockCommentDto[]>(path)
       // An overtaken read ends with the newer one, so whoever awaits it sees a current list.
       if (mine !== seq) return newest
       comments.value = loaded
       state.value = 'ready'
+      return true
     } catch {
       if (mine !== seq) return newest
       // A failed re-read keeps what is on screen.
       if (state.value !== 'ready') state.value = 'error'
+      return false
     }
   }
 
-  const load = (): Promise<void> => {
+  const reload = (): Promise<boolean> => {
     newest = read(++seq)
     return newest
   }
 
+  const load = async (): Promise<void> => {
+    await reload()
+  }
+
   const write = async (call: () => Promise<unknown>): Promise<WriteResult> => {
+    let answer: unknown
     try {
-      await call()
+      answer = await call()
     } catch (error) {
       return { ok: false, error: extractApiError(error) }
     }
     await load()
-    return { ok: true }
+    const id = (answer as { id?: unknown } | null | undefined)?.id
+    return typeof id === 'string' ? { ok: true, id } : { ok: true }
   }
 
   const send = async (options?: MockSendOptions): Promise<SendOutcome> => {
@@ -89,8 +100,8 @@ export function useMockComments(slug: string, mockId: string): MockComments {
       // The send is a thread message, so it is held under that route's key.
       if (pendingApproval(answer, 'thread.message.send')) {
         // The covered comments now say `pendingSend`.
-        await load()
-        return { kind: 'held', requestId: answer.id }
+        const listed = await reload()
+        return { kind: 'held', requestId: answer.id, ...(listed ? {} : { unread: true as const }) }
       }
       await load()
       if (answer.sent > 0) return { kind: 'sent', n: answer.sent }

@@ -107,6 +107,20 @@ describe('useMockComments', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  test('a held send whose reload failed says the list was not read', async () => {
+    const { api, post, get } = setup()
+    await api.load()
+    post.mockResolvedValueOnce({ id: 'req1', permissionKey: 'thread.message.send', status: 'pending' })
+    get.mockRejectedValueOnce(apiError(500))
+    expect(await api.send()).toEqual({ kind: 'held', requestId: 'req1', unread: true })
+  })
+
+  test('a create answers the new comment id', async () => {
+    const { api, post } = setup()
+    post.mockResolvedValueOnce({ id: 'c9' })
+    expect(await api.create({ version: 2, body: 'hi', anchor: null })).toEqual({ ok: true, id: 'c9' })
+  })
+
   test('a held send reloads, so the pending flags show', async () => {
     const { api, post, setList } = setup()
     await api.load()

@@ -61,6 +61,7 @@ describe('MockLiveSwitch', () => {
     ['working', 'Sending…'],
     ['holding', 'The agent is working. Your comments will be sent when it finishes.'],
     ['waitingApproval', 'Waiting for approval before your comments are sent.'],
+    ['heldIdle', 'Your comments will be sent after the next change in the thread.'],
   ])('says what is happening while %s', (status, line) => {
     expect(textAt(mount({ on: true, status }), 'mock-live-status')).toBe(line)
   })
