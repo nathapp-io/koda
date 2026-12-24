@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { DropdownMenuContent, DropdownMenuPortal, type DropdownMenuContentProps } from 'radix-vue'
+import { leaveFocusInDialog } from '~/lib/menu-dialog-focus'
 import { cn } from '~/lib/utils'
 
 // The root is the portal, which would drop the listeners (close-auto-focus among them) meant for the content.
@@ -21,6 +22,7 @@ const props = withDefaults(defineProps<DropdownMenuContentProps & { class?: stri
         props.class
       )"
       v-bind="{ ...$attrs, ...props, class: undefined }"
+      @close-auto-focus="leaveFocusInDialog"
     >
       <slot />
     </DropdownMenuContent>
