@@ -1296,7 +1296,17 @@ describe('mock viewer page: follow latest', () => {
     expect(restores(state)).toEqual([{ x: 0, y: 450 }])
   })
 
-  test('does not carry a position past a followed version that never scrolled', async () => {
+  test('keeps the position when a newer version arrives before the followed one is ready', async () => {
+    const state = await page()
+    await frameReady(state)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await state.arrive(5)
+    await frameReady(state)
+    expect(restores(state)).toEqual([{ x: 0, y: 450 }])
+  })
+
+  test('keeps the position until the followed version reports one of its own', async () => {
     const state = await page()
     await frameReady(state)
     await scrolled(state, 450)
@@ -1304,7 +1314,21 @@ describe('mock viewer page: follow latest', () => {
     await frameReady(state)
     await state.arrive(5)
     await frameReady(state)
-    expect(restores(state)).toEqual([{ x: 0, y: 450 }])
+    await scrolled(state, 0)
+    await state.arrive(6)
+    await frameReady(state)
+    expect(restores(state)).toEqual([{ x: 0, y: 450 }, { x: 0, y: 450 }, { x: 0, y: 0 }])
+  })
+
+  test('does not carry a followed position past a version chosen by hand', async () => {
+    const state = await page()
+    await frameReady(state)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await choose(state.app, '2')
+    await state.arrive(5)
+    await frameReady(state)
+    expect(restores(state)).toEqual([])
   })
 
   test.each<[string, (state: Viewer) => Promise<void>]>([
@@ -1422,6 +1446,35 @@ describe('mock viewer page: follow latest', () => {
     expect(byTestId(app, 'mock-live-follow-waiting')).toBeDefined()
     await fire(app, testid, 'onBlur')
     expect(shown(app)).toBe('4')
+  })
+
+  const editUntouched: Act = async app => click(byTestId(app, 'mock-comment-edit'))
+
+  test('an edit box left as the comment reads does not hold a new version', async () => {
+    const { app, arrive } = await page()
+    await editUntouched(app)
+    await arrive(4)
+    expect(shown(app)).toBe('4')
+    expect(maybe(app, 'mock-live-follow-waiting')).toBeUndefined()
+  })
+
+  test('a focused edit box holds a new version although nothing was changed', async () => {
+    const { app, arrive } = await page()
+    await editUntouched(app)
+    await fire(app, 'mock-edit-input', 'onFocus')
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+    await fire(app, 'mock-edit-input', 'onBlur')
+    expect(shown(app)).toBe('4')
+  })
+
+  test('a changed edit box holds a new version after the focus leaves', async () => {
+    const { app, arrive } = await page()
+    await editing(app)
+    await fire(app, 'mock-edit-input', 'onFocus')
+    await fire(app, 'mock-edit-input', 'onBlur')
+    await arrive(4)
+    expect(shown(app)).toBe('3')
   })
 
   test('a box with text holds a new version after the focus leaves', async () => {

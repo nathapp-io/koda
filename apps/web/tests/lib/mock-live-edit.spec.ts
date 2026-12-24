@@ -18,6 +18,7 @@ const unlisted = (...recorded: string[]): LiveEvent => ({ type: 'sendDone', kind
 const staleHeld = (...recorded: string[]): LiveEvent => ({ type: 'staleSendHeld', recorded })
 const mineGone: LiveEvent = { type: 'nothingOfMineUnsent' }
 const staleFailed: LiveEvent = { type: 'staleSendFailed' }
+const staleSent: LiveEvent = { type: 'staleSendSent' }
 const offOnInFlight: LiveEvent[] = [{ type: 'turnedOff' }, { type: 'turnedOn', sendInFlight: true }]
 const done = (kind: 'sent' | 'nothing' | 'refused' | 'undelivered', reason?: string): LiveEvent =>
   ({ type: 'sendDone', kind, reason })
@@ -116,11 +117,26 @@ describe('liveStep', () => {
     expect(result.sends).toBe(2)
   })
 
-  test('on again while the earlier send is in flight, a save is held until the first re-read', () => {
-    const again = run([on, saved, { type: 'turnedOff' }, { type: 'turnedOn', sendInFlight: true }, saved])
+  test('on again while the earlier send is unanswered, saves are held whatever the re-reads say', () => {
+    const again = run([on, saved, ...offOnInFlight, saved])
     expect(again.sends).toBe(1)
-    expect(again.state).toMatchObject({ held: true, turnOpen: true })
-    expect(run([turn(false)], again.state).sends).toBe(1)
+    const reread = run([turn(false), saved, turn(true), turn(false), turn(false)], again.state)
+    expect(reread.sends).toBe(0)
+    expect(reread.state).toMatchObject({ held: true, staleSend: true, turnOpen: false })
+    expect(liveStatus(reread.state)).toBe('working')
+  })
+
+  test('an earlier send that delivered counts as a turn until the next re-read, then what was held goes once', () => {
+    const blocked = run([on, saved, ...offOnInFlight, saved, turn(false)]).state
+    const step = liveStep(blocked, staleSent)
+    expect(step.effect).toBe('reread')
+    expect(step.state).toMatchObject({ held: true, staleSend: false, turnOpen: true })
+    expect(run([turn(false), turn(false)], step.state).sends).toBe(1)
+  })
+
+  test('an earlier send that delivered with nothing held asks for nothing', () => {
+    const again = run([on, saved, ...offOnInFlight]).state
+    expect(liveStep(again, staleSent)).toMatchObject({ effect: null, state: { staleSend: false, turnOpen: true } })
   })
 
   test('a send that left a message behind waits for the next save, not the next thread change', () => {
@@ -208,28 +224,13 @@ describe('liveStep', () => {
     const again = run([on, saved, ...offOnInFlight, saved]).state
     const waiting = run([staleHeld('a'), saved, turn(false, ['a', 'b']), saved], again)
     expect(waiting.sends).toBe(0)
-    expect(waiting.state).toMatchObject({ attempt: 'waitingApproval', held: true, awaiting: null, turnAssumed: false })
+    expect(waiting.state).toMatchObject({ attempt: 'waitingApproval', held: true, awaiting: null, staleSend: false })
     const delivered = run([listed(['b'], [])], waiting.state)
     expect(run([turn(false, ['b']), turn(false, ['b'])], delivered.state).sends).toBe(1)
   })
 
-  test('the assumed turn is kept when the earlier send is held', () => {
-    const again = run([on, saved, ...offOnInFlight, saved]).state
-    expect(liveStep(again, staleHeld('a'))).toMatchObject({ effect: null, state: { turnOpen: true, turnAssumed: true } })
-  })
-
-  test('an earlier send held while a later one is in flight: the wait wins, and the later save is kept', () => {
-    const sending = run([on, saved, ...offOnInFlight, turn(false), saved])
-    expect(sending.state.attempt).toBe('sending')
-    const waiting = run([staleHeld('a')], sending.state)
-    expect(waiting.state).toMatchObject({ attempt: 'waitingApproval', held: true })
-    expect(run([done('sent'), turn(false, ['a'])], waiting.state).sends).toBe(0)
-  })
-
-  test('an earlier send held changes nothing while off, or while already waiting', () => {
+  test('an earlier send held changes nothing while off', () => {
     expect(run([staleHeld('a')]).state).toBe(LIVE_OFF)
-    const waiting = run([on, saved, heldFor('b')]).state
-    expect(liveStep(waiting, staleHeld('a')).state).toBe(waiting)
   })
 
   test.each([
@@ -255,26 +256,23 @@ describe('liveStep', () => {
     expect(liveStatus(result.state)).toBe('heldIdle')
   })
 
-  test.each(['refused', 'undelivered', 'nothing'] as const)(
-    'a send from before off and on that ends %s drops the assumed turn', (kind) => {
-      const again = run([on, saved, ...offOnInFlight, saved]).state
-      expect(liveStatus(again)).toBe('holding')
-      const step = liveStep(again, staleFailed)
-      expect(step.effect).toBe('reread')
-      expect(step.state).toMatchObject({ held: true, turnOpen: false })
-      expect(liveStatus(step.state)).toBe('heldIdle')
-      expect(run([done(kind), turn(false)], step.state).sends).toBe(1)
-    })
-
-  test('a turn the thread really has is not dropped by a failed earlier send', () => {
-    const seen = run([on, saved, ...offOnInFlight, saved, turn(true)]).state
-    expect(liveStep(seen, staleFailed).state).toBe(seen)
-    const open = run([on, turn(true), { type: 'turnedOff' }, { type: 'turnedOn', sendInFlight: true }]).state
-    expect(liveStep(open, staleFailed).state).toBe(open)
+  test('a failed earlier send ends the hold on a fresh read, then what was held goes once', () => {
+    const again = run([on, saved, ...offOnInFlight, saved]).state
+    const step = liveStep(again, staleFailed)
+    expect(step.effect).toBe('reread')
+    expect(step.state).toMatchObject({ held: true, staleSend: false, turnOpen: false })
+    expect(liveStatus(step.state)).toBe('heldIdle')
+    expect(run([turn(false), turn(false)], step.state).sends).toBe(1)
   })
 
-  test('turning off again forgets an assumed turn', () => {
-    const result = run([on, saved, ...offOnInFlight, { type: 'turnedOff' }, on, saved])
+  test('a turn the thread really has outlasts a failed earlier send', () => {
+    const seen = run([on, saved, ...offOnInFlight, saved, turn(true)]).state
+    expect(liveStatus(seen)).toBe('holding')
+    expect(liveStep(seen, staleFailed).state.turnOpen).toBe(true)
+  })
+
+  test('turning off again, with the earlier send answered, sends on the next save', () => {
+    const result = run([on, saved, ...offOnInFlight, staleFailed, { type: 'turnedOff' }, on, saved])
     expect(result.sends).toBe(2)
   })
 
@@ -317,7 +315,7 @@ function anyEvent(next: () => number, flights: Flights): LiveEvent {
     () => turn(next() < 0.4, ids()), () => turn(false, ids()), () => turn(false, ids()),
     () => listed(ids(), ids()),
     () => mineGone,
-    ...(flights.stale > 0 ? [() => staleFailed, () => staleHeld(...ids())] : []),
+    ...(flights.stale > 0 ? [() => staleFailed, () => staleSent, () => staleHeld(...ids())] : []),
     ...(flights.current ? [...answers, ...answers] : []),
     // Turning off with a send in flight, and on again, is what makes an earlier send.
     ...(flights.current ? [() => ({ type: 'turnedOff' }) as LiveEvent, () => ({ type: 'turnedOff' }) as LiveEvent] : []),
@@ -347,7 +345,7 @@ describe('liveStep over random sequences', () => {
     let sends = 0
     let waits = 0
     let staleWaits = 0
-    for (let seed = 1; seed <= 500; seed += 1) {
+    for (let seed = 1; seed <= 1000; seed += 1) {
       const next = random(seed)
       let state = LIVE_OFF
       /** A save no successful send is known to have carried, and one made since the last send was asked for. */
@@ -364,12 +362,12 @@ describe('liveStep over random sequences', () => {
           unsentSave = false
           flights = { current: false, stale: flights.stale + (flights.current ? 1 : 0) }
         }
-        if (event.type === 'staleSendFailed') flights = { ...flights, stale: flights.stale - 1 }
+        if (event.type === 'staleSendFailed' || event.type === 'staleSendSent') {
+          flights = { ...flights, stale: flights.stale - 1 }
+        }
         if (event.type === 'staleSendHeld') {
           flights = { ...flights, stale: flights.stale - 1 }
-          if (before.on && wait === null) {
-            // The send in flight is no longer waited for: its answer will come as an earlier one.
-            flights = { current: false, stale: flights.stale + (flights.current ? 1 : 0) }
+          if (before.on) {
             wait = { ids: null, recorded: event.recorded }
             staleWaits += 1
           }
@@ -390,6 +388,7 @@ describe('liveStep over random sequences', () => {
         }
         if (effect === 'send') {
           sends += 1
+          expect([at, 'unanswered earlier send', flights.stale]).toEqual([at, 'unanswered earlier send', 0])
           expect([at, flights.current]).toEqual([at, false])
           expect([at, wait]).toEqual([at, null])
           expect([at, before.on && after.on]).toEqual([at, true])
@@ -399,7 +398,9 @@ describe('liveStep over random sequences', () => {
         }
         state = after
         if (state.on && state.attempt === 'idle' && state.held) {
-          expect([at, liveStep(state, turn(false)).effect]).toEqual([at, 'send'])
+          // Held for an earlier send, its answer asks for the read that sends; otherwise the read itself does.
+          const [after, wanted] = flights.stale > 0 ? [staleFailed, 'reread'] : [turn(false), 'send']
+          expect([at, liveStep(state, after as LiveEvent).effect]).toEqual([at, wanted])
         }
       }
     }

@@ -1,7 +1,8 @@
 /**
  * Koda's own script inside the frame. It does four things: cancels link clicks, picks an element in comment mode,
- * draws numbered pins, and says where the document is scrolled, or scrolls it there once when asked. It talks to the page only through `postMessage` (`lib/mock-frame-protocol.ts`, whose
- * shapes and anchor rules it repeats, since it cannot import).
+ * draws numbered pins, and says where the document is scrolled, or scrolls it there once when asked. It talks to the
+ * page only through `postMessage` (`lib/mock-frame-protocol.ts`, whose shapes and anchor rules it repeats, since it
+ * cannot import).
  *
  * The mock's own script shares this document. So the helper is its first script, captures every DOM function and
  * accessor it needs before the mock can replace one, uses no array, string or regex method it did not capture, and

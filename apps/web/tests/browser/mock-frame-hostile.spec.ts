@@ -214,6 +214,8 @@ test('a flood of forged scroll messages neither stops the page nor gets past the
   const kept = await keptScrolls(page)
   expect(sent).toBeGreaterThan(100)
   expect(kept.length).toBeGreaterThanOrEqual(10)
+  // About one second of flood: at most two windows of ten.
+  expect(kept.length).toBeLessThanOrEqual(20)
   // Ten in any second: no eleventh sits within a second of the first of the ten before it.
   const spans = kept.slice(10).map((entry, index) => entry.at - (kept[index]?.at ?? 0))
   expect(spans.every(span => span >= 1000)).toBe(true)

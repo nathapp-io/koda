@@ -37,8 +37,9 @@ const { mock, version, html, state, newVersion, follow, followHeld, followWaitin
     if (!followed) position = null
   },
 })
-// A newly shown document has not been scrolled. Between versions, while there is none, the last position stands.
-watch(html, (next) => { if (next) position = null })
+// A newly shown document is where it is about to be restored to until it reports for itself, so a version that
+// follows before then carries the position on. Between versions, while there is none, the last position stands.
+watch(html, (next) => { if (next) position = restoreScroll.value })
 const threadId = computed(() => mock.value?.threadId ?? null)
 /** An older API omits the field: nothing is named, which is the default. */
 const targetIds = computed(() => mock.value?.targetRepoIds ?? [])

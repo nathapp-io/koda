@@ -67,7 +67,8 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
   const turnedOff = ref(false)
   /** Turning off makes the answer of a send still in flight stale. */
   let generation = 0
-  let inFlight = 0
+  /** At most one live send is unanswered at a time: the rules send nothing until an earlier one is. */
+  let inFlight = false
   /** What the viewer saved on this page; a save with no known id means "all of it sent" cannot be told. */
   let savedIds: ReadonlySet<string | undefined> = new Set()
   /** A save can resolve after the page was left, which must start nothing. */
@@ -114,9 +115,9 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
   const send = async (): Promise<void> => {
     const started = generation
     const recorded = recordedNow()
-    inFlight += 1
+    inFlight = true
     const outcome = await deps.store.send({ mine: true })
-    inFlight -= 1
+    inFlight = false
     if (started !== generation) {
       stale(outcome, recorded)
       return
@@ -128,13 +129,11 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
   /** The answer of a send made before the switch was turned off. */
   const stale = (outcome: SendOutcome, recorded: string[]): void => {
     if (outcome.kind === 'held') {
-      if (!state.value.on || state.value.attempt === 'waitingApproval') return
-      // A send still in flight is no longer waited for, so its answer must not pass for a later send's.
-      if (state.value.attempt === 'sending') generation += 1
+      if (!state.value.on) return
       requestId.value = outcome.requestId
       dispatch({ type: 'staleSendHeld', recorded })
-    } else if (outcome.kind !== 'sent' && inFlight === 0) {
-      dispatch({ type: 'staleSendFailed' })
+    } else {
+      dispatch({ type: outcome.kind === 'sent' ? 'staleSendSent' : 'staleSendFailed' })
     }
   }
 
@@ -152,7 +151,7 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
 
   const turnOn = (): void => {
     turnedOff.value = false
-    dispatch({ type: 'turnedOn', sendInFlight: inFlight > 0 })
+    dispatch({ type: 'turnedOn', sendInFlight: inFlight })
     void deps.readCost()
   }
 

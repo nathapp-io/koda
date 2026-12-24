@@ -284,22 +284,37 @@ describe('useMockLiveEdit', () => {
     expect(live.status.value).toBe('heldIdle')
   })
 
-  test('stops assuming an open turn when the send from before off and on fails', async () => {
-    const { live, send, refresh, reread } = await setup()
+  /** A send left unanswered across off and on, then another save with no open turn. */
+  async function unanswered() {
+    const state = await setup()
     let release: (outcome: SendOutcome) => void = () => undefined
-    send.mockImplementationOnce(() => new Promise<SendOutcome>((resolve) => { release = resolve }))
-    live.toggle(true)
-    live.saved()
-    live.toggle(false)
-    live.toggle(true)
-    live.saved()
-    expect(live.status.value).toBe('holding')
-    release({ kind: 'refused', error: 'late' })
-    await flush()
-    expect(live.status.value).toBe('heldIdle')
+    state.send.mockImplementationOnce(() => new Promise<SendOutcome>((resolve) => { release = resolve }))
+    state.live.toggle(true)
+    state.live.saved()
+    state.live.toggle(false)
+    state.live.toggle(true)
+    state.live.saved()
+    await state.reread()
+    await state.reread()
+    return { ...state, answer: async (outcome: SendOutcome) => { release(outcome); await flush() } }
+  }
+
+  test.each<[string, SendOutcome]>([
+    ['was delivered', { kind: 'sent', n: 1 }],
+    ['found nothing', { kind: 'nothing' }],
+    ['was refused', { kind: 'refused', error: 'late' }],
+    ['was undelivered', { kind: 'undelivered' }],
+  ])('sends nothing until the send from before off and on %s, then what was saved once', async (_name, outcome) => {
+    const { live, send, refresh, reread, answer } = await unanswered()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(live.status.value).toBe('working')
+    await answer(outcome)
     expect(refresh).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledTimes(1)
+    await reread()
     await reread()
     expect(send).toHaveBeenCalledTimes(2)
+    expect(live.status.value).toBe('idle')
   })
 
   test('waits for approval when the send from before off and on is held, then sends the later save once', async () => {
@@ -366,19 +381,6 @@ describe('useMockLiveEdit', () => {
     await reread()
     expect(live.status.value).toBe('waitingApproval')
     expect(send).toHaveBeenCalledTimes(1)
-  })
-
-  test('does not send twice when turned off and on while a send is in flight', async () => {
-    const { live, send, reread } = await setup()
-    send.mockImplementationOnce(() => new Promise<SendOutcome>(() => undefined))
-    live.toggle(true)
-    live.saved()
-    live.toggle(false)
-    live.toggle(true)
-    live.saved()
-    expect(send).toHaveBeenCalledTimes(1)
-    await reread()
-    expect(send).toHaveBeenCalledTimes(2)
   })
 
   test('sends nothing for a save that resolves after the page was left', async () => {

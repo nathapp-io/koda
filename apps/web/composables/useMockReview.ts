@@ -71,10 +71,15 @@ export function useMockReview(
   const allPending = computed(() => waiting.value && pendingUnsent.value.length === unsent.value.length)
   const saving = computed(() => pendingIds.value.has(COMPOSER))
   const busy = computed(() => sending.value || pendingIds.value.size > 0)
-  /** A box holds what was typed into it, or has the focus. An empty one left alone does not count. */
-  const inUse = (kind: DraftKind, drafts: Drafts, id: string): boolean => {
+  /**
+   * A box holds text the person typed, or has the focus. `saved` is what it opened with: an edit box starts with the
+   * comment's text. An empty box, or one left as it opened, does not count.
+   */
+  const inUse = (kind: DraftKind, drafts: Drafts, id: string, saved = ''): boolean => {
     const draft = drafts[id]
-    return draft !== undefined && (draft.trim() !== '' || focusedBox.value === `${kind}:${id}`)
+    if (draft === undefined) return false
+    const typed = draft.trim()
+    return focusedBox.value === `${kind}:${id}` || (typed !== '' && typed !== saved.trim())
   }
   /**
    * The person is in the middle of a comment: picking its element, with the composer open, or in a reply or edit box.
@@ -86,7 +91,7 @@ export function useMockReview(
     const replying = shown.some(entry => inUse('reply', replyDrafts.value, entry.id))
     return replying || store.comments.value
       .flatMap(entry => [entry, ...entry.replies])
-      .some(entry => !entry.deleted && inUse('edit', editDrafts.value, entry.id))
+      .some(entry => !entry.deleted && inUse('edit', editDrafts.value, entry.id, entry.body))
   })
 
   watch(waiting, (value) => {
