@@ -80,3 +80,23 @@ describe('MockLiveSwitch', () => {
     expect(at(mount({ on: true }), 'mock-live-cost')).toBeUndefined()
   })
 })
+
+describe('MockLiveSwitch: follow latest', () => {
+  test('is offered only while live edit is on, and emits the choice', () => {
+    expect(at(mount(), 'mock-live-follow')).toBeUndefined()
+    app?.unmount()
+    const mounted = mount({ on: true, follow: true })
+    expect(mounted.text()).toContain('Follow latest version')
+    expect(at(mounted, 'mock-live-follow')?.props.checked).toBe(true)
+    const update = at(mounted, 'mock-live-follow')?.props['onUpdate:checked'] as (value: boolean) => void
+    update(false)
+    expect(mounted.emitted('follow')).toEqual([[false]])
+  })
+
+  test('says which version waits for the comment being written', () => {
+    expect(textAt(mount({ on: true, waitingVersion: 4 }), 'mock-live-follow-waiting'))
+      .toBe('v4 is ready. It will be shown when you finish this comment.')
+    app?.unmount()
+    expect(at(mount({ on: true }), 'mock-live-follow-waiting')).toBeUndefined()
+  })
+})

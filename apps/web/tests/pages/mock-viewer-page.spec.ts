@@ -1214,3 +1214,147 @@ describe('mock viewer page: live edit', () => {
     expect(app.textOf(byTestId(app, 'mock-send-notice'))).toBe('Sent 1 comment to the thread.')
   })
 })
+
+describe('mock viewer page: follow latest', () => {
+  const upTo = (n: number): MockDto =>
+    mockDto(Array.from({ length: n }, (_, i) => version(n - i)))
+  const threeLive = (): MockDto => upTo(3)
+
+  const flip = async (app: Mounted, id: string, value: boolean): Promise<void> => {
+    (byTestId(app, id).props['onUpdate:checked'] as (v: boolean) => void)(value)
+    await flush()
+  }
+  async function page(setup: Setup = {}, liveOn = true) {
+    const state = await mountPage({ dto: threeLive, comments: [openComment('c1')], ...setup })
+    if (liveOn) await flip(state.app, 'mock-live-switch', true)
+    const arrive = async (n: number): Promise<void> => {
+      state.setDto(upTo(n))
+      threadEvent(state.sources[0])
+      await flush()
+    }
+    return { ...state, arrive }
+  }
+  const shown = (app: Mounted): unknown => byTestId(app, 'mock-version-select').props.value
+
+  test('selects a new version at once, keeping the width preset', async () => {
+    const { app, arrive, replace } = await page()
+    expect(byTestId(app, 'mock-live-follow').props.checked).toBe(true)
+    await click(byTestId(app, 'mock-width-768'))
+    await arrive(4)
+    expect(shown(app)).toBe('4')
+    expect(srcdoc(app)).toBe(buildMockSrcdoc(htmlOf(4)))
+    expect(replace).toHaveBeenCalledWith({ query: { v: '4' } })
+    expect(byTestId(app, 'mock-frame').props.style).toEqual({ maxWidth: '768px' })
+    expect(maybe(app, 'mock-new-version')).toBeUndefined()
+  })
+
+  test('leaves the manual control alone while live edit is off', async () => {
+    const { app, arrive } = await page({}, false)
+    expect(maybe(app, 'mock-live-follow')).toBeUndefined()
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+    expect(byTestId(app, 'mock-new-version')).toBeDefined()
+    expect(maybe(app, 'mock-live-follow-waiting')).toBeUndefined()
+  })
+
+  test('leaves the manual control alone with "Follow latest" off, or once live edit is turned off', async () => {
+    const { app, arrive } = await page()
+    await flip(app, 'mock-live-follow', false)
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+    await flip(app, 'mock-live-follow', true)
+    expect(shown(app)).toBe('4')
+    await flip(app, 'mock-live-switch', false)
+    await arrive(5)
+    expect(shown(app)).toBe('4')
+    expect(byTestId(app, 'mock-new-version')).toBeDefined()
+  })
+
+  type Act = (app: Mounted) => Promise<void>
+  const composing: Act = async (app) => {
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'typed')
+  }
+  const replying: Act = async (app) => {
+    await click(byTestId(app, 'mock-comment-reply'))
+    await input(app, 'mock-reply-input', 'typed')
+  }
+  const editing: Act = async (app) => {
+    await click(byTestId(app, 'mock-comment-edit'))
+    await input(app, 'mock-edit-input', 'typed')
+  }
+  const picking: Act = async app => click(byTestId(app, 'mock-comment-mode'))
+
+  test.each([
+    ['the composer is cancelled', composing, (app: Mounted) => click(byTestId(app, 'mock-composer-cancel'))],
+    ['the comment is saved', composing, (app: Mounted) => click(byTestId(app, 'mock-composer-save'))],
+    ['the reply is cancelled', replying, (app: Mounted) => click(byTestId(app, 'mock-reply-cancel'))],
+    ['the reply is posted', replying, (app: Mounted) => click(byTestId(app, 'mock-reply-submit'))],
+    ['the edit is cancelled', editing, (app: Mounted) => click(byTestId(app, 'mock-edit-cancel'))],
+    ['the edit is saved', editing, (app: Mounted) => click(byTestId(app, 'mock-edit-submit'))],
+    ['comment mode is left', picking, picking],
+  ])('waits with a new version until %s', async (_name, start, finish) => {
+    const { app, arrive } = await page()
+    await start(app)
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+    expect(srcdoc(app)).toBe(buildMockSrcdoc(htmlOf(3)))
+    expect(byTestId(app, 'mock-new-version')).toBeDefined()
+    expect(app.textOf(byTestId(app, 'mock-live-follow-waiting')))
+      .toBe('v4 is ready. It will be shown when you finish this comment.')
+    await finish(app)
+    expect(shown(app)).toBe('4')
+    expect(maybe(app, 'mock-live-follow-waiting')).toBeUndefined()
+  })
+
+  test('a comment on the whole mock saved while a version waits is on the version that was shown', async () => {
+    const { app, arrive, post } = await page()
+    await composing(app)
+    await arrive(4)
+    await click(byTestId(app, 'mock-composer-save'))
+    expect(post).toHaveBeenCalledWith(PATH, { version: 3, body: 'typed' })
+  })
+
+  test('does not wait for a draft whose comment is gone', async () => {
+    const { app, arrive, setComments } = await page()
+    await replying(app)
+    setComments([])
+    await arrive(4)
+    expect(shown(app)).toBe('4')
+  })
+
+  test('does not jump back after an older version was chosen, until a newer one arrives', async () => {
+    const { app, arrive } = await page()
+    await composing(app)
+    await arrive(4)
+    await choose(app, '2')
+    await click(byTestId(app, 'mock-composer-cancel'))
+    expect(shown(app)).toBe('2')
+    expect(byTestId(app, 'mock-new-version')).toBeDefined()
+    await arrive(4)
+    expect(shown(app)).toBe('2')
+    await arrive(5)
+    expect(shown(app)).toBe('5')
+  })
+
+  test('treats a ?v= changed outside the select as the person choosing', async () => {
+    const { app, arrive, route } = await page()
+    await composing(app)
+    await arrive(4)
+    route.query = { v: '1' }
+    await flush()
+    await click(byTestId(app, 'mock-composer-cancel'))
+    expect(shown(app)).toBe('1')
+  })
+
+  test('shows that the agent works on a sent comment, live edit off', async () => {
+    const sentAt = '2026-12-24T10:00:00.000Z'
+    const open = (): MockDto => ({ ...threeVersions(), threadTurnOpen: true })
+    const { app, sources, setDto } = await mountPage({ dto: open, comments: [openComment('c1', { sentAt })] })
+    expect(app.textOf(byTestId(app, 'mock-comment-c1'))).toContain('Agent is working on this')
+    setDto(threeVersions())
+    threadEvent(sources[0])
+    await flush()
+    expect(app.textOf(byTestId(app, 'mock-comment-c1'))).not.toContain('Agent is working on this')
+  })
+})

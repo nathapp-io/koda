@@ -68,6 +68,18 @@ export function useMockReview(
   const allPending = computed(() => waiting.value && pendingUnsent.value.length === unsent.value.length)
   const saving = computed(() => pendingIds.value.has(COMPOSER))
   const busy = computed(() => sending.value || pendingIds.value.size > 0)
+  /**
+   * The person is in the middle of a comment: picking its element, or with a composer, reply or edit open. A draft
+   * whose comment was deleted or is gone has no box on screen, so it does not count.
+   */
+  const unfinished = computed(() => {
+    if (commenting.value || composer.value !== null) return true
+    const shown = store.comments.value.filter(entry => !entry.deleted)
+    const replying = shown.some(entry => replyDrafts.value[entry.id] !== undefined)
+    return replying || store.comments.value
+      .flatMap(entry => [entry, ...entry.replies])
+      .some(entry => !entry.deleted && editDrafts.value[entry.id] !== undefined)
+  })
 
   watch(waiting, (value) => {
     if (!value) heldRequestId.value = null
@@ -215,7 +227,7 @@ export function useMockReview(
 
   return {
     commenting, composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, error, notice,
-    pendingIds, saving, busy, pinned, openCount, unsent, waiting, allPending, heldRequestId,
+    pendingIds, saving, busy, unfinished, pinned, openCount, unsent, waiting, allPending, heldRequestId,
     openComposer, toggleCommenting, cancel, escape, onPick, onPlaced, onPin, save, setComposerBody,
     setReplyDraft, setEditDraft, submitReply, submitEdit, resolve, remove, send,
   }

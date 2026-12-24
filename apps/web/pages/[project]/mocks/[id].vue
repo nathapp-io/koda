@@ -22,7 +22,7 @@ const slug = route.params.project as string
 const { t } = useI18n()
 const mockId = route.params.id as string
 const store = useMockComments(slug, mockId)
-const { mock, version, html, state, newVersion, selectVersion, refresh } = useMock(slug, mockId, {
+const { mock, version, html, state, newVersion, follow, followHeld, followWaiting, selectVersion, refresh } = useMock(slug, mockId, {
   onThreadChange: () => { void store.load() },
 })
 const threadId = computed(() => mock.value?.threadId ?? null)
@@ -32,6 +32,9 @@ const targeted = computed(() => targetIds.value.length > 0)
 const { userId, canComment, canSend, canApprove, canManage, liveRepos, reloadRepos, cost, readCost } = useMockRights(slug, threadId, targeted)
 const live = useMockLiveEdit(slug, mockId, { store, mock, userId, canComment, canSend, readCost, refresh })
 const review = useMockReview(slug, mockId, store, version, live.saved)
+// Following the latest version starts with live edit and ends with it; a comment being written holds it back.
+watch(live.on, (on) => { follow.value = on }, { immediate: true })
+watch(review.unfinished, (value) => { followHeld.value = value }, { immediate: true })
 /** The live repositories the mock is aimed at, by name; empty on the default. */
 const targetNames = computed(() => liveRepos.value
   .filter(repo => targetIds.value.includes(repo.repoId))
@@ -152,7 +155,10 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           :cost-usd="cost?.costUsd ?? null"
           :max-cost-usd="cost?.maxCostUsd ?? null"
           :turned-off="live.turnedOff.value"
+          :follow="follow"
+          :waiting-version="followWaiting"
           @toggle="live.toggle"
+          @follow="(value: boolean) => (follow = value)"
         />
         <p v-if="targetNames" data-testid="mock-targets-line" class="break-words text-sm text-muted-foreground">
           {{ t('fleet.mocks.targets.publishedTo', { names: targetNames }) }}
@@ -216,6 +222,7 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
           :version="version"
           :can-comment="canWrite"
           :can-moderate="canManage && !archived"
+          :turn-open="mock.threadTurnOpen ?? false"
           :user-id="userId"
           @version="selectVersion"
         />

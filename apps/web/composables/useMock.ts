@@ -24,6 +24,13 @@ export interface MockViewer {
   state: Ref<MockState>
   /** A version that arrived while the page was open and was not chosen yet, else null. */
   newVersion: ComputedRef<number | null>
+  /** Select a new version as it arrives. Off by default. */
+  follow: Ref<boolean>
+  /** To be set while the person is in the middle of something a version switch would disturb. */
+  followHeld: Ref<boolean>
+  /** The version that will be followed once `followHeld` ends, else null. */
+  followWaiting: ComputedRef<number | null>
+  /** The person's own choice of a version. */
   selectVersion: (n: number) => void
   refresh: () => Promise<void>
 }
@@ -47,6 +54,13 @@ export function useMock(slug: string, mockId: string, options: UseMockOptions = 
   const knownLatest = ref(0)
   const newVersion = computed(() =>
     mock.value && mock.value.latestVersion > knownLatest.value ? mock.value.latestVersion : null)
+  const follow = ref(false)
+  const followHeld = ref(false)
+  /** The latest version there was when the person last chose one while following: it is not followed. */
+  const dismissed = ref(0)
+  const toFollow = computed(() =>
+    follow.value && newVersion.value !== null && newVersion.value > dismissed.value ? newVersion.value : null)
+  const followWaiting = computed(() => followHeld.value ? toFollow.value : null)
 
   let mounted = false
   let stream: { close: () => void } | null = null
@@ -129,12 +143,24 @@ export function useMock(slug: string, mockId: string, options: UseMockOptions = 
     return refreshing
   }
 
-  const selectVersion = (n: number): void => {
+  const go = (n: number): void => {
     void router.replace({ query: { ...route.query, v: String(n) } })
     void load(n)
   }
 
-  const follow = (threadId: string): void => {
+  const chosen = (): void => {
+    if (follow.value && mock.value) dismissed.value = mock.value.latestVersion
+  }
+
+  const selectVersion = (n: number): void => {
+    chosen()
+    go(n)
+  }
+
+  watch(() => followHeld.value ? null : toFollow.value, (n) => { if (n !== null) go(n) })
+  watch(follow, (on) => { if (!on) dismissed.value = 0 })
+
+  const openStream = (threadId: string): void => {
     const onEvent = (): void => { void refresh() }
     const onChange = (): void => {
       onEvent()
@@ -156,7 +182,9 @@ export function useMock(slug: string, mockId: string, options: UseMockOptions = 
   watch(() => route.query.v, () => {
     if (!mock.value) return
     const asked = requestedVersion(mock.value)
-    if (asked !== version.value) void load(asked)
+    if (asked === version.value) return
+    chosen()
+    void load(asked)
   })
 
   onMounted(() => {
@@ -164,7 +192,7 @@ export function useMock(slug: string, mockId: string, options: UseMockOptions = 
     void refresh().then(() => {
       const threadId = mock.value?.threadId
       // The mount guard keeps a late first read from opening a stream after the page was left.
-      if (mounted && threadId && typeof EventSource !== 'undefined') follow(threadId)
+      if (mounted && threadId && typeof EventSource !== 'undefined') openStream(threadId)
     })
   })
 
@@ -174,5 +202,5 @@ export function useMock(slug: string, mockId: string, options: UseMockOptions = 
     stream = null
   })
 
-  return { mock, version, html, state, newVersion, selectVersion, refresh }
+  return { mock, version, html, state, newVersion, follow, followHeld, followWaiting, selectVersion, refresh }
 }

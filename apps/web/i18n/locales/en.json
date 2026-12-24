@@ -1768,6 +1768,7 @@
         "versionTag": "v{n}",
         "show": "Comment by {author} on {label}",
         "deleted": "deleted",
+        "working": "Agent is working on this",
         "sent": "sent",
         "edited": "edited",
         "reply": "Reply",
@@ -1796,6 +1797,8 @@
           "holding": "The agent is working. Your comments will be sent when it finishes.",
           "waitingApproval": "Waiting for approval before your comments are sent."
         },
+        "follow": "Follow latest version",
+        "followWaiting": "v{n} is ready. It will be shown when you finish this comment.",
         "heldIdle": "Your comments will be sent after the next change in the thread.",
         "saved": "Your comments are saved. They will be sent after the next change in the thread, or press Send to agent.",
         "savedUntilNextSave": "Your comments are saved. They will be sent when you save another comment, or press Send to agent.",

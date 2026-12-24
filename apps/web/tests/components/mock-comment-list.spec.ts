@@ -278,3 +278,21 @@ describe("MockCommentList: a manager's delete", () => {
     expect(controls(mounted, item(mounted, 'c1'))).toEqual([0, 0])
   })
 })
+
+describe('MockCommentList while the agent works', () => {
+  const sentAt = '2026-12-24T10:00:00.000Z'
+
+  test('says so in place of the sent tag, on that comment only', () => {
+    const comments = [comment('c1', { sentAt }), comment('c2')]
+    const mounted = mountList({ comments, turnOpen: true })
+    expect(mounted.textOf(item(mounted, 'c1'))).toContain('Agent is working on this')
+    expect(mounted.textOf(item(mounted, 'c1'))).not.toContain('sent')
+    expect(mounted.textOf(item(mounted, 'c2'))).not.toContain('Agent is working on this')
+  })
+
+  test('keeps the sent tag with no open turn', () => {
+    const mounted = mountList({ comments: [comment('c1', { sentAt })] })
+    expect(mounted.textOf(item(mounted, 'c1'))).toContain('sent')
+    expect(mounted.textOf(item(mounted, 'c1'))).not.toContain('Agent is working on this')
+  })
+})

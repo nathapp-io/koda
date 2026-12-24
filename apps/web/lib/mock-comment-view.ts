@@ -17,6 +17,17 @@ export function unsentOf(comments: MockCommentDto[]): MockCommentDto[] {
     entry.parentId === null && isOpen(entry) && entry.sentAt === null)
 }
 
+/**
+ * A sent comment the agent has not answered while the thread has an open turn. The assistant answers for the agent
+ * too, so only a person's reply does not count.
+ */
+export function isAgentWorkingOn(comment: MockCommentDto, turnOpen: boolean): boolean {
+  const { sentAt } = comment
+  if (!turnOpen || sentAt === null || comment.parentId !== null || !isOpen(comment)) return false
+  return !comment.replies.some(reply =>
+    reply.author.type !== 'USER' && Date.parse(reply.createdAt) >= Date.parse(sentAt))
+}
+
 /** How an author is named wherever a name is shown or read aloud. */
 export function authorLabel(author: MockCommentPrincipalDto, t: (key: string, named: Record<string, unknown>) => string): string {
   return author.type === 'ASSISTANT' ? t('fleet.mocks.comments.assistantFor', { name: author.name }) : author.name
