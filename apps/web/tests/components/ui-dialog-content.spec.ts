@@ -71,3 +71,56 @@ describe('components/ui/dialog DialogContent (US-007)', () => {
     app.unmount()
   })
 })
+
+/** The mount helper loads its own copy of the helper module, so a listener is known by its name. */
+const closeListeners = (app: ReturnType<typeof mountDialogContent>): string[] =>
+  [app.one('[data-stub="dialog-content"]')?.props.onCloseAutoFocus].flat().map(listener => (listener as { name: string }).name)
+
+describe('components/ui/dialog DialogContent: focus after a menu', () => {
+  test('hands its close to the helper that gives the focus back to a menu button', () => {
+    const app = mountDialogContent()
+
+    expect(closeListeners(app)).toEqual(['returnFocusToMenuButton'])
+    app.unmount()
+  })
+
+  test('runs a listener the caller passes before its own', () => {
+    const app = mountDialogContent({ onCloseAutoFocus: function mine(): void {} })
+
+    expect(closeListeners(app)).toEqual(['mine', 'returnFocusToMenuButton'])
+    app.unmount()
+  })
+})
+
+const dialogFile = webFile('components', 'ui', 'dialog', 'Dialog.vue')
+
+/**
+ * The props the radix root receives. Its own default for `modal` is `true`, and Vue casts an absent boolean prop to
+ * `false`: a dialog with no overlay and no focus trap, which closes as soon as the focus moves outside it.
+ */
+function rootPropsFor(props: Record<string, unknown>): Record<string, unknown> {
+  let received: Record<string, unknown> = {}
+  const DialogRoot = Vue.defineComponent({
+    inheritAttrs: false,
+    setup(_props, { attrs }) {
+      received = { ...attrs }
+      return () => null
+    },
+  })
+  mountSfc(dialogFile, { props, alias: { 'radix-vue': { DialogRoot } } }).unmount()
+  return received
+}
+
+describe('components/ui/dialog Dialog', () => {
+  test('leaves the root modal, and holding its own open state, when the caller says nothing', () => {
+    const received = rootPropsFor({})
+
+    expect(received.modal).toBeUndefined()
+    expect(received.open).toBeUndefined()
+  })
+
+  test('forwards an open state and a modality the caller sets', () => {
+    expect(rootPropsFor({ open: false, modal: false })).toMatchObject({ open: false, modal: false })
+    expect(rootPropsFor({ open: true })).toMatchObject({ open: true })
+  })
+})

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { DialogContent, DialogOverlay, DialogPortal } from 'radix-vue'
+import { returnFocusToMenuButton } from '~/lib/menu-dialog-focus'
 import { cn } from '~/lib/utils'
 </script>
 
@@ -12,6 +13,7 @@ import { cn } from '~/lib/utils'
         $attrs.class as string
       )"
       v-bind="{ ...$attrs, class: undefined }"
+      @close-auto-focus="returnFocusToMenuButton"
     >
       <slot />
     </DialogContent>
