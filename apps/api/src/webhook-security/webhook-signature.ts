@@ -51,11 +51,17 @@ export function isFreshTimestamp(timestamp: string, nowMs: number): boolean {
   return Number.isFinite(nowSec) && Math.abs(nowSec - timestampSec) <= WEBHOOK_TIMESTAMP_TOLERANCE_SEC;
 }
 
-/** Whether a received delivery id is present and short enough to record in the replay table. */
+/**
+ * Whether a received v2 delivery id is present, short enough to record in the replay table, and free of `.`.
+ *
+ * The v2 signed text is `<timestamp>.<deliveryId>.<body>`, so a dot inside the id lets one signature fit a
+ * second split of id and body. Refusing the dot makes the split unique.
+ */
 export function isAcceptableDeliveryId(deliveryId: string | undefined): deliveryId is string {
   return (
     deliveryId !== undefined &&
     deliveryId.length > 0 &&
+    !deliveryId.includes('.') &&
     Buffer.byteLength(deliveryId, 'utf8') <= MAX_DELIVERY_ID_BYTES
   );
 }

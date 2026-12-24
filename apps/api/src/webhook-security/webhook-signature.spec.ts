@@ -113,6 +113,14 @@ describe('webhook signature primitives', () => {
       expect(isAcceptableDeliveryId('é'.repeat(128))).toBe(false);
     });
 
+    it('rejects a delivery id that contains a dot, which would let one v2 signature fit two splits', () => {
+      // `<timestamp>.<deliveryId>.<body>`: id `a.b` with body `c` signs the same bytes as id `a` with body `b.c`.
+      expect(signatureV2('s3cret', '1700000000', 'a.b', 'c')).toBe(signatureV2('s3cret', '1700000000', 'a', 'b.c'));
+      expect(isAcceptableDeliveryId('a.b')).toBe(false);
+      expect(isAcceptableDeliveryId('.')).toBe(false);
+      expect(isAcceptableDeliveryId('cli-1700000000000-k3j9x2ab')).toBe(true);
+    });
+
     it('rejects a missing and an empty delivery id', () => {
       expect(isAcceptableDeliveryId(undefined)).toBe(false);
       expect(isAcceptableDeliveryId('')).toBe(false);
