@@ -12,9 +12,9 @@ describe('mockKey', () => {
 });
 
 describe('auditProjectId', () => {
-  it('is the project of the mock through the project door and nothing through the workspace one', () => {
-    expect(auditProjectId(PROJECT, MOCK)).toBe('project-1');
-    expect(auditProjectId(WORKSPACE, MOCK)).toBeNull();
+  it('is the project of the project door and nothing through the workspace one', () => {
+    expect(auditProjectId(PROJECT)).toBe('project-1');
+    expect(auditProjectId(WORKSPACE)).toBeNull();
   });
 });
 

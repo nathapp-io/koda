@@ -17,7 +17,7 @@ import { mcpToolDescriptors } from './mcp/mcp-tool-catalog';
  * `koda_start_flow` appended (thread-spec-panel-flow US-008); WORKSPACE puts `koda_my_projects` first and rewrites
  * every catalog descriptor with the required `project` argument. The catalog's own descriptors are never mutated.
  */
-/** What REPO and PROJECT append after the catalog (US-008, mocks-core); WORKSPACE — and so MCP — carries none. */
+/** What REPO and PROJECT append after the catalog (US-008, mocks-core). WORKSPACE appends the mock tools only; MCP, neither. */
 const THREAD_TAIL: readonly KodaToolDescriptor[] = [KODA_START_FLOW, ...MOCK_TOOL_DESCRIPTORS];
 const TAIL_LENGTH = THREAD_TAIL.length;
 const WORKSPACE_SENTENCE = 'In a workspace thread, name the project with `project` (a slug koda_my_projects lists).';

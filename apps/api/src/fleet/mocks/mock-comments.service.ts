@@ -119,7 +119,7 @@ export class MockCommentsService {
           await this.comments.returnChanged(parent.id);
           await this.comments.update(parent.id, lastActedBy(actor));
         }
-        return { row: created, threadId: mock.threadId, projectId: auditProjectId(scope, mock) };
+        return { row: created, threadId: mock.threadId, projectId: auditProjectId(scope) };
       },
       ({ row: created, projectId }) =>
         auditEntry(
@@ -145,7 +145,7 @@ export class MockCommentsService {
         if (actor.type === 'USER') await this.comments.returnChanged(commentId);
         else await this.comments.returnToUnsent(commentId);
         const updated = await this.comments.update(commentId, changes);
-        const projectId = auditProjectId(scope, mock);
+        const projectId = auditProjectId(scope);
         return { updated, view: await this.viewWithReplies(updated), threadId: mock.threadId, projectId };
       },
       ({ updated, projectId }) => auditEntry(scope, projectId, updated, changeSummary('edited', updated)),
@@ -169,7 +169,7 @@ export class MockCommentsService {
         const { comment, mock } = await this.lockComment(scope, commentId);
         const key = await this.deletionKey(actor, scope, comment, mock, permissions);
         await this.comments.update(commentId, { deletedAt: new Date(), pendingSendId: null });
-        return { comment, key, threadId: mock.threadId, projectId: auditProjectId(scope, mock) };
+        return { comment, key, threadId: mock.threadId, projectId: auditProjectId(scope) };
       },
       ({ comment, key, projectId }) => ({ ...auditEntry(scope, projectId, comment, changeSummary('deleted', comment)), key }),
     );
@@ -195,7 +195,7 @@ export class MockCommentsService {
           : comment;
         return {
           view: await this.viewWithReplies(current), threadId: mock.threadId, changed: changes ? current : null,
-          projectId: auditProjectId(scope, mock),
+          projectId: auditProjectId(scope),
         };
       },
       (result) =>

@@ -192,7 +192,7 @@ export class MocksService {
           key: mockKey(scope, 'create'),
           resourceType: 'mock',
           resourceId: result.mockId,
-          projectId: auditProjectId(scope, mock),
+          projectId: auditProjectId(scope),
           summary: `published ${auditName(scope, mock)} v${result.version}, ${result.bytes} bytes`,
         }),
       ));

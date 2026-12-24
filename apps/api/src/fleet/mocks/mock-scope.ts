@@ -21,8 +21,8 @@ export function mockKey(scope: Pick<MockScope, 'kind'>, action: MockAction): Moc
 }
 
 /** The project whose audit log shows a change. A workspace mock is in none: its change shows in no project's log. */
-export function auditProjectId(scope: MockScope, mock: Pick<MockRecord, 'projectId'>): string | null {
-  return scope.kind === 'project' ? mock.projectId : null;
+export function auditProjectId(scope: MockScope): string | null {
+  return scope.kind === 'project' ? scope.projectId : null;
 }
 
 /**

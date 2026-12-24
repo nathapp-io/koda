@@ -11,7 +11,6 @@ export interface MockApiFeatures {
 }
 
 export interface MockApi {
-  kind: 'project' | 'workspace'
   mock: (id: string) => string
   content: (id: string, version: number) => string
   comments: (id: string) => string
@@ -71,7 +70,6 @@ export function projectMockApi(slug: string, threadId: string | (() => string | 
   const collection = (id: string): string => apiPath`/projects/${slug}/mocks/${id}`
   const thread = typeof threadId === 'function' ? threadId : () => threadId
   return {
-    kind: 'project',
     ...mockPaths(collection),
     approval: id => `${collection(id)}/approval`,
     targets: id => `${collection(id)}/targets`,
@@ -97,7 +95,6 @@ export function projectMockApi(slug: string, threadId: string | (() => string | 
 
 export function workspaceMockApi(threadId: string): MockApi {
   return {
-    kind: 'workspace',
     ...mockPaths(id => apiPath`/threads/${threadId}/mocks/${id}`),
     approval: () => null,
     targets: () => null,

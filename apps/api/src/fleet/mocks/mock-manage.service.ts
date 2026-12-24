@@ -174,7 +174,7 @@ export class MockManageService {
       async (): Promise<Outcome> => {
         const mock = await this.accessible(actor, scope, await this.mocks.lockById(mockId), canAny);
         if (rule.onArchived === 'refuse') assertNotArchived(mock);
-        return { threadId: mock.threadId, summary: await apply(mock), projectId: auditProjectId(scope, mock) };
+        return { threadId: mock.threadId, summary: await apply(mock), projectId: auditProjectId(scope) };
       },
       ({ summary: changed, projectId }) => (changed === null
         ? []

@@ -18,7 +18,6 @@ describe('projectMockApi', () => {
   })
 
   test('points at the project thread, its event stream and the mocks list', () => {
-    expect(api.kind).toBe('project')
     expect(api.events).toBe('/api/projects/acme/threads/th1/events')
     expect(api.threadLink).toBe('/acme/threads/th1')
     expect(api.listLink).toBe('/acme/mocks')
@@ -59,7 +58,6 @@ describe('workspaceMockApi', () => {
   })
 
   test('has no approval, targets, publish hint or list, and names no project', () => {
-    expect(api.kind).toBe('workspace')
     expect([api.approval('m1'), api.targets('m1'), api.listLink, api.inboxSlug]).toEqual([null, null, null, null])
     expect(api.features).toEqual({ approval: false, targets: false, publishHint: false })
     expect(api.events).toBe('/api/threads/th1/events')

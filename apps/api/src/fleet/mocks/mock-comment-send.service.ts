@@ -152,7 +152,7 @@ export class MockCommentSendService {
       },
       ({ sent }) => (sent === 0 ? [] : {
         key: mockKey(scope, 'comment'), resourceType: 'mock', resourceId: mock.id,
-        projectId: scope.kind === 'project' ? auditProjectId(scope, scope) : null,
+        projectId: auditProjectId(scope),
         summary: `sent ${sent} comments on mock ${mock.id} as message ${messageId}`,
       }),
     );
