@@ -35,8 +35,8 @@ export interface MockLiveEdit {
   turnedOff: Ref<boolean>
   toggle: (value: boolean) => void
   /**
-   * To be called after the viewer's own create, reply, edit or reopen succeeded, with the id of the comment, of the
-   * comment replied to (a reply travels with its parent), or of the edited comment or reply.
+   * To be called after a save of the viewer's that leaves something to send: a new comment, a reply to an open
+   * comment (with the parent's id: a reply travels with it), an edit of an open top-level comment, or a reopen.
    */
   saved: (id?: string) => void
 }
@@ -74,8 +74,10 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
   /** A save can resolve after the page was left, which must start nothing. */
   let disposed = false
 
+  // An API without `threadTurnOpen` would also send everyone's comments for `mine`, and nothing would ever be held.
   const available = computed(() => deps.userId.value !== null && deps.canComment.value && deps.canSend.value
-    && deps.mock.value !== null && deps.mock.value.status !== 'ARCHIVED' && deps.mock.value.threadArchived === false)
+    && deps.mock.value !== null && deps.mock.value.status !== 'ARCHIVED' && deps.mock.value.threadArchived === false
+    && typeof deps.mock.value.threadTurnOpen === 'boolean')
 
   const unsent = (): string[] => unsentOf(deps.store.comments.value).map(entry => entry.id)
   const pending = (): string[] =>

@@ -464,6 +464,7 @@ test('thread mock: publish, comments in a locked frame, approval, management and
   const scrollY = async (): Promise<number> => (await mockFrame(page)).evaluate(() => window.scrollY);
   await (await mockFrame(page)).evaluate((y) => window.scrollTo(0, y), SCROLLED_TO);
   await expect.poll(scrollY, { timeout: 5_000 }).toBe(SCROLLED_TO);
+  // Lets the frame's scroll message reach the page, which keeps the position in memory only: nothing shows it arrived.
   await page.waitForTimeout(500);
   await useTool(
     'koda_edit_mock', `live-3-${suffix}`,
@@ -496,6 +497,7 @@ test('thread mock: publish, comments in a locked frame, approval, management and
   await expect(followSwitch).toHaveCount(0);
   await commentOnMock(page, LIVE_OFF_COMMENT);
   await expect(page.getByRole('button', { name: 'Send to agent (1)' })).toBeEnabled();
+  // Gives a wrongly made send time to go out: it is the absence of a request that is checked, which nothing shows.
   await page.waitForTimeout(1_500);
   expect(sends).toHaveLength(2);
   expect(await mentioning(LIVE_OFF_COMMENT)).toBe(0);

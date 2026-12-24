@@ -399,8 +399,8 @@ describe('liveStep over random sequences', () => {
         state = after
         if (state.on && state.attempt === 'idle' && state.held) {
           // Held for an earlier send, its answer asks for the read that sends; otherwise the read itself does.
-          const [after, wanted] = flights.stale > 0 ? [staleFailed, 'reread'] : [turn(false), 'send']
-          expect([at, liveStep(state, after as LiveEvent).effect]).toEqual([at, wanted])
+          const [answer, wanted]: [LiveEvent, string] = flights.stale > 0 ? [staleFailed, 'reread'] : [turn(false), 'send']
+          expect([at, liveStep(state, answer).effect]).toEqual([at, wanted])
         }
       }
     }

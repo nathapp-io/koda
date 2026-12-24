@@ -1109,16 +1109,30 @@ describe('mock viewer page: live edit', () => {
   const resolveIt = async (app: Mounted): Promise<void> => click(byTestId(app, 'mock-comment-resolve'))
   const deleteIt = async (app: Mounted): Promise<void> => click(byTestId(app, 'mock-comment-delete'))
 
+  const onResolvedTab = (act: (app: Mounted) => Promise<void>) => async (app: Mounted): Promise<void> => {
+    await click(byTestId(app, 'mock-tab-resolved'))
+    await act(app)
+  }
+  const editReply = async (app: Mounted): Promise<void> => {
+    await click(found(app.find('[data-testid="mock-comment-edit"]')[1], 'the edit button of the reply'))
+    await input(app, 'mock-edit-input', 'better')
+    await click(byTestId(app, 'mock-edit-submit'))
+  }
+  const open = [openComment('c1')]
+  const done = [openComment('done', { resolvedAt: 'x' })]
+  const replied = [openComment('c1', { replies: [openComment('r1', { parentId: 'c1' })] })]
+
   test.each([
-    ['a new comment', composeNew, 1],
-    ['a reply', replyTo, 1],
-    ['an edit', editIt, 1],
-    ['a reopen', reopen, 1],
-    ['a resolve', resolveIt, 0],
-    ['a delete', deleteIt, 0],
-  ])('after %s it sends the right number of messages', async (_name, act, expected) => {
-    const resolved = openComment('done', { resolvedAt: 'x' })
-    const comments = act === reopen ? [resolved] : [openComment('c1')]
+    ['a new comment', composeNew, open, 1],
+    ['a reply to an open comment', replyTo, open, 1],
+    ['an edit of an open comment', editIt, open, 1],
+    ['a reopen', reopen, done, 1],
+    ['an edit of your own reply', editReply, replied, 0],
+    ['a reply to a resolved comment', onResolvedTab(replyTo), done, 0],
+    ['an edit of a resolved comment', onResolvedTab(editIt), done, 0],
+    ['a resolve', resolveIt, open, 0],
+    ['a delete', deleteIt, open, 0],
+  ])('after %s it sends the right number of messages', async (_name, act, comments, expected) => {
     const { app, post } = await mountPage({ comments, getThread: thread })
     await flip(app, true)
     await act(app)

@@ -117,11 +117,14 @@ describe('useMockLiveEdit', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
-  test('reads a mock from an older API, without the field, as no open turn', async () => {
-    const { live, send } = await setup({ mock: { threadTurnOpen: undefined } })
+  test('does not offer the switch on a mock from an older API, without the open turn field', async () => {
+    const { live, send } = await setup({ mock: { threadTurnOpen: undefined }, stored: { [KEY]: 'u1' } })
+    expect(live.available.value).toBe(false)
     live.toggle(true)
     live.saved()
-    expect(send).toHaveBeenCalledTimes(1)
+    await flush()
+    expect(live.on.value).toBe(false)
+    expect(send).not.toHaveBeenCalled()
   })
 
   test('shows a refusal with the server message and tries again on the next change', async () => {

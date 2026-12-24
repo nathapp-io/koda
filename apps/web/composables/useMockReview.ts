@@ -39,7 +39,10 @@ export function useMockReview(
   mockId: string,
   store: MockComments,
   version: Ref<number | null>,
-  /** Called when a comment, a reply, an edit or a reopen of the viewer's was saved; a reply gives its parent's id. */
+  /**
+   * Called when a save of the viewer's left something to send: a new comment, a reply to an open comment, an edit of
+   * an open top-level comment, or a reopen. A reply gives its parent's id.
+   */
   onSaved: (id?: string) => void = () => undefined,
 ) {
   const { t } = useI18n()
@@ -206,14 +209,17 @@ export function useMockReview(
     if (value === null) setBoxFocus('edit', id, false)
   }
 
+  /** The API sends nothing for a resolved comment, nor again for an edited reply: the message only counts replies. */
+  const leftToSend = (id: string): boolean => !store.comments.value.some(entry =>
+    (entry.id === id && entry.resolvedAt !== null) || entry.replies.some(reply => reply.id === id))
   const submitReply = (id: string): Promise<void> => {
     const body = replyDrafts.value[id]?.trim()
-    const done = (): void => { setReplyDraft(id, null); onSaved(id) }
+    const done = (): void => { setReplyDraft(id, null); if (leftToSend(id)) onSaved(id) }
     return body ? run(id, () => store.reply(id, body), done) : Promise.resolve()
   }
   const submitEdit = (id: string): Promise<void> => {
     const body = editDrafts.value[id]?.trim()
-    const done = (): void => { setEditDraft(id, null); onSaved(id) }
+    const done = (): void => { setEditDraft(id, null); if (leftToSend(id)) onSaved(id) }
     return body ? run(id, () => store.edit(id, body), done) : Promise.resolve()
   }
   // Reopening leaves a comment to send; resolving does not.
