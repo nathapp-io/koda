@@ -42,6 +42,8 @@ interface Setup {
   keys?: string[];
   worktrees?: Array<typeof WORKTREE>;
   holder?: string | null;
+  /** What the deleted removed row still says about the thread's mocks. */
+  removed?: { latestSpecUiImpact: string | null; publishedMockSetSha256: string | null };
 }
 
 function setup(over: Setup = {}) {
@@ -62,7 +64,7 @@ function setup(over: Setup = {}) {
     lockRepo: vi.fn(async () => undefined),
     findActiveWorktreeHolder: vi.fn(async () => over.holder ?? null),
     insertWorktree: vi.fn(async (input: { feature: string; baseRef: string; specPath: string }) => ({ ...WORKTREE, ...input })),
-    deleteWorktree: vi.fn(async () => undefined),
+    deleteWorktree: vi.fn(async () => over.removed ?? null),
   };
   const fence = { holds: vi.fn((candidate: { runnerId: string; leaseEpoch: number }, runnerId: string, epoch: number) => candidate.runnerId === runnerId && candidate.leaseEpoch === epoch) };
   const permissions = { effectiveKeys: vi.fn(async () => new Set(over.keys ?? ['thread.create'])) };
@@ -231,6 +233,21 @@ describe('RunnerThreadWorktreeService.open (US-009)', () => {
     expect(answer).toMatchObject({ ok: true, created: true, worktree: { repoId: 'R', feature: 'f', baseRef: 'trunk' } });
     expect(h.threads.deleteWorktree).toHaveBeenCalledExactlyOnceWith('w1');
     expect(h.threads.insertWorktree).toHaveBeenCalledWith(expect.objectContaining({ feature: 'f' }));
+  });
+
+  it.each([
+    ['its own feature after a merge', 'f', { prState: 'merged' }, { latestSpecUiImpact: 'changes', publishedMockSetSha256: 'abc' }],
+    ['its own feature after an idle removal', 'f', { prState: 'closed', removedReason: 'idle' }, { latestSpecUiImpact: 'changes', publishedMockSetSha256: 'abc' }],
+    ['its own feature after a PR closed unmerged, whose branch is gone', 'f', { prState: 'closed' }, { latestSpecUiImpact: 'changes' }],
+    ['another feature', 'other', { prState: 'merged' }, { latestSpecUiImpact: 'changes' }],
+  ])('mock-publish: what a reopen keeps for %s', async (_name, feature, over, kept) => {
+    const h = setup({ worktrees: [{ ...REMOVED, ...over } as unknown as typeof WORKTREE], removed: { latestSpecUiImpact: 'changes', publishedMockSetSha256: 'abc' } });
+
+    await open(h, { body: { repo: 'acme/app', feature } });
+
+    expect(h.threads.insertWorktree).toHaveBeenCalledExactlyOnceWith({
+      threadId: 'T', repoId: 'R', feature, baseRef: 'trunk', specPath: `.nax/features/${feature}/spec.md`, ...kept,
+    });
   });
 
   it('US-004: a feature_taken refusal while reopening deletes nothing', async () => {

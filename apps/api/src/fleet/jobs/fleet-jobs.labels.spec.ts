@@ -48,6 +48,17 @@ describe('fleet job readable labels', () => {
     expect(result).toMatchObject({ threadId: 'th1', threadTitle: 'Fix login flow' });
   });
 
+  it.each(['list', 'get'] as const)('#760: %s names the feature of a thread job only to a viewer who may see the thread', async (method) => {
+    const answer = async (threads: Map<string, string>, over = {}) => {
+      const service = build([job(over)], { read: vi.fn().mockResolvedValue({ names: new Map(), threads }) });
+      return method === 'get' ? service.get('p1', 'j1', 'u2') : (await service.list({} as never, { current: 1, size: 20 }, 'u2')).records[0];
+    };
+    expect(JSON.stringify(await answer(new Map()))).not.toContain('th1');
+    expect((await answer(new Map()))?.feature).toBe('thread');
+    expect((await answer(new Map([['th1', 'Fix login flow']])))?.feature).toBe('thread-th1');
+    expect((await answer(new Map(), { command: 'PLAN', feature: 'login' }))?.feature).toBe('login');
+  });
+
   it('AC-2: get returns null thread id and title when its thread label is missing', async () => {
     const read = vi.fn().mockResolvedValue({ names: new Map(), threads: new Map() });
     const result = await build([job()], { read }).get('p1', 'j1', 'u1');

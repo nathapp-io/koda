@@ -139,6 +139,9 @@ export interface ThreadWorktreeRow {
   repo?: { owner: string; name: string } | null;
 }
 
+/** What a removed worktree row still says about the thread's mocks: where they go, and what its branch holds. */
+export type RemovedWorktreeMockFacts = Pick<ThreadWorktreeRow, 'latestSpecUiImpact' | 'publishedMockSetSha256'>;
+
 /**
  * worktree-cleanup US-005: the columns the unpublished-work rule reads — a stored row, or the same fields read
  * on their own by the archive check, which never loads the whole worktree list.
@@ -221,7 +224,8 @@ export function mapThreadWorktree(
       : null;
   return {
     ...rest,
-    latestSpecUiImpact: toSpecUiImpact(rest.latestSpecUiImpact),
+    // A reopened row starts with its predecessor's value, which only the mock target rule reads (from the stored row).
+    latestSpecUiImpact: rest.latestSpecVersion === null ? null : toSpecUiImpact(rest.latestSpecUiImpact),
     repo: repo ? `${repo.owner}/${repo.name}` : null,
     lastWrite: (lastWrite as ThreadWriteResult | null) ?? null,
     removedReason,

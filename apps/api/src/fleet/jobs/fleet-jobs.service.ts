@@ -38,6 +38,7 @@ import { FleetJobEventDto } from './dto/fleet-job-event.dto';
 import { FleetJobTicketDto } from '../tickets/dto/ticket-fleet-job.dto';
 import { FleetTicketsService, TicketActor } from '../tickets/fleet-tickets.service';
 import { FleetJobTicketEffects } from '../tickets/fleet-job-ticket.effects';
+import { jobFeatureFor } from '../common/readable-thread';
 import { PrismaFleetJobLabelsRepository } from './prisma-fleet-job-labels.repository';
 
 /** What a budget stop did to its jobs (plan D157). Publish `live` and notify `wake` after the transaction commits. */
@@ -239,6 +240,7 @@ export class FleetJobsService {
       dto.requesterName = labels.names.get(dto.requestedById) ?? null;
       dto.threadTitle = threadId ? (labels.threads.get(threadId) ?? null) : null;
       dto.threadId = dto.threadTitle === null ? null : threadId;
+      dto.feature = jobFeatureFor(pageResult.records[index], dto.threadId !== null);
     });
     return dtos;
   }
@@ -708,6 +710,7 @@ export class FleetJobsService {
     dto.requesterName = labels.names.get(job.requestedById) ?? null;
     dto.threadTitle = job.threadId ? (labels.threads.get(job.threadId) ?? null) : null;
     dto.threadId = dto.threadTitle === null ? null : job.threadId;
+    dto.feature = jobFeatureFor(job, dto.threadId !== null);
     return dto;
   }
 

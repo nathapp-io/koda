@@ -1,5 +1,8 @@
 import { runWithActor } from '../../action-context/action-context';
 import { FleetActivityService } from './fleet-activity.service';
+import { FleetActivityDto } from './dto/fleet-activity.dto';
+
+const ROW = { id: 'a1', actorType: 'USER', actorId: 'u1', action: 'job.dispatched', entityType: 'job', entityId: 'j1', jobId: 'j1', projectId: 'p1', responsibleUserId: 'u1', createdAt: new Date(0) };
 
 describe('FleetActivityService', () => {
   const repo = { create: vi.fn(), findPage: vi.fn() };
@@ -74,5 +77,12 @@ describe('FleetActivityService', () => {
     });
     const page = await service.list({}, { current: 1, size: 20 });
     expect(page.records[0]).toEqual(expect.objectContaining({ id: 'a1', createdAt: '2026-09-30T00:00:00.000Z' }));
+  });
+
+  it('#760: leaves the thread id out of a dispatched thread job, and other features alone', () => {
+    const payloadOf = (payload: unknown) => FleetActivityDto.from({ ...ROW, payload } as never).payload;
+    expect(payloadOf({ command: 'THREAD', feature: 'thread-th1', ref: 'main' })).toEqual({ command: 'THREAD', feature: 'thread', ref: 'main' });
+    expect(payloadOf({ command: 'RUN', feature: 'login' })).toEqual({ command: 'RUN', feature: 'login' });
+    expect(payloadOf(null)).toEqual({});
   });
 });

@@ -24,7 +24,11 @@ describe('thread-worktree domain mapping (US-002)', () => {
   it.each([
     ['none', 'none'], ['changes', 'changes'], [null, null], ['maybe', null],
   ])('answers a stored UI impact of %s as %s', (stored, expected) => {
-    expect(mapThreadWorktree(row({ latestSpecUiImpact: stored }), null).latestSpecUiImpact).toBe(expected);
+    expect(mapThreadWorktree(row({ latestSpecVersion: 1, latestSpecUiImpact: stored }), null).latestSpecUiImpact).toBe(expected);
+  });
+
+  it('answers no UI impact before the first draft, whatever a reopened row kept', () => {
+    expect(mapThreadWorktree(row({ latestSpecVersion: null, latestSpecUiImpact: 'changes' }), null).latestSpecUiImpact).toBeNull();
   });
 
   describe('uiMockGap (mock-flow-checks)', () => {

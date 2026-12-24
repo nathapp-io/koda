@@ -1,5 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { jobFeatureFor } from '../../common/readable-thread';
 import type { FleetActivityRecord } from '../domain/fleet-activity.domain';
+
+/** #760: a dispatched THREAD job is stored with a feature that holds its thread's id. The feed has no thread to check it against, so nobody is answered it. */
+function payloadOf(stored: unknown): Record<string, unknown> {
+  const payload = (stored ?? {}) as Record<string, unknown>;
+  const { command, feature } = payload;
+  return typeof command === 'string' && typeof feature === 'string'
+    ? { ...payload, feature: jobFeatureFor({ command, feature }, false) } : payload;
+}
 
 export class FleetActivityDto {
   @ApiProperty() declare id: string;
@@ -25,7 +34,7 @@ export class FleetActivityDto {
       jobId: r.jobId,
       projectId: r.projectId,
       responsibleUserId: r.responsibleUserId,
-      payload: (r.payload ?? {}) as Record<string, unknown>,
+      payload: payloadOf(r.payload),
       createdAt: r.createdAt.toISOString(),
     });
   }

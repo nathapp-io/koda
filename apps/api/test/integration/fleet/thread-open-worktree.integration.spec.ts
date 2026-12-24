@@ -232,6 +232,17 @@ describeIntegration('fleet runner open-worktree route (PG, US-009)', () => {
     expect(await prisma.threadSpecVersion.count({ where: { worktreeId: removed.id } })).toBe(0);
   });
 
+  it.each([['f', 'c'.repeat(64)], ['other', null]])('mock-publish: a reopen for %s keeps what the mock rules read', async (feature, publishedMockSetSha256) => {
+    const s = await projectJob();
+    const removed = await removedWorktree(s.threadId, 'f');
+    await prisma.threadWorktree.update({ where: { id: removed.id }, data: { latestSpecUiImpact: 'changes', publishedMockSetSha256: 'c'.repeat(64) } });
+
+    await open(runner.apiKey, s.jobId, { body: { repo: 'acme/app', feature } }).expect(200);
+
+    const [row] = await prisma.threadWorktree.findMany({ where: { threadId: s.threadId } });
+    expect(row).toMatchObject({ feature, removedAt: null, latestSpecUiImpact: 'changes', publishedMockSetSha256, latestSpecSha256: null });
+  });
+
   it('AC-6: a stale leaseEpoch answers 409 fleet.fence and writes no row', async () => {
     const s = await projectJob();
 

@@ -1,4 +1,5 @@
 import type { ReviewDecision } from '@nathapp/fleet-protocol';
+import { jobFeatureFor } from '../../common/readable-thread';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { BashMode } from '../../common/protocol';
 import { FleetJobTicketDto } from '../../tickets/dto/ticket-fleet-job.dto';
@@ -137,11 +138,14 @@ export class FleetJobDto {
   @ApiPropertyOptional({ type: JobRuleOverrideSummaryDto, nullable: true, description: 'The summary of the repo rule override this job was assigned (US-008). Null when the job was assigned without one.' })
   declare ruleOverride: JobRuleOverrideSummaryDto | null;
 
-  /** Internal columns (runnerBootId, eventSeq, ackedRunnerSeq, attributedAt) stay server-side. */
+  /**
+   * Internal columns (runnerBootId, eventSeq, ackedRunnerSeq, attributedAt) stay server-side. `feature` leaves out a
+   * thread's id, as `threadId` does: a read that knows the viewer may see the thread puts both back (#760).
+   */
   static from(r: FleetJobRecord, pendingApprovals = 0): FleetJobDto {
     return Object.assign(new FleetJobDto(), {
       reviewDecisions: r.reviewDecisions ?? null,
-      id: r.id, projectId: r.projectId, repoId: r.repoId, ref: r.ref, command: r.command, feature: r.feature,
+      id: r.id, projectId: r.projectId, repoId: r.repoId, ref: r.ref, command: r.command, feature: jobFeatureFor(r, false),
       planFrom: r.planFrom, profiles: r.profiles, maxCostUsd: r.maxCostUsd, bashMode: r.bashMode,
       approvalTimeoutSec: r.approvalTimeoutSec, pendingApprovals,
       selectorLabels: r.selectorLabels, pinnedRunnerId: r.pinnedRunnerId, runnerId: r.runnerId, leaseEpoch: r.leaseEpoch,

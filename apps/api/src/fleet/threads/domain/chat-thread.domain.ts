@@ -8,7 +8,7 @@ import type { McpStatusThreadServerEntry, McpStatusThreadWithheldEntry } from '.
 import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { ConflictAppException } from '../../../common/exceptions/conflict-app.exception';
-import type { ThreadWorktreeRecord } from './thread-worktree.domain';
+import type { RemovedWorktreeMockFacts, ThreadWorktreeRecord } from './thread-worktree.domain';
 import type { DoneWorktree, RemovedWorktree } from '../../common/protocol';
 
 /** #428: the thread's current SESSION turn while no runner has started it: its job and the job's project. */
@@ -526,13 +526,14 @@ export interface ChatThreadRepository {
    * later worktrees this way. The caller holds `lockRepo` and has already refused a feature another active thread
    * holds; the (threadId, repoId) unique index answers a second row for the same repository.
    */
-  insertWorktree(input: { threadId: string; repoId: string; feature: string; baseRef: string; specPath: string }): Promise<ThreadWorktreeRecord>;
+  insertWorktree(input: { threadId: string; repoId: string; feature: string; baseRef: string; specPath: string } & Partial<RemovedWorktreeMockFacts>): Promise<ThreadWorktreeRecord>;
   /**
    * worktree-cleanup US-004: deletes a removed worktree row so the repository can be opened fresh. Only a removed
    * row is ever deleted (its spec versions cascade with it); a live row is left alone. The caller holds the job,
-   * thread and repository locks of its transaction, as the open path does.
+   * thread and repository locks of its transaction, as the open path does. Answers what the row said about the
+   * thread's mocks, for the row that replaces it; null when no removed row had the id.
    */
-  deleteWorktree(id: string): Promise<void>;
+  deleteWorktree(id: string): Promise<RemovedWorktreeMockFacts | null>;
   /**
    * worktree-cleanup US-002: the worktrees whose PR the fleet PR-state refresher reads next — `prNumber` set,
    * `removedAt` null and `prState` not already `merged` or `closed` — each with its repository, least recently

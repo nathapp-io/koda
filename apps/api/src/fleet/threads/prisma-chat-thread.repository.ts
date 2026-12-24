@@ -59,7 +59,7 @@ import { mockCommitted, unnamedMockPaths } from '../flows/flow-mock-gap';
 import { toSpecUiImpact, type SpecUiImpact } from './domain/spec-ui-impact';
 import { isRetryableMockSkip } from '../mocks/mock-skip';
 import { planPublishMocks, type PublishMockPlan } from '../mocks/publish-mocks';
-import { mapThreadWorktree, THREAD_WITH_WORKTREES, worktreeHasUnpublishedWork, type ThreadWorktreeRecord, type ThreadWorktreeRow, needsPublishedSpecLookup } from './domain/thread-worktree.domain';
+import { mapThreadWorktree, THREAD_WITH_WORKTREES, worktreeHasUnpublishedWork, type RemovedWorktreeMockFacts, type ThreadWorktreeRecord, type ThreadWorktreeRow, needsPublishedSpecLookup } from './domain/thread-worktree.domain';
 
 /** The states a thread's current job is no longer live in (job-state.ts owns these). Prisma's `notIn` wants a mutable list. */
 const TERMINAL_JOB_STATES: string[] = ['COMPLETED', 'FAILED', 'CANCELLED', 'CRASHED', 'ESCALATED'];
@@ -417,7 +417,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   /** thread-grow-in-place US-002: one new worktree row — US-009's open route adds a PROJECT thread's later ones. */
-  async insertWorktree(input: { threadId: string; repoId: string; feature: string; baseRef: string; specPath: string }): Promise<ThreadWorktreeRecord> {
+  async insertWorktree(input: { threadId: string; repoId: string; feature: string; baseRef: string; specPath: string } & Partial<RemovedWorktreeMockFacts>): Promise<ThreadWorktreeRecord> {
     const row = await this.prisma.client.threadWorktree.create({
       data: input, include: THREAD_WITH_WORKTREES.worktrees.include,
     });
@@ -546,8 +546,11 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * cascade with it. The `removedAt` guard keeps the statement from touching a live row, and a row already deleted
    * by another path matches nothing.
    */
-  async deleteWorktree(id: string): Promise<void> {
-    await this.prisma.client.threadWorktree.deleteMany({ where: { id, removedAt: { not: null } } });
+  async deleteWorktree(id: string): Promise<RemovedWorktreeMockFacts | null> {
+    const where = { id, removedAt: { not: null } };
+    const kept = await this.prisma.client.threadWorktree.findFirst({ where, select: { latestSpecUiImpact: true, publishedMockSetSha256: true } });
+    await this.prisma.client.threadWorktree.deleteMany({ where });
+    return kept;
   }
 
   /**
