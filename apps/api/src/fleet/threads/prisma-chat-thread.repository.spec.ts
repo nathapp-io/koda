@@ -1871,11 +1871,15 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
   it('US-004: deleteWorktree deletes only the removed row it names, so a live row is never deleted', async () => {
     const deleteMany = vi.fn(async () => ({ count: 1 }));
-    const repo = repositoryOf({ threadWorktree: { deleteMany } });
+    const kept = { latestSpecUiImpact: 'changes', publishedMockSetSha256: 'abc' };
+    const findFirst = vi.fn(async () => kept);
+    const repo = repositoryOf({ threadWorktree: { deleteMany, findFirst } });
 
-    await repo.deleteWorktree('tw1');
+    await expect(repo.deleteWorktree('tw1')).resolves.toEqual(kept);
 
-    expect(deleteMany).toHaveBeenCalledWith({ where: { id: 'tw1', removedAt: { not: null } } });
+    const where = { id: 'tw1', removedAt: { not: null } };
+    expect(findFirst).toHaveBeenCalledWith({ where, select: { latestSpecUiImpact: true, publishedMockSetSha256: true } });
+    expect(deleteMany).toHaveBeenCalledWith({ where });
   });
 
   it('listWorktrees reads the thread\'s rows with the shared worktree include', async () => {

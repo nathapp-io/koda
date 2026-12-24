@@ -139,10 +139,19 @@ export class RunnerThreadWorktreeService {
     }
     // worktree-cleanup US-004: a removed row is history. Opening the repository again deletes it (its spec versions
     // cascade with it) and inserts a fresh row in this same transaction — whatever feature the removed row held.
-    if (existing) await this.threads.deleteWorktree(existing.id);
+    const removed = existing ? await this.threads.deleteWorktree(existing.id) : null;
+    // The removed row keeps its say in where mocks go until a new draft is uploaded. For the same feature the checkout
+    // still holds the mocks it published (on the kept branch, or merged), and the next publish must know of them to take
+    // stale ones out. A PR closed unmerged leaves neither: that branch is deleted with the worktree.
+    const mocksRemain = existing?.feature === request.feature
+      && !(existing.removedReason === 'pr_done' && existing.prState === 'closed');
+    const kept = removed === null ? {} : {
+      latestSpecUiImpact: removed.latestSpecUiImpact,
+      ...(mocksRemain ? { publishedMockSetSha256: removed.publishedMockSetSha256 } : {}),
+    };
     const worktree = await this.threads.insertWorktree({
       threadId, repoId: repo.id, feature: request.feature, baseRef: request.baseRef ?? repo.defaultBranch,
-      specPath: `.nax/features/${request.feature}/spec.md`,
+      specPath: `.nax/features/${request.feature}/spec.md`, ...kept,
     });
     // Opening is a thread write under the requester's own `thread.create` key, so the entry commits with the row.
     await this.audit.record({
