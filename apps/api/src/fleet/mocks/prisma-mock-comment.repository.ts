@@ -4,6 +4,7 @@ import { readPrincipalNames } from '../../common/utils/event-labels';
 import type { MockComment as MockCommentRow, PrismaClient } from '../../generated/prisma/client';
 import type { MockAnchor } from './mock-comment-rules';
 import type {
+  CommentRead,
   MockCommentAuthor,
   MockCommentChanges,
   MockCommentRecord,
@@ -17,6 +18,15 @@ const WITH_REPLIES = { replies: { where: { deletedAt: null }, orderBy: OLDEST_FI
 /** What makes a comment "open". */
 export const OPEN = { parentId: null, deletedAt: null, resolvedAt: null };
 const UNSENT_AGAIN = { sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: { increment: 1 } };
+
+/*
+ * The invariant of every mark: a comment is marked sent, pending or delivered by a message only if the text and
+ * replies that message carried are still its current ones, judged by `sendSeq` being the one the send read.
+ * `markSent` and `markPending` test that in their own statement, never by reading first: a change that commits
+ * while they wait for the row is seen. `markDelivered` needs no test of its own: whatever moves `sendSeq` writes
+ * `UNSENT_AGAIN`, which clears `pendingSendId` in the same statement.
+ */
+const asRead = (read: readonly CommentRead[]) => read.map(({ id, sendSeq }) => ({ id, sendSeq }));
 
 /** The `MockComment` table. Every statement joins the caller's `txManager.run` transaction. */
 @Injectable()
@@ -78,9 +88,9 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
     return rows.map(toThread);
   }
 
-  async markPending(commentIds: readonly string[], sendId: string): Promise<void> {
+  async markPending(read: readonly CommentRead[], sendId: string): Promise<void> {
     await this.db.mockComment.updateMany({
-      where: { id: { in: [...commentIds] }, sentAt: null },
+      where: { sentAt: null, OR: asRead(read) },
       data: { pendingSendId: sendId },
     });
   }
@@ -97,13 +107,13 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
     return count;
   }
 
-  async markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<number> {
+  async markSent(read: readonly CommentRead[], messageId: string, at: Date): Promise<number> {
     await this.db.mockComment.updateMany({
-      where: { id: { in: [...commentIds] }, sentAt: null },
+      where: { sentAt: null, OR: asRead(read) },
       data: { sentAt: at, sentMessageId: messageId, pendingSendId: null },
     });
     // Creating the message may have marked them already (a held send of the same text), so count by message.
-    return this.db.mockComment.count({ where: { id: { in: [...commentIds] }, sentMessageId: messageId } });
+    return this.db.mockComment.count({ where: { id: { in: read.map(({ id }) => id) }, sentMessageId: messageId } });
   }
 
   async returnToUnsent(commentId: string): Promise<void> {
@@ -111,6 +121,10 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
       where: { id: commentId, parentId: null, OR: [{ sentAt: { not: null } }, { pendingSendId: { not: null } }] },
       data: UNSENT_AGAIN,
     });
+  }
+
+  async returnChanged(commentId: string): Promise<void> {
+    await this.db.mockComment.updateMany({ where: { id: commentId, parentId: null }, data: UNSENT_AGAIN });
   }
 
   async unmarkForMessages(messageIds: readonly string[]): Promise<number> {

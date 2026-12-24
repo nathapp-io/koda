@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { Prisma, type PrismaClient } from '../../../src/generated/prisma/client';
+import { ApprovalRouteGate } from '../../../src/approvals/route/approval-route-gate';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
 import { AssistantToolExecutor } from '../../../src/fleet/assistant/assistant-tool.executor';
 import { MockCommentsService } from '../../../src/fleet/mocks/mock-comments.service';
@@ -855,6 +856,62 @@ describeIntegration('mock comment routes (PG)', () => {
       const sent = await prisma.chatMessage.findUniqueOrThrow({ where: { id: next.messageId } });
       expect(sent.content).toContain('Make it green');
       expect(sent.content).not.toContain('Bigger title');
+    });
+
+    describe('when a comment changes while its send is in flight', () => {
+      /** The send has read and composed its comments; `act` lands before it hands the text to the thread. */
+      const beforeDelivery = (act: () => Promise<unknown>) => {
+        const gate = app.get(ApprovalRouteGate, { strict: false });
+        const run = gate.run.bind(gate);
+        return vi.spyOn(gate, 'run').mockImplementationOnce(async (call) => {
+          await act();
+          return run(call);
+        });
+      };
+      const contentOf = async (id: string) => (await prisma.chatMessage.findUniqueOrThrow({ where: { id } })).content;
+      const state = async () => (await rows()).filter((row) => row.parentId === null)
+        .map((row) => [row.id, row.sentAt !== null, row.pendingSendId, row.sendSeq]);
+      const changes: [string, (id: string) => Promise<unknown>, string][] = [
+        ['edited', (id) => request(server).patch(`${comments()}/${id}`).set(as()).send({ body: 'Make it green' }).expect(200),
+          'Make it green'],
+        ['replied to', (id) => add({ body: 'Darker, please', parentId: id }), '(1 reply; read it'],
+      ];
+      afterEach(() => { vi.restoreAllMocks(); });
+
+      it.each(changes)('leaves a comment %s mid-send unsent, and the next mine send carries it', async (_name, act, carried) => {
+        const first = await add({ body: 'Make it blue' });
+        const second = await add({ body: 'Bigger title' });
+        const spy = beforeDelivery(() => act(first.id));
+
+        const result = data<{ sent: number; messageId: string }>(await sendWith({ mine: true }).expect(200));
+
+        expect(spy).toHaveBeenCalled();
+        expect(result.sent).toBe(1);
+        expect(await contentOf(result.messageId)).toContain('Make it blue');
+        expect(await state()).toEqual([[first.id, false, null, 1], [second.id, true, null, 0]]);
+        const next = data<{ sent: number; messageId: string }>(await sendWith({ mine: true }).expect(200));
+        expect(next.sent).toBe(1);
+        expect(await contentOf(next.messageId)).toContain(carried);
+        expect(await state()).toEqual([[first.id, true, null, 1], [second.id, true, null, 0]]);
+      });
+
+      it.each(changes)('does not hold a comment %s before the held send records it, nor mark it on approval', async (_name, act, carried) => {
+        const first = await add({ body: 'Make it blue' });
+        const second = await add({ body: 'Bigger title' });
+        await seedWaitPolicy(prisma, 'thread.message.send', world.projectId);
+        const spy = beforeDelivery(() => act(first.id));
+
+        const ask = data<{ id: string }>(await send(senderAgent.apiKey).expect(202));
+
+        expect(spy).toHaveBeenCalled();
+        expect((await list()).map((row) => [row.id, row.pendingSend])).toEqual([[first.id, false], [second.id, true]]);
+        await approve(ask.id);
+        expect(await state()).toEqual([[first.id, false, null, 1], [second.id, true, null, 0]]);
+        await prisma.approvalPolicy.deleteMany();
+        const next = data<{ sent: number; messageId: string }>(await send().expect(200));
+        expect(next.sent).toBe(1);
+        expect(await contentOf(next.messageId)).toContain(carried);
+      });
     });
 
     it('refuses a public message under a reserved id, so a held send cannot be forged as delivered', async () => {

@@ -25,7 +25,7 @@ export interface MockCommentRecord {
   sentAt: Date | null;
   /** The client message id of a held send that carries the comment. */
   pendingSendId: string | null;
-  /** How often the comment has returned to unsent. */
+  /** How often the comment has returned to unsent, or a person has changed it (an edit or a reply). */
   sendSeq: number;
   /** The last person who replied to, edited or reopened this comment; kept after it is sent. Null if nobody did. */
   lastActorType: string | null;
@@ -34,6 +34,9 @@ export interface MockCommentRecord {
   editedAt: Date | null;
   deletedAt: Date | null;
 }
+
+/** A comment as a send read it: its mark applies only while `sendSeq` is still this one. */
+export type CommentRead = Pick<MockCommentRecord, 'id' | 'sendSeq'>;
 
 /** A top-level comment with its replies that are not deleted, oldest first. */
 export type MockCommentWithReplies = MockCommentRecord & { replies: readonly MockCommentRecord[] };
@@ -69,20 +72,26 @@ export interface MockCommentRepository {
   findOpen(projectId: string, mockIds: readonly string[]): Promise<{ mockId: string; sentAt: Date | null }[]>;
   /** The open comments not yet sent, oldest first; with `by`, only those `by` wrote or was the last to act on. */
   listOpenUnsent(mockId: string, limit: number, by?: MockCommentAuthor): Promise<MockCommentWithReplies[]>;
-  /** Records the held send on those not sent. */
-  markPending(commentIds: readonly string[], sendId: string): Promise<void>;
+  /** Records the held send on those not sent and unchanged since they were read, in one statement. */
+  markPending(read: readonly CommentRead[], sendId: string): Promise<void>;
   /** Marks the unsent comments of that thread's mocks that wait on the send, and answers how many that was. */
   markDelivered(message: { threadId: string; messageId: string; clientMessageId: string }, at: Date): Promise<number>;
   /**
-   * Marks those not marked before, and answers how many of them are now sent as this message: the ones it marked
-   * and the ones already marked with the same id.
+   * Marks those not marked before and unchanged since they were read, in one statement, and answers how many of
+   * them are now sent as this message: the ones it marked and the ones already marked with the same id.
    */
-  markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<number>;
+  markSent(read: readonly CommentRead[], messageId: string, at: Date): Promise<number>;
   /**
    * Returns a top-level comment that is sent or held to unsent and counts that in `sendSeq`, in one statement.
    * Any other comment is left as it is.
    */
   returnToUnsent(commentId: string): Promise<void>;
+  /**
+   * For a person's edit or reply: takes every mark off a top-level comment and counts the change in `sendSeq`,
+   * whatever its state, in one statement, so that a send which read it before cannot mark it. A reply is left as
+   * it is.
+   */
+  returnChanged(commentId: string): Promise<void>;
   /** Unmarks the comments sent as any of those messages, counts it in their `sendSeq`, and answers how many. */
   unmarkForMessages(messageIds: readonly string[]): Promise<number>;
   /** The version numbers that carry an open comment. */

@@ -9,6 +9,7 @@ import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/do
 import { MOCK_COMMENT_LIMITS, cleanCommentBody, parseAnchor, type MockAnchor } from './mock-comment-rules';
 import {
   MOCK_COMMENT_REPOSITORY,
+  type CommentRead,
   type MockCommentChanges,
   type MockCommentRecord,
   type MockCommentRepository,
@@ -42,7 +43,10 @@ export type CommentView = {
   replies: CommentView[];
 };
 
-/** A comment the next send carries, with the count that is part of that send's client message id. */
+/**
+ * A comment the next send carries, with the count that is part of that send's client message id and that its
+ * marks are conditional on.
+ */
 export type UnsentCommentView = CommentView & { sendSeq: number };
 
 export type CommentCounts = { open: number; unsent: number };
@@ -110,7 +114,7 @@ export class MockCommentsService {
         const created = await this.comments.create({ mockId, ...placement, body, authorType: actor.type, authorId: actor.id });
         // A person's answer is news to the agent. A resolved comment is not sent to it, so it stays as it is.
         if (parent && actor.type === 'USER' && parent.resolvedAt === null) {
-          await this.comments.returnToUnsent(parent.id);
+          await this.comments.returnChanged(parent.id);
           await this.comments.update(parent.id, lastActedBy(actor));
         }
         return { row: created, threadId: mock.threadId };
@@ -133,8 +137,10 @@ export class MockCommentsService {
         assertAuthor(actor, comment);
         const open = comment.parentId === null && comment.resolvedAt === null;
         const changes = { body: checkedBody(body), editedAt: new Date(), ...(open ? lastActedBy(actor) : {}) };
-        // A sent or held message carries the old text, so the comment goes to the agent again.
-        await this.comments.returnToUnsent(commentId);
+        // A message that was sent, is held or is being sent carries the old text, so the comment goes again. A
+        // person's edit counts even on an unsent comment, resolved or not: a send may have read it already.
+        if (actor.type === 'USER') await this.comments.returnChanged(commentId);
+        else await this.comments.returnToUnsent(commentId);
         const updated = await this.comments.update(commentId, changes);
         return { updated, view: await this.viewWithReplies(updated), threadId: mock.threadId };
       },
@@ -224,15 +230,16 @@ export class MockCommentsService {
 
   /**
    * For the sender, which has already checked the comments against its project. Answers how many of them are sent
-   * as this message. One marked before is left as it is, and counted only if it was marked with this message.
+   * as this message. One changed since it was read stays unsent. One marked before is left as it is, and counted
+   * only if it was marked with this message.
    */
-  async markSent(commentIds: string[], messageId: string, at: Date): Promise<number> {
-    return this.comments.markSent(commentIds, messageId, at);
+  async markSent(read: readonly CommentRead[], messageId: string, at: Date): Promise<number> {
+    return this.comments.markSent(read, messageId, at);
   }
 
   /** For the sender, whose send is held: the comments wait for the message of that id. */
-  async markPending(commentIds: string[], sendId: string): Promise<void> {
-    await bookkeeping('mock.comment-pending', () => this.comments.markPending(commentIds, sendId));
+  async markPending(read: readonly CommentRead[], sendId: string): Promise<void> {
+    await bookkeeping('mock.comment-pending', () => this.comments.markPending(read, sendId));
   }
 
   /** The message a held send waited for now exists: its comments are sent. Answers how many. */

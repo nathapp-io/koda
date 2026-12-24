@@ -45,11 +45,23 @@ describe('PrismaMockCommentRepository held sends', () => {
     }]]);
   });
 
-  it('records the held send on the named comments that are not sent', async () => {
-    await repo.markPending(['comment-1', 'comment-2'], 'mock-send-abc');
+  const read = [{ id: 'comment-1', sendSeq: 0 }, { id: 'comment-2', sendSeq: 3 }];
+  const asRead = [{ id: 'comment-1', sendSeq: 0 }, { id: 'comment-2', sendSeq: 3 }];
+
+  it('takes every mark off a changed top-level comment, whatever its state, and counts it, with one statement', async () => {
+    await repo.returnChanged('comment-1');
 
     expect(updateMany.mock.calls).toEqual([[{
-      where: { id: { in: ['comment-1', 'comment-2'] }, sentAt: null },
+      where: { id: 'comment-1', parentId: null },
+      data: { sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: { increment: 1 } },
+    }]]);
+  });
+
+  it('records the held send on the named comments that are not sent and have not changed since they were read', async () => {
+    await repo.markPending(read, 'mock-send-abc');
+
+    expect(updateMany.mock.calls).toEqual([[{
+      where: { sentAt: null, OR: asRead },
       data: { pendingSendId: 'mock-send-abc' },
     }]]);
   });
@@ -63,12 +75,12 @@ describe('PrismaMockCommentRepository held sends', () => {
     }]]);
   });
 
-  it('clears a stale held send when a direct send marks the comment, then counts what the message carries', async () => {
-    expect(await repo.markSent(['comment-1'], 'message-1', at)).toBe(1);
-    expect(count.mock.calls).toEqual([[{ where: { id: { in: ['comment-1'] }, sentMessageId: 'message-1' } }]]);
+  it('marks only what has not changed since it was read, then counts what the message carries', async () => {
+    expect(await repo.markSent(read, 'message-1', at)).toBe(1);
+    expect(count.mock.calls).toEqual([[{ where: { id: { in: ['comment-1', 'comment-2'] }, sentMessageId: 'message-1' } }]]);
 
     expect(updateMany.mock.calls).toEqual([[{
-      where: { id: { in: ['comment-1'] }, sentAt: null },
+      where: { sentAt: null, OR: asRead },
       data: { sentAt: at, sentMessageId: 'message-1', pendingSendId: null },
     }]]);
   });
