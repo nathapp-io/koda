@@ -1795,7 +1795,7 @@ describe('mock viewer page: on a phone', () => {
     const { app, remove } = await mountPage({ phone: true, permissions: everything, dto: approvedV3, confirm })
     await pick(app, 'mock-withdraw')
     expect(confirm).toHaveBeenCalledTimes(1)
-    expect(remove).toHaveBeenCalledWith('/projects/acme/mocks/m1/approval')
+    expect(remove).toHaveBeenCalledWith('/projects/acme/mocks/m1/approval?version=3')
   })
 
   test('a choice waits until the sheet has closed', async () => {

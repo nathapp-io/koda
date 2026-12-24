@@ -157,6 +157,7 @@ const liveProps = computed(() => ({
   costUsd: cost.value?.costUsd ?? null, maxCostUsd: cost.value?.maxCostUsd ?? null, turnedOff: live.turnedOff.value,
   follow: follow.value, waitingVersion: followWaiting.value,
 }))
+const backToThread = (): unknown => navigateTo(api.threadLink)
 const setFollow = (value: boolean): void => { follow.value = value }
 </script>
 
@@ -198,7 +199,7 @@ const setFollow = (value: boolean): void => { follow.value = value }
             <MockOptionRow v-if="approvalBar?.withdrawable" data-testid="mock-withdraw" @click="choose(() => approvalBar?.withdraw())">
               {{ t('fleet.mocks.approval.withdraw') }}
             </MockOptionRow>
-            <MockOptionRow v-if="threadLink" data-testid="mock-back-to-thread" @click="choose(() => navigateTo(threadLink))">
+            <MockOptionRow v-if="threadLink" data-testid="mock-back-to-thread" @click="choose(backToThread)">
               {{ t('fleet.mocks.backToThread') }}
             </MockOptionRow>
           </MockManageMenu>
