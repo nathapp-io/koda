@@ -222,7 +222,8 @@ What was built for feature 6, mocks in WORKSPACE threads; all are Claude's calls
   reaches it.
 - **Keys.** Four new global keys `mock.workspace.read`, `.create`, `.comment` and `.manage` (none
   approvable), seeded on the global `member` role; there is no `mock.workspace.approve`.
-- **Sending comments** uses the workspace message route's key and gate (`thread.workspace.message.send`).
+- **Sending comments** requires both `mock.workspace.comment` and `thread.workspace.message.send`, and goes through the
+  workspace message route's gate.
 - **Audit.** Entries for a workspace mock carry no project id and use the workspace key, so no project's log shows them.
 - **Tool scope `thread`.** A third scope: offered to every thread kind, no `project` argument, refused outside a thread;
   the six mock tools use it and pick their key from the thread's kind.
@@ -255,6 +256,11 @@ Open points:
   holds the mock's slug. It is read only to replay a call of the same job.
 - A WORKSPACE thread is now offered 32 tools, the protocol's limit: another workspace tool needs one removed or the
   limit raised.
+- The audit log records a workspace mock's writes by id, with the actor: a publish with its version and byte size, a
+  comment added, edited, deleted, resolved or reopened with its length, a send with its comment count and message id, a
+  rename, archive, restore or delete (the last with its number of versions). No entry has a project, title, slug or
+  content, so whoever can read the global audit log learns that a private mock exists and its sizes, though nothing of
+  what it says.
 
 ## 2. Goals, non-goals, anti-goals
 
