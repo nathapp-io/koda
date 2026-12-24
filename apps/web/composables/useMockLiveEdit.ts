@@ -34,7 +34,10 @@ export interface MockLiveEdit {
   /** The switch turned itself off while saved comments were still to be sent. */
   turnedOff: Ref<boolean>
   toggle: (value: boolean) => void
-  /** To be called after the viewer's own create, reply, edit or reopen succeeded, with the comment's or reply's id. */
+  /**
+   * To be called after the viewer's own create, reply, edit or reopen succeeded, with the id of the comment, of the
+   * comment replied to (a reply travels with its parent), or of the edited comment or reply.
+   */
   saved: (id?: string) => void
 }
 
@@ -90,27 +93,49 @@ export function useMockLiveEdit(_slug: string, mockId: string, deps: MockLiveEdi
     else if (step.effect === 'reread') void deps.refresh()
   }
 
-  const done = (outcome: SendOutcome): LiveEvent => {
+  /** The saved comments a send going out now is for, each by the top-level comment that carries it. */
+  const recordedNow = (): string[] => [...savedIds].flatMap((id) => {
+    if (id === undefined) return []
+    const carrier = deps.store.comments.value
+      .find(entry => entry.id === id || entry.replies.some(reply => reply.id === id))
+    return [carrier?.id ?? id]
+  })
+
+  const done = (outcome: SendOutcome, recorded: string[]): LiveEvent => {
     if (outcome.kind === 'refused') return { type: 'sendDone', kind: 'refused', reason: outcome.error }
     if (outcome.kind === 'undelivered') {
       return { type: 'sendDone', kind: 'undelivered', reason: t('fleet.mocks.send.undelivered') }
     }
     if (outcome.kind !== 'held') return { type: 'sendDone', kind: outcome.kind }
     // The send has read the list again, so the covered comments are the ones marked now, unless that read failed.
-    return { type: 'sendDone', kind: 'held', pending: outcome.unread ? null : pending() }
+    return { type: 'sendDone', kind: 'held', pending: outcome.unread ? null : pending(), recorded }
   }
 
   const send = async (): Promise<void> => {
     const started = generation
+    const recorded = recordedNow()
     inFlight += 1
     const outcome = await deps.store.send({ mine: true })
     inFlight -= 1
     if (started !== generation) {
-      if (outcome.kind !== 'sent' && inFlight === 0) dispatch({ type: 'staleSendFailed' })
+      stale(outcome, recorded)
       return
     }
     requestId.value = outcome.kind === 'held' ? outcome.requestId : null
-    dispatch(done(outcome))
+    dispatch(done(outcome, recorded))
+  }
+
+  /** The answer of a send made before the switch was turned off. */
+  const stale = (outcome: SendOutcome, recorded: string[]): void => {
+    if (outcome.kind === 'held') {
+      if (!state.value.on || state.value.attempt === 'waitingApproval') return
+      // A send still in flight is no longer waited for, so its answer must not pass for a later send's.
+      if (state.value.attempt === 'sending') generation += 1
+      requestId.value = outcome.requestId
+      dispatch({ type: 'staleSendHeld', recorded })
+    } else if (outcome.kind !== 'sent' && inFlight === 0) {
+      dispatch({ type: 'staleSendFailed' })
+    }
   }
 
   const turnOff = (): void => {

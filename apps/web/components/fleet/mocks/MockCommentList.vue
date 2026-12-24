@@ -34,6 +34,8 @@ const emit = defineEmits<{
   version: [version: number]
   'reply-draft': [id: string, value: string | null]
   'edit-draft': [id: string, value: string | null]
+  'reply-focus': [id: string, focused: boolean]
+  'edit-focus': [id: string, focused: boolean]
   'submit-reply': [id: string]
   'submit-edit': [id: string]
   remove: [id: string]
@@ -138,6 +140,7 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
           :busy="isPending(entry.comment.id)"
           :working="isAgentWorkingOn(entry.comment, props.turnOpen ?? false)"
           @edit-draft="(id: string, value: string | null) => emit('edit-draft', id, value)"
+          @edit-focus="(id: string, focused: boolean) => emit('edit-focus', id, focused)"
           @submit-edit="(id: string) => emit('submit-edit', id)"
           @remove="(id: string) => emit('remove', id)"
         />
@@ -149,6 +152,7 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
             :draft="props.editDrafts[reply.id]"
             :busy="isPending(reply.id)"
             @edit-draft="(id: string, value: string | null) => emit('edit-draft', id, value)"
+            @edit-focus="(id: string, focused: boolean) => emit('edit-focus', id, focused)"
             @submit-edit="(id: string) => emit('submit-edit', id)"
             @remove="(id: string) => emit('remove', id)"
           />
@@ -164,6 +168,8 @@ const selectLabel = (comment: MockCommentDto): string => t('fleet.mocks.comments
               :disabled="isPending(entry.comment.id)"
               @update:model-value="(value: string) => emit('reply-draft', entry.comment.id, value)"
               @keydown.esc.stop="isPending(entry.comment.id) || emit('reply-draft', entry.comment.id, null)"
+              @focus="emit('reply-focus', entry.comment.id, true)"
+              @blur="emit('reply-focus', entry.comment.id, false)"
             />
             <div class="flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm" data-testid="mock-reply-cancel" :disabled="isPending(entry.comment.id)" @click="emit('reply-draft', entry.comment.id, null)">

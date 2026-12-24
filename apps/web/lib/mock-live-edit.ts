@@ -23,6 +23,8 @@ export interface LiveState {
    * while waiting for approval.
    */
   awaiting: readonly string[] | null
+  /** The saved comments the held send went out for: what is waited for when a list read shows nothing pending. */
+  recorded: readonly string[]
 }
 
 export type LiveEvent =
@@ -40,12 +42,17 @@ export type LiveEvent =
   | { type: 'listRead'; unsent: readonly string[]; pending: readonly string[] }
   /** A list read shows that nothing the viewer saved is still unsent. */
   | { type: 'nothingOfMineUnsent' }
-  /** The last send made before the switch was turned off ended in something other than 'sent'. */
+  /** The last send made before the switch was turned off ended in neither 'sent' nor 'held'. */
   | { type: 'staleSendFailed' }
+  /** A send made before the switch was turned off was held for approval. */
+  | { type: 'staleSendHeld'; recorded: readonly string[] }
   | { type: 'sendDone'; kind: 'sent' | 'nothing' }
   | { type: 'sendDone'; kind: 'refused' | 'undelivered'; reason?: string }
-  /** `pending`: the comments the held request covers; null when the list could not be read. */
-  | { type: 'sendDone'; kind: 'held'; pending: readonly string[] | null }
+  /**
+   * `pending`: the comments the held request covers; null when the list could not be read. `recorded`: the saved
+   * comments the send went out for.
+   */
+  | { type: 'sendDone'; kind: 'held'; pending: readonly string[] | null; recorded: readonly string[] }
 
 export interface LiveStepResult {
   state: LiveState
@@ -56,7 +63,7 @@ export interface LiveStepResult {
 export type LiveStatus = 'idle' | 'working' | 'holding' | 'heldIdle' | 'waitingApproval' | 'refused' | 'undelivered'
 
 export const LIVE_OFF: LiveState =
-  { on: false, held: false, attempt: 'idle', refusal: null, turnOpen: false, turnAssumed: false, awaiting: [] }
+  { on: false, held: false, attempt: 'idle', refusal: null, turnOpen: false, turnAssumed: false, awaiting: [], recorded: [] }
 
 const stay = (state: LiveState): LiveStepResult => ({ state, effect: null })
 
@@ -70,10 +77,22 @@ function answered(state: LiveState, unsent: readonly string[]): LiveState {
   return { ...state, awaiting, attempt: awaiting.length === 0 ? 'idle' : 'waitingApproval' }
 }
 
+/**
+ * What a held request is taken to cover, from a read that shows `pending`. Nothing pending may mean the request was
+ * rejected or expired, so the recorded comments are waited for: it is gone only once they are no longer unsent.
+ */
+const covered = (pending: readonly string[], recorded: readonly string[]): readonly string[] =>
+  pending.length > 0 ? pending : recorded
+
 function sendDone(state: LiveState, event: Extract<LiveEvent, { type: 'sendDone' }>): LiveState {
   switch (event.kind) {
     case 'sent': return { ...state, attempt: 'idle', turnOpen: true }
-    case 'held': return { ...state, attempt: 'waitingApproval', awaiting: event.pending }
+    case 'held': return {
+      ...state,
+      attempt: 'waitingApproval',
+      awaiting: event.pending === null ? null : covered(event.pending, event.recorded),
+      recorded: event.recorded,
+    }
     // A save made while this send was in flight is still to be sent.
     case 'nothing': return { ...state, attempt: 'idle' }
     default: return { ...state, attempt: event.kind, held: true, refusal: event.reason ?? null }
@@ -89,7 +108,8 @@ function saved(state: LiveState): LiveStepResult {
 
 function listRead(state: LiveState, event: Extract<LiveEvent, { type: 'listRead' }>): LiveStepResult {
   const uncaptured = state.attempt === 'waitingApproval' && state.awaiting === null
-  const next = answered(uncaptured ? { ...state, awaiting: event.pending } : state, event.unsent)
+  const read = uncaptured ? { ...state, awaiting: covered(event.pending, state.recorded) } : state
+  const next = answered(read, event.unsent)
   const ended = next.attempt !== state.attempt
   return { state: next, effect: ended && next.held ? 'reread' : null }
 }
@@ -98,6 +118,16 @@ function listRead(state: LiveState, event: Extract<LiveEvent, { type: 'listRead'
 function mineSent(state: LiveState): LiveState {
   if (state.attempt === 'sending' || state.attempt === 'waitingApproval') return state
   return { ...state, attempt: 'idle', held: false, refusal: null }
+}
+
+/**
+ * A request is now outstanding, so nothing more is sent until it ends. A send this switch had in flight is no longer
+ * waited for, and what it was carrying stays held.
+ */
+function staleHeld(state: LiveState, recorded: readonly string[]): LiveState {
+  if (state.attempt === 'waitingApproval') return state
+  const held = state.held || state.attempt === 'sending'
+  return { ...state, attempt: 'waitingApproval', awaiting: null, recorded, held, refusal: null }
 }
 
 /** No turn comes of a send that failed, so what was held for it is decided on a fresh read. */
@@ -125,6 +155,7 @@ export function liveStep(state: LiveState, event: LiveEvent): LiveStepResult {
   if (event.type === 'listRead') return listRead(state, event)
   if (event.type === 'nothingOfMineUnsent') return stay(mineSent(state))
   if (event.type === 'staleSendFailed') return dropAssumedTurn(state)
+  if (event.type === 'staleSendHeld') return stay(staleHeld(state, event.recorded))
   if (event.type === 'saved') return saved(state)
   // The answer of a send this switch no longer waits for changes nothing.
   return stay(state.attempt === 'sending' ? sendDone(state, event) : state)

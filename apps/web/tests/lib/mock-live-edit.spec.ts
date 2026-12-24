@@ -13,13 +13,15 @@ const on: LiveEvent = { type: 'turnedOn', sendInFlight: false }
 const saved: LiveEvent = { type: 'saved' }
 const turn = (turnOpen: boolean, unsent: string[] = []): LiveEvent => ({ type: 'threadChanged', turnOpen, unsent })
 const listed = (unsent: string[], pending: string[] = []): LiveEvent => ({ type: 'listRead', unsent, pending })
-const unlisted: LiveEvent = { type: 'sendDone', kind: 'held', pending: null }
+/** A held send whose own reload of the list failed; `recorded` are the saved comments it was sent for. */
+const unlisted = (...recorded: string[]): LiveEvent => ({ type: 'sendDone', kind: 'held', pending: null, recorded })
+const staleHeld = (...recorded: string[]): LiveEvent => ({ type: 'staleSendHeld', recorded })
 const mineGone: LiveEvent = { type: 'nothingOfMineUnsent' }
 const staleFailed: LiveEvent = { type: 'staleSendFailed' }
 const offOnInFlight: LiveEvent[] = [{ type: 'turnedOff' }, { type: 'turnedOn', sendInFlight: true }]
 const done = (kind: 'sent' | 'nothing' | 'refused' | 'undelivered', reason?: string): LiveEvent =>
   ({ type: 'sendDone', kind, reason })
-const heldFor = (...pending: string[]): LiveEvent => ({ type: 'sendDone', kind: 'held', pending })
+const heldFor = (...pending: string[]): LiveEvent => ({ type: 'sendDone', kind: 'held', pending, recorded: [] })
 
 describe('liveStep', () => {
   test('is off and silent by default', () => {
@@ -167,7 +169,7 @@ describe('liveStep', () => {
   })
 
   test('a held send whose covered comments could not be read keeps waiting until a list read shows them', () => {
-    const waiting = run([on, saved, unlisted, saved, turn(false), turn(false, ['a']), saved, turn(false)])
+    const waiting = run([on, saved, unlisted(), saved, turn(false), turn(false, ['a']), saved, turn(false)])
     expect(waiting.sends).toBe(1)
     expect(waiting.state).toMatchObject({ attempt: 'waitingApproval', held: true, awaiting: null })
     const captured = run([listed(['a', 'b'], ['a'])], waiting.state)
@@ -176,10 +178,58 @@ describe('liveStep', () => {
   })
 
   test('a list read that shows nothing covered ends a wait that had not captured yet', () => {
-    const waiting = run([on, saved, unlisted, saved]).state
+    const waiting = run([on, saved, unlisted(), saved]).state
     const step = liveStep(waiting, listed(['a'], []))
     expect(step.effect).toBe('reread')
     expect(step.state).toMatchObject({ attempt: 'idle', held: true, awaiting: [] })
+  })
+
+  test.each([
+    ['a list that could not be read', unlisted('a')],
+    ['a list showing nothing pending', { type: 'sendDone', kind: 'held', pending: [], recorded: ['a'] } as LiveEvent],
+  ])('after %s, waits on the recorded comments while they are unsent and nothing is pending', (_name, held) => {
+    const waiting = run([on, saved, held, saved]).state
+    const kept = run([listed(['a', 'b'], []), turn(false, ['a', 'b']), saved], waiting)
+    expect(kept.sends).toBe(0)
+    expect(kept.state).toMatchObject({ attempt: 'waitingApproval', awaiting: ['a'] })
+    const gone = liveStep(kept.state, listed(['b'], []))
+    expect(gone.effect).toBe('reread')
+    expect(gone.state.attempt).toBe('idle')
+  })
+
+  test('ends the wait at the first read when nothing is pending and the recorded comments are gone', () => {
+    const waiting = run([on, saved, unlisted('a'), saved]).state
+    const step = liveStep(waiting, listed(['b'], []))
+    expect(step.effect).toBe('reread')
+    expect(step.state).toMatchObject({ attempt: 'idle', held: true })
+  })
+
+  test('a send from before off and on that is held starts an approval wait, and sends nothing', () => {
+    const again = run([on, saved, ...offOnInFlight, saved]).state
+    const waiting = run([staleHeld('a'), saved, turn(false, ['a', 'b']), saved], again)
+    expect(waiting.sends).toBe(0)
+    expect(waiting.state).toMatchObject({ attempt: 'waitingApproval', held: true, awaiting: null, turnAssumed: false })
+    const delivered = run([listed(['b'], [])], waiting.state)
+    expect(run([turn(false, ['b']), turn(false, ['b'])], delivered.state).sends).toBe(1)
+  })
+
+  test('the assumed turn is kept when the earlier send is held', () => {
+    const again = run([on, saved, ...offOnInFlight, saved]).state
+    expect(liveStep(again, staleHeld('a'))).toMatchObject({ effect: null, state: { turnOpen: true, turnAssumed: true } })
+  })
+
+  test('an earlier send held while a later one is in flight: the wait wins, and the later save is kept', () => {
+    const sending = run([on, saved, ...offOnInFlight, turn(false), saved])
+    expect(sending.state.attempt).toBe('sending')
+    const waiting = run([staleHeld('a')], sending.state)
+    expect(waiting.state).toMatchObject({ attempt: 'waitingApproval', held: true })
+    expect(run([done('sent'), turn(false, ['a'])], waiting.state).sends).toBe(0)
+  })
+
+  test('an earlier send held changes nothing while off, or while already waiting', () => {
+    expect(run([staleHeld('a')]).state).toBe(LIVE_OFF)
+    const waiting = run([on, saved, heldFor('b')]).state
+    expect(liveStep(waiting, staleHeld('a')).state).toBe(waiting)
   })
 
   test.each([
@@ -258,7 +308,7 @@ function anyEvent(next: () => number, flights: Flights): LiveEvent {
   const ids = (): string[] => ['a', 'b'].filter(() => next() < 0.5)
   const answers: (() => LiveEvent)[] = [
     () => done(pick(['sent', 'sent', 'nothing', 'refused', 'undelivered']), 'r'), () => done('sent'),
-    () => heldFor(...ids()), () => unlisted,
+    () => ({ type: 'sendDone', kind: 'held', pending: ids(), recorded: ids() }), () => unlisted(...ids()),
   ]
   return pick<() => LiveEvent>([
     () => ({ type: 'turnedOn', sendInFlight: flights.stale > 0 }),
@@ -267,28 +317,36 @@ function anyEvent(next: () => number, flights: Flights): LiveEvent {
     () => turn(next() < 0.4, ids()), () => turn(false, ids()), () => turn(false, ids()),
     () => listed(ids(), ids()),
     () => mineGone,
-    ...(flights.stale > 0 ? [() => staleFailed] : []),
+    ...(flights.stale > 0 ? [() => staleFailed, () => staleHeld(...ids())] : []),
     ...(flights.current ? [...answers, ...answers] : []),
+    // Turning off with a send in flight, and on again, is what makes an earlier send.
+    ...(flights.current ? [() => ({ type: 'turnedOff' }) as LiveEvent, () => ({ type: 'turnedOff' }) as LiveEvent] : []),
+    ...(flights.stale > 0 ? [() => ({ type: 'turnedOn', sendInFlight: true }) as LiveEvent, () => staleHeld(...ids())] : []),
   ])()
 }
 
 /** An approval wait the model knows began; `ids` is null until a list read names what it covers. */
-type Wait = { ids: string[] | null } | null
+type Wait = { ids: string[] | null; recorded: readonly string[] } | null
+
+/** What a read that shows `pending` says the held send covers. */
+const coveredBy = (pending: readonly string[], recorded: readonly string[]): string[] =>
+  [...(pending.length > 0 ? pending : recorded)]
 
 /** The wait after `event`: only the covered comments all being gone, or off, ends one. */
 function waitAfter(wait: Wait, event: LiveEvent): Wait {
   if (event.type === 'turnedOff' || wait === null) return null
   if (event.type !== 'threadChanged' && event.type !== 'listRead') return wait
-  const covered = wait.ids ?? (event.type === 'listRead' ? [...event.pending] : null)
+  const covered = wait.ids ?? (event.type === 'listRead' ? coveredBy(event.pending, wait.recorded) : null)
   if (covered === null) return wait
   const left = covered.filter(id => event.unsent.includes(id))
-  return left.length === 0 ? null : { ids: left }
+  return left.length === 0 ? null : { ...wait, ids: left }
 }
 
 describe('liveStep over random sequences', () => {
   test('never sends when it must not, and never strands a held save', () => {
     let sends = 0
     let waits = 0
+    let staleWaits = 0
     for (let seed = 1; seed <= 500; seed += 1) {
       const next = random(seed)
       let state = LIVE_OFF
@@ -307,6 +365,15 @@ describe('liveStep over random sequences', () => {
           flights = { current: false, stale: flights.stale + (flights.current ? 1 : 0) }
         }
         if (event.type === 'staleSendFailed') flights = { ...flights, stale: flights.stale - 1 }
+        if (event.type === 'staleSendHeld') {
+          flights = { ...flights, stale: flights.stale - 1 }
+          if (before.on && wait === null) {
+            // The send in flight is no longer waited for: its answer will come as an earlier one.
+            flights = { current: false, stale: flights.stale + (flights.current ? 1 : 0) }
+            wait = { ids: null, recorded: event.recorded }
+            staleWaits += 1
+          }
+        }
         if (event.type === 'saved' && before.on) { unsentSave = true; savedSinceSend = true }
         if (event.type === 'nothingOfMineUnsent' && before.attempt !== 'sending' && before.attempt !== 'waitingApproval') {
           unsentSave = false
@@ -316,7 +383,8 @@ describe('liveStep over random sequences', () => {
           flights = { ...flights, current: false }
           if (event.kind === 'sent') unsentSave = savedSinceSend
           if (event.kind === 'held') {
-            wait = { ids: event.pending === null ? null : [...event.pending] }
+            const ids = event.pending === null ? null : coveredBy(event.pending, event.recorded)
+            wait = { ids, recorded: event.recorded }
             waits += 1
           }
         }
@@ -337,5 +405,6 @@ describe('liveStep over random sequences', () => {
     }
     expect(sends).toBeGreaterThan(1000)
     expect(waits).toBeGreaterThan(100)
+    expect(staleWaits).toBeGreaterThan(100)
   })
 })

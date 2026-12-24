@@ -86,6 +86,8 @@ const tabs = computed<{ value: CommentTab; label: string }[]>(() => [
       @version="(n: number) => emit('version', n)"
       @reply-draft="props.review.setReplyDraft"
       @edit-draft="props.review.setEditDraft"
+      @reply-focus="(id: string, focused: boolean) => props.review.setBoxFocus('reply', id, focused)"
+      @edit-focus="(id: string, focused: boolean) => props.review.setBoxFocus('edit', id, focused)"
       @submit-reply="props.review.submitReply"
       @submit-edit="props.review.submitEdit"
       @remove="props.review.remove"

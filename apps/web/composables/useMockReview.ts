@@ -22,6 +22,7 @@ export interface MockComposerDraft {
 
 export type CommentTab = 'open' | 'resolved'
 type Drafts = Readonly<Record<string, string>>
+type DraftKind = 'reply' | 'edit'
 
 /** The write key of the new comment; every other write is keyed by its comment's id. */
 const COMPOSER = 'composer'
@@ -38,7 +39,7 @@ export function useMockReview(
   mockId: string,
   store: MockComments,
   version: Ref<number | null>,
-  /** Called when a comment, a reply, an edit or a reopen of the viewer's was saved, with its id. */
+  /** Called when a comment, a reply, an edit or a reopen of the viewer's was saved; a reply gives its parent's id. */
   onSaved: (id?: string) => void = () => undefined,
 ) {
   const { t } = useI18n()
@@ -48,6 +49,8 @@ export function useMockReview(
   const composer = ref<MockComposerDraft | null>(null)
   const replyDrafts = ref<Drafts>({})
   const editDrafts = ref<Drafts>({})
+  /** The reply or edit box that has the focus. */
+  const focusedBox = ref<string | null>(null)
   const tab = ref<CommentTab>('open')
   const sheetOpen = ref(false)
   const hotId = ref<string | null>(null)
@@ -68,17 +71,22 @@ export function useMockReview(
   const allPending = computed(() => waiting.value && pendingUnsent.value.length === unsent.value.length)
   const saving = computed(() => pendingIds.value.has(COMPOSER))
   const busy = computed(() => sending.value || pendingIds.value.size > 0)
+  /** A box holds what was typed into it, or has the focus. An empty one left alone does not count. */
+  const inUse = (kind: DraftKind, drafts: Drafts, id: string): boolean => {
+    const draft = drafts[id]
+    return draft !== undefined && (draft.trim() !== '' || focusedBox.value === `${kind}:${id}`)
+  }
   /**
-   * The person is in the middle of a comment: picking its element, or with a composer, reply or edit open. A draft
-   * whose comment was deleted or is gone has no box on screen, so it does not count.
+   * The person is in the middle of a comment: picking its element, with the composer open, or in a reply or edit box.
+   * A draft whose comment was deleted or is gone has no box on screen, so it does not count.
    */
   const unfinished = computed(() => {
     if (commenting.value || composer.value !== null) return true
     const shown = store.comments.value.filter(entry => !entry.deleted)
-    const replying = shown.some(entry => replyDrafts.value[entry.id] !== undefined)
+    const replying = shown.some(entry => inUse('reply', replyDrafts.value, entry.id))
     return replying || store.comments.value
       .flatMap(entry => [entry, ...entry.replies])
-      .some(entry => !entry.deleted && editDrafts.value[entry.id] !== undefined)
+      .some(entry => !entry.deleted && inUse('edit', editDrafts.value, entry.id))
   })
 
   watch(waiting, (value) => {
@@ -178,11 +186,19 @@ export function useMockReview(
   const setComposerBody = (body: string): void => {
     if (composer.value) composer.value = { ...composer.value, body }
   }
+  const setBoxFocus = (kind: DraftKind, id: string, focused: boolean): void => {
+    const box = `${kind}:${id}`
+    if (focused) focusedBox.value = box
+    else if (focusedBox.value === box) focusedBox.value = null
+  }
+  // A box that is closed may never report that it lost the focus.
   const setReplyDraft = (id: string, value: string | null): void => {
     replyDrafts.value = withDraft(replyDrafts.value, id, value)
+    if (value === null) setBoxFocus('reply', id, false)
   }
   const setEditDraft = (id: string, value: string | null): void => {
     editDrafts.value = withDraft(editDrafts.value, id, value)
+    if (value === null) setBoxFocus('edit', id, false)
   }
 
   const submitReply = (id: string): Promise<void> => {
@@ -229,7 +245,7 @@ export function useMockReview(
     commenting, composer, replyDrafts, editDrafts, tab, sheetOpen, hotId, missingIds, error, notice,
     pendingIds, saving, busy, unfinished, pinned, openCount, unsent, waiting, allPending, heldRequestId,
     openComposer, toggleCommenting, cancel, escape, onPick, onPlaced, onPin, save, setComposerBody,
-    setReplyDraft, setEditDraft, submitReply, submitEdit, resolve, remove, send,
+    setReplyDraft, setEditDraft, setBoxFocus, submitReply, submitEdit, resolve, remove, send,
   }
 }
 

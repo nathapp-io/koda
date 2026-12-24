@@ -1307,6 +1307,56 @@ describe('mock viewer page: follow latest', () => {
     expect(maybe(app, 'mock-live-follow-waiting')).toBeUndefined()
   })
 
+  const boxes: [string, Act, string][] = [
+    ['reply', async app => click(byTestId(app, 'mock-comment-reply')), 'mock-reply-input'],
+    ['edit', async (app) => {
+      await click(byTestId(app, 'mock-comment-edit'))
+      await input(app, 'mock-edit-input', '')
+    }, 'mock-edit-input'],
+  ]
+  const fire = async (app: Mounted, testid: string, handler: 'onFocus' | 'onBlur'): Promise<void> => {
+    (byTestId(app, testid).props[handler] as () => void)()
+    await flush()
+  }
+
+  test.each(boxes)('an empty %s box without focus does not hold a new version', async (_name, open) => {
+    const { app, arrive } = await page()
+    await open(app)
+    await arrive(4)
+    expect(shown(app)).toBe('4')
+    expect(maybe(app, 'mock-live-follow-waiting')).toBeUndefined()
+  })
+
+  test.each(boxes)('an empty %s box with focus holds it until the focus leaves', async (_name, open, testid) => {
+    const { app, arrive } = await page()
+    await open(app)
+    await fire(app, testid, 'onFocus')
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+    expect(byTestId(app, 'mock-live-follow-waiting')).toBeDefined()
+    await fire(app, testid, 'onBlur')
+    expect(shown(app)).toBe('4')
+  })
+
+  test('a box with text holds a new version after the focus leaves', async () => {
+    const { app, arrive } = await page()
+    await replying(app)
+    await fire(app, 'mock-reply-input', 'onFocus')
+    await fire(app, 'mock-reply-input', 'onBlur')
+    await arrive(4)
+    expect(shown(app)).toBe('3')
+  })
+
+  test('a box closed while it had the focus does not hold it when opened again', async () => {
+    const { app, arrive } = await page()
+    await click(byTestId(app, 'mock-comment-reply'))
+    await fire(app, 'mock-reply-input', 'onFocus')
+    await click(byTestId(app, 'mock-reply-cancel'))
+    await click(byTestId(app, 'mock-comment-reply'))
+    await arrive(4)
+    expect(shown(app)).toBe('4')
+  })
+
   test('a comment on the whole mock saved while a version waits is on the version that was shown', async () => {
     const { app, arrive, post } = await page()
     await composing(app)

@@ -264,7 +264,8 @@ describe('useMockLiveEdit', () => {
     live.toggle(true)
     comments.value = [comment('c1', { replies: [comment('r1', { parentId: 'c1' })] })]
     await flush()
-    live.saved('r1')
+    // The page passes the parent's id for a reply: the reply travels with it.
+    live.saved('c1')
     await flush()
     comments.value = [...comments.value]
     await flush()
@@ -299,6 +300,72 @@ describe('useMockLiveEdit', () => {
     expect(refresh).toHaveBeenCalledTimes(1)
     await reread()
     expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  test('waits for approval when the send from before off and on is held, then sends the later save once', async () => {
+    const { live, send, comments, refresh, reread } = await setup()
+    let release: (outcome: SendOutcome) => void = () => undefined
+    send.mockImplementationOnce(() => new Promise<SendOutcome>((resolve) => { release = resolve }))
+    const a = comment('a')
+    const b = comment('b')
+    live.toggle(true)
+    comments.value = [a]
+    await flush()
+    live.saved('a')
+    live.toggle(false)
+    live.toggle(true)
+    comments.value = [a, b]
+    await flush()
+    live.saved('b')
+    comments.value = [{ ...a, pendingSend: true }, b]
+    release({ kind: 'held', requestId: 'req1' })
+    await flush()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(live.status.value).toBe('waitingApproval')
+    expect(live.heldRequestId.value).toBe('req1')
+    await reread()
+    expect(send).toHaveBeenCalledTimes(1)
+    comments.value = [{ ...a, sentAt: '2026-12-24T00:00:00.000Z' }, b]
+    await flush()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await reread()
+    await reread()
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  test.each([
+    ['still unsent', comment('c1'), 'waitingApproval', 1],
+    ['sent', comment('c1', { sentAt: '2026-12-24T00:00:00.000Z' }), 'idle', 2],
+  ])('with nothing pending at the first read and the saved comment %s', async (_name, after, status, sends) => {
+    const { live, send, comments, reread } = await setup()
+    send.mockResolvedValueOnce({ kind: 'held', requestId: 'req1', unread: true })
+    live.toggle(true)
+    comments.value = [comment('c1')]
+    await flush()
+    live.saved('c1')
+    await flush()
+    live.saved()
+    comments.value = [after]
+    await flush()
+    await reread()
+    expect(live.status.value).toBe(status)
+    expect(send).toHaveBeenCalledTimes(sends)
+  })
+
+  test('waits on the comment of an edited reply that was sent for', async () => {
+    const { live, send, comments, reread } = await setup()
+    send.mockResolvedValueOnce({ kind: 'held', requestId: 'req1', unread: true })
+    const thread = comment('c1', { replies: [comment('r1', { parentId: 'c1' })] })
+    live.toggle(true)
+    comments.value = [thread]
+    await flush()
+    live.saved('r1')
+    await flush()
+    comments.value = [{ ...thread }]
+    await flush()
+    await reread()
+    expect(live.status.value).toBe('waitingApproval')
+    expect(send).toHaveBeenCalledTimes(1)
   })
 
   test('does not send twice when turned off and on while a send is in flight', async () => {
