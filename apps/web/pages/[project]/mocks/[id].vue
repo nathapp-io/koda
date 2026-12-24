@@ -13,6 +13,7 @@ import { useMockRights } from '~/composables/useMockRights'
 import { apiPath } from '~/lib/api-path'
 import { mockCrumb } from '~/lib/mock-crumb'
 import { MOCK_WIDTHS } from '~/lib/mock-frame'
+import type { ScrollPosition } from '~/lib/mock-frame-protocol'
 
 /** One mock: its document in a locked frame, a version switch, width presets and the comments on it. */
 definePageMeta({ layout: 'default' })
@@ -22,9 +23,22 @@ const slug = route.params.project as string
 const { t } = useI18n()
 const mockId = route.params.id as string
 const store = useMockComments(slug, mockId)
+/**
+ * Where the document on screen says it is scrolled, and where the followed version is to start. The mock can forge
+ * the former, so it is only ever handed back to the frame of the same mock's next version.
+ */
+let position: ScrollPosition | null = null
+const restoreScroll = ref<ScrollPosition | null>(null)
+const onScrolled = (next: ScrollPosition): void => { position = next }
 const { mock, version, html, state, newVersion, follow, followHeld, followWaiting, selectVersion, refresh } = useMock(slug, mockId, {
   onThreadChange: () => { void store.load() },
+  onSwitch: (followed) => {
+    restoreScroll.value = followed ? position : null
+    if (!followed) position = null
+  },
 })
+// A newly shown document has not been scrolled. Between versions, while there is none, the last position stands.
+watch(html, (next) => { if (next) position = null })
 const threadId = computed(() => mock.value?.threadId ?? null)
 /** An older API omits the field: nothing is named, which is the default. */
 const targetIds = computed(() => mock.value?.targetRepoIds ?? [])
@@ -194,9 +208,11 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
               :title="mock.title"
               :commenting="commenting"
               :pins="pinned.pins"
+              :restore-scroll="restoreScroll"
               @pick="review.onPick"
               @pin="review.onPin"
               @placed="review.onPlaced"
+              @scrolled="onScrolled"
             />
             <div role="group" :aria-label="t('fleet.mocks.width')" class="flex flex-wrap items-center justify-center gap-1 text-sm text-muted-foreground">
               <span class="mr-1">{{ t('fleet.mocks.width') }}</span>

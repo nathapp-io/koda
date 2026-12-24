@@ -242,4 +242,91 @@ describe('MockFrame conversation with the frame', () => {
     await say(ready)
     expect(postMessage).toHaveBeenCalled()
   })
+
+  const scroll = (y: unknown) => ({ koda: 1, type: 'scroll', x: 0, y })
+  const restores = (posted: unknown[]): unknown[] =>
+    posted.filter(message => (message as { type: string }).type === 'restoreScroll')
+  const restore = { x: 3, y: 400 }
+  const restoreMessage = { koda: 1, type: 'restoreScroll', x: 3, y: 400 }
+
+  test('reports each valid scroll position of its own frame, and nothing for an invalid one', async () => {
+    const { say, mounted, posted } = open()
+    await say(scroll(10), {})
+    await say(scroll(-1))
+    await say(scroll(1.5))
+    await say(scroll('7'))
+    await say({ ...scroll(1), extra: 1 })
+    expect(mounted.emitted()).toEqual([])
+    await say(scroll(20))
+    await say(scroll(-5))
+    expect(mounted.emitted('scrolled')).toEqual([[{ x: 0, y: 20 }]])
+    expect(posted()).toEqual([])
+  })
+
+  test('drops scroll messages beyond ten a second, queueing none', async () => {
+    const { say, mounted } = open()
+    for (let i = 0; i < 200; i += 1) await say(scroll(i))
+    const kept = () => (mounted.emitted('scrolled') ?? []).map(args => (args as { y: number }[])[0]?.y)
+    expect(kept()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(jest.getTimerCount()).toBe(0)
+    jest.advanceTimersByTime(1000)
+    expect(kept()).toHaveLength(10)
+    await say(scroll(500))
+    expect(kept()).toHaveLength(11)
+    expect(kept().at(-1)).toBe(500)
+  })
+
+  test('starts the count again for a new document', async () => {
+    const { say, mounted, attach } = open()
+    for (let i = 0; i < 20; i += 1) await say(scroll(i))
+    mounted.setProps({ html: '<p>next</p>' })
+    await nextTick()
+    attach()
+    await say(scroll(77))
+    expect(mounted.emitted('scrolled')).toHaveLength(11)
+  })
+
+  test('sends the restore once, after the first ready, with only its numbers', async () => {
+    const { say, posted } = open({ restoreScroll: { ...restore, body: 'secret' } })
+    expect(posted()).toEqual([])
+    await say(ready)
+    expect(restores(posted())).toEqual([restoreMessage])
+    expect((posted().at(-1) as { type: string }).type).toBe('restoreScroll')
+    for (let i = 0; i < 50; i += 1) await say(ready)
+    jest.advanceTimersByTime(5000)
+    await say(ready)
+    expect(restores(posted())).toHaveLength(1)
+  })
+
+  test('sends no restore when the prop is null, nor when it is set after the ready', async () => {
+    const { say, posted, mounted } = open({ restoreScroll: null })
+    await say(ready)
+    mounted.setProps({ restoreScroll: restore })
+    await nextTick()
+    jest.advanceTimersByTime(500)
+    await say(ready)
+    expect(restores(posted())).toEqual([])
+  })
+
+  test('sends the restore again only for a new document', async () => {
+    const { say, posted, mounted, attach } = open({ restoreScroll: restore })
+    await say(ready)
+    mounted.setProps({ html: '<p>next</p>', restoreScroll: { x: 0, y: 9 } })
+    await nextTick()
+    attach()
+    await say(ready)
+    expect(restores(posted())).toEqual([restoreMessage, { koda: 1, type: 'restoreScroll', x: 0, y: 9 }])
+  })
+
+  test('starts at the top after the reload button', async () => {
+    const { mounted, load, say, posted, attach } = open({ restoreScroll: restore })
+    await load()
+    jest.advanceTimersByTime(3000)
+    await nextTick()
+    ;(mounted.one('[data-testid="mock-frame-reload"]')?.props.onClick as () => void)()
+    await nextTick()
+    attach()
+    await say(ready)
+    expect(restores(posted())).toEqual([])
+  })
 })

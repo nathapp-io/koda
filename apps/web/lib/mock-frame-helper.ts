@@ -1,6 +1,6 @@
 /**
- * Koda's own script inside the frame. It does three things: cancels link clicks, picks an element in comment mode
- * and draws numbered pins. It talks to the page only through `postMessage` (`lib/mock-frame-protocol.ts`, whose
+ * Koda's own script inside the frame. It does four things: cancels link clicks, picks an element in comment mode,
+ * draws numbered pins, and says where the document is scrolled, or scrolls it there once when asked. It talks to the page only through `postMessage` (`lib/mock-frame-protocol.ts`, whose
  * shapes and anchor rules it repeats, since it cannot import).
  *
  * The mock's own script shares this document. So the helper is its first script, captures every DOM function and
@@ -16,6 +16,9 @@
  * happen too often is measured against a captured clock, not against a flag only a timer would reset. Finding the
  * elements again after the document changes is the costly part and happens at most once in 250 ms; moving the markers
  * with the elements already found happens every frame.
+ *
+ * The scroll position is posted at most once in 110 ms: a little over 100, so that uneven delivery does not push an
+ * honest frame over the page's ten a second. The last position is posted when the wait ends.
  *
  * A disabled button gets no click event, so it cannot be picked; a `data-mock-id` on a wrapper is the way to comment
  * on one.
@@ -39,6 +42,9 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   var startTimer = method(win, 'setTimeout')
   var stopTimer = method(win, 'clearTimeout')
   var frameWidthOf = getter(win, 'innerWidth')
+  var scrollXOf = getter(win, 'scrollX')
+  var scrollYOf = getter(win, 'scrollY')
+  var scrollWindow = method(win, 'scrollTo')
   var timing = win.performance
   var timingNow = timing && method(timing, 'now')
   var dateNow = Date.now
@@ -115,6 +121,8 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   var RESOLVE_GAP = 250
   var FRAME_WAIT = 250
   var SAME_ID_MAX = 200
+  var SCROLL_MAX = 10000000
+  var SCROLL_GAP = 110
   var SELECTOR = /^body(?: > [A-Za-z][A-Za-z0-9-]{0,63}:nth-of-type\([1-9][0-9]{0,4}\)){0,30}$/
   var TAG = /^[A-Za-z][A-Za-z0-9-]{0,63}$/
   var ELEMENT_ID = /^[A-Za-z0-9_.:-]{1,64}$/
@@ -144,6 +152,9 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
   var resolvedAt = -RESOLVE_GAP
   var resolveTimer = 0
   var reported = ''
+  var scrollSentAt = -SCROLL_GAP
+  var scrollTimer = 0
+  var restored = false
 
   function push(list, value) {
     define(list, list.length, { __proto__: null, value: value, writable: true, enumerable: true, configurable: true })
@@ -482,6 +493,30 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
     sendPlaced(missingPins())
   }
 
+  function offsetOf(value) { return clamp(round(value), 0, SCROLL_MAX) }
+
+  /* Also a timer's callback, so it must not throw. */
+  function reportScroll() {
+    try {
+      stopTimer(win, scrollTimer)
+      var wait = SCROLL_GAP - (now() - scrollSentAt)
+      if (wait > 0) {
+        scrollTimer = startTimer(win, reportScroll, wait)
+        return
+      }
+      scrollSentAt = now()
+      send({ koda: 1, type: 'scroll', x: offsetOf(scrollXOf(win)), y: offsetOf(scrollYOf(win)) })
+    } catch (error) {}
+  }
+
+  /* Once per document, and only after ready. Instant, whatever scroll-behavior the mock sets. */
+  function restoreScroll(left, top) {
+    if (!ready || restored || !isInteger(left) || !isInteger(top)) return
+    restored = true
+    scrollWindow(win, { __proto__: null, left: clamp(left, 0, SCROLL_MAX), top: clamp(top, 0, SCROLL_MAX),
+      behavior: 'instant' })
+  }
+
   function own(record, key) { return has(record, key) ? record[key] : undefined }
   function isRecord(value) {
     if (typeof value !== 'object' || value === null) return false
@@ -528,10 +563,16 @@ export const MOCK_FRAME_HELPER = String.raw`(function () {
     } else if (type === 'pins') {
       var next = readPins(own(data, 'pins'))
       if (next) draw(next)
+    } else if (type === 'restoreScroll') {
+      restoreScroll(own(data, 'x'), own(data, 'y'))
     }
   })
 
   on(win, 'scroll', schedule)
+  /* The document's own scrolling, not that of an element inside it. */
+  on(win, 'scroll', function (event) {
+    if (targetOf(event) === doc) reportScroll()
+  })
   on(win, 'resize', schedule)
 
   function watch(options, changed) {

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import { marker, ofType, open, picks, pinAt, placed, send } from './mock-frame-harness'
+import { keptScrolls, marker, ofType, open, picks, pinAt, placed, send, switchTo } from './mock-frame-harness'
 
 /**
  * A mock that overwrites the DOM after the helper has started. Every step below runs after the sabotage and uses
@@ -175,4 +175,53 @@ test('a mock that overwrites the DOM after load cannot stop any of the helper\'s
   expect(leaks).toEqual([])
   expect(frame.url()).toBe('about:srcdoc')
   expect(page.frames().map(open => open.url()), 'no link navigated the frame').toContain('about:srcdoc')
+})
+
+/** Posts 50 forged `scroll` messages, most of them invalid, every 10 ms for a second. The valid ones count up. */
+const FLOOD = `<!doctype html><body style="margin:0"><p style="margin:0;height:40px;width:200px">pinned</p>
+<div style="height:3000px"></div><script>
+window.sent = 0
+window.startFlood = () => {
+  const started = performance.now()
+  const post = data => window.parent.postMessage(data, '*')
+  const timer = setInterval(() => {
+    for (let i = 0; i < 10; i += 1) {
+      window.sent += 1
+      post({ koda: 1, type: 'scroll', x: 0, y: window.sent })
+      post({ koda: 1, type: 'scroll', x: -1, y: 'far' })
+      post({ koda: 1, type: 'scroll', x: 0, y: 1e12 })
+      post({ koda: 1, type: 'scroll', x: NaN, y: 0, extra: { deep: [null] } })
+      post('scroll')
+    }
+    if (performance.now() - started > 1000) {
+      clearInterval(timer)
+      window.flooded = true
+    }
+  }, 10)
+}
+</script>`
+
+test('a flood of forged scroll messages neither stops the page nor gets past the rate limit', async ({ page, context }) => {
+  const { frame, errors } = await open(page, context, FLOOD)
+  await placed(page, [pinAt(1, { selector: 'body > p:nth-of-type(1)' })])
+
+  await frame.evaluate(() => (window as unknown as { startFlood: () => void }).startFlood())
+  await marker(page, 1).click({ timeout: 1_000 })
+  await expect.poll(async () => (await ofType(page, 'pin')).length, { timeout: 1_000 }).toBe(1)
+  await frame.waitForFunction(() => (window as unknown as { flooded?: boolean }).flooded)
+
+  const sent = await frame.evaluate(() => (window as unknown as { sent: number }).sent)
+  const kept = await keptScrolls(page)
+  expect(sent).toBeGreaterThan(100)
+  expect(kept.length).toBeGreaterThanOrEqual(10)
+  // Ten in any second: no eleventh sits within a second of the first of the ten before it.
+  const spans = kept.slice(10).map((entry, index) => entry.at - (kept[index]?.at ?? 0))
+  expect(spans.every(span => span >= 1000)).toBe(true)
+  expect(kept.every(({ x, y }) => x === 0 && y >= 1 && y <= sent)).toBe(true)
+
+  const last = kept.at(-1) ?? { x: 0, y: 0 }
+  const next = await switchTo(page, '<!doctype html><body style="margin:0"><div style="height:20000px"></div>')
+  await send(page, { koda: 1, type: 'restoreScroll', x: last.x, y: last.y })
+  await expect.poll(() => next.evaluate(() => window.scrollY)).toBe(last.y)
+  expect(errors).toEqual([])
 })

@@ -1248,6 +1248,92 @@ describe('mock viewer page: follow latest', () => {
     expect(maybe(app, 'mock-new-version')).toBeUndefined()
   })
 
+  type Viewer = Awaited<ReturnType<typeof page>>
+  const restores = (state: Viewer): unknown[] => state.posted.mock.calls
+    .map(call => call[0] as { type: string; x: number; y: number })
+    .filter(message => message.type === 'restoreScroll')
+    .map(({ x, y }) => ({ x, y }))
+  /** The iframe now on screen says it is ready. */
+  const frameReady = async (state: Viewer): Promise<void> => {
+    state.attach()
+    await state.say({ type: 'ready' })
+  }
+  const scrolled = (state: Viewer, y: number): Promise<void> => state.say({ type: 'scroll', x: 0, y })
+
+  test('hands the last scroll position to the version it follows', async () => {
+    const state = await page()
+    await frameReady(state)
+    await scrolled(state, 120)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await frameReady(state)
+    expect(restores(state)).toEqual([{ x: 0, y: 450 }])
+  })
+
+  test('takes the position of a version it held back from, at the moment it follows', async () => {
+    const state = await page()
+    await frameReady(state)
+    await composing(state.app)
+    await scrolled(state, 100)
+    await state.arrive(4)
+    await scrolled(state, 300)
+    await click(byTestId(state.app, 'mock-composer-cancel'))
+    await frameReady(state)
+    expect(restores(state)).toEqual([{ x: 0, y: 300 }])
+  })
+
+  test('keeps the position when a newer version overtakes one still loading', async () => {
+    let release: (html: string) => void = () => undefined
+    const getContent = async (n: number): Promise<string> =>
+      n === 4 ? new Promise<string>((resolve) => { release = resolve }) : htmlOf(n)
+    const state = await page({ getContent })
+    await frameReady(state)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await state.arrive(5)
+    release(htmlOf(4))
+    await frameReady(state)
+    expect(restores(state)).toEqual([{ x: 0, y: 450 }])
+  })
+
+  test('does not carry a position past a followed version that never scrolled', async () => {
+    const state = await page()
+    await frameReady(state)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await frameReady(state)
+    await state.arrive(5)
+    await frameReady(state)
+    expect(restores(state)).toEqual([{ x: 0, y: 450 }])
+  })
+
+  test.each<[string, (state: Viewer) => Promise<void>]>([
+    ['the select', state => choose(state.app, '2')],
+    ['a changed ?v=', async (state) => {
+      state.route.query = { v: '2' }
+      await flush()
+    }],
+  ])('starts at the top after a version chosen with %s, also once followed again', async (_name, act) => {
+    const state = await page()
+    await frameReady(state)
+    await scrolled(state, 450)
+    await act(state)
+    await frameReady(state)
+    await state.arrive(4)
+    await frameReady(state)
+    expect(restores(state)).toEqual([])
+  })
+
+  test('starts at the top on the first load and on a version taken with the button', async () => {
+    const state = await page({}, false)
+    await frameReady(state)
+    await scrolled(state, 450)
+    await state.arrive(4)
+    await click(byTestId(state.app, 'mock-new-version'))
+    await frameReady(state)
+    expect(restores(state)).toEqual([])
+  })
+
   test('leaves the manual control alone while live edit is off', async () => {
     const { app, arrive } = await page({}, false)
     expect(maybe(app, 'mock-live-follow')).toBeUndefined()

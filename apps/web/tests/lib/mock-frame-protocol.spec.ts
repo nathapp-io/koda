@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals'
 import type { MockAnchor, MockCommentDto } from '~/lib/mock-comment-types'
-import { MAX_PINS, MOCK_MESSAGE, MOCK_PROTOCOL_VERSION, parseFrameMessage, pinsFor } from '~/lib/mock-frame-protocol'
+import { admitScroll, MAX_PINS, MOCK_MESSAGE, MOCK_PROTOCOL_VERSION, parseFrameMessage, pinsFor } from '~/lib/mock-frame-protocol'
 
 const anchor = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   selector: 'body > main:nth-of-type(1) > button:nth-of-type(2)',
@@ -20,6 +20,7 @@ describe('constants', () => {
     expect(MOCK_PROTOCOL_VERSION).toBe(1)
     expect(MOCK_MESSAGE).toEqual({
       mode: 'mode', pins: 'pins', ready: 'ready', pick: 'pick', pin: 'pin', placed: 'placed',
+      scroll: 'scroll', restoreScroll: 'restoreScroll',
     })
     expect(MAX_PINS).toBe(500)
   })
@@ -41,6 +42,8 @@ describe('parseFrameMessage accepts', () => {
     ['pin 500', { koda: 1, type: 'pin', n: 500 }],
     ['placed with none missing', { koda: 1, type: 'placed', missing: [] }],
     ['placed with 500 missing', { koda: 1, type: 'placed', missing: range(500) }],
+    ['scroll at the top', { koda: 1, type: 'scroll', x: 0, y: 0 }],
+    ['scroll at the maximum', { koda: 1, type: 'scroll', x: 10_000_000, y: 10_000_000 }],
   ])('%s', (_label, message) => {
     expect(parseFrameMessage(message)).toEqual(message)
   })
@@ -125,6 +128,18 @@ describe('parseFrameMessage refuses', () => {
     ['501 in missing', { koda: 1, type: 'placed', missing: [501] }],
     ['a fraction in missing', { koda: 1, type: 'placed', missing: [1.5] }],
     ['a hole in missing', { koda: 1, type: 'placed', missing: new Array(2) }],
+    ['a negative scroll', { koda: 1, type: 'scroll', x: 0, y: -1 }],
+    ['a fractional scroll', { koda: 1, type: 'scroll', x: 0.5, y: 0 }],
+    ['a scroll above the maximum', { koda: 1, type: 'scroll', x: 0, y: 10_000_001 }],
+    ['a scroll as a string', { koda: 1, type: 'scroll', x: '1', y: 0 }],
+    ['a scroll as NaN', { koda: 1, type: 'scroll', x: 0, y: Number.NaN }],
+    ['an infinite scroll', { koda: 1, type: 'scroll', x: Number.POSITIVE_INFINITY, y: 0 }],
+    ['a scroll with an extra key', { koda: 1, type: 'scroll', x: 0, y: 0, z: 0 }],
+    ['a scroll with a key of another message', { koda: 1, type: 'scroll', x: 0, y: 0, n: 1 }],
+    ['a scroll without y', { koda: 1, type: 'scroll', x: 0 }],
+    ['a scroll without x', { koda: 1, type: 'scroll', y: 0 }],
+    ['a pin with a scroll key', { koda: 1, type: 'pin', n: 1, x: 0 }],
+    ['the restore the page sends', { koda: 1, type: 'restoreScroll', x: 0, y: 0 }],
   ])('%s', (_label, message) => {
     expect(parseFrameMessage(message)).toBeNull()
   })
@@ -195,6 +210,34 @@ describe('parseFrameMessage refuses', () => {
     const started = performance.now()
     expect(parseFrameMessage(message)).toBeNull()
     expect(performance.now() - started).toBeLessThan(50)
+  })
+})
+
+describe('admitScroll', () => {
+  const admitted = (times: number[]): number[] => {
+    let kept: readonly number[] = []
+    return times.filter((at) => {
+      const next = admitScroll(kept, at)
+      if (next) kept = next
+      return next !== null
+    })
+  }
+
+  it('takes ten in any second and drops the rest', () => {
+    const flood = Array.from({ length: 3000 }, (_, index) => index)
+    expect(admitted(flood)).toEqual([...range(10).map(n => n - 1), ...range(10).map(n => 999 + n),
+      ...range(10).map(n => 1999 + n)])
+  })
+
+  it('takes every one of a sender that keeps under the limit', () => {
+    const steady = Array.from({ length: 100 }, (_, index) => index * 110)
+    expect(admitted(steady)).toEqual(steady)
+  })
+
+  it('keeps at most ten times and does not change what it was given', () => {
+    const before = range(10)
+    expect(admitScroll(before, 5000)).toEqual([...range(9).map(n => n + 1), 5000])
+    expect(before).toEqual(range(10))
   })
 })
 

@@ -13,14 +13,24 @@ export const MOCK_MESSAGE = {
   /** Page to frame. */
   mode: 'mode',
   pins: 'pins',
+  restoreScroll: 'restoreScroll',
   /** Frame to page. */
   ready: 'ready',
   pick: 'pick',
   pin: 'pin',
   placed: 'placed',
+  scroll: 'scroll',
 } as const
 
 export const MAX_PINS = 500
+/** The largest scroll offset either side may name. */
+export const SCROLL_MAX = 10_000_000
+const SCROLLS_PER_SECOND = 10
+
+export interface ScrollPosition {
+  x: number
+  y: number
+}
 
 /** A pin as the frame gets it: where to draw it and its number, nothing about the comment. */
 export interface PagePin {
@@ -35,12 +45,14 @@ export interface PagePin {
 export type PageMessage =
   | { koda: typeof MOCK_PROTOCOL_VERSION; type: typeof MOCK_MESSAGE.mode; commenting: boolean }
   | { koda: typeof MOCK_PROTOCOL_VERSION; type: typeof MOCK_MESSAGE.pins; pins: PagePin[] }
+  | ({ koda: typeof MOCK_PROTOCOL_VERSION; type: typeof MOCK_MESSAGE.restoreScroll } & ScrollPosition)
 
 export type FrameMessage =
   | { koda: typeof MOCK_PROTOCOL_VERSION; type: typeof MOCK_MESSAGE.ready }
   | { koda: typeof MOCK_PROTOCOL_VERSION; type: typeof MOCK_MESSAGE.pick; anchor: MockAnchor }
   | { koda: typeof MOCK_PROTOCOL_VERSION; type: typeof MOCK_MESSAGE.pin; n: number }
   | { koda: typeof MOCK_PROTOCOL_VERSION; type: typeof MOCK_MESSAGE.placed; missing: number[] }
+  | ({ koda: typeof MOCK_PROTOCOL_VERSION; type: typeof MOCK_MESSAGE.scroll } & ScrollPosition)
 
 const SELECTOR_MAX = 500
 const TEXT_MAX = 80
@@ -79,6 +91,10 @@ function isFraction(value: unknown): value is number {
   return typeof value === 'number' && value >= 0 && value <= 1
 }
 
+function isScrollOffset(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= SCROLL_MAX
+}
+
 /** A string of at most `max` characters that matches. The length is checked first, so no pattern sees a huge one. */
 function isMatch(value: unknown, max: number, pattern: RegExp): value is string {
   return typeof value === 'string' && value.length <= max && pattern.test(value)
@@ -111,9 +127,9 @@ function parseMissing(raw: unknown): number[] | null {
 }
 
 function parseKnownMessage(data: unknown): FrameMessage | null {
-  const record = readRecord(data, ['koda', 'type', 'anchor', 'n', 'missing'])
+  const record = readRecord(data, ['koda', 'type', 'anchor', 'n', 'missing', 'x', 'y'])
   if (!record || record.koda !== MOCK_PROTOCOL_VERSION) return null
-  const { type, anchor, n, missing } = record
+  const { type, anchor, n, missing, x, y } = record
   const koda = MOCK_PROTOCOL_VERSION
   const hasOnly = (...fields: string[]): boolean =>
     Object.keys(record).every(key => key === 'koda' || key === 'type' || fields.includes(key))
@@ -131,12 +147,18 @@ function parseKnownMessage(data: unknown): FrameMessage | null {
       const numbers = hasOnly('missing') ? parseMissing(missing) : null
       return numbers ? { koda, type, missing: numbers } : null
     }
+    /*
+     * The mock's script can forge this. All such a number ever decides is where that same mock's own next version is
+     * scrolled to; the page must use it for nothing else (no layout, no storage, no request).
+     */
+    case MOCK_MESSAGE.scroll:
+      return hasOnly('x', 'y') && isScrollOffset(x) && isScrollOffset(y) ? { koda, type, x, y } : null
     default:
       return null
   }
 }
 
-/** A new object holding one of the four messages the frame may send, or null. Never throws. */
+/** A new object holding one of the five messages the frame may send, or null. Never throws. */
 export function parseFrameMessage(data: unknown): FrameMessage | null {
   try {
     return parseKnownMessage(data)
@@ -145,6 +167,16 @@ export function parseFrameMessage(data: unknown): FrameMessage | null {
     // Hostile input, such as a getter or a proxy trap that throws: it is not a message.
     return null
   }
+}
+
+/**
+ * The gate for `scroll` messages: at most `SCROLLS_PER_SECOND` in any second. `times` holds when the last ones were
+ * let through. Returns the new list, or null when this one is to be dropped.
+ */
+export function admitScroll(times: readonly number[], now: number): number[] | null {
+  const oldest = times[times.length - SCROLLS_PER_SECOND]
+  if (oldest !== undefined && now - oldest < 1000) return null
+  return [...times.slice(1 - SCROLLS_PER_SECOND), now]
 }
 
 /** The pins of the open, anchored top-level comments, numbered from 1 in the order given, and each comment's number. */

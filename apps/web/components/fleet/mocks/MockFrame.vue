@@ -2,14 +2,20 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { buildMockSrcdoc, MOCK_FRAME_SANDBOX } from '~/lib/mock-frame'
 import type { MockAnchor } from '~/lib/mock-comment-types'
-import { MOCK_MESSAGE, MOCK_PROTOCOL_VERSION, parseFrameMessage, type PageMessage, type PagePin } from '~/lib/mock-frame-protocol'
+import {
+  admitScroll, MOCK_MESSAGE, MOCK_PROTOCOL_VERSION, parseFrameMessage, type PageMessage, type PagePin, type ScrollPosition,
+} from '~/lib/mock-frame-protocol'
 
 /**
  * Shows one mock document and holds the conversation with it. The document is untrusted model output: the iframe's
  * `sandbox` and `srcdoc` are the security boundary. Never render it any other way and never add a sandbox token.
  *
  * A message is heard only from this iframe's window, and every one goes through `parseFrameMessage`. The frame is
- * told the comment mode and where the pins go, nothing else; its origin is opaque, hence the target `'*'`.
+ * told the comment mode, where the pins go and, once, where to scroll, nothing else; its origin is opaque, hence the
+ * target `'*'`.
+ *
+ * `scrolled` reports where the document says it is, at most ten times a second; more is dropped. `restoreScroll` is
+ * sent once, after a new document's first `ready`; a value set later, or a reload, is not.
  */
 const props = withDefaults(defineProps<{
   html: string
@@ -17,12 +23,14 @@ const props = withDefaults(defineProps<{
   title: string
   commenting?: boolean
   pins?: PagePin[]
-}>(), { commenting: false, pins: () => [] })
+  restoreScroll?: ScrollPosition | null
+}>(), { commenting: false, pins: () => [], restoreScroll: null })
 
 const emit = defineEmits<{
   pick: [anchor: MockAnchor]
   pin: [n: number]
   placed: [missing: number[]]
+  scrolled: [position: ScrollPosition]
   ready: []
 }>()
 
@@ -44,6 +52,10 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let repostWindow: ReturnType<typeof setTimeout> | null = null
 /** A `ready` arrived during the window and is answered at its end. */
 let repostOwed = false
+/** The document has not had its first `ready`, so its restore is still to be sent. */
+let restoreDue = true
+/** When the last `scroll` messages of this document were taken. */
+let scrollTimes: readonly number[] = []
 
 const clearRepost = (): void => {
   if (repostWindow !== null) clearTimeout(repostWindow)
@@ -69,6 +81,21 @@ const postPins = (): void => {
   const pins = props.pins.map(({ n, mockElementId, selector, x, y, hot }): PagePin =>
     ({ n, ...(mockElementId ? { mockElementId } : {}), selector, x, y, hot }))
   post({ koda: MOCK_PROTOCOL_VERSION, type: MOCK_MESSAGE.pins, pins })
+}
+
+const postRestore = (): void => {
+  if (!restoreDue) return
+  restoreDue = false
+  if (!props.restoreScroll) return
+  const { x, y } = props.restoreScroll
+  post({ koda: MOCK_PROTOCOL_VERSION, type: MOCK_MESSAGE.restoreScroll, x, y })
+}
+
+const takeScroll = ({ x, y }: ScrollPosition): void => {
+  const next = admitScroll(scrollTimes, performance.now())
+  if (!next) return
+  scrollTimes = next
+  emit('scrolled', { x, y })
 }
 
 /** The first `ready` is answered at once; those within the window share one answer at its end. */
@@ -98,6 +125,7 @@ const onMessage = (event: MessageEvent): void => {
       stalled.value = false
       clearTimer()
       answerReady()
+      postRestore()
       emit('ready')
       break
     case MOCK_MESSAGE.pick:
@@ -108,6 +136,9 @@ const onMessage = (event: MessageEvent): void => {
       break
     case MOCK_MESSAGE.placed:
       emit('placed', message.missing)
+      break
+    case MOCK_MESSAGE.scroll:
+      takeScroll(message)
       break
   }
 }
@@ -124,10 +155,14 @@ const reset = (): void => {
   clearRepost()
   ready.value = false
   stalled.value = false
+  restoreDue = true
+  scrollTimes = []
 }
 
 const reload = (): void => {
   reset()
+  // A reloaded document starts at the top.
+  restoreDue = false
   reloads.value += 1
 }
 

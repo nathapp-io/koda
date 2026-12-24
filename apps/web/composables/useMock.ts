@@ -38,6 +38,8 @@ export interface MockViewer {
 export interface UseMockOptions {
   /** Called when the thread announces a change, and after a reconnect: the mock's comments may have changed. */
   onThreadChange?: () => void
+  /** Called before another version is put on screen. `followed` is true only when "Follow latest" made the switch. */
+  onSwitch?: (followed: boolean) => void
 }
 
 export function useMock(slug: string, mockId: string, options: UseMockOptions = {}): MockViewer {
@@ -154,10 +156,15 @@ export function useMock(slug: string, mockId: string, options: UseMockOptions = 
 
   const selectVersion = (n: number): void => {
     chosen()
+    options.onSwitch?.(false)
     go(n)
   }
 
-  watch(() => followHeld.value ? null : toFollow.value, (n) => { if (n !== null) go(n) })
+  watch(() => followHeld.value ? null : toFollow.value, (n) => {
+    if (n === null) return
+    options.onSwitch?.(true)
+    go(n)
+  })
   watch(follow, (on) => { if (!on) dismissed.value = 0 })
 
   const openStream = (threadId: string): void => {
@@ -184,6 +191,7 @@ export function useMock(slug: string, mockId: string, options: UseMockOptions = 
     const asked = requestedVersion(mock.value)
     if (asked === version.value) return
     chosen()
+    options.onSwitch?.(false)
     void load(asked)
   })
 
