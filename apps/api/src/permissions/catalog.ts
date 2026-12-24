@@ -70,6 +70,11 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'member.remove',
   'fleet.job.shell.escalate',
   'fleet.budget.override',
+  // mock-workspace-threads: the workspace mock keys wait for the workspace mock routes.
+  'mock.workspace.read',
+  'mock.workspace.create',
+  'mock.workspace.comment',
+  'mock.workspace.manage',
   // mock-approval-manage declared `mock.approve` on the approval routes, so it left this list.
   // mock-approval-manage declared `mock.manage` on the manage routes, so it left this list.
   // mock-comments declared `mock.comment` on the comment routes, so it left this list.
@@ -189,6 +194,11 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'mock.approve': 'project',
   // mock-approval-manage: renaming, archiving and deleting a mock.
   'mock.manage': 'project',
+  // mock-workspace-threads: the mocks of a workspace thread, which belong to no project. There is no approval key.
+  'mock.workspace.read': 'global',
+  'mock.workspace.create': 'global',
+  'mock.workspace.comment': 'global',
+  'mock.workspace.manage': 'global',
   // C10 US-003: the GLOBAL provider key writes. Their surface arrives in two steps — the create route
   // ships now, the update and delete routes with US-004 — which is why the two later keys are also
   // listed in `PENDING_SURFACE_KEYS` until those routes declare them.
@@ -587,6 +597,10 @@ export const NON_APPROVABLE_KEYS: ReadonlySet<string> = new Set([
   'mock.comment',
   // mock-approval-manage: managing a mock is housekeeping on a preview and is not approval-gated.
   'mock.manage',
+  // mock-workspace-threads: the same writes on a person's own workspace mocks.
+  'mock.workspace.create',
+  'mock.workspace.comment',
+  'mock.workspace.manage',
 ]);
 
 /** Keys whose decision needs the decider's input, so nobody-asked (`none`) cannot run them. */

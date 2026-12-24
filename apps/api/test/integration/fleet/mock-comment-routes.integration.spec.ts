@@ -394,7 +394,7 @@ describeIntegration('mock comment routes (PG)', () => {
       const cancel = (jobId: string) => request(server).post(`/api/projects/web/fleet/jobs/${jobId}/cancel`).set(as()).expect(200);
       const unsentAgain = async (commentId: string) => {
         const open = await withTestActor({ type: 'USER', id: world.ids.dev }, () =>
-          app.get(MockCommentsService, { strict: false }).openUnsent(world.projectId, mockId, 50));
+          app.get(MockCommentsService, { strict: false }).openUnsent({ kind: 'project', projectId: world.projectId }, mockId, 50));
         expect(open.map((comment) => comment.id)).toEqual([commentId]);
         expect(await unmarked()).toBe(true);
         const mock = data<{ unsentComments: number }>(await request(server).get(base()).set(as()).expect(200));
@@ -635,7 +635,7 @@ describeIntegration('mock comment routes (PG)', () => {
       it('goes by the last person to reply to a comment that was never sent', async () => {
         const theirs = await add({ body: 'Mei asks for red' }, meiToken);
         const carriedFor = async (id: string) => (await withTestActor({ type: 'USER', id: world.ids.dev }, () =>
-          app.get(MockCommentsService, { strict: false }).openUnsent(world.projectId, mockId, 50, { type: 'USER', id })))
+          app.get(MockCommentsService, { strict: false }).openUnsent({ kind: 'project', projectId: world.projectId }, mockId, 50, { type: 'USER', id })))
           .map((comment) => comment.id);
 
         await add({ body: 'Darker, please', parentId: theirs.id });

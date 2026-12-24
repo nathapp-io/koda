@@ -16,8 +16,11 @@ import type {
   NewMockVersion,
   StoredMockCall,
 } from './mock.repository';
+import type { MockScope } from './mock-scope';
 import { OPEN } from './prisma-mock-comment.repository';
 
+/** The threads a project door reaches. A workspace thread is stored under a home project and is not of it. */
+const PROJECT_THREADS = { kind: { not: 'WORKSPACE' } };
 const NEWEST_FIRST = { versions: { orderBy: { version: 'desc' as const } } };
 const LAST_UPDATED_FIRST = [{ updatedAt: 'desc' as const }, { id: 'desc' as const }];
 const WITH_THREAD = {
@@ -36,6 +39,10 @@ export class PrismaMockRepository implements MockRepository {
 
   async findThread(projectId: string, threadId: string): Promise<{ ticketId: string | null } | null> {
     return this.db.chatThread.findFirst({ where: { id: threadId, projectId }, select: { ticketId: true } });
+  }
+
+  async findThreadDoor(threadId: string): Promise<{ kind: string; createdById: string } | null> {
+    return this.db.chatThread.findUnique({ where: { id: threadId }, select: { kind: true, createdById: true } });
   }
 
   async countActive(threadId: string): Promise<number> {
@@ -100,9 +107,9 @@ export class PrismaMockRepository implements MockRepository {
     return row === null ? null : { ...toMock(row), versions: row.versions.map(toVersion) };
   }
 
-  async listByThread(projectId: string, threadId: string): Promise<MockWithVersions[]> {
+  async listByThread(scope: MockScope, threadId: string): Promise<MockWithVersions[]> {
     const rows = await this.db.mock.findMany({
-      where: { projectId, threadId },
+      where: { threadId, ...reachedBy(scope) },
       include: NEWEST_FIRST,
       orderBy: { updatedAt: 'desc' },
     });
@@ -167,9 +174,17 @@ export class PrismaMockRepository implements MockRepository {
   }
 }
 
+/** The mocks a door reaches, as `mockInScope` judges one. */
+function reachedBy(scope: MockScope): Prisma.MockWhereInput {
+  return scope.kind === 'project'
+    ? { projectId: scope.projectId, thread: PROJECT_THREADS }
+    : { thread: { kind: 'WORKSPACE', createdById: scope.userId } };
+}
+
 function listWhere(projectId: string, { status, approved, openComments, ticketId, threadId }: MockListFilter): Prisma.MockWhereInput {
   return {
     projectId,
+    thread: PROJECT_THREADS,
     ...(status === 'ALL' ? {} : { status }),
     ...(approved === undefined ? {} : { approvedVersion: approved ? { not: null } : null }),
     ...(openComments ? { comments: { some: OPEN } } : {}),

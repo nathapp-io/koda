@@ -43,10 +43,10 @@ describe('MockManageController', () => {
     await controller.setTargets('m1', { repoIds: ['r1'] }, ctx, USER);
 
     expect(permissions.can).toHaveBeenCalledWith(USER, 'mock.manage', { projectId: 'p1' });
-    expect(manage.rename).toHaveBeenCalledExactlyOnceWith(ACTOR, 'p1', 'm1', 'New', canAny);
+    expect(manage.rename).toHaveBeenCalledExactlyOnceWith(ACTOR, { kind: 'project', projectId: 'p1' }, 'm1', 'New', canAny);
     expect(manage.setTargets).toHaveBeenCalledExactlyOnceWith(ACTOR, 'p1', 'm1', ['r1'], canAny);
     for (const method of [manage.archive, manage.restore, manage.remove]) {
-      expect(method).toHaveBeenCalledExactlyOnceWith(ACTOR, 'p1', 'm1', canAny);
+      expect(method).toHaveBeenCalledExactlyOnceWith(ACTOR, { kind: 'project', projectId: 'p1' }, 'm1', canAny);
     }
   });
 

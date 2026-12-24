@@ -11,6 +11,7 @@ import { MOCK_COMMENT_REPOSITORY, type MockCommentRepository } from './mock-comm
 import { mockSetOf } from './mock-set';
 import { mocksForWorktree } from './mock-targets';
 import { MOCK_LIMITS, applyMockEdits, checkMockHtml, mockSlug, prunableVersions, type MockEdit } from './mock-rules';
+import { mockInScope, type MockScope } from './mock-scope';
 import { MockException } from './mock.exception';
 import {
   MOCK_REPOSITORY,
@@ -90,7 +91,8 @@ export class MocksService {
   async edit(actor: Actor, call: CallRef, input: { mockId: string; edits: MockEdit[]; note?: string }): Promise<Published> {
     return this.once(call, async () => {
       const base = this.assertWritable(call, await this.mocks.findById(input.mockId));
-      const { html } = await this.readHtml(call.projectId, base.id, base.latestVersion);
+      // `assertWritable` has resolved the mock: it is one of the calling thread.
+      const html = await textOf((await this.openVersion(base.id, base.latestVersion)).body);
       const edited = applyMockEdits(html, input.edits);
       if (edited.ok === false) {
         throw new MockException(400, 'mocks.editFailed', { index: edited.index, reason: edited.reason });
@@ -103,8 +105,8 @@ export class MocksService {
     });
   }
 
-  async listForThread(projectId: string, threadId: string): Promise<(MockSummary & { versions: VersionSummary[] })[]> {
-    return (await this.mocks.listByThread(projectId, threadId)).map(toView);
+  async listForThread(scope: MockScope, threadId: string): Promise<(MockSummary & { versions: VersionSummary[] })[]> {
+    return (await this.mocks.listByThread(scope, threadId)).map(toView);
   }
 
   /** A page of the mocks of every thread of the project, most recently updated first, and how many match. */
@@ -118,22 +120,25 @@ export class MocksService {
     return mockSetOf(mocksForWorktree(await this.mocks.listApproved(threadId), { repoId }, live));
   }
 
-  async get(projectId: string, mockId: string): Promise<MockSummary & { versions: VersionSummary[] }> {
+  async get(scope: MockScope, mockId: string): Promise<MockSummary & { versions: VersionSummary[] }> {
     const mock = await this.mocks.findWithVersions(mockId);
-    if (!mock || mock.projectId !== projectId) throw new MockException(404, 'mocks.notFound');
+    if (!mock || !(await mockInScope(this.mocks, scope, mock))) throw new MockException(404, 'mocks.notFound');
     return toView(mock);
   }
 
-  async readHtml(projectId: string, mockId: string, version?: number): Promise<{ version: number; html: string }> {
-    const wanted = version ?? (await this.requireMock(projectId, mockId)).latestVersion;
-    const { body } = await this.readContent(projectId, mockId, wanted);
-    const chunks: Buffer[] = [];
-    for await (const chunk of body) chunks.push(Buffer.from(chunk as Buffer));
-    return { version: wanted, html: Buffer.concat(chunks).toString('utf8') };
+  async readHtml(scope: MockScope, mockId: string, version?: number): Promise<{ version: number; html: string }> {
+    const wanted = version ?? (await this.requireMock(scope, mockId)).latestVersion;
+    const { body } = await this.readContent(scope, mockId, wanted);
+    return { version: wanted, html: await textOf(body) };
   }
 
-  async readContent(projectId: string, mockId: string, version: number): Promise<{ bytes: number; body: Readable }> {
-    await this.requireMock(projectId, mockId);
+  async readContent(scope: MockScope, mockId: string, version: number): Promise<{ bytes: number; body: Readable }> {
+    await this.requireMock(scope, mockId);
+    return this.openVersion(mockId, version);
+  }
+
+  /** The bytes of one version, for a caller that has resolved the mock by a rule of its own. */
+  async openVersion(mockId: string, version: number): Promise<{ bytes: number; body: Readable }> {
     const row = await this.mocks.findVersion(mockId, version);
     if (!row) throw new MockException(404, 'mocks.notFound');
     if (row.expiredAt !== null) throw new MockException(410, 'mocks.versionExpired');
@@ -239,9 +244,9 @@ export class MocksService {
     return mock;
   }
 
-  private async requireMock(projectId: string, mockId: string): Promise<MockRecord> {
+  private async requireMock(scope: MockScope, mockId: string): Promise<MockRecord> {
     const mock = await this.mocks.findById(mockId);
-    if (!mock || mock.projectId !== projectId) throw new MockException(404, 'mocks.notFound');
+    if (!mock || !(await mockInScope(this.mocks, scope, mock))) throw new MockException(404, 'mocks.notFound');
     return mock;
   }
 
@@ -289,6 +294,12 @@ export class MocksService {
       await this.mocks.markExpired(old.id, new Date());
     }
   }
+}
+
+async function textOf(body: Readable): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of body) chunks.push(Buffer.from(chunk as Buffer));
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 function messageOf(error: unknown): string {

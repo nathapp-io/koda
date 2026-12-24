@@ -27,6 +27,11 @@ describe('permission contract checker', () => {
     'member.remove',
     'fleet.job.shell.escalate',
     'fleet.budget.override',
+    // mock-workspace-threads: waiting for the workspace mock routes.
+    'mock.workspace.read',
+    'mock.workspace.create',
+    'mock.workspace.comment',
+    'mock.workspace.manage',
     // mock-approval-manage declared `mock.approve` on the approval routes, so it is no longer pending.
     // mock-approval-manage declared `mock.manage` on the manage routes, so it is no longer pending.
     // mock-comments declared `mock.comment` on the comment routes, so it is no longer pending.

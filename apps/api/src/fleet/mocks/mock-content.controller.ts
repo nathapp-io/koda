@@ -7,6 +7,7 @@ import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
 import { MockReadService } from './mock-read.service';
+import { projectMockScope } from './mock-scope';
 
 type BinaryReply = {
   type(contentType: string): BinaryReply;
@@ -46,7 +47,7 @@ export class MockContentController {
     @CurrentProject() ctx: ProjectContext,
     @Res() reply: BinaryReply,
   ) {
-    const content = await this.mocks.readContent(ctx.project.id, mockId, version);
+    const content = await this.mocks.readContent(projectMockScope(ctx.project.id), mockId, version);
     return reply
       .type('application/octet-stream')
       .header('Content-Length', String(content.bytes))

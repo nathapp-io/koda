@@ -15,6 +15,7 @@ import {
   TEST_HOOK_KEYS,
   type PermissionCatalogEntry,
 } from './catalog';
+import { SYSTEM_ROLES } from './system-roles';
 import { expandEntries } from './entry-matcher';
 import { approvableKeys } from '../approvals/approvable-keys';
 
@@ -171,6 +172,11 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   // mock-approval-manage: approving a version, and renaming, archiving and deleting a mock.
   'mock.approve': 'project',
   'mock.manage': 'project',
+  // mock-workspace-threads: the workspace mock keys.
+  'mock.workspace.read': 'global',
+  'mock.workspace.create': 'global',
+  'mock.workspace.comment': 'global',
+  'mock.workspace.manage': 'global',
   // C10 US-003: the GLOBAL provider key writes (the create route ships with US-003).
   'fleet.credential.create': 'global',
   'fleet.credential.update': 'global',
@@ -995,7 +1001,8 @@ describe('thread image upload keys', () => {
       });
     }
     expect(NON_APPROVABLE_KEYS).toEqual(
-      new Set(['project.mcp.connect', 'thread.image.upload', 'thread.workspace.image.upload', 'mock.create', 'mock.comment', 'mock.manage']),
+      new Set(['project.mcp.connect', 'thread.image.upload', 'thread.workspace.image.upload', 'mock.create', 'mock.comment', 'mock.manage',
+        'mock.workspace.create', 'mock.workspace.comment', 'mock.workspace.manage']),
     );
   });
 
@@ -1066,5 +1073,29 @@ describe('mock keys', () => {
       approval: { approvable: false, floor: 'none', default: 'none' },
     });
     expect(approvableKeys().map((entry) => entry.key)).not.toContain('mock.manage');
+  });
+});
+
+describe('workspace mock keys', () => {
+  const KEYS = ['mock.workspace.read', 'mock.workspace.create', 'mock.workspace.comment', 'mock.workspace.manage'];
+
+  it('are global role keys that no creator grant or approval policy reaches', () => {
+    for (const key of KEYS) {
+      expect(findCatalogEntry(key)).toMatchObject({
+        key,
+        access: 'role',
+        scope: 'global',
+        ownable: false,
+        approval: { approvable: false, floor: 'none', default: 'none' },
+      });
+    }
+    expect(findCatalogEntry('mock.workspace.approve')).toBeUndefined();
+  });
+
+  it('are held by the seeded global member role', () => {
+    const member = SYSTEM_ROLES.find((role) => role.key === 'member');
+
+    expect(member?.scope).toBe('GLOBAL');
+    expect(member?.permissions).toEqual(expect.arrayContaining(KEYS));
   });
 });

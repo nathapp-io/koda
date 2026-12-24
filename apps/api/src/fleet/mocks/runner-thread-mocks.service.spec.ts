@@ -9,7 +9,7 @@ function setup(job: Partial<typeof JOB> | null = {}, mock: Partial<Record<keyof 
   const jobRow = job === null ? null : { ...JOB, ...job };
   const jobs = { lockById: vi.fn(async () => jobRow) };
   const rows = { findById: vi.fn(async () => (mock === null ? null : { ...MOCK, ...mock })) };
-  const mocks = { readContent: vi.fn(async () => ({ bytes: 15, body })) };
+  const mocks = { openVersion: vi.fn(async () => ({ bytes: 15, body })) };
   const fence = {
     holds: vi.fn((held: typeof JOB, runnerId: string, epoch: number) => held.runnerId === runnerId && held.leaseEpoch === epoch),
     abandon: vi.fn(async () => true),
@@ -33,7 +33,7 @@ describe('RunnerThreadMocksService.readForRunner', () => {
     await expect(read()).resolves.toBe(body);
 
     expect(jobs.lockById).toHaveBeenCalledWith('job-1');
-    expect(mocks.readContent).toHaveBeenCalledWith('project-1', 'mock-1', 2);
+    expect(mocks.openVersion).toHaveBeenCalledWith('mock-1', 2);
     expect(fence.abandon).not.toHaveBeenCalled();
   });
 
@@ -42,7 +42,7 @@ describe('RunnerThreadMocksService.readForRunner', () => {
     const { read, mocks } = setup({ command: 'RUN' });
 
     await expect(read()).rejects.toMatchObject(notFound);
-    expect(mocks.readContent).not.toHaveBeenCalled();
+    expect(mocks.openVersion).not.toHaveBeenCalled();
   });
 
   it('looks up no mock for a stale lease, and queues the abandon', async () => {
@@ -63,13 +63,13 @@ describe('RunnerThreadMocksService.readForRunner', () => {
     const { read, mocks } = setup({}, mock);
 
     await expect(read()).rejects.toMatchObject(notFound);
-    expect(mocks.readContent).not.toHaveBeenCalled();
+    expect(mocks.openVersion).not.toHaveBeenCalled();
   });
 
   it.each(['', 'two', '0', '02', '2.0', '-2', '0x2', ' 2'])('answers 404 for the malformed version %j', async (version) => {
     const { read, mocks } = setup();
 
     await expect(read({ version })).rejects.toMatchObject(notFound);
-    expect(mocks.readContent).not.toHaveBeenCalled();
+    expect(mocks.openVersion).not.toHaveBeenCalled();
   });
 });

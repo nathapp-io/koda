@@ -18,6 +18,7 @@ import { toMockActor } from './mock-actor';
 import { MockManageService } from './mock-manage.service';
 import { MockReadService } from './mock-read.service';
 import { MOCK_ROUTE_VARIANTS } from './mock-route.commands';
+import { projectMockScope } from './mock-scope';
 import type { Actor } from './mocks.service';
 
 /**
@@ -97,7 +98,7 @@ export class MockApprovalController {
   ) {
     const { id: projectId, slug } = ctx.project;
     // A hidden thread answers 404 before any request can be opened for its mock.
-    await this.reads.requireVisibleMock(projectId, mockId);
+    await this.reads.requireVisibleMock(projectMockScope(projectId), mockId);
     // The guard has proved the key or its own-row form; an own-row holder is not `allowed` without the row.
     const { allowed } = await this.permissions.can(principal, 'mock.approve', { projectId });
     const version = await precheck(toMockActor(principal), allowed);
@@ -105,6 +106,6 @@ export class MockApprovalController {
       key: 'mock.approve', variant, projectId, input: { slug, projectId, mockId, version },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
-    return JsonResponse.Ok(await this.reads.get(projectId, mockId));
+    return JsonResponse.Ok(await this.reads.get(projectMockScope(projectId), mockId));
   }
 }

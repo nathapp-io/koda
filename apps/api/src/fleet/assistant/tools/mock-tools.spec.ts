@@ -9,6 +9,7 @@ import * as safety from '../assistant-tool-safety';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { MOCK_TOOL_DESCRIPTORS } from '../koda-mock-tool-descriptors';
 import { MockTools } from './mock-tools';
+import { projectMockScope } from '../../mocks/mock-scope';
 
 const HTML = '<!doctype html><html></html>';
 const published = { mockId: 'm1', slug: 'inbox-row', version: 1, bytes: 28, outsideRefs: 0, replayed: false };
@@ -39,6 +40,8 @@ const VALID: Record<string, unknown> = {
   koda_list_mocks: {},
   koda_get_mock: { mockId: 'm1' },
 };
+
+const PROJECT = projectMockScope('p1');
 
 describe('mock tools', () => {
   it('registers each tool with its descriptor and permission key, none of kind write', () => {
@@ -147,7 +150,7 @@ describe('mock tools', () => {
     expect(await s.run('koda_list_mocks', {})).toMatch(
       /^<<koda-data-([0-9a-f]{16})>>\nm1 Inbox row v2\nm2 Header v1\n<<end-koda-data-\1>>$/,
     );
-    expect(s.service.listForThread).toHaveBeenCalledWith('p1', 't1');
+    expect(s.service.listForThread).toHaveBeenCalledWith(PROJECT, 't1');
   });
 
   it('list names the approved version of a mock that has one', async () => {
@@ -238,9 +241,9 @@ describe('mock tools', () => {
     const result = await s.run('koda_get_mock', { mockId: 'm1' });
     expect(page(result)).toEqual({ start: 0, end: HTML.length, total: HTML.length, slice: HTML, more: undefined });
     expect(result).toContain('mock m1 v2:');
-    expect(s.service.readHtml).toHaveBeenLastCalledWith('p1', 'm1', undefined);
+    expect(s.service.readHtml).toHaveBeenLastCalledWith(PROJECT, 'm1', undefined);
     await s.run('koda_get_mock', { mockId: 'm1', version: 1 });
-    expect(s.service.readHtml).toHaveBeenLastCalledWith('p1', 'm1', 1);
+    expect(s.service.readHtml).toHaveBeenLastCalledWith(PROJECT, 'm1', 1);
   });
 
   const TOKEN = `ghp_${'Q7rT9wZ2kL'.repeat(4).slice(0, 36)}`;

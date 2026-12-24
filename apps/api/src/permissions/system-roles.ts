@@ -42,6 +42,11 @@ export const SYSTEM_ROLES: readonly RoleSeed[] = [
       'thread.workspace.image.upload',
       'thread.workspace.message.send.own',
       'thread.workspace.archive.own',
+      // mock-workspace-threads: global keys, necessary and never sufficient — each use also requires owning the thread.
+      'mock.workspace.read',
+      'mock.workspace.create',
+      'mock.workspace.comment',
+      'mock.workspace.manage',
     ],
   },
   {

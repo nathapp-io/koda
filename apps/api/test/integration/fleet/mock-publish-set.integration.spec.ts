@@ -176,7 +176,7 @@ describeIntegration('fleet mock publish set (PG)', () => {
 
     await approve(mockId, 1);
     expect(flags(await detail())).toEqual(LEVEL);
-    await asDev(() => manage.archive(actor(), world.projectId, mockId, false));
+    await asDev(() => manage.archive(actor(), { kind: 'project', projectId: world.projectId }, mockId, false));
 
     expect(flags(await detail())).toEqual(AHEAD);
   });

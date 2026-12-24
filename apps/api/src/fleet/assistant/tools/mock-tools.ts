@@ -4,6 +4,7 @@ import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { isAgentPrincipal } from '../../../auth/principal/koda-principal.types';
 import { MockException } from '../../mocks/mock.exception';
 import { MOCK_LIMITS, type MockEdit } from '../../mocks/mock-rules';
+import { projectMockScope } from '../../mocks/mock-scope';
 import { MocksService, type Actor, type CallRef, type Published } from '../../mocks/mocks.service';
 import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
@@ -70,7 +71,7 @@ export class MockTools implements OnModuleInit {
       parse: () => ({}),
       execute: async (ctx) => {
         const { projectId, threadId } = callRef(ctx);
-        const mocks = await this.mocks.listForThread(projectId, threadId);
+        const mocks = await this.mocks.listForThread(projectMockScope(projectId), threadId);
         if (mocks.length === 0) return 'no mocks in this thread';
         // The service answers the most recently updated mock first, so those are the ones kept.
         // Each line is masked alone: a title such as `TOKEN="` must not mask the lines after it. So the joined text is
@@ -96,7 +97,7 @@ export class MockTools implements OnModuleInit {
       },
       execute: async (ctx, { mockId, version, offset }) => {
         const { projectId } = callRef(ctx);
-        const { html, version: stored } = await answer(() => this.mocks.readHtml(projectId, mockId, version));
+        const { html, version: stored } = await answer(() => this.mocks.readHtml(projectMockScope(projectId), mockId, version));
         // Masked as a whole before it is cut, so no page boundary can part a secret from what gives it away.
         // Offsets and the total are positions in the masked text.
         const masked = maskSecrets(html);

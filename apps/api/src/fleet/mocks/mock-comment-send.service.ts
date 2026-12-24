@@ -15,6 +15,7 @@ import type { CommentRead } from './mock-comment.repository';
 import { MockCommentsService, type UnsentCommentView } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
 import { MockException } from './mock.exception';
+import { auditProjectId, mockKey, type MockScope, type ProjectMockScope } from './mock-scope';
 import type { Actor } from './mocks.service';
 
 /** Messages tried for one call, each but the first replacing one that was discarded or errored. */
@@ -22,6 +23,8 @@ const SEND_ATTEMPTS = 10;
 /** The name of a user or agent that no longer exists. */
 const UNKNOWN_NAME = 'Unknown';
 
+/** The door a send comes through, with what the project's message route names the project by. */
+export type MockSendScope = (ProjectMockScope & { slug: string }) | Extract<MockScope, { kind: 'workspace' }>;
 type SendingProject = { id: string; slug: string };
 /** `changed` counts the comments the delivered message carried that changed meanwhile, and so stay unsent. */
 type SendResult = { sent: number; messageId: string | null; changed: number };
@@ -56,16 +59,18 @@ export class MockCommentSendService {
     @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'threadGate' | 'messageStatus'>,
   ) {}
 
-  send(project: SendingProject, mockId: string, options?: SendOptions): Promise<SendResult> {
+  async send(scope: MockSendScope, mockId: string, options?: SendOptions): Promise<SendResult> {
+    // `sendThreadMessage` is the project's message route; no workspace door sends yet, so none may fall through to it.
+    if (scope.kind !== 'project') throw new MockException(404, 'mocks.notFound');
     const by = options?.mine ? options.actor : undefined;
-    return this.sends.run(mockId, () => this.sendUnsent(project, mockId, by));
+    return this.sends.run(mockId, () => this.sendUnsent(scope, mockId, by));
   }
 
-  private async sendUnsent(project: SendingProject, mockId: string, by?: Actor): Promise<SendResult> {
-    const mock = await this.reads.get(project.id, mockId);
+  private async sendUnsent(scope: ProjectMockScope & { slug: string }, mockId: string, by?: Actor): Promise<SendResult> {
+    const mock = await this.reads.get(scope, mockId);
     if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
     if (mock.threadArchived) throw new ConflictAppException({}, 'threads.archived');
-    const open = await this.comments.openUnsent(project.id, mockId, MOCK_COMMENT_LIMITS.sendMax, by);
+    const open = await this.comments.openUnsent(scope, mockId, MOCK_COMMENT_LIMITS.sendMax, by);
     if (open.length === 0) {
       // A `mine` caller must tell this apart from a refusal, which leaves its comments to be sent later.
       if (by) return { sent: 0, messageId: null, changed: 0 };
@@ -74,8 +79,8 @@ export class MockCommentSendService {
 
     const text = composeSendText(mock, await this.authored(open));
     const read = open.map(({ id, sendSeq }) => ({ id, sendSeq }));
-    const messageId = await this.deliver(project, mock, read, text);
-    const { sent, changed } = await this.markSent(project.id, mock, read, messageId);
+    const messageId = await this.deliver({ id: scope.projectId, slug: scope.slug }, mock, read, text);
+    const { sent, changed } = await this.markSent(scope, mock, read, messageId);
     if (sent > 0) {
       this.threadEvents.publish({ id: randomUUID(), threadId: mock.threadId, type: 'thread', at: new Date().toISOString() });
     }
@@ -126,7 +131,7 @@ export class MockCommentSendService {
    * The audit entry holds ids and a count only: a body never reaches the audit log. Nothing marked, no entry.
    */
   private markSent(
-    projectId: string,
+    scope: ProjectMockScope,
     mock: { id: string; threadId: string },
     read: readonly CommentRead[],
     messageId: string,
@@ -141,7 +146,8 @@ export class MockCommentSendService {
         return { sent, changed: await this.comments.countChanged(read) };
       },
       ({ sent }) => (sent === 0 ? [] : {
-        key: 'mock.comment', resourceType: 'mock', resourceId: mock.id, projectId,
+        key: mockKey(scope, 'comment'), resourceType: 'mock', resourceId: mock.id,
+        projectId: auditProjectId(scope, { projectId: scope.projectId }),
         summary: `sent ${sent} comments on mock ${mock.id} as message ${messageId}`,
       }),
     );

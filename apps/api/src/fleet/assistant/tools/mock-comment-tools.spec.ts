@@ -7,6 +7,7 @@ import { AssistantToolRegistry } from '../assistant-tool.registry';
 import { maskSecrets } from '../assistant-tool-safety';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { MockCommentTools } from './mock-comment-tools';
+import { projectMockScope } from '../../mocks/mock-scope';
 
 vi.mock('../assistant-tool-safety', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../assistant-tool-safety')>();
@@ -78,6 +79,8 @@ async function allPages(s: ReturnType<typeof setup>, comments: CommentView[]) {
   return pages.map((read) => read.lines.flatMap((line) => /^\[([^\]]+)\]/.exec(line)?.[1] ?? []));
 }
 
+const PROJECT = projectMockScope('p1');
+
 describe('mock comment tools', () => {
   it('registers each tool with its permission key, none of kind write and none with a stored form', () => {
     const { tool } = setup();
@@ -143,7 +146,7 @@ describe('mock comment tools', () => {
     it('answers only the header when there are no comments', async () => {
       const s = setup();
       expect(await s.list([])).toBe('mock m1: 0 comments, page 1 of 1');
-      expect(s.service.list).toHaveBeenCalledWith('p1', 'm1');
+      expect(s.service.list).toHaveBeenCalledWith(PROJECT, 'm1');
       await expect(s.list([], { page: 2 })).rejects.toEqual(new ToolInputError('page'));
     });
 
@@ -469,8 +472,8 @@ describe('mock comment tools', () => {
       s.service.locate.mockResolvedValue({ mockId: 'm7', version: 3 });
       s.service.create.mockResolvedValue(view('r9', { parentId: 'c1' }));
       expect(await s.run('koda_reply_mock_comment', { commentId: 'c1', body: 'done' })).toBe('reply r9 on comment c1');
-      expect(s.service.locate).toHaveBeenCalledWith('p1', 'c1');
-      expect(s.service.create).toHaveBeenCalledWith({ type: 'AGENT', id: 'a1' }, 'p1', 'm7', { version: 3, body: 'done', parentId: 'c1' });
+      expect(s.service.locate).toHaveBeenCalledWith(PROJECT, 'c1');
+      expect(s.service.create).toHaveBeenCalledWith({ type: 'AGENT', id: 'a1' }, PROJECT, 'm7', { version: 3, body: 'done', parentId: 'c1' });
     });
 
     it('answers not found for a comment the project does not have', async () => {
@@ -504,8 +507,8 @@ describe('mock comment tools', () => {
       s.service.locate.mockResolvedValue({ mockId: 'm1', version: 1 });
       s.service.create.mockResolvedValue(view('r9', { parentId: 'c1' }));
       await s.run('koda_reply_mock_comment', { commentId: 'c1', body: 'done', resolve: true });
-      expect(s.service.create).toHaveBeenCalledWith({ type, id: 'x1' }, 'p1', 'm1', { version: 1, body: 'done', parentId: 'c1' });
-      expect(s.service.setResolved).toHaveBeenCalledWith({ type, id: 'x1' }, 'p1', 'c1', true);
+      expect(s.service.create).toHaveBeenCalledWith({ type, id: 'x1' }, PROJECT, 'm1', { version: 1, body: 'done', parentId: 'c1' });
+      expect(s.service.setResolved).toHaveBeenCalledWith({ type, id: 'x1' }, PROJECT, 'c1', true);
     });
   });
 
@@ -523,7 +526,7 @@ describe('mock comment tools', () => {
     it('resolves alone as the caller, adds no reply and answers the same line each time', async () => {
       const s = ready();
       for (let i = 0; i < 2; i += 1) expect(await call(s, { resolve: true })).toBe('comment c1: resolved');
-      expect(s.service.setResolved).toHaveBeenCalledWith({ type: 'ASSISTANT', id: 'u1' }, 'p1', 'c1', true);
+      expect(s.service.setResolved).toHaveBeenCalledWith({ type: 'ASSISTANT', id: 'u1' }, PROJECT, 'c1', true);
       expect(s.service.create).not.toHaveBeenCalled();
       expect(s.service.locate).not.toHaveBeenCalled();
     });

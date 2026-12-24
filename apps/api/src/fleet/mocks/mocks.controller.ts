@@ -9,6 +9,7 @@ import type { ProjectContext } from '../../projects/project-context';
 import { MockDto, MockListDto } from './dto/mock.dto';
 import { MOCK_LIST_LIMIT, MOCK_LIST_MAX_PAGE, parseMockListQuery } from './mock-list-query';
 import { MockReadService } from './mock-read.service';
+import { projectMockScope } from './mock-scope';
 
 /** A project's thread mocks. The bytes of a version come from `MockContentController` only. */
 @ApiTags('fleet mocks')
@@ -26,7 +27,7 @@ export class MocksController {
   @ApiResponse({ status: 403, description: 'Project membership or mock.read is missing' })
   @ApiResponse({ status: 404, description: 'threads.notFound' })
   async list(@Param('threadId') threadId: string, @CurrentProject() ctx: ProjectContext) {
-    return JsonResponse.Ok(await this.mocks.listForThread(ctx.project.id, threadId));
+    return JsonResponse.Ok(await this.mocks.listForThread(projectMockScope(ctx.project.id), threadId));
   }
 
   @Get('mocks')
@@ -54,6 +55,6 @@ export class MocksController {
   @ApiResponse({ status: 403, description: 'Project membership or mock.read is missing' })
   @ApiResponse({ status: 404, description: 'mocks.notFound' })
   async get(@Param('mockId') mockId: string, @CurrentProject() ctx: ProjectContext) {
-    return JsonResponse.Ok(await this.mocks.get(ctx.project.id, mockId));
+    return JsonResponse.Ok(await this.mocks.get(projectMockScope(ctx.project.id), mockId));
   }
 }

@@ -112,7 +112,7 @@ describe('MockRouteCommands', () => {
     const setApproval = vi.fn();
     const mock = { id: 'm1', projectId: 'p1', threadId: 't1', status: 'ACTIVE', approvedVersion: 2 };
     const manage = new MockManageService(
-      { lockById: async () => mock, setApproval } as unknown as MockRepository,
+      { lockById: async () => mock, findThreadDoor: async () => ({ kind: 'PROJECT', createdById: 'a2' }), setApproval } as unknown as MockRepository,
       { audited: (fn: () => Promise<unknown>) => fn() } as unknown as AuditRecorder,
       { publish: vi.fn() } as unknown as ThreadEventBus,
       { get: async () => ({ createdById: 'a2', createdByType: 'AGENT' }) } as unknown as ChatThreadRepository,
@@ -134,7 +134,7 @@ describe('MockRouteCommands', () => {
     for (const variant of Object.values(MOCK_ROUTE_VARIANTS)) {
       await expect(run(variant)).rejects.toBeInstanceOf(MockException);
     }
-    expect(reads.requireVisibleMock).toHaveBeenCalledWith('p1', 'm1');
+    expect(reads.requireVisibleMock).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 'm1');
     expect(manage.approve).not.toHaveBeenCalled();
     expect(manage.withdrawApproval).not.toHaveBeenCalled();
   });

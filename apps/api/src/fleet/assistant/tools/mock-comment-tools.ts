@@ -5,6 +5,7 @@ import { isAgentPrincipal } from '../../../auth/principal/koda-principal.types';
 import { MockException } from '../../mocks/mock.exception';
 import { anchorLabel, MOCK_COMMENT_LIMITS } from '../../mocks/mock-comment-rules';
 import { MockCommentsService, type CommentActor, type CommentView } from '../../mocks/mock-comments.service';
+import { projectMockScope } from '../../mocks/mock-scope';
 import { RESULT_CAP_BYTES } from '../assistant-tool.executor';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
 import { fenceData, maskSecrets } from '../assistant-tool-safety';
@@ -39,7 +40,7 @@ export class MockCommentTools implements OnModuleInit {
       parse: listInputOf,
       execute: async (ctx, { mockId, open, page, commentId }) => {
         const { projectId } = callRef(ctx);
-        const all = await answer(() => this.comments.list(projectId, mockId));
+        const all = await answer(() => this.comments.list(projectMockScope(projectId), mockId));
         const token = randomBytes(8).toString('hex');
         if (commentId !== undefined) return fullComment(mockId, all, commentId, token);
         const shown = open ? all.filter((comment) => !comment.deleted && comment.resolvedAt === null) : all;
@@ -58,14 +59,15 @@ export class MockCommentTools implements OnModuleInit {
   private async answerComment(ctx: ToolContext, { commentId, body, resolve }: ReplyInput): Promise<string> {
     const { projectId } = callRef(ctx);
     const actor = commentActorOf(ctx);
-    const markResolved = () => answer(() => this.comments.setResolved(actor, projectId, commentId, true));
+    const scope = projectMockScope(projectId);
+    const markResolved = () => answer(() => this.comments.setResolved(actor, scope, commentId, true));
     if (body === undefined) {
       await markResolved();
       return `comment ${commentId}: resolved`;
     }
     const created = await answer(async () => {
-      const { mockId, version } = await this.comments.locate(projectId, commentId);
-      return this.comments.create(actor, projectId, mockId, { version, body, parentId: commentId });
+      const { mockId, version } = await this.comments.locate(scope, commentId);
+      return this.comments.create(actor, scope, mockId, { version, body, parentId: commentId });
     });
     const replied = `reply ${created.id} on comment ${commentId}`;
     if (!resolve) return replied;

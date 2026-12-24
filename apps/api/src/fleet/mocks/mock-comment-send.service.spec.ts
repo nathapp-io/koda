@@ -12,7 +12,7 @@ import type { MockCommentsService, UnsentCommentView } from './mock-comments.ser
 import type { CommentRead } from './mock-comment.repository';
 import type { MockReadService } from './mock-read.service';
 
-const PROJECT = { id: 'project-1', slug: 'web' };
+const PROJECT = { kind: 'project', projectId: 'project-1', slug: 'web' } as const;
 const MOCK_ID = 'mock-1';
 
 type SentInput = { id: string; message: { text: string; clientMessageId: string } };
@@ -39,7 +39,7 @@ function world(count = 2) {
     .filter((row) => read.some(({ id, sendSeq }) => id === row.id && sendSeq === row.sendSeq))
     .map((row) => row.id);
   const comments = {
-    openUnsent: vi.fn(async (_p: string, _m: string, limit: number, by?: { type: string; id: string }) =>
+    openUnsent: vi.fn(async (_s: unknown, _m: string, limit: number, by?: { type: string; id: string }) =>
       state.open.filter(({ author }) => !by || (author.type === by.type && author.id === by.id)).slice(0, limit)),
     markSent: vi.fn(async (read: readonly CommentRead[], messageId: string) => {
       const marking = unchanged(read);
@@ -132,11 +132,11 @@ describe('MockCommentSendService', () => {
 
     expect(await service.send(PROJECT, MOCK_ID)).toEqual({ sent: 50, messageId: 'message-1', changed: 0 });
 
-    expect(comments.openUnsent).toHaveBeenCalledWith(PROJECT.id, MOCK_ID, 50, undefined);
+    expect(comments.openUnsent).toHaveBeenCalledWith(PROJECT, MOCK_ID, 50, undefined);
     expect(run).toHaveBeenCalledTimes(1);
     expect(run).toHaveBeenCalledWith(expect.objectContaining({
-      key: 'thread.message.send', variant: 'rest:threads.message', projectId: PROJECT.id,
-      input: expect.objectContaining({ slug: 'web', projectId: PROJECT.id, id: 'thread-1' }),
+      key: 'thread.message.send', variant: 'rest:threads.message', projectId: PROJECT.projectId,
+      input: expect.objectContaining({ slug: 'web', projectId: PROJECT.projectId, id: 'thread-1' }),
     }));
     const [{ text }] = [...state.messages.values()];
     expect(text).toContain('50 comments');
@@ -200,7 +200,7 @@ describe('MockCommentSendService', () => {
     await service.send(PROJECT, MOCK_ID);
 
     expect(state.audits).toEqual([{
-      key: 'mock.comment', resourceType: 'mock', resourceId: MOCK_ID, projectId: PROJECT.id,
+      key: 'mock.comment', resourceType: 'mock', resourceId: MOCK_ID, projectId: PROJECT.projectId,
       summary: `sent 2 comments on mock ${MOCK_ID} as message message-1`,
     }]);
     expect(state.events).toEqual([expect.objectContaining({ type: 'thread', threadId: 'thread-1' })]);
@@ -528,5 +528,13 @@ describe('MockCommentSendService', () => {
     const { text } = [...state.messages.values()][1];
     expect(text).toContain('change number 3');
     expect(text).not.toContain('change number 1');
+  });
+
+  it('refuses a workspace scope as a missing mock, and never takes the project\'s message route', async () => {
+    const { service, comments, run } = world();
+
+    await expect(service.send({ kind: 'workspace', userId: 'user-kl' }, MOCK_ID)).rejects.toMatchObject({ prefix: 'mocks.notFound' });
+    expect(comments.openUnsent).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
   });
 });

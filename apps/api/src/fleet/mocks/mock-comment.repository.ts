@@ -69,7 +69,7 @@ export interface MockCommentRepository {
   /** The comments of the mock that are not deleted, replies included. */
   countLive(mockId: string): Promise<number>;
   /** One row per open comment of those mocks that belong to the project. */
-  findOpen(projectId: string, mockIds: readonly string[]): Promise<{ mockId: string; sentAt: Date | null }[]>;
+  findOpen(projectId: string | null, mockIds: readonly string[]): Promise<{ mockId: string; sentAt: Date | null }[]>;
   /** The open comments not yet sent, oldest first; with `by`, only those `by` wrote or was the last to act on. */
   listOpenUnsent(mockId: string, limit: number, by?: MockCommentAuthor): Promise<MockCommentWithReplies[]>;
   /** Records the held send on those not sent and unchanged since they were read, in one statement. */
