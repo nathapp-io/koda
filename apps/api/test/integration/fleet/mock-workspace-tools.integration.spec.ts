@@ -13,7 +13,7 @@ import type { NathApplication } from '@nathapp/nestjs-app';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { fixtureDb } from '../../helpers/action-context';
-import { enrollRunner, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { enrollRunner, seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { bootHttpApp, data, TEST_PASSWORD_HASH } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -174,6 +174,23 @@ describeIntegration('mock tools in workspace threads (PG)', () => {
 
     expect(await run(job, 'koda_publish_mock', { title: 'No', html: HTML }))
       .toEqual({ content: 'forbidden: koda_publish_mock needs mock.workspace.create', isError: true });
+    expect(await written()).toEqual(before);
+  });
+
+  it('refuses an agent as the requester of a workspace turn: its role holds no workspace mock key', async () => {
+    const agent = await seedFleetHttpAgent(server, world.tokens.root);
+    const job = await seedJob({ kind: 'WORKSPACE', createdById: agent.id });
+    await prisma.chatThread.update({ where: { id: job.threadId }, data: { createdByType: 'AGENT' } });
+    await prisma.fleetJob.update({ where: { id: job.jobId }, data: { requestedByType: 'AGENT' } });
+    const before = await written();
+    const refused = (name: string, key: string) => ({ content: `forbidden: ${name} needs ${key}`, isError: true });
+
+    expect(await run(job, 'koda_publish_mock', { title: 'Agent', html: HTML }))
+      .toEqual(refused('koda_publish_mock', 'mock.workspace.create'));
+    expect(await run(job, 'koda_list_mocks', {})).toEqual(refused('koda_list_mocks', 'mock.workspace.read'));
+    expect(await run(job, 'koda_get_mock', { mockId })).toEqual(refused('koda_get_mock', 'mock.workspace.read'));
+    expect(await run(job, 'koda_reply_mock_comment', { commentId, body: 'Intruding' }))
+      .toEqual(refused('koda_reply_mock_comment', 'mock.workspace.comment'));
     expect(await written()).toEqual(before);
   });
 

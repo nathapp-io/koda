@@ -6,6 +6,7 @@ import type { PermissionService } from '../../../permissions/permission.service'
 import type { ProjectAccessService } from '../../../projects/project-access.service';
 import type { AssistantToolCallRepository } from '../assistant-tool-call.domain';
 import { agentPrincipal, userPrincipal, RESULT_CAP_BYTES } from '../assistant-tool.executor';
+import { holdsToolKey } from '../assistant-tool-permission';
 import { capText, fenceData, maskSecrets } from '../assistant-tool-safety';
 import { ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 
@@ -97,7 +98,7 @@ async function toolRun(tool: AssistantTool, input: AssistantCommandInput, deps: 
       toolCallId: null,
       threadKind: null,
       now: new Date(), data: (text) => fenceData(maskSecrets(text), token),
-      can: async (key) => (await deps.permissions.can(principal, key, { projectId: input.projectId })).allowed,
+      can: (key) => holdsToolKey(deps.permissions, principal, key, input.projectId),
     },
     present: (text) => ({ text: capText(maskSecrets(text), RESULT_CAP_BYTES) }),
   };

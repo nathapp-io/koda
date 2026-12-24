@@ -5,7 +5,6 @@ import { ForbiddenAppException, KeyedAsyncLock, NotFoundAppException } from '@na
 import { isAgentPrincipal, type AgentPrincipal, type KodaAgentStatus, type UserPrincipal } from '../../auth/principal/koda-principal.types';
 import { runWithActionContext, type ActionActor } from '../../action-context/action-context';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
-import { findCatalogEntry } from '../../permissions/catalog';
 import { PermissionService } from '../../permissions/permission.service';
 import { ProjectAccessService } from '../../projects/project-access.service';
 import { stableStringify } from '../sync/stable-json';
@@ -20,6 +19,7 @@ import {
   ASSISTANT_TOOL_CALL_REPOSITORY, type AgentToolCallCreator, type AssistantToolCallRecord, type AssistantToolCallRepository,
   type ToolCallContext, type ToolCallCreator, type ToolCallOutcome, type UserToolCallCreator,
 } from './assistant-tool-call.domain';
+import { holdsToolKey, isGlobalKey } from './assistant-tool-permission';
 import { AssistantToolRegistry } from './assistant-tool.registry';
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolCaller, type ToolContext, type ToolResult } from './assistant-tool.types';
 
@@ -177,7 +177,7 @@ export class AssistantToolExecutor {
   private async runInCallingThread(call: RunCall, tool: AssistantTool, caller: ToolCaller): Promise<RunOutcome> {
     const origin = caller.origin;
     if (origin.kind !== 'thread') {
-      return refusal('invalid_input', `invalid_input: ${tool.descriptor.name} is not available in workspace threads`);
+      return refusal('invalid_input', `invalid_input: ${tool.descriptor.name} needs a thread`);
     }
     if (hasProjectKey(call.input)) return refusal('invalid_input', 'invalid_input: project');
     if (origin.threadKind !== 'WORKSPACE') return this.runInHomeProject(call, tool, caller, origin.homeProject);
@@ -238,19 +238,11 @@ export class AssistantToolExecutor {
   private async execParsed(call: RunCall, tool: AssistantTool, caller: ToolCaller, scope: ToolScope): Promise<RunOutcome> {
     const origin = caller.origin;
     const key = origin.kind === 'thread' ? tool.keyFor?.(origin.threadKind) ?? tool.key : tool.key;
-    if (!(await this.can(scope.actor, key, scope.id))) {
+    if (!(await holdsToolKey(this.permissions, scope.actor, key, scope.id))) {
       const where = isGlobalKey(key) ? '' : ` on ${scope.slug}`;
       return { ...refusal('forbidden', `forbidden: ${tool.descriptor.name} needs ${key}${where}`), projectId: scope.id };
     }
     return this.execTool(call, tool, caller, scope);
-  }
-
-  /**
-   * Whether `actor` holds `key` for a call in `projectId`; the one place the executor reads a permission decision. A
-   * global key belongs to no project, so it is asked with none, as `RequiresGuard` asks it for a route with no project.
-   */
-  private async can(actor: UserPrincipal | AgentPrincipal, key: string, projectId: string): Promise<boolean> {
-    return (await this.permissions.can(actor, key, isGlobalKey(key) ? {} : { projectId })).allowed;
   }
 
   private async execTool(call: RunCall, tool: AssistantTool, caller: ToolCaller, scope: ToolScope): Promise<RunOutcome> {
@@ -266,7 +258,7 @@ export class AssistantToolExecutor {
       now: new Date(),
       data: (text) => fenceData(maskSecrets(text), token),
       threadKind: caller.origin.kind === 'thread' ? caller.origin.threadKind : null,
-      can: (key) => this.can(scope.actor, key, scope.id),
+      can: (key) => holdsToolKey(this.permissions, scope.actor, key, scope.id),
     };
     if (tool.kind === 'write') return this.writeTool(call, tool, caller, scope, ctx);
     try {
@@ -417,8 +409,6 @@ type RunCall = { name: string; input: unknown; jobId: string | null; toolCallId:
  * keyless `assistant` system id of `SYSTEM_ACTOR_IDS`.
  */
 const ASSISTANT_ACTOR: ActionActor = Object.freeze({ type: 'SYSTEM', id: 'assistant' });
-
-const isGlobalKey = (key: string): boolean => findCatalogEntry(key)?.scope === 'global';
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 

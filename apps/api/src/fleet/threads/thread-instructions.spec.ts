@@ -324,11 +324,12 @@ describe('the mock tools line (mocks-core)', () => {
     const line = text.split('\n').find((candidate) => candidate.startsWith('Mocks: '));
 
     expect(line).toBe(
-      'Mocks: when the request changes what a person sees, show it before the spec: publish an HTML mock with koda_publish_mock and revise it with koda_edit_mock (preferred for a change; koda_publish_mock with mockId replaces the whole file). A mock is one self-contained HTML file starting with <!doctype html>: inline CSS and scripts, images as data: URIs, no outside requests (they are blocked). Put data-mock-id="<short-name>" on the elements a person would point at, and say in the mock where its data is invented. Keep a mock\'s sample data in one `<script type="application/json" id="mock-data">` block and render the screen from it. Links inside a mock should be buttons or same-page #anchors; do not navigate with location.hash or to other pages. People comment on a mock; read them with koda_list_mock_comments. When a message lists mock comments, change what each asks with koda_edit_mock, reply to that comment in one line with koda_reply_mock_comment, and set resolve to true when your change answers it. The mock tools take no `project` argument.',
+      'Mocks: when the request changes what a person sees, show it with a mock: publish an HTML mock with koda_publish_mock and revise it with koda_edit_mock (preferred for a change; koda_publish_mock with mockId replaces the whole file). A mock is one self-contained HTML file starting with <!doctype html>: inline CSS and scripts, images as data: URIs, no outside requests (they are blocked). Put data-mock-id="<short-name>" on the elements a person would point at, and say in the mock where its data is invented. Keep a mock\'s sample data in one `<script type="application/json" id="mock-data">` block and render the screen from it. Links inside a mock should be buttons or same-page #anchors; do not navigate with location.hash or to other pages. People comment on a mock; read them with koda_list_mock_comments. When a message lists mock comments, change what each asks with koda_edit_mock, reply to that comment in one line with koda_reply_mock_comment, and set resolve to true when your change answers it. The mock tools take no `project` argument.',
     );
     expect(text).not.toContain('styles and components');
     expect(text).not.toContain('.nax/features');
     expect(text).not.toContain('UI impact');
+    expect(text).not.toContain('before the spec');
     expect(lineBeforeSkills(text)).toBe(line);
   });
 });
@@ -409,6 +410,10 @@ describe('mock-publish: where an approved mock ends up', () => {
     expect(text).toContain('Near the top of the spec write one line on its own, exactly `UI impact: none` or `UI impact: changes`, with no backticks and nothing after the value.');
     expect(text).toContain('Keep a mock\'s sample data in one `<script type="application/json" id="mock-data">` block and render the screen from it.');
     expect(text.length).toBeLessThanOrEqual(RUNNER_INSTRUCTIONS_MAX_CHARS);
+  });
+
+  it('keeps a workspace thread\'s instructions inside the size the runner accepts', () => {
+    expect(buildWorkspaceThreadInstructions({ skills: [source] }).length).toBeLessThanOrEqual(RUNNER_INSTRUCTIONS_MAX_CHARS);
   });
 
   it('says nothing of it to a workspace thread, which has no repository', () => {

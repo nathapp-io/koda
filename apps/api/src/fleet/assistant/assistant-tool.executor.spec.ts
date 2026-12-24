@@ -631,7 +631,7 @@ describe('AssistantToolExecutor thread-scope tools', () => {
     };
 
     expect(await executor.executeFor(caller, { name, input: { project: 'web' } }))
-      .toEqual({ content: `invalid_input: ${name} is not available in workspace threads`, isError: true });
+      .toEqual({ content: `invalid_input: ${name} needs a thread`, isError: true });
     expect(tool.execute).not.toHaveBeenCalled();
     expect(access.findProjectIdBySlug).not.toHaveBeenCalled();
     expect(permissions.can).not.toHaveBeenCalled();

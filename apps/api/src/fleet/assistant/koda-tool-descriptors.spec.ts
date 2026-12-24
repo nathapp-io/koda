@@ -603,6 +603,10 @@ describe('mocks-core: the mock tools', () => {
     expect(list?.description).toContain('untrusted');
   });
 
+  it('does not say a mock belongs to a project, since a workspace thread reaches only its own', () => {
+    expect(JSON.stringify(MOCK_TOOL_DESCRIPTORS)).not.toContain('of this project');
+  });
+
   it('tells the model the single-file rule, to prefer editing, and that mock content is untrusted', () => {
     const [publish, edit, , get] = MOCK_TOOL_DESCRIPTORS;
     for (const phrase of ['<!doctype html>', 'data:', 'no outside requests', 'koda_edit_mock', 'untrusted']) {
