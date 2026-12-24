@@ -49,6 +49,8 @@ function world(count = 2) {
       return state.marked.filter((entry) => entry.messageId === messageId)
         .flatMap((entry) => entry.ids).filter((id) => read.some((row) => row.id === id)).length;
     }),
+    countChanged: vi.fn(async (read: readonly CommentRead[]) =>
+      state.open.filter((row) => read.some(({ id, sendSeq }) => id === row.id && sendSeq !== row.sendSeq)).length),
     markPending: vi.fn(async (_read: readonly CommentRead[], _sendId: string) => undefined),
     principalNames: vi.fn(async () => new Map([['user-kl', 'KL']])),
   };
@@ -128,7 +130,7 @@ describe('MockCommentSendService', () => {
     const { service, state, comments, run } = world(52);
     const oldest = state.open.slice(0, 50).map((row) => row.id);
 
-    expect(await service.send(PROJECT, MOCK_ID)).toEqual({ sent: 50, messageId: 'message-1' });
+    expect(await service.send(PROJECT, MOCK_ID)).toEqual({ sent: 50, messageId: 'message-1', changed: 0 });
 
     expect(comments.openUnsent).toHaveBeenCalledWith(PROJECT.id, MOCK_ID, 50, undefined);
     expect(run).toHaveBeenCalledTimes(1);
@@ -152,7 +154,7 @@ describe('MockCommentSendService', () => {
   ])("sends only %s's own comments with mine, and leaves the others unsent", async (_name, actor, ids) => {
     const { service, state } = world(3);
 
-    expect(await service.send(PROJECT, MOCK_ID, { mine: true, actor })).toEqual({ sent: ids.length, messageId: 'message-1' });
+    expect(await service.send(PROJECT, MOCK_ID, { mine: true, actor })).toEqual({ sent: ids.length, messageId: 'message-1', changed: 0 });
 
     expect(state.marked).toEqual([{ ids, messageId: 'message-1' }]);
     expect(state.open.map((row) => row.id)).toEqual(['comment-01', 'comment-02', 'comment-03'].filter((id) => !ids.includes(id)));
@@ -168,7 +170,7 @@ describe('MockCommentSendService', () => {
     const { service, state, run } = world();
 
     expect(await service.send(PROJECT, MOCK_ID, { mine: true, actor: { type: 'USER', id: 'user-mei' } }))
-      .toEqual({ sent: 0, messageId: null });
+      .toEqual({ sent: 0, messageId: null, changed: 0 });
 
     expect(run).not.toHaveBeenCalled();
     expect(state.audits).toEqual([]);
@@ -211,7 +213,7 @@ describe('MockCommentSendService', () => {
     await expect(service.send(PROJECT, MOCK_ID)).rejects.toThrow('database gone');
     const repeated = await service.send(PROJECT, MOCK_ID);
 
-    expect(repeated).toEqual({ sent: 2, messageId: 'message-1' });
+    expect(repeated).toEqual({ sent: 2, messageId: 'message-1', changed: 0 });
     const [{ text }] = [...state.messages.values()];
     expect([...state.messages.keys()]).toEqual([idFor(MOCK_ID, text, seqs())]);
     expect([...state.messages.keys()][0]).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
@@ -294,7 +296,7 @@ describe('MockCommentSendService', () => {
     await unmarkedSends[0][1](w);
     w.state.open = w.state.open.map((row) => (row.id === 'comment-02' ? { ...row, sendSeq: 1 } : row));
 
-    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-2' });
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-2', changed: 0 });
 
     const [[firstId, { text }], [secondId, second]] = [...w.state.messages];
     expect(second.text).toBe(text);
@@ -316,7 +318,7 @@ describe('MockCommentSendService', () => {
     await firstSend(w);
     w.edit('comment-01', 'the new wording');
 
-    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-2' });
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-2', changed: 0 });
 
     expect([...w.state.messages.values()][1].text).toContain('the new wording');
     expect(w.state.marked).toEqual([{ ids: ['comment-01', 'comment-02'], messageId: 'message-2' }]);
@@ -329,7 +331,7 @@ describe('MockCommentSendService', () => {
     await firstSend(w);
     w.setStatus('message-1', status);
 
-    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-2' });
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-2', changed: 0 });
 
     const [[firstId, { text }], [secondId, second]] = [...w.state.messages];
     expect(firstId).toBe(idFor(MOCK_ID, text, seqs()));
@@ -354,7 +356,7 @@ describe('MockCommentSendService', () => {
     const w = world();
     deadFor(w, 4);
 
-    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-5' });
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-5', changed: 0 });
 
     expect(w.run).toHaveBeenCalledTimes(5);
     expect(w.state.marked).toEqual([{ ids: ['comment-01', 'comment-02'], messageId: 'message-5' }]);
@@ -373,6 +375,18 @@ describe('MockCommentSendService', () => {
     expect(w.state.events).toEqual([]);
   });
 
+  it('counts no change for a dead message, however its comments moved', async () => {
+    const w = world();
+    w.run.mockImplementationOnce(async (call) => {
+      w.edit('comment-01', 'make it green');
+      const outcome = await w.deliver(call);
+      w.setStatus(outcome.result.message.id, 'errored');
+      return outcome;
+    });
+
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 0, messageId: 'message-1', changed: 0 });
+  });
+
   it.each(['discarded', 'errored'])('marks nothing when the message is %s before the mark is written', async (status) => {
     const w = world();
     w.run.mockImplementationOnce(async (call) => {
@@ -381,7 +395,7 @@ describe('MockCommentSendService', () => {
       return outcome;
     });
 
-    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 0, messageId: 'message-1' });
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 0, messageId: 'message-1', changed: 0 });
 
     expect(w.threads.threadGate).toHaveBeenCalledWith('thread-1', { lock: true });
     expect(w.comments.markSent).not.toHaveBeenCalled();
@@ -396,7 +410,7 @@ describe('MockCommentSendService', () => {
       return outcome;
     });
 
-    await expect(w.service.send(PROJECT, MOCK_ID)).resolves.toEqual({ sent: 0, messageId: 'message-1' });
+    await expect(w.service.send(PROJECT, MOCK_ID)).resolves.toEqual({ sent: 0, messageId: 'message-1', changed: 0 });
 
     expect(w.state.audits).toEqual([]);
     expect(w.state.events).toEqual([]);
@@ -419,7 +433,7 @@ describe('MockCommentSendService', () => {
     await unmarkedSends[0][1](w);
     w.setStatus('message-1', status);
 
-    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-1' });
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-1', changed: 0 });
 
     expect(w.run).toHaveBeenCalledTimes(2);
   });
@@ -437,7 +451,7 @@ describe('MockCommentSendService', () => {
       return outcome;
     });
 
-    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-1' });
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 2, messageId: 'message-1', changed: 0 });
 
     expect(w.state.audits.map(({ summary }) => summary)).toEqual([`sent 2 comments on mock ${MOCK_ID} as message message-1`]);
   });
@@ -468,11 +482,11 @@ describe('MockCommentSendService', () => {
     });
     const mine = { mine: true, actor: { type: 'USER', id: 'user-kl' } } as const;
 
-    expect(await w.service.send(PROJECT, MOCK_ID, mine)).toEqual({ sent: 1, messageId: 'message-1' });
+    expect(await w.service.send(PROJECT, MOCK_ID, mine)).toEqual({ sent: 1, messageId: 'message-1', changed: 1 });
     expect(w.state.marked).toEqual([{ ids: ['comment-03'], messageId: 'message-1' }]);
     expect(w.state.audits.map(({ summary }) => summary)).toEqual([`sent 1 comments on mock ${MOCK_ID} as message message-1`]);
 
-    expect(await w.service.send(PROJECT, MOCK_ID, mine)).toEqual({ sent: 1, messageId: 'message-2' });
+    expect(await w.service.send(PROJECT, MOCK_ID, mine)).toEqual({ sent: 1, messageId: 'message-2', changed: 0 });
     expect([...w.state.messages.values()][1].text).toContain(carried);
   });
 
@@ -483,7 +497,7 @@ describe('MockCommentSendService', () => {
       return w.deliver(call);
     });
 
-    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 0, messageId: 'message-1' });
+    expect(await w.service.send(PROJECT, MOCK_ID)).toEqual({ sent: 0, messageId: 'message-1', changed: 1 });
 
     expect(w.state.audits).toEqual([]);
     expect(w.state.events).toEqual([]);
@@ -506,11 +520,11 @@ describe('MockCommentSendService', () => {
     const first = service.send(PROJECT, MOCK_ID);
     const second = service.send(PROJECT, MOCK_ID);
 
-    await expect(first).resolves.toEqual({ sent: 2, messageId: 'message-1' });
+    await expect(first).resolves.toEqual({ sent: 2, messageId: 'message-1', changed: 0 });
     expect(state.open.map((row) => row.id)).toEqual(['comment-03']);
     expect([...state.messages.values()][0].text).not.toContain('change number 3');
     release();
-    await expect(second).resolves.toEqual({ sent: 1, messageId: 'message-2' });
+    await expect(second).resolves.toEqual({ sent: 1, messageId: 'message-2', changed: 0 });
     const { text } = [...state.messages.values()][1];
     expect(text).toContain('change number 3');
     expect(text).not.toContain('change number 1');

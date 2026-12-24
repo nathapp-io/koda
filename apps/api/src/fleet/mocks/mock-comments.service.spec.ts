@@ -86,6 +86,9 @@ class FakeComments implements MockCommentRepository {
       unchanged(read, row) && row.sentAt === null ? { ...row, pendingSendId } : row,
     );
   }
+  async countChanged(read: readonly CommentRead[]) {
+    return this.rows.filter((row) => read.some(({ id, sendSeq }) => id === row.id && sendSeq !== row.sendSeq)).length;
+  }
   async returnChanged(commentId: string) {
     this.rows = this.rows.map((row) =>
       row.id === commentId && row.parentId === null
@@ -666,6 +669,11 @@ describe('MockCommentsService', () => {
     const inFlight: [string, (id: string) => Promise<unknown>][] = [
       ['edited by its author', (id) => svc.edit(KL, 'project-1', id, 'Make it green')],
       ['replied to by a person', (id) => add('Not that blue', { parentId: id }, MEI)],
+      ['resolved, replied to and reopened', async (id) => {
+        await svc.setResolved(KL, 'project-1', id, true);
+        await add('Not that blue', { parentId: id }, MEI);
+        await svc.setResolved(KL, 'project-1', id, false);
+      }],
       ['resolved, edited and reopened', async (id) => {
         await svc.setResolved(KL, 'project-1', id, true);
         await svc.edit(KL, 'project-1', id, 'Make it green');
@@ -680,8 +688,9 @@ describe('MockCommentsService', () => {
       await act(id);
 
       expect(await svc.markSent(read, 'message-1', new Date())).toBe(0);
+      expect(await svc.countChanged(read)).toBe(1);
       await svc.markPending(read, 'mock-send-abc');
-      expect(marks(id)).toEqual(unsentAgain);
+      expect(marks(id)).toEqual([false, null, null, expect.any(Number)]);
     });
 
     it.each([['an agent', AGENT], ['the assistant', { type: 'ASSISTANT', id: KL.id } as const]])(

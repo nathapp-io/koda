@@ -87,7 +87,7 @@ describe('useMockComments', () => {
   test('send answers what happened and reloads', async () => {
     const { api, post, get } = setup()
     await api.load()
-    expect(await api.send()).toEqual({ kind: 'sent', n: 1 })
+    expect(await api.send()).toEqual({ kind: 'sent', n: 1, changed: 0 })
     expect(post).toHaveBeenCalledWith(`${BASE}/send`, {})
     expect(get).toHaveBeenCalledTimes(2)
     post.mockResolvedValueOnce({ sent: 0, messageId: 'm' })
@@ -154,7 +154,12 @@ describe('useMockComments', () => {
   })
 
   test.each([
-    [{ sent: 2, messageId: 'm' }, { kind: 'sent', n: 2 }],
+    // An API that does not count the changed comments answers without the field.
+    [{ sent: 2, messageId: 'm' }, { kind: 'sent', n: 2, changed: 0 }],
+    [{ sent: 2, changed: 1, messageId: 'm' }, { kind: 'sent', n: 2, changed: 1 }],
+    [{ sent: 0, changed: 1, messageId: 'm' }, { kind: 'sent', n: 0, changed: 1 }],
+    [{ sent: 0, changed: 0, messageId: 'm' }, { kind: 'undelivered' }],
+    [{ sent: 0, changed: 0, messageId: null }, { kind: 'nothing' }],
     [{ sent: 0, messageId: null }, { kind: 'nothing' }],
     [{ sent: 0, messageId: 'm' }, { kind: 'undelivered' }],
     [{ id: 'req1', permissionKey: 'thread.message.send', status: 'pending' }, { kind: 'held', requestId: 'req1' }],

@@ -345,7 +345,7 @@ describeIntegration('mock comment routes (PG)', () => {
 
       const [message, ...rest] = await messages();
       expect(rest).toEqual([]);
-      expect(result).toEqual({ sent: 2, messageId: message.id });
+      expect(result).toEqual({ sent: 2, messageId: message.id, changed: 0 });
       expect(message).toMatchObject({ role: 'user', authorType: 'USER', authorUserId: world.ids.dev });
       expect(message.content).toContain(`by "Mei" (user:${meiId}): Make it blue`);
       expect(message.content).toContain(`(1 reply; read it with koda_list_mock_comments and commentId ${first.id})`);
@@ -552,11 +552,11 @@ describeIntegration('mock comment routes (PG)', () => {
 
       const [message, ...rest] = await messages();
       expect(rest).toEqual([]);
-      expect(result).toEqual({ sent: 1, messageId: message.id });
+      expect(result).toEqual({ sent: 1, messageId: message.id, changed: 0 });
       expect(message.content).toContain('Make it blue');
       expect(message.content).not.toContain('Mei asks for red');
       expect((await rows()).map((row) => [row.id, row.sentMessageId])).toEqual([[theirs.id, null], [mine.id, message.id]]);
-      expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null });
+      expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null, changed: 0 });
       expect(await messages()).toHaveLength(1);
 
       const later = data<{ sent: number; messageId: string }>(await sendWith(undefined).expect(200));
@@ -646,14 +646,14 @@ describeIntegration('mock comment routes (PG)', () => {
         expect(await lastActor(theirs.id)).toEqual(['USER', world.ids.root]);
         expect(await carriedFor(world.ids.dev)).toEqual([]);
         expect(await carriedFor(world.ids.root)).toEqual([theirs.id]);
-        expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null });
+        expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null, changed: 0 });
       });
 
       it('leaves a comment that someone else wrote and returned', async () => {
         const { theirs } = await sentByDev();
         await add({ body: 'Darker, please', parentId: theirs.id }, meiToken);
 
-        expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null });
+        expect(data(await sendWith({ mine: true }).expect(200))).toEqual({ sent: 0, messageId: null, changed: 0 });
       });
     });
 
@@ -719,7 +719,7 @@ describeIntegration('mock comment routes (PG)', () => {
       const result = data<{ sent: number; messageId: string }>(await send(ownToken).expect(200));
 
       const [message] = await messages();
-      expect(result).toEqual({ sent: 1, messageId: message.id });
+      expect(result).toEqual({ sent: 1, messageId: message.id, changed: 0 });
       expect(message).toMatchObject({ authorUserId: ownId });
       expect((await rows())[0].sentMessageId).toBe(message.id);
     });
@@ -834,7 +834,7 @@ describeIntegration('mock comment routes (PG)', () => {
 
       const [message, ...rest] = await messages();
       expect(rest).toEqual([]);
-      expect(result).toEqual({ sent: 2, messageId: message.id });
+      expect(result).toEqual({ sent: 2, messageId: message.id, changed: 0 });
       const entries = await prisma.auditEntry.findMany({ where: { key: 'mock.comment', resourceType: 'mock', resourceId: mockId } });
       expect(entries.map((entry) => entry.summary)).toEqual([`sent 2 comments on mock ${mockId} as message ${message.id}`]);
     });
@@ -883,10 +883,10 @@ describeIntegration('mock comment routes (PG)', () => {
         const second = await add({ body: 'Bigger title' });
         const spy = beforeDelivery(() => act(first.id));
 
-        const result = data<{ sent: number; messageId: string }>(await sendWith({ mine: true }).expect(200));
+        const result = data<{ sent: number; changed: number; messageId: string }>(await sendWith({ mine: true }).expect(200));
 
         expect(spy).toHaveBeenCalled();
-        expect(result.sent).toBe(1);
+        expect(result).toMatchObject({ sent: 1, changed: 1 });
         expect(await contentOf(result.messageId)).toContain('Make it blue');
         expect(await state()).toEqual([[first.id, false, null, 1], [second.id, true, null, 0]]);
         const next = data<{ sent: number; messageId: string }>(await sendWith({ mine: true }).expect(200));

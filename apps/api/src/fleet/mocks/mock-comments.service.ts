@@ -180,7 +180,7 @@ export class MockCommentsService {
         if (comment.parentId !== null) throw new MockException(400, 'mocks.commentInvalid', { field: 'commentId' });
         const changes = (comment.resolvedAt !== null) !== resolved;
         // What a person reopens was not answered to their liking: the agent has to hear of it again.
-        if (changes && !resolved && actor.type === 'USER') await this.comments.returnToUnsent(commentId);
+        if (changes && !resolved && actor.type === 'USER') await this.comments.returnChanged(commentId);
         const current = changes
           ? await this.comments.update(commentId, {
               resolvedAt: resolved ? new Date() : null,
@@ -235,6 +235,11 @@ export class MockCommentsService {
    */
   async markSent(read: readonly CommentRead[], messageId: string, at: Date): Promise<number> {
     return this.comments.markSent(read, messageId, at);
+  }
+
+  /** For the sender, in the transaction of its mark: how many of those comments that mark passed over as changed. */
+  async countChanged(read: readonly CommentRead[]): Promise<number> {
+    return this.comments.countChanged(read);
   }
 
   /** For the sender, whose send is held: the comments wait for the message of that id. */

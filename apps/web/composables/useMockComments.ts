@@ -13,7 +13,8 @@ import type { MockAnchor, MockCommentDto } from '~/lib/mock-comment-types'
 export type WriteResult = { ok: true; id?: string } | { ok: false; error: string }
 
 export type SendOutcome =
-  | { kind: 'sent'; n: number }
+  /** The message was delivered. `changed` comments it carried were edited meanwhile and are still unsent. */
+  | { kind: 'sent'; n: number; changed: number }
   /** The message died before the comments were marked: nothing reached the agent. */
   | { kind: 'undelivered' }
   /** `unread`: the list could not be read afterwards, so it does not show what the request covers. */
@@ -95,7 +96,7 @@ export function useMockComments(slug: string, mockId: string): MockComments {
   const send = async (options?: MockSendOptions): Promise<SendOutcome> => {
     const mine = options?.mine === true
     try {
-      const answer = await $api.post<{ sent: number; messageId: string | null } | ApprovalRequestSummary>(
+      const answer = await $api.post<{ sent: number; changed?: number; messageId: string | null } | ApprovalRequestSummary>(
         `${path}/send`, mine ? { mine } : {})
       // The send is a thread message, so it is held under that route's key.
       if (pendingApproval(answer, 'thread.message.send')) {
@@ -104,9 +105,10 @@ export function useMockComments(slug: string, mockId: string): MockComments {
         return { kind: 'held', requestId: answer.id, ...(listed ? {} : { unread: true as const }) }
       }
       await load()
-      if (answer.sent > 0) return { kind: 'sent', n: answer.sent }
       // Only a send of one's own answers with no message: it found nothing to send.
-      return answer.messageId === null ? { kind: 'nothing' } : { kind: 'undelivered' }
+      if (answer.messageId === null) return { kind: 'nothing' }
+      const changed = answer.changed ?? 0
+      return answer.sent > 0 || changed > 0 ? { kind: 'sent', n: answer.sent, changed } : { kind: 'undelivered' }
     } catch (error) {
       await load()
       // Every send refusal is a 409 with a localized message; for a send of everything, "nothing to send" is the one

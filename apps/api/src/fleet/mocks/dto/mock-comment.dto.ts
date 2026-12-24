@@ -113,8 +113,13 @@ export function parseSendMine(raw: unknown): boolean {
 }
 
 export class SendMockCommentsResultDto {
-  @ApiProperty({ description: 'How many comments the message carries' })
+  @ApiProperty({ description: 'How many comments are marked sent with this message' })
   sent: number;
+  @ApiProperty({
+    description: 'How many comments the delivered message carried that a person changed while it was being sent; ' +
+      'they stay unsent and go with the next send. 0 for a message that never reaches the agent',
+  })
+  changed: number;
   @ApiProperty({
     type: String,
     nullable: true,

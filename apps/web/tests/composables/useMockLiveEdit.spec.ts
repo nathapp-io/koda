@@ -34,7 +34,7 @@ async function setup(options: { stored?: Record<string, string>; mock?: Partial<
   const local = storage(options.stored)
   const mock = shallowRef<MockDto | null>(null)
   const comments = shallowRef<MockCommentDto[]>([])
-  const send = jest.fn(async (_options?: unknown): Promise<SendOutcome> => ({ kind: 'sent', n: 1 }))
+  const send = jest.fn(async (_options?: unknown): Promise<SendOutcome> => ({ kind: 'sent', n: 1, changed: 0 }))
   const readCost = jest.fn(async () => undefined)
   const refresh = jest.fn(async () => undefined)
   const userId = ref<string | null>('u1')
@@ -152,6 +152,29 @@ describe('useMockLiveEdit', () => {
     expect(live.status.value).toBe('undelivered')
     expect(live.refusal.value).toBe('Nothing was sent: the message did not reach the agent. Try again.')
     expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  test('sends a comment edited while its send was in flight once the turn ends', async () => {
+    const { live, send, comments, reread } = await setup()
+    let answer: (outcome: SendOutcome) => void = () => undefined
+    send.mockImplementationOnce(() => new Promise<SendOutcome>((resolve) => { answer = resolve }))
+    live.toggle(true)
+    comments.value = [comment('c1', { body: 'make it blue' })]
+    live.saved('c1')
+    comments.value = [comment('c1', { body: 'make it green' })]
+    await flush()
+    live.saved('c1')
+    // The message was delivered with the old text, so the comment is still unsent.
+    answer({ kind: 'sent', n: 0, changed: 1 })
+    await flush()
+    await reread({ threadTurnOpen: true })
+    expect(live.status.value).toBe('holding')
+    expect(live.refusal.value).toBeNull()
+    expect(send).toHaveBeenCalledTimes(1)
+    await reread({ threadTurnOpen: false })
+    await reread({ threadTurnOpen: false })
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenLastCalledWith({ mine: true })
   })
 
   const pendingOne = comment('c1', { pendingSend: true })
@@ -303,7 +326,7 @@ describe('useMockLiveEdit', () => {
   }
 
   test.each<[string, SendOutcome]>([
-    ['was delivered', { kind: 'sent', n: 1 }],
+    ['was delivered', { kind: 'sent', n: 1, changed: 0 }],
     ['found nothing', { kind: 'nothing' }],
     ['was refused', { kind: 'refused', error: 'late' }],
     ['was undelivered', { kind: 'undelivered' }],

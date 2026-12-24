@@ -116,6 +116,10 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
     return this.db.mockComment.count({ where: { id: { in: read.map(({ id }) => id) }, sentMessageId: messageId } });
   }
 
+  async countChanged(read: readonly CommentRead[]): Promise<number> {
+    return this.db.mockComment.count({ where: { OR: read.map(({ id, sendSeq }) => ({ id, sendSeq: { not: sendSeq } })) } });
+  }
+
   async returnToUnsent(commentId: string): Promise<void> {
     await this.db.mockComment.updateMany({
       where: { id: commentId, parentId: null, OR: [{ sentAt: { not: null } }, { pendingSendId: { not: null } }] },

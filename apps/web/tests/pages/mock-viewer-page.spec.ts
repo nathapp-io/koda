@@ -585,6 +585,16 @@ describe('mock viewer page: send to agent', () => {
     expect(status(app)).toBe('Nothing was sent: the message did not reach the agent. Try again.')
   })
 
+  test.each([
+    [0, 1, 'The message was sent. 1 comment(s) changed while sending and will go with the next send.'],
+    [2, 1, 'Sent 2 comment(s). 1 changed while sending and will go with the next send.'],
+  ])('says a comment changed while %i were sent and %i changed', async (sent, changed, notice) => {
+    const { app, post } = await mountPage({ comments: two() })
+    post.mockResolvedValueOnce({ sent, changed, messageId: 'msg' })
+    await click(send(app))
+    expect(status(app)).toBe(notice)
+  })
+
   test('says there is nothing new when another person already sent', async () => {
     const { app, post, setComments } = await mountPage({ comments: two() })
     post.mockImplementationOnce(async () => {

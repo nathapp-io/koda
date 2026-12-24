@@ -34,7 +34,10 @@ describe('PrismaMockCommentRepository held sends', () => {
   );
   const at = new Date('2026-01-01T00:00:00Z');
 
-  beforeEach(() => updateMany.mockClear());
+  beforeEach(() => {
+    updateMany.mockClear();
+    count.mockClear();
+  });
 
   it('returns a sent or held top-level comment to unsent with one statement', async () => {
     await repo.returnToUnsent('comment-1');
@@ -63,6 +66,14 @@ describe('PrismaMockCommentRepository held sends', () => {
     expect(updateMany.mock.calls).toEqual([[{
       where: { sentAt: null, OR: asRead },
       data: { pendingSendId: 'mock-send-abc' },
+    }]]);
+  });
+
+  it('counts the read comments that have changed since', async () => {
+    expect(await repo.countChanged(read)).toBe(1);
+
+    expect(count.mock.calls).toEqual([[{
+      where: { OR: [{ id: 'comment-1', sendSeq: { not: 0 } }, { id: 'comment-2', sendSeq: { not: 3 } }] },
     }]]);
   });
 

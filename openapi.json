@@ -35809,7 +35809,11 @@
         "properties": {
           "sent": {
             "type": "number",
-            "description": "How many comments the message carries"
+            "description": "How many comments are marked sent with this message"
+          },
+          "changed": {
+            "type": "number",
+            "description": "How many comments the delivered message carried that a person changed while it was being sent; they stay unsent and go with the next send. 0 for a message that never reaches the agent"
           },
           "messageId": {
             "type": "string",
@@ -35819,6 +35823,7 @@
         },
         "required": [
           "sent",
+          "changed",
           "messageId"
         ]
       },

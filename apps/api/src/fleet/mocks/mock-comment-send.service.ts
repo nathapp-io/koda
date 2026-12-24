@@ -23,7 +23,9 @@ const SEND_ATTEMPTS = 10;
 const UNKNOWN_NAME = 'Unknown';
 
 type SendingProject = { id: string; slug: string };
-type SendResult = { sent: number; messageId: string | null };
+/** `changed` counts the comments the delivered message carried that changed meanwhile, and so stay unsent. */
+type SendResult = { sent: number; messageId: string | null; changed: number };
+type Marked = Pick<SendResult, 'sent' | 'changed'>;
 /** `mine` narrows the send to the comments `actor` wrote or was the last to act on. */
 type SendOptions = { mine: boolean; actor: Actor };
 
@@ -32,7 +34,8 @@ type SendOptions = { mine: boolean; actor: Actor };
  * command as their own message. Comments are marked sent only once that message is accepted, and never for a
  * message that was discarded or errored. One that dies later gives its comments back (`MockCommentUnsendHook`). A
  * held send is recorded on its comments, which are marked when its message is created (`MockCommentDeliveredHook`).
- * Neither mark reaches a comment a person edited or replied to after the send read it: it goes with the next send.
+ * Neither mark reaches a comment a person edited, replied to or reopened after the send read it: it goes with the
+ * next send.
  *
  * No `Mock` row lock is held across the send: the thread send commits its own transaction and then wakes the runner
  * and places the job, which an outer transaction would run before the commit. Instead sends of one mock run one at a
@@ -65,18 +68,18 @@ export class MockCommentSendService {
     const open = await this.comments.openUnsent(project.id, mockId, MOCK_COMMENT_LIMITS.sendMax, by);
     if (open.length === 0) {
       // A `mine` caller must tell this apart from a refusal, which leaves its comments to be sent later.
-      if (by) return { sent: 0, messageId: null };
+      if (by) return { sent: 0, messageId: null, changed: 0 };
       throw new MockException(409, 'mocks.nothingToSend');
     }
 
     const text = composeSendText(mock, await this.authored(open));
     const read = open.map(({ id, sendSeq }) => ({ id, sendSeq }));
     const messageId = await this.deliver(project, mock, read, text);
-    const sent = await this.markSent(project.id, mock, read, messageId);
+    const { sent, changed } = await this.markSent(project.id, mock, read, messageId);
     if (sent > 0) {
       this.threadEvents.publish({ id: randomUUID(), threadId: mock.threadId, type: 'thread', at: new Date().toISOString() });
     }
-    return { sent, messageId };
+    return { sent, messageId, changed };
   }
 
   /**
@@ -127,17 +130,19 @@ export class MockCommentSendService {
     mock: { id: string; threadId: string },
     read: readonly CommentRead[],
     messageId: string,
-  ): Promise<number> {
+  ): Promise<Marked> {
     return this.audit.audited(
-      async () => {
+      async (): Promise<Marked> => {
         await this.threads.threadGate(mock.threadId, { lock: true });
         const status = await this.threads.messageStatus(messageId);
-        if (status !== null && UNDELIVERED_MESSAGE_STATUSES.includes(status)) return 0;
-        return this.comments.markSent(read, messageId, new Date());
+        if (status !== null && UNDELIVERED_MESSAGE_STATUSES.includes(status)) return { sent: 0, changed: 0 };
+        const sent = await this.comments.markSent(read, messageId, new Date());
+        // The marked rows stay locked until commit, so none of them can be counted here as well.
+        return { sent, changed: await this.comments.countChanged(read) };
       },
-      (marked) => (marked === 0 ? [] : {
+      ({ sent }) => (sent === 0 ? [] : {
         key: 'mock.comment', resourceType: 'mock', resourceId: mock.id, projectId,
-        summary: `sent ${marked} comments on mock ${mock.id} as message ${messageId}`,
+        summary: `sent ${sent} comments on mock ${mock.id} as message ${messageId}`,
       }),
     );
   }

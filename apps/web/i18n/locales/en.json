@@ -1808,6 +1808,8 @@
         "button": "Send to agent ({n})",
         "sentOne": "Sent 1 comment to the thread.",
         "sentMany": "Sent {n} comments to the thread.",
+        "sentSomeChanged": "Sent {n} comment(s). {changed} changed while sending and will go with the next send.",
+        "sentAllChanged": "The message was sent. {changed} comment(s) changed while sending and will go with the next send.",
         "undelivered": "Nothing was sent: the message did not reach the agent. Try again.",
         "held": "Waiting for approval. The comments are sent when it is approved.",
         "nothing": "There is nothing new to send.",

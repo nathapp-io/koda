@@ -235,6 +235,11 @@ export function useMockReview(
     if (confirmed) await run(id, () => store.remove(id))
   }
 
+  const sentNotice = ({ n, changed }: { n: number; changed: number }): string => {
+    if (changed > 0) return t(n === 0 ? 'fleet.mocks.send.sentAllChanged' : 'fleet.mocks.send.sentSomeChanged', { n, changed })
+    return t(n === 1 ? 'fleet.mocks.send.sentOne' : 'fleet.mocks.send.sentMany', { n })
+  }
+
   const send = async (): Promise<void> => {
     if (busy.value) return
     sending.value = true
@@ -244,9 +249,8 @@ export function useMockReview(
       const outcome = await store.send()
       heldRequestId.value = outcome.kind === 'held' ? outcome.requestId : null
       if (outcome.kind === 'refused') error.value = outcome.error
-      else if (outcome.kind === 'sent') {
-        notice.value = t(outcome.n === 1 ? 'fleet.mocks.send.sentOne' : 'fleet.mocks.send.sentMany', { n: outcome.n })
-      } else if (outcome.kind !== 'held') notice.value = t(`fleet.mocks.send.${outcome.kind}`)
+      else if (outcome.kind === 'sent') notice.value = sentNotice(outcome)
+      else if (outcome.kind !== 'held') notice.value = t(`fleet.mocks.send.${outcome.kind}`)
     } finally {
       sending.value = false
     }

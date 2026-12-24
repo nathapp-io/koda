@@ -25,7 +25,7 @@ export interface MockCommentRecord {
   sentAt: Date | null;
   /** The client message id of a held send that carries the comment. */
   pendingSendId: string | null;
-  /** How often the comment has returned to unsent, or a person has changed it (an edit or a reply). */
+  /** How often the comment has returned to unsent, or a person has changed it (an edit, a reply or a reopen). */
   sendSeq: number;
   /** The last person who replied to, edited or reopened this comment; kept after it is sent. Null if nobody did. */
   lastActorType: string | null;
@@ -86,8 +86,10 @@ export interface MockCommentRepository {
    * Any other comment is left as it is.
    */
   returnToUnsent(commentId: string): Promise<void>;
+  /** How many of those comments have changed since they were read, so that a mark no longer applies to them. */
+  countChanged(read: readonly CommentRead[]): Promise<number>;
   /**
-   * For a person's edit or reply: takes every mark off a top-level comment and counts the change in `sendSeq`,
+   * For a person's edit, reply or reopen: takes every mark off a top-level comment and counts the change in `sendSeq`,
    * whatever its state, in one statement, so that a send which read it before cannot mark it. A reply is left as
    * it is.
    */

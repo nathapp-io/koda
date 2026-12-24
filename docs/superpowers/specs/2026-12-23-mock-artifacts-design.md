@@ -163,8 +163,10 @@ What was built for feature 3 (section 5.9, ruling M-7); all are Claude's calls.
   last person; only people are recorded, not agents.
 - **What counts as a save:** a new comment, a reply to an open comment, an edit of an open top-level comment, or a
   reopen by the person. An edit of your own reply, and a reply to or edit of a resolved comment, send nothing.
-- **Changed while being sent.** A comment edited or replied to while its send is in flight stays unsent and travels
-  with the next send: the send marks a comment only if it has not changed since it was read.
+- **Changed while being sent.** A comment a person edits, replies to or reopens while its send is in flight stays
+  unsent and travels with the next send: the send marks a comment only if it has not changed since it was read. This
+  holds for people only (see the open points). The send answers how many as `changed`, so the web reports the message
+  as delivered rather than lost.
 - **Nothing to send** answers success with zero sent, so the web can tell it from a refusal. Every other failure is
   shown as not sent, and the comments stay saved.
 - **An open turn.** Comments saved while the thread has an open turn are held in the page and sent as one message when
@@ -204,9 +206,8 @@ Open points:
   person's own send is not held.
 - "Agent is working on this" also shows while the message is only queued, and during a turn about something else.
 - If the live event stream stops for good, a held comment waits until a reload or a plain send.
-
-Open points:
-
+- An agent principal that edits its own comment over the API while that comment is being sent can still have it marked
+  sent with the older text.
 - A duplicate delivery is still possible for an agent principal's overlapping held sends (true before this feature).
 - Only the window's scroll position is kept, not that of a scrolling container inside the mock.
 - A turn started from another surface is learned late by the viewer, so a live send may be queued behind it.
