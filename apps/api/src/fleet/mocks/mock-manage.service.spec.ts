@@ -72,7 +72,7 @@ describe('MockManageService', () => {
       };
     });
     const mocks: Pick<MockRepository,
-    'findById' | 'findThreadDoor' | 'lockById' | 'findVersion' | 'setApproval' | 'setTitle' | 'setStatus' | 'countActive' | 'findStorageKeys' | 'delete' | 'listWorktrees' | 'setTargets'> = {
+    'findById' | 'findThreadDoor' | 'lockById' | 'findVersion' | 'setApproval' | 'setTitle' | 'setStatus' | 'lockAndCountActive' | 'findStorageKeys' | 'delete' | 'listWorktrees' | 'setTargets'> = {
       findById: async (id) => (id === mock.id ? mock : null),
       findThreadDoor: async () => threadDoor,
       listWorktrees: async () => liveRepoIds.map((repoId) => ({ repoId, latestSpecUiImpact: null, removedAt: null })),
@@ -82,7 +82,7 @@ describe('MockManageService', () => {
       },
       setTitle: async (_id, title) => { mock = { ...mock, title }; },
       setStatus: async (_id, status) => { mock = { ...mock, status }; },
-      countActive: async () => activeCount,
+      lockAndCountActive: async () => activeCount,
       findStorageKeys: async () => {
         expect(inTransaction).toBe(true);
         expect(deleted).toBe(false);

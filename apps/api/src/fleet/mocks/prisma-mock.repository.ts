@@ -1,9 +1,8 @@
+import { lockThreadMocks } from '../../common/utils/advisory-lock';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import type { Mock as MockRow, MockVersion as MockVersionRow, Prisma, PrismaClient } from '../../generated/prisma/client';
-import { readApprovedMocks } from './approved-mocks.queries';
 import type {
-  ApprovedMock,
   ThreadTargetWorktree,
   MockApproval,
   MockListFilter,
@@ -45,7 +44,8 @@ export class PrismaMockRepository implements MockRepository {
     return this.db.chatThread.findUnique({ where: { id: threadId }, select: { kind: true, createdById: true } });
   }
 
-  async countActive(threadId: string): Promise<number> {
+  async lockAndCountActive(threadId: string): Promise<number> {
+    await lockThreadMocks(this.db, threadId);
     return this.db.mock.count({ where: { threadId, status: 'ACTIVE' } });
   }
 
@@ -83,11 +83,6 @@ export class PrismaMockRepository implements MockRepository {
       include: { mock: { select: { slug: true } } },
     });
     return row === null ? null : { mockId: row.mockId, slug: row.mock.slug, version: row.version, bytes: row.bytes };
-  }
-
-  async listApproved(threadId: string): Promise<ApprovedMock[]> {
-    const rows = await readApprovedMocks(this.db, [threadId]);
-    return rows.map(({ id, slug, version, sha256, bytes, targetRepoIds }) => ({ id, slug, version, sha256, bytes, targetRepoIds }));
   }
 
   async listWorktrees(threadId: string): Promise<ThreadTargetWorktree[]> {

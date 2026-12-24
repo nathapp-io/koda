@@ -136,7 +136,7 @@ export class MockManageService {
   async restore(actor: Actor, scope: MockScope, mockId: string, canAny: boolean): Promise<void> {
     await this.change(LIFECYCLE, actor, scope, mockId, canAny, async (mock) => {
       if (mock.status === 'ACTIVE') return null;
-      if ((await this.mocks.countActive(mock.threadId)) >= MOCK_LIMITS.activePerThread) {
+      if ((await this.mocks.lockAndCountActive(mock.threadId)) >= MOCK_LIMITS.activePerThread) {
         throw new MockException(409, 'mocks.tooMany');
       }
       await this.mocks.setStatus(mockId, 'ACTIVE');

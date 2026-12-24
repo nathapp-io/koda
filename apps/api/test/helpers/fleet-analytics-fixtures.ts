@@ -34,14 +34,14 @@ export interface RowOwner {
 }
 
 export async function insertCostEvent(prisma: PrismaClient, o: RowOwner, over: Partial<{
-  at: Date; model: string; stage: string; sessionRole: string | null; storyId: string | null; costUsd: string;
+  at: Date; model: string; stage: string; featureName: string; sessionRole: string | null; storyId: string | null; costUsd: string;
   inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number;
 }> = {}): Promise<void> {
   await prisma.fleetCostEvent.create({
     data: {
       jobId: o.jobId, leaseEpoch: o.leaseEpoch ?? 1, projectId: o.projectId, repoId: o.repoId, runnerId: null, naxRunId: 'run-1',
       at: over.at ?? new Date('2026-10-02T10:00:00Z'), agentName: 'native', model: over.model ?? 'm1', stage: over.stage ?? 'run',
-      sessionRole: over.sessionRole === undefined ? 'implementer' : over.sessionRole, featureName: 'f',
+      sessionRole: over.sessionRole === undefined ? 'implementer' : over.sessionRole, featureName: over.featureName ?? 'f',
       storyId: over.storyId === undefined ? 'US-001' : over.storyId, callId: `call-${++seq}`,
       inputTokens: over.inputTokens ?? 100, outputTokens: over.outputTokens ?? 10,
       cacheReadTokens: over.cacheReadTokens ?? 0, cacheWriteTokens: over.cacheWriteTokens ?? 0,

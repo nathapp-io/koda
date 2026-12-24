@@ -56,7 +56,7 @@ export class MockCommentSendService {
     private readonly routeGate: ApprovalRouteGate,
     @Inject(AuditRecorder) private readonly audit: Pick<AuditRecorder, 'audited'>,
     private readonly threadEvents: ThreadEventBus,
-    @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'threadGate' | 'messageStatus'>,
+    @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'threadGate' | 'messageStatus' | 'messageIdOf'>,
   ) {}
 
   async send(scope: MockSendScope, mockId: string, options?: SendOptions): Promise<SendResult> {
@@ -102,6 +102,9 @@ export class MockCommentSendService {
         .catch(async (error: unknown) => {
           if (error instanceof ApprovalPending) {
             await this.comments.markPending(read, clientMessageId);
+            // The request could be decided before that mark, and then the message was stored with nothing to mark.
+            const messageId = await this.threads.messageIdOf(mock.threadId, clientMessageId);
+            if (messageId !== null) await this.markSent(scope, mock, read, messageId);
           }
           throw error;
         });

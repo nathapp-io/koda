@@ -14,8 +14,7 @@ import { ACTIVE_STATES, RUNNER_HELD_STATES } from './job-state';
 import { findAttentionFailureIds } from './attention-failures.query';
 import type { ThreadAssign } from '../common/thread-jobs';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
-import { readApprovedMocks } from '../mocks/approved-mocks.queries';
-import { mocksForWorktree } from '../mocks/mock-targets';
+import { readPublishMockSource } from '../mocks/publish-mock-source.query';
 import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
 import { prNumberOfReviewFeature, reviewFeature } from '../common/review-jobs';
 import { prNumberFor } from '../sync/pr-attribution.service';
@@ -752,17 +751,8 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
   async findPublishMockSource(jobId: string): Promise<PublishMockSource | null> {
     const turn = await this.db.fleetThreadTurn.findUnique({ where: { jobId }, select: { threadId: true, repoId: true } });
     if (!turn) return null;
-    // All the worktrees, removed ones included: which mocks one of them gets depends on what the others declare(d).
-    const worktrees = await this.db.threadWorktree.findMany({
-      where: { threadId: turn.threadId },
-      select: { repoId: true, latestSpecUiImpact: true, publishedMockSetSha256: true, removedAt: true },
-    });
-    const live = worktrees.filter((worktree) => worktree.removedAt === null);
     // A turn from before `repoId` addresses its thread's only worktree.
-    const addressed = turn.repoId ? live.filter((worktree) => worktree.repoId === turn.repoId) : live;
-    if (addressed.length !== 1) return null;
-    const approved = mocksForWorktree(await readApprovedMocks(this.db, [turn.threadId]), addressed[0], worktrees);
-    return { approved, publishedMockSetSha256: addressed[0].publishedMockSetSha256 };
+    return readPublishMockSource(this.db, turn.threadId, turn.repoId);
   }
 
   async recordTurnMockSet(jobId: string, record: { leaseEpoch: number; sha256: string | null; sent: boolean }): Promise<void> {

@@ -17,7 +17,10 @@ const GROUP_KEY: Record<GroupBy, Prisma.Sql> = {
   role: Prisma.sql`COALESCE(e."sessionRole", ${NONE_KEY})`,
   repo: Prisma.sql`e."repoId"`,
   runner: Prisma.sql`COALESCE(e."runnerId", ${NONE_KEY})`,
-  feature: Prisma.sql`e."featureName"`,
+  // #760: a thread's cost is stored under `thread-<id>`, and a workspace thread is its creator's alone.
+  feature: Prisma.sql`CASE WHEN e."stage" = 'thread' AND EXISTS (
+    SELECT 1 FROM "FleetJob" tj JOIN "ChatThread" t ON t."id" = tj."threadId" WHERE tj."id" = e."jobId" AND t."kind" = 'WORKSPACE'
+  ) THEN 'thread' ELSE e."featureName" END`,
   story: Prisma.sql`COALESCE(e."storyId", ${NONE_KEY})`,
   project: Prisma.sql`e."projectId"`,
 };

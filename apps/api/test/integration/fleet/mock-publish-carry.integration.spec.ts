@@ -16,6 +16,7 @@ import { EMPTY_MOCK_SET_SHA256 } from '../../../src/fleet/mocks/mock-set';
 import { MocksService } from '../../../src/fleet/mocks/mocks.service';
 import { PlacementService } from '../../../src/fleet/jobs/placement.service';
 import { readPublishedMockSet } from '../../../src/fleet/threads/ingest/published-mock-set.queries';
+import { publishMockSet } from '../../helpers/publish-mock-set';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data } from '../../helpers/http-app';
 import { enrollRunner, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
@@ -129,7 +130,7 @@ describeIntegration('fleet mock publish carry (PG)', () => {
     it('sends the set, and the echoed digest leaves the worktree level', async () => {
       const { seed, ingest, command } = await live({ threadMocks: true });
       await approvedMock(seed.threadId, 'Inbox row');
-      const { sha256 } = await svc.publishSet(seed.threadId, world.repoId);
+      const { sha256 } = await publishMockSet(prisma, seed.threadId, world.repoId);
 
       await publish(seed.threadId);
       expect((await command()).payload).toMatchObject({ mocks: { sha256, mocks: [{ slug: 'inbox-row' }] } });
@@ -142,7 +143,7 @@ describeIntegration('fleet mock publish carry (PG)', () => {
     it('records a skip against the digest that was sent, until another approval', async () => {
       const { seed, ingest } = await live({ threadMocks: true });
       await approvedMock(seed.threadId, 'Inbox row');
-      const { sha256 } = await svc.publishSet(seed.threadId, world.repoId);
+      const { sha256 } = await publishMockSet(prisma, seed.threadId, world.repoId);
       await publish(seed.threadId);
       // An approval between the publish and its line must not be recorded as skipped.
       await approvedMock(seed.threadId, 'Zed panel');
@@ -157,7 +158,7 @@ describeIntegration('fleet mock publish carry (PG)', () => {
     it('shows the skip reason while the skipped set is current, and an old-style line changes nothing', async () => {
       const { seed, ingest } = await live({ threadMocks: true });
       await approvedMock(seed.threadId, 'Inbox row');
-      const { sha256 } = await svc.publishSet(seed.threadId, world.repoId);
+      const { sha256 } = await publishMockSet(prisma, seed.threadId, world.repoId);
       await publish(seed.threadId);
       await ingest(line({ mockSetSha256: sha256, mockSkip: 'fetch_failed' }));
       expect(await view(seed.threadId)).toMatchObject({ mocksAhead: false, mockSkipReason: 'fetch_failed' });
@@ -175,10 +176,10 @@ describeIntegration('fleet mock publish carry (PG)', () => {
       const session = await live({ threadMocks: true });
       const { threadId } = session.seed;
       await approvedMock(threadId, 'Inbox row');
-      const first = (await svc.publishSet(threadId, world.repoId)).sha256;
+      const first = (await publishMockSet(prisma, threadId, world.repoId)).sha256;
       await publish(threadId);
       await approvedMock(threadId, 'Zed panel');
-      const second = (await svc.publishSet(threadId, world.repoId)).sha256;
+      const second = (await publishMockSet(prisma, threadId, world.repoId)).sha256;
       await publish(threadId);
       return { ...session, threadId, first, second };
     };
@@ -220,7 +221,7 @@ describeIntegration('fleet mock publish carry (PG)', () => {
     it('records unsupported for a runner without threadMocks', async () => {
       const { seed, ingest, command } = await live({});
       await approvedMock(seed.threadId, 'Inbox row');
-      const { sha256 } = await svc.publishSet(seed.threadId, world.repoId);
+      const { sha256 } = await publishMockSet(prisma, seed.threadId, world.repoId);
 
       await publish(seed.threadId);
       expect((await command()).payload).toEqual({});
@@ -234,7 +235,7 @@ describeIntegration('fleet mock publish carry (PG)', () => {
     it('never records the unsent digest as published, even when the runner echoes it', async () => {
       const { seed, ingest } = await live({});
       await approvedMock(seed.threadId, 'Inbox row');
-      const { sha256 } = await svc.publishSet(seed.threadId, world.repoId);
+      const { sha256 } = await publishMockSet(prisma, seed.threadId, world.repoId);
       await publish(seed.threadId);
 
       await ingest(line({ mockSetSha256: sha256 }));
@@ -307,7 +308,7 @@ describeIntegration('fleet mock publish carry (PG)', () => {
       worktrees: { create: [worktree(world.repoId), worktree(otherRepo.id)] },
     } });
     await approvedMock(thread.id, 'Inbox row');
-    const { sha256 } = await svc.publishSet(thread.id, otherRepo.id);
+    const { sha256 } = await publishMockSet(prisma, thread.id, otherRepo.id);
 
     const res = await request(server).post(`/api/projects/web/threads/${thread.id}/publish`)
       .set(auth()).send({ repoId: otherRepo.id }).expect(200);
@@ -353,7 +354,7 @@ describeIntegration('fleet mock publish carry (PG)', () => {
       .set(auth()).send({ repoId: otherRepo.id }).expect(200);
     const jobId = data<{ jobId: string }>(res).jobId;
     const assign = await prisma.fleetCommand.findFirstOrThrow({ where: { jobId, type: 'ASSIGN' } });
-    const { sha256 } = await svc.publishSet(thread.id, otherRepo.id);
+    const { sha256 } = await publishMockSet(prisma, thread.id, otherRepo.id);
     expect(assign.payload).toMatchObject({ thread: { mocks: { sha256, mocks: [{ slug: 'shared-row' }] } } });
     expect((assign.payload as { thread: { mocks: { mocks: unknown[] } } }).thread.mocks.mocks).toHaveLength(1);
   });
@@ -384,7 +385,7 @@ describeIntegration('fleet mock publish carry (PG)', () => {
     it('carries the set in the ASSIGN, and the echoed digest leaves the worktree level', async () => {
       const { threadId, runnerKey } = await queued({ threadMocks: true });
       await approvedMock(threadId, 'Inbox row');
-      const { sha256 } = await svc.publishSet(threadId, world.repoId);
+      const { sha256 } = await publishMockSet(prisma, threadId, world.repoId);
 
       const jobId = (await publish(threadId)) as string;
       const leaseEpoch = await epochOf(jobId);
@@ -399,7 +400,7 @@ describeIntegration('fleet mock publish carry (PG)', () => {
     it('records unsupported for a runner without threadMocks', async () => {
       const { threadId, runnerKey } = await queued({});
       await approvedMock(threadId, 'Inbox row');
-      const { sha256 } = await svc.publishSet(threadId, world.repoId);
+      const { sha256 } = await publishMockSet(prisma, threadId, world.repoId);
 
       const jobId = (await publish(threadId)) as string;
       const leaseEpoch = await epochOf(jobId);
@@ -416,7 +417,7 @@ describeIntegration('fleet mock publish carry (PG)', () => {
       const jobId = (await publish(threadId)) as string;
       const first = await epochOf(jobId);
       await approvedMock(threadId, 'Zed panel');
-      const { sha256 } = await svc.publishSet(threadId, world.repoId);
+      const { sha256 } = await publishMockSet(prisma, threadId, world.repoId);
       // The state a requeue leaves: queued again under a bumped lease, then placed.
       await prisma.fleetJob.update({ where: { id: jobId }, data: { state: 'QUEUED', runnerId: null, leaseEpoch: { increment: 1 } } });
       await asDev(() => app.get(PlacementService, { strict: false }).placeJob(jobId));

@@ -20,7 +20,7 @@ const ref = (slug: string, body: string): ThreadMockRef =>
 const setOf = (bodies: Record<string, string>): ThreadMockSet =>
   ({ sha256: SET_SHA, mocks: Object.entries(bodies).map(([slug, body]) => ref(slug, body)) });
 
-async function repo(files: Record<string, string> = {}): Promise<string> {
+async function repo(files: Record<string, string> = {}, message = 'seed\n\nKoda-Thread: t1'): Promise<string> {
   const root = await tmp.make('publish-mocks');
   await git(root, 'init', '-q', '-b', 'main');
   for (const [path, content] of Object.entries({ 'README.md': 'seed\n', ...files })) {
@@ -28,7 +28,7 @@ async function repo(files: Record<string, string> = {}): Promise<string> {
     await writeFile(join(root, path), content);
   }
   await git(root, 'add', '-A', '-f');
-  await git(root, 'commit', '-q', '-m', 'seed');
+  await git(root, 'commit', '-q', '-m', message);
   await git(root, 'checkout', '-q', '--detach');
   return root;
 }
@@ -73,6 +73,39 @@ describe('publishThreadDocs with a mock set', () => {
     expect(second).toMatchObject({ ok: true, paths: [`${MOCKS}/inbox.html`], mockSetSha256: SET_SHA });
     expect(second).not.toHaveProperty('mockSkip');
     expect(await git(worktree, 'ls-tree', '-r', '--name-only', 'HEAD')).toBe('README.md');
+  });
+
+  test.each([
+    ['another thread', 'docs(f): x\n\nKoda-Thread: t2'],
+    ['a person', 'add a mock by hand'],
+    ['a squash of this thread and another', 'f (#1)\n\n* a\n\nKoda-Thread: t1\n\n* b\n\nKoda-Thread: t2'],
+  ])('leaves a mock last committed by %s', async (_name, message) => {
+    const worktree = await repo({ [`${MOCKS}/theirs.html`]: 'theirs' }, message);
+    expect(await publish(worktree, { bodies: { mine: 'm' } })).toMatchObject({ ok: true, paths: [`${MOCKS}/mine.html`], mockSetSha256: SET_SHA });
+    expect(await publish(worktree, { bodies: {} })).toMatchObject({ ok: true, paths: [`${MOCKS}/mine.html`] });
+    expect(await git(worktree, 'ls-tree', '-r', '--name-only', 'HEAD', `${MOCKS}/`)).toBe(`${MOCKS}/theirs.html`);
+  });
+
+  test('removes its own mock after a squash merge that kept its line', async () => {
+    const worktree = await repo({ [`${MOCKS}/old.html`]: 'o' }, 'f (#1)\n\n* a\n\nKoda-Thread: t1\n\n* b\n\nKoda-Thread: t1');
+    expect(await publish(worktree, { bodies: {} })).toMatchObject({ ok: true, paths: [`${MOCKS}/old.html`] });
+  });
+
+  test.each(['read', 'full'] as const)('publishes no change to the mock of another thread in %s mode', async (mode) => {
+    const files = { [`${MOCKS}/edited.html`]: 'e', [`${MOCKS}/deleted.html`]: 'd' };
+    const worktree = await repo(files, 'docs(f): x\n\nKoda-Thread: t2');
+    await writeFile(join(worktree, MOCKS, 'edited.html'), 'changed by the agent');
+    await rm(join(worktree, MOCKS, 'deleted.html'));
+    expect(await publish(worktree, { bodies: { mine: 'm' }, mode })).toMatchObject({ ok: true, paths: [`${MOCKS}/mine.html`], ignored: [] });
+    expect(await readFile(join(worktree, MOCKS, 'edited.html'), 'utf8')).toBe('e');
+    expect(await readFile(join(worktree, MOCKS, 'deleted.html'), 'utf8')).toBe('d');
+  });
+
+  test('removes a mock file nobody committed', async () => {
+    const worktree = await repo();
+    await fill(worktree, 1, () => `${MOCKS}/draft.html`);
+    expect(await publish(worktree, { bodies: { mine: 'm' }, mode: 'full' })).toMatchObject({ ok: true, paths: [`${MOCKS}/mine.html`] });
+    expect(await readdir(join(worktree, MOCKS))).toEqual(['mine.html']);
   });
 
   test('mocks already committed with the same bytes count as committed', async () => {

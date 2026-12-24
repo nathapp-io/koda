@@ -71,6 +71,19 @@ describeIntegration('analytics read repository (PG)', () => {
     expect(cells[1].t).toEqual(bucketStart(new Date('2026-10-05T00:00:00Z'), 'week'));
   });
 
+  it('#760: groups the cost of workspace threads as one feature that names none of them', async () => {
+    const at = new Date('2026-07-02T00:00:00Z');
+    const july = { from: new Date('2026-07-01T00:00:00Z'), to: new Date('2026-07-08T00:00:00Z'), bucket: 'week' as const };
+    for (const kind of ['WORKSPACE', 'WORKSPACE', 'PROJECT']) {
+      const thread = await prisma.chatThread.create({ data: { kind, projectId: b.projectId, title: 't', createdById: b.adminId, backend: { kind: 'native' }, skills: [] } });
+      const jobId = await insertAnalyticsJob(prisma, { projectId: b.projectId, repoId: b.repoId, requestedById: b.adminId }, { command: 'THREAD', feature: `thread-${thread.id}`, finishedAt: null });
+      await prisma.fleetJob.update({ where: { id: jobId }, data: { threadId: thread.id } });
+      await insertCostEvent(prisma, { jobId, projectId: b.projectId, repoId: b.repoId }, { at, stage: 'thread', featureName: `thread-${kind}-${thread.id}`, costUsd: '1' });
+    }
+    const cells = await repo.spendCells({ projectId: b.projectId }, july, 'feature');
+    expect(cells.map((c) => [c.key.replace(/PROJECT-.*/, 'PROJECT'), Number(c.costUsd)]).sort()).toEqual([['thread', 2], ['thread-PROJECT', 1]]);
+  });
+
   it('keys a null dimension as (none) and scopes to every project when projectId is null', async () => {
     const roles = await repo.spendCells({ projectId: a.projectId }, w, 'role');
     expect(roles.map((c) => c.key).sort()).toEqual([NONE_KEY, 'implementer']);

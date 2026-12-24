@@ -6,6 +6,7 @@ import { isAllowedThreadDocPath, isThreadMockPath, threadMockPath } from '@natha
 import { sanitizeDiagnostic } from '../diagnostics';
 import type { Git } from '../executor/git';
 import type { RepoMutex } from '../supervisor/repo-mutex';
+import { committedMocks } from './mocks/thread-mock-owner';
 import { syncThreadMocks, type SyncThreadMocksInput, type ThreadMockChanges, type ThreadMockSyncResult } from './mocks/thread-mock-sync';
 import { THREAD_SPEC_MAX_BYTES } from './thread-spec-upload';
 import { publishedLineFits, worstCaseThreadPr } from './thread-published-line';
@@ -180,6 +181,7 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
     // Under the publish's mutex and before `git status`, so what the sync wrote and removed is what gets staged.
     const synced = input.mocks === undefined ? undefined : await syncThreadMocks({
       ...input.mocks, worktree, feature: input.feature, admit: (changes) => mockChangesFit(input, changes, options),
+      committed: committedMocks(git, options, input.feature, input.threadId),
     });
     const { paths, ignored } = await publicationPaths(input, synced, options);
 

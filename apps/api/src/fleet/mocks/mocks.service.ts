@@ -1,16 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { ThreadMockSet } from '@nathapp/fleet-protocol';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { ARTIFACT_STORE, ArtifactStore } from '../artifacts/artifact-store';
 import { MOCK_COMMENT_REPOSITORY, type MockCommentRepository } from './mock-comment.repository';
-import { mockSetOf } from './mock-set';
-import { mocksForWorktree } from './mock-targets';
-import { MOCK_LIMITS, applyMockEdits, checkMockHtml, mockSlug, prunableVersions, type MockEdit } from './mock-rules';
+import { MOCK_LIMITS, applyMockEdits, checkMockHtml, cleanMockTitle, mockSlug, prunableVersions, type MockEdit } from './mock-rules';
 import { auditName, auditProjectId, mockInScope, mockKey, projectMockScope, type MockScope } from './mock-scope';
 import { MockException } from './mock.exception';
 import {
@@ -114,12 +111,6 @@ export class MocksService {
     return this.mocks.listByProject(projectId, filter, skip, take);
   }
 
-  /** mock-publish: what a publish writes into the thread's worktree of `repoId`. The caller has checked access. */
-  async publishSet(threadId: string, repoId: string): Promise<ThreadMockSet> {
-    const worktrees = await this.mocks.listWorktrees(threadId);
-    return mockSetOf(mocksForWorktree(await this.mocks.listApproved(threadId), { repoId }, worktrees));
-  }
-
   async get(scope: MockScope, mockId: string): Promise<MockSummary & { versions: VersionSummary[] }> {
     const mock = await this.mocks.findWithVersions(mockId);
     if (!mock || !(await mockInScope(this.mocks, scope, mock))) throw new MockException(404, 'mocks.notFound');
@@ -205,10 +196,13 @@ export class MocksService {
     return published;
   }
 
-  private async createMock(actor: Actor, call: CallRef, title: string): Promise<MockRecord> {
+  private async createMock(actor: Actor, call: CallRef, rawTitle: string): Promise<MockRecord> {
+    const cleaned = cleanMockTitle(rawTitle);
+    if (cleaned.ok === false) throw new MockException(400, 'mocks.titleInvalid');
+    const { title } = cleaned;
     const thread = await this.mocks.findThread(call.projectId, call.threadId);
     if (!thread) throw new MockException(404, 'mocks.notFound');
-    if ((await this.mocks.countActive(call.threadId)) >= MOCK_LIMITS.activePerThread) {
+    if ((await this.mocks.lockAndCountActive(call.threadId)) >= MOCK_LIMITS.activePerThread) {
       throw new MockException(409, 'mocks.tooMany');
     }
     return this.mocks.create({

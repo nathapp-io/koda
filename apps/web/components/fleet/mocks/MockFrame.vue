@@ -47,6 +47,13 @@ const srcdoc = computed(() => buildMockSrcdoc(props.html))
 const maxWidth = computed(() => props.width === 'fit' ? '100%' : `${props.width}px`)
 
 const frame = shallowRef<HTMLIFrameElement | null>(null)
+const box = shallowRef<HTMLElement | null>(null)
+/** How wide the frame is on screen, once measured. */
+const shown = ref<number | null>(null)
+/** A preset wider than the room for it is shown narrower, which looks like the preset unless it is said. */
+const narrowed = computed(() => props.width !== 'fit' && shown.value !== null && shown.value < props.width)
+let observer: ResizeObserver | null = null
+const measure = (): void => { shown.value = box.value ? Math.round(box.value.clientWidth) : null }
 const ready = ref(false)
 const stalled = ref(false)
 const reloads = ref(0)
@@ -173,9 +180,15 @@ watch(() => props.commenting, postMode)
 watch(() => props.pins, postPins)
 
 onMounted(() => {
+  measure()
+  if (box.value && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(measure)
+    observer.observe(box.value)
+  }
   if (typeof window !== 'undefined') window.addEventListener('message', onMessage)
 })
 onBeforeUnmount(() => {
+  observer?.disconnect()
   clearTimer()
   clearRepost()
   if (typeof window !== 'undefined') window.removeEventListener('message', onMessage)
@@ -183,7 +196,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div data-testid="mock-frame" class="mx-auto w-full" :style="{ maxWidth }">
+  <div ref="box" data-testid="mock-frame" class="mx-auto w-full" :style="{ maxWidth }">
     <div v-if="stalled" data-testid="mock-frame-stalled" role="alert" class="mb-2 flex flex-wrap items-center gap-2 text-sm">
       <span>{{ t('fleet.mocks.notStarted') }}</span>
       <Button data-testid="mock-frame-reload" type="button" variant="outline" size="sm" @click="reload">
@@ -208,5 +221,8 @@ onBeforeUnmount(() => {
       :class="props.phone ? 'h-[calc(100dvh-20rem)]' : 'h-[70vh]'"
       @load="onLoad"
     />
+    <p v-if="narrowed" role="status" data-testid="mock-frame-narrowed" class="mt-2 text-center text-xs text-muted-foreground">
+      {{ t('fleet.mocks.narrowed', { width: props.width, shown }) }}
+    </p>
   </div>
 </template>

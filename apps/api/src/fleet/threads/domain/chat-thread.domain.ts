@@ -405,6 +405,8 @@ export interface ChatThreadRepository {
   hasOpenMessage(threadId: string): Promise<boolean>;
   /** The status of one message, or null when there is no such message. */
   messageStatus(messageId: string): Promise<string | null>;
+  /** The message a client's own id names in the thread, or null when it was never stored. */
+  messageIdOf(threadId: string, clientMessageId: string): Promise<string | null>;
   /**
    * #436: `assertServed`, when given, judges the stored thread (backend, kind, mode) before a send that would queue a
    * new turn writes anything, and only after the duplicate check, so a retry of an accepted message still answers the

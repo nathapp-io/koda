@@ -179,6 +179,7 @@ function refusalOf(error: MockException): Error {
   switch (error.prefix) {
     case 'mocks.notFound': return new NotFoundAppException({}, 'mocks.notFound');
     case 'mocks.invalidHtml': return new ToolInputError('html', String(args['reason']));
+    case 'mocks.titleInvalid': return new ToolInputError('title', 'one line of visible text');
     case 'mocks.notThisThread': return new ToolInputError('mockId');
     // The service counts edits from 0; the agent counts them from 1.
     case 'mocks.editFailed':

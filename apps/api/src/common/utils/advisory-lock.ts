@@ -8,7 +8,7 @@ import type { PrismaClient } from '../../generated/prisma/client';
  * The lock serializes a check-then-write (e.g. "is this the last admin?")
  * that a unique index cannot express.
  */
-export const KODA_LOCK_CLASS = { GLOBAL: 72400, PROJECT_MEMBERS: 72401, PROJECT_AGENTS: 72402 } as const;
+export const KODA_LOCK_CLASS = { GLOBAL: 72400, PROJECT_MEMBERS: 72401, PROJECT_AGENTS: 72402, THREAD_MOCKS: 72403 } as const;
 
 export const GlobalLock = { USER_BOOTSTRAP: 1, USER_ADMINISTRATION: 2 } as const;
 export type GlobalLockKey = (typeof GlobalLock)[keyof typeof GlobalLock];
@@ -33,4 +33,9 @@ export async function lockProjectMembers(db: RawQueryClient, projectId: string):
  */
 export async function lockProjectAgents(db: RawQueryClient, projectId: string): Promise<void> {
   await db.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(${KODA_LOCK_CLASS.PROJECT_AGENTS}::int4, hashtext(${projectId}))) AS l`;
+}
+
+/** Serializes the active mocks limit of one thread: a new mock and a restore both count before they add one. */
+export async function lockThreadMocks(db: RawQueryClient, threadId: string): Promise<void> {
+  await db.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(${KODA_LOCK_CLASS.THREAD_MOCKS}::int4, hashtext(${threadId}))) AS l`;
 }
