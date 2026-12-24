@@ -1787,6 +1787,17 @@
         "anchorChip": "\"{label}\"",
         "notFound": "This comment no longer exists."
       },
+      "live": {
+        "label": "Live edit: send each comment as I save it",
+        "hint": "Each send starts a paid agent turn.",
+        "cost": "{cost} of {max}",
+        "status": {
+          "working": "Sending…",
+          "holding": "The agent is working. Your comments will be sent when it finishes.",
+          "waitingApproval": "Waiting for approval before your comments are sent."
+        },
+        "saved": "Your comments are saved. They will be sent after the next change in the thread, or press Send to agent."
+      },
       "send": {
         "button": "Send to agent ({n})",
         "sentOne": "Sent 1 comment to the thread.",

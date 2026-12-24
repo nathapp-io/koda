@@ -132,4 +132,23 @@ describe('useMockComments', () => {
     post.mockRejectedValueOnce(apiError(409, 'The earlier sends were discarded'))
     expect(await api.send()).toEqual({ kind: 'refused', error: 'The earlier sends were discarded' })
   })
+
+  test('a send of the viewer\'s own comments says so in the body', async () => {
+    const { api, post } = setup()
+    await api.send({ mine: true, userId: 'u1' })
+    expect(post).toHaveBeenCalledWith(`${BASE}/send`, { mine: true })
+  })
+
+  test.each([
+    ['nothing', "only another person's", [comment('c1', { author: { type: 'USER', id: 'u2', name: 'KL' } })]],
+    ['refused', "the viewer's own", [comment('c1', { author: { type: 'USER', id: 'u1', name: 'Mei' } })]],
+    ['refused', 'one the viewer replied to last', [comment('c1', {
+      author: { type: 'USER', id: 'u2', name: 'KL' },
+      replies: [comment('r1', { parentId: 'c1', author: { type: 'USER', id: 'u1', name: 'Mei' } })],
+    })]],
+  ])('a 409 on a send of one\'s own is "%s" when the unsent comments are %s', async (kind, _what, list) => {
+    const { api, post } = setup(list)
+    post.mockRejectedValueOnce(apiError(409, 'This mock has no open comments to send'))
+    expect((await api.send({ mine: true, userId: 'u1' })).kind).toBe(kind)
+  })
 })

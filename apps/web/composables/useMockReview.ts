@@ -38,6 +38,8 @@ export function useMockReview(
   mockId: string,
   store: MockComments,
   version: Ref<number | null>,
+  /** Called when a comment, a reply, an edit or a reopen of the viewer's was saved. */
+  onSaved: () => void = () => undefined,
 ) {
   const { t } = useI18n()
   const { confirm } = useConfirm()
@@ -157,6 +159,7 @@ export function useMockReview(
     commenting.value = false
     return run(COMPOSER, () => store.create({ version: on, anchor: draft.anchor, body }), () => {
       composer.value = null
+      onSaved()
     })
   }
 
@@ -172,13 +175,17 @@ export function useMockReview(
 
   const submitReply = (id: string): Promise<void> => {
     const body = replyDrafts.value[id]?.trim()
-    return body ? run(id, () => store.reply(id, body), () => setReplyDraft(id, null)) : Promise.resolve()
+    const done = (): void => { setReplyDraft(id, null); onSaved() }
+    return body ? run(id, () => store.reply(id, body), done) : Promise.resolve()
   }
   const submitEdit = (id: string): Promise<void> => {
     const body = editDrafts.value[id]?.trim()
-    return body ? run(id, () => store.edit(id, body), () => setEditDraft(id, null)) : Promise.resolve()
+    const done = (): void => { setEditDraft(id, null); onSaved() }
+    return body ? run(id, () => store.edit(id, body), done) : Promise.resolve()
   }
-  const resolve = (id: string, resolved: boolean): Promise<void> => run(id, () => store.setResolved(id, resolved))
+  // Reopening leaves a comment to send; resolving does not.
+  const resolve = (id: string, resolved: boolean): Promise<void> =>
+    run(id, () => store.setResolved(id, resolved), resolved ? undefined : onSaved)
   const remove = async (id: string): Promise<void> => {
     const confirmed = await confirm({
       title: t('fleet.mocks.comments.deleteTitle'),

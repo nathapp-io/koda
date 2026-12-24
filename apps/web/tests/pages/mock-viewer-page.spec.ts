@@ -43,7 +43,7 @@ const version = (n: number, over: Partial<MockVersionDto> = {}): MockVersionDto 
 const mockDto = (versions: MockVersionDto[]): MockDto => ({
   id: 'm1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: Math.max(...versions.map(entry => entry.version)),
   threadId: 'th1', ticketId: null, updatedAt: '2026-12-23T00:00:00.000Z', versions,
-  openComments: 0, unsentComments: 0, threadArchived: false,
+  openComments: 0, unsentComments: 0, threadArchived: false, threadTurnOpen: false,
   approvedVersion: null, approvedAt: null, approvedBy: null, targetRepoIds: [],
 })
 
@@ -62,6 +62,7 @@ interface Setup {
   commentsRead?: () => Promise<MockCommentDto[]>
   getThread?: () => Promise<unknown>
   confirm?: (options: { title: string; body?: string }) => Promise<boolean>
+  stored?: Record<string, string>
 }
 
 const flush = async (): Promise<void> => {
@@ -96,6 +97,12 @@ async function mountPage(setup: Setup = {}) {
   const route = reactive({ params: { project: 'acme', id: 'm1' }, query: { ...(setup.query ?? {}) } as Record<string, string> })
   const replace = jest.fn(async (to: { query: Record<string, string> }) => { route.query = to.query })
   g.EventSource = class {}
+  let items = { ...(setup.stored ?? {}) }
+  g.localStorage = {
+    getItem: (key: string) => items[key] ?? null,
+    setItem: (key: string, value: string) => { items = { ...items, [key]: value } },
+    removeItem: (key: string) => { const { [key]: _gone, ...rest } = items; items = rest },
+  }
   const useI18n = enI18n
   const globals = {
     useI18n,
@@ -182,6 +189,7 @@ afterEach(() => {
   mounted = null
   delete g.EventSource
   delete g.window
+  delete g.localStorage
   jest.restoreAllMocks()
 })
 
@@ -1060,4 +1068,122 @@ test('reads the thread again after a target repository is refused', async () => 
   await flush()
 
   expect(threadReads()).toBe(before + 1)
+})
+
+describe('mock viewer page: live edit', () => {
+  const thread = async () => ({ createdById: 'u1', costUsd: '1.20', maxCostUsd: '5.00' })
+  const flip = async (app: Mounted, value: boolean): Promise<void> => {
+    (byTestId(app, 'mock-live-switch').props['onUpdate:checked'] as (v: boolean) => void)(value)
+    await flush()
+  }
+  const comment1 = async (app: Mounted): Promise<void> => {
+    await click(byTestId(app, 'mock-comment-whole'))
+    await input(app, 'mock-composer-input', 'Nice')
+    await click(byTestId(app, 'mock-composer-save'))
+  }
+  const sends = (post: jest.Mock): unknown[][] => post.mock.calls.filter(([path]) => String(path).endsWith('/send'))
+
+  test('is off by default: saving sends nothing and no thread is read for its cost', async () => {
+    const { app, post, get } = await mountPage({ getThread: thread })
+    expect(byTestId(app, 'mock-live-switch').props.checked).toBe(false)
+    await comment1(app)
+    expect(sends(post)).toEqual([])
+    expect(get.mock.calls.some(([path]) => path.includes('/threads/'))).toBe(false)
+  })
+
+  const composeNew = comment1
+  const replyTo = async (app: Mounted): Promise<void> => {
+    await click(byTestId(app, 'mock-comment-reply'))
+    await input(app, 'mock-reply-input', 'yes')
+    await click(byTestId(app, 'mock-reply-submit'))
+  }
+  const editIt = async (app: Mounted): Promise<void> => {
+    await click(byTestId(app, 'mock-comment-edit'))
+    await input(app, 'mock-edit-input', 'better')
+    await click(byTestId(app, 'mock-edit-submit'))
+  }
+  const reopen = async (app: Mounted): Promise<void> => {
+    await click(byTestId(app, 'mock-tab-resolved'))
+    await click(byTestId(app, 'mock-comment-resolve'))
+  }
+  const resolveIt = async (app: Mounted): Promise<void> => click(byTestId(app, 'mock-comment-resolve'))
+  const deleteIt = async (app: Mounted): Promise<void> => click(byTestId(app, 'mock-comment-delete'))
+
+  test.each([
+    ['a new comment', composeNew, 1],
+    ['a reply', replyTo, 1],
+    ['an edit', editIt, 1],
+    ['a reopen', reopen, 1],
+    ['a resolve', resolveIt, 0],
+    ['a delete', deleteIt, 0],
+  ])('after %s it sends the right number of messages', async (_name, act, expected) => {
+    const resolved = openComment('done', { resolvedAt: 'x' })
+    const comments = act === reopen ? [resolved] : [openComment('c1')]
+    const { app, post } = await mountPage({ comments, getThread: thread })
+    await flip(app, true)
+    await act(app)
+    expect(sends(post)).toEqual(expected ? [[`${PATH}/send`, { mine: true }]] : [])
+  })
+
+  test('a refused save sends nothing', async () => {
+    const { app, post } = await mountPage({ getThread: thread })
+    await flip(app, true)
+    post.mockRejectedValueOnce(new ApiError(403, 'You may not comment', undefined, 403))
+    await comment1(app)
+    expect(sends(post)).toEqual([])
+  })
+
+  test('comes back on for the person who turned it on, with the cost', async () => {
+    const { app, post } = await mountPage({ getThread: thread, stored: { 'koda.mock.live.m1': 'u1' } })
+    expect(byTestId(app, 'mock-live-switch').props.checked).toBe(true)
+    expect(app.textOf(byTestId(app, 'mock-live-cost'))).toBe('$1.20 of $5.00')
+    expect(sends(post)).toEqual([])
+  })
+
+  test('holds saves while the thread has an open turn and sends once when it ends', async () => {
+    const open = (): MockDto => ({ ...threeVersions(), threadTurnOpen: true })
+    const { app, post, sources, setDto } = await mountPage({ dto: open, getThread: thread })
+    await flip(app, true)
+    await comment1(app)
+    await comment1(app)
+    expect(sends(post)).toEqual([])
+    expect(app.textOf(byTestId(app, 'mock-live-status')))
+      .toBe('The agent is working. Your comments will be sent when it finishes.')
+
+    setDto(threeVersions())
+    threadEvent(sources[0])
+    await flush()
+    threadEvent(sources[0])
+    await flush()
+    expect(sends(post)).toEqual([[`${PATH}/send`, { mine: true }]])
+  })
+
+  test('shows the thread cost while on', async () => {
+    const { app } = await mountPage({ getThread: thread })
+    expect(maybe(app, 'mock-live-cost')).toBeUndefined()
+    await flip(app, true)
+    expect(app.textOf(byTestId(app, 'mock-live-cost'))).toBe('$1.20 of $5.00')
+  })
+
+  test('shows no cost and no error when the thread cannot be read', async () => {
+    const { app } = await mountPage({ getThread: async () => { throw apiError(500) } })
+    await flip(app, true)
+    expect(maybe(app, 'mock-live-cost')).toBeUndefined()
+    expect(maybe(app, 'mock-comment-error')).toBeUndefined()
+  })
+
+  test('is not offered without thread.message.send', async () => {
+    const { app } = await mountPage({ permissions: ['mock.read', 'mock.comment'] })
+    expect(maybe(app, 'mock-live')).toBeUndefined()
+  })
+
+  test('leaves "Send to agent" as it was: every unsent comment, no body', async () => {
+    const comments = [openComment('c1'), openComment('c2')]
+    const { app, post } = await mountPage({ comments, getThread: thread })
+    await flip(app, true)
+    expect(app.textOf(byTestId(app, 'mock-send'))).toBe('Send to agent (2)')
+    await click(byTestId(app, 'mock-send'))
+    expect(sends(post)).toEqual([[`${PATH}/send`, {}]])
+    expect(app.textOf(byTestId(app, 'mock-send-notice'))).toBe('Sent 1 comment to the thread.')
+  })
 })

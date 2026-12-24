@@ -6,7 +6,7 @@ import { ref, shallowRef, type Ref, type ShallowRef } from 'vue'
 import { extractApiError, extractErrorStatus } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import { pendingApproval, type ApprovalRequestSummary } from '~/lib/approval-requests'
-import { unsentOf } from '~/lib/mock-comment-view'
+import { unsentMine, unsentOf } from '~/lib/mock-comment-view'
 import type { MockAnchor, MockCommentDto } from '~/lib/mock-comment-types'
 
 export type WriteResult = { ok: true } | { ok: false; error: string }
@@ -34,7 +34,13 @@ export interface MockComments {
   edit: (id: string, body: string) => Promise<WriteResult>
   remove: (id: string) => Promise<WriteResult>
   setResolved: (id: string, resolved: boolean) => Promise<WriteResult>
-  send: () => Promise<SendOutcome>
+  send: (options?: MockSendOptions) => Promise<SendOutcome>
+}
+
+/** `mine` sends only the caller's own comments; `userId` says whose those are. */
+export interface MockSendOptions {
+  mine: boolean
+  userId: string | null
 }
 
 export function useMockComments(slug: string, mockId: string): MockComments {
@@ -69,9 +75,10 @@ export function useMockComments(slug: string, mockId: string): MockComments {
     return { ok: true }
   }
 
-  const send = async (): Promise<SendOutcome> => {
+  const send = async (options?: MockSendOptions): Promise<SendOutcome> => {
+    const mine = options?.mine === true
     try {
-      const answer = await $api.post<{ sent: number } | ApprovalRequestSummary>(`${path}/send`, {})
+      const answer = await $api.post<{ sent: number } | ApprovalRequestSummary>(`${path}/send`, mine ? { mine } : {})
       // The send is a thread message, so it is held under that route's key.
       if (pendingApproval(answer, 'thread.message.send')) {
         // The covered comments now say `pendingSend`.
@@ -82,8 +89,10 @@ export function useMockComments(slug: string, mockId: string): MockComments {
       return answer.sent > 0 ? { kind: 'sent', n: answer.sent } : { kind: 'undelivered' }
     } catch (error) {
       await load()
-      // Every send refusal is a 409 with a localized message; "nothing to send" is the one that leaves nothing unsent.
-      if (extractErrorStatus(error) === 409 && unsentOf(comments.value).length === 0) return { kind: 'nothing' }
+      // Every send refusal is a 409 with a localized message; "nothing to send" is the one that leaves nothing unsent
+      // of what was asked for.
+      const left = mine ? unsentMine(comments.value, options.userId) : unsentOf(comments.value)
+      if (extractErrorStatus(error) === 409 && left.length === 0) return { kind: 'nothing' }
       return { kind: 'refused', error: extractApiError(error) }
     }
   }

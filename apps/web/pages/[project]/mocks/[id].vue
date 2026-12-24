@@ -2,10 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import MockApprovalBar from '~/components/fleet/mocks/MockApprovalBar.vue'
 import MockCommentColumn from '~/components/fleet/mocks/MockCommentColumn.vue'
+import MockLiveSwitch from '~/components/fleet/mocks/MockLiveSwitch.vue'
 import MockManageMenu from '~/components/fleet/mocks/MockManageMenu.vue'
 import MockSendNotice from '~/components/fleet/mocks/MockSendNotice.vue'
 import { useMock } from '~/composables/useMock'
 import { useMockComments } from '~/composables/useMockComments'
+import { useMockLiveEdit } from '~/composables/useMockLiveEdit'
 import { useMockReview } from '~/composables/useMockReview'
 import { useMockRights } from '~/composables/useMockRights'
 import { apiPath } from '~/lib/api-path'
@@ -23,12 +25,13 @@ const store = useMockComments(slug, mockId)
 const { mock, version, html, state, newVersion, selectVersion, refresh } = useMock(slug, mockId, {
   onThreadChange: () => { void store.load() },
 })
-const review = useMockReview(slug, mockId, store, version)
 const threadId = computed(() => mock.value?.threadId ?? null)
 /** An older API omits the field: nothing is named, which is the default. */
 const targetIds = computed(() => mock.value?.targetRepoIds ?? [])
 const targeted = computed(() => targetIds.value.length > 0)
-const { userId, canComment, canSend, canApprove, canManage, liveRepos, reloadRepos } = useMockRights(slug, threadId, targeted)
+const { userId, canComment, canSend, canApprove, canManage, liveRepos, reloadRepos, cost, readCost } = useMockRights(slug, threadId, targeted)
+const live = useMockLiveEdit(slug, mockId, { store, mock, userId, canComment, canSend, readCost })
+const review = useMockReview(slug, mockId, store, version, live.saved)
 /** The live repositories the mock is aimed at, by name; empty on the default. */
 const targetNames = computed(() => liveRepos.value
   .filter(repo => targetIds.value.includes(repo.repoId))
@@ -141,6 +144,15 @@ const threadLink = computed(() => mock.value ? apiPath`/${slug}/threads/${mock.v
             />
           </div>
         </div>
+        <MockLiveSwitch
+          :available="live.available.value"
+          :on="live.on.value"
+          :status="live.status.value"
+          :refusal="live.refusal.value"
+          :cost-usd="cost?.costUsd ?? null"
+          :max-cost-usd="cost?.maxCostUsd ?? null"
+          @toggle="live.toggle"
+        />
         <p v-if="targetNames" data-testid="mock-targets-line" class="break-words text-sm text-muted-foreground">
           {{ t('fleet.mocks.targets.publishedTo', { names: targetNames }) }}
         </p>

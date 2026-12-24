@@ -37,6 +37,8 @@ export interface MockDto {
   /** Open comments not yet sent to the agent. */
   unsentComments: number
   threadArchived: boolean
+  /** The thread has a message in a turn or queued for one. An older API omits it, which reads as false. */
+  threadTurnOpen?: boolean
   /** The repositories the mock is aimed at; empty for the default. An id may no longer be a live worktree. */
   targetRepoIds?: string[]
 }
