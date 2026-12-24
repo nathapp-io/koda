@@ -190,7 +190,7 @@ describe('koda_cancel_job preview (US-005)', () => {
 
     await previewOf(tool, tool.parse({ jobId: 'j1' }));
 
-    expect(get.mock.calls).toEqual([['p-web', 'j1']]);
+    expect(get.mock.calls).toEqual([['p-web', 'j1', 'dev-1']]);
   });
 
   it('resolves the job\'s own repository by repoId, not by owner/name', async () => {

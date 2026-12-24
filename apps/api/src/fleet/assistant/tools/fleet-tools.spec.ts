@@ -243,7 +243,7 @@ describe('fleet read tools execute (US-004)', () => {
     const tool = listJobsTool({ list } as unknown as FleetJobsService);
     const content = await tool.execute(ctx(), tool.parse({ state: 'FAILED', page: 2 }));
 
-    expect(list).toHaveBeenCalledWith({ projectId: 'project-1', state: 'FAILED' }, { current: 2, size: 20 });
+    expect(list).toHaveBeenCalledWith({ projectId: 'project-1', state: 'FAILED' }, { current: 2, size: 20 }, 'dev-1');
     expect(content).toContain('job-1 RUN FAILED nightly 1.2500 2026-10-14T00:00:00.000Z /web/fleet/jobs/job-1');
     expect(content.split('\n').at(-1)).toBe('more: call koda_list_jobs with page 3');
   });
@@ -271,7 +271,7 @@ describe('fleet read tools execute (US-004)', () => {
     const tool = getJobTool({ get } as unknown as FleetJobsService);
     const content = await tool.execute(ctx(), tool.parse({ jobId: 'job-9' }));
 
-    expect(get).toHaveBeenCalledWith('project-1', 'job-9');
+    expect(get).toHaveBeenCalledWith('project-1', 'job-9', 'dev-1');
     expect(content).toContain('ESCALATED');
     expect(content).toContain('costSpentUsd: 1.2345');
     expect(content).toContain('/web/fleet/jobs/job-9');

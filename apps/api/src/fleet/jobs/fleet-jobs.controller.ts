@@ -139,9 +139,9 @@ export class FleetJobsController {
   @ApiOperation({ summary: 'List fleet jobs (fleet.job.read)' })
   @ApiResponse({ status: 200, description: 'Page of FleetJobDto' })
   @ApiResponse({ status: 403, description: 'fleet.job.read is missing' })
-  async list(@Query() rawQuery: ListFleetJobsQuery, @CurrentProject() ctx: ProjectContext) {
+  async list(@Query() rawQuery: ListFleetJobsQuery, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
     const { current, size, state, repoId, runnerId, requestedById, feature, scheduleId, group, linked } = parseQuery(ListFleetJobsQuery, rawQuery);
-    return JsonResponse.Ok(toPageResult(await this.jobs.list({ projectId: ctx.project.id, state, repoId, runnerId, requestedById, feature, scheduleId, group, linked }, { current, size })));
+    return JsonResponse.Ok(toPageResult(await this.jobs.list({ projectId: ctx.project.id, state, repoId, runnerId, requestedById, feature, scheduleId, group, linked }, { current, size }, principal.id)));
   }
 
   @Get(':id')
@@ -150,8 +150,8 @@ export class FleetJobsController {
   @ApiOperation({ summary: 'Get a fleet job (fleet.job.read)' })
   @ApiResponse({ status: 200, type: FleetJobDto })
   @ApiResponse({ status: 403, description: 'fleet.job.read is missing' })
-  async get(@Param('id') id: string, @CurrentProject() ctx: ProjectContext) {
-    return JsonResponse.Ok(await this.jobs.get(ctx.project.id, id));
+  async get(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
+    return JsonResponse.Ok(await this.jobs.get(ctx.project.id, id, principal.id));
   }
 
   @Get(':id/events')

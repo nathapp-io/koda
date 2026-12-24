@@ -227,13 +227,13 @@ export class FleetJobsService {
     return await this.repo.adoptForFlow(jobId, flowId, flowFeatureId, step);
   }
 
-  async list(filters: FleetJobFilters, page: IPageOption): Promise<IPageResult<FleetJobDto>> {
+  async list(filters: FleetJobFilters, page: IPageOption, viewerId: string): Promise<IPageResult<FleetJobDto>> {
     const pageResult = await this.repo.findPage(filters, page);
     // Plan D272: one grouped count per page, never one per row.
     const pending = await this.approvals.countPendingByJob(pageResult.records.map((r) => r.id));
     const dtos = remapPage(pageResult, (r) => FleetJobDto.summary(r, pending.get(r.id) ?? 0));
     if (!this.labels) return dtos;
-    const labels = await this.labels.read(pageResult.records.map(({ requestedById, threadId }) => ({ requestedById, threadId })));
+    const labels = await this.labels.read(pageResult.records.map(({ requestedById, threadId }) => ({ requestedById, threadId })), viewerId);
     dtos.records.forEach((dto, index) => {
       const threadId = pageResult.records[index].threadId;
       dto.requesterName = labels.names.get(dto.requestedById) ?? null;
@@ -330,7 +330,7 @@ export class FleetJobsService {
   private async withDetail(r: FleetJobRecord): Promise<FleetJobDto> {
     const dto = Object.assign(await this.withPending(r), { tickets: await this.fleetTickets.forJob(r.id), configEdit: await this.configEditFor(r) });
     if (this.labels && r.attentionDismissedById) {
-      const labels = await this.labels.read([{ requestedById: r.requestedById, threadId: null, attentionDismissedById: r.attentionDismissedById }]);
+      const labels = await this.labels.read([{ requestedById: r.requestedById, threadId: null, attentionDismissedById: r.attentionDismissedById }], null);
       dto.attentionDismissedByName = labels.names.get(r.attentionDismissedById) ?? null;
     }
     return dto;
@@ -700,11 +700,11 @@ export class FleetJobsService {
     return (await this.findInProject(projectId, jobId)).requestedById;
   }
 
-  async get(projectId: string, id: string): Promise<FleetJobDto> {
+  async get(projectId: string, id: string, viewerId: string): Promise<FleetJobDto> {
     const job = await this.findInProject(projectId, id);
     const dto = await this.withDetail(job);
     if (!this.labels) return dto;
-    const labels = await this.labels.read([{ requestedById: job.requestedById, threadId: job.threadId }]);
+    const labels = await this.labels.read([{ requestedById: job.requestedById, threadId: job.threadId }], viewerId);
     dto.requesterName = labels.names.get(job.requestedById) ?? null;
     dto.threadTitle = job.threadId ? (labels.threads.get(job.threadId) ?? null) : null;
     dto.threadId = dto.threadTitle === null ? null : job.threadId;

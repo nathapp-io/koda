@@ -193,7 +193,7 @@ describe('koda_requeue_job preview (US-004)', () => {
 
     await previewOf(tool, tool.parse({ jobId: 'j1' }));
 
-    expect(get.mock.calls).toEqual([['p-web', 'j1']]);
+    expect(get.mock.calls).toEqual([['p-web', 'j1', 'dev-1']]);
   });
 
   it('AC-15: the preview is masked, so a token in the feature never appears', async () => {

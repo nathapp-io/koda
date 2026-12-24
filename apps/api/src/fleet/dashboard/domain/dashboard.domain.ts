@@ -15,11 +15,11 @@ export interface IDashboardRepository {
   /** Every runner-held job (ASSIGNED, RUNNING, UPLOADING) across all projects, with the project and bash mode the trust-domain rule reads (US-004). */
   findHeldRefs(): Promise<ActiveJobRef[]>;
   /** Active jobs in scope, oldest queuedAt first then id; at most `limit`. */
-  findActiveJobs(scope: DashboardScope, limit: number): Promise<DashboardJobRow[]>;
+  findActiveJobs(scope: DashboardScope, limit: number, viewerId: string): Promise<DashboardJobRow[]>;
   /** The globally oldest QUEUED jobs (any project, soft-deleted included): the window fillRunner scans (D407). */
   findQueuedWindow(limit: number): Promise<DashboardQueuedJobRow[]>;
   /** Terminal jobs in scope with finishedAt >= finishedSince, newest first then id; at most `limit`. */
-  findRecentJobs(scope: DashboardScope, finishedSince: Date, limit: number): Promise<DashboardRecentRow[]>;
+  findRecentJobs(scope: DashboardScope, finishedSince: Date, limit: number, viewerId: string): Promise<DashboardRecentRow[]>;
   /** Count per active state in scope. States with no job are absent. */
   countActiveByState(scope: DashboardScope): Promise<Map<string, number>>;
   /** Pending approvals per job (status pending, jobId set). Jobs with none are absent. */

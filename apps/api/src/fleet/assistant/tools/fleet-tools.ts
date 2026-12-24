@@ -159,7 +159,7 @@ export function listJobsTool(jobs: FleetJobsService): AssistantTool<ListJobsInpu
         ...(input.state ? { state: input.state } : {}),
         ...(input.feature ? { feature: input.feature } : {}),
       };
-      const page = await jobs.list(filters, { current: input.page, size: PAGE_SIZE });
+      const page = await jobs.list(filters, { current: input.page, size: PAGE_SIZE }, ctx.actor.id);
       if (page.records.length === 0) return 'no jobs';
       const lines = page.records.map(
         (job) => `${job.id} ${job.command} ${job.state} ${job.feature} ${job.costSpentUsd} ${job.queuedAt} ${jobPath(ctx.projectSlug, job.id)}`,
@@ -193,7 +193,7 @@ export function getJobTool(jobs: FleetJobsService): AssistantTool<GetJobInput> {
     },
     async execute(ctx: ToolContext, input: GetJobInput): Promise<string> {
       // Scope first: `get` is what turns a foreign or missing id into not_found.
-      const job = await jobs.get(ctx.projectId, input.jobId);
+      const job = await jobs.get(ctx.projectId, input.jobId, ctx.actor.id);
       return [
         `${job.id} ${job.command} ${job.state} ${job.feature} ref: ${job.ref} ${jobPath(ctx.projectSlug, job.id)}`,
         `costSpentUsd: ${job.costSpentUsd} maxCostUsd: ${job.maxCostUsd}`,

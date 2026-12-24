@@ -28,7 +28,7 @@ export class HomeService {
         this.repo.countMyTickets(caller.id, projectIds),
         this.repo.findPendingApprovals(scope, HOME_LIMITS.pendingScan),
         this.repo.countPendingApprovals(scope),
-        this.repo.findFailedJobs(projectIds, since, HOME_LIMITS.jobs),
+        this.repo.findFailedJobs(projectIds, since, HOME_LIMITS.jobs, caller.id),
         this.repo.countFailedJobs(projectIds, since),
         this.repo.countOpenTicketsByProject(projectIds),
         this.repo.findRecentActivity(projectIds, HOME_LIMITS.activityScan),
@@ -36,7 +36,7 @@ export class HomeService {
 
     const blockedJobIds = [...new Set(approvals.map((a) => a.jobId).filter((id): id is string => id !== null))];
     const [blockedJobs, blockedJobsTotal, attentionJobsByProject] = await Promise.all([
-      this.repo.findBlockedJobs(blockedJobIds, HOME_LIMITS.jobs),
+      this.repo.findBlockedJobs(blockedJobIds, HOME_LIMITS.jobs, caller.id),
       this.repo.countBlockedJobs(blockedJobIds),
       this.repo.countAttentionJobsByProject(projectIds, since, blockedJobIds),
     ]);
