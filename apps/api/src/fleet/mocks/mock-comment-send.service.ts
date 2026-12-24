@@ -23,7 +23,7 @@ const UNKNOWN_NAME = 'Unknown';
 
 type SendingProject = { id: string; slug: string };
 type SendResult = { sent: number; messageId: string };
-/** `mine` narrows the send to the comments `actor` wrote or returned to unsent. */
+/** `mine` narrows the send to the comments `actor` wrote or was the last to act on. */
 type SendOptions = { mine: boolean; actor: Actor };
 type ComposedComment = Pick<UnsentCommentView, 'id' | 'sendSeq'>;
 

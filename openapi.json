@@ -35800,7 +35800,7 @@
         "properties": {
           "mine": {
             "type": "boolean",
-            "description": "True sends only the comments the caller wrote or returned to unsent"
+            "description": "True sends only comments you wrote, and comments you were the last person to reply to, edit or reopen"
           }
         }
       },

@@ -9,6 +9,7 @@ import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../threads/do
 import { MOCK_COMMENT_LIMITS, cleanCommentBody, parseAnchor, type MockAnchor } from './mock-comment-rules';
 import {
   MOCK_COMMENT_REPOSITORY,
+  type MockCommentChanges,
   type MockCommentRecord,
   type MockCommentRepository,
   type MockCommentWithReplies,
@@ -108,7 +109,10 @@ export class MockCommentsService {
         }
         const created = await this.comments.create({ mockId, ...placement, body, authorType: actor.type, authorId: actor.id });
         // A person's answer is news to the agent. A resolved comment is not sent to it, so it stays as it is.
-        if (parent && actor.type === 'USER' && parent.resolvedAt === null) await this.comments.returnToUnsent(parent.id, actor);
+        if (parent && actor.type === 'USER' && parent.resolvedAt === null) {
+          await this.comments.returnToUnsent(parent.id);
+          await this.comments.update(parent.id, lastActedBy(actor));
+        }
         return { row: created, threadId: mock.threadId };
       },
       ({ row: created }) =>
@@ -127,9 +131,10 @@ export class MockCommentsService {
       async () => {
         const { comment, mock } = await this.lockComment(projectId, commentId);
         assertAuthor(actor, comment);
-        const changes = { body: checkedBody(body), editedAt: new Date() };
+        const open = comment.parentId === null && comment.resolvedAt === null;
+        const changes = { body: checkedBody(body), editedAt: new Date(), ...(open ? lastActedBy(actor) : {}) };
         // A sent or held message carries the old text, so the comment goes to the agent again.
-        await this.comments.returnToUnsent(commentId, actor);
+        await this.comments.returnToUnsent(commentId);
         const updated = await this.comments.update(commentId, changes);
         return { updated, view: await this.viewWithReplies(updated), threadId: mock.threadId };
       },
@@ -169,12 +174,13 @@ export class MockCommentsService {
         if (comment.parentId !== null) throw new MockException(400, 'mocks.commentInvalid', { field: 'commentId' });
         const changes = (comment.resolvedAt !== null) !== resolved;
         // What a person reopens was not answered to their liking: the agent has to hear of it again.
-        if (changes && !resolved && actor.type === 'USER') await this.comments.returnToUnsent(commentId, actor);
+        if (changes && !resolved && actor.type === 'USER') await this.comments.returnToUnsent(commentId);
         const current = changes
           ? await this.comments.update(commentId, {
               resolvedAt: resolved ? new Date() : null,
               resolvedByType: resolved ? actor.type : null,
               resolvedById: resolved ? actor.id : null,
+              ...(resolved ? {} : lastActedBy(actor)),
             })
           : comment;
         return { view: await this.viewWithReplies(current), threadId: mock.threadId, changed: changes ? current : null };
@@ -209,7 +215,7 @@ export class MockCommentsService {
     return this.comments.findPrincipalNames(ids);
   }
 
-  /** The open comments not yet sent to the agent, oldest first; with `by`, only those `by` wrote or returned. */
+  /** The open comments not yet sent to the agent, oldest first; with `by`, only those `by` wrote or was the last to act on. */
   async openUnsent(projectId: string, mockId: string, limit: number, by?: CommentActor): Promise<UnsentCommentView[]> {
     await this.mocks.get(projectId, mockId);
     const rows = await this.comments.listOpenUnsent(mockId, limit, by);
@@ -289,6 +295,11 @@ export class MockCommentsService {
   private announce(threadId: string): void {
     this.threadEvents.publish({ id: randomUUID(), threadId, type: 'thread', at: new Date().toISOString() });
   }
+}
+
+/** What a person's reply, edit or reopening records on the comment; an agent or the assistant records nothing. */
+function lastActedBy({ type, id }: CommentActor): MockCommentChanges {
+  return type === 'USER' ? { unsentByType: type, unsentById: id } : {};
 }
 
 function checkedBody(raw: unknown): string {

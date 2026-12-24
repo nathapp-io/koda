@@ -17,8 +17,6 @@ const WITH_REPLIES = { replies: { where: { deletedAt: null }, orderBy: OLDEST_FI
 /** What makes a comment "open". */
 export const OPEN = { parentId: null, deletedAt: null, resolvedAt: null };
 const UNSENT_AGAIN = { sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: { increment: 1 } };
-/** What a comment that is sent no longer carries: the held send it waited for, and who had returned it. */
-const SETTLED = { pendingSendId: null, unsentByType: null, unsentById: null };
 
 /** The `MockComment` table. Every statement joins the caller's `txManager.run` transaction. */
 @Injectable()
@@ -94,7 +92,7 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
     // A client message id is unique per thread only, so the mock's thread is part of the match.
     const { count } = await this.db.mockComment.updateMany({
       where: { pendingSendId: clientMessageId, sentAt: null, mock: { threadId } },
-      data: { sentAt: at, sentMessageId: messageId, ...SETTLED },
+      data: { sentAt: at, sentMessageId: messageId, pendingSendId: null },
     });
     return count;
   }
@@ -102,16 +100,16 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
   async markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<number> {
     await this.db.mockComment.updateMany({
       where: { id: { in: [...commentIds] }, sentAt: null },
-      data: { sentAt: at, sentMessageId: messageId, ...SETTLED },
+      data: { sentAt: at, sentMessageId: messageId, pendingSendId: null },
     });
     // Creating the message may have marked them already (a held send of the same text), so count by message.
     return this.db.mockComment.count({ where: { id: { in: [...commentIds] }, sentMessageId: messageId } });
   }
 
-  async returnToUnsent(commentId: string, by: MockCommentAuthor): Promise<void> {
+  async returnToUnsent(commentId: string): Promise<void> {
     await this.db.mockComment.updateMany({
       where: { id: commentId, parentId: null, OR: [{ sentAt: { not: null } }, { pendingSendId: { not: null } }] },
-      data: { ...UNSENT_AGAIN, unsentByType: by.type, unsentById: by.id },
+      data: UNSENT_AGAIN,
     });
   }
 

@@ -37,14 +37,11 @@ describe('PrismaMockCommentRepository held sends', () => {
   beforeEach(() => updateMany.mockClear());
 
   it('returns a sent or held top-level comment to unsent with one statement', async () => {
-    await repo.returnToUnsent('comment-1', { type: 'USER', id: 'user-kl' });
+    await repo.returnToUnsent('comment-1');
 
     expect(updateMany.mock.calls).toEqual([[{
       where: { id: 'comment-1', parentId: null, OR: [{ sentAt: { not: null } }, { pendingSendId: { not: null } }] },
-      data: {
-        sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: { increment: 1 },
-        unsentByType: 'USER', unsentById: 'user-kl',
-      },
+      data: { sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: { increment: 1 } },
     }]]);
   });
 
@@ -62,7 +59,7 @@ describe('PrismaMockCommentRepository held sends', () => {
 
     expect(updateMany.mock.calls).toEqual([[{
       where: { pendingSendId: 'mock-send-abc', sentAt: null, mock: { threadId: 'thread-1' } },
-      data: { sentAt: at, sentMessageId: 'message-1', pendingSendId: null, unsentByType: null, unsentById: null },
+      data: { sentAt: at, sentMessageId: 'message-1', pendingSendId: null },
     }]]);
   });
 
@@ -72,7 +69,7 @@ describe('PrismaMockCommentRepository held sends', () => {
 
     expect(updateMany.mock.calls).toEqual([[{
       where: { id: { in: ['comment-1'] }, sentAt: null },
-      data: { sentAt: at, sentMessageId: 'message-1', pendingSendId: null, unsentByType: null, unsentById: null },
+      data: { sentAt: at, sentMessageId: 'message-1', pendingSendId: null },
     }]]);
   });
 });

@@ -564,7 +564,7 @@ describeIntegration('mock comment routes (PG)', () => {
         .toContain('Mei asks for red');
     });
 
-    describe('with mine, a comment the caller returned to unsent', () => {
+    describe('with mine, a comment the caller was the last to act on', () => {
       const unsentBy = async (id: string) => {
         const row = await prisma.mockComment.findUniqueOrThrow({ where: { id } });
         return [row.unsentByType, row.unsentById];
@@ -581,7 +581,7 @@ describeIntegration('mock comment routes (PG)', () => {
       const resolve = (id: string, resolved: boolean, token?: string) =>
         request(server).put(`${comments()}/${id}/resolved`).set(as(token)).send({ resolved }).expect(200);
 
-      it('carries a comment the caller replied to, with its replies, and clears who returned it', async () => {
+      it('carries a comment the caller replied to, with its replies', async () => {
         const { theirs, unsent } = await sentByDev();
         await add({ body: 'Darker, please', parentId: theirs.id });
         expect(await unsentBy(theirs.id)).toEqual(['USER', world.ids.dev]);
@@ -591,7 +591,6 @@ describeIntegration('mock comment routes (PG)', () => {
         expect(data(res)).toMatchObject({ sent: 1 });
         expect(await textOf(res)).toContain(`(1 reply; read it with koda_list_mock_comments and commentId ${theirs.id})`);
         expect(await textOf(res)).not.toContain('Mei asks for bold');
-        expect(await unsentBy(theirs.id)).toEqual([null, null]);
         expect((await rows()).find((row) => row.id === unsent.id)?.sentAt).toBeNull();
       });
 
@@ -604,7 +603,6 @@ describeIntegration('mock comment routes (PG)', () => {
 
         expect(data(res)).toMatchObject({ sent: 1 });
         expect(await textOf(res)).toContain('Mei asks for red');
-        expect(await unsentBy(theirs.id)).toEqual([null, null]);
       });
 
       it("carries the caller's own comment that another person returned", async () => {
@@ -617,6 +615,36 @@ describeIntegration('mock comment routes (PG)', () => {
 
         expect(data(res)).toMatchObject({ sent: 1 });
         expect(await textOf(res)).toContain('Make it blue');
+      });
+
+      it('carries it again after its message is discarded', async () => {
+        const { theirs } = await sentByDev();
+        await add({ body: 'Darker, please', parentId: theirs.id });
+        const first = data<{ messageId: string }>(await sendWith({ mine: true }).expect(200));
+
+        await request(server).post(`/api/projects/web/threads/${threadId}/messages/${first.messageId}/discard`).set(as()).expect(200);
+        const again = await sendWith({ mine: true }).expect(200);
+
+        expect(data(again)).toMatchObject({ sent: 1 });
+        expect(data<{ messageId: string }>(again).messageId).not.toBe(first.messageId);
+        expect(await textOf(again)).toContain('Mei asks for red');
+      });
+
+      it('goes by the last person to reply to a comment that was never sent', async () => {
+        const theirs = await add({ body: 'Mei asks for red' }, meiToken);
+        const carriedFor = async (id: string) => (await withTestActor({ type: 'USER', id: world.ids.dev }, () =>
+          app.get(MockCommentsService, { strict: false }).openUnsent(world.projectId, mockId, 50, { type: 'USER', id })))
+          .map((comment) => comment.id);
+
+        await add({ body: 'Darker, please', parentId: theirs.id });
+        expect(await carriedFor(world.ids.dev)).toEqual([theirs.id]);
+        expect(await carriedFor(meiId)).toEqual([theirs.id]);
+
+        await add({ body: 'Much darker', parentId: theirs.id }, world.tokens.root);
+        expect(await unsentBy(theirs.id)).toEqual(['USER', world.ids.root]);
+        expect(await carriedFor(world.ids.dev)).toEqual([]);
+        expect(await carriedFor(world.ids.root)).toEqual([theirs.id]);
+        expect((await sendWith({ mine: true }).expect(409)).body.message).toContain('no open comments to send');
       });
 
       it('leaves a comment that someone else wrote and returned', async () => {

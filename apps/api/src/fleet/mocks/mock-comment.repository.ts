@@ -27,7 +27,7 @@ export interface MockCommentRecord {
   pendingSendId: string | null;
   /** How often the comment has returned to unsent. */
   sendSeq: number;
-  /** Who returned the comment to unsent, else null: never for a comment sent since, or one that was never sent. */
+  /** The last person who replied to, edited or reopened this comment; kept after it is sent. Null if nobody did. */
   unsentByType: string | null;
   unsentById: string | null;
   createdAt: Date;
@@ -49,7 +49,8 @@ export type MockCommentAuthor = { type: string; id: string };
 export type MockCommentChanges = Partial<
   Pick<
     MockCommentRecord,
-    'body' | 'editedAt' | 'deletedAt' | 'resolvedAt' | 'resolvedByType' | 'resolvedById' | 'pendingSendId'
+    | 'body' | 'editedAt' | 'deletedAt' | 'resolvedAt' | 'resolvedByType' | 'resolvedById' | 'pendingSendId'
+    | 'unsentByType' | 'unsentById'
   >
 >;
 
@@ -66,7 +67,7 @@ export interface MockCommentRepository {
   countLive(mockId: string): Promise<number>;
   /** One row per open comment of those mocks that belong to the project. */
   findOpen(projectId: string, mockIds: readonly string[]): Promise<{ mockId: string; sentAt: Date | null }[]>;
-  /** The open comments not yet sent, oldest first; with `by`, only those `by` wrote or returned to unsent. */
+  /** The open comments not yet sent, oldest first; with `by`, only those `by` wrote or was the last to act on. */
   listOpenUnsent(mockId: string, limit: number, by?: MockCommentAuthor): Promise<MockCommentWithReplies[]>;
   /** Records the held send on those not sent. */
   markPending(commentIds: readonly string[], sendId: string): Promise<void>;
@@ -78,10 +79,10 @@ export interface MockCommentRepository {
    */
   markSent(commentIds: readonly string[], messageId: string, at: Date): Promise<number>;
   /**
-   * Returns a top-level comment that is sent or held to unsent, records `by` as who did and counts it in `sendSeq`,
-   * in one statement. Any other comment is left as it is.
+   * Returns a top-level comment that is sent or held to unsent and counts that in `sendSeq`, in one statement.
+   * Any other comment is left as it is.
    */
-  returnToUnsent(commentId: string, by: MockCommentAuthor): Promise<void>;
+  returnToUnsent(commentId: string): Promise<void>;
   /** Unmarks the comments sent as any of those messages, counts it in their `sendSeq`, and answers how many. */
   unmarkForMessages(messageIds: readonly string[]): Promise<number>;
   /** The version numbers that carry an open comment. */

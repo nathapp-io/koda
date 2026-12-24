@@ -70,7 +70,7 @@ class FakeComments implements MockCommentRepository {
   async markSent(commentIds: readonly string[], sentMessageId: string, sentAt: Date) {
     this.rows = this.rows.map((row) =>
       commentIds.includes(row.id) && row.sentAt === null
-        ? { ...row, sentAt, sentMessageId, pendingSendId: null, unsentByType: null, unsentById: null } as MockCommentRecord
+        ? { ...row, sentAt, sentMessageId, pendingSendId: null } as MockCommentRecord
         : row,
     );
     return this.rows.filter((row) => commentIds.includes(row.id) && row.sentMessageId === sentMessageId).length;
@@ -80,13 +80,10 @@ class FakeComments implements MockCommentRepository {
       commentIds.includes(row.id) && row.sentAt === null ? { ...row, pendingSendId } : row,
     );
   }
-  async returnToUnsent(commentId: string, by: { type: string; id: string }) {
+  async returnToUnsent(commentId: string) {
     this.rows = this.rows.map((row) =>
       row.id === commentId && row.parentId === null && (row.sentAt !== null || row.pendingSendId !== null)
-        ? {
-          ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1,
-          unsentByType: by.type, unsentById: by.id,
-        } as MockCommentRecord
+        ? { ...row, sentAt: null, sentMessageId: null, pendingSendId: null, sendSeq: row.sendSeq + 1 } as MockCommentRecord
         : row,
     );
   }
@@ -441,7 +438,7 @@ describe('MockCommentsService', () => {
     expect((await svc.openUnsent('project-1', 'mock-1', 1, KL)).map((c) => c.id)).toEqual([mine.id]);
   });
 
-  describe('openUnsent for the person who returned a comment to unsent', () => {
+  describe('openUnsent for the last person who acted on a comment', () => {
     const sentByMei = async (body = 'theirs') => {
       const comment = await svc.create(MEI, 'project-1', 'mock-1', { version: 1, body });
       await svc.markSent([comment.id], `message-${comment.id}`, new Date());
@@ -466,13 +463,64 @@ describe('MockCommentsService', () => {
       expect(await idsFor(MEI)).toContain(theirs.id);
     });
 
-    it('forgets the person once the comment is sent again', async () => {
+    const SAM = { type: 'USER', id: 'user-sam' } as const;
+    const AGENT = { type: 'AGENT', id: 'agent-1' } as const;
+    const ASSISTANT = { type: 'ASSISTANT', id: 'user-sam' } as const;
+    const unsentBy = () => [repo.rows[0].unsentByType, repo.rows[0].unsentById];
+    const reply = (actor: typeof KL | typeof SAM | typeof AGENT | typeof ASSISTANT, parentId: string) =>
+      svc.create(actor, 'project-1', 'mock-1', { version: 1, body: 'reply', parentId });
+    const never = () => svc.create(MEI, 'project-1', 'mock-1', { version: 1, body: 'never sent' });
+
+    it('records a reply to a comment that was never sent, and the next person to reply replaces it', async () => {
+      const theirs = await never();
+
+      await reply(KL, theirs.id);
+      expect(await idsFor(KL)).toEqual([theirs.id]);
+      expect(await idsFor(MEI)).toEqual([theirs.id]);
+
+      await reply(SAM, theirs.id);
+      expect(unsentBy()).toEqual(['USER', SAM.id]);
+      expect(await idsFor(KL)).toEqual([]);
+      expect((await svc.openUnsent('project-1', 'mock-1', 10, SAM)).map((c) => c.id)).toEqual([theirs.id]);
+    });
+
+    it('records the author who edits a comment that is already unsent', async () => {
+      const own = await never();
+      await reply(KL, own.id);
+
+      await svc.edit(MEI, 'project-1', own.id, 'reworded');
+
+      expect(unsentBy()).toEqual(['USER', MEI.id]);
+    });
+
+    it('keeps the person once the comment is sent, and carries it for them again if the message is lost', async () => {
       const theirs = await sentByMei();
-      await add('again', { parentId: theirs.id });
+      await reply(KL, theirs.id);
 
       await svc.markSent([theirs.id], 'message-2', new Date());
+      expect(unsentBy()).toEqual(['USER', KL.id]);
+      await svc.unmarkForMessages(['message-2']);
 
-      expect(repo.rows[0]).toMatchObject({ unsentByType: null, unsentById: null });
+      expect(await idsFor(KL)).toEqual([theirs.id]);
+    });
+
+    it.each([['an agent', AGENT], ['the assistant', ASSISTANT]])('changes nothing for a reply by %s', async (_name, actor) => {
+      const theirs = await never();
+      await reply(KL, theirs.id);
+
+      await reply(actor, theirs.id);
+
+      expect(unsentBy()).toEqual(['USER', KL.id]);
+    });
+
+    it('records nothing for a reply to, or an edit of, a resolved comment', async () => {
+      const own = await never();
+      await svc.setResolved(MEI, 'project-1', own.id, true);
+
+      await reply(KL, own.id);
+      await svc.edit(MEI, 'project-1', own.id, 'reworded');
+
+      expect(unsentBy()).toEqual([null, null]);
     });
   });
 
@@ -591,13 +639,15 @@ describe('MockCommentsService', () => {
       expect(await unsentIds()).toEqual([[id, 1]]);
     });
 
-    it('changes only the body of an edited comment that is unsent', async () => {
+    it('changes only the body and the person who acted of an edited comment that is unsent', async () => {
       const { id } = await add();
       const before = stored(id);
 
       await svc.edit(KL, 'project-1', id, 'Make it green');
 
-      expect(stored(id)).toEqual({ ...before, body: 'Make it green', editedAt: expect.any(Date) });
+      expect(stored(id)).toEqual({
+        ...before, body: 'Make it green', editedAt: expect.any(Date), unsentByType: 'USER', unsentById: KL.id,
+      });
     });
 
     it.each(['sent', 'held'] as const)('returns a %s comment to unsent when a person replies to it', async (state) => {
