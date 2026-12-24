@@ -441,6 +441,8 @@ Thread instructions gain one short block (facts, not a workflow):
   shows something the codebase can build;
 - put `data-mock-id="<short-name>"` on the elements a person would point at; comments are pinned to them;
 - say in the mock where the data is invented;
+- where the spec names a committed mock in a story, it says there that the mock's `data-mock-id` attributes are
+  comment anchors and are left out of the code built from it (#762: a live flow copied them into the page);
 - when the request changes what a person sees, a mock before the spec is the expected first step.
 
 ### 5.3 The thread and the viewer

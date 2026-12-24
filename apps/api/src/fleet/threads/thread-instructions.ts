@@ -17,7 +17,7 @@ const MOCK_REPOSITORY_STYLES =
 const MOCK_PAGE_AND_COMMENTS =
   'Put data-mock-id="<short-name>" on the elements a person would point at, and say in the mock where its data is invented. Keep a mock\'s sample data in one `<script type="application/json" id="mock-data">` block and render the screen from it. Links inside a mock should be buttons or same-page #anchors; do not navigate with location.hash or to other pages. People comment on a mock; read them with koda_list_mock_comments. When a message lists mock comments, change what each asks with koda_edit_mock, reply to that comment in one line with koda_reply_mock_comment, and set resolve to true when your change answers it.';
 const MOCK_COMMITTED_SPEC =
-  'An approved mock is committed at publish as `.nax/features/<feature>/mocks/<slug>.html`; when you write the spec, name that path in each story the mock covers. Near the top of the spec write one line on its own, exactly `UI impact: none` or `UI impact: changes`, with no backticks and nothing after the value.';
+  'An approved mock is committed at publish as `.nax/features/<feature>/mocks/<slug>.html`; when you write the spec, name that path in each story the mock covers, and say there that the mock\'s data-mock-id attributes are comment anchors and are left out of the code built from it. Near the top of the spec write one line on its own, exactly `UI impact: none` or `UI impact: changes`, with no backticks and nothing after the value.';
 
 /** The mock line of a REPO or PROJECT thread. */
 export const MOCK_TOOLS_LINE = [mockShow('show it before the spec'), MOCK_REPOSITORY_STYLES, MOCK_PAGE_AND_COMMENTS, MOCK_COMMITTED_SPEC].join(' ');

@@ -304,7 +304,7 @@ describe('the mock tools line (mocks-core)', () => {
 
   it('is the exact instruction text', () => {
     expect(MOCK_TOOLS_LINE).toBe(
-      'Mocks: when the request changes what a person sees, show it before the spec: publish an HTML mock with koda_publish_mock and revise it with koda_edit_mock (preferred for a change; koda_publish_mock with mockId replaces the whole file). A mock is one self-contained HTML file starting with <!doctype html>: inline CSS and scripts, images as data: URIs, no outside requests (they are blocked). Read this repository\'s real styles and components first, so the mock shows something the codebase can build. Put data-mock-id="<short-name>" on the elements a person would point at, and say in the mock where its data is invented. Keep a mock\'s sample data in one `<script type="application/json" id="mock-data">` block and render the screen from it. Links inside a mock should be buttons or same-page #anchors; do not navigate with location.hash or to other pages. People comment on a mock; read them with koda_list_mock_comments. When a message lists mock comments, change what each asks with koda_edit_mock, reply to that comment in one line with koda_reply_mock_comment, and set resolve to true when your change answers it. An approved mock is committed at publish as `.nax/features/<feature>/mocks/<slug>.html`; when you write the spec, name that path in each story the mock covers. Near the top of the spec write one line on its own, exactly `UI impact: none` or `UI impact: changes`, with no backticks and nothing after the value.',
+      'Mocks: when the request changes what a person sees, show it before the spec: publish an HTML mock with koda_publish_mock and revise it with koda_edit_mock (preferred for a change; koda_publish_mock with mockId replaces the whole file). A mock is one self-contained HTML file starting with <!doctype html>: inline CSS and scripts, images as data: URIs, no outside requests (they are blocked). Read this repository\'s real styles and components first, so the mock shows something the codebase can build. Put data-mock-id="<short-name>" on the elements a person would point at, and say in the mock where its data is invented. Keep a mock\'s sample data in one `<script type="application/json" id="mock-data">` block and render the screen from it. Links inside a mock should be buttons or same-page #anchors; do not navigate with location.hash or to other pages. People comment on a mock; read them with koda_list_mock_comments. When a message lists mock comments, change what each asks with koda_edit_mock, reply to that comment in one line with koda_reply_mock_comment, and set resolve to true when your change answers it. An approved mock is committed at publish as `.nax/features/<feature>/mocks/<slug>.html`; when you write the spec, name that path in each story the mock covers, and say there that the mock\'s data-mock-id attributes are comment anchors and are left out of the code built from it. Near the top of the spec write one line on its own, exactly `UI impact: none` or `UI impact: changes`, with no backticks and nothing after the value.',
     );
   });
 
@@ -329,6 +329,8 @@ describe('the mock tools line (mocks-core)', () => {
     expect(text).not.toContain('styles and components');
     expect(text).not.toContain('.nax/features');
     expect(text).not.toContain('UI impact');
+    // koda #762: a workspace mock is never committed, so nothing is built from it.
+    expect(text).not.toContain('comment anchors');
     expect(text).not.toContain('before the spec');
     expect(lineBeforeSkills(text)).toBe(line);
   });
@@ -389,7 +391,7 @@ describe('brief block placement (S5b US-003)', () => {
 });
 
 describe('mock-publish: where an approved mock ends up', () => {
-  const sentence = 'An approved mock is committed at publish as `.nax/features/<feature>/mocks/<slug>.html`; when you write the spec, name that path in each story the mock covers.';
+  const sentence = 'An approved mock is committed at publish as `.nax/features/<feature>/mocks/<slug>.html`; when you write the spec, name that path in each story the mock covers, and say there that the mock\'s data-mock-id attributes are comment anchors and are left out of the code built from it.';
   // The longest instructions the runner accepts in an assignment (apps/runner assign-parser, INSTRUCTIONS_MAX_CHARS).
   const RUNNER_INSTRUCTIONS_MAX_CHARS = 262_144;
 
