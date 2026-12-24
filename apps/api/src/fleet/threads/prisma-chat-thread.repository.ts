@@ -1401,6 +1401,13 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     if (!canOperate && message.authorUserId !== userId) throw new ForbiddenAppException({}, 'permissions');
   }
 
+  async hasOpenMessage(threadId: string): Promise<boolean> {
+    const open = await this.prisma.client.chatMessage.findFirst({
+      where: { threadId, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES, ...THREAD_QUEUED_INPUT_STATUSES] } }, select: { id: true },
+    });
+    return open !== null;
+  }
+
   async messageStatus(messageId: string): Promise<string | null> {
     const row = await this.prisma.client.chatMessage.findUnique({ where: { id: messageId }, select: { status: true } });
     return row?.status ?? null;

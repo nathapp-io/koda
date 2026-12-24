@@ -34,7 +34,8 @@ function world(count = 2) {
     events: [] as { type: string; threadId: string }[],
   };
   const comments = {
-    openUnsent: vi.fn(async (_p: string, _m: string, limit: number) => state.open.slice(0, limit)),
+    openUnsent: vi.fn(async (_p: string, _m: string, limit: number, by?: { type: string; id: string }) =>
+      state.open.filter(({ author }) => !by || (author.type === by.type && author.id === by.id)).slice(0, limit)),
     markSent: vi.fn(async (ids: string[], messageId: string) => {
       const marking = state.open.filter((row) => ids.includes(row.id)).map((row) => row.id);
       if (marking.length > 0) state.marked = [...state.marked, { ids: marking, messageId }];
@@ -121,7 +122,7 @@ describe('MockCommentSendService', () => {
 
     expect(await service.send(PROJECT, MOCK_ID)).toEqual({ sent: 50, messageId: 'message-1' });
 
-    expect(comments.openUnsent).toHaveBeenCalledWith(PROJECT.id, MOCK_ID, 50);
+    expect(comments.openUnsent).toHaveBeenCalledWith(PROJECT.id, MOCK_ID, 50, undefined);
     expect(run).toHaveBeenCalledTimes(1);
     expect(run).toHaveBeenCalledWith(expect.objectContaining({
       key: 'thread.message.send', variant: 'rest:threads.message', projectId: PROJECT.id,
@@ -133,6 +134,35 @@ describe('MockCommentSendService', () => {
     expect(text).toContain('by "Unknown" (agent:agent-gone): change number 2');
     expect(state.marked).toEqual([{ ids: oldest, messageId: 'message-1' }]);
     expect(state.open).toHaveLength(2);
+  });
+
+  const KL = { type: 'USER', id: 'user-kl' } as const;
+
+  it.each([
+    ['a person', KL, ['comment-01', 'comment-03']],
+    ['an agent', { type: 'AGENT', id: 'agent-gone' } as const, ['comment-02']],
+  ])("sends only %s's own comments with mine, and leaves the others unsent", async (_name, actor, ids) => {
+    const { service, state } = world(3);
+
+    expect(await service.send(PROJECT, MOCK_ID, { mine: true, actor })).toEqual({ sent: ids.length, messageId: 'message-1' });
+
+    expect(state.marked).toEqual([{ ids, messageId: 'message-1' }]);
+    expect(state.open.map((row) => row.id)).toEqual(['comment-01', 'comment-02', 'comment-03'].filter((id) => !ids.includes(id)));
+  });
+
+  it('sends everyone\'s comments when mine is false', async () => {
+    const { service } = world();
+
+    expect(await service.send(PROJECT, MOCK_ID, { mine: false, actor: KL })).toMatchObject({ sent: 2 });
+  });
+
+  it('answers mocks.nothingToSend with mine when the caller has no unsent comment', async () => {
+    const { service, run } = world();
+
+    await expect(service.send(PROJECT, MOCK_ID, { mine: true, actor: { type: 'USER', id: 'user-mei' } }))
+      .rejects.toMatchObject({ prefix: 'mocks.nothingToSend' });
+
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('says how many replies each comment has', async () => {

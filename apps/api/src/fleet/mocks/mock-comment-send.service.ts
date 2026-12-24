@@ -14,6 +14,7 @@ import { MOCK_COMMENT_LIMITS, composeSendText } from './mock-comment-rules';
 import { MockCommentsService, type UnsentCommentView } from './mock-comments.service';
 import { MockReadService } from './mock-read.service';
 import { MockException } from './mock.exception';
+import type { Actor } from './mocks.service';
 
 /** Messages tried for one call, each but the first replacing one that was discarded or errored. */
 const SEND_ATTEMPTS = 10;
@@ -22,6 +23,8 @@ const UNKNOWN_NAME = 'Unknown';
 
 type SendingProject = { id: string; slug: string };
 type SendResult = { sent: number; messageId: string };
+/** `mine` narrows the send to the comments `actor` wrote. */
+type SendOptions = { mine: boolean; actor: Actor };
 type ComposedComment = Pick<UnsentCommentView, 'id' | 'sendSeq'>;
 
 /**
@@ -49,15 +52,16 @@ export class MockCommentSendService {
     @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: Pick<ChatThreadRepository, 'threadGate' | 'messageStatus'>,
   ) {}
 
-  send(project: SendingProject, mockId: string): Promise<SendResult> {
-    return this.sends.run(mockId, () => this.sendUnsent(project, mockId));
+  send(project: SendingProject, mockId: string, options?: SendOptions): Promise<SendResult> {
+    const author = options?.mine ? options.actor : undefined;
+    return this.sends.run(mockId, () => this.sendUnsent(project, mockId, author));
   }
 
-  private async sendUnsent(project: SendingProject, mockId: string): Promise<SendResult> {
+  private async sendUnsent(project: SendingProject, mockId: string, author?: Actor): Promise<SendResult> {
     const mock = await this.reads.get(project.id, mockId);
     if (mock.status === 'ARCHIVED') throw new MockException(409, 'mocks.archived');
     if (mock.threadArchived) throw new ConflictAppException({}, 'threads.archived');
-    const open = await this.comments.openUnsent(project.id, mockId, MOCK_COMMENT_LIMITS.sendMax);
+    const open = await this.comments.openUnsent(project.id, mockId, MOCK_COMMENT_LIMITS.sendMax, author);
     if (open.length === 0) throw new MockException(409, 'mocks.nothingToSend');
 
     const text = composeSendText(mock, await this.authored(open));

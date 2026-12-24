@@ -40,6 +40,9 @@ export type NewMockComment = Pick<
   'mockId' | 'version' | 'parentId' | 'authorType' | 'authorId' | 'body' | 'anchor'
 >;
 
+/** One author, by both columns: an `ASSISTANT` row carries a person's id and is not that person's. */
+export type MockCommentAuthor = { type: string; id: string };
+
 export type MockCommentChanges = Partial<
   Pick<
     MockCommentRecord,
@@ -60,8 +63,8 @@ export interface MockCommentRepository {
   countLive(mockId: string): Promise<number>;
   /** One row per open comment of those mocks that belong to the project. */
   findOpen(projectId: string, mockIds: readonly string[]): Promise<{ mockId: string; sentAt: Date | null }[]>;
-  /** The open comments not yet sent, oldest first. */
-  listOpenUnsent(mockId: string, limit: number): Promise<MockCommentWithReplies[]>;
+  /** The open comments not yet sent, oldest first; with `author`, only those that author wrote. */
+  listOpenUnsent(mockId: string, limit: number, author?: MockCommentAuthor): Promise<MockCommentWithReplies[]>;
   /** Records the held send on those not sent. */
   markPending(commentIds: readonly string[], sendId: string): Promise<void>;
   /** Marks the unsent comments of that thread's mocks that wait on the send, and answers how many that was. */

@@ -4,6 +4,7 @@ import { readPrincipalNames } from '../../common/utils/event-labels';
 import type { MockComment as MockCommentRow, PrismaClient } from '../../generated/prisma/client';
 import type { MockAnchor } from './mock-comment-rules';
 import type {
+  MockCommentAuthor,
   MockCommentChanges,
   MockCommentRecord,
   MockCommentRepository,
@@ -66,9 +67,9 @@ export class PrismaMockCommentRepository implements MockCommentRepository {
     });
   }
 
-  async listOpenUnsent(mockId: string, limit: number): Promise<MockCommentWithReplies[]> {
+  async listOpenUnsent(mockId: string, limit: number, author?: MockCommentAuthor): Promise<MockCommentWithReplies[]> {
     const rows = await this.db.mockComment.findMany({
-      where: { ...OPEN, mockId, sentAt: null },
+      where: { ...OPEN, mockId, sentAt: null, ...(author && { authorType: author.type, authorId: author.id }) },
       include: WITH_REPLIES,
       orderBy: OLDEST_FIRST,
       take: limit,

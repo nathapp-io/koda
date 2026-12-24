@@ -209,10 +209,10 @@ export class MockCommentsService {
     return this.comments.findPrincipalNames(ids);
   }
 
-  /** The open comments not yet sent to the agent, oldest first. */
-  async openUnsent(projectId: string, mockId: string, limit: number): Promise<UnsentCommentView[]> {
+  /** The open comments not yet sent to the agent, oldest first; with `author`, only that author's. */
+  async openUnsent(projectId: string, mockId: string, limit: number, author?: CommentActor): Promise<UnsentCommentView[]> {
     await this.mocks.get(projectId, mockId);
-    const rows = await this.comments.listOpenUnsent(mockId, limit);
+    const rows = await this.comments.listOpenUnsent(mockId, limit, author);
     return rows.map((row) => ({ ...toThreadView(row), sendSeq: row.sendSeq }));
   }
 

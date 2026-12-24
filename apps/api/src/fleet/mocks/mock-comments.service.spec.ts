@@ -62,8 +62,9 @@ class FakeComments implements MockCommentRepository {
       .filter((mockId) => this.projectOf(mockId) === projectId)
       .flatMap((mockId) => this.open(mockId).map((row) => ({ mockId, sentAt: row.sentAt })));
   }
-  async listOpenUnsent(mockId: string, limit: number) {
-    return this.open(mockId).filter((row) => row.sentAt === null).slice(0, limit).map((row) => this.withReplies(row));
+  async listOpenUnsent(mockId: string, limit: number, by?: { type: string; id: string }) {
+    return this.open(mockId).filter((row) => row.sentAt === null)
+      .filter((row) => !by || (row.authorType === by.type && row.authorId === by.id)).slice(0, limit).map((row) => this.withReplies(row));
   }
   async markSent(commentIds: readonly string[], sentMessageId: string, sentAt: Date) {
     this.rows = this.rows.map((row) =>
@@ -424,6 +425,14 @@ describe('MockCommentsService', () => {
     ]));
     expect(repo.rows[0]).toMatchObject({ sentAt: at, sentMessageId: 'message-1' });
     expect((await svc.openUnsent('project-1', 'mock-1', 10)).map((c) => c.id)).toEqual([unsent.id]);
+  });
+
+  it("narrows openUnsent to one author's own comments before the limit, never the assistant's under their id", async () => {
+    await svc.create(MEI, 'project-1', 'mock-1', { version: 1, body: 'theirs' });
+    await svc.create({ type: 'ASSISTANT', id: KL.id }, 'project-1', 'mock-1', { version: 1, body: 'assistant' });
+    const mine = await add('mine');
+
+    expect((await svc.openUnsent('project-1', 'mock-1', 1, KL)).map((c) => c.id)).toEqual([mine.id]);
   });
 
   it('answers openUnsent oldest first, at most the limit', async () => {

@@ -61,6 +61,40 @@ describe('MockReadService approval', () => {
   });
 });
 
+describe('MockReadService threadTurnOpen', () => {
+  const summary = {
+    id: 'm1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: 1, threadId: 't1', ticketId: null,
+    updatedAt: new Date(), versions: [], approvedVersion: null, approvedAt: null, approvedBy: null, targetRepoIds: [],
+  };
+
+  const setup = (open: boolean) => {
+    const mocks = createMock<MocksService>();
+    const comments = createMock<MockCommentsService>();
+    const threads = createMock<ChatThreadRepository>();
+    mocks.get.mockResolvedValue(summary);
+    mocks.listForThread.mockResolvedValue([summary]);
+    comments.counts.mockResolvedValue(new Map());
+    threads.get.mockResolvedValue({ status: 'OPEN' } as never);
+    threads.hasOpenMessage.mockResolvedValue(open);
+    return { threads, reads: new MockReadService(mocks, comments, threads) };
+  };
+
+  it.each([true, false])('says %s as the thread has an open message or not', async (open) => {
+    const { threads, reads } = setup(open);
+
+    expect((await reads.get('p1', 'm1')).threadTurnOpen).toBe(open);
+    expect(threads.hasOpenMessage).toHaveBeenCalledTimes(1);
+    expect(threads.hasOpenMessage).toHaveBeenCalledWith('t1');
+  });
+
+  it('answers false for a list, without a read per mock', async () => {
+    const { threads, reads } = setup(true);
+
+    expect((await reads.listForThread('p1', 't1')).map((mock) => mock.threadTurnOpen)).toEqual([false]);
+    expect(threads.hasOpenMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe('MockReadService.listForProject', () => {
   const updatedAt = new Date();
   const row = {

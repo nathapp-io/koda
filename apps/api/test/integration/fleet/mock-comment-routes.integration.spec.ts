@@ -279,6 +279,27 @@ describeIntegration('mock comment routes (PG)', () => {
     expect([...after.many.values()].map((mock) => mock.threadArchived)).toEqual([true, true]);
   });
 
+  it("says on one mock whether its thread has an open turn, and never on the thread's list", async () => {
+    let seq = 0;
+    const message = (status: string) => prisma.chatMessage.create({
+      data: { threadId, seq: ++seq, role: 'user', status, content: 'work', clientMessageId: `turn-${seq}` },
+    });
+    const one = async () => data<{ threadTurnOpen: boolean }>(await request(server).get(base()).set(as()).expect(200));
+    await message('complete');
+    expect(await one()).toMatchObject({ threadTurnOpen: false });
+
+    for (const status of ['pending', 'streaming', 'steering', 'waiting']) {
+      const { id } = await message(status);
+      expect([status, (await one()).threadTurnOpen]).toEqual([status, true]);
+      const many = data<{ threadTurnOpen: boolean }[]>(
+        await request(server).get(`/api/projects/web/threads/${threadId}/mocks`).set(as()).expect(200),
+      );
+      expect(many.map((mock) => mock.threadTurnOpen)).toEqual([false]);
+      await prisma.chatMessage.update({ where: { id }, data: { status: 'complete' } });
+    }
+    expect(await one()).toMatchObject({ threadTurnOpen: false });
+  });
+
   describe('POST comments/send', () => {
     let previousThreadsEnabled: boolean;
     let senderAgent: { id: string; apiKey: string };
@@ -514,6 +535,62 @@ describeIntegration('mock comment routes (PG)', () => {
 
         expect(await marks(comment.id)).toEqual([true, first.messageId, 0]);
       });
+    });
+
+    const sendWith = (body: object | undefined, token?: string) => {
+      const call = request(server).post(`${comments()}/send`).set(as(token));
+      return body === undefined ? call : call.send(body);
+    };
+
+    it("sends only the caller's comments with mine, and a later plain send carries the other's", async () => {
+      // Both sends are the dev's: another principal could not feed the session the first send starts.
+      const theirs = await add({ body: 'Mei asks for red' }, meiToken);
+      const mine = await add({ body: 'Make it blue' });
+
+      const result = data<{ sent: number; messageId: string }>(await sendWith({ mine: true }).expect(200));
+
+      const [message, ...rest] = await messages();
+      expect(rest).toEqual([]);
+      expect(result).toEqual({ sent: 1, messageId: message.id });
+      expect(message.content).toContain('Make it blue');
+      expect(message.content).not.toContain('Mei asks for red');
+      expect((await rows()).map((row) => [row.id, row.sentMessageId])).toEqual([[theirs.id, null], [mine.id, message.id]]);
+      expect((await sendWith({ mine: true }).expect(409)).body.message).toContain('no open comments to send');
+
+      const later = data<{ sent: number; messageId: string }>(await sendWith(undefined).expect(200));
+
+      expect(later.sent).toBe(1);
+      expect((await prisma.chatMessage.findUniqueOrThrow({ where: { id: later.messageId } })).content)
+        .toContain('Mei asks for red');
+    });
+
+    it("takes an agent's own comments with mine", async () => {
+      await add({ body: 'from a person' });
+      const own = await add({ body: 'from the agent' }, senderAgent.apiKey);
+
+      expect(data(await sendWith({ mine: true }, senderAgent.apiKey).expect(200))).toMatchObject({ sent: 1 });
+
+      expect((await rows()).filter((row) => row.sentAt !== null).map((row) => row.id)).toEqual([own.id]);
+    });
+
+    it.each([undefined, {}, { mine: false }])('sends everyone\'s comments with the body %j', async (body) => {
+      await add({ body: 'first' }, meiToken);
+      await add({ body: 'second' });
+
+      expect(data(await sendWith(body).expect(200))).toMatchObject({ sent: 2 });
+    });
+
+    it('answers 400 mocks.input for a mine that is not a boolean, and sends nothing', async () => {
+      await add();
+
+      for (const mine of ['true', 'false', 1, 0, null, {}, []]) {
+        const res = await sendWith({ mine });
+        expect([mine, res.status]).toEqual([mine, 400]);
+        expect(res.body.message).toContain('Invalid mock request: mine');
+      }
+
+      expect(await messages()).toEqual([]);
+      expect(await unmarked()).toBe(true);
     });
 
     it('answers 404 for a mock of another project', async () => {

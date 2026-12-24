@@ -60,6 +60,8 @@ export class MockDto {
   unsentComments: number;
   @ApiProperty({ description: "True when the mock's thread is archived" })
   threadArchived: boolean;
+  @ApiProperty({ description: 'True on one mock when its thread has a message in a turn or queued for one; always false in a list' })
+  threadTurnOpen: boolean;
 }
 
 /** One mock of the project's list: no versions and no HTML. */

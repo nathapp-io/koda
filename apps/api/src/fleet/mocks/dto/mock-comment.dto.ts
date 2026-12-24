@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ValidationAppException } from '@nathapp/nestjs-common';
 import { Allow, IsBoolean, IsInt, IsString, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 /** Where on a mock version a comment is pinned. */
@@ -95,6 +96,20 @@ export class MockCommentDto {
   deleted: boolean;
   @ApiProperty({ type: () => [MockCommentDto], description: 'Oldest first; empty for a reply' })
   replies: MockCommentDto[];
+}
+
+export class SendMockCommentsDto {
+  // `unknown`: `parseSendMine` refuses a non-boolean under the mocks' own key.
+  @ApiPropertyOptional({ type: Boolean, description: "True sends only the caller's own comments" })
+  @Allow()
+  mine?: unknown;
+}
+
+/** Whether a send asks for the caller's comments only; absent is no. */
+export function parseSendMine(raw: unknown): boolean {
+  if (raw === undefined) return false;
+  if (typeof raw === 'boolean') return raw;
+  throw new ValidationAppException({ reason: 'mine' }, 'mocks.input');
 }
 
 export class SendMockCommentsResultDto {

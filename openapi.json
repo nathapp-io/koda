@@ -18549,6 +18549,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMockCommentsDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -18577,6 +18587,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "mocks.input: mine is not a boolean"
           },
           "403": {
             "description": "Project membership, mock.comment or thread.message.send is missing, or the caller may not send into this thread"
@@ -35465,6 +35478,10 @@
           "threadArchived": {
             "type": "boolean",
             "description": "True when the mock's thread is archived"
+          },
+          "threadTurnOpen": {
+            "type": "boolean",
+            "description": "True on one mock when its thread has a message in a turn or queued for one; always false in a list"
           }
         },
         "required": [
@@ -35483,7 +35500,8 @@
           "versions",
           "openComments",
           "unsentComments",
-          "threadArchived"
+          "threadArchived",
+          "threadTurnOpen"
         ]
       },
       "MockListItemDto": {
@@ -35776,6 +35794,15 @@
           "version",
           "body"
         ]
+      },
+      "SendMockCommentsDto": {
+        "type": "object",
+        "properties": {
+          "mine": {
+            "type": "boolean",
+            "description": "True sends only the caller's own comments"
+          }
+        }
       },
       "SendMockCommentsResultDto": {
         "type": "object",
