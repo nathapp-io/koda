@@ -1,2 +1,0 @@
-# API spec files that do not pass `tsc -p tsconfig.spec.json` yet. Read by scripts/type-check-spec.ts.
-# Fix a file, then take it off this list: `bun run type-check:spec --update`. Never add a file by hand.
