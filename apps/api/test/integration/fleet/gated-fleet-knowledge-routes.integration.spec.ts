@@ -1,3 +1,4 @@
+import type { MockInstance } from 'vitest';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import knowledge from '../../../src/i18n/en/knowledge.json';
@@ -19,7 +20,7 @@ describeIntegration('gated fleet knowledge routes', () => {
   let world: FleetHttpWorld;
   let agent: Awaited<ReturnType<typeof seedFleetHttpAgent>>;
   let enabledBefore: boolean;
-  let enqueue: ReturnType<typeof vi.spyOn<KnowledgeIndexQueue, 'enqueue'>>;
+  let enqueue: MockInstance<KnowledgeIndexQueue['enqueue']>;
   const config = () => app.get<IFleetConfig>(FLEET_CFG);
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const reindex = (token = agent.apiKey) => request(app.getHttpServer()).post(`/api/projects/web/knowledge/repos/${world.repoId}/reindex`).set(auth(token));

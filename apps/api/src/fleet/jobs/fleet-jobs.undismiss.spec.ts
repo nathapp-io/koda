@@ -1,6 +1,7 @@
 import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { FleetJobsService } from './fleet-jobs.service';
 import type { FleetJobRecord } from './domain/fleet-job.domain';
+import type { AuditRecorder } from '../../audit/audit-recorder.service';
 
 describe('FleetJobsService.undismiss (US-006)', () => {
   const now = new Date('2026-12-01T10:00:00.000Z');
@@ -30,7 +31,7 @@ describe('FleetJobsService.undismiss (US-006)', () => {
       lockById: vi.fn(async () => current),
       update: vi.fn(async (_id: string, patch: Record<string, unknown>) => ({ ...current, ...patch })),
     };
-    const audit = { record: vi.fn(async () => { expect(inside).toBe(true); }) };
+    const audit = { record: vi.fn(async (..._args: Parameters<AuditRecorder['record']>) => { expect(inside).toBe(true); }) };
     const approvals = { countPendingByJob: vi.fn().mockResolvedValue(new Map()) };
     const tickets = { forJob: vi.fn().mockResolvedValue([]) };
     const tx = {

@@ -2,6 +2,7 @@ import { FleetCommandType, FleetJobState } from '../../common/enums';
 import { kodaToolDescriptorsFor } from '../assistant/koda-tool-descriptors';
 import type { FleetRepoRef, PlacementRunnerRow } from './domain/fleet-job.domain';
 import { PlacementService } from './placement.service';
+import type { IFleetJobRepository } from './domain/fleet-job.domain';
 
 /**
  * US-003 (1c-b-D7): placement lists the project's repositories in a PROJECT SESSION ASSIGN, but only for a runner that
@@ -53,7 +54,7 @@ function fixture(kind: 'REPO' | 'PROJECT' | 'WORKSPACE', runners: PlacementRunne
     findQueuedPage: vi.fn(async () => [{ id: 'j1', queuedAt: NOW }]),
     findThreadAssign: vi.fn(async () => threadAssign(kind)),
     findProjectRepos: vi.fn(async () => repos),
-    createCommand: vi.fn(async () => ({})),
+    createCommand: vi.fn(async (..._args: Parameters<IFleetJobRepository['createCommand']>) => ({})),
     casAssign: vi.fn(async () => 1),
     findById: vi.fn(async () => job),
     pinThreadRunner: vi.fn(async () => undefined),
@@ -66,11 +67,11 @@ function fixture(kind: 'REPO' | 'PROJECT' | 'WORKSPACE', runners: PlacementRunne
     { snapshot: vi.fn(async () => ({ runnerPaused: () => false, match: () => null })) } as never,
     { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) } as never,
     { threadsEnabled: true, runnerOfflineSec: 90 } as never,
-    { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never,
+    { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never, {} as never, {} as never,
   );
   /** The thread block of the one ASSIGN command the service queued. */
   const assignThread = (): Record<string, unknown> => {
-    const call = repo.createCommand.mock.calls.find(([c]: [{ type: FleetCommandType }]) => c.type === FleetCommandType.ASSIGN);
+    const call = repo.createCommand.mock.calls.find(([c]) => c.type === FleetCommandType.ASSIGN);
     expect(call).toBeDefined();
     return ((call as unknown as [{ payload: { thread: Record<string, unknown> } }])[0].payload.thread);
   };

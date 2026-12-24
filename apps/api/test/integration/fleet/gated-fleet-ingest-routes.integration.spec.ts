@@ -1,3 +1,4 @@
+import type { MockInstance } from 'vitest';
 import request from 'supertest';
 import permissions from '../../../src/i18n/en/permissions.json';
 import type { NathApplication } from '@nathapp/nestjs-app';
@@ -21,7 +22,7 @@ describeIntegration('gated fleet ingest routes', () => {
   let stranger: Awaited<ReturnType<typeof seedFleetHttpAgent>>;
   let jobId: string;
   let artifactId: string;
-  let kick: ReturnType<typeof vi.spyOn<BundleIngestService, 'kick'>>;
+  let kick: MockInstance<BundleIngestService['kick']>;
   const server = () => app.getHttpServer();
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const post = (path: string, token = agent.apiKey) => request(server()).post(`/api/fleet/ingest/${path}`).set(auth(token));

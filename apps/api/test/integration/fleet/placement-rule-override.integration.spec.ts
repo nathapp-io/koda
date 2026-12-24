@@ -87,7 +87,7 @@ describeIntegration('fleet job rule override at assignment (PG, US-008)', () => 
   const assignPayload = async (jobId: string): Promise<AssignPayload> => {
     const commands = await assignFor(jobId);
     expect(commands).toHaveLength(1);
-    return commands[0].payload as AssignPayload;
+    return commands[0].payload as unknown as AssignPayload;
   };
   /** The ASSIGN a runner was handed for a job in a sync answer. */
   const assignOf = (res: SyncResponse, jobId: string): FleetCommandOut => {

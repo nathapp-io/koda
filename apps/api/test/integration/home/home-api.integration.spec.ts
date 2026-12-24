@@ -29,7 +29,7 @@ interface HomeSnapshot {
     jobs: Array<{ id: string; state: string; reason: string; pendingApprovals: number; threadTitle: string | null; canDismiss: boolean }>;
     jobsTotal: number;
   };
-  projects: Array<{ slug: string; openTickets: number; attentionJobs: number }>;
+  projects: Array<{ id: string; slug: string; openTickets: number; attentionJobs: number }>;
   activity: Array<{ eventType: string; projectSlug: string; action: string; actorName: string | null; ticketRef: string | null; ticketTitle: string | null; ticketDeleted: boolean }>;
 }
 

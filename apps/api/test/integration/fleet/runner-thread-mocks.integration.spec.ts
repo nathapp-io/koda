@@ -17,6 +17,7 @@ import { fixtureDb, withTestActor } from '../../helpers/action-context';
 import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { enrollRunner, FLEET_CAPS, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 const TIMEOUT = 120_000;
@@ -36,7 +37,7 @@ describeIntegration('runner thread mock read (PG, mock-publish)', () => {
   let seq = 0;
   const savedArtifactDir = process.env['FLEET_ARTIFACT_DIR'];
   const savedThreadsEnabled = process.env['FLEET_THREADS_ENABLED'];
-  const THREAD_CAPS = {
+  const THREAD_CAPS: RunnerCapabilities = {
     ...FLEET_CAPS, threadWrite: true, projectThreads: true, workspaceThreads: true, threadModes: true,
     threadBackends: { native: ['m1'], acp: [] },
   };

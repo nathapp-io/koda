@@ -16,7 +16,7 @@ import { join } from 'path';
 import { ModulesContainer } from '@nestjs/core';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import request from 'supertest';
-import type { PrismaClient } from '../../../src/generated/prisma/client';
+import type { Prisma, PrismaClient } from '../../../src/generated/prisma/client';
 import { AssistantToolRegistry } from '../../../src/fleet/assistant/assistant-tool.registry';
 import { collectPermissionDeclarations, findContractViolations } from '../../../src/permissions/test-helpers/permission-contract';
 import { expectGuardActive, fixtureDb } from '../../helpers/action-context';
@@ -87,7 +87,7 @@ describeIntegration('thread image upload (PG, thread-images US-004)', () => {
   };
 
   /** The columns an upload writes, for the rows a case seeds itself. */
-  const seedRow = (uploaderId: string, over: Record<string, unknown> = {}): Record<string, unknown> => {
+  const seedRow = (uploaderId: string, over: Partial<Prisma.ChatImageCreateManyInput> = {}): Prisma.ChatImageCreateManyInput => {
     seedCounter += 1;
     const id = `seed${seedCounter}${Date.now().toString(36)}`;
     return {

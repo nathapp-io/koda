@@ -10,7 +10,7 @@ const job = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
   startedAt: null, finishedAt: null, cancelRequestedAt: null, naxRunId: null, naxLogRunId: null, naxCostRunId: null,
   progress: null, currentStoryId: null, currentPhase: null, costSpentUsd: '0', costCarriedUsd: '0', firstStartedAt: null, cancelReason: null, scheduleId: null, coalescedCount: 0, scheduleCountedAt: null, lastHeartbeatAt: null, finishResult: null,
   escalationReason: null, exitCode: null, resultBranch: null, resultSha: null, resultPrUrl: null, wipPush: null, stories: null, storiesTruncated: false, postRun: null, configResult: null, eventSeq: 0,
-  ackedRunnerSeq: 0, attributedAt: null, updatedAt: NOW, ...over,
+  ackedRunnerSeq: 0, attributedAt: null, updatedAt: NOW, workflow: null, ...over,
 });
 
 describe('JobTransitionsService', () => {

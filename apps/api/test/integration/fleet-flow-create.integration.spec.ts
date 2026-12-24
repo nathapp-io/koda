@@ -7,7 +7,7 @@ import { FleetFlowsService, type CreateFlowInput, type FlowCreator } from '../..
 import { FleetFlowDto } from '../../src/fleet/flows/dto/fleet-flow.dto';
 import { FleetReposService } from '../../src/fleet/repos/fleet-repos.service';
 import { ThreadsService } from '../../src/fleet/threads/threads.service';
-import type { ChatThreadRecord } from '../../src/fleet/threads/domain/chat-thread.domain';
+import type { FlowThreadRecord } from '../../src/fleet/threads/domain/chat-thread.domain';
 import { fixtureDb, withTestActor } from '../helpers/action-context';
 import { insertRunner, seedFleetBase } from '../helpers/fleet-fixtures';
 import { bootHttpApp } from '../helpers/http-app';
@@ -152,7 +152,7 @@ describeDb('FleetFlowsService.create', () => {
 
     expect(lock).toHaveBeenCalledTimes(1);
     expect(lock).toHaveBeenCalledWith(projectId, row.id);
-    const locked = await (lock.mock.results[0]?.value as Promise<ChatThreadRecord>);
+    const locked = await (lock.mock.results[0]?.value as Promise<FlowThreadRecord>);
     // AC-11 contract: `publishedSha` is the thread's publish record, `runnerId` the pinned runner.
     expect(flow).toMatchObject({
       entry: 'THREAD', threadId: row.id, repoId,

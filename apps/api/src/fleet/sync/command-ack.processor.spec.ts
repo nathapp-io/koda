@@ -18,7 +18,7 @@ const runningJob: FleetJobRecord = {
   costCarriedUsd: '0', firstStartedAt: NOW, cancelReason: null, scheduleId: null, coalescedCount: 0, scheduleCountedAt: null,
   lastHeartbeatAt: null, finishResult: null, escalationReason: null, exitCode: null, resultBranch: null, resultSha: null,
   resultPrUrl: null, wipPush: null, stories: null, storiesTruncated: false, postRun: null, configResult: null, eventSeq: 0, ackedRunnerSeq: 0, attributedAt: null,
-  updatedAt: NOW,
+  updatedAt: NOW, workflow: null,
 };
 
 const command = (over: Partial<FleetCommandRecord> = {}): FleetCommandRecord => ({
@@ -32,7 +32,7 @@ function makeProcessor(commandRecord: FleetCommandRecord) {
   const repo = {
     findCommand: vi.fn(async () => cmd),
     lockById: vi.fn(async () => job),
-    ackCommand: vi.fn(async () => true),
+    ackCommand: vi.fn(async (_id: string, _result: string) => true),
     findRunnerHeld: vi.fn(async () => []),
     findPendingCommand: vi.fn(async () => null),
     update: vi.fn(),

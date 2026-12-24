@@ -38,9 +38,9 @@ const record: ChatThreadRecord = {
   backend: { kind: 'native', model: 'm1' }, status: 'ACTIVE', archivedAt: null, skills: [],
   maxCostUsd: '5', costUsd: '0', tokens: null, specPath: '.nax/features/auth/spec.md', pendingQuestion: null,
   session: null, lastActivityAt: new Date('2026-10-01T00:00:00.000Z'), createdAt: new Date('2026-10-01T00:00:00.000Z'),
-  activeJob: null, writtenPaths: [], publishedSha: null, specPublished: false, preApproval: null, lastWrite: null,
+  activeJob: null, preApproval: null, pendingApprovals: [],
   // thread-grow-in-place US-002: a thread read carries its worktrees; this fixture is a REPO thread with none seeded.
-  worktrees: [{ id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'auth', baseRef: 'main', specPath: '.nax/features/auth/spec.md', writtenPaths: [], publishedSha: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null, prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null, prState: null, removedAt: null, removedReason: null, unpublished: false, mocksAhead: false, mockSkipReason: null, uiMockGap: null, mockRefsUnnamed: [], createdAt: new Date('2026-10-01T00:00:00.000Z'), updatedAt: new Date('2026-10-01T00:00:00.000Z') }],
+  worktrees: [{ id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'auth', baseRef: 'main', specPath: '.nax/features/auth/spec.md', writtenPaths: [], publishedSha: null, specPublished: true, lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null, prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null, prState: null, removedAt: null, removedReason: null, unpublished: false, mocksAhead: false, mockSkipReason: null, uiMockGap: null, mockRefsUnnamed: [], createdAt: new Date('2026-10-01T00:00:00.000Z'), updatedAt: new Date('2026-10-01T00:00:00.000Z'), specRefusal: null }],
 };
 
 describe('ThreadsService.prepareSendMessage', () => {
@@ -799,7 +799,7 @@ describe('ThreadsService.sendMessage repository context (S5b US-003)', () => {
   const message: ChatMessageRecord = {
     id: 'm1', seq: 1, jobId: 'j1', turnId: 'j1', role: 'user', authorUserId: 'u1', clientMessageId: 'c1',
     content: 'hi', toolSummary: null, status: 'pending', errorReason: null, usage: null, costUsd: null,
-    costSource: null, createdAt: new Date('2026-10-01T00:00:00.000Z'),
+    costSource: null, createdAt: new Date('2026-10-01T00:00:00.000Z'), images: [],
   };
 
   /**
@@ -883,7 +883,7 @@ describe('ThreadsService canOperate (US-002)', () => {
   const message: ChatMessageRecord = {
     id: 'm1', seq: 1, jobId: 'j1', turnId: 'j1', role: 'user', authorUserId: 'u1', clientMessageId: 'c1',
     content: 'hi', toolSummary: null, status: 'pending', errorReason: null, usage: null, costUsd: null,
-    costSource: null, createdAt: new Date('2026-10-01T00:00:00.000Z'),
+    costSource: null, createdAt: new Date('2026-10-01T00:00:00.000Z'), images: [],
   };
 
   const serviceFor = (threads: Partial<ChatThreadRepository>) => new ThreadsService(

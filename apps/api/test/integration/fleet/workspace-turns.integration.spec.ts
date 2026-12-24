@@ -146,7 +146,7 @@ describeDb('workspace turns and archive', () => {
     // that cannot host it. #436: the send is, so it answers 409 and writes no job.
     const thread = await create();
     await prisma.runner.updateMany({ data: { enabled: false } });
-    const runner = await insertRunner(prisma, { capabilities: { ...FLEET_CAPS, projectThreads: true, workspaceThreads: false, threadBackends: { native: ['m1'], acp: [] } } });
+    const runner = await insertRunner(prisma, { capabilities: { ...FLEET_CAPS, projectThreads: true, threadBackends: { native: ['m1'], acp: [] } } });
     await prisma.runner.update({ where: { id: runner.id }, data: { protocolVersion: 4, threadCapacity: 2 } });
     try {
       await send(thread.id).expect(409);

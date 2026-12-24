@@ -18,6 +18,7 @@ import { fixtureDb, withTestActor } from '../../helpers/action-context';
 import { bootHttpApp } from '../../helpers/http-app';
 import { FLEET_CAPS, insertRunner, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -37,7 +38,7 @@ describeIntegration('thread waiting recovery (PG, pre-release-fixes US-001)', ()
   let seq = 0;
 
   // A native thread backend, project and workspace threads, no threadSteer.
-  const THREAD_CAPS = {
+  const THREAD_CAPS: RunnerCapabilities = {
     ...FLEET_CAPS, threadWrite: true, projectThreads: true, workspaceThreads: true, threadModes: true,
     threadBackends: { native: ['m1'], acp: [] },
   };

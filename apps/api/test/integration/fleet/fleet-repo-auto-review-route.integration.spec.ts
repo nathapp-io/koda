@@ -48,7 +48,7 @@ describeIntegration('fleet repo auto-review route (PG)', () => {
   let seq = 0;
   const server = () => app.getHttpServer();
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
-  const patch = (id: string, body: unknown, token?: string) =>
+  const patch = (id: string, body: object, token?: string) =>
     request(server()).patch(`/api/fleet/repos/${id}/auto-review`).set(auth(token ?? world.tokens.root)).send(body);
 
   /** A fresh GitHub repo on the seeded project, so no case reads a row another case wrote. */

@@ -9,7 +9,7 @@ const user: KodaPrincipal = {
 } as KodaPrincipal;
 
 const agent: KodaPrincipal = {
-  actorType: 'agent', id: 'a1', sub: 'a1', slug: 'bot', status: 'ACTIVE', agentRoles: [], capabilities: [],
+  actorType: 'agent', id: 'a1', sub: 'a1', slug: 'bot', status: 'ACTIVE', capabilities: [],
   name: 'bot', blacklisted: false, revoked: false, authorities: [],
 } as KodaPrincipal;
 

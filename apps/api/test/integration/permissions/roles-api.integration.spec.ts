@@ -526,6 +526,10 @@ describeIntegration('roles API (US-005)', () => {
       id: user.id,
       role: 'MEMBER',
       email: user.email,
+      name: 'Test',
+      blacklisted: false,
+      revoked: false,
+      authorities: [],
     };
     const created = await postRole(ownerToken, {
       key: 'qa-live',

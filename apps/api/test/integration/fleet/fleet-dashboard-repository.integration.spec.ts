@@ -15,6 +15,9 @@ import { expectGuardActive, fixtureDb } from '../../helpers/action-context';
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 
+/** Nobody in these cases dismissed a job, so any viewer reads the same rows. */
+const VIEWER = 'viewer';
+
 describeIntegration('fleet dashboard repository (PG)', () => {
   let app: NathApplication;
   let prisma: PrismaClient;
@@ -65,14 +68,14 @@ describeIntegration('fleet dashboard repository (PG)', () => {
     const running = await job(web, { state: 'RUNNING', runnerId, queuedAt: minutesAgo(30), costSpentUsd: new Prisma.Decimal('0.125'), stories: [{ id: 'US-1', title: 't', status: 'passed', attempts: 1, dependsOn: [] }] as unknown as Prisma.InputJsonValue });
     const queued = await job(ops, { queuedAt: minutesAgo(20) });
     await job(gone, { queuedAt: minutesAgo(40) });
-    const all = await repo.findActiveJobs({ kind: 'global' }, 10);
+    const all = await repo.findActiveJobs({ kind: 'global' }, 10, VIEWER);
     expect(all.map((j) => j.id)).toEqual([running.id, queued.id]);
     expect(all[0]).toEqual(expect.objectContaining({
       projectSlug: web.projectSlug, projectDeleted: false, repoOwner: 'acme', provider: 'github', state: 'RUNNING', runnerId,
       costSpentUsd: '0.125', maxCostUsd: '2.5', stories: [expect.objectContaining({ id: 'US-1', status: 'passed' })],
     }));
-    expect((await repo.findActiveJobs({ kind: 'project', projectId: ops.projectId }, 10)).map((j) => j.id)).toEqual([queued.id]);
-    expect(await repo.findActiveJobs({ kind: 'global' }, 1)).toHaveLength(1);
+    expect((await repo.findActiveJobs({ kind: 'project', projectId: ops.projectId }, 10, VIEWER)).map((j) => j.id)).toEqual([queued.id]);
+    expect(await repo.findActiveJobs({ kind: 'global' }, 1, VIEWER)).toHaveLength(1);
   });
 
   it('AC-4 and AC-5: active THREAD jobs expose their thread title while RUN jobs without a thread return null', async () => {
@@ -82,7 +85,7 @@ describeIntegration('fleet dashboard repository (PG)', () => {
     const threaded = await job(web, { command: 'THREAD', state: 'RUNNING', runnerId, threadId: thread.id });
     const withoutThread = await job(web, { command: 'RUN', state: 'RUNNING', runnerId });
     try {
-      const rows = await repo.findActiveJobs({ kind: 'project', projectId: web.projectId }, 20);
+      const rows = await repo.findActiveJobs({ kind: 'project', projectId: web.projectId }, 20, VIEWER);
       expect(rows.find((row) => row.id === threaded.id)?.threadTitle).toBe('Triage flaky test');
       expect(rows.find((row) => row.id === withoutThread.id)?.threadTitle).toBeNull();
     } finally {
@@ -97,7 +100,7 @@ describeIntegration('fleet dashboard repository (PG)', () => {
     });
     const finished = await job(web, { command: 'THREAD', state: 'COMPLETED', finishedAt: minutesAgo(5), threadId: thread.id });
     try {
-      const rows = await repo.findRecentJobs({ kind: 'project', projectId: web.projectId }, minutesAgo(60), 20);
+      const rows = await repo.findRecentJobs({ kind: 'project', projectId: web.projectId }, minutesAgo(60), 20, VIEWER);
       expect(rows.find((row) => row.id === finished.id)?.threadTitle).toBe('Finished thread title');
     } finally {
       await prisma.fleetJob.delete({ where: { id: finished.id } });
@@ -136,7 +139,7 @@ describeIntegration('fleet dashboard repository (PG)', () => {
     const newer = await job(web, { state: 'COMPLETED', runnerId, finishedAt: minutesAgo(5), resultPrUrl: 'https://x/pr/1' });
     const older = await job(web, { state: 'FAILED', stateReason: 'boom', finishedAt: minutesAgo(50) });
     await job(web, { state: 'COMPLETED', finishedAt: minutesAgo(60 * 25) });
-    const recent = await repo.findRecentJobs({ kind: 'project', projectId: web.projectId }, minutesAgo(60 * 24), 10);
+    const recent = await repo.findRecentJobs({ kind: 'project', projectId: web.projectId }, minutesAgo(60 * 24), 10, VIEWER);
     expect(recent.map((r) => r.id)).toEqual([newer.id, older.id]);
     expect(recent[0]).toEqual(expect.objectContaining({ runnerName: 'b-runner', resultPrUrl: 'https://x/pr/1', repoName: expect.any(String) }));
     expect(recent[1]).toEqual(expect.objectContaining({ runnerName: null, stateReason: 'boom' }));

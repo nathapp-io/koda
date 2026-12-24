@@ -101,7 +101,7 @@ describeIntegration('fleet assistant runner tool route (PG, US-005)', () => {
   const callTool = (
     apiKey: string,
     jobId: string,
-    over: { name?: string; leaseEpoch?: string | number | null; body?: unknown } = {},
+    over: { name?: string; leaseEpoch?: string | number | null; body?: object } = {},
   ) => {
     const epoch = over.leaseEpoch === undefined ? 1 : over.leaseEpoch;
     return request(server)
@@ -337,7 +337,7 @@ describeIntegration('fleet assistant runner tool route (PG, US-005)', () => {
 
     const res = await sync(plain.apiKey, { capabilities: threadCaps({ projectThreads: true }) });
 
-    const thread = assignOf(res, jobId).thread as Record<string, unknown>;
+    const thread = assignOf(res, jobId).thread;
     expect(thread.action).toBe('SESSION');
     expect(thread).not.toHaveProperty('kodaTools');
   });
@@ -360,7 +360,7 @@ describeIntegration('fleet assistant runner tool route (PG, US-005)', () => {
 
     const res = await sync(koda.apiKey, { capabilities: threadCaps({ kodaTools: true }) });
 
-    const thread = assignOf(res, jobId).thread as Record<string, unknown>;
+    const thread = assignOf(res, jobId).thread;
     expect(thread.action).toBe('PUBLISH');
     expect(thread).not.toHaveProperty('kodaTools');
   });

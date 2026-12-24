@@ -1,3 +1,4 @@
+import type { MockInstance } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,7 +36,7 @@ describeDb('review event bundle ingest (PG)', () => {
   let service: FleetReviewEventsService;
   let ingest: BundleIngestService;
   let queue: IBundleIngestRepository;
-  let mintPass: ReturnType<typeof vi.spyOn<ReviewEventMinter, 'run'>>;
+  let mintPass: MockInstance<ReviewEventMinter['run']>;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'koda-review-events-'));

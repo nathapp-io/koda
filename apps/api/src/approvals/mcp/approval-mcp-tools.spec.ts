@@ -79,7 +79,7 @@ describe('ApprovalMcpTools decide (US-013)', () => {
     if (!tool) throw new Error('missing decide registration');
     return tool;
   };
-  const call = (input: unknown) => decisionTool().handler(input);
+  const call = (input: unknown) => decisionTool().handler(input) as Promise<{ content: { text: string }[]; isError?: boolean }>;
   beforeEach(() => {
     list.mockReset(); get.mockReset(); decide.mockReset(); assertMayDecide.mockReset(); run.mockReset(); execute.mockReset();
     get.mockResolvedValue({ request: { projectId: 'p1' } });

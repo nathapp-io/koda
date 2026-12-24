@@ -74,7 +74,6 @@ function agentPrincipal(slug: string): AgentPrincipal {
     name: slug,
     slug,
     status: 'ACTIVE',
-    agentRoles: ['DEVELOPER'],
     capabilities: [],
     blacklisted: false,
     revoked: false,

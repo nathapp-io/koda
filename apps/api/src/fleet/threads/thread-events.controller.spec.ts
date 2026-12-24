@@ -21,7 +21,7 @@ const token = (payload: Record<string, unknown>): string =>
  * JWT is read — so a caller with no token never learns that a token was the next gate.
  */
 describe('ThreadEventsGuard (US-002)', () => {
-  const dev: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'dev@koda.test' };
+  const dev: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'dev@koda.test', name: 'Test', blacklisted: false, revoked: false, authorities: [] };
   let access: { findProjectIdBySlug: ReturnType<typeof vi.fn>; assertProjectMembership: ReturnType<typeof vi.fn> };
   let chatThread: { findFirst: ReturnType<typeof vi.fn> };
   let can: ReturnType<typeof vi.fn>;
@@ -96,7 +96,7 @@ describe('ThreadEventsGuard (US-002)', () => {
  * checked when the stream opened, and a denial or a rejected decision closes the stream.
  */
 describe('ThreadEventsController.events re-checks thread.read (US-008)', () => {
-  const dev: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'dev@koda.test' };
+  const dev: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'dev@koda.test', name: 'Test', blacklisted: false, revoked: false, authorities: [] };
   const fresh = { ...dev, revoked: false };
   const jwtPayload = { sub: 'u', exp: 1_800_000_000 };
   let access: { assertProjectMembership: ReturnType<typeof vi.fn> };

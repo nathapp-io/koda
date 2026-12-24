@@ -193,14 +193,14 @@ describe('RequiresGuard', () => {
   });
 
   it('AC-1: runner principal passes runner.sync without calling PermissionService.can', async () => {
-    const runner: KodaPrincipal = { actorType: 'runner', id: 'r1', runnerName: 'runner', labels: [], enabled: true, capacity: 1 };
+    const runner: KodaPrincipal = { actorType: 'runner', id: 'r1', runnerName: 'runner', labels: [], enabled: true, capacity: 1, name: 'Test', blacklisted: false, revoked: false, authorities: [] };
     await expect(guard.canActivate(contextFor(TestController.prototype.runnerSync, { user: runner }))).resolves.toBe(true);
     expect(can).not.toHaveBeenCalled();
   });
 
   it.each([
     ['AC-2', user],
-    ['AC-3', { actorType: 'agent', id: 'a1', slug: 'agent', status: 'ACTIVE', agentRoles: [], capabilities: [] } as KodaPrincipal],
+    ['AC-3', { actorType: 'agent', id: 'a1', slug: 'agent', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] } as KodaPrincipal],
     ['AC-4', undefined],
   ])('%s: refuses a non-runner principal for runner.sync with permissions 403', async (_ac, principal) => {
     const error = await thrown(() => guard.canActivate(contextFor(TestController.prototype.runnerSync, principal ? { user: principal } : {})));

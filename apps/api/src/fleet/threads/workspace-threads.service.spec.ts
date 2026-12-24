@@ -15,6 +15,7 @@ import { AfterCommitService } from '../../permissions/after-commit.service';
 import { Logger } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Mock } from 'vitest';
 
 describe('WorkspaceThreadsService.get queued turn', () => {
   it('AC-8: returns the computed verdict for a queued active job', async () => {
@@ -60,7 +61,7 @@ describe('workspace home project creation', () => {
   let service: WorkspaceThreadsService;
   let snapshot: ReturnType<typeof vi.fn>;
   /** #399, US-001: the misfit of the runner that got furthest, or null when some runner can host the thread. */
-  let served: ReturnType<typeof vi.fn>;
+  let served: Mock<(need: unknown) => Promise<unknown>>;
   const input = { title: 't', backend: { kind: 'native' as const } };
 
   /** `resolveMembership`'s refusal for an agent that is not on the project's roster. */
@@ -68,7 +69,7 @@ describe('workspace home project creation', () => {
     ? Promise.reject(new ForbiddenAppException({}, 'projects')) : Promise.resolve(null);
 
   beforeEach(() => {
-    principal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'u@example.com' };
+    principal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'u@example.com', name: 'Test', blacklisted: false, revoked: false, authorities: [] };
     roles = { a: 'DEVELOPER', b: 'DEVELOPER' }; refused = new Set(); offRoster = new Set(); reachable = [b, a]; anchors = new Set(['a', 'b']); config = { threadsEnabled: true };
     create = vi.fn(async (value) => ({ id: 'thread', ...value })); snapshot = vi.fn(async () => []); served = vi.fn(async () => null);
     // US-003: the host decision is the `thread.create` key; a project listed in `refused` lacks it.
@@ -83,7 +84,7 @@ describe('workspace home project creation', () => {
       { findMembershipRole: vi.fn(async (id: string) => roles[id] ?? null), resolveMembership } as unknown as ProjectAccessService,
       { can } as unknown as PermissionService,
       {} as never,
-      new AfterCommitService(),
+      new AfterCommitService(), {} as never,
     );
   });
 
@@ -159,7 +160,7 @@ describe('workspace home project creation', () => {
     });
 
     it('homes an agent in a project it is rostered in, skipping one it is not', async () => {
-      const agent: AgentPrincipal = { actorType: 'agent', id: 'ag', slug: 'ag', status: 'ACTIVE', agentRoles: [], capabilities: [] };
+      const agent: AgentPrincipal = { actorType: 'agent', id: 'ag', slug: 'ag', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] };
       // An agent's reach can cover a project its roster does not (a `projectId`-null binding, or
       // scoping off): the membership resolve throws `projects` there and the loop skips that project,
       // even though its `thread.create` key is held.
@@ -174,7 +175,7 @@ describe('workspace home project creation', () => {
     });
 
     it('AC-2: agent automatic home fails when no reachable project hosts the thread', async () => {
-      const agent: AgentPrincipal = { actorType: 'agent', id: 'ag', slug: 'ag', status: 'ACTIVE', agentRoles: [], capabilities: [] };
+      const agent: AgentPrincipal = { actorType: 'agent', id: 'ag', slug: 'ag', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] };
       refused.add('a'); refused.add('b');
 
       await expect(service.create(agent, input)).rejects.toMatchObject({ prefix: 'threads.noDefaultHome', httpStatus: 409 });
@@ -212,11 +213,11 @@ describe('workspace read, cap and command scope', () => {
     };
     config = { threadsEnabled: true };
     can = vi.fn(async () => allow());
-    principal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'u@example.com' };
+    principal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'u@example.com', name: 'Test', blacklisted: false, revoked: false, authorities: [] };
     service = new WorkspaceThreadsService(
       repository as unknown as ChatThreadRepository,
       {} as IFleetRepoRepository, {} as SkillsService, config as IFleetConfig, {} as ProjectsService,
-      {} as ProjectAccessService, { can } as unknown as PermissionService, {} as never, new AfterCommitService(),
+      {} as ProjectAccessService, { can } as unknown as PermissionService, {} as never, new AfterCommitService(), {} as never,
     );
   });
 
@@ -354,7 +355,7 @@ describe('workspace read, cap and command scope', () => {
 
   it('passes an agent creator as the AGENT principal in the key resource', async () => {
     repository.get.mockResolvedValue({ ...record, createdById: 'ag', createdByType: 'AGENT' });
-    const agent: AgentPrincipal = { actorType: 'agent', id: 'ag', slug: 'ag', status: 'ACTIVE', agentRoles: [], capabilities: [] };
+    const agent: AgentPrincipal = { actorType: 'agent', id: 'ag', slug: 'ag', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] };
 
     await service.stop(agent, 't1');
 
@@ -387,7 +388,7 @@ describe('workspace read, cap and command scope', () => {
       archiveService = new WorkspaceThreadsService(
         archiveRepository as unknown as ChatThreadRepository, {} as IFleetRepoRepository, {} as SkillsService,
         { threadsEnabled: true } as IFleetConfig, {} as ProjectsService, {} as ProjectAccessService,
-        {} as PermissionService, { cancel } as never, afterCommit,
+        {} as PermissionService, { cancel } as never, afterCommit, {} as never,
       );
     });
 
@@ -422,7 +423,7 @@ describe('workspace read, cap and command scope', () => {
 describe('WorkspaceThreadsService.sendMessage serve check (#436)', () => {
   const stored = { id: 't1', kind: 'WORKSPACE' as const, projectId: 'p1', createdById: 'u', mode: 'read' as const, backend: { kind: 'native' as const, model: 'gone/model' } };
   const message = { id: 'm1', seq: 1 };
-  const principal: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'u@example.com' };
+  const principal: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'u@example.com', name: 'Test', blacklisted: false, revoked: false, authorities: [] };
 
   const build = (misfit: string | null) => {
     const threadServeMisfit = vi.fn(async () => misfit);
@@ -434,7 +435,7 @@ describe('WorkspaceThreadsService.sendMessage serve check (#436)', () => {
       { get: vi.fn(async () => stored), sendMessage, threadServeMisfit } as unknown as ChatThreadRepository,
       {} as IFleetRepoRepository, {} as SkillsService, { threadsEnabled: true } as IFleetConfig,
       { findAllForPrincipal: vi.fn(async () => [{ id: 'p1' }]) } as unknown as ProjectsService,
-      {} as ProjectAccessService, { can: vi.fn(async () => allow()) } as unknown as PermissionService, {} as never, new AfterCommitService(),
+      {} as ProjectAccessService, { can: vi.fn(async () => allow()) } as unknown as PermissionService, {} as never, new AfterCommitService(), {} as never,
     );
     return { service, sendMessage, threadServeMisfit };
   };

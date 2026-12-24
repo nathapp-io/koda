@@ -19,7 +19,7 @@ describeIntegration('FleetRepo due rule under a non-UTC session timezone (PG)', 
   let prisma: PrismaClient;
   let repos: PrismaFleetRepoRepository;
   let txManager: ITransactionManager;
-  let sessionPrisma: PrismaService;
+  let sessionPrisma: PrismaService<PrismaClient>;
   let seq = 0;
 
   beforeAll(async () => {
@@ -28,7 +28,7 @@ describeIntegration('FleetRepo due rule under a non-UTC session timezone (PG)', 
     prisma = fixtureDb(app);
     repos = asTestActor(app.get(PrismaFleetRepoRepository), { type: 'SYSTEM', id: 'seed' });
     txManager = app.get<ITransactionManager>(TRANSACTION_MANAGER);
-    sessionPrisma = app.get(PrismaService);
+    sessionPrisma = app.get<PrismaService<PrismaClient>>(PrismaService);
   }, 30_000);
   afterAll(async () => { await app?.close(); });
 

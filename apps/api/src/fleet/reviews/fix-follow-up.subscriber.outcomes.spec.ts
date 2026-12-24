@@ -27,7 +27,7 @@ function setup(error?: unknown) {
   const payload = buildFixFollowUpPayload({ id: 'fix-42', projectId: 'p1', repoId: 'r1', requestedById: 'u1', requestedByType: 'USER', leaseEpoch: 3, profiles: [], maxCostUsd: '1.0000' } as never, 22, 'a'.repeat(40));
   return { subscriber, reviews, jobs, audit, audits, payload };
 }
-const paused = () => new BudgetPausedException({ id: 'b1', scopeType: 'PROJECT', scopeId: 'p1', scopeKey: 'p1' });
+const paused = () => new BudgetPausedException({ id: 'b1', scopeType: 'project', scopeId: 'p1', scopeKey: 'p1' });
 const cases = [
   [paused(), 'remove', 'follow-up review skipped: budget_paused'],
   [new ConflictAppException({}, 'fleet.jobs'), 'remove', 'follow-up review skipped: review_active'],

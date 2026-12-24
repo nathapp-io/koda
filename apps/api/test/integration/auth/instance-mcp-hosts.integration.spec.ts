@@ -55,10 +55,10 @@ describeDb('instance MCP host allowlist (PG)', () => {
 
   const auth = (account: Account) => ({ Authorization: `Bearer ${account.token}` });
   const readHosts = (account: Account) => request(server).get('/api/admin/security/mcp-hosts').set(auth(account));
-  const patchHosts = (body: unknown, account: Account) =>
+  const patchHosts = (body: object, account: Account) =>
     request(server).patch('/api/admin/security/mcp-hosts').set(auth(account)).send(body);
   const readSetting = (account: Account) => request(server).get('/api/admin/security').set(auth(account));
-  const patchSetting = (body: unknown, account: Account) =>
+  const patchSetting = (body: object, account: Account) =>
     request(server).patch('/api/admin/security').set(auth(account)).send(body);
   const storedSetting = () => db.instanceSecuritySetting.findUnique({ where: { id: SETTING_ID } });
 

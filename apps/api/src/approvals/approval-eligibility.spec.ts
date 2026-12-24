@@ -5,7 +5,7 @@ type EligibilityRequest = Parameters<typeof decideEligibility>[0];
 
 const ACTOR = { type: 'AGENT' as const, id: 'a1' };
 const USER = (id: string): DeciderRef => ({ type: 'USER', id });
-const AGENT = (id: string): DeciderRef => ({ type: 'AGENT', id });
+const AGENT = (id: string) => ({ type: 'AGENT' as const, id });
 
 /** The default case the story states: label.delete, actor AGENT/a1, no on-behalf-of, mode agent. */
 function request(patch: Partial<EligibilityRequest> = {}): EligibilityRequest {

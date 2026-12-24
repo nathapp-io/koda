@@ -325,7 +325,7 @@ describe('GitLabAccessChecker', () => {
     it.each([
       [{ protected: true }, 'missing can_push'],
       [{ protected: 'true', can_push: false }, 'non-boolean protected'],
-    ])('AC-7: rejects malformed response (%s)', async (body) => {
+    ])('AC-7: rejects malformed response (%s)', async (body, _label) => {
       respond = () => ({ status: 200, body });
       await expect(checker.getBranchPushState(access, 'main')).rejects.toMatchObject({ reason: 'provider_error' });
     });

@@ -10,7 +10,7 @@ const allow = (): PermissionDecision => ({ allowed: true, reason: 'granted' });
 const deny = (): PermissionDecision => ({ allowed: false, reason: 'not-granted' });
 
 describe('workspace turn boundaries', () => {
-  const principal: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'u@test.com' };
+  const principal: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'u@test.com', name: 'Test', blacklisted: false, revoked: false, authorities: [] };
   function setup() {
     const repository = { get: vi.fn(async () => ({ projectId: 'home' })), sendMessage: vi.fn(), archive: vi.fn(async (): Promise<string | null> => 'job') };
     const can = vi.fn(async (): Promise<PermissionDecision> => allow());
@@ -63,7 +63,7 @@ describe('workspace turn boundaries', () => {
       { resolveMembership: vi.fn(async () => 'DEVELOPER') } as never,
       { can: vi.fn(async () => allow()) } as unknown as PermissionService, {} as never, new AfterCommitService(), { queuedVerdict: vi.fn() } as never,
     );
-    const principal: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'u@test.com' };
+    const principal: UserPrincipal = { actorType: 'user', id: 'u', role: 'MEMBER', email: 'u@test.com', name: 'Test', blacklisted: false, revoked: false, authorities: [] };
     await service.sendMessage(principal, 't', { text: 'hi', clientMessageId: 'cm' });
     expect(sendMessage).toHaveBeenCalledWith({ scope: { kind: 'workspace', userId: 'u' }, threadId: 't', userId: 'u', text: 'hi', clientMessageId: 'cm', imageIds: [], repoContext: undefined, assertServed: expect.any(Function) });
   });
@@ -77,7 +77,7 @@ describe('workspace turn boundaries', () => {
       { resolveMembership: vi.fn(async () => null) } as never,
       { can: vi.fn(async () => allow()) } as unknown as PermissionService, {} as never, new AfterCommitService(), { queuedVerdict: vi.fn() } as never,
     );
-    const agent: AgentPrincipal = { actorType: 'agent', id: 'ag', slug: 'ag', status: 'ACTIVE', agentRoles: [], capabilities: [] };
+    const agent: AgentPrincipal = { actorType: 'agent', id: 'ag', slug: 'ag', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] };
     await service.sendMessage(agent, 't', { text: 'hi', clientMessageId: 'cm' });
     expect(sendMessage).toHaveBeenCalledWith({ scope: { kind: 'workspace', userId: 'ag' }, threadId: 't', userId: 'ag', text: 'hi', clientMessageId: 'cm', imageIds: [], repoContext: undefined, assertServed: expect.any(Function) });
   });

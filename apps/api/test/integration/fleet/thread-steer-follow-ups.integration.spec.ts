@@ -29,6 +29,7 @@ import { bootHttpApp } from '../../helpers/http-app';
 import { FLEET_CAPS, insertRunner, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
 import { seedThreadJobFor } from '../../helpers/thread-fixtures';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -36,9 +37,9 @@ const TIMEOUT = 120_000;
 const ENV = ['FLEET_ARTIFACT_DIR', 'FLEET_THREADS_ENABLED'] as const;
 
 /** A thread-capable, image-capable, steer-capable runner: native `m1`, ACP `claude`, protocol v4. */
-const THREAD_CAPS = {
+const THREAD_CAPS: RunnerCapabilities = {
   ...FLEET_CAPS, threadWrite: true, projectThreads: true, workspaceThreads: true, threadModes: true,
-  threadBackends: { native: ['m1'], acp: ['claude'] }, threadImages: true as const, threadSteer: true as const,
+  threadBackends: { native: ['m1'], acp: ['claude'] }, threadImages: true, threadSteer: true,
 };
 
 interface StoredMessage { id: string; status: string; batchLeadId: string | null; turnId: string | null; errorReason: string | null }

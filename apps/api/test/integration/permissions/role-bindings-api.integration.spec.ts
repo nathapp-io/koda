@@ -185,6 +185,10 @@ describeIntegration('role bindings API (US-006)', () => {
     id: user.id,
     role: 'MEMBER',
     email: user.email,
+    name: 'Test',
+    blacklisted: false,
+    revoked: false,
+    authorities: [],
   });
 
   const permissions = (): PermissionService => app.get(PermissionService);

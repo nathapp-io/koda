@@ -1,3 +1,4 @@
+import type { MockInstance } from 'vitest';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { grantKeys, seedWaitPolicy } from '../../../src/approvals/test-helpers/approval-fixtures';
@@ -9,6 +10,7 @@ import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { FLEET_CAPS, seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 
@@ -17,7 +19,7 @@ describeIntegration('gated project thread message route', () => {
   let db: ReturnType<typeof fixtureDb>;
   let world: FleetHttpWorld;
   let agent: Awaited<ReturnType<typeof seedFleetHttpAgent>>;
-  let context: ReturnType<typeof vi.spyOn<ProjectBriefService, 'resolveRepoContext'>>;
+  let context: MockInstance<ProjectBriefService['resolveRepoContext']>;
   let n = 0;
   let previousThreadsEnabled: boolean;
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -26,7 +28,7 @@ describeIntegration('gated project thread message route', () => {
   const thread = async () => {
     const runner = await db.runner.create({ data: {
       name: `message-runner-${++n}`, apiKeyHash: `message-hash-${n}`, os: 'linux', arch: 'x64', labels: [], capacity: 2,
-      capabilities: { ...FLEET_CAPS, threadWrite: true, projectThreads: true, threadBackends: { native: ['m1'], acp: [] } }, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `message-boot-${n}`,
+      capabilities: { ...FLEET_CAPS, threadWrite: true, projectThreads: true, threadBackends: { native: ['m1'], acp: [] } } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `message-boot-${n}`,
       enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
     } });
     return db.chatThread.create({ data: {

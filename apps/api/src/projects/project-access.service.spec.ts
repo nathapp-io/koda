@@ -110,7 +110,7 @@ describe('ProjectAccessService', () => {
 
     const agentPrincipal = {
       actorType: 'agent', id: 'ag1', slug: 'agent-1', status: 'ACTIVE',
-      agentRoles: [], capabilities: [],
+      capabilities: [],
     } as unknown as KodaPrincipal;
 
     const runnerPrincipal = {
@@ -194,7 +194,7 @@ describe('ProjectAccessService', () => {
 
     const agentPrincipal = {
       actorType: 'agent', id: 'ag1', slug: 'agent-1', status: 'ACTIVE',
-      agentRoles: [], capabilities: [],
+      capabilities: [],
     } as unknown as KodaPrincipal;
 
     it('resolves for a user holding project.read in the project', async () => {

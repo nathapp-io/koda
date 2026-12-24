@@ -165,7 +165,7 @@ describeDb('thread fleet flow entry endpoint', () => {
       createdByType: 'USER', createdById: world.ids.dev, branch: 'feat/flow-x', specSha: sha, pinnedRunnerId: runnerId,
       reviewerRole: input.roles.reviewer, supervisorRole: input.roles.supervisor, costCapUsd: '25', spentUsd: '0',
       state: 'PENDING', approvalMode: null, approverId: null, approvedAt: null, approvalRequestId: null,
-      stopReason: null, uiMockGap: null, uiMockGapAcked: false, endedAt: null, createdAt: now, updatedAt: now, features: [],
+      stopReason: null, uiMockGap: null, uiMockGapAcked: false, endedAt: null, createdAt: now, updatedAt: now, features: [], setSha: sha,
     } };
     const create = vi.spyOn(app.get(FleetFlowsService), 'create').mockResolvedValue(result);
     try {

@@ -10,6 +10,7 @@ import { MockManageService } from './mock-manage.service';
 import { MockException } from './mock.exception';
 import type { MockApproval, MockRecord, MockRepository, MockVersionRecord } from './mock.repository';
 import { projectMockScope } from './mock-scope';
+import type { Mock } from 'vitest';
 
 const USER = { type: 'USER', id: 'user-kl' } as const;
 const AGENT = { type: 'AGENT', id: 'agent-1' } as const;
@@ -31,7 +32,7 @@ const OTHER_PROJECT = projectMockScope('project-2');
 describe('MockManageService', () => {
   let mock: MockRecord;
   let versions: MockVersionRecord[];
-  let setApproval: ReturnType<typeof vi.fn>;
+  let setApproval: Mock<MockRepository['setApproval']>;
   let entries: unknown[];
   let publish: ReturnType<typeof vi.fn>;
   let threadGet: ReturnType<typeof vi.fn>;

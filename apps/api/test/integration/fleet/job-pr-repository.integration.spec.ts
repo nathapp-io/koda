@@ -30,8 +30,8 @@ describeIntegration('PrismaFleetJobRepository PR refresh (PG)', () => {
   afterAll(async () => { await prisma.$disconnect(); });
 
   async function job(feature: string, command: 'RUN' | 'FIX' = 'RUN', resultPrUrl: string | null = null, project = projectId, repository = repoId) {
-    const row = await repo.createJob({ ...base, projectId: project, repoId: repository, command, feature, resultPrUrl });
-    await repo.update(row.id, { state: command === 'RUN' ? 'ESCALATED' : 'FAILED', finishedAt: new Date() });
+    const row = await repo.createJob({ ...base, projectId: project, repoId: repository, command, feature });
+    await repo.update(row.id, { state: command === 'RUN' ? 'ESCALATED' : 'FAILED', finishedAt: new Date(), resultPrUrl });
     return row.id;
   }
   const attempt = (id: string, leaseEpoch = 0) => ({ id, leaseEpoch });
@@ -54,8 +54,8 @@ describeIntegration('PrismaFleetJobRepository PR refresh (PG)', () => {
 
   it('AC-4: omits a failed attempt superseded by a completed attempt', async () => {
     const failed = await job('same-pr-attempt', 'FIX', 'https://github.com/acme/app/pull/4');
-    const completed = await repo.createJob({ ...base, command: 'FIX', feature: 'same-pr-attempt', resultPrUrl: 'https://github.com/acme/app/pull/4' });
-    await repo.update(completed.id, { state: 'COMPLETED', finishedAt: new Date(Date.now() + 1000) });
+    const completed = await repo.createJob({ ...base, command: 'FIX', feature: 'same-pr-attempt' });
+    await repo.update(completed.id, { state: 'COMPLETED', finishedAt: new Date(Date.now() + 1000), resultPrUrl: 'https://github.com/acme/app/pull/4' });
     expect((await repo.findRefreshableJobPrs(10)).map((row) => row.id)).not.toContain(failed);
   });
 

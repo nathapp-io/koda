@@ -28,8 +28,8 @@ describe('FanOutPublisher', () => {
 
   it('AC-1: invokes every handler inside a SYSTEM/outbox context', async () => {
     const observed: (ActionContext | undefined)[] = [];
-    const first = () => observed.push(currentContext());
-    const second = () => observed.push(currentContext());
+    const first = () => { observed.push(currentContext()); };
+    const second = () => { observed.push(currentContext()); };
     publisher.register('ticket_event', first);
     publisher.register('ticket_event', second);
 

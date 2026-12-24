@@ -10,6 +10,7 @@ import { MocksService, type CallRef } from './mocks.service';
 import { EMPTY_MOCK_SET_SHA256, mockSetOf } from './mock-set';
 import { Prisma } from '../../generated/prisma/client';
 import { projectMockScope, type MockScope } from './mock-scope';
+import type { Mock } from 'vitest';
 
 const HTML = '<!doctype html><html><body><p>one</p></body></html>';
 const PROJECT = projectMockScope('project-1');
@@ -145,7 +146,7 @@ class FakeMocks implements MockRepository {
 describe('MocksService', () => {
   let repo: FakeMocks;
   let files: Map<string, Buffer>;
-  let store: { put: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn>; stat: ReturnType<typeof vi.fn> };
+  let store: { put: ReturnType<typeof vi.fn>; get: Mock<(key: string) => Promise<Readable>>; delete: ReturnType<typeof vi.fn>; stat: ReturnType<typeof vi.fn> };
   let audited: ReturnType<typeof vi.fn>;
   let entries: unknown[];
   let publish: ReturnType<typeof vi.fn>;

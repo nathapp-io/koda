@@ -8,7 +8,7 @@ import { TicketFleetJobRouteCommands, TICKET_FLEET_JOB_ROUTE_VARIANTS } from './
 describe('TicketFleetJobRouteCommands', () => {
   const build = () => {
     const registry = new ApprovalCommandRegistry();
-    const principal = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [] } satisfies AgentPrincipal;
+    const principal = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] } satisfies AgentPrincipal;
     const loader = { forContext: vi.fn().mockResolvedValue(principal) };
     const service = { unlink: vi.fn().mockResolvedValue(undefined) };
     new TicketFleetJobRouteCommands(registry, service as unknown as FleetTicketsService, loader as unknown as ActorPrincipalLoader).onModuleInit();

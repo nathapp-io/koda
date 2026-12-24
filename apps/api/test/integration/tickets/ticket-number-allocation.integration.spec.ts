@@ -130,6 +130,7 @@ describeIntegration('M6 ticket-number allocation under concurrency', () => {
             createdAt: new Date(),
           },
           `vcs/${i + 1}`,
+          null,
         ),
       ),
     );

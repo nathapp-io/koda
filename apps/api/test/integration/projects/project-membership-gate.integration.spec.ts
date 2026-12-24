@@ -78,7 +78,6 @@ function agentPrincipal(agent: { id: string; slug: string }): AgentPrincipal {
     sub: agent.id,
     slug: agent.slug,
     status: 'ACTIVE',
-    agentRoles: ['DEVELOPER'],
     capabilities: [],
     name: 'Team Bot',
     blacklisted: false,

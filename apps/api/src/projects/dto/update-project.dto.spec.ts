@@ -3,9 +3,16 @@ import { plainToInstance } from 'class-transformer';
 import { UpdateProjectDto } from './update-project.dto';
 // The runner re-parses every assignment (`cleanThreadWeb`); importing it here keeps the two URL rules
 // from drifting apart (review B2). Cross-app spec import, as `fleet/jobs/assign-payload.rulings.spec.ts` does.
-import { cleanThreadWeb } from '../../../../runner/src/supervisor/assign-web';
+// It is loaded through `importActual`, so tsc does not check the
+// runner's source under this package's compiler options (the runner checks it under its own).
+type CleanThreadWeb = (raw: unknown, ctx: { kind?: string; backendKind: string; action: string }) => unknown;
 
 describe('UpdateProjectDto', () => {
+  let cleanThreadWeb: CleanThreadWeb;
+  beforeAll(async () => {
+    ({ cleanThreadWeb } = await vi.importActual<{ cleanThreadWeb: CleanThreadWeb }>('../../../../runner/src/supervisor/assign-web'));
+  });
+
   it('accepts ciWebhookToken with length >= 32', async () => {
     const dto = plainToInstance(UpdateProjectDto, {
       ciWebhookToken: '12345678901234567890123456789012',

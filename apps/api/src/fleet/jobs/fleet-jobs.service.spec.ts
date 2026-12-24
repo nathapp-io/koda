@@ -151,14 +151,14 @@ describe('fleet jobs service approvals count (S1.5 2a D272)', () => {
   const projectId = 'p';
   const jobA = record('ja');
   const jobB = record('jb');
-  let repo: { findPage: Mock; findById: Mock };
+  let repo: { findPage: Mock; findById: Mock; findReviewJobIdBetween: Mock };
   let approvals: { countPendingByJob: Mock };
   let fleetTickets: { forJob: Mock };
   let configEdits: { findByJobId: Mock };
   let service: FleetJobsService;
 
   beforeEach(() => {
-    repo = { findPage: vi.fn(), findById: vi.fn() };
+    repo = { findPage: vi.fn(), findById: vi.fn(), findReviewJobIdBetween: vi.fn() };
     approvals = { countPendingByJob: vi.fn() };
     approvals.countPendingByJob.mockResolvedValue(new Map());
     fleetTickets = { forJob: vi.fn().mockResolvedValue([]) };
@@ -184,7 +184,7 @@ describe('fleet jobs service approvals count (S1.5 2a D272)', () => {
   it('US-005 AC-9: findReviewJobIdBetween delegates to the repository', async () => {
     const from = new Date('2026-01-01T00:00:00.000Z');
     const to = new Date('2026-01-01T00:01:00.000Z');
-    repo.findReviewJobIdBetween = vi.fn().mockResolvedValue('review-job');
+    repo.findReviewJobIdBetween.mockResolvedValue('review-job');
     await expect(service.findReviewJobIdBetween('repo-1', 12, from, to)).resolves.toBe('review-job');
     expect(repo.findReviewJobIdBetween).toHaveBeenCalledWith('repo-1', 12, from, to);
   });
@@ -202,7 +202,7 @@ describe('fleet jobs service approvals count (S1.5 2a D272)', () => {
   it('list counts pending approvals for the whole page in one query (D272)', async () => {
     repo.findPage.mockResolvedValue({ total: 2, current: 1, size: 20, hasNext: false, hasPrev: false, records: [jobA, jobB] });
     approvals.countPendingByJob.mockResolvedValue(new Map([[jobB.id, 3]]));
-    const page = await service.list({ projectId }, { current: 1, size: 20 });
+    const page = await service.list({ projectId }, { current: 1, size: 20 }, 'u1');
     expect(approvals.countPendingByJob).toHaveBeenCalledTimes(1);
     expect(approvals.countPendingByJob).toHaveBeenCalledWith([jobA.id, jobB.id]);
     expect(page.records.map((r) => r.pendingApprovals)).toEqual([0, 3]);
@@ -211,7 +211,7 @@ describe('fleet jobs service approvals count (S1.5 2a D272)', () => {
   it('get counts the job pending approvals', async () => {
     repo.findById.mockResolvedValue(jobA);
     approvals.countPendingByJob.mockResolvedValue(new Map([[jobA.id, 1]]));
-    expect((await service.get(projectId, jobA.id)).pendingApprovals).toBe(1);
+    expect((await service.get(projectId, jobA.id, 'u1')).pendingApprovals).toBe(1);
   });
 
   describe('configEdit on the detail (fleet S3 §4.3)', () => {
@@ -221,11 +221,11 @@ describe('fleet jobs service approvals count (S1.5 2a D272)', () => {
     it('shows the live result while active and the stored result once terminal; null for a nax job', async () => {
       configEdits.findByJobId.mockResolvedValue(row);
       repo.findById.mockResolvedValueOnce(cfg('RUNNING', { outcome: 'drift', files: [] }));
-      expect((await service.get(projectId, 'jc')).configEdit).toEqual({ mode: 'drift', files: [], prTitle: null, result: { outcome: 'drift', files: [] } });
+      expect((await service.get(projectId, 'jc', 'u1')).configEdit).toEqual({ mode: 'drift', files: [], prTitle: null, result: { outcome: 'drift', files: [] } });
       repo.findById.mockResolvedValueOnce(cfg('COMPLETED', null));
-      expect((await service.get(projectId, 'jc')).configEdit).toEqual({ mode: 'drift', files: [], prTitle: null, result: { outcome: 'drift', files: ['AGENTS.md'] } });
+      expect((await service.get(projectId, 'jc', 'u1')).configEdit).toEqual({ mode: 'drift', files: [], prTitle: null, result: { outcome: 'drift', files: ['AGENTS.md'] } });
       repo.findById.mockResolvedValueOnce(jobA);
-      expect((await service.get(projectId, 'ja')).configEdit).toBeNull();
+      expect((await service.get(projectId, 'ja', 'u1')).configEdit).toBeNull();
     });
   });
 });

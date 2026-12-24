@@ -129,7 +129,7 @@ integration('fleet flow start approval decision endpoint', () => {
     expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flowId } })).toMatchObject({ state: 'PENDING' });
   });
 
-  it.each([
+  it.each<[string, { requestIdOnFlow?: string; state?: string }]>([
     ['superseded request', { requestIdOnFlow: 'superseded' }],
     ['flow already left PENDING', { state: 'APPROVED' }],
   ])('AC-14: rejection of %s leaves the flow unchanged', async (_case, options) => {

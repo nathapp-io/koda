@@ -8,7 +8,7 @@ import type { ToolContext } from '../assistant-tool.types';
 const ctx = { projectId: 'p1', projectSlug: 'web', actor: { id: 'dev-1', actorType: 'user' } } as ToolContext;
 const repo: KnowledgeRepoRef = { id: 'r1', projectId: 'p1', provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main', githubInstallationId: null };
 function setup(provider = 'github') {
-  const dispatch = vi.fn(async () => ({ job: { id: 'j1', state: 'QUEUED' } }));
+  const dispatch = vi.fn(async (..._args: Parameters<FleetJobsService['dispatch']>) => ({ job: { id: 'j1', state: 'QUEUED' } }));
   const resolveProjectRepo = vi.fn(async () => ({ ...repo, provider } as KnowledgeRepoRef));
   return { dispatch, tool: dispatchJobTool({ dispatch } as unknown as FleetJobsService, { resolveProjectRepo } as unknown as KnowledgeIndexService, { check: vi.fn(async () => ({ kind: 'ok' as const })) } as unknown as import('../../repo-config/dispatch-pre-check.service').DispatchPreCheckService) };
 }

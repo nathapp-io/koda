@@ -69,7 +69,7 @@ class Fixture {
   constructor(private readonly b: Booted, readonly userId: string, readonly token: string) {}
   get app() { return this.b.app; }
   get db() { return this.b.db; }
-  options(body: unknown, token: string = this.token) {
+  options(body: object, token: string = this.token) {
     return request(this.b.server).post('/api/auth/passkeys/options').set({ Authorization: `Bearer ${token}` }).send(body);
   }
   async enrol(): Promise<string> {

@@ -1,6 +1,5 @@
 import { buildAssignPayload } from './assign-payload';
 import { parseRulingText } from '../rulings/ruling-keyword';
-import { parseAssign } from '../../../../runner/src/supervisor/assign-parser';
 import type { FleetJobRecord, FleetRepoRef } from './domain/fleet-job.domain';
 import { EMPTY_LOAD, firstMisfit, PERMANENT_MISFITS, toPlacementJob } from './placement-rules';
 import type { PlacementRunner } from './placement-rules';
@@ -18,7 +17,7 @@ const job: FleetJobRecord = {
   firstStartedAt: null, cancelReason: null, scheduleId: null, coalescedCount: 0, scheduleCountedAt: null,
   lastHeartbeatAt: null, finishResult: null, escalationReason: null, exitCode: null, resultBranch: null, resultSha: null,
   resultPrUrl: null, wipPush: null, stories: null, storiesTruncated: false, postRun: null, configResult: null, eventSeq: 0, ackedRunnerSeq: 0,
-  attributedAt: null, updatedAt: NOW,
+  attributedAt: null, updatedAt: NOW, workflow: null,
 };
 
 const repo: FleetRepoRef = {
@@ -40,11 +39,14 @@ const capabilities = {
 const runner: PlacementRunner = { id: 'r1', name: 'runner', enabled: true, lastSeenAt: NOW, labels: [], capacity: 1, capabilities };
 
 describe('FIX caller rulings', () => {
-  it('API-to-runner Unicode boundary uses 2000 UTF-16 code units, not code points', () => {
+  it('API-to-runner Unicode boundary uses 2000 UTF-16 code units, not code points', async () => {
     const text = `confirm: ${'😀'.repeat(995)}x`;
     expect(text.length).toBe(2000);
     expect(parseRulingText(text)?.disposition).toBe('confirmed');
     const payload = buildAssignPayload({ ...fix, prRulings: { ...snapshot, rulings: [{ ...ruling, ruling: text }] } }, repo, 'https://github.com/acme/app.git', identity);
+    // The runner's own parser, loaded through `importActual`, so tsc does not check the
+    // runner's source under this package's compiler options (the runner checks it under its own).
+    const { parseAssign } = await vi.importActual<{ parseAssign: (command: unknown) => { ok: boolean } }>('../../../../runner/src/supervisor/assign-parser');
     expect(parseAssign({ commandId: 'cmd1', type: 'ASSIGN', jobId: fix.id, leaseEpoch: 1, payload }).ok).toBe(true);
     // REST and approved commands both call this parser before any ruling is persisted.
     expect(parseRulingText(`${text}x`)).toBeNull();

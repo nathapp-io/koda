@@ -19,7 +19,7 @@ describe('MemoryMcpTools', () => {
     if (!found) throw new Error('missing retire decision tool');
     return found;
   };
-  const call = (input: unknown) => registration().handler(input);
+  const call = (input: unknown) => registration().handler(input) as Promise<{ content: { text: string }[]; isError?: boolean }>;
 
   beforeEach(() => {
     retireTarget.mockReset();

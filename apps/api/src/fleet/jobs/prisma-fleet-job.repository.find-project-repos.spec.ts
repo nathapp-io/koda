@@ -13,7 +13,7 @@ const row = (id: string, over: Record<string, unknown> = {}) => ({
 function repoWith(rows: ReturnType<typeof row>[]) {
   // The stub applies the query's `select`, like Prisma does, so a column the query does not ask for never reaches the mapping.
   const fleetRepo = {
-    findMany: vi.fn(async (args: { select: Record<string, boolean> }) =>
+    findMany: vi.fn(async (args: { where: Record<string, unknown>; select: Record<string, boolean> }) =>
       rows.map((r) => Object.fromEntries(Object.keys(args.select).map((k) => [k, (r as Record<string, unknown>)[k]])))),
   };
   const repo = new PrismaFleetJobRepository({ client: { fleetRepo } } as never);
@@ -51,7 +51,7 @@ describe('PrismaFleetJobRepository.findProjectRepos (US-003 AC-5)', () => {
 
     await repo.findProjectRepos('p2');
 
-    const [args] = fleetRepo.findMany.mock.calls[0] as [{ where: Record<string, unknown> }];
+    const [args] = fleetRepo.findMany.mock.calls[0];
     expect(args.where).toEqual({ projectId: 'p2' });
     expect(Object.keys(args.where)).toEqual(['projectId']);
   });

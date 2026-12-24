@@ -341,7 +341,7 @@ export class FakeCacheManager {
   readonly invalidations: string[] = [];
   loads = 0;
 
-  async get<T>(keys: string[], loader: () => Promise<T>): Promise<T> {
+  async get<T>(keys: string[], loader: () => Promise<T>, _ttlMs?: number, _options?: { tags?: string[] }): Promise<T> {
     const key = keys.join('|');
     if (!this.entries.has(key)) {
       this.loads += 1;

@@ -27,7 +27,7 @@ function view(id: string, over: Partial<CommentView> = {}): CommentView {
   return {
     id, mockId: 'm1', version: 2, parentId: null, author: { type: 'USER', id: 'user-kl' }, body: `body of ${id}`,
     anchor: ANCHOR, resolvedAt: null, resolvedBy: null, sentAt: null, createdAt: new Date(), editedAt: null,
-    deleted: false, replies: [], ...over,
+    deleted: false, replies: [], pendingSend: false, ...over,
   };
 }
 

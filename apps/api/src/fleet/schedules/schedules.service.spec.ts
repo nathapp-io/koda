@@ -34,7 +34,7 @@ function build(current: ScheduleRecord | null = schedule()) {
   // double answers the owner's effective keys. The default owner holds it. The service itself makes no
   // route decision (`canAdminister` is the controller's), so `can` is deliberately absent.
   const permissions = {
-    effectiveKeys: vi.fn(async () => new Set(['fleet.job.dispatch', 'fleet.schedule.read', 'fleet.schedule.update.own'])),
+    effectiveKeys: vi.fn(async (): Promise<ReadonlySet<string>> => new Set(['fleet.job.dispatch', 'fleet.schedule.read', 'fleet.schedule.update.own'])),
   };
   const svc = new SchedulesService(
     repo as never, jobsRepo as never, placement as never, activity as never, txManager as never, permissions as never, audit as never,

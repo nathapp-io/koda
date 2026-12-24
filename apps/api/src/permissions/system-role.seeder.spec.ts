@@ -137,7 +137,7 @@ describe('US-002 SystemRoleSeeder.onApplicationBootstrap', () => {
         findOne: async () => null,
         createRole: async (input) => ({ ...input, id: 'r-1' }),
       };
-      const record = vi.fn(async () => undefined);
+      const record = vi.fn(async (_entry: unknown) => undefined);
       const recorder = {
         record,
         audited: async <T>(fn: () => Promise<T>, entriesOf: (result: T) => unknown) => {

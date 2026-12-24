@@ -370,7 +370,7 @@ export class ProjectMcpService {
       if (config.oauthScope != null && (typeof config.oauthScope !== 'string' || !/^[\x20-\x7e]{1,512}$/.test(config.oauthScope))) fail('oauthScope');
       if (config.oauthIssuer != null) {
         if (typeof config.oauthIssuer !== 'string' || config.oauthIssuer.length > 2048) fail('oauthIssuer');
-        try { if (new URL(config.oauthIssuer).protocol !== 'https:') fail('oauthIssuer'); } catch { fail('oauthIssuer'); }
+        try { if (new URL(config.oauthIssuer as string).protocol !== 'https:') fail('oauthIssuer'); } catch { fail('oauthIssuer'); }
       }
     }
   }

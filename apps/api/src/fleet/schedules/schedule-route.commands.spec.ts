@@ -9,7 +9,7 @@ import { ScheduleRouteCommands, SCHEDULE_ROUTE_VARIANTS } from './schedule-route
 describe('ScheduleRouteCommands', () => {
   function build() {
     const registry = new ApprovalCommandRegistry();
-    const principal = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [] } satisfies AgentPrincipal;
+    const principal = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] } satisfies AgentPrincipal;
     const loader = { forContext: vi.fn().mockResolvedValue(principal) };
     const schedules = { create: vi.fn(), update: vi.fn(), enable: vi.fn(), disable: vi.fn(), remove: vi.fn() };
     const permissions = { can: vi.fn().mockResolvedValue({ allowed: false }) };

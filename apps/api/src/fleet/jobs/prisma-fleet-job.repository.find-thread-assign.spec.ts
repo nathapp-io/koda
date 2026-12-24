@@ -2,7 +2,7 @@ import { PrismaFleetJobRepository } from './prisma-fleet-job.repository';
 import { DELIVERY_HEADER, deliveryText, MAX_DELIVERED_NOTES } from '../assistant/actions/outcome-delivery';
 import { requestOutcomeNote } from '../assistant/requests/request-outcome-note';
 import { THREAD_LIMITS } from '../common/thread-jobs';
-import type { ApprovalRequestStatus } from '../../../approvals/domain/approval.domain';
+import type { ApprovalRequestStatus } from '../../approvals/domain/approval.domain';
 
 /**
  * US-001 AC-13: findThreadAssign returns the thread's title on the ASSIGN's thread block.

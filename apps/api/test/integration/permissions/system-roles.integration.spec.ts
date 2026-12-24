@@ -65,7 +65,7 @@ describeIntegration('permissions roles and bindings (PG)', () => {
   beforeAll(() => {
     roles = new PrismaRoleRepository(txManager, prismaService);
     bindings = new PrismaRoleBindingRepository(txManager, prismaService);
-    const audit = { audited: async <T>(fn: () => Promise<T>) => fn(), record: async () => undefined } as import('../../../src/audit/audit-recorder.service').AuditRecorder;
+    const audit = { audited: async <T>(fn: () => Promise<T>) => fn(), record: async () => undefined } as unknown as import('../../../src/audit/audit-recorder.service').AuditRecorder;
     seeder = new SystemRoleSeeder(SYSTEM_ROLES, roles, audit);
   });
 

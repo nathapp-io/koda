@@ -22,7 +22,7 @@ function setup() {
   return { command, flows, audit, activity };
 }
 
-const context = { actor: { type: 'USER' as const, id: 'approver-1' }, origin: 'api' as const, correlationId: 'c1', approval: { requiredMode: 'human' as const, satisfiedBy: 'human' as const, requestId: 'request-1', approverId: 'approver-1' } };
+const context = { actor: { type: 'USER' as const, id: 'approver-1' }, origin: 'rest' as const, correlationId: 'c1', approval: { requiredMode: 'human' as const, satisfiedBy: 'human' as const, requestId: 'request-1', approverId: 'approver-1' } };
 
 describe('FleetFlowStartCommand', () => {
   it('parses exactly a flow id and lowercase 40-character sha', () => {

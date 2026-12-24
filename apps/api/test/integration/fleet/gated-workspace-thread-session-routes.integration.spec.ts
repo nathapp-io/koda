@@ -8,6 +8,7 @@ import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { FLEET_CAPS, seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 interface Pending { id: string; permissionKey: string; projectId: string }
@@ -36,7 +37,7 @@ describeIntegration('gated workspace thread session routes (US-007)', () => {
     const thread = await ownThread(agent.id, pendingQuestion);
     const runner = await db.runner.create({ data: {
       name: `us007-runner-${n}`, apiKeyHash: `us007-hash-${n}`, os: 'linux', arch: 'x64', labels: [], capacity: 2,
-      capabilities: { ...FLEET_CAPS, threadWrite: true }, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `us007-boot-${n}`,
+      capabilities: { ...FLEET_CAPS, threadWrite: true } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `us007-boot-${n}`,
       enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
     } });
     await db.chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id } });

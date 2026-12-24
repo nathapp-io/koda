@@ -64,12 +64,12 @@ describeDb('US-003 thread publish', () => {
       } },
     } });
   };
-  const publish = (id: string, token = world.tokens.dev, body?: unknown) => {
+  const publish = (id: string, token = world.tokens.dev, body?: object) => {
     const req = request(httpServer).post(`/api/projects/web/threads/${id}/publish`).set('Authorization', `Bearer ${token}`);
     return body === undefined ? req : req.send(body);
   };
   const makeRunner = (name: string, capabilities: Record<string, unknown> = { threadWrite: true }) => db.runner.create({ data: {
-    name, apiKeyHash: name, os: 'linux', arch: 'x64', labels: [], capacity: 2, capabilities,
+    name, apiKeyHash: name, os: 'linux', arch: 'x64', labels: [], capacity: 2, capabilities: capabilities as object,
     daemonVersion: '0.1.0', protocolVersion: 4, bootId: name, enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
   } });
   const send = (id: string) => request(httpServer).post(`/api/projects/web/threads/${id}/messages`)

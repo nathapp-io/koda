@@ -43,7 +43,7 @@ function setup(errors: unknown[] = []) {
 const run = (dispatcher: ReviewHeadDispatcher, prs: readonly OpenPullRequest[], remaining = 10, releaseAttempt = vi.fn()) =>
   dispatcher.dispatchRepo(repo, prs, { now: NOW, claimStaleMs: 300_000, remaining, reserveAttempt: () => true, releaseAttempt });
 
-const paused = () => new BudgetPausedException({ id: 'b1', scopeType: 'PROJECT', scopeId: 'p1', scopeKey: 'p1' });
+const paused = () => new BudgetPausedException({ id: 'b1', scopeType: 'project', scopeId: 'p1', scopeKey: 'p1' });
 
 describe('ReviewHeadDispatcher dispatch outcomes', () => {
   /**

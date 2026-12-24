@@ -15,6 +15,7 @@ import { bootHttpApp, data } from '../../helpers/http-app';
 import { FLEET_CAPS, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { FLEET_CFG, IFleetConfig } from '../../../src/config/fleet.config';
 import { fixtureDb } from '../../helpers/action-context';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -36,7 +37,7 @@ describeIntegration('thread message refuses a backend no runner offers any more 
   const threadRunner = (over: { enabled?: boolean; protocolVersion?: number; native?: string[] } = {}) =>
     prisma.runner.create({ data: {
       name: `msg-runner-${++seq}`, apiKeyHash: `msg-runner-hash-${seq}`, os: 'linux', arch: 'x64', labels: ['linux'], capacity: 1,
-      capabilities: { ...FLEET_CAPS, projectThreads: true, workspaceThreads: true, threadBackends: { native: over.native ?? [OFFERED], acp: ['claude'] } } as object,
+      capabilities: { ...FLEET_CAPS, projectThreads: true, workspaceThreads: true, threadBackends: { native: over.native ?? [OFFERED], acp: ['claude'] } } satisfies RunnerCapabilities as object,
       daemonVersion: '0.1.0', protocolVersion: over.protocolVersion ?? 4, bootId: `msg-boot-${seq}`, enabled: over.enabled ?? true,
       lastSeenAt: new Date(), createdById: world.ids.root,
     } });
@@ -118,7 +119,7 @@ describeIntegration('thread message refuses a backend no runner offers any more 
       const r1 = await threadRunner();
       const id = await create();
       await prisma.chatThread.update({ where: { id }, data: { runnerId: r1.id } });
-      await prisma.runner.update({ where: { id: r1.id }, data: { capabilities: { ...FLEET_CAPS, projectThreads: true, workspaceThreads: true, threadBackends: { native: [OTHER], acp: [] } } as object } });
+      await prisma.runner.update({ where: { id: r1.id }, data: { capabilities: { ...FLEET_CAPS, projectThreads: true, workspaceThreads: true, threadBackends: { native: [OTHER], acp: [] } } satisfies RunnerCapabilities as object } });
       await threadRunner();
       const before = await writes(id);
       const res = await send(id, `cm-${++seq}`).expect(409);

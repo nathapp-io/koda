@@ -13,20 +13,21 @@ import { ProjectAccessService } from '../../projects/project-access.service';
 import { AssistantToolExecutor } from './assistant-tool.executor';
 import { AssistantToolRegistry } from './assistant-tool.registry';
 import { ToolForbiddenError, ToolInputError, type AssistantTool } from './assistant-tool.types';
-import type { AssistantToolCallRecord, AssistantToolCallRepository, ToolCallContext } from './assistant-tool-call.domain';
+import type { AssistantToolCallRecord, AssistantToolCallRepository, ToolCallContext, UserToolCallCreator } from './assistant-tool-call.domain';
 
 /** The thread this harness runs in: project `web`, creator `u1`, a REPO thread. */
+const CREATOR: UserToolCallCreator = { id: 'u1', email: 'u1@koda.test', role: 'MEMBER', disabled: false };
 const CALL_CONTEXT: ToolCallContext = {
   project: { id: 'p1', slug: 'web' },
   threadId: 't1',
-  creator: { id: 'u1', email: 'u1@koda.test', role: 'MEMBER', disabled: false },
+  creator: CREATOR,
 };
 
 function makeRepo(): { repo: AssistantToolCallRepository; rows: AssistantToolCallRecord[] } {
   const rows: AssistantToolCallRecord[] = [];
   const repo: AssistantToolCallRepository = {
     findAgentActor: vi.fn(async () => null), findProjectSlug: vi.fn(async () => null),
-    findUserActor: vi.fn(async () => CALL_CONTEXT.creator),
+    findUserActor: vi.fn(async () => CREATOR),
     findByCall: vi.fn(async (jobId: string, toolCallId: string) => rows.find((r) => r.jobId === jobId && r.toolCallId === toolCallId) ?? null),
     record: vi.fn(async (row: AssistantToolCallRecord) => { rows.push(row); }),
     findCallContext: vi.fn(async () => CALL_CONTEXT),

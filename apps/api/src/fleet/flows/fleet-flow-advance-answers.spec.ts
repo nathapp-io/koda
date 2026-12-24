@@ -4,6 +4,7 @@ import type { CreatorAccess, IFleetFlowStepRepository } from './domain/fleet-flo
 import type { PermissionService } from '../../permissions/permission.service';
 import { FleetFlowAdvanceService } from './fleet-flow-advance.service';
 import { testFleetConfig } from '../../common/test-helpers/fleet-config';
+import type { FleetJobsService } from '../jobs/fleet-jobs.service';
 
 const NOW = new Date('2026-11-07T12:30:00Z');
 const APPROVED_AT = new Date('2026-11-07T12:00:00Z');
@@ -23,7 +24,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'REQUEST', approverId: 'approver-1',
   approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
-  endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], ...over,
+  endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], setSha: 's1', ...over,
 });
 const job = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
   id: 'j1', projectId: 'p1', repoId: 'repo-1', ref: 's1', command: 'AGENT', feature: 'f',
@@ -61,9 +62,9 @@ function build(opts: Options = {}) {
     setBranch: vi.fn(async () => undefined), recordCalls: vi.fn(async () => { assertTx(); }),
     setWaiting: vi.fn(async () => { assertTx(); }),
     latestJobForStep: vi.fn(async (flowId: string, _featureId: string, step: string) => step === 'RUN'
-      ? job({ id: 'run-1', command: 'RUN', flowStep: 'RUN', resultBranch: 'pr/head', workflow: { outcome: 'draft', openItems: [
-        { id: 'D-1', kind: 'advisor', issue: 'Protected' }, { id: 'F-1', kind: 'finding', issue: 'Finding' },
-        { id: 'C-1', kind: 'ci', issue: 'CI' }, { id: 'D-2', kind: 'advisor', issue: 'Eligible' },
+      ? job({ id: 'run-1', command: 'RUN', flowStep: 'RUN', resultBranch: 'pr/head', workflow: { runId: 'nax-1', workflowPassed: false, reasons: [], outcome: 'draft', openItems: [
+        { id: 'D-1', kind: 'advisor', issue: 'Protected', severity: null, file: null, line: null, suggestion: null }, { id: 'F-1', kind: 'finding', issue: 'Finding', severity: null, file: null, line: null, suggestion: null },
+        { id: 'C-1', kind: 'ci', issue: 'CI', severity: null, file: null, line: null, suggestion: null }, { id: 'D-2', kind: 'advisor', issue: 'Eligible', severity: null, file: null, line: null, suggestion: null },
       ] } })
       : job({ id: 'plan-1', command: 'PLAN', flowStep: 'PLAN', resultSha: 'plan-sha' })),
   };
@@ -75,7 +76,7 @@ function build(opts: Options = {}) {
   const activity = { record: vi.fn(async () => { assertTx(); }) };
   const audit = { record: vi.fn(async () => { assertTx(); }) };
   const txManager = { run: vi.fn(async <T>(fn: () => Promise<T>) => { inTransaction = true; try { return await fn(); } finally { inTransaction = false; } }) };
-  const jobs = { dispatch: vi.fn(async () => ({ job: { id: 'next-job' } })) };
+  const jobs = { dispatch: vi.fn(async (..._args: Parameters<FleetJobsService['dispatch']>) => ({ job: { id: 'next-job' } })) };
   const permissions = { effectiveKeys: vi.fn<PermissionService['effectiveKeys']>(async () => new Set(['fleet.job.dispatch'])) };
   const flowService = { reaskLocked: vi.fn(async () => row) };
   const github = {
@@ -88,7 +89,7 @@ function build(opts: Options = {}) {
   const service = new FleetFlowAdvanceService(flows as never, steps as never, threads as never, repos as never,
     activity as never, audit as never, txManager as never, jobs as never, permissions as never, flowService as never,
     github as never, {} as never, testFleetConfig(), calls as never, outbox as never,
-    rulings as never);
+    rulings as never, {} as never, {} as never, {} as never);
   return { service, row, flows, steps, activity, audit, txManager, jobs, flowService, calls, outbox, rulings };
 }
 
@@ -110,7 +111,7 @@ describe('FleetFlowAdvanceService answer lifecycle', () => {
   });
   it('AC-1: REVIEW decision lazily loads the RUN workflow and protected ruling ids', async () => {
     const review = job({ id: 'review-1', flowStep: 'REVIEW', command: 'REVIEW', feature: 'review-pr-12',
-      agentResult: { status: 'completed', output: '{"findings":[]}' } });
+      agentResult: { status: 'completed', output: '{"findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } });
     const h = build({ latest: review, flow: { features: [feature({ prNumber: 12 })] } });
     await h.service.advance('flow-1', NOW);
     expect(h.steps.latestJobForStep).toHaveBeenCalledWith('flow-1', 'feature-1', 'RUN');
@@ -134,7 +135,7 @@ describe('FleetFlowAdvanceService answer lifecycle', () => {
   });
   it('AC-4/5: RULE answer guidance has no held text when the answered job is RULE', async () => {
     const rule = job({ id: 'rule-1', flowStep: 'RULE', command: 'AGENT', agentResult: { status: 'completed',
-      output: '{"rulings":[],"questions":[{"item":"D-1","question":"Q?"}]}' } });
+      output: '{"rulings":[],"questions":[{"item":"D-1","question":"Q?"}]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } });
     const h = build({ latest: rule, flow: { features: [feature({ currentStep: 'RULE', prNumber: 12, questionsJobId: 'rule-1',
       questions: [{ id: '1', question: 'D-1: Q?' }], answers: [{ id: '1', answer: 'clarification' }] })] } });
     await h.service.advance('flow-1', NOW);
@@ -193,7 +194,7 @@ describe('FleetFlowAdvanceService answer lifecycle', () => {
   });
   it('AC-11: keeps non-ambiguous findings unchanged on the F4a calls path', async () => {
     const minor = { id: 'F1', class: 'minor', summary: 'Missing AC', fix: 'add it' };
-    const h = build({ latest: { agentResult: { status: 'completed', output: JSON.stringify({ findings: [minor] }) } } });
+    const h = build({ latest: { agentResult: { status: 'completed', output: JSON.stringify({ findings: [minor] }), truncated: false, deniedAsks: [], deniedAsksTruncated: false } } });
     await h.service.advance('flow-1', NOW);
     expect(h.calls.apply).toHaveBeenCalledWith(h.row, { kind: 'apply_calls', step: 'SPEC_REVIEW', jobId: 'j1', findings: [minor] }, 's1', { feature: 'f', specPath: '.nax/features/f/spec.md', branch: 'feat/f', replay: expect.anything() });
   });

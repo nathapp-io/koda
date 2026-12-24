@@ -1,6 +1,6 @@
 import { type IAuditStorage } from '@nathapp/nestjs-audit';
 import { type ITransactionManager } from '@nathapp/nestjs-data';
-import { OtpLibTwoFactorAuthProvider } from '@nathapp/nestjs-auth-2fa';
+import { OtpLibTwoFactorAuthProvider, TwoFactorType } from '@nathapp/nestjs-auth-2fa';
 import { TwoFactorInvalidException, TwoFactorUnavailableException } from '@nathapp/nestjs-common';
 import { authenticator } from 'otplib';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
@@ -81,7 +81,7 @@ describe('TwoFactorService.enable', () => {
     };
     recoveryCodes = { replace: vi.fn(async () => ['AAAAA-BBBBB', 'CCCCC-DDDDD']) };
     storage = { record: vi.fn(async () => undefined) };
-    provider = new OtpLibTwoFactorAuthProvider({ issuer: 'Koda', window: 1, replayProtection: false });
+    provider = new OtpLibTwoFactorAuthProvider({ type: TwoFactorType.TOTP, issuer: 'Koda', window: 1, replayProtection: false });
     config = { encryptionKey: MASTER_KEY };
     service = build();
   });

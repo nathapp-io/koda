@@ -7,7 +7,7 @@ const repoRecord = (over: Partial<FleetRepoRecord> = {}): FleetRepoRecord => ({
   githubInstallationId: 1n, createdById: 'creator', createdAt: new Date('2026-11-01T00:00:00.000Z'),
   autoReview: false, autoReviewProfiles: [], autoReviewMaxCostUsd: '1.0000',
   commentCommands: true, commentCommandsEnabledById: 'u1', commentCommandsEnabledByType: 'USER',
-  ...over,
+  autoReviewEnabledById: null, autoReviewEnabledByType: null, autoReviewEnabledAt: null, ...over,
 });
 
 function setup(options: {

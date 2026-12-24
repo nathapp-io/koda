@@ -20,7 +20,7 @@ import { PermissionService } from '../../../src/permissions/permission.service';
 const describeDb = canRunDbTests() ? describe : describe.skip;
 const write = <T>(fn: () => Promise<T>) => withTestActor({ type: 'USER', id: 'approval-test-user' }, fn);
 const now = new Date('2026-11-04T12:00:00Z');
-const policy = (selector = randomUUID()) => ({ selector, permissionPattern: 'ticket.delete', mode: 'agent', updatedByType: 'USER', updatedById: 'approval-test-user' });
+const policy = (selector: string = randomUUID()) => ({ selector, permissionPattern: 'ticket.delete', mode: 'agent', updatedByType: 'USER', updatedById: 'approval-test-user' });
 const request = (patch: Partial<Prisma.ApprovalRequestCreateInput> = {}): Prisma.ApprovalRequestCreateInput => ({
   permissionKey: 'ticket.delete', projectId: 'p1', actorType: 'AGENT', actorId: 'a1',
   onBehalfOfType: 'USER', onBehalfOfId: 'u2', origin: 'rest', correlationId: 'c1', input: { id: 't1' }, inputHash: 'hash',

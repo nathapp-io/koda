@@ -128,7 +128,7 @@ describeIntegration('permission fixture bindings (PG)', () => {
     const concurrentDb = new Proxy(db, {
       get(target, property, receiver) {
         if (property !== '$transaction') return Reflect.get(target, property, receiver) as unknown;
-        const transact = Reflect.get(target, property, receiver) as (callback: (tx: PrismaClient) => Promise<unknown>) => Promise<unknown>;
+        const transact = Reflect.get(target, property, receiver) as unknown as (callback: (tx: PrismaClient) => Promise<unknown>) => Promise<unknown>;
         return (callback: (tx: PrismaClient) => Promise<unknown>) => transact.call(
           target,
           (tx) => callback(instrument(tx as PrismaClient)),

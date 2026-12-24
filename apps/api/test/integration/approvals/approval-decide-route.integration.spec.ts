@@ -32,7 +32,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
   const post = (id: string, body: object, token = approverToken) => request(server()).post(`/api/approvals/${id}/decisions`).set('Authorization', `Bearer ${token}`).send(body);
   const get = (id: string, token = approverToken) => request(server()).get(`/api/approvals/${id}`).set('Authorization', `Bearer ${token}`);
   const open = async (projectId: string, actorId: string, requiredMode: 'agent' | 'human' = 'agent') => {
-    const result = await withTestActor({ type: 'AGENT', id: actorId }, () => app.get(ApprovalGate).gate('label.delete', pInput, { projectId, requiredMode }));
+    const result = await withTestActor({ type: 'AGENT', id: actorId }, () => app.get(ApprovalGate).gate('label.delete', pInput, { projectId, minMode: requiredMode }));
     if (result.status !== 'pending') throw new Error('expected pending request');
     return result.request.id;
   };

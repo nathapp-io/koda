@@ -22,7 +22,7 @@ function fixture() {
   const session: KbDocumentWriteSession = {
     findSourceRowIds: async () => [...rows],
     deleteBySource: async () => { rows = []; },
-    deleteRows: async () => { rows = []; },
+    deleteRows: async () => { rows = []; }, capturePair: async () => [], restorePair: async () => undefined,
   };
   const rag = { findSourceCreators: async () => [{ type: 'AGENT', id: 'a1' }], withDocumentWriteLock: async (_project: string, fn: (session: KbDocumentWriteSession) => Promise<unknown>) => fn(session) } as unknown as RagService;
   const audit = { audited: vi.fn(async (fn: () => Promise<unknown>) => fn()) };

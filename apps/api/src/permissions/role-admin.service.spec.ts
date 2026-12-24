@@ -28,6 +28,10 @@ const principal = (id: string, role: 'MEMBER' | 'ADMIN' = 'MEMBER'): KodaPrincip
   id,
   role,
   email: `${id}@koda.test`,
+  name: 'Test',
+  blacklisted: false,
+  revoked: false,
+  authorities: [],
 });
 
 /** The thrown `AppException`, asserted to be one so `prefix`/`httpStatus` can be read by name. */

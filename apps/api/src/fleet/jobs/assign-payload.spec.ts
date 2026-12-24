@@ -13,7 +13,7 @@ const job: FleetJobRecord = {
   firstStartedAt: null, cancelReason: null, scheduleId: null, coalescedCount: 0, scheduleCountedAt: null,
   lastHeartbeatAt: null, finishResult: null, escalationReason: null, exitCode: null, resultBranch: null, resultSha: null,
   resultPrUrl: null, wipPush: null, stories: null, storiesTruncated: false, postRun: null, configResult: null, eventSeq: 0, ackedRunnerSeq: 0,
-  attributedAt: null, updatedAt: NOW,
+  attributedAt: null, updatedAt: NOW, workflow: null,
 };
 
 const repo: FleetRepoRef = {

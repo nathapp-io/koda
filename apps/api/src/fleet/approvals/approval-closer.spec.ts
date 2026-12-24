@@ -116,9 +116,9 @@ function askService(store: ReturnType<typeof askStore>) {
   return {
     opened,
     closed,
-    open: vi.fn(async (ask: Record<string, unknown>) => {
+    open: vi.fn(async (ask: Record<string, unknown>): Promise<{ status: 'pending'; request: { id: string } } | { status: 'not-needed' }> => {
       opened.push(ask);
-      return { status: 'pending' as const, request: { id: `req-${++seq}` } };
+      return { status: 'pending', request: { id: `req-${++seq}` } };
     }),
     /** Null when the request is gone or no longer pending, which is what a held request answers. */
     close: vi.fn(async (requestId: string, close: unknown) => {
@@ -135,8 +135,8 @@ function fakes() {
   const store = askStore();
   const asks = askService(store);
   const activity = { record: vi.fn(async (_entry: { action: string }) => undefined) };
-  mockAuditRecorder.record.mockReset();
-  mockAuditRecorder.record.mockImplementation(async () => undefined);
+  vi.mocked(mockAuditRecorder.record).mockReset();
+  vi.mocked(mockAuditRecorder.record).mockImplementation(async () => undefined);
   const closer = new ApprovalCloser(
     store as never, asks as never, activity as never, mockAuditRecorder,
   );
@@ -370,7 +370,7 @@ describe('bash half on the approval engine (US-006)', () => {
   it('closeForJob cancels every pending ask job_ended on the engine and reports each resolution', async () => {
     await closer.openBash(job, ask(), 'r1', NOW);
     await closer.openBash(job, ask({ naxAskId: 'ask-00000002' }), 'r1', NOW);
-    mockAuditRecorder.record.mockClear();
+    vi.mocked(mockAuditRecorder.record).mockClear();
 
     await expect(closer.closeForJob(job, NOW)).resolves.toBeUndefined();
 

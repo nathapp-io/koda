@@ -201,7 +201,7 @@ describeIntegration('fleet approval relay (S1.5 2a, PG)', () => {
       await app.get(OutboxRelay).dispatchPendingBatch();
       await decide(opened.id, world.tokens.root, { decision: 'reject' }).expect(200);
       await app.get(OutboxRelay).dispatchPendingBatch();
-      expect(seen.filter(e => e.type === 'approval_request' && e.requestId === opened.id).map(e => e.status)).toEqual(['pending', 'rejected']);
+      expect(seen.flatMap(e => (e.type === 'approval_request' && e.requestId === opened.id ? [e.status] : []))).toEqual(['pending', 'rejected']);
       expect(seen.map(e => e.type)).not.toContain('fleet_approval');
       await finish(jobId, leaseEpoch, 3);
     } finally {

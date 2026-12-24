@@ -10,6 +10,7 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { PermissionService } from '../permissions/permission.service';
 import { REQUIRES_METADATA, RequiresMetadata } from '../permissions/requires.decorator';
 import type { AgentPrincipal, KodaPrincipal, UserPrincipal } from '../auth/principal/koda-principal.types';
+import type { ApprovalRequestRecord } from '../approvals/domain/approval.domain';
 
 const makeUserPrincipal = (): UserPrincipal => ({
   actorType: 'user',
@@ -31,7 +32,6 @@ const makeAgentPrincipal = (): AgentPrincipal => ({
   authorities: [],
   slug: 'agent-one',
   status: 'ACTIVE',
-  agentRoles: ['DEVELOPER'],
   capabilities: [],
 });
 
@@ -111,7 +111,7 @@ describe('TicketLinksController', () => {
   describe('POST /projects/:slug/tickets/:ref/links', () => {
     it.each([200, 201])('AC-10: executed status %s returns only the link in the envelope', async (status) => {
       const gate = module.get(ApprovalRouteGate);
-      vi.mocked(gate.run).mockResolvedValue({ status: 'executed', result: { status, link: mockLink } });
+      vi.mocked(gate.run).mockResolvedValue({ status: 'executed', result: { status, link: mockLink }, approval: { requiredMode: 'none', satisfiedBy: 'none' } });
       const dto = { url: mockLink.url };
       const project = { project: { id: 'p1', slug: 'koda' } };
       const res = { statusCode: 201 };
@@ -124,7 +124,7 @@ describe('TicketLinksController', () => {
     });
     it('throws the pending outcome without calling the service', async () => {
       const gate = module.get(ApprovalRouteGate);
-      const pending = { id: 'request-1' };
+      const pending = { id: 'request-1' } as ApprovalRequestRecord;
       vi.mocked(gate.run).mockResolvedValue({ status: 'pending', request: pending });
       await expect(controller.create('koda', 'KODA-1', { url: mockLink.url }, makeAgentPrincipal(), { project: { id: 'p1', slug: 'koda' } })).rejects.toMatchObject({ request: pending });
       expect(service.create).not.toHaveBeenCalled();
@@ -168,7 +168,7 @@ describe('TicketLinksController', () => {
   describe('DELETE /projects/:slug/tickets/:ref/links/:linkId', () => {
     it('gates the frozen identifiers and returns no body after execution', async () => {
       const gate = module.get(ApprovalRouteGate);
-      vi.mocked(gate.run).mockResolvedValue({ status: 'executed', result: null });
+      vi.mocked(gate.run).mockResolvedValue({ status: 'executed', result: null, approval: { requiredMode: 'none', satisfiedBy: 'none' } });
       const result = await controller.remove('koda', 'KODA-1', 'link-123', { project: { id: 'p1', slug: 'koda' } });
       expect(gate.run).toHaveBeenCalledExactlyOnceWith({ key: 'ticket.link.remove', variant: 'rest:ticket-links.remove', projectId: 'p1', input: { slug: 'koda', ref: 'KODA-1', linkId: 'link-123' } });
       expect(service.remove).not.toHaveBeenCalled();

@@ -26,7 +26,7 @@ const baseConfig = (days: number | null): IOutboxConfig => ({
     leaseMs: 30000,
     maxAttempts: 8,
     backoffBaseMs: 2000,
-    backoffCapMs: 300000,
+    backoffCapMs: 300000, publishTimeoutMs: 25_000,
   },
   retention: { days },
 });

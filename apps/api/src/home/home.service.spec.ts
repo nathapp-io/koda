@@ -2,6 +2,7 @@ import type { Mocked } from 'vitest';
 import { HomeService } from './home.service';
 import type { IHomeRepository } from './home.domain';
 import { HOME_LIMITS, type HomeApprovalRow, type HomeJobRow, type HomeProjectRow } from './home.types';
+import type { PermissionService } from '../permissions/permission.service';
 
 const NOW = new Date('2026-10-06T12:00:00Z');
 const SINCE = new Date(NOW.getTime() - 7 * 86_400_000);
@@ -9,7 +10,7 @@ const scopes = { everywhere: false, global: [], projects: [] };
 const permissions = {
   approvalDecideScopes: vi.fn().mockResolvedValue(scopes),
   canHoldKey: vi.fn().mockResolvedValue(true),
-} as never;
+} as unknown as PermissionService;
 const approvalScope = (id: string) => ({ visibility: { principal: { type: 'USER', id }, scopes } });
 
 const project = (over: Partial<HomeProjectRow> = {}): HomeProjectRow => ({

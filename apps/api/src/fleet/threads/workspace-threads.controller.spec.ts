@@ -9,6 +9,7 @@ import { PermissionService } from '../../permissions/permission.service';
 import { validateCreateWorkspaceThread } from './thread-input';
 import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 import { ApprovalPending } from '../../approvals/route/approval-pending';
+import type { Mock } from 'vitest';
 
 // Principal injection reads request.user, as CombinedAuthGuard does in production.
 describe('WorkspaceThreadsController list status (US-004)', () => {
@@ -122,9 +123,9 @@ describe('WorkspaceThreadsController gated message send', () => {
 describe('workspace POST body whitelist', () => {
   let app: NestFastifyApplication;
   let module: TestingModule;
-  let service: { create: ReturnType<typeof vi.fn> };
+  let service: { create: Mock<(principal: unknown, dto: unknown) => Promise<unknown>> };
   beforeEach(async () => {
-    service = { create: vi.fn(async (_principal, dto) => validateCreateWorkspaceThread(dto)) };
+    service = { create: vi.fn(async (_principal, dto) => validateCreateWorkspaceThread(dto as Parameters<typeof validateCreateWorkspaceThread>[0])) };
     module = await Test.createTestingModule({
       controllers: [WorkspaceThreadsController],
       providers: [
@@ -137,7 +138,7 @@ describe('workspace POST body whitelist', () => {
     app = module.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     app.useGlobalFilters(new GlobalExceptionsFilter(app.get(HttpAdapterHost)));
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-    app.getHttpAdapter().getInstance().addHook('preHandler', async (req: { user?: unknown }) => { req.user = { actorType: 'user', id: 'u', role: 'MEMBER' }; });
+    app.getHttpAdapter().getInstance().addHook('preHandler', async (req) => { (req as { user?: unknown }).user = { actorType: 'user', id: 'u', role: 'MEMBER' }; });
     await app.init(); await app.getHttpAdapter().getInstance().ready();
   });
   afterEach(async () => { await app?.close(); });

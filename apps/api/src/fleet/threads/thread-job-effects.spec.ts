@@ -312,7 +312,7 @@ function endedPrisma(opts: { undelivered?: string; open?: Array<{ id: string }>;
   const thread = { id: 'T', session: opts.session === undefined ? null : opts.session };
   const chatMessage = {
     // thread-steer US-003: the end reads the open batch first, then the messages still steering.
-    findMany: vi.fn(async ({ where }: { where: { status?: unknown } } = {}) =>
+    findMany: vi.fn(async ({ where }: { where?: { status?: unknown } } = {}) =>
       where?.status === 'pending' ? [{ id: 'm1' }, { id: 'm2' }] :
         where?.status === 'steering' ? (opts.steering ?? []) : (opts.open ?? [])),
     updateMany: vi.fn(async () => ({ count: (opts.open ?? []).length })),

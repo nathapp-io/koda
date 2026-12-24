@@ -8,6 +8,7 @@ import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { FLEET_CAPS, seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 
@@ -42,7 +43,7 @@ describeIntegration('thread Stop on a turn no runner has started (#428)', () => 
     n += 1;
     const runner = state === 'QUEUED' ? null : await db.runner.create({ data: {
       name: `stop-runner-${n}`, apiKeyHash: `stop-hash-${n}`, os: 'linux', arch: 'x64', labels: [], capacity: 2,
-      capabilities: { ...FLEET_CAPS, threadWrite: true }, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `stop-boot-${n}`,
+      capabilities: { ...FLEET_CAPS, threadWrite: true } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `stop-boot-${n}`,
       enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
     } });
     const job = await db.fleetJob.create({ data: {

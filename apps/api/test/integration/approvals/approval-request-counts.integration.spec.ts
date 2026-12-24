@@ -21,7 +21,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
   let b: string;
   const server = () => app.getHttpServer();
   const get = (path: string, token = world.tokens.root) => request(server()).get(`/api/approvals${path}`).set('Authorization', `Bearer ${token}`);
-  const insert = (projectId: string | null, actorId = randomUUID(), status = 'pending', permissionKey = 'agent.create') => db.approvalRequest.create({ data: {
+  const insert = (projectId: string | null, actorId: string = randomUUID(), status = 'pending', permissionKey = 'agent.create') => db.approvalRequest.create({ data: {
     permissionKey, projectId, actorType: 'AGENT', actorId, status, origin: 'rest', correlationId: randomUUID(),
     input: {}, inputHash: randomUUID(), requiredMode: 'human', onTimeout: 'reject',
     approverMustHoldAction: true, requireDistinctApprover: false, expiresAt: new Date(Date.now() + 86_400_000),

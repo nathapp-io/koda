@@ -27,6 +27,7 @@ import { DELIVERY_HEADER, deliveryText } from '../../../src/fleet/assistant/acti
 import { requestOutcomeNote } from '../../../src/fleet/assistant/requests/request-outcome-note';
 import type { ApprovalRequestStatus } from '../../../src/approvals/domain/approval.domain';
 import { THREAD_LIMITS } from '../../../src/fleet/common/thread-jobs';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 vi.setConfig({ testTimeout: 30_000 });
@@ -67,7 +68,7 @@ describeIntegration('thread outcome notes and their delivery (PG, thread-pipelin
   async function seedThread(opts: { live?: boolean } = {}): Promise<{ threadId: string; jobId: string | null }> {
     const created = await asDev(() => threadsRepo.create({
       kind: 'REPO', projectId: world.projectId, repoId: world.repoId, baseRef: 'trunk', feature: uid('outcome'),
-      title: 'Outcome', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [], maxCostUsd: '5',
+      title: 'Outcome', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [], maxCostUsd: '5', ticketId: null,
     }));
     if (!opts.live) return { threadId: created.id, jobId: null };
     await prisma.chatThread.update({ where: { id: created.id }, data: { runnerId } });
@@ -137,7 +138,7 @@ describeIntegration('thread outcome notes and their delivery (PG, thread-pipelin
     runnerId = (await prisma.runner.create({
       data: {
         name: uid('runner'), apiKeyHash: uid('key'), os: 'linux', arch: 'x64', labels: [], capacity: 2,
-        capabilities: { ...FLEET_CAPS, threadWrite: true, threadBackends: { native: ['m1'], acp: [] } } as object, daemonVersion: '0.1.0',
+        capabilities: { ...FLEET_CAPS, threadWrite: true, threadBackends: { native: ['m1'], acp: [] } } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0',
         protocolVersion: 5, bootId: uid('boot'), enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
       },
     })).id;

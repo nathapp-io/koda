@@ -6,7 +6,7 @@ import { AuditRecorder } from '../audit/audit-recorder.service';
 import type { AgentPrincipal } from '../auth/principal/koda-principal.types';
 import { ForbiddenAppException } from '@nathapp/nestjs-common';
 
-const principal: AgentPrincipal = { actorType: 'agent', id: 'a1', slug: 'bot', name: 'Bot', status: 'ACTIVE', agentRoles: [], capabilities: [], blacklisted: false, revoked: false, authorities: [] };
+const principal: AgentPrincipal = { actorType: 'agent', id: 'a1', slug: 'bot', name: 'Bot', status: 'ACTIVE', capabilities: [], blacklisted: false, revoked: false, authorities: [] };
 const dto = { source: 'manual' as const, sourceId: 's1', content: 'hello' };
 describe('KbDocumentAddition', () => {
   const rag = { embedForIndex: vi.fn(), findSourceCreators: vi.fn(), indexDocument: vi.fn() };

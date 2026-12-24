@@ -1,3 +1,4 @@
+import type { MockInstance } from 'vitest';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { grantKeys, seedWaitPolicy } from '../../../src/approvals/test-helpers/approval-fixtures';
@@ -18,7 +19,7 @@ describeIntegration('gated skill source writes', () => {
   let db: ReturnType<typeof fixtureDb>;
   let world: FleetHttpWorld;
   let agent: Awaited<ReturnType<typeof seedFleetHttpAgent>>;
-  let resolve: ReturnType<typeof vi.spyOn<GitHubSkillResolver, 'resolve'>>;
+  let resolve: MockInstance<GitHubSkillResolver['resolve']>;
   let seq = 0;
   let body: { gitUrl: string; ref: string; path: string };
   let skills: Array<{ name: string; description: string; dir: string }>;

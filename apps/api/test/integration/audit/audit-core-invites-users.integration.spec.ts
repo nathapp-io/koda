@@ -1,5 +1,5 @@
 import { canRunDbTests } from '../../helpers/test-environment';
-import type { FastifyInstance, HTTPMethods } from 'fastify';
+import type { FastifyServer, InjectMethod } from '../../helpers/fastify-server';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
@@ -11,14 +11,14 @@ import { expectGuardActive, fixtureDb } from '../../helpers/action-context';
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 describeIntegration('audited invites, public registration and admin users', () => {
   let app: NathApplication;
-  let http: FastifyInstance;
+  let http: FastifyServer;
   let db: PrismaClient;
   let token: string;
   let adminId: string;
   let projectId: string;
   let next = 0;
   const invitesUrl = '/api/projects/audit-invites/invites';
-  const api = async <T = unknown>(method: HTTPMethods, url: string, status: number,
+  const api = async <T = unknown>(method: InjectMethod, url: string, status: number,
     payload?: Record<string, unknown>, accessToken = token): Promise<T> => {
     resetThrottle(app);
     const response = await http.inject({ method, url, payload,
@@ -44,7 +44,7 @@ describeIntegration('audited invites, public registration and admin users', () =
   beforeAll(async () => {
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: true, ownerEmail: null, listen: false });
-    http = app.getHttpAdapter().getInstance<FastifyInstance>();
+    http = app.getHttpAdapter().getInstance();
     db = fixtureDb(app);
     const root = await api<{ accessToken: string; user: { id: string } }>('POST', '/api/auth/register', 201,
       { email: 'audit008-owner@koda.test', name: 'Owner', password: TEST_PASSWORD }, '');

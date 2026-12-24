@@ -2,6 +2,8 @@ import { testFleetConfig } from '../../common/test-helpers/fleet-config';
 import type { FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import { FleetPrReviewPass } from './fleet-pr-review.pass';
 import { ReviewRepoScheduler, type ReviewHint } from './review-repo-scheduler';
+import type { ReviewRepoRunner } from './review-repo-scheduler';
+import type { Mock } from 'vitest';
 
 const HINT: ReviewHint = { prNumber: 1, headSha: 'sha1' };
 const NOW = new Date('2026-11-14T10:00:00.000Z');
@@ -31,12 +33,12 @@ const stateOf = async (promise: Promise<unknown>): Promise<'pending' | 'settled'
 describe('ReviewRepoScheduler: stalled follow-up', () => {
   let scheduler: ReviewRepoScheduler;
   let followUp: ReturnType<typeof deferred>;
-  let runner: ReturnType<typeof vi.fn>;
+  let runner: Mock<ReviewRepoRunner>;
 
   beforeEach(() => {
     scheduler = new ReviewRepoScheduler();
     followUp = deferred();
-    runner = vi.fn(async () => followUp.promise);
+    runner = vi.fn(async () => { await followUp.promise; });
     scheduler.bind(runner);
   });
 

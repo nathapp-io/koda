@@ -146,10 +146,11 @@ describe('registerRawBodyHook: a route with its own body limit', () => {
   const ROUTE_LIMIT = DEFAULT_RAW_BODY_LIMIT_BYTES * 2
   // A real Fastify instance, so the hooks see the request shape it produces: `routeOptions.bodyLimit` is filled in
   // for every route from the server's own limit, and only `routeOptions.config` says what a route declared.
-  let server: ReturnType<FastifyAdapter['getInstance']>
+  const createServer = () => new FastifyAdapter({ bodyLimit: SERVER_LIMIT }).getInstance()
+  let server: ReturnType<typeof createServer>
 
   beforeAll(async () => {
-    server = new FastifyAdapter({ bodyLimit: SERVER_LIMIT }).getInstance()
+    server = createServer()
     registerRouteBodyLimitHook(server as never)
     registerRawBodyHook(server as never)
     server.post('/declared', { config: { bodyLimit: ROUTE_LIMIT } }, async () => 'ok')

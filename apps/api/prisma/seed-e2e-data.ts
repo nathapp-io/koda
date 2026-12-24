@@ -10,7 +10,7 @@
  * mirrors into `User.role`, and the `project-admin` binding in the fleet project.
  */
 import * as bcrypt from 'bcrypt';
-import { DefaultJwtRefreshStrategyProvider } from '@nathapp/nestjs-auth';
+import { DefaultJwtRefreshStrategyProvider, type JwtTimeSpan } from '@nathapp/nestjs-auth';
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { grantBaseline, grantRole } from '../src/permissions/test-helpers/permission-fixtures';
@@ -217,7 +217,7 @@ async function signRefreshToken(userId: string, sessionId: string, tokenId: stri
   }
   const provider = new DefaultJwtRefreshStrategyProvider({
     secret,
-    signOption: { expiresIn: process.env['JWT_REFRESH_EXPIRES_IN'] ?? '7d' },
+    signOption: { expiresIn: (process.env['JWT_REFRESH_EXPIRES_IN'] ?? '7d') as JwtTimeSpan },
   });
   return provider.signAsync({ sub: userId, tokenVersion: 0, sid: sessionId, jti: tokenId });
 }

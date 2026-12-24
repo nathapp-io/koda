@@ -34,7 +34,7 @@ describeIntegration('direct assistant actions (PG)', () => {
   async function seedCaller(): Promise<ToolCaller> {
     const agent = await seedFleetHttpAgent(app.getHttpServer(), world.tokens.root);
     await rosterFleetAgent(prisma, agent.id, world.projectId);
-    return { principal: { actorType: 'agent', id: agent.id, slug: agent.slug, name: 'claude', status: 'ACTIVE', agentRoles: ['DEVELOPER'], capabilities: [], authorities: [], blacklisted: false, revoked: false }, origin: { kind: 'mcp' }, disabled: false };
+    return { principal: { actorType: 'agent', id: agent.id, slug: agent.slug, name: 'claude', status: 'ACTIVE', capabilities: [], authorities: [], blacklisted: false, revoked: false }, origin: { kind: 'mcp' }, disabled: false };
   }
   async function seedTicket(projectId = world.projectId) {
     return prisma.ticket.create({ data: { projectId, number: ++number, type: 'TASK', title: 'Direct action ticket' } });

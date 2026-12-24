@@ -49,7 +49,7 @@ const readerOf = (counts: Map<string, ProjectCounts> = countsOf()) =>
 const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({
   projectId: 'home-id', projectSlug: 'home', actor, threadId: 't1', jobId: 'j1', now: NOW,
   data: (text) => `<<${text}>>`,
-  ...over,
+  toolCallId: null, threadKind: null, can: async () => true, ...over,
 });
 
 const lines = (slug: string): RegExp => new RegExp(`^${slug} open_tickets: \\d+ failed_jobs_7d: \\d+ pending_approvals: \\d+ /${slug}$`);
@@ -154,7 +154,7 @@ describe('WorkspaceTools (US-003)', () => {
 });
 
 describe('koda_my_projects through the executor (US-003)', () => {
-  const creator = { id: 'u1', email: 'u1@koda.test', role: 'MEMBER', disabled: false };
+  const creator = { id: 'u1', email: 'u1@koda.test', role: 'MEMBER' as const, disabled: false };
   const context: ToolCallContext = {
     project: { id: 'home-id', slug: 'home' }, threadId: 't1', creator, kind: 'WORKSPACE',
   };

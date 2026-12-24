@@ -2,6 +2,7 @@ import { FleetCommandType, FleetJobState } from '../../common/enums';
 import type { PlacementRunnerRow } from './domain/fleet-job.domain';
 import { providerScopeLookupKey, type ProviderLookupScope } from '../provider-credentials/provider-credential.domain';
 import { PlacementService } from './placement.service';
+import type { RunnerCapabilities } from '../common/protocol';
 
 /**
  * C10 (branch review B3): `providerVault` lets a runner skip a local credential refusal only for a provider
@@ -11,7 +12,7 @@ import { PlacementService } from './placement.service';
  */
 const NOW = new Date('2026-11-06T12:00:00.000Z');
 
-const caps = (over: Record<string, unknown> = {}) => ({
+const caps = (over: Partial<RunnerCapabilities> = {}): RunnerCapabilities => ({
   nax: { version: '0.91.7', protocols: ['native'] },
   sandbox: { available: true, probedAt: NOW.toISOString() },
   profiles: { fast: { protocol: 'native', providers: ['openrouter'], sandbox: false } },

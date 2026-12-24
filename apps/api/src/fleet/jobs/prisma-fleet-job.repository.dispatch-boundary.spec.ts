@@ -21,7 +21,7 @@ describe('dispatch normalization through the agent persistence boundary', () => 
   it.each([
     [{ command: 'RUN', feature: 'feature-a', maxCostUsd: 1 }, 'RUN'],
     [{ command: 'PLAN', feature: 'feature-a', planFrom: 'specs/a.md', maxCostUsd: 1 }, 'PLAN'],
-  ] as const)('%s remains compatible with Prisma job insertion', async (input) => {
+  ] as const)('%s remains compatible with Prisma job insertion', async (input, _command) => {
     const create = vi.fn(async () => ({ ...row, command: input.command }));
     const repository = new PrismaFleetJobRepository({ client: { fleetJob: { create } } } as never);
     const normalized = normalizeDispatch({ repoId: 'r1', ...input } as DispatchFleetJobDto, 'main');

@@ -9,7 +9,7 @@ import { AssistantToolRegistry } from './assistant-tool.registry';
 import type { AssistantToolCallRecord, AssistantToolCallRepository } from './assistant-tool-call.domain';
 import type { AssistantTool, ToolCaller } from './assistant-tool.types';
 
-const principal: AgentPrincipal = { actorType: 'agent', id: 'claude-id', slug: 'claude', name: 'claude', status: 'ACTIVE', agentRoles: ['DEVELOPER'], capabilities: [], authorities: [], blacklisted: false, revoked: false };
+const principal: AgentPrincipal = { actorType: 'agent', id: 'claude-id', slug: 'claude', name: 'claude', status: 'ACTIVE', capabilities: [], authorities: [], blacklisted: false, revoked: false };
 const caller: ToolCaller = { principal, origin: { kind: 'mcp' }, disabled: false };
 const threadCall = { jobId: 'j1', toolCallId: 'c1', name: 'koda_get_ticket', input: { ref: 'WEB-1' } };
 function setup(workspace = false) {
@@ -19,7 +19,7 @@ function setup(workspace = false) {
     findUserActor: vi.fn(async () => null),
     findByCall: vi.fn(async () => rows[0] ?? null),
     record: vi.fn(async row => { rows.push(row); }),
-    findCallContext: vi.fn(async () => ({ project: { id: 'p1', slug: 'web' }, threadId: 't1', creator: { id: 'u1', email: 'dev@test', role: 'MEMBER', disabled: false } })),
+    findCallContext: vi.fn(async () => ({ project: { id: 'p1', slug: 'web' }, threadId: 't1', creator: { id: 'u1', email: 'dev@test', role: 'MEMBER' as const, disabled: false } })),
   };
   const tool: AssistantTool = { descriptor: { name: workspace ? 'koda_my_projects' : 'koda_get_ticket', description: '', inputSchema: {} }, scope: workspace ? 'workspace' : 'project', key: workspace ? 'project.read' : 'ticket.read', parse: vi.fn(input => input), execute: vi.fn(async () => 'WEB-1') };
   const registry = new AssistantToolRegistry();

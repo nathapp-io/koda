@@ -4,6 +4,7 @@ import type { FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import { FleetPrReviewPass } from './fleet-pr-review.pass';
 import { testFleetConfig } from '../../common/test-helpers/fleet-config';
+import type { ReviewHeadDispatcher } from './review-head-dispatcher';
 
 const NOW = new Date('2026-11-14T10:00:00.000Z');
 const repo = (id: string, over: Partial<FleetRepoRecord> = {}): FleetRepoRecord => ({
@@ -18,7 +19,7 @@ function build(rows: FleetRepoRecord[], callBehavior?: (row: FleetRepoRecord, fn
   const credentials = { call: vi.fn(async (row: FleetRepoRecord, _kind: 'read', fn: (a: unknown) => Promise<OpenPullRequest[]>) => callBehavior ? callBehavior(row, fn) : fn(access)) };
   const gitlab = { listOpenMergeRequests: vi.fn(async () => MRS) };
   const github = { mintInstallationToken: vi.fn(), listOpenPullRequests: vi.fn() };
-  const dispatcher = { dispatchRepo: vi.fn(async () => 1) };
+  const dispatcher = { dispatchRepo: vi.fn(async (..._args: Parameters<ReviewHeadDispatcher['dispatchRepo']>) => 1) };
   const repos = { listDueAutoReviewRepos: vi.fn(async () => rows), findAutoReviewRepo: vi.fn(), markAutoReviewPolled: vi.fn(async () => undefined) };
   const settings = { get: vi.fn(async () => ({ trigger: 'interval' as const, intervalMinutes: 5 })) };
   const scheduler = { bind: vi.fn(), tryRun: vi.fn(async (_repoId: string, fn: () => Promise<number>) => fn()) };

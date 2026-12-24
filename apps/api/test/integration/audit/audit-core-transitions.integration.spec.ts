@@ -121,7 +121,7 @@ describeDb('audited ticket transitions', () => {
     expect(await rows(target.id)).toHaveLength(0);
   });
   const dispatch = (target: { id: string; ref: string }) => runAsSystem('schedule', () => app.get(FleetJobTicketEffects).onRunDispatched(
-    { projectSlug: slug, principal }, [{ ...target, status: 'VERIFIED' }],
+    { projectSlug: slug, principal }, [{ ...target, title: 'dispatched', status: 'VERIFIED' }],
   ));
   it('AC-17: dispatch inherits the schedule action context', async () => {
     const target = await fixture('VERIFIED');

@@ -1,5 +1,6 @@
 import type { ApprovalPolicyRecord } from './domain/approval.domain';
 import type { ApprovalPolicyResolver } from './approval-policy.resolver';
+import type { Mock } from 'vitest';
 
 const subject = { type: 'AGENT' as const, id: 'a1' };
 const assistant = { type: 'ASSISTANT' as const, id: 'assistant' };
@@ -16,8 +17,8 @@ function policy(id: string, patch: Partial<ApprovalPolicyRecord> = {}): Approval
 
 describe('ApprovalPolicyResolver', () => {
   let resolver: ApprovalPolicyResolver;
-  let findCandidates: ReturnType<typeof vi.fn>;
-  let roleIdsAt: ReturnType<typeof vi.fn>;
+  let findCandidates: Mock<ConstructorParameters<typeof ApprovalPolicyResolver>[0]['findCandidates']>;
+  let roleIdsAt: Mock<ConstructorParameters<typeof ApprovalPolicyResolver>[1]['roleIdsAt']>;
   beforeEach(async () => {
     findCandidates = vi.fn().mockResolvedValue([]);
     roleIdsAt = vi.fn().mockResolvedValue(['r1']);

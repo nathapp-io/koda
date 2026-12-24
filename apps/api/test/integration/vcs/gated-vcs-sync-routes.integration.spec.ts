@@ -275,7 +275,7 @@ describeIntegration('gated manual VCS sync', () => {
       await held;
       write = withTestActor({ type: 'USER', id: world.ids.root }, () => sync.syncIssue(
         project, issue(7), 'manual', connection, 'vcs.sync.all',
-        () => connections.getFullByProject(p.id, { lock: true }),
+        async () => { await connections.getFullByProject(p.id, { lock: true }); },
       ));
       await vi.waitFor(async () => {
         const blocked = await db.$queryRaw<Array<{ query: string }>>`

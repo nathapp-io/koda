@@ -8,6 +8,7 @@ import { KnowledgeIndexService } from '../../knowledge/knowledge-index.service';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { KODA_REQUEUE_JOB } from '../koda-tool-descriptors';
 import { requeueJobTool, type RequeueJobInput } from './requeue-job-tool';
+import type { ToolPreview } from '../assistant-tool.types';
 
 /**
  * Fleet S5b 2b2 US-004: `koda_requeue_job`'s parser, its masked preview and the requeue it runs on approval. The
@@ -68,7 +69,7 @@ function harness(options: HarnessOptions = {}) {
     if (options.job instanceof Error) throw options.job;
     return options.job ?? JOB;
   });
-  const requeue = vi.fn(async () => {
+  const requeue = vi.fn(async (..._args: Parameters<FleetJobsService['requeue']>) => {
     if (options.fails !== undefined) throw options.fails;
     return options.answer ?? RESULT;
   });
@@ -102,7 +103,7 @@ async function failureOf(run: () => Promise<unknown>): Promise<unknown> {
 }
 
 /** The tool's preview; fails loudly when a write tool declares none. */
-function previewOf(tool: AssistantTool<RequeueJobInput>, input: RequeueJobInput): Promise<string> {
+function previewOf(tool: AssistantTool<RequeueJobInput>, input: RequeueJobInput): Promise<string | ToolPreview> {
   const preview = tool.preview;
   if (!preview) throw new Error('koda_requeue_job declares no preview');
   return preview(ctx, input);
@@ -163,7 +164,7 @@ describe('koda_requeue_job preview (US-004)', () => {
 
     const preview = await previewOf(tool, tool.parse({ jobId: 'j1' }));
 
-    expect(preview.split('\n')[1]).toBe('RUN add-auth on r1 @ trunk, now FAILED');
+    expect(String(preview).split('\n')[1]).toBe('RUN add-auth on r1 @ trunk, now FAILED');
   });
 
   it('AC-4: a job the state machine cannot requeue refuses with reason state', async () => {
@@ -235,7 +236,7 @@ describe('koda_requeue_job preview (US-004)', () => {
     }
     for (const state of ['CRASHED', 'FAILED', 'CANCELLED']) {
       const { tool } = harness({ job: { ...JOB, state } as FleetJobDto });
-      expect((await previewOf(tool, tool.parse({ jobId: 'j1' }))).split('\n')[1]).toBe(`RUN add-auth on acme/app @ trunk, now ${state}`);
+      expect(String(await previewOf(tool, tool.parse({ jobId: 'j1' }))).split('\n')[1]).toBe(`RUN add-auth on acme/app @ trunk, now ${state}`);
     }
   });
 

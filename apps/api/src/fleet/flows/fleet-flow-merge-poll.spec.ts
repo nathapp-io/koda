@@ -57,7 +57,7 @@ function setup(options: { rows?: FleetFlowRecord[]; getPullRequest?: () => Promi
   const service = new FleetFlowAdvanceService(
     flows as never, steps as never, {} as never, repos as never, activity as never, audit as never,
     txManager as never, {} as never, {} as never, {} as never, github as never,
-    {} as never, testFleetConfig({ flowMergePollMs: POLL_MS }), {} as never, {} as never, {} as never,
+    {} as never, testFleetConfig({ flowMergePollMs: POLL_MS }), {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
   );
   return { service, github, inTransaction: () => inTransaction };
 }

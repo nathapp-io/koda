@@ -61,7 +61,8 @@ describeIntegration('thread turn timing message listings (PG, US-001)', () => {
     server = app.getHttpServer();
     prisma = fixtureDb(app);
     world = await seedFleetHttpWorld(server, prisma);
-    runner = await insertRunner(prisma, { capabilities: { ...FLEET_CAPS, projectThreads: true, workspaceThreads: true, threadBackends: { native: ['m1'], acp: [] } }, protocolVersion: 4 });
+    const { id: runnerId } = await insertRunner(prisma, { capabilities: { ...FLEET_CAPS, projectThreads: true, workspaceThreads: true, threadBackends: { native: ['m1'], acp: [] } }, protocolVersion: 4 });
+    runner = { runnerId, apiKey: 'unused' };
   }, 120_000);
 
   afterAll(async () => {

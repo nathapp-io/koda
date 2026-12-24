@@ -7,6 +7,7 @@ import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { fixtureDb } from '../../helpers/action-context';
 import { FLEET_CAPS, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 const describeDb = canRunDbTests() ? describe : describe.skip;
 describeDb('fleet thread command audit HTTP', () => {
@@ -42,7 +43,7 @@ describeDb('fleet thread command audit HTTP', () => {
   } });
   const runner = () => db.runner.create({ data: {
     name: `thread-audit-${++seq}`, apiKeyHash: `thread-audit-hash-${seq}`, os: 'linux', arch: 'x64', labels: [], capacity: 2,
-    capabilities: { ...FLEET_CAPS, threadWrite: true }, daemonVersion: '0.1.0', protocolVersion: 4,
+    capabilities: { ...FLEET_CAPS, threadWrite: true } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0', protocolVersion: 4,
     bootId: `thread-audit-boot-${seq}`, enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
   } });
   const liveSession = async (threadId: string, runnerId: string) => {

@@ -24,6 +24,7 @@ import type { FleetFlowsService } from './fleet-flows.service';
 import type { GitHubAppClient } from '../git-broker/github-app-client';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import type { FleetReviewClaimService, HeadClaim } from '../reviews/fleet-review-claim.service';
+import type { OutboxService } from '@nathapp/nestjs-outbox';
 
 /** Observe decision inputs while still exercising the real decision engine on every pass. */
 const decisions = vi.hoisted(() => ({ inputs: [] as FlowStepInput[], forced: null as FlowStepAction | null }));
@@ -57,7 +58,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'APPROVED', approvalMode: 'REQUEST', approverId: 'u1',
   approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
-  endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], ...over,
+  endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], setSha: 'a'.repeat(40), ...over,
 });
 
 const job = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
@@ -91,7 +92,7 @@ interface HarnessOptions {
   sum?: string;
   threadMissing?: boolean;
   repoMissing?: boolean;
-  reviewRepo?: { owner: string; name: string; githubInstallationId?: bigint | null } | null;
+  reviewRepo?: { id?: string; projectId?: string; owner: string; name: string; githubInstallationId?: bigint | null } | null;
   publishedSha?: string;
   creatorAccess?: CreatorAccess;
   creatorKeys?: ReadonlySet<string>;
@@ -132,7 +133,7 @@ function build(opts: HarnessOptions = {}) {
     markStep: vi.fn<IFleetFlowStepRepository['markStep']>(async () => undefined),
     creatorAccess: vi.fn(async () => opts.creatorAccess ?? { exists: true, disabled: false }),
     listAdvanceable: vi.fn(async () => []),
-    countJobsForStepSince: vi.fn(async () => 0),
+    countJobsForStepSince: vi.fn<IFleetFlowStepRepository['countJobsForStepSince']>(async () => 0),
     recordCalls: vi.fn(async () => undefined),
     latestJobForStep: vi.fn<IFleetFlowStepRepository['latestJobForStep']>(async () => null),
   };
@@ -210,7 +211,7 @@ function build(opts: HarnessOptions = {}) {
     }),
   };
   const config = testFleetConfig();
-  const outbox = { record: vi.fn(async () => undefined) };
+  const outbox = { record: vi.fn(async (..._args: Parameters<OutboxService['record']>) => undefined) };
   const rulings = { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() };
   const service = new FleetFlowAdvanceService(
     flows as never, steps as never, threads as never, repos as never,
@@ -243,9 +244,9 @@ describe('FleetFlowAdvanceService.advance, decide phase', () => {
   });
 
   it('AC-1: REVIEW decision receives RUN workflow, protected ids and ruling job id', async () => {
-    const run = job({ id: 'run-1', workflow: { outcome: 'draft', openItems: [{ id: 'D-1', kind: 'advisor', issue: 'I' }] } });
+    const run = job({ id: 'run-1', workflow: { runId: 'nax-1', workflowPassed: false, reasons: [], outcome: 'draft', openItems: [{ id: 'D-1', kind: 'advisor', issue: 'I', severity: null, file: null, line: null, suggestion: null }] } });
     const review = job({ id: 'review-1', flowStep: 'REVIEW', command: 'REVIEW',
-      agentResult: { status: 'completed', output: '{"findings":[]}' } });
+      agentResult: { status: 'completed', output: '{"findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } });
     const h = build({ flow: { state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'REVIEW', prNumber: 12, rulingsJobId: 'rule-old' })] },
       snapshot: { job: review, ingestSettled: true } });
     h.steps.latestJobForStep.mockResolvedValue(run);
@@ -253,17 +254,17 @@ describe('FleetFlowAdvanceService.advance, decide phase', () => {
     await h.service.advance('flow-1', NOW);
     expect(h.rulings.ruledItemIds).toHaveBeenCalledExactlyOnceWith('run-1');
     expect(decisions.inputs.at(-1)).toEqual(expect.objectContaining({
-      run: { outcome: 'draft', openItems: [{ id: 'D-1', kind: 'advisor', issue: 'I' }] },
+      run: { outcome: 'draft', openItems: [{ id: 'D-1', kind: 'advisor', issue: 'I', severity: null, file: null, line: null, suggestion: null }] },
       ruledItemIds: ['D-1'], rulingsJobId: 'rule-old',
     }));
   });
   it('AC-3: automatic RULE dispatch uses RUN resultBranch and excludes non-ruleable/protected items', async () => {
-    const run = job({ id: 'run-1', resultBranch: 'pr/head', workflow: { outcome: 'draft', openItems: [
-      { id: 'D-1', kind: 'advisor', issue: 'Protected' }, { id: 'F-1', kind: 'finding', issue: 'Finding' },
-      { id: 'C-1', kind: 'ci', issue: 'CI' }, { id: 'D-2', kind: 'advisor', issue: 'Eligible' },
+    const run = job({ id: 'run-1', resultBranch: 'pr/head', workflow: { runId: 'nax-1', workflowPassed: false, reasons: [], outcome: 'draft', openItems: [
+      { id: 'D-1', kind: 'advisor', issue: 'Protected', severity: null, file: null, line: null, suggestion: null }, { id: 'F-1', kind: 'finding', issue: 'Finding', severity: null, file: null, line: null, suggestion: null },
+      { id: 'C-1', kind: 'ci', issue: 'CI', severity: null, file: null, line: null, suggestion: null }, { id: 'D-2', kind: 'advisor', issue: 'Eligible', severity: null, file: null, line: null, suggestion: null },
     ] } });
     const review = job({ id: 'review-1', flowStep: 'REVIEW', command: 'REVIEW',
-      agentResult: { status: 'completed', output: '{"findings":[]}' } });
+      agentResult: { status: 'completed', output: '{"findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } });
     const h = build({ flow: { state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'REVIEW', prNumber: 12 })] },
       snapshot: { job: review, ingestSettled: true } });
     h.steps.latestJobForStep.mockResolvedValue(run);
@@ -633,7 +634,7 @@ describe('FleetFlowAdvanceService.advance, decide phase', () => {
 
 describe('FleetFlowAdvanceService pre-push spec guard (US-015)', () => {
   const newSha = 'd'.repeat(40);
-  const review = () => job({ flowStep: 'SPEC_REVIEW', ref: 'a'.repeat(40), agentResult: { status: 'completed', output: '{"findings":[]}' } });
+  const review = () => job({ flowStep: 'SPEC_REVIEW', ref: 'a'.repeat(40), agentResult: { status: 'completed', output: '{"findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } });
 
   it.each(['SPEC_REVIEW', 'PLAN'] as const)('AC-4/AC-5: thread %s re-asks from the locked publication', async (step) => {
     const h = build({
@@ -652,7 +653,7 @@ describe('FleetFlowAdvanceService pre-push spec guard (US-015)', () => {
   it('AC-6: RUN ignores a changed thread publication', async () => {
     const h = build({
       flow: { entry: 'THREAD', threadId: 'thread-1', state: 'RUNNING' }, publishedSha: newSha,
-      snapshot: { job: job({ flowStep: 'PRD_REVIEW', agentResult: { status: 'completed', output: '{"findings":[]}' } }), ingestSettled: false },
+      snapshot: { job: job({ flowStep: 'PRD_REVIEW', agentResult: { status: 'completed', output: '{"findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } }), ingestSettled: false },
     });
     h.steps.latestJobForStep.mockResolvedValue(job({ flowStep: 'PLAN' }));
     await h.service.advance('flow-1', NOW);
@@ -776,7 +777,7 @@ describe('FleetFlowAdvanceService pre-push spec guard (US-015)', () => {
 function planPass() {
   return build({
     flow: { state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'SPEC_REVIEW' })] },
-    snapshot: { job: job({ flowStep: 'SPEC_REVIEW', ref: 'a'.repeat(40), agentResult: { status: 'completed', output: '{"findings":[]}' } }), ingestSettled: false },
+    snapshot: { job: job({ flowStep: 'SPEC_REVIEW', ref: 'a'.repeat(40), agentResult: { status: 'completed', output: '{"findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } }), ingestSettled: false },
   });
 }
 
@@ -862,7 +863,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
         latest = { job: job({
           id: 'jA', command: 'AGENT', flowStep: 'SPEC_REVIEW', ref: specA,
           queuedAt: new Date(NOW.getTime() + 1), state,
-          agentResult: { status: 'completed', output: '{"findings":[]}' },
+          agentResult: { status: 'completed', output: '{"findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false },
         }), ingestSettled: false };
         return { job: { id: 'jA' } };
       }
@@ -1000,7 +1001,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     ];
     const h = build({ flow: { entry: 'THREAD', threadId: 'thread-1', state: 'RUNNING' },
       snapshot: { job: job({ flowStep: 'SPEC_REVIEW', command: 'AGENT', ref: 'a'.repeat(40), state: 'COMPLETED',
-        agentResult: { status: 'completed', output: JSON.stringify({ findings }) } }), ingestSettled: true } });
+        agentResult: { status: 'completed', output: JSON.stringify({ findings }), truncated: false, deniedAsks: [], deniedAsksTruncated: false } }), ingestSettled: true } });
     await h.service.advance('flow-1', NOW);
     expect(h.activity.record).toHaveBeenCalledWith(expect.objectContaining({
       action: 'flow.step',
@@ -1042,7 +1043,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
 
   it('dispatch AC-8: records budget_paused in the same transaction as the stop', async () => {
     const h = planPass();
-    const error = new BudgetPausedException({ id: 'b1', scopeType: 'GLOBAL', scopeId: null, scopeKey: 'global' });
+    const error = new BudgetPausedException({ id: 'b1', scopeType: 'global', scopeId: null, scopeKey: 'global' });
     h.jobs.dispatch.mockRejectedValue(error);
     let stopTransaction: object | null = null;
     let outboxTransaction: object | null = null;
@@ -1069,7 +1070,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
   });
 
   it.each([
-    ['AC-8', new BudgetPausedException({ id: 'b1', scopeType: 'GLOBAL', scopeId: null, scopeKey: 'global' }), 'budget_paused', 'PLAN: BudgetPausedException'],
+    ['AC-8', new BudgetPausedException({ id: 'b1', scopeType: 'global', scopeId: null, scopeKey: 'global' }), 'budget_paused', 'PLAN: BudgetPausedException'],
     ['AC-9', new ValidationAppException({ reason: 'specMissing' }, 'fleet'), 'dispatch_refused', 'PLAN: specMissing'],
     ['AC-10', new FleetDispatchException('tools'), 'dispatch_refused', 'PLAN: FleetDispatchException'],
     ['AC-11', new ConflictAppException({}, 'fleet.jobs'), 'dispatch_refused', 'PLAN: ConflictAppException'],
@@ -1184,7 +1185,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
   it.each(['PRD_REVIEW', 'RUN', 'FIX'] as const)('dispatches the exact %s body using durable PLAN/feature data', async (step) => {
     const plan = job({ flowStep: 'PLAN', resultBranch: 'plan/branch', resultSha: 'c'.repeat(40) });
     const previous = step === 'PRD_REVIEW' ? plan : step === 'RUN'
-      ? job({ flowStep: 'PRD_REVIEW', agentResult: { status: 'completed', output: '{"findings":[]}' } })
+      ? job({ flowStep: 'PRD_REVIEW', agentResult: { status: 'completed', output: '{"findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } })
       : job({ flowStep: 'REVIEW' });
     const h = build({
       flow: { state: 'RUNNING', pinnedRunnerId: 'pinned', features: [feature({ state: 'RUNNING', currentStep: previous.flowStep ?? null, prNumber: 12 })] },
@@ -1203,7 +1204,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
 
   it('US-009 AC-1: supplies spec review count only for the latest SPEC_REVIEW', async () => {
     const review = job({ flowStep: 'SPEC_REVIEW', ref: 'a'.repeat(40), state: 'COMPLETED',
-      agentResult: { status: 'completed', output: JSON.stringify({ findings: [SPEC_FINDING] }) } });
+      agentResult: { status: 'completed', output: JSON.stringify({ findings: [SPEC_FINDING] }), truncated: false, deniedAsks: [], deniedAsksTruncated: false } });
     const h = build({ flow: { state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'SPEC_REVIEW', callsJobId: 'job-1' })] }, snapshot: { job: review, ingestSettled: true } });
     h.steps.countJobsForStepSince.mockImplementation(async (_flowId, _featureId, step) => step === 'SPEC_REVIEW' ? 1 : 0);
     await h.service.advance('flow-1', NOW);
@@ -1220,7 +1221,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     const h = build({ flow: { state: 'RUNNING', specSha: 'calls-sha', features: [feature({
       state: 'RUNNING', currentStep: 'SPEC_REVIEW', callsJobId: 'review-1',
     })] }, snapshot: { job: job({ id: 'review-1', flowStep: 'SPEC_REVIEW', ref: 's1', state: 'COMPLETED', queuedAt: new Date(APPROVED_AT.getTime() + 1),
-      agentResult: { status: 'completed', output: JSON.stringify({ findings: [SPEC_FINDING] }) } }), ingestSettled: true } });
+      agentResult: { status: 'completed', output: JSON.stringify({ findings: [SPEC_FINDING] }), truncated: false, deniedAsks: [], deniedAsksTruncated: false } }), ingestSettled: true } });
     h.steps.countJobsForStepSince.mockImplementation(async (_flowId, _featureId, step) => step === 'SPEC_REVIEW' ? 1 : 0);
     h.github.getBranchHead.mockResolvedValue('calls-sha');
     await h.service.advance('flow-1', NOW);
@@ -1232,7 +1233,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
   it('US-009 AC-5: dispatches PLAN after two spec reviews', async () => {
     const h = build({ flow: { state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'SPEC_REVIEW', callsJobId: 'review-1' })] },
       snapshot: { job: job({ id: 'review-1', flowStep: 'SPEC_REVIEW', ref: 'a'.repeat(40), state: 'COMPLETED',
-        agentResult: { status: 'completed', output: JSON.stringify({ findings: [SPEC_FINDING] }) } }), ingestSettled: true } });
+        agentResult: { status: 'completed', output: JSON.stringify({ findings: [SPEC_FINDING] }), truncated: false, deniedAsks: [], deniedAsksTruncated: false } }), ingestSettled: true } });
     h.steps.countJobsForStepSince.mockImplementation(async (_flowId, _featureId, step) => step === 'SPEC_REVIEW' ? 2 : 0);
     await h.service.advance('flow-1', NOW);
     expect(h.jobs.dispatch).toHaveBeenCalledWith('u1', 'p1', expect.objectContaining({ command: 'PLAN' }),
@@ -1242,7 +1243,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
   it('US-009 AC-6: passes durable PRD edit marker into the decision', async () => {
     const h = build({ flow: { state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'PRD_REVIEW', callsJobId: 'prd-job', prdEditsJobId: 'prd-job' })] },
       snapshot: { job: job({ id: 'prd-job', flowStep: 'PRD_REVIEW', command: 'AGENT', state: 'COMPLETED',
-        agentResult: { status: 'completed', output: '{"findings":[]}' } }), ingestSettled: true } });
+        agentResult: { status: 'completed', output: '{"findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } }), ingestSettled: true } });
     h.steps.latestJobForStep.mockResolvedValue(job({ flowStep: 'PLAN', command: 'PLAN', resultBranch: 'plan/branch', resultSha: 'plan-sha' }));
     await h.service.advance('flow-1', NOW);
     expect(decisions.inputs.at(-1)).toMatchObject({ prdEditsJobId: 'prd-job' });
@@ -1257,7 +1258,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     h.steps.latestJobForStep.mockResolvedValue(plan);
     // A PLAN with completed clean verdict advances to PRD_REVIEW in the real decision engine.
     h.steps.latestJobWithIngest.mockResolvedValue({ job: job({ flowStep: 'PLAN', command: 'PLAN', state: 'COMPLETED',
-      agentResult: { status: 'completed', output: '{"findings":[]}' } }), ingestSettled: true });
+      agentResult: { status: 'completed', output: '{"findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } }), ingestSettled: true });
     await h.service.advance('flow-1', NOW);
     const task = h.jobs.dispatch.mock.calls[0]?.[2];
     expect(task?.command).toBe('AGENT');
@@ -1269,7 +1270,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     const MOCK = '.nax/features/f/mocks/inbox.html';
     const prdReview = async (over: Partial<FleetFlowRecord>, mockPaths: string[], specContent?: string) => {
       const plan = job({ flowStep: 'PLAN', command: 'PLAN', state: 'COMPLETED', resultSha: 'c'.repeat(40),
-        agentResult: { status: 'completed', output: '{"findings":[]}' } });
+        agentResult: { status: 'completed', output: '{"findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } });
       const h = build({ flow: { state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'PLAN', mockPaths })], ...over },
         snapshot: { job: plan, ingestSettled: true }, specContent });
       h.steps.latestJobForStep.mockResolvedValue(plan);
@@ -1319,7 +1320,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     const h = build({ flow: { entry: 'THREAD', threadId: 'thread-1', state: 'RUNNING', spentUsd: '5.0000', costCapUsd: '5.0000' },
       sum: '5.0000',
       snapshot: { job: job({ flowStep: 'SPEC_REVIEW', command: 'AGENT', ref: 'a'.repeat(40), state: 'COMPLETED',
-        agentResult: { status: 'completed', output: JSON.stringify({ findings }) } }), ingestSettled: true } });
+        agentResult: { status: 'completed', output: JSON.stringify({ findings }), truncated: false, deniedAsks: [], deniedAsksTruncated: false } }), ingestSettled: true } });
     await h.service.advance('flow-1', NOW);
     expect(h.flows.stop).toHaveBeenCalledWith('flow-1', 'cost_cap', NOW, 'spent 5.0000 of cap 5.0000');
     expect(h.jobs.dispatch).not.toHaveBeenCalled();
@@ -1481,7 +1482,7 @@ describe('FleetFlowAdvanceService thread outcomes (US-006)', () => {
     const h = build({
       flow: { threadId: 't1', state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'PRD_REVIEW' })] },
       snapshot: { job: job({ id: 'q9', flowStep: 'PRD_REVIEW', command: 'AGENT', state: 'COMPLETED',
-        agentResult: { status: 'completed', output: JSON.stringify({ findings }) } }), ingestSettled: true },
+        agentResult: { status: 'completed', output: JSON.stringify({ findings }), truncated: false, deniedAsks: [], deniedAsksTruncated: false } }), ingestSettled: true },
     });
 
     await h.service.advance('flow-1', NOW);
@@ -1632,7 +1633,7 @@ describe('FleetFlowAdvanceService thread outcomes (US-006)', () => {
       snapshot: { job: job({ id: 'q1', flowStep: 'PRD_REVIEW', command: 'AGENT', state: 'COMPLETED',
         agentResult: { status: 'completed', output: JSON.stringify({ findings: [
           { id: 'a1', class: 'ambiguous', summary: 'Need bound', question: 'Which bound?' },
-        ] }) } }), ingestSettled: true },
+        ] }), truncated: false, deniedAsks: [], deniedAsksTruncated: false } }), ingestSettled: true },
     });
     await waited.service.advance('flow-1', NOW);
     expect(outcomeEvents(waited)).toEqual([]);

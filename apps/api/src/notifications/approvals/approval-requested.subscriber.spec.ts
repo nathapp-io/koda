@@ -13,7 +13,7 @@ const payload = {
 const request: ApprovalRequestRecord = {
   id: 'r1', projectId: 'p1', permissionKey: 'label.delete', status: 'pending', requiredMode: 'human',
   actor: { type: 'AGENT', id: 'a1' }, onBehalfOf: null, approverMustHoldAction: true, requireDistinctApprover: true,
-  origin: 'api', correlationId: 'c1', input: {}, inputHash: 'hash', policyId: null, onTimeout: 'reject',
+  origin: 'rest', correlationId: 'c1', input: {}, inputHash: 'hash', policyId: null, onTimeout: 'reject',
   satisfiedBy: null, approverType: null, approverId: null, expiresAt: new Date('2099-01-01'),
   decidedAt: null, settledAt: null, result: null, createdAt: new Date('2026-01-01'),
 };

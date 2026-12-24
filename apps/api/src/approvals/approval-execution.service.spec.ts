@@ -311,7 +311,7 @@ describe('ApprovalExecutionService', () => {
     const service = new FleetReposService(repo as never, github as never, {} as never, {} as never, {} as never,
       { gitlabBotName: 'koda-fleet' } as never, { record: vi.fn() } as never, s.tx as never, { record: vi.fn() } as never,
       { canHoldKey: vi.fn().mockResolvedValue(true) } as never, { webPublicUrl: null } as never);
-    new FleetRepoRouteCommands(s.registry, service, { forContext: async () => ({ id: 'a1' }) } as never).onModuleInit();
+    new FleetRepoRouteCommands(s.registry, service, { forContext: async () => ({ id: 'a1' }) } as never, {} as never).onModuleInit();
     expect(await s.service.execute('r1', now)).toMatchObject({ status: 'executed' });
     expect(repo.create).toHaveBeenCalledTimes(operation === 'create' ? 1 : 0);
     expect(github.verifyRepo).toHaveBeenCalledTimes(1);
@@ -861,7 +861,7 @@ describe('ApprovalExecutionService', () => {
 
   describe('US-004 — redeeming an approved redeem request', () => {
     const redeemInput = { name: 'a' };
-    const requester: ActionActor = { type: 'AGENT', id: 'a1' };
+    const requester = { type: 'AGENT' as const, id: 'a1' };
 
     afterEach(() => {
       vi.restoreAllMocks();

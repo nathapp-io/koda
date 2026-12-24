@@ -65,7 +65,7 @@ describeIntegration('PrismaVcsRepository external ids (M11)', () => {
 
   it('stores the external id it is given', async () => {
     const issue = { number: 9, title: 'New', body: null, authorLogin: 'a', url: 'https://x/9', labels: [], createdAt: new Date() };
-    const created = await repo.createTicketFromIssue({ id: projectId }, issue, 'acme/widgets#9');
+    const created = await repo.createTicketFromIssue({ id: projectId }, issue, 'acme/widgets#9', null);
 
     const row = await prisma.ticket.findUniqueOrThrow({ where: { id: created.id } });
     expect(row.externalVcsId).toBe('acme/widgets#9');

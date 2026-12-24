@@ -26,6 +26,7 @@ import { FLEET_CAPS } from '../../helpers/fleet-fixtures';
 import { bootHttpApp } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -63,7 +64,7 @@ describeIntegration('delivering outcome notes in sendMessage (PG, 2aw US-002)', 
     runnerId = (await prisma.runner.create({
       data: {
         name: uid('runner'), apiKeyHash: uid('key'), os: 'linux', arch: 'x64', labels: [], capacity: 2,
-        capabilities: { ...FLEET_CAPS, threadWrite: true } as object, daemonVersion: '0.1.0',
+        capabilities: { ...FLEET_CAPS, threadWrite: true } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0',
         protocolVersion: 5, bootId: uid('boot'), enabled: true, lastSeenAt: new Date(), createdById: userId,
       },
     })).id;
@@ -83,7 +84,7 @@ describeIntegration('delivering outcome notes in sendMessage (PG, 2aw US-002)', 
     // The create route writes the row from the creator's request.
     const created = await withTestActor({ type: 'USER', id: userId }, () => threads.create({
       kind: 'REPO', projectId, repoId, baseRef: 'trunk', feature: uid('handoff'), title: 'Hand-off',
-      createdById: userId, backend: { kind: 'native', model: 'm1' }, skills: [], maxCostUsd: '5',
+      createdById: userId, backend: { kind: 'native', model: 'm1' }, skills: [], maxCostUsd: '5', ticketId: null,
     }));
     if (!live) return { threadId: created.id, jobId: null };
     // The pinned runner is online for the send that is about to run, whatever the file's elapsed time.

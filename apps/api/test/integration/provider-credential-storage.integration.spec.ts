@@ -131,7 +131,7 @@ describeDb('provider credential storage (PG)', () => {
         getClient: () => prisma,
         isInTransaction: () => false,
       } as unknown as ITransactionManager,
-      { client: prisma } as unknown as PrismaService,
+      { client: prisma } as unknown as PrismaService<PrismaClient>,
     );
 
     const first = await repository.listGlobal({ current: 1, size: 2 });
@@ -157,7 +157,7 @@ describeDb('provider credential storage (PG)', () => {
         getClient: () => prisma,
         isInTransaction: () => false,
       } as unknown as ITransactionManager,
-      { client: prisma } as unknown as PrismaService,
+      { client: prisma } as unknown as PrismaService<PrismaClient>,
     );
 
     const page = await repository.listGlobal({ current: 1, size: 10_000 });

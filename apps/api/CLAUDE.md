@@ -224,7 +224,7 @@ Useful scripts (run from `apps/api`):
 - `bun run test:scoped <files>` (vitest on the given files; DB mode when any is an integration/e2e spec)
 - `bun run test:db:up` (start the compose test Postgres on 5433; `test:db:down` stops it; optional when Docker is available)
 - `bun run test:integration`
-- `bun run type-check:spec` (type check of the specs, which `type-check` leaves out; fails on a spec file that is not in `type-check-spec.baseline.txt` and has a type error, so fix the file rather than list it; after fixing a listed file run it with `--update` and commit the shorter list; `type-check:spec:all` prints every error)
+- `bun run type-check:spec` (type check of the specs, which `type-check` leaves out; CI runs it, so fix every error it reports)
 - `bun run db:generate`
 - `bun run db:migrate`
 

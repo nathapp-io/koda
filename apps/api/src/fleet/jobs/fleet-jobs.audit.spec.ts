@@ -103,7 +103,7 @@ describe('FleetJobsService transactional audit', () => {
     expect(repo.update).not.toHaveBeenCalled();
   });
 
-  it.each(['QUEUED', 'ASSIGNED', 'RUNNING'])('audits cancel from %s', async (state) => {
+  it.each(['QUEUED', 'ASSIGNED', 'RUNNING'] as const)('audits cancel from %s', async (state) => {
     const { service, record, repo } = setup({ ...job, state, runnerId: 'runner' });
     if (state === 'ASSIGNED') repo.findPendingCommand.mockResolvedValue({ id: 'assign' });
     await service.cancel('u', 'p', 'j', true);
@@ -155,7 +155,7 @@ describe('FleetJobsService transactional audit', () => {
       await expect(service.cancelBeforeRunner('u', 'p', 'j', threadAudit)).resolves.toBe(true);
     });
 
-    it.each(['ASSIGNED', 'RUNNING', 'UPLOADING', 'CANCELLED', 'COMPLETED'])('answers false for a job a runner holds or that ended (%s), writing nothing and throwing nothing', async (state) => {
+    it.each(['ASSIGNED', 'RUNNING', 'UPLOADING', 'CANCELLED', 'COMPLETED'] as const)('answers false for a job a runner holds or that ended (%s), writing nothing and throwing nothing', async (state) => {
       const { service, record, repo, order } = setup({ ...job, state, runnerId: 'runner' });
       await expect(service.cancelBeforeRunner('u', 'p', 'j', threadAudit)).resolves.toBe(false);
       expect(order).toEqual([]);
@@ -186,7 +186,7 @@ describe('FleetJobsService transactional audit', () => {
     }) }));
   });
 
-  it.each(['FAILED', 'CRASHED', 'CANCELLED'])('audits requeue after transition from %s', async (state) => {
+  it.each(['FAILED', 'CRASHED', 'CANCELLED'] as const)('audits requeue after transition from %s', async (state) => {
     const { service, record, order } = setup({ ...job, state });
     await service.requeue('u', 'p', 'j');
     expect(record).toHaveBeenCalledExactlyOnceWith({ key: 'fleet.job.requeue', resourceType: 'fleet-job', resourceId: 'j', projectId: 'p', summary: `requeued from ${state}` });

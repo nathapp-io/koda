@@ -46,7 +46,7 @@ describeDb('account 2FA disable (PG)', () => {
   let recoveryCodes: string[];
 
   const auth = () => ({ Authorization: `Bearer ${pair.accessToken}` });
-  const disable = (body: unknown) => request(server).post('/api/auth/2fa/disable').set(auth()).send(body);
+  const disable = (body: object) => request(server).post('/api/auth/2fa/disable').set(auth()).send(body);
   const login = async (): Promise<Pair> => data<Pair>(await request(server).post('/api/auth/login').send({ email, password: TEST_PASSWORD }).expect(200));
 
   const enrol = async () => {

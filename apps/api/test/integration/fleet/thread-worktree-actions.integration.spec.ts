@@ -22,6 +22,7 @@ import { FLEET_CAPS, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpe
 import { seedThreadJobFor, type ThreadJobSeed } from '../../helpers/thread-fixtures';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 const integration = canRunDbTests() ? describe : describe.skip;
 const SHA = 'b'.repeat(40);
@@ -53,7 +54,7 @@ integration('repository-addressed thread worktree actions', () => {
   const runner = async () => db.runner.create({ data: {
     name: `worktree-actions-${++sequence}`, apiKeyHash: `worktree-actions-${sequence}`, os: 'linux', arch: 'x64',
     labels: [], capacity: 5, enabled: true, protocolVersion: 4, daemonVersion: '1', bootId: 'boot', lastSeenAt: new Date(),
-    capabilities: { ...FLEET_CAPS, threadWrite: true, threadWorktrees: true, threadPublishPr: true, threadBackends: { native: ['m1'], acp: [] } } as object,
+    capabilities: { ...FLEET_CAPS, threadWrite: true, threadWorktrees: true, threadPublishPr: true, threadBackends: { native: ['m1'], acp: [] } } satisfies RunnerCapabilities as object,
     createdById: world.ids.root,
   } });
   const fresh = async (kind: 'PROJECT' | 'REPO' = 'PROJECT', active = false) => {

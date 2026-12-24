@@ -71,7 +71,7 @@ describeDb('instance security setting with the encryption key set (PG)', () => {
 
   const auth = (account: Account) => ({ Authorization: `Bearer ${account.token}` });
   const read = (account: Account) => request(server).get('/api/admin/security').set(auth(account));
-  const patch = (body: unknown, account: Account) =>
+  const patch = (body: object, account: Account) =>
     request(server).patch('/api/admin/security').set(auth(account)).send(body);
   const status = (account: Account) => request(server).get('/api/auth/2fa').set(auth(account));
   const storedSetting = () => db.instanceSecuritySetting.findUnique({ where: { id: SETTING_ID } });

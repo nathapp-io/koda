@@ -2,6 +2,7 @@ import { createMock } from '@golevelup/ts-vitest';
 import type { IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import type { ThreadPressure } from '../jobs/placement.service';
 import { IDLE_RELEASE_WINDOW_MS, SyncService } from './sync.service';
+import type { ChatThreadRepository } from '../threads/domain/chat-thread.domain';
 
 const pressure = { jobId: 'job-1', capacity: 2 } as ThreadPressure;
 
@@ -11,7 +12,7 @@ function harness() {
   const service = new SyncService(
     repository, createMock(), createMock(), createMock(), createMock(), createMock(),
     { syncWaitMs: 5_000 }, createMock(), createMock(), createMock(), createMock(), createMock(),
-    createMock(), createMock({ archivedThreadIds: async () => [] }), createMock(), createMock(), createMock(),
+    createMock(), createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }), createMock(), createMock(), createMock(),
   );
   const reserve = (runnerId = 'runner-1') =>
     (service as unknown as { reserveIdleRelease(value: ThreadPressure, id: string): Promise<{ capacity: number } | { retryInMs: number } | undefined> })
@@ -62,9 +63,9 @@ describe('SyncService idle-release claims', () => {
     const { reserve } = harness();
     const timers: Array<() => void> = [];
     const original = globalThis.setTimeout;
-    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((handler: TimerHandler, ...args: unknown[]) => {
-      if (typeof handler === 'function') timers.push(handler as () => void);
-      return original(handler, ...args);
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((handler: () => void, delayMs?: number) => {
+      timers.push(handler);
+      return original(handler, delayMs);
     }) as typeof setTimeout);
     await reserve();
     vi.setSystemTime(Date.now() + 5_001);

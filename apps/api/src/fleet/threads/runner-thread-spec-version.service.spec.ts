@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { RunnerThreadSpecVersionService } from './runner-thread-spec-version.service';
 import { SPEC_VERSION_KEEP, type ThreadSpecVersionLatest } from './domain/thread-spec-version.domain';
+import type { ThreadWorktreeRecord } from './domain/thread-worktree.domain';
 
 /**
  * thread-spec-panel-flow US-002: the upload route's own gates and the version numbering, over collaborators that
@@ -18,6 +19,7 @@ const WORKTREE = {
   prReviewJobId: null, prReviewError: null,
   latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
   prState: null, removedAt: null, removedReason: null, unpublished: false, mocksAhead: false, mockSkipReason: null,
+  specRefusal: null as ThreadWorktreeRecord['specRefusal'],
   createdAt: new Date('2026-12-01T00:00:00.000Z'), updatedAt: new Date('2026-12-01T00:00:00.000Z'),
 };
 

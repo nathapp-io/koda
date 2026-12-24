@@ -60,8 +60,7 @@ describe('FleetReposService.configureAutoReview', () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
   it('AC-3: refuses GitLab with no credential field', async () => {
-    const { gitlabCredential: _ignored, ...gitlabRow } = row({ provider: 'gitlab', githubInstallationId: null, gitlabCredential: {} });
-    repo.lockById.mockResolvedValue(gitlabRow);
+    repo.lockById.mockResolvedValue(row({ provider: 'gitlab', githubInstallationId: null }));
     await expect(configure(true)).rejects.toMatchObject({ reason: 'gitlab credentials required' });
   });
   it('preserves GitHub installation refusal', async () => {

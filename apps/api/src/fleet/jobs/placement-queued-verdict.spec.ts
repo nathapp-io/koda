@@ -29,7 +29,7 @@ function fixture(options: { state?: string; ageSec?: number; pinnedRunnerId?: st
   const budgets = { snapshot: vi.fn(async () => ({ runnerPaused: () => false, match: () => null })) };
   const service = new PlacementService(
     repo as never, {} as never, {} as never, {} as never, budgets as never, {} as never,
-    { threadsEnabled: true, runnerOfflineSec: 90 } as never, {} as never, {} as never, {} as never, {} as never,
+    { threadsEnabled: true, runnerOfflineSec: 90 } as never, {} as never, {} as never, {} as never,
   );
   return { service, repo, budgets, job };
 }

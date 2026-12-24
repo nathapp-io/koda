@@ -25,7 +25,7 @@ describe('FleetPrReviewPoller', () => {
     vi.useFakeTimers();
     pass = { run: vi.fn().mockResolvedValue(undefined) };
     config = { sweepEnabled: true, prReviewEnabled: true, prReviewTickMs: 1234, prReviewLegacyPollMsSet: false };
-    poller = new FleetPrReviewPoller(pass, config);
+    poller = new FleetPrReviewPoller(pass as unknown as FleetPrReviewPass, config);
   });
 
   afterEach(() => {

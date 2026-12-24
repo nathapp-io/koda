@@ -9,7 +9,7 @@ import { ThreadRouteCommands, THREAD_ROUTE_VARIANTS } from './thread-route.comma
 describe('ThreadRouteCommands', () => {
   function build() {
     const registry = new ApprovalCommandRegistry();
-    const principal = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [] } satisfies AgentPrincipal;
+    const principal = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] } satisfies AgentPrincipal;
     const loader = { forContext: vi.fn().mockResolvedValue(principal) };
     const threads = { create: vi.fn().mockResolvedValue({ id: 't1' }), updateCap: vi.fn().mockResolvedValue({ id: 't1' }), archive: vi.fn(), get: vi.fn().mockResolvedValue({ id: 't1', status: 'ARCHIVED' }), plan: vi.fn().mockResolvedValue({ job: { id: 'j1' } }), run: vi.fn().mockResolvedValue({ job: { id: 'j2' } }), stop: vi.fn().mockResolvedValue(undefined), endSession: vi.fn().mockResolvedValue(undefined), answer: vi.fn().mockResolvedValue(undefined), decide: vi.fn().mockResolvedValue(undefined), publish: vi.fn().mockResolvedValue({ jobId: 'jp1' }), discard: vi.fn().mockResolvedValue({ jobId: 'jd1' }), discardMessage: vi.fn().mockResolvedValue({ message: { id: 'm1', status: 'discarded' } }) };
     const sendResult = { message: { id: 'm1' }, jobId: 'j1', deduplicated: false };
@@ -299,7 +299,7 @@ describe('ThreadRouteCommands', () => {
     const command = registry.get('thread.archive', THREAD_ROUTE_VARIANTS.archive);
     if (!command) throw new Error('Missing archive command');
     for (const force of [undefined, false, 'yes', 1, null]) {
-      const input = command.parse({ slug: 'web', projectId: 'p1', id: 't1', force });
+      const input = command.parse({ slug: 'web', projectId: 'p1', id: 't1', force }) as { force: unknown };
       expect(input.force).toBe(false);
     }
     await command.execute(command.parse({ slug: 'web', projectId: 'p1', id: 't1' }));

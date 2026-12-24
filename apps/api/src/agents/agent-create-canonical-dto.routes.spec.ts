@@ -29,6 +29,7 @@ import { PermissionService } from '../permissions/permission.service';
 import { KodaDomainWriter } from '../koda-domain-writer/koda-domain-writer.service';
 import { AgentAuthProvider } from '../auth/agent-auth.provider';
 import { KodaPrincipal } from '../auth/principal/koda-principal.types';
+import type { CreateAgentDto } from './dto/create-agent.dto';
 
 interface AgentRepositoryStub {
   create: Mock;

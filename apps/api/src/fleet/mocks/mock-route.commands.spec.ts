@@ -13,7 +13,7 @@ import type { MockReadService } from './mock-read.service';
 import { MockException } from './mock.exception';
 import { MOCK_ROUTE_VARIANTS, MockRouteCommands } from './mock-route.commands';
 
-const AGENT = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [] } satisfies AgentPrincipal;
+const AGENT = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] } satisfies AgentPrincipal;
 const USER = { id: 'u1', actorType: 'user', email: 'kl@koda.test', role: 'MEMBER' } as unknown as UserPrincipal;
 const ROUTE = { slug: 'web', projectId: 'p1', mockId: 'm1' };
 
@@ -116,7 +116,7 @@ describe('MockRouteCommands', () => {
       { audited: (fn: () => Promise<unknown>) => fn() } as unknown as AuditRecorder,
       { publish: vi.fn() } as unknown as ThreadEventBus,
       { get: async () => ({ createdById: 'a2', createdByType: 'AGENT' }) } as unknown as ChatThreadRepository,
-      new AfterCommitService(),
+      new AfterCommitService(), {} as never,
     );
     const { run, permissions } = build(manage);
     permissions.can.mockResolvedValue({ allowed: false, reason: 'not-owner' });

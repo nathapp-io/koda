@@ -4,16 +4,18 @@ import type { AgentPrincipal, UserPrincipal } from '../../auth/principal/koda-pr
 import { ActorUnavailableError } from '../../auth/principal/actor-principal.loader';
 import type { AuditRecorder } from '../../audit/audit-recorder.service';
 import { currentActor, currentContext, runWithActor } from '../../action-context/action-context';
+import type { ITransactionManager } from '@nathapp/nestjs-data';
 
-const targetRepo = { provider: 'github', owner: 'acme', name: 'app', githubInstallationId: 77n };
+const targetRepo = { id: 'repo', provider: 'github', owner: 'acme', name: 'app', githubInstallationId: 77n };
 
 describe('FleetPrRulingsService', () => {
-  const agent: AgentPrincipal = { actorType: 'agent', id: 'agent', slug: 'ruler', status: 'ACTIVE', capabilities: [] };
+  const agent: AgentPrincipal = { actorType: 'agent', id: 'agent', slug: 'ruler', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] };
   const setup = () => {
     const order: string[] = [];
     const repo: IFleetPrRulingRepository = {
       findTarget: vi.fn(async () => { order.push('validate'); return { projectId: 'project', repoId: 'repo', command: 'RUN', outcome: 'draft', prNumber: 42, openItems: [{ id: 'D-1', kind: 'review' }], repo: targetRepo }; }),
       pendingForFix: vi.fn(async () => []), replaceOlderRuns: vi.fn(async () => undefined),
+      settlePending: vi.fn(async () => null), runsForPr: vi.fn(async () => []),
       latestRunForPr: vi.fn(async () => 'run'), latestRuling: vi.fn(async () => null), list: vi.fn(),
       lockTarget: vi.fn(async () => { order.push('lock'); return { projectId: 'project', repoId: 'repo', prNumber: 42, openItems: [{ id: 'D-1', kind: 'review' }], repo: targetRepo }; }),
       replacePending: vi.fn(async () => { order.push('replace'); }),
@@ -21,7 +23,7 @@ describe('FleetPrRulingsService', () => {
     };
     const tx = { run: vi.fn(async <T>(fn: () => Promise<T>) => { order.push('tx'); return fn(); }), getClient: vi.fn(), isInTransaction: () => true };
     const audit = { record: vi.fn(async () => { order.push('audit'); expect(currentActor()).toEqual({ type: 'AGENT', id: agent.id }); }) };
-    return { repo, tx, audit, order, service: new FleetPrRulingsService(repo, tx, audit as unknown as AuditRecorder, { ensureFinishTicket: vi.fn(async () => 'ticket'), createRulingComment: vi.fn(async () => ({ id: 'comment' })) } as never, {} as never, {} as never) };
+    return { repo, tx, audit, order, service: new FleetPrRulingsService(repo, tx as unknown as ITransactionManager, audit as unknown as AuditRecorder, { ensureFinishTicket: vi.fn(async () => 'ticket'), createRulingComment: vi.fn(async () => ({ id: 'comment' })) } as never, {} as never, {} as never, {} as never, {} as never) };
   };
   it('AC-10/11/12/13: normalizes, attributes, replaces and audits within the transaction', async () => {
     const { service, repo, audit, order } = setup();
@@ -55,13 +57,13 @@ describe('FleetPrRulingsService', () => {
     audit.record.mockImplementation(async () => undefined);
     const { runWithActionContext } = await import('../../action-context/action-context');
     const row = await runWithActionContext({ actor: { type: 'USER', id: 'user' }, origin: 'rest', approval: { requiredMode: 'human', satisfiedBy: 'human', requestId: 'approval' } }, () =>
-      service.create({ actorType: 'user', id: 'user', role: 'MEMBER', email: 'u@test.local' }, 'slug', 'run', { itemId: 'D-1', text: 'verified' }));
+      service.create({ actorType: 'user', id: 'user', role: 'MEMBER', email: 'u@test.local', name: 'Test', blacklisted: false, revoked: false, authorities: [] }, 'slug', 'run', { itemId: 'D-1', text: 'verified' }));
     expect(row).toMatchObject({ actorType: 'USER', actorId: 'user', approvalRequestId: 'approval' });
     expect(repo.insert).toHaveBeenCalledOnce();
   });
   it('refuses runners before beginning a transaction', async () => {
     const { service, tx } = setup();
-    await expect(service.create({ actorType: 'runner', id: 'runner', runnerName: 'runner', labels: [], enabled: true, capacity: 1 }, 'slug', 'run', { itemId: 'D-1', text: 'verified' })).rejects.toThrow('runner principals cannot author domain records');
+    await expect(service.create({ actorType: 'runner', id: 'runner', runnerName: 'runner', labels: [], enabled: true, capacity: 1, name: 'Test', blacklisted: false, revoked: false, authorities: [] }, 'slug', 'run', { itemId: 'D-1', text: 'verified' })).rejects.toThrow('runner principals cannot author domain records');
     expect(tx.run).not.toHaveBeenCalled();
   });
   it('refuses a RUN without a PR without replacing anything', async () => {
@@ -119,7 +121,7 @@ describe('FleetPrRulingsService flow rulings', () => {
       mintThreadReadToken: vi.fn(async () => ({ token: 'ephemeral' })),
       listIssueComments: vi.fn(async () => { order.push('index'); return [`published items ${NAX_ITEM_INDEX_MARKER}`]; }),
     };
-    const service = new FleetPrRulingsService(repo, tx, audit as unknown as AuditRecorder, effects as never, github as never, actors as never);
+    const service = new FleetPrRulingsService(repo, tx as unknown as ITransactionManager, audit as unknown as AuditRecorder, effects as never, github as never, actors as never, {} as never, {} as never);
     return { repo, tx, audit, effects, actors, github, order, contexts, service };
   };
 

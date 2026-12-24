@@ -25,7 +25,7 @@ import { PrismaFleetPrRulingRepository } from '../../../src/fleet/rulings/prisma
     db = fixtureDb(app);
     const agent = await db.agent.create({ data: { name: 'Ruler', slug: 'ruler', apiKeyHash: 'ruler-hash' } });
     await grantBaseline(db, { type: 'AGENT', id: agent.id });
-    principal = { actorType: 'agent', id: agent.id, slug: agent.slug, status: 'ACTIVE', capabilities: [] };
+    principal = { actorType: 'agent', id: agent.id, slug: agent.slug, status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] };
     const project = await db.project.create({ data: { name: 'Rulings', slug: 'rulings', key: 'RULE' } });
     projectId = project.id;
     const repo = await db.fleetRepo.create({ data: { projectId, provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main', createdById: agent.id } });

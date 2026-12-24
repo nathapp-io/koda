@@ -126,6 +126,8 @@ function createMockRepo(): Mocked<IVcsRepository> {
     deleteVcsConnectionById: vi.fn().mockResolvedValue(false),
     findExistingTicketByExternalId: vi.fn().mockResolvedValue(null),
     createTicketFromIssue: vi.fn(),
+    deactivateConnectionsForProject: vi.fn().mockResolvedValue([]),
+    updateVcsConnectionById: vi.fn(),
     findPendingOutboxEvents: vi.fn().mockResolvedValue([]),
   } as Mocked<IVcsRepository>;
 }

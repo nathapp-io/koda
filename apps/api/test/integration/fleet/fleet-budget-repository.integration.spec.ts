@@ -29,12 +29,14 @@ describeIntegration('budget repository (PG)', () => {
       maxCostUsd: new Prisma.Decimal(5), selectorLabels: [], requestedById: base.adminId, state: 'COMPLETED', ...over,
     },
   });
+  /** `create` writes the row it is given, so a seed may also start paused. */
+  type PolicySeed = Partial<NewBudgetPolicy> & { pausedAt?: Date; pausedWindowStart?: Date };
   /** A policy is created by the admin route, so the repository runs as the admin who posts it. */
-  const createPolicy = (over: Partial<NewBudgetPolicy> = {}) =>
+  const createPolicy = (over: PolicySeed = {}) =>
     withTestActor({ type: 'USER', id: base.adminId }, () => repo.create(newPolicy(over)));
   /** An incident is inserted by the budget evaluator inside its transaction, as `SYSTEM/budget`. */
   const asBudget = <T>(call: () => T | PromiseLike<T>) => withTestActor({ type: 'SYSTEM', id: 'budget' }, call);
-  const newPolicy = (over: Partial<NewBudgetPolicy> = {}): NewBudgetPolicy => ({
+  const newPolicy = (over: PolicySeed = {}): NewBudgetPolicy => ({
     scopeType: 'global', scopeId: null, scopeKey: 'global', projectId: null, windowKind: 'calendar_month_utc',
     amountUsd: '10', warnPercent: 80, hardStop: true, runningJobs: 'finish', createdById: base.adminId, ...over,
   });

@@ -179,7 +179,7 @@ describe('VcsRouteCommands', () => {
       settings: { syncMode: 'off', pollingIntervalMs: 60000, allowedAuthors: ['alice'] },
     });
     expect(await command.execute(input)).toEqual({ id: 'ri1', fleetRepoId: 'repo1' });
-    expect(repoImports.create).toHaveBeenCalledExactlyOnceWith('p1', 'repo1', input.settings);
+    expect(repoImports.create).toHaveBeenCalledExactlyOnceWith('p1', 'repo1', (input as { settings: unknown }).settings);
   });
 
   it('US-006: an empty body parses as empty settings, and an out-of-bounds one is refused', () => {
@@ -230,7 +230,7 @@ describe('VcsRouteCommands', () => {
       slug: 's', projectId: 'p1', repoId: 'repo1', connectionId: 'ri1', settings: { allowedAuthors: ['alice'] },
     });
     expect(await command.execute(input)).toEqual({ id: 'ri1', fleetRepoId: 'repo1', syncMode: 'off' });
-    expect(repoImports.update).toHaveBeenCalledExactlyOnceWith('p1', 'repo1', input.settings, 'ri1');
+    expect(repoImports.update).toHaveBeenCalledExactlyOnceWith('p1', 'repo1', (input as { settings: unknown }).settings, 'ri1');
   });
 
   it('US-007: the per-repo delete runs with the pinned record and returns null', async () => {

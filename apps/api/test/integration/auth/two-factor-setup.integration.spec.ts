@@ -60,7 +60,7 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
   const auth = (token: string = pair.accessToken) => ({ Authorization: `Bearer ${token}` });
 
   const status = (token?: string) => request(server).get('/api/auth/2fa').set(auth(token));
-  const setup = (body: unknown, token?: string) =>
+  const setup = (body: object, token?: string) =>
     request(server).post('/api/auth/2fa/setup').set(auth(token)).send(body);
 
   type SetupBody = { secret: string; otpauthUrl: string; qrCodeDataUrl: string };

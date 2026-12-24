@@ -15,7 +15,7 @@ const alpha: ExtractedSymbol = {
 describe('AstIndexService batch indexing', () => {
   it('AC-1/AC-2: extracts all files once in order and skips per-file parsing', async () => {
     const graph = {
-      extractBatch: vi.fn((): FileExtraction[] => files.map(({ path }) => ({ path, symbols: [] }))),
+      extractBatch: vi.fn((_batch: readonly { path: string; content: string }[]): FileExtraction[] => files.map(({ path }) => ({ path, symbols: [] }))),
       parseSourceFile: vi.fn(),
       resolveRelationships: vi.fn(),
     };
@@ -37,7 +37,7 @@ describe('AstIndexService batch indexing', () => {
       { path: 'src/b.ts', error: 'Parse error: x' },
     ];
     const graph = {
-      extractBatch: vi.fn(() => results), parseSourceFile: vi.fn(), resolveRelationships: vi.fn(),
+      extractBatch: vi.fn((_batch: readonly { path: string; content: string }[]) => results), parseSourceFile: vi.fn(), resolveRelationships: vi.fn(),
     };
     const store = {
       deleteByFile: vi.fn(async () => undefined),
@@ -60,7 +60,7 @@ describe('AstIndexService batch indexing', () => {
 
   it('AC-5: warns once with the path of each failed extraction', async () => {
     const graph = {
-      extractBatch: vi.fn((): FileExtraction[] => [
+      extractBatch: vi.fn((_batch: readonly { path: string; content: string }[]): FileExtraction[] => [
         { path: 'src/a.ts', symbols: [alpha] },
         { path: 'src/b.ts', error: 'Parse error: x' },
       ]),

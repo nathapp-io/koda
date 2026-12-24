@@ -24,7 +24,7 @@ const request = (over: Partial<ApprovalRequestRecord> = {}): ApprovalRequestReco
 
 const link = (over: Partial<FleetApprovalAskRecord> = {}): FleetApprovalAskRecord => ({
   requestId: 'req-1', kind: 'bash', projectId: 'project-1', jobId: 'job-1', leaseEpoch: 3, naxAskId: 'ask-1',
-  budgetPolicyId: null, resolvedBy: null, outcome: null, createdAt: T0, updatedAt: at(60), ...over,
+  budgetPolicyId: null, resolvedBy: null, outcome: null, createdAt: T0, updatedAt: at(60), pendingClose: null, recordedStatus: null, ...over,
 });
 
 const decision = (over: Partial<ApprovalDecisionRecord> = {}): ApprovalDecisionRecord => ({

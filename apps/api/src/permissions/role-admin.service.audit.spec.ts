@@ -4,7 +4,7 @@ import { AfterCommitService } from './after-commit.service';
 import type { RoleBindingView } from './permissions.types';
 import type { KodaPrincipal } from '../auth/principal/koda-principal.types';
 
-const actor: KodaPrincipal = { actorType: 'user', id: 'actor', email: 'actor@koda.test', role: 'MEMBER' };
+const actor: KodaPrincipal = { actorType: 'user', id: 'actor', email: 'actor@koda.test', role: 'MEMBER', name: 'Test', blacklisted: false, revoked: false, authorities: [] };
 describe('RoleAdminService binding audit callback', () => {
   it.each([
     ['viewer', 'p1', 'role.binding.manage'],

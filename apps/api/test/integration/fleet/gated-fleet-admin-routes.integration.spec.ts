@@ -1,3 +1,4 @@
+import type { MockInstance } from 'vitest';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { ValidationAppException } from '@nathapp/nestjs-common';
@@ -22,7 +23,7 @@ describeIntegration('gated fleet admin routes', () => {
   let world: FleetHttpWorld;
   let agent: Awaited<ReturnType<typeof seedFleetHttpAgent>>;
   let stranger: Awaited<ReturnType<typeof seedFleetHttpAgent>>;
-  let forge: ReturnType<typeof vi.spyOn<GitHubAppClient, 'verifyRepo'>>;
+  let forge: MockInstance<GitHubAppClient['verifyRepo']>;
   const server = () => app.getHttpServer();
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const body = { projectSlug: 'web', provider: 'github', owner: 'acme', name: 'new-repo' };

@@ -28,6 +28,7 @@ import { createMemberWithToken } from '../../helpers/user-fixtures';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { FLEET_CAPS } from '../../helpers/fleet-fixtures';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -128,7 +129,7 @@ describeIntegration('workspace thread keys and hosting (US-003)', () => {
   const runner = () => prisma.runner.create({ data: {
     name: `ws-thread-runner-${(n += 1)}`, apiKeyHash: `ws-thread-runner-hash-${n}`, os: 'linux', arch: 'x64', labels: ['linux'],
     // US-001: a workspace thread create is refused when no runner can host it, so this one hosts workspace threads.
-    capacity: 2, capabilities: { ...FLEET_CAPS, threadWrite: true, workspaceThreads: true, threadBackends: { native: ['m1'], acp: [] } },
+    capacity: 2, capabilities: { ...FLEET_CAPS, threadWrite: true, workspaceThreads: true, threadBackends: { native: ['m1'], acp: [] } } satisfies RunnerCapabilities as object,
     daemonVersion: '0.1.0', protocolVersion: 4, bootId: `ws-thread-boot-${n}`, enabled: true, lastSeenAt: new Date(),
     createdById: ids.root,
   } });

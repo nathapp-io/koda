@@ -80,7 +80,6 @@ describe('LabelsService', () => {
     actorType: 'agent' as const,
     slug: 'test-agent',
     status: 'ACTIVE' as const,
-    agentRoles: [] as KodaAgentRole[],
     capabilities: [] as string[],
     blacklisted: false,
     revoked: false,

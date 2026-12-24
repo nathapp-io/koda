@@ -70,6 +70,8 @@ function createMockRepo(): Mocked<IVcsRepository> {
     updateTicketLinkWithPrState: vi.fn().mockResolvedValue({ result: 'updated', previousState: null }),
     applyMergedPrTransition: vi.fn().mockResolvedValue(undefined),
     findTicketWithProject: vi.fn().mockResolvedValue(null),
+    deactivateConnectionsForProject: vi.fn().mockResolvedValue([]),
+    updateVcsConnectionById: vi.fn(),
     findPendingOutboxEvents: vi.fn().mockResolvedValue([]),
   } as Mocked<IVcsRepository>;
 }
@@ -78,7 +80,7 @@ describe('VcsPollingService', () => {
   let service: VcsPollingService;
   let mockRepo: Mocked<IVcsRepository>;
   let mockSchedulerRegistry: Mocked<Pick<SchedulerRegistry, 'addInterval' | 'deleteInterval'>>;
-  let mockSyncService: Mocked<Pick<VcsSyncService, 'filterByAllowedAuthors' | 'syncIssue'>>;
+  let mockSyncService: Mocked<Pick<VcsSyncService, 'filterByAllowedAuthors' | 'importIdentity' | 'syncIssue'>>;
   let mockPrSyncService: Mocked<Pick<VcsPrSyncService, 'syncPrStatus'>>;
   beforeEach(async () => {
     mockRepo = createMockRepo();

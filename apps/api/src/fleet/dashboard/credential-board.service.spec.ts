@@ -7,7 +7,7 @@ import type { IDashboardRepository, RawRunnerRow } from './domain/dashboard.doma
 
 const raw = (over: Partial<RawRunnerRow> = {}): RawRunnerRow => ({
   id: 'r1', name: 'wk-mac', os: 'darwin', arch: 'arm64', labels: [], enabled: true, lastSeenAt: secAgo(10), capacity: 1,
-  daemonVersion: '0.4.0', capabilities: dashCaps(), ...over,
+  daemonVersion: '0.4.0', capabilities: dashCaps(), threadCapacity: 2, protocolVersion: 4, ...over,
 });
 
 const kodaKey = (over: Partial<ProviderKeySummary> = {}): ProviderKeySummary => ({

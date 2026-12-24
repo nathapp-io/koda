@@ -77,7 +77,7 @@ function worktree(options: WorktreeOptions = {}): ThreadWorktreeRecord {
     uiMockGap: options.uiMockGap ?? null,
     mockRefsUnnamed: options.mockRefsUnnamed ?? [],
     createdAt: new Date('2026-12-18T09:00:00.000Z'),
-    updatedAt: new Date('2026-12-18T09:00:00.000Z'),
+    updatedAt: new Date('2026-12-18T09:00:00.000Z'), specRefusal: null,
   };
 }
 

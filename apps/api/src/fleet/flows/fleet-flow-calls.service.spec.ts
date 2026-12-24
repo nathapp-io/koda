@@ -37,7 +37,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'PRE_APPROVED', approverId: 'u1',
   approvedAt: NOW, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
-  endedAt: null, createdAt: NOW, updatedAt: NOW, features: [feature()], ...over,
+  endedAt: null, createdAt: NOW, updatedAt: NOW, features: [feature()], setSha: EXPECTED_HEAD, ...over,
 });
 
 const action = (over: Partial<ApplyCallsAction> = {}): ApplyCallsAction => ({
@@ -92,7 +92,7 @@ function build(opts: HarnessOptions = {}) {
       return opts.put ?? { kind: 'committed', commitSha: COMMIT_SHA };
     }),
   };
-  const service = new FleetFlowCallsService(repos as never, github as never);
+  const service = new FleetFlowCallsService(repos as never, github as never, {} as never, {} as never);
   /** The arguments of the single `putFile` call, or a failure that names the missing call. */
   const putArgs = (): Parameters<GitHubAppClient['putFile']> => {
     expect(github.putFile).toHaveBeenCalledTimes(1);

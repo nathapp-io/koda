@@ -1,5 +1,6 @@
 import { foldMcpStatusLine, mcpStatusOf, pendingToolsByServer } from './mcp-status-fold';
 import type { McpStatusThreadLine, McpStatusThreadWithheldEntry } from './thread-line';
+import type { ProjectMcpPendingToolsWriter } from './mcp-status-fold';
 
 const AT = '2026-10-14T01:00:00.000Z';
 const HASH = '0123456789abcdef';
@@ -50,17 +51,17 @@ describe('mcp status fold (US-008)', () => {
   });
 
   it('replaces each named server through the project MCP service, and nothing else', async () => {
-    const replacePendingTools = vi.fn(async () => undefined);
+    const replacePendingTools = vi.fn(async (..._args: Parameters<ProjectMcpPendingToolsWriter['replacePendingTools']>) => undefined);
     await foldMcpStatusLine(line({ withheld: [withheld({ serverId: 'docs' }), withheld({ serverId: 'other', name: 'x' })] }), {
-      projectId: 'P', at: AT, projectMcp: { replacePendingTools },
+      projectId: 'P', at: AT, projectMcp: { replacePendingTools }, configuredAt: null,
     });
 
     expect(replacePendingTools.mock.calls.map(([projectId, serverId]) => [projectId, serverId])).toEqual([['P', 'docs'], ['P', 'other']]);
   });
 
   it('does not call the project MCP service when the line withholds nothing for a project server', async () => {
-    const replacePendingTools = vi.fn(async () => undefined);
-    await foldMcpStatusLine(line({ withheld: [withheld({ source: 'repo' })] }), { projectId: 'P', at: AT, projectMcp: { replacePendingTools } });
+    const replacePendingTools = vi.fn(async (..._args: Parameters<ProjectMcpPendingToolsWriter['replacePendingTools']>) => undefined);
+    await foldMcpStatusLine(line({ withheld: [withheld({ source: 'repo' })] }), { projectId: 'P', at: AT, projectMcp: { replacePendingTools }, configuredAt: null });
 
     expect(replacePendingTools).not.toHaveBeenCalled();
   });

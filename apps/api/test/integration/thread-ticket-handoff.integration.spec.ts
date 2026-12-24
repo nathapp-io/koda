@@ -10,6 +10,7 @@ import { resetDb } from '../helpers/reset-db';
 import { bootHttpApp, data } from '../helpers/http-app';
 import { FLEET_CAPS, seedFleetHttpWorld, type FleetHttpWorld } from '../helpers/fleet-fixtures';
 import { fixtureDb } from '../helpers/action-context';
+import type { RunnerCapabilities } from '../../src/fleet/common/protocol';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 vi.setConfig({ testTimeout: 30_000 });
@@ -34,7 +35,7 @@ describeIntegration('thread ticket handoffs (ticket-spec-step US-004)', () => {
         backend: { kind: 'native', model: 'm1' }, ...(ticketRef ? { ticketRef } : {}) }).expect(201));
     const runner = await prisma.runner.create({ data: {
       name: `thread-handoff-${seq}`, apiKeyHash: `thread-handoff-hash-${seq}`, os: 'linux', arch: 'x64', labels: [], capacity: 2,
-      capabilities: { ...FLEET_CAPS, threadWrite: true, threadBackends: { native: ['m1'], acp: [] } }, daemonVersion: '0.1.0', protocolVersion: 4,
+      capabilities: { ...FLEET_CAPS, threadWrite: true, threadBackends: { native: ['m1'], acp: [] } } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0', protocolVersion: 4,
       bootId: `thread-handoff-boot-${seq}`, enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
     } });
     await prisma.chatThread.update({ where: { id: thread.id }, data: { runnerId: runner.id } });

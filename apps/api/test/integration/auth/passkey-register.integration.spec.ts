@@ -49,7 +49,7 @@ class Account {
     return data<Issued>(await request(this.b.server).post('/api/auth/passkeys/options')
       .set({ Authorization: `Bearer ${token}` }).send({ password: TEST_PASSWORD }).expect(200));
   }
-  store(body: unknown, token: string = this.token) {
+  store(body: object, token: string = this.token) {
     return request(this.b.server).post('/api/auth/passkeys').set({ Authorization: `Bearer ${token}` }).send(body);
   }
   list(token: string = this.token) {

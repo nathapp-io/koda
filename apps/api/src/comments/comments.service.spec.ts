@@ -106,7 +106,6 @@ describe('CommentsService', () => {
     actorType: 'agent' as const,
     slug: 'test-agent',
     status: 'ACTIVE' as const,
-    agentRoles: [] as KodaAgentRole[],
     capabilities: [] as string[],
     blacklisted: false,
     revoked: false,
@@ -132,7 +131,6 @@ describe('CommentsService', () => {
     actorType: 'agent' as const,
     slug: 'test-agent-456',
     status: 'ACTIVE' as const,
-    agentRoles: [] as KodaAgentRole[],
     capabilities: [] as string[],
     blacklisted: false,
     revoked: false,
@@ -299,7 +297,7 @@ describe('CommentsService', () => {
   };
   const mockAudit = {
     record: vi.fn(async () => undefined),
-    audited: vi.fn(async <T>(fn: () => Promise<T>) => fn()),
+    audited: vi.fn(async <T>(fn: () => Promise<T>, _entriesOf?: (result: T) => unknown) => fn()),
   };
 
   beforeEach(async () => {

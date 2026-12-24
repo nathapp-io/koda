@@ -156,7 +156,7 @@ integration('manual fleet flow loop through ticker and persistence (PG)', () => 
     await completeDispatchedJob(reviewsAfterFirst[1].id, { findings: [minor] }, forgeHead);
     await ticker.tick(new Date(now.getTime() + 2_000));
     expect(github.putFile).toHaveBeenCalledTimes(2);
-    expect(github.putFile.mock.calls[1][3]).toBe(SPEC);
+    expect(vi.mocked(github.putFile).mock.calls[1][3]).toBe(SPEC);
 
     await ticker.tick(new Date(now.getTime() + 3_000));
     const plan = await db.fleetJob.findFirstOrThrow({ where: { flowId: flow.id, flowStep: 'PLAN' } });
@@ -170,9 +170,9 @@ integration('manual fleet flow loop through ticker and persistence (PG)', () => 
 
     await ticker.tick(new Date(now.getTime() + 5_000));
     expect(github.putFile).toHaveBeenCalledTimes(3);
-    expect(github.putFile.mock.calls[2][3]).toBe(PRD);
-    expect(github.putFile.mock.calls[2][4]).toMatchObject({ branch: BRANCH, blobSha: 'prd-blob-0' });
-    expect(github.putFile.mock.calls[2][4].content.toString('utf8')).toBe(prdAfter);
+    expect(vi.mocked(github.putFile).mock.calls[2][3]).toBe(PRD);
+    expect(vi.mocked(github.putFile).mock.calls[2][4]).toMatchObject({ branch: BRANCH, blobSha: 'prd-blob-0' });
+    expect(vi.mocked(github.putFile).mock.calls[2][4].content.toString('utf8')).toBe(prdAfter);
     expect(await db.fleetFlowFeature.findFirstOrThrow({ where: { flowId: flow.id } })).toMatchObject({ prdEditsJobId: prdReview.id });
     const activity = await db.fleetActivity.findMany({ where: { entityId: flow.id, action: 'flow.prd_edits' }, take: 2 });
     expect(activity).toHaveLength(1);

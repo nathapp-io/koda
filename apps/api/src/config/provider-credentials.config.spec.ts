@@ -19,25 +19,19 @@ describe('provider credential env + config', () => {
   describe('PROVIDER_CREDENTIAL_ENCRYPTION_KEY validation', () => {
     it('AC-7: accepts a missing PROVIDER_CREDENTIAL_ENCRYPTION_KEY', () => {
       delete process.env[KEY];
-      const { PROVIDER_CREDENTIAL_ENCRYPTION_KEY: _omit, ...withoutKey } = REQUIRED;
-
-      expect(() => validate({ ...withoutKey })).not.toThrow();
-      expect(() => validate({ ...withoutKey, PROVIDER_CREDENTIAL_ENCRYPTION_KEY: MASTER_KEY })).not.toThrow();
+      expect(() => validate({ ...REQUIRED })).not.toThrow();
+      expect(() => validate({ ...REQUIRED, PROVIDER_CREDENTIAL_ENCRYPTION_KEY: MASTER_KEY })).not.toThrow();
     });
 
     it('AC-8: refuses a PROVIDER_CREDENTIAL_ENCRYPTION_KEY that is not 64 hex characters', () => {
-      const { PROVIDER_CREDENTIAL_ENCRYPTION_KEY: _omit, ...withoutKey } = REQUIRED;
-
-      expect(() => validate({ ...withoutKey, [KEY]: MASTER_KEY.slice(0, 48) })).toThrow(KEY);
-      expect(() => validate({ ...withoutKey, [KEY]: `${MASTER_KEY}00` })).toThrow(KEY);
-      expect(() => validate({ ...withoutKey, [KEY]: 'z'.repeat(64) })).toThrow(KEY);
+      expect(() => validate({ ...REQUIRED, [KEY]: MASTER_KEY.slice(0, 48) })).toThrow(KEY);
+      expect(() => validate({ ...REQUIRED, [KEY]: `${MASTER_KEY}00` })).toThrow(KEY);
+      expect(() => validate({ ...REQUIRED, [KEY]: 'z'.repeat(64) })).toThrow(KEY);
     });
 
     it('AC-15: still rejects an invalid VCS_ENCRYPTION_KEY when PROVIDER_CREDENTIAL_ENCRYPTION_KEY is absent', () => {
-      const { PROVIDER_CREDENTIAL_ENCRYPTION_KEY: _omit, ...withoutKey } = REQUIRED;
-
-      expect(() => validate({ ...withoutKey, VCS_ENCRYPTION_KEY: 'not-a-hex-key' })).toThrow('VCS_ENCRYPTION_KEY');
-      expect(() => validate({ ...withoutKey, VCS_ENCRYPTION_KEY: MASTER_KEY })).not.toThrow();
+      expect(() => validate({ ...REQUIRED, VCS_ENCRYPTION_KEY: 'not-a-hex-key' })).toThrow('VCS_ENCRYPTION_KEY');
+      expect(() => validate({ ...REQUIRED, VCS_ENCRYPTION_KEY: MASTER_KEY })).not.toThrow();
     });
   });
 

@@ -13,6 +13,7 @@ import { FLEET_CFG, IFleetConfig } from '../../../src/config/fleet.config';
 import { MembershipService } from '../../../src/permissions/membership.service';
 import { expectBindingOnlyFixtures, grantRole, revokeProjectRoles } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { expectGuardActive, fixtureDb } from '../../helpers/action-context';
+import type { ThreadListStatus } from '../../../src/fleet/threads/domain/chat-thread.domain';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeDb = canRunDbTests() ? describe : describe.skip;
@@ -65,7 +66,7 @@ describeDb('thread scope isolation', () => {
   afterAll(async () => { await app?.close(); });
 
   describe('US-004 session-aware thread list filters', () => {
-    const listedTitles = async (status?: string) => (await repo.list(listStatusScope(), status, 0, 100))
+    const listedTitles = async (status?: ThreadListStatus) => (await repo.list(listStatusScope(), status, 0, 100))
       .filter((thread) => thread.title.startsWith(listStatusPrefix)).map((thread) => thread.title);
 
     it('AC-1: ACTIVE includes a thread with a null session and excludes ended sessions', async () => {

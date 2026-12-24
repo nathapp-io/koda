@@ -1,3 +1,4 @@
+import type { MockInstance } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import request from 'supertest';
@@ -40,9 +41,9 @@ describeDb('nax flow entry endpoint', () => {
   let agent: Awaited<ReturnType<typeof seedFleetHttpAgent>>;
   let viewer: Awaited<ReturnType<typeof seedFleetHttpAgent>>;
   const outsideTransaction: boolean[] = [];
-  let head: ReturnType<typeof vi.spyOn<GitHubAppClient, 'getBranchHead'>>;
-  let file: ReturnType<typeof vi.spyOn<GitHubAppClient, 'getFile'>>;
-  let mint: ReturnType<typeof vi.spyOn<GitHubAppClient, 'mintReadOnlyToken'>>;
+  let head: MockInstance<GitHubAppClient['getBranchHead']>;
+  let file: MockInstance<GitHubAppClient['getFile']>;
+  let mint: MockInstance<GitHubAppClient['mintReadOnlyToken']>;
 
   beforeAll(async () => {
     await resetDb();
@@ -75,7 +76,7 @@ describeDb('nax flow entry endpoint', () => {
     await db.auditEntry.deleteMany({ where: { key: 'fleet.flow.create' } });
     await db.fleetRepo.update({ where: { id: world.repoId }, data: { githubInstallationId: 77n } });
   });
-  const post = (body: unknown = input, token?: string) => request(app.getHttpServer()).post('/api/fleet/flows').set('Authorization', `Bearer ${token ?? agent.apiKey}`).send(body);
+  const post = (body: object = input, token?: string) => request(app.getHttpServer()).post('/api/fleet/flows').set('Authorization', `Bearer ${token ?? agent.apiKey}`).send(body);
   async function noWrites() {
     expect(await db.fleetFlow.count()).toBe(0);
     expect(await db.fleetFlowFeature.count()).toBe(0);

@@ -7,6 +7,7 @@ import { bootHttpApp, resetThrottle } from '../../helpers/http-app';
 import { FLEET_CAPS, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
+import type { RunnerCapabilities } from '../../../src/fleet/common/protocol';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 
@@ -27,7 +28,7 @@ describeIntegration('thread slot holders and the confirmed stop (review M4)', ()
     n += 1;
     return db.runner.create({ data: {
       name: `slot-runner-${n}`, apiKeyHash: `slot-hash-${n}`, os: 'linux', arch: 'x64', labels: [], capacity: 2, threadCapacity: 2,
-      capabilities: { ...FLEET_CAPS, threadWrite: true }, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `slot-boot-${n}`,
+      capabilities: { ...FLEET_CAPS, threadWrite: true } satisfies RunnerCapabilities as object, daemonVersion: '0.1.0', protocolVersion: 4, bootId: `slot-boot-${n}`,
       enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
     } });
   };

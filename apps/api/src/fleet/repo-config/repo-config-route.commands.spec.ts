@@ -46,11 +46,11 @@ describe('RepoConfigRouteCommands', () => {
     const edit = registry.get('fleet.job.config.edit', 'rest:project-repo-config.config-edit');
     const regenerate = registry.get('fleet.job.config.edit', 'rest:project-repo-config.regenerate');
     if (!edit || !regenerate) throw new Error('Missing config command');
-    const input = edit.parse({ slug: 'web', projectId: 'p1', repoId: 'r1', edit: { edits: [{ path: '.nax/context.md', op: 'put', content: 'x' }], prTitle: 'Edit', baseSha: 'c'.repeat(40) } });
+    const input = edit.parse({ slug: 'web', projectId: 'p1', repoId: 'r1', edit: { edits: [{ path: '.nax/context.md', op: 'put', content: 'x' }], prTitle: 'Edit', baseSha: 'c'.repeat(40) } }) as { edit: unknown };
     expect(input).toMatchObject({ slug: 'web', projectId: 'p1', repoId: 'r1' });
     await edit.execute(input);
     expect(jobs.submitEdit).toHaveBeenCalledWith('a1', 'p1', 'r1', input.edit);
-    const regenInput = regenerate.parse({ slug: 'web', projectId: 'p1', repoId: 'r1', regenerate: { prTitle: 'Regen' } });
+    const regenInput = regenerate.parse({ slug: 'web', projectId: 'p1', repoId: 'r1', regenerate: { prTitle: 'Regen' } }) as { regenerate: unknown };
     expect(regenerate?.prepare).toBeDefined();
     await regenerate.execute(regenInput);
     expect(jobs.submitRegenerate).toHaveBeenCalledWith('a1', 'p1', 'r1', regenInput.regenerate);

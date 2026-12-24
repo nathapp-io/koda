@@ -19,7 +19,7 @@ import type { JwtAuthProvider } from '../auth/jwt-auth.provider';
 import type { PermissionService } from '../permissions/permission.service';
 import type { ILiveConfig } from '../config/live.config';
 
-const principal: UserPrincipal = { actorType: 'user', id: 'u1', role: 'MEMBER', email: 'u1@koda.test' };
+const principal: UserPrincipal = { actorType: 'user', id: 'u1', role: 'MEMBER', email: 'u1@koda.test', name: 'Test', blacklisted: false, revoked: false, authorities: [] };
 const encoded = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
 const bearer = `Bearer ${encoded({ alg: 'HS256' })}.${encoded({ sub: 'u1', exp: 1_800_000_000 })}.sig`;
 const cfg: ILiveConfig = { heartbeatMs: 10, maxStreamsPerUser: 5 };
@@ -45,7 +45,7 @@ class StalledSocket extends EventEmitter {
   setKeepAlive(): void {}
   setNoDelay(): void {}
   setTimeout(): void {}
-  override destroy(): void {
+  destroy(): void {
     this.destroyed = true;
     this.emit('close');
   }

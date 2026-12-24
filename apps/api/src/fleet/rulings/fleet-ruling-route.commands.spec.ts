@@ -3,7 +3,7 @@ import type { ActorPrincipalLoader } from '../../auth/principal/actor-principal.
 import type { AgentPrincipal } from '../../auth/principal/koda-principal.types';
 import { FleetRulingRouteCommands } from './fleet-ruling-route.commands';
 
-const principal: AgentPrincipal = { actorType: 'agent', id: 'agent', slug: 'ruler', status: 'ACTIVE', capabilities: [] };
+const principal: AgentPrincipal = { actorType: 'agent', id: 'agent', slug: 'ruler', status: 'ACTIVE', capabilities: [], name: 'Test', blacklisted: false, revoked: false, authorities: [] };
 const ruling = { itemId: 'D-1', text: 'confirm: green' };
 
 function setup() {

@@ -252,43 +252,43 @@ describe('thread-worktree domain mapping (US-002)', () => {
 describe('worktreeHasUnpublishedWork (US-005)', () => {
   const fields = (over: Partial<Pick<ThreadWorktreeRow, 'writtenPaths' | 'latestSpecSha256' | 'publishedSpecSha256' | 'removedAt'>> = {}) => ({
     writtenPaths: [] as string[], latestSpecSha256: null as string | null, publishedSpecSha256: null as string | null,
-    removedAt: null as Date | null, ...over,
+    removedAt: null as Date | null, publishedMockSetSha256: null, mockSkipSetSha256: null, ...over,
   });
 
   it('AC-1: a live worktree with written paths has unpublished work', () => {
-    expect(worktreeHasUnpublishedWork(fields({ writtenPaths: ['docs/a.md'], removedAt: null }))).toBe(true);
+    expect(worktreeHasUnpublishedWork(fields({ writtenPaths: ['docs/a.md'], removedAt: null }), null)).toBe(true);
   });
 
   it('AC-2: a live worktree with no written paths whose draft hash differs from the published hash has unpublished work', () => {
-    expect(worktreeHasUnpublishedWork(fields({ writtenPaths: [], latestSpecSha256: 'a', publishedSpecSha256: 'b' }))).toBe(true);
+    expect(worktreeHasUnpublishedWork(fields({ writtenPaths: [], latestSpecSha256: 'a', publishedSpecSha256: 'b' }), null)).toBe(true);
   });
 
   it('AC-3: a worktree with no written paths and no draft has no unpublished work', () => {
-    expect(worktreeHasUnpublishedWork(fields({ writtenPaths: [], latestSpecSha256: null }))).toBe(false);
+    expect(worktreeHasUnpublishedWork(fields({ writtenPaths: [], latestSpecSha256: null }), null)).toBe(false);
   });
 
   it('AC-4: a removed worktree has no unpublished work, even with written paths', () => {
     expect(worktreeHasUnpublishedWork(fields({
       writtenPaths: ['docs/a.md'], removedAt: new Date('2026-10-17T00:00:00.000Z'),
-    }))).toBe(false);
+    }), null)).toBe(false);
   });
 
   it('a removed worktree with a newer draft has no unpublished work either', () => {
     expect(worktreeHasUnpublishedWork(fields({
       latestSpecSha256: 'a', publishedSpecSha256: 'b', removedAt: new Date('2026-10-17T00:00:00.000Z'),
-    }))).toBe(false);
+    }), null)).toBe(false);
   });
 
   it('a live worktree whose draft hash equals the published hash has no unpublished work', () => {
     expect(worktreeHasUnpublishedWork(fields({
       writtenPaths: [], latestSpecSha256: 'a'.repeat(64), publishedSpecSha256: 'a'.repeat(64),
-    }))).toBe(false);
+    }), null)).toBe(false);
   });
 
   it('a live worktree with a draft and no published spec hash has unpublished work', () => {
     expect(worktreeHasUnpublishedWork(fields({
       writtenPaths: [], latestSpecSha256: 'a'.repeat(64), publishedSpecSha256: null,
-    }))).toBe(true);
+    }), null)).toBe(true);
   });
 });
 

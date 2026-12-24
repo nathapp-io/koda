@@ -26,7 +26,7 @@ function setup() {
   const audits: AuditRecordInput[] = [];
   const audit = { record: vi.fn(async (input: AuditRecordInput) => { audits.push(input); }) };
   const txManager = { run: vi.fn(async <T>(fn: () => Promise<T>) => fn()), getClient: vi.fn(), isInTransaction: vi.fn(() => false) };
-  const subscriber = new FixFollowUpSubscriber({ register: vi.fn() } as never, reviews, jobs as never, repos as never,
+  const subscriber = new FixFollowUpSubscriber({ register: vi.fn() } as never, reviews as never, jobs as never, repos as never,
     permissions as never, audit as never, txManager as never);
   return { subscriber, reviews, repos, permissions, jobs, audit, audits, txManager };
 }

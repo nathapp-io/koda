@@ -132,7 +132,7 @@ describe('fleet jobs service requeue of a config job (US-003)', () => {
   it('returns the job configResult in terminal detail when the edit result is null, so web requeue eligibility can reject it', async () => {
     const current = job({ state: 'FAILED', configResult: result('conflict') });
     const { service } = build(current, edit({ result: null }));
-    const detail = await service.get('p', 'jc');
+    const detail = await service.get('p', 'jc', 'u1');
     expect(detail.configEdit?.result?.outcome).toBe('conflict');
   });
 

@@ -27,6 +27,8 @@ it('F3: after delete/audit failure, a restarted journal recovers the audit with 
   const config = { lancedbPath: root, inMemoryOnly: false } as IRagConfig;
   let rows = ['old'];
   const session = {
+    capturePair: async () => [],
+    restorePair: async () => undefined,
     findSourceRowIds: async () => [...rows],
     deleteBySource: async () => { rows = []; },
     deleteRows: async (ids: readonly string[]) => { rows = rows.filter(id => !ids.includes(id)); },
@@ -76,7 +78,7 @@ it('F3 round 2: a hundred failing receipts do not starve the next committed dele
   const root = mkdtempSync(join(tmpdir(), 'koda-journal-fair-'));
   const config = { lancedbPath: root, inMemoryOnly: false } as IRagConfig;
   const session: KbDocumentWriteSession = {
-    findSourceRowIds: async () => ['old'], deleteBySource: async () => {}, deleteRows: async () => {},
+    findSourceRowIds: async () => ['old'], deleteBySource: async () => {}, deleteRows: async () => {}, capturePair: async () => [], restorePair: async () => undefined,
   };
   const rag = { withDocumentWriteLock: async (_project: string, fn: (session: KbDocumentWriteSession) => Promise<unknown>) => fn(session) } as unknown as RagService;
   const recovered: string[] = [];
@@ -107,7 +109,7 @@ it('F4: directory fsync failure during ledger initialization cannot authorize a 
   const config = { lancedbPath: root, inMemoryOnly: false } as IRagConfig;
   let rows = ['old'];
   const session: KbDocumentWriteSession = {
-    findSourceRowIds: async () => [...rows], deleteBySource: async () => { rows = []; }, deleteRows: async () => { rows = []; },
+    findSourceRowIds: async () => [...rows], deleteBySource: async () => { rows = []; }, deleteRows: async () => { rows = []; }, capturePair: async () => [], restorePair: async () => undefined,
   };
   const rag = { findSourceCreators: async () => [{ type: 'AGENT', id: 'a1' }], withDocumentWriteLock: async (_project: string, fn: (session: KbDocumentWriteSession) => Promise<unknown>) => fn(session) } as unknown as RagService;
   const audit = { audited: vi.fn(async (fn: () => Promise<unknown>) => fn()) } as unknown as AuditRecorder;

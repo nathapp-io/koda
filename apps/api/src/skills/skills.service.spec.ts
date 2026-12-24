@@ -29,7 +29,7 @@ describe('SkillsService.createSource', () => {
   });
 
   const input = { gitUrl: 'https://github.com/acme/skills', ref: 'main', path: 'skills' };
-  const principal: KodaPrincipal = { actorType: 'agent', id: 'agent-1', name: 'Agent', slug: 'agent', status: 'ACTIVE', agentRoles: [], capabilities: [], blacklisted: false, revoked: false, authorities: [] };
+  const principal: KodaPrincipal = { actorType: 'agent', id: 'agent-1', name: 'Agent', slug: 'agent', status: 'ACTIVE', capabilities: [], blacklisted: false, revoked: false, authorities: [] };
   const source: SkillSourceDomain = { ...input, id: 'source-1', owner: 'acme', repo: 'skills', createdById: principal.id, resolvedSha: 's1', resolvedAt: new Date(), createdAt: new Date(), status: 'OK', statusReason: null, skills: [] };
 
   it('AC-8: resolves once before create callback, never during it', async () => {
@@ -103,7 +103,7 @@ describe('SkillsService.createSource', () => {
   it('allows agent principals and records their id as creator', async () => {
     const principal: KodaPrincipal = {
       actorType: 'agent', id: 'agent-123', name: 'Skill Agent', slug: 'skill-agent',
-      status: 'ACTIVE', agentRoles: [], capabilities: [],
+      status: 'ACTIVE', capabilities: [],
       blacklisted: false, revoked: false, authorities: [],
     };
 

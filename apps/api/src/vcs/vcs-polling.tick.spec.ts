@@ -41,7 +41,7 @@ describe('VcsPollingService tick (M10)', () => {
   let fetchIssues: Mock;
   let service: VcsPollingService;
   let unhandled: Mock;
-  let sync: { filterByAllowedAuthors: Mock; syncIssue: Mock };
+  let sync: { filterByAllowedAuthors: Mock; importIdentity: Mock; syncIssue: Mock };
   let prSync: { syncPrStatus: Mock };
   const loggerError = vi.mocked(Logger.prototype.error);
 
