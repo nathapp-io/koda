@@ -214,6 +214,48 @@ Open points:
 - A comment started at the instant a followed version is selected is anchored to the new version while its frame is
   still loading.
 
+### Build amendments (mock-workspace-threads, 2026-12-24)
+
+What was built for feature 6, mocks in WORKSPACE threads; all are Claude's calls.
+
+- **Project id.** A workspace mock keeps its thread's home project id in `Mock.projectId`; the thread's kind decides who
+  reaches it.
+- **Keys.** Four new global keys `mock.workspace.read`, `.create`, `.comment` and `.manage` (none
+  approvable), seeded on the global `member` role; there is no `mock.workspace.approve`.
+- **Sending comments** uses the workspace message route's key and gate (`thread.workspace.message.send`).
+- **Audit.** Entries for a workspace mock carry no project id and use the workspace key, so no project's log shows them.
+- **Tool scope `thread`.** A third scope: offered to every thread kind, no `project` argument, refused outside a thread;
+  the six mock tools use it and pick their key from the thread's kind.
+- **Routes** are under `threads/:id/mocks`, and the mock must belong to that thread or the answer is 404.
+- **Web.** The workspace viewer is `/threads/:id/mocks/:mockId`; the workspace thread page shows mock cards and a
+  "Mocks" block.
+- **One viewer component**, `MockViewer.vue`, takes a `MockApi` that says where a mock lives and what it offers.
+
+**Privacy.** Only the thread's creator reaches a workspace thread's mocks, comments and content. A key alone is never
+enough, an admin's included. An agent's tools reach only the mocks of the thread they are called from. Every project
+surface (lists, the Mocks page, the ticket card, project mock routes, the project audit log) answers a workspace mock
+as it answers a mock that does not exist.
+
+Not built, or different from what the design said about workspace threads:
+
+- The project id is not null: the thread is stored under its creator's home project, and the scope decides.
+- Approval, target repositories, publishing to a repository and the flow checks are not available for workspace mocks:
+  a workspace thread has no checkout.
+- The thread page has no side panel, so its list is a block above the transcript, not a tab beside the spec.
+
+Open points:
+
+- A workspace comment send that is held for approval stores the mock's title and the comment text in the approval
+  request, readable by whoever can decide global approval requests. Only an agent-created workspace thread can reach
+  this, and typed workspace messages behave the same.
+- `mock.workspace.create` is used only by tools; no route declares it.
+- The mocks list on a thread page is not re-read while the live stream is down (project threads behave the same).
+- Moving a workspace mock into a project is not built.
+- The stored tool-call record of a workspace thread carries the home project id, and a publish or edit result there
+  holds the mock's slug. It is read only to replay a call of the same job.
+- A WORKSPACE thread is now offered 32 tools, the protocol's limit: another workspace tool needs one removed or the
+  limit raised.
+
 ## 2. Goals, non-goals, anti-goals
 
 Goals
@@ -313,7 +355,7 @@ A second choice, Claude's call: **how the agent hands the HTML over.**
 | Field | Notes |
 |:--|:--|
 | `id` | cuid |
-| `projectId` | the thread's project; null for a mock made in a WORKSPACE thread (as `ChatImage.projectId`) |
+| `projectId` | the thread's project; null for a mock made in a WORKSPACE thread (as `ChatImage.projectId`) (built differently: the home project's id is kept, see Build amendments, mock-workspace-threads) |
 | `threadId` | the thread it was made in; kept when the thread is archived |
 | `ticketId` | copied from the thread at create; null when the thread has none |
 | `title` | 1..120 chars; editable |
@@ -384,7 +426,8 @@ The mock tools are scoped by the calling job's thread, not by a project argument
 catalog adds a `project` argument to project-scoped tools (`kodaToolDescriptorsFor`); the mock tools are
 exempt from that, like `koda_my_projects`. A WORKSPACE-thread mock has no project, appears on no project page,
 and is checked against the `mock.workspace.*` keys; a REPO or PROJECT thread's mock is checked against
-`mock.*` in the thread's project.
+`mock.*` in the thread's project. (A workspace mock does keep its home project's id; no project surface shows it. See
+Build amendments, mock-workspace-threads.)
 
 Thread instructions gain one short block (facts, not a workflow):
 - a mock is one self-contained HTML file: inline CSS and scripts, no outside requests, images as data URIs;
@@ -510,6 +553,7 @@ Agents that hold the keys can also read comments at any time with `koda_list_moc
 - Open comments do not block approval. The viewer shows their count on the confirm.
 - Approval is a permission (5.8), not a principal type. Whether an agent may approve follows the keys and the
   approval policy an admin sets, as everywhere else in koda.
+- A workspace mock cannot be approved (see Build amendments, mock-workspace-threads).
 
 ### 5.7 Management
 
@@ -521,11 +565,13 @@ Agents that hold the keys can also read comments at any time with `koda_list_moc
   confirmation, and is refused while the mock is the approved mock of a published, unmerged feature (6.1).
 - Archiving a thread leaves its mocks readable and commentable between people; "Send to agent" and new
   versions stop, because there is no session to receive them.
-- Workspace mocks (no project) are listed on the workspace thread only.
+- Workspace mocks (no project) are listed on the workspace thread only. (They keep a home project id, and are listed in
+  a block on the thread page, not a tab; see Build amendments, mock-workspace-threads.)
 
 ### 5.8 Permissions, audit, live events
 
-New keys, with the workspace twins the thread keys have (`mock.workspace.*`):
+New keys, with the workspace twins the thread keys have (`mock.workspace.*`; built without an approve twin, and with
+owning the thread required besides the key, see Build amendments, mock-workspace-threads):
 
 | Key | Allows | Proposed seeded roles |
 |:--|:--|:--|
