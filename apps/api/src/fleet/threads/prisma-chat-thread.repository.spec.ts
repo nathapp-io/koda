@@ -1793,6 +1793,24 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     });
   });
 
+  it('committedMockSlugs reads the removed worktrees too: a removed one that said the UI changes keeps the mock from a live one', async () => {
+    const mock = { threadId: 'T', version: 1, sha256: 'a'.repeat(64), bytes: 10, targetRepoIds: [] as string[] };
+    const published = mockSetOf([{ ...mock, id: 'inbox', slug: 'inbox' }]).sha256;
+    const findMany = vi.fn(async () => [
+      { repoId: 'R', latestSpecUiImpact: 'none', publishedMockSetSha256: published, removedAt: null },
+      { repoId: 'R2', latestSpecUiImpact: 'changes', publishedMockSetSha256: null, removedAt: new Date(0) },
+    ]);
+    const repo = repositoryOf({
+      threadWorktree: { findMany },
+      $queryRaw: vi.fn(async () => [{ ...mock, id: 'inbox', slug: 'inbox' }]),
+    });
+
+    // R had the mock published through the old fallback; its set is now empty, so the committed names are not known.
+    expect(await repo.committedMockSlugs('T', 'R')).toEqual([]);
+    expect(await repo.committedMockSlugs('T', 'R2')).toEqual([]);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { threadId: 'T' } }));
+  });
+
   it.each([
     ['the committed set is still the current one', ['inbox-empty', 'inbox'], ['inbox', 'inbox-empty']],
     ['the set changed since the publish', ['inbox'], []],

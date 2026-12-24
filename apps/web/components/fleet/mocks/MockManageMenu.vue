@@ -15,6 +15,8 @@ const props = defineProps<{
   commentCount: number | null
   /** The repositories of the thread's live worktrees. */
   repos: MockTargetRepo[]
+  /** How many repositories the thread no longer has open; they still count in where a mock is published. */
+  closedRepos?: number
   /** The mock may have changed: the page reads it again. */
   reload: () => unknown
   /** The repository list may be out of date: the page reads the thread again. */
@@ -78,8 +80,12 @@ const changeStatus = async (change: () => Promise<unknown>): Promise<void> => {
 }
 
 const aiming = ref(false)
-/** With one repository there is nothing to choose between. */
-const canAim = computed(() => props.api.features.targets && !archived.value && props.repos.length > 1)
+/**
+ * With one repository and none closed there is nothing to choose between. A closed repository changes that: the mock
+ * may have been for it, and then goes to the open one only when a person aims it there.
+ */
+const canAim = computed(() => props.api.features.targets && !archived.value
+  && (props.repos.length > 1 || (props.repos.length === 1 && (props.closedRepos ?? 0) > 0)))
 
 const openTargets = (): void => {
   error.value = null

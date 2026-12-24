@@ -149,9 +149,14 @@ Open points:
   `changes` (or the only named target) was removed, the default fell back to every live worktree, so a UI mock could be
   published to a repository whose spec says `none`, most often right after the first repository's pull request merged.
   Now a removed worktree keeps its say: its `changes` still counts when deciding whether any spec changes UI, and a
-  list that names it is still a list. The mock then goes to no other repository until a person aims it there. Leaving
-  `none` worktrees out of the fallback was not taken: a single-repository thread whose spec says `none` would silently
-  lose its approved mock. A worktree that already received such a mock has the file removed at its next publish.
+  list that names it is still a list. The mock no longer falls to the other repositories by that removal alone; it
+  still reaches one that a person aims it at, or (with no list) one whose own spec says `changes`. The Manage menu
+  offers "Target repositories" with a single open repository when the thread has a closed one, so a person can aim
+  the mock there. Leaving `none` worktrees out of the fallback was not taken: a single-repository thread whose spec
+  says `none` would silently lose its approved mock. A worktree that already received such a mock has the file
+  removed at its next publish by a runner that writes mocks.
+  Known gap, accepted: when the removed repository is opened again its old row is deleted and the new one declares
+  nothing until its first draft arrives, so for that while a mock with no list falls to every live worktree again.
 - The `UI impact` value also decides the default mock targets, so a line the parser reads as missing can widen where a
   mock goes.
 
