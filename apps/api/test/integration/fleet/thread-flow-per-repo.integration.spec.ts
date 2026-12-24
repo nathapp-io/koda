@@ -97,10 +97,10 @@ integration('thread flows scoped by repository', () => {
     await addWorktree(seed.threadId, seed.feature, world.repoId);
     await withTestActor({ type: 'SYSTEM', id: 'thread' }, () => expect(app.get(ThreadsService).lockForFlow(world.projectId, seed.threadId, secondRepoId)).rejects.toMatchObject({ prefix: 'threads.noWorktree' }));
   });
-  it('AC-6: WORKSPACE thread flow lock remains refused', async () => {
+  it('AC-6: WORKSPACE thread flow lock is refused as an unknown thread', async () => {
     const seed = await newThread();
     await db.chatThread.update({ where: { id: seed.threadId }, data: { kind: 'WORKSPACE' } });
-    await withTestActor({ type: 'SYSTEM', id: 'thread' }, () => expect(app.get(ThreadsService).lockForFlow(world.projectId, seed.threadId, world.repoId)).rejects.toMatchObject({ prefix: 'threads.notRepoThread' }));
+    await withTestActor({ type: 'SYSTEM', id: 'thread' }, () => expect(app.get(ThreadsService).lockForFlow(world.projectId, seed.threadId, world.repoId)).rejects.toMatchObject({ prefix: 'threads.notFound' }));
   });
   it('AC-7: an unpublished selected PROJECT worktree is refused', async () => {
     const seed = await newThread();

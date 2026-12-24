@@ -845,7 +845,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
 
   async lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null> {
     await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
-    const row = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId }, include: threadInclude() });
+    // #760: a workspace thread never starts a flow, so even its creator is answered as for an unknown id.
+    const row = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: threadInclude() });
     return row ? this.mapThread(row, null, { mockSets: null, uiImpacts: await this.publishedUiImpacts([row]) }) : null;
   }
 

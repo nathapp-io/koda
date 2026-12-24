@@ -1,4 +1,6 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Principal } from '@nathapp/nestjs-auth';
+import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { ApiBearerAuth, ApiExtraModels, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JsonResponse } from '@nathapp/nestjs-common';
 import { Requires } from '../../permissions/requires.decorator';
@@ -24,7 +26,7 @@ export class FleetDashboardController {
   @ApiOperation({ summary: 'Fleet health across every project: runners, active and recent jobs, attention items (fleet.dashboard.read, global)' })
   @ApiResponse({ status: 200, type: FleetDashboardDto })
   @ApiResponse({ status: 403, description: 'fleet.dashboard.read is missing globally' })
-  async get() {
-    return JsonResponse.Ok(await this.dashboard.snapshot({ kind: 'global' }, new Date()));
+  async get(@Principal() principal: KodaPrincipal) {
+    return JsonResponse.Ok(await this.dashboard.snapshot({ kind: 'global' }, new Date(), principal.id));
   }
 }

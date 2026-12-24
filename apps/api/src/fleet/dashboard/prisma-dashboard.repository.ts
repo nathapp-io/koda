@@ -5,6 +5,7 @@ import { FleetJobKind, FleetJobState } from '../../common/enums';
 import type { BashMode } from '../common/protocol';
 import type { ThreadAction, ThreadBackend, ThreadMode } from '../common/thread-jobs';
 import { type ActiveJobRef, agentInputOf, type FleetJobPrRulings, type FleetJobStory } from '../jobs/domain/fleet-job.domain';
+import { readableThreadWhere } from '../common/readable-thread';
 import { ACTIVE_STATES, RUNNER_HELD_STATES, TERMINAL_STATES } from '../jobs/job-state';
 import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardScope, DashboardThreadTurn, PendingSummary } from './dashboard.types';
 import type { IDashboardRepository, RawRunnerRow } from './domain/dashboard.domain';
@@ -15,8 +16,10 @@ const JOB_SELECT = {
   lastHeartbeatAt: true, profiles: true, selectorLabels: true, pinnedRunnerId: true, bashMode: true,
   project: { select: { slug: true, deletedAt: true } },
   repo: { select: { owner: true, name: true, provider: true } },
-  thread: { select: { title: true } },
 } satisfies Prisma.FleetJobSelect;
+
+const titleFor = (viewerId: string) => ({ where: readableThreadWhere(viewerId), select: { title: true } });
+const activeSelect = (viewerId: string) => ({ ...JOB_SELECT, thread: titleFor(viewerId) }) satisfies Prisma.FleetJobSelect;
 
 /**
  * US-002 (#425): the queued window also reads a THREAD job's turn, so the dry-run can judge the job the way
@@ -36,13 +39,14 @@ const RECENT_SELECT = {
   id: true, feature: true, command: true, state: true, stateReason: true, costSpentUsd: true, startedAt: true, finishedAt: true, resultPrUrl: true,
   project: { select: { slug: true } },
   repo: { select: { owner: true, name: true } },
-  thread: { select: { title: true } },
   runner: { select: { name: true } },
 } satisfies Prisma.FleetJobSelect;
+const recentSelect = (viewerId: string) => ({ ...RECENT_SELECT, thread: titleFor(viewerId) }) satisfies Prisma.FleetJobSelect;
 
-type JobSelected = Prisma.FleetJobGetPayload<{ select: typeof JOB_SELECT }>;
+/** The queued window reads no title: only the dry-run sees those rows. */
+type JobSelected = Prisma.FleetJobGetPayload<{ select: typeof JOB_SELECT }> & { thread?: { title: string } | null };
 type QueuedSelected = Prisma.FleetJobGetPayload<{ select: typeof QUEUED_SELECT }>;
-type RecentSelected = Prisma.FleetJobGetPayload<{ select: typeof RECENT_SELECT }>;
+type RecentSelected = Prisma.FleetJobGetPayload<{ select: ReturnType<typeof recentSelect> }>;
 
 const toJobRow = (r: JobSelected): DashboardJobRow => ({
   id: r.id, projectId: r.projectId, projectSlug: r.project.slug, projectDeleted: r.project.deletedAt !== null,
@@ -114,10 +118,10 @@ export class PrismaDashboardRepository implements IDashboardRepository {
     return rows.map((r) => ({ runnerId: r.runnerId as string, repoId: r.repoId, command: r.command, projectId: r.projectId, bashMode: r.bashMode }));
   }
 
-  async findActiveJobs(scope: DashboardScope, limit: number): Promise<DashboardJobRow[]> {
+  async findActiveJobs(scope: DashboardScope, limit: number, viewerId: string): Promise<DashboardJobRow[]> {
     const rows = await this.db.fleetJob.findMany({
       where: { state: { in: [...ACTIVE_STATES] }, ...scopeWhere(scope) },
-      orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }], take: limit, select: JOB_SELECT,
+      orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }], take: limit, select: activeSelect(viewerId),
     });
     return rows.map(toJobRow);
   }
@@ -144,10 +148,10 @@ export class PrismaDashboardRepository implements IDashboardRepository {
     return new Set(rows.flatMap((r) => (r.batchLeadId === null ? [r.id] : [r.id, r.batchLeadId])));
   }
 
-  async findRecentJobs(scope: DashboardScope, finishedSince: Date, limit: number): Promise<DashboardRecentRow[]> {
+  async findRecentJobs(scope: DashboardScope, finishedSince: Date, limit: number, viewerId: string): Promise<DashboardRecentRow[]> {
     const rows = await this.db.fleetJob.findMany({
       where: { state: { in: [...TERMINAL_STATES] }, finishedAt: { gte: finishedSince }, ...scopeWhere(scope) },
-      orderBy: [{ finishedAt: 'desc' }, { id: 'asc' }], take: limit, select: RECENT_SELECT,
+      orderBy: [{ finishedAt: 'desc' }, { id: 'asc' }], take: limit, select: recentSelect(viewerId),
     });
     return rows.map(toRecentRow);
   }

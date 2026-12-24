@@ -8,9 +8,9 @@ export interface IHomeRepository {
   countMyTickets(userId: string, projectIds: string[]): Promise<number>;
   findPendingApprovals(scope: HomeApprovalScope, take: number): ReturnType<PrismaHomeRepository['findPendingApprovals']>;
   countPendingApprovals(scope: HomeApprovalScope): Promise<number>;
-  findFailedJobs(projectIds: string[], since: Date, take: number): ReturnType<PrismaHomeRepository['findFailedJobs']>;
+  findFailedJobs(projectIds: string[], since: Date, take: number, viewerId: string): ReturnType<PrismaHomeRepository['findFailedJobs']>;
   countFailedJobs(projectIds: string[], since: Date): Promise<number>;
-  findBlockedJobs(jobIds: string[], take: number): ReturnType<PrismaHomeRepository['findBlockedJobs']>;
+  findBlockedJobs(jobIds: string[], take: number, viewerId: string): ReturnType<PrismaHomeRepository['findBlockedJobs']>;
   countBlockedJobs(jobIds: string[]): Promise<number>;
   countOpenTicketsByProject(projectIds: string[]): Promise<Map<string, number>>;
   countAttentionJobsByProject(projectIds: string[], since: Date, blockedJobIds: string[]): Promise<Map<string, number>>;

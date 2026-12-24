@@ -52,7 +52,7 @@ describe('HomeService', () => {
     expect(member.countPendingApprovals).toHaveBeenCalledWith(approvalScope('u1'));
     expect(permissions.approvalDecideScopes).toHaveBeenCalledWith({ type: 'USER', id: 'u1' });
     expect(member.findMyTickets).toHaveBeenCalledWith('u1', ['p1'], HOME_LIMITS.tickets);
-    expect(member.findFailedJobs).toHaveBeenCalledWith(['p1'], SINCE, HOME_LIMITS.jobs);
+    expect(member.findFailedJobs).toHaveBeenCalledWith(['p1'], SINCE, HOME_LIMITS.jobs, 'u1');
 
     const admin = fakeRepo({ findProjects: vi.fn().mockResolvedValue([]) });
     await new HomeService(admin, permissions).snapshot({ id: 'u1', globalAdmin: true }, NOW);
@@ -65,7 +65,7 @@ describe('HomeService', () => {
       findBlockedJobs: vi.fn().mockResolvedValue([job({ id: 'j1', state: 'QUEUED', finishedAt: null })]),
     });
     const v = await new HomeService(repo, permissions).snapshot({ id: 'u1', globalAdmin: false }, NOW);
-    expect(repo.findBlockedJobs).toHaveBeenCalledWith(['j1'], HOME_LIMITS.jobs);
+    expect(repo.findBlockedJobs).toHaveBeenCalledWith(['j1'], HOME_LIMITS.jobs, 'u1');
     expect(repo.countBlockedJobs).toHaveBeenCalledWith(['j1']);
     expect(repo.countAttentionJobsByProject).toHaveBeenCalledWith(['p1'], SINCE, ['j1']);
     expect(v.needsYou.jobs).toEqual([expect.objectContaining({ id: 'j1', reason: 'blocked', pendingApprovals: 2 })]);
@@ -88,7 +88,7 @@ describe('HomeService', () => {
   it('never issues a blocked-jobs read when nothing is pending', async () => {
     const repo = fakeRepo();
     await new HomeService(repo, permissions).snapshot({ id: 'u1', globalAdmin: false }, NOW);
-    expect(repo.findBlockedJobs).toHaveBeenCalledWith([], HOME_LIMITS.jobs);
+    expect(repo.findBlockedJobs).toHaveBeenCalledWith([], HOME_LIMITS.jobs, 'u1');
     expect(repo.countAttentionJobsByProject).toHaveBeenCalledWith(['p1'], SINCE, []);
   });
 });

@@ -50,7 +50,7 @@ export function requeueJobTool(fleetJobs: FleetJobsService, knowledge: Knowledge
      * `repoId` when it does not.
      */
     async preview(ctx: ToolContext, input: RequeueJobInput): Promise<string> {
-      const job = await fleetJobs.get(ctx.projectId, input.jobId);
+      const job = await fleetJobs.get(ctx.projectId, input.jobId, ctx.actor.id);
       if (isThreadKind(job.command)) throw new ToolInputError('command', `a ${job.command} job cannot be requeued with this tool`);
       if (!canTransition(job.state, 'QUEUED', 'server')) {
         throw new ToolInputError('state', `the job is ${job.state}; only a ${orList(REQUEUEABLE)} job can be requeued`);

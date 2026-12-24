@@ -28,13 +28,13 @@ export class FleetDashboardService {
     private readonly credentials: ProviderCredentialsService,
   ) {}
 
-  async snapshot(scope: DashboardScope, now: Date): Promise<DashboardView> {
+  async snapshot(scope: DashboardScope, now: Date, viewerId: string): Promise<DashboardView> {
     const [rawRunners, held, active, queued, recent, counts, pauses] = await Promise.all([
       this.repo.findRunners(),
       this.repo.findHeldRefs(),
-      this.repo.findActiveJobs(scope, DASHBOARD_LIMITS.activeJobs + 1),
+      this.repo.findActiveJobs(scope, DASHBOARD_LIMITS.activeJobs + 1, viewerId),
       this.repo.findQueuedWindow(QUEUED_SCAN_LIMIT),
-      this.repo.findRecentJobs(scope, new Date(now.getTime() - DASHBOARD_LIMITS.recentWindowMs), DASHBOARD_LIMITS.recentJobs + 1),
+      this.repo.findRecentJobs(scope, new Date(now.getTime() - DASHBOARD_LIMITS.recentWindowMs), DASHBOARD_LIMITS.recentJobs + 1, viewerId),
       this.repo.countActiveByState(scope),
       this.budgets.snapshot(now),
     ]);

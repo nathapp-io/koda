@@ -66,3 +66,17 @@ describe('PrismaDashboardRepository.pendingSummaryByJob — engine reads (US-011
     expect(groupBy).not.toHaveBeenCalled();
   });
 });
+
+describe('PrismaDashboardRepository thread titles (#760)', () => {
+  const readable = { where: { OR: [{ kind: { not: 'WORKSPACE' } }, { createdById: 'u1' }] }, select: { title: true } };
+
+  it.each(['findActiveJobs', 'findRecentJobs'] as const)('%s reads only a title the viewer may see', async (method) => {
+    const findMany = vi.fn(async (_args: { select: { thread: unknown } }) => []);
+    const repository = new PrismaDashboardRepository({ client: { fleetJob: { findMany } } } as unknown as PrismaService<PrismaClient>);
+
+    if (method === 'findActiveJobs') await repository.findActiveJobs({ kind: 'global' }, 5, 'u1');
+    else await repository.findRecentJobs({ kind: 'global' }, T0, 5, 'u1');
+
+    expect(findMany.mock.calls[0]?.[0].select.thread).toEqual(readable);
+  });
+});

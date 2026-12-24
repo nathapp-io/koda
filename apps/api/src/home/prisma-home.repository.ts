@@ -5,6 +5,7 @@ import { accessibleProjectIds } from '../permissions/membership.queries';
 import { visibleRequestWhere } from '../approvals/approval-visibility';
 import { readPrincipalNames, readTicketLabels } from '../common/utils/event-labels';
 import { fleetTypeOfKey } from '../fleet/approvals/domain/approval.domain';
+import { readableThreadWhere } from '../fleet/common/readable-thread';
 import { findAttentionFailureIds } from '../fleet/jobs/attention-failures.query';
 import {
   ACTIVE_JOB_STATES, OPEN_TICKET_STATUSES, type HomeActivityRow, type HomeApprovalRow, type HomeApprovalScope,
@@ -97,7 +98,7 @@ export class PrismaHomeRepository {
     return { ...row, threadTitle: thread?.title ?? null, costSpentUsd: r.costSpentUsd.toString() };
   };
 
-  async findFailedJobs(projectIds: string[], since: Date, take: number): Promise<HomeJobRow[]> {
+  async findFailedJobs(projectIds: string[], since: Date, take: number, viewerId: string): Promise<HomeJobRow[]> {
     const failureIds = await findAttentionFailureIds(this.prisma.client, { projectIds, finishedSince: since });
     if (!failureIds.length) return [];
     const rows = await this.prisma.client.fleetJob.findMany({
@@ -106,7 +107,7 @@ export class PrismaHomeRepository {
         id: true, projectId: true, feature: true, command: true, state: true, stateReason: true, costSpentUsd: true,
         resultPrUrl: true, queuedAt: true, finishedAt: true,
         project: { select: { slug: true } },
-        thread: { select: { title: true } },
+        thread: { where: readableThreadWhere(viewerId), select: { title: true } },
       },
       orderBy: JOB_NEWEST('finishedAt'),
       take,
@@ -120,7 +121,7 @@ export class PrismaHomeRepository {
     return this.prisma.client.fleetJob.count({ where: { id: { in: failureIds } } });
   }
 
-  async findBlockedJobs(jobIds: string[], take: number): Promise<HomeJobRow[]> {
+  async findBlockedJobs(jobIds: string[], take: number, viewerId: string): Promise<HomeJobRow[]> {
     if (!jobIds.length) return [];
     const rows = await this.prisma.client.fleetJob.findMany({
       where: { id: { in: jobIds }, state: { in: [...ACTIVE_JOB_STATES] } },
@@ -128,7 +129,7 @@ export class PrismaHomeRepository {
         id: true, projectId: true, feature: true, command: true, state: true, stateReason: true, costSpentUsd: true,
         resultPrUrl: true, queuedAt: true, finishedAt: true,
         project: { select: { slug: true } },
-        thread: { select: { title: true } },
+        thread: { where: readableThreadWhere(viewerId), select: { title: true } },
       },
       orderBy: JOB_NEWEST('queuedAt'),
       take,
