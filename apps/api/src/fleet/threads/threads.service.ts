@@ -117,7 +117,7 @@ export class ThreadsService {
   }
   async get(projectId: string, id: string): Promise<ChatThreadDetail> {
     const scope = { kind: 'project', projectId } as const;
-    const result = await this.threads.get(scope, id);
+    const result = await this.threads.get(scope, id, { mockRefs: true });
     if (!result) throw new NotFoundAppException({}, 'threads.notFound');
     // branch fix M1: every worktree's handoff comes from one bounded read, never one query per worktree.
     const repoIds = result.worktrees.map((row) => row.repoId);

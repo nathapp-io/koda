@@ -33,7 +33,7 @@ export function flowMockPath(feature: string, slug: string): string {
 }
 
 /** #765: the notice for a committed mock the published spec does not name, as `koda_start_flow` words it. */
-export const MOCK_UNNAMED_SENTENCE = 'An approved mock is committed, and the spec does not name it.';
+export const MOCK_UNNAMED_SENTENCE = 'An approved mock is committed, and the published spec does not name its path.';
 
 /**
  * #765: the committed mock paths the published spec does not name, sorted. A plain substring test, the one the PRD

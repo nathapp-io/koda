@@ -509,23 +509,24 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   private async mapThreadWithMocks(
     row: Parameters<PrismaChatThreadRepository['mapThread']>[0],
     activeJob: Parameters<PrismaChatThreadRepository['mapThread']>[1],
+    mockRefs = false,
   ): Promise<ChatThreadRecord> {
     const digests = await this.mockSetDigests([row]);
     const uiImpacts = await this.publishedUiImpacts([row]);
-    const unnamedMocks = await this.unnamedMocks(row);
+    const unnamedMocks = mockRefs ? await this.unnamedMocks(row) : undefined;
     return this.mapThread(row, activeJob, { mockSets: digests.get(row.id) ?? null, uiImpacts, unnamedMocks });
   }
 
   /**
-   * #765: by worktree id, the committed mock paths its published spec does not name. Only the one thread a person
-   * opens asks, and only for a live worktree with a published spec and a committed mock, so most reads add no query.
+   * #765: by worktree id, the committed mock paths its published spec does not name. Only a `get` that asks with
+   * `mockRefs` runs this (the thread detail read), and only for a live worktree with a published spec and a committed
+   * mock; every other read of a thread adds no query.
    */
   private async unnamedMocks(
     row: { id: string; worktrees?: ThreadWorktreeRow[] },
   ): Promise<ReadonlyMap<string, string[]>> {
     const wanted = (row.worktrees ?? []).filter((worktree) => !worktree.removedAt && worktree.specPublished && mockCommitted(worktree));
     const unnamed = new Map<string, string[]>();
-    // One after another: some callers map inside a transaction, which has one connection.
     for (const worktree of wanted) {
       const slugs = await this.committedMockSlugs(row.id, worktree.repoId);
       const spec = slugs.length === 0 ? null : await this.publishedSpecContent(row.id, worktree.repoId);
@@ -679,11 +680,11 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return rows.map((row) => ({ ...this.mapThread(row, active.get(row.id) ?? null, { omitMcpCatalog: true, mockSets: mockSets.get(row.id) ?? null, uiImpacts }), createdByName: names.get(row.createdById) ?? null }));
   }
 
-  async get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null> {
+  async get(scope: ThreadScope, id: string, options: { mockRefs?: boolean } = {}): Promise<ChatThreadRecord | null> {
     const row = await this.prisma.client.chatThread.findFirst({ where: { id, ...scopeWhere(scope) }, include: threadInclude(homeProjectInclude(scope)) });
     if (!row) return null;
     const job = await this.prisma.client.fleetJob.findFirst({ where: { threadId: id, command: 'THREAD', state: { notIn: TERMINAL_JOB_STATES } }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, requestedById: true, requestedByType: true } });
-    return this.mapThreadWithMocks(row, job);
+    return this.mapThreadWithMocks(row, job, options.mockRefs === true);
   }
 
   async handoff(threadId: string, repoId: string) {

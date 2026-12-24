@@ -656,7 +656,7 @@ describe('koda_start_flow mock notice (mock-flow-checks)', () => {
     const text = await previewOf(tool, context, {});
 
     expect(text.split('\n')).toContain(
-      `acme/app: An approved mock is committed, and the spec does not name it: ${paths.join(', ')}`,
+      `acme/app: An approved mock is committed, and the published spec does not name its path: ${paths.join(', ')}`,
     );
   });
 

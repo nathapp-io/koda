@@ -2708,8 +2708,8 @@
           "startAnyway": "Start anyway"
         },
         "mockUnnamed": {
-          "notice": "An approved mock is committed, and the spec does not name it.",
-          "hint": "Ask the agent to name it in each story it covers, then publish again. You can also start as it is."
+          "notice": "An approved mock is committed, and the published spec does not name its path.",
+          "hint": "Ask the agent to name it in each story it covers, then publish again."
         },
         "publishAgain": "Publish again",
         "mocksAhead": "An approved mock has changed since the last publish.",

@@ -59,6 +59,6 @@ describe('unnamedMockPaths (#765)', () => {
   });
 
   it('words the notice', () => {
-    expect(MOCK_UNNAMED_SENTENCE).toBe('An approved mock is committed, and the spec does not name it.');
+    expect(MOCK_UNNAMED_SENTENCE).toBe('An approved mock is committed, and the published spec does not name its path.');
   });
 });

@@ -8,6 +8,7 @@ import type { FlowStartRow, FlowStartFormValues } from '~/lib/fleet-flow-start-f
 import { defaultFlowRoles, tickHint } from '~/lib/fleet-flow-start-defaults'
 import { toFlowStartBody } from '~/lib/fleet-flow-start-body'
 import { knownUiMockGap } from '~/lib/ui-mock-gap'
+import { worktreeNeedsPublish } from '~/lib/thread-flow-bundle'
 
 /**
  * One editable row. Dependencies hold a row id, never a feature name: a name is text the user
@@ -36,8 +37,14 @@ const hint = computed(() => tickHint(props.thread.preApproval, Number(values.cos
 }))
 /** mock-flow-checks: of the one worktree a REPO thread starts from. Asked, never a gate. */
 const mockGap = computed(() => knownUiMockGap(props.thread.worktrees?.[0]?.uiMockGap))
-/** #765: committed mocks the published spec does not name. Said, never a gate: the submit control stays as it is. */
-const unnamedMocks = computed(() => props.thread.worktrees?.[0]?.mockRefsUnnamed ?? [])
+/**
+ * #765: committed mocks the published spec does not name. Said, never a gate: the submit control stays as it is.
+ * Not said while the worktree has something to publish: a newer draft may already name them.
+ */
+const unnamedMocks = computed(() => {
+  const worktree = props.thread.worktrees?.[0]
+  return !worktree || worktreeNeedsPublish(worktree) ? [] : worktree.mockRefsUnnamed ?? []
+})
 function resetRows(): void {
   const idByName = new Map<string, number>()
   rows.value = flowStartRows(props.thread).map(row => {

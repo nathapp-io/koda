@@ -914,8 +914,8 @@ describe('mock-flow-checks: the approval bar and a spec with no mock', () => {
 })
 
 describe('#765: the approval bar and a published spec that does not name a committed mock', () => {
-  const NOTICE = 'An approved mock is committed, and the spec does not name it.'
-  const HINT = 'Ask the agent to name it in each story it covers, then publish again. You can also start as it is.'
+  const NOTICE = 'An approved mock is committed, and the published spec does not name its path.'
+  const HINT = 'Ask the agent to name it in each story it covers, then publish again.'
   const PATHS = ['.nax/features/f/mocks/inbox-empty.html', '.nax/features/f/mocks/inbox.html']
   const one = (app: { one: (selector: string) => FakeNode | undefined }, id: string) => app.one(`[data-testid="${id}"]`)
 
@@ -929,7 +929,10 @@ describe('#765: the approval bar and a published spec that does not name a commi
     expect(app.textOf(one(app, 'bundle-action') as FakeNode)).toBe('Approve & start flow')
     expect((one(app, 'bundle-action') as FakeNode).props.disabled).toBeFalsy()
     await click(one(app, 'bundle-action'))
-    expect(post.mock.calls[0]?.[1]).not.toHaveProperty('ackNoMock')
+    const plain = await mount({ rows: [wt('r1'), wt('r2')] })
+    await click(one(plain.app, 'bundle-action'))
+    expect(post.mock.calls[0]).toEqual(plain.post.mock.calls[0])
+    plain.app.unmount()
     app.unmount()
   })
 

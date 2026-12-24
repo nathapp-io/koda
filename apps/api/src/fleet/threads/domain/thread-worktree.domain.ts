@@ -89,8 +89,8 @@ export interface ThreadWorktreeRecord {
    */
   uiMockGap: UiMockGap | null;
   /**
-   * #765: the committed mock paths the published spec does not name. A notice beside `uiMockGap`, never a gate. Empty
-   * where the read did not look it up (every read but the one thread a person opens) and for a removed worktree.
+   * #765: the committed mock paths the published spec does not contain. A notice beside `uiMockGap`, never a gate.
+   * Empty where the read did not look it up (every read but the thread detail) and for a removed worktree.
    */
   mockRefsUnnamed: string[];
   specRefusal: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null;
