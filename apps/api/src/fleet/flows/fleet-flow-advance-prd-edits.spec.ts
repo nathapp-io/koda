@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { FleetJobRecord } from '../jobs/domain/fleet-job.domain';
 import type { FleetFlowFeatureRecord, FleetFlowRecord } from './domain/fleet-flow.domain';
 import type { CreatorAccess, IFleetFlowStepRepository } from './domain/fleet-flow-step.domain';
@@ -5,6 +6,8 @@ import type { PrdEditsOutcome } from './fleet-flow-calls.service';
 import type { FlowStepAction } from './flow-step-decision';
 import type { PermissionService } from '../../permissions/permission.service';
 import { FleetFlowAdvanceService } from './fleet-flow-advance.service';
+import { RepoCheckException } from '../git-broker/repo-check.exception';
+import { FlowMockRefsService } from './flow-mock-refs.service';
 import { buildStepDispatch } from './flow-step-dispatch';
 import { testFleetConfig } from '../../common/test-helpers/fleet-config';
 
@@ -15,14 +18,14 @@ const FINDING = { id: 'F1', class: 'minor', summary: 'Missing AC', fix: 'add it'
 
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'f', specPath: '.nax/features/f/spec.md',
-  dependsOn: [], state: 'RUNNING', currentStep: 'PRD_REVIEW', prNumber: null, ...over,
+  dependsOn: [], state: 'RUNNING', currentStep: 'PRD_REVIEW', prNumber: null, mockPaths: [], mockRefsMissing: [], ...over,
 });
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   id: 'flow-1', projectId: 'p1', repoId: 'repo-1', threadId: null, entry: 'NAX',
   createdByType: 'USER', createdById: 'u1', branch: 'feat/f', specSha: 's1',
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'REQUEST', approverId: 'u1',
-  approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, stopDetail: null,
+  approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
   endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], ...over,
 });
 /** The verdict a PRD_REVIEW job returns: its findings and the edits it wants applied. */
@@ -119,16 +122,19 @@ function build(opts: Options = {}) {
     }),
   };
   const outbox = { record: vi.fn(async () => { assertTx(); }) };
+  // The check reads the forge, so it may only run between transactions, after the step's own record.
+  const mockRefs = { checkMockRefs: vi.fn(async (..._args: unknown[]) => { expect(inTransaction).toBe(false); }) };
   const service = new FleetFlowAdvanceService(
     flows as never, steps as never, threads as never, repos as never, activity as never, audit as never,
     txManager as never, jobs as never, permissions as never, flowService as never, github as never,
     {} as never, testFleetConfig(), calls as never, outbox as never,
     { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never,
+    {} as never, {} as never, mockRefs as never,
   );
   const wrote = () => [flows.stop, steps.setSpent, steps.complete, steps.markStep, steps.recordCalls,
     steps.recordPrdEdits, audit.record, activity.record, flowService.reaskLocked]
     .some((fn) => fn.mock.calls.length > 0);
-  return { service, row, latest, flows, steps, calls, jobs, permissions, flowService, activity, audit, github, repos, outbox, order, wrote, txManager, planJob, inTx: () => inTransaction };
+  return { service, mockRefs, row, latest, flows, steps, calls, jobs, permissions, flowService, activity, audit, github, repos, outbox, order, wrote, txManager, planJob, inTx: () => inTransaction };
 }
 
 describe('FleetFlowAdvanceService PRD edit dispatch', () => {
@@ -306,5 +312,70 @@ describe('FleetFlowAdvanceService.advance PRD edits', () => {
     expect(h.calls.applyPrdEdits).toHaveBeenCalledOnce();
     expect(h.jobs.dispatch).toHaveBeenCalledWith('u1', 'p1', expect.objectContaining({ command: 'RUN', ref: 'prd/output' }),
       expect.objectContaining({ flowStep: 'RUN' }));
+  });
+});
+
+describe('FleetFlowAdvanceService mock reference check', () => {
+  const clean = { agentResult: { status: 'completed', output: verdict([], []) } as never };
+
+  it('checks the PLAN head after a clean review hands over to RUN', async () => {
+    const h = build({ latest: clean });
+    await h.service.advance('flow-1', NOW);
+    expect(h.jobs.dispatch).toHaveBeenCalledOnce();
+    expect(h.mockRefs.checkMockRefs).toHaveBeenCalledExactlyOnceWith(h.row, expect.objectContaining({ id: 'feature-1' }), 'plan-sha');
+    expect(h.mockRefs.checkMockRefs.mock.invocationCallOrder[0]).toBeGreaterThan(h.steps.markStep.mock.invocationCallOrder[0]);
+  });
+
+  it('leaves the flow as it would be without the check, even when the forge read fails', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const path = '.nax/features/f/mocks/inbox.html';
+    const readPrd = vi.fn(async () => { throw new RepoCheckException('provider_unreachable'); });
+    const check = new FlowMockRefsService(
+      { readPrd } as never, { publishedSpecContent: async () => path } as never, {} as never, {} as never, {} as never,
+    );
+    const writes = async (mockPaths: string[]) => {
+      const h = build({ latest: clean, flow: { entry: 'THREAD', threadId: 't1', features: [feature({ mockPaths })] } });
+      h.mockRefs.checkMockRefs.mockImplementation((...args: unknown[]) => (
+        check.checkMockRefs(...(args as Parameters<FlowMockRefsService['checkMockRefs']>))
+      ));
+      await expect(h.service.advance('flow-1', NOW)).resolves.toBeUndefined();
+      return [h.jobs.dispatch, h.steps.markStep, h.activity.record, h.audit.record, h.flows.stop, h.outbox.record]
+        .map((fn) => (fn as unknown as { mock: { calls: unknown[] } }).mock.calls);
+    };
+
+    const without = await writes([]);
+    expect(readPrd).not.toHaveBeenCalled();
+    expect(await writes([path])).toEqual(without);
+    expect(readPrd).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it.each<[string, PrdEditsOutcome, string]>([
+    ['committed', { kind: 'committed', sha: 'edit-sha', applied: 1, refused: [] }, 'edit-sha'],
+    ['refused as a whole', { kind: 'unchanged', refused: [] }, 'plan-sha'],
+  ])('checks the head the next step builds from when the edits are %s', async (_label, outcome, sha) => {
+    const h = build({ outcome });
+    await h.service.advance('flow-1', NOW);
+    expect(h.mockRefs.checkMockRefs).toHaveBeenCalledExactlyOnceWith(h.row, expect.objectContaining({ id: 'feature-1' }), sha);
+    expect(h.mockRefs.checkMockRefs.mock.invocationCallOrder[0]).toBeGreaterThan(h.steps.recordPrdEdits.mock.invocationCallOrder[0]);
+  });
+
+  it('does not check again when RUN follows edits that were already checked', async () => {
+    const h = build({ flow: { features: [feature({ prdEditsJobId: 'j1' })] } });
+    await h.service.advance('flow-1', NOW);
+    expect(h.jobs.dispatch).toHaveBeenCalledOnce();
+    expect(h.mockRefs.checkMockRefs).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the branch moved', { outcome: { kind: 'stale', head: 'other' } as PrdEditsOutcome }],
+    ['the edits failed', { outcome: { kind: 'failed', detail: 'no' } as PrdEditsOutcome }],
+    ['the flow stopped meanwhile', { locks: [{}, { state: 'STOPPED' as const }] }],
+    ['the verdict stops the flow', { latest: { agentResult: { status: 'completed', output: 'no verdict' } as never } }],
+  ])('does not check when %s', async (_label, opts) => {
+    const h = build(opts);
+    await h.service.advance('flow-1', NOW);
+    expect(h.mockRefs.checkMockRefs).not.toHaveBeenCalled();
   });
 });

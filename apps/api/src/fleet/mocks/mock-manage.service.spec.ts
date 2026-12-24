@@ -16,7 +16,7 @@ const AGENT = { type: 'AGENT', id: 'agent-1' } as const;
 const MOCK: MockRecord = {
   id: 'mock-1', projectId: 'project-1', threadId: 'thread-1', ticketId: null, title: 'Inbox row', slug: 'inbox-row',
   createdByType: 'AGENT', createdById: 'agent-1', status: 'ACTIVE', latestVersion: 3, updatedAt: new Date(),
-  approvedVersion: null, approvedAt: null, approvedByType: null, approvedById: null,
+  approvedVersion: null, approvedAt: null, approvedByType: null, approvedById: null, targetRepoIds: [],
 };
 
 const version = (n: number, expiredAt: Date | null = null): MockVersionRecord => ({
@@ -39,6 +39,7 @@ describe('MockManageService', () => {
   let steps: string[];
   let storeDelete: ReturnType<typeof vi.fn>;
   let activeCount: number;
+  let liveRepoIds: string[];
   let deleted: boolean;
   let warn: ReturnType<typeof vi.spyOn>;
   let svc: MockManageService;
@@ -51,6 +52,7 @@ describe('MockManageService', () => {
     publishedInside = [];
     steps = [];
     activeCount = 0;
+    liveRepoIds = ['repo-web', 'repo-api'];
     deleted = false;
     warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     storeDelete = vi.fn(async (key: string) => { steps.push(`object ${key}`); });
@@ -64,8 +66,13 @@ describe('MockManageService', () => {
       };
     });
     const mocks: Pick<MockRepository,
-    'findById' | 'lockById' | 'findVersion' | 'setApproval' | 'setTitle' | 'setStatus' | 'countActive' | 'findStorageKeys' | 'delete'> = {
+    'findById' | 'lockById' | 'findVersion' | 'setApproval' | 'setTitle' | 'setStatus' | 'countActive' | 'findStorageKeys' | 'delete' | 'listLiveWorktrees' | 'setTargets'> = {
       findById: async (id) => (id === mock.id ? mock : null),
+      listLiveWorktrees: async () => liveRepoIds.map((repoId) => ({ repoId, latestSpecUiImpact: null })),
+      setTargets: async (_id, targetRepoIds) => {
+        expect(inTransaction).toBe(true);
+        mock = { ...mock, targetRepoIds };
+      },
       setTitle: async (_id, title) => { mock = { ...mock, title }; },
       setStatus: async (_id, status) => { mock = { ...mock, status }; },
       countActive: async () => activeCount,
@@ -114,6 +121,78 @@ describe('MockManageService', () => {
 
   const approve = (n = 2, canAny = true) => svc.approve(USER, 'project-1', 'mock-1', n, canAny);
   const withdraw = (canAny = true) => svc.withdrawApproval(USER, 'project-1', 'mock-1', canAny);
+
+  describe('setTargets', () => {
+    const setTargets = (repoIds: string[], canAny = true) => svc.setTargets(USER, 'project-1', 'mock-1', repoIds, canAny);
+    const managed = (summary: string) =>
+      ({ key: 'mock.manage', resourceType: 'mock', resourceId: 'mock-1', projectId: 'project-1', summary });
+    const invalid = { status: 400, prefix: 'mocks.targetInvalid' };
+
+    it('stores the list, audits the count and publishes the thread event', async () => {
+      await setTargets(['repo-web']);
+
+      expect(mock.targetRepoIds).toEqual(['repo-web']);
+      expect(entries).toEqual([managed('set targets of inbox-row (1)')]);
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(publishedInside).toEqual([false]);
+    });
+
+    it('takes an empty list as the default again', async () => {
+      mock = { ...mock, targetRepoIds: ['repo-web'] };
+
+      await setTargets([]);
+
+      expect(mock.targetRepoIds).toEqual([]);
+      expect(entries).toEqual([managed('set targets of inbox-row (0)')]);
+    });
+
+    it('changes nothing for the list it already has, in any order', async () => {
+      mock = { ...mock, targetRepoIds: ['repo-web', 'repo-api'] };
+
+      await setTargets(['repo-api', 'repo-web']);
+
+      expect(mock.targetRepoIds).toEqual(['repo-web', 'repo-api']);
+      expect(entries).toEqual([]);
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a repository without a live worktree', ['repo-web', 'repo-gone']],
+      ['a repeated id', ['repo-web', 'repo-web']],
+      ['an empty id', ['']],
+      ['an id over 200 characters', ['r'.repeat(201)]],
+      ['more than 10 ids', Array.from({ length: 11 }, (_, i) => `repo-${i}`)],
+    ])('refuses %s with mocks.targetInvalid', async (_name, repoIds) => {
+      liveRepoIds = repoIds.filter((id) => id !== 'repo-gone');
+
+      expect(await refusal(setTargets(repoIds))).toEqual(invalid);
+      expect(mock.targetRepoIds).toEqual([]);
+      untouched();
+    });
+
+    it('takes 10 ids', async () => {
+      liveRepoIds = Array.from({ length: 10 }, (_, i) => `repo-${i}`);
+
+      await setTargets(liveRepoIds);
+
+      expect(mock.targetRepoIds).toEqual(liveRepoIds);
+    });
+
+    it('refuses an archived mock with mocks.archived', async () => {
+      mock = { ...mock, status: 'ARCHIVED' };
+
+      expect(await refusal(setTargets(['repo-web']))).toEqual({ status: 409, prefix: 'mocks.archived' });
+      untouched();
+    });
+
+    it('lets only the creator of the thread change it without the any-row key', async () => {
+      await setTargets(['repo-web'], false);
+      threadGet.mockResolvedValue({ createdById: 'someone-else', createdByType: 'USER' });
+
+      await expect(setTargets(['repo-api'], false)).rejects.toBeInstanceOf(ForbiddenAppException);
+      expect(mock.targetRepoIds).toEqual(['repo-web']);
+    });
+  });
 
   const refusal = async (promise: Promise<unknown>) => {
     const error = await promise.then(() => null, (e: unknown) => e as MockException);

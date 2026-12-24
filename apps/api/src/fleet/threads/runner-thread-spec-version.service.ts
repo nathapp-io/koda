@@ -19,6 +19,7 @@ import { isThreadKind } from '../common/thread-jobs';
 import { FLEET_JOB_REPOSITORY, IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import { FenceService } from '../sync/fence.service';
 import { CHAT_THREAD_REPOSITORY, ChatThreadRepository } from './domain/chat-thread.domain';
+import { parseSpecUiImpact } from './domain/spec-ui-impact';
 import { THREAD_SPEC_VERSION_REPOSITORY, ThreadSpecVersionRepository, SPEC_VERSION_KEEP } from './domain/thread-spec-version.domain';
 import type { ThreadWorktreeRecord } from './domain/thread-worktree.domain';
 
@@ -184,13 +185,14 @@ export class RunnerThreadSpecVersionService {
       return { ok: true, version: latest.version, created: false };
     }
     const version = (latest.version ?? 0) + 1;
+    const uiImpact = parseSpecUiImpact(request.content);
     // The draft row, its worktree mirror and the worktree's stored refusal are folded content of the runner's turn
     // (the `thread.transcript` precedent), so they are bookkeeping: the turn's outcome is what records an audit entry.
     await bookkeeping('thread.spec-version', async () => {
       await this.versions.insert({
-        worktreeId: worktree.id, version, content: request.content, sha256: request.sha256, bytes, jobId,
+        worktreeId: worktree.id, version, content: request.content, sha256: request.sha256, bytes, uiImpact, jobId,
       });
-      await this.versions.setLatest(worktree.id, { version, sha256: request.sha256 });
+      await this.versions.setLatest(worktree.id, { version, sha256: request.sha256, uiImpact });
       // An accepted upload leaves the panel current: the refusal a previous upload recorded no longer describes it.
       await this.versions.setRefusal(worktree.id, null);
       // worktree-cleanup US-005 (A-L4): retention, in the same locked transaction as the insert — the newest

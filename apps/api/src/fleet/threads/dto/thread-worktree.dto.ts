@@ -44,6 +44,10 @@ export class ThreadWorktreeDto {
     description: 'Lowercase hex SHA-256 of the newest uploaded draft; null before the first upload',
   }) latestSpecSha256: string | null;
   @ApiProperty({
+    nullable: true, type: String, enum: ['none', 'changes'],
+    description: 'What the newest uploaded draft declares on its `UI impact:` line; null without one, or before the first upload',
+  }) latestSpecUiImpact: 'none' | 'changes' | null;
+  @ApiProperty({
     nullable: true, type: String,
     description: 'Lowercase hex SHA-256 of the spec the last publish committed; null when that publish carried none',
   }) publishedSpecSha256: string | null;
@@ -70,6 +74,10 @@ export class ThreadWorktreeDto {
     nullable: true, type: String,
     description: 'Why the last publish left the mocks out; null unless the skipped set is still the current one',
   }) mockSkipReason: string | null;
+  @ApiProperty({
+    nullable: true, type: String, enum: ['changes', 'undeclared'],
+    description: 'The notice before a flow start: the published spec changes UI (`changes`) or does not say (`undeclared`) and no mock is committed; null when there is none',
+  }) uiMockGap: 'changes' | 'undeclared' | null;
   @ApiProperty({
     nullable: true, type: String,
     description: 'When the runner reported this worktree removed, as an ISO instant; null while it is live (worktree-cleanup US-004)',

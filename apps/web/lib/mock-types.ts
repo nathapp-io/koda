@@ -37,6 +37,8 @@ export interface MockDto {
   /** Open comments not yet sent to the agent. */
   unsentComments: number
   threadArchived: boolean
+  /** The repositories the mock is aimed at; empty for the default. An id may no longer be a live worktree. */
+  targetRepoIds?: string[]
 }
 
 /** One mock of the project's list: no versions and no HTML. The titles and the ref are untrusted text. */

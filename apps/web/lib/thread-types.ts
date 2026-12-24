@@ -255,6 +255,13 @@ export interface ThreadWorktreeDto {
    * a union: a newer API may answer a reason this web does not know.
    */
   mockSkipReason: string | null
+  /**
+   * mock-flow-checks: whether a flow started now would be for a spec that changes UI (`changes`), or does not say
+   * (`undeclared`), with no committed mock; null otherwise. A string, for a value this web does not know.
+   */
+  uiMockGap: string | null
+  /** mock-flow-checks: what the newest spec draft declares about UI; null when it declares nothing. */
+  latestSpecUiImpact: 'none' | 'changes' | null
   prUrl: string | null
   prNumber: number | null
   prError: string | null

@@ -1823,6 +1823,18 @@
         "publishHint": "Publish the thread to commit this to the repository.",
         "publishHintLink": "Open the thread"
       },
+      "targets": {
+        "legend": "Repositories this mock is published to",
+        "menu": "Target repositories",
+        "title": "Target repositories",
+        "default": "Default: every repository whose spec changes UI",
+        "explain": "With no repository chosen, the mock goes to every repository of the thread whose spec says it changes UI, or to all of them when none says so.",
+        "removal": "A repository that no longer gets this mock has its file removed at that repository's next publish.",
+        "gone": "The repositories this mock was aimed at are no longer open in the thread.",
+        "lost": "A repository you chose is no longer open in the thread. Check the list and save again.",
+        "keep": "Keep this selection",
+        "publishedTo": "Published to: {names}"
+      },
       "manage": {
         "menu": "Manage",
         "rename": "Rename",
@@ -1874,6 +1886,16 @@
       }
     },
     "flows": {
+      "mocks": {
+        "committed": "Mocks committed with the spec",
+        "refsMissing": "The PRD does not name these mocks the spec names:",
+        "without": "Without a committed approved mock: {reason}.",
+        "withoutAcked": "Without a committed approved mock: {reason} (acknowledged when it was started).",
+        "reason": {
+          "changes": "the spec changes UI",
+          "undeclared": "the spec does not say whether it changes UI"
+        }
+      },
       "stopReason": {
         "step_failed": "Step failed",
         "verdict_unreadable": "Verdict unreadable",
@@ -2576,6 +2598,10 @@
         "title": "Worktrees",
         "branch": "feat/{feature}",
         "writtenFiles": "{count} written files",
+        "uiImpact": {
+          "changes": "UI: changes",
+          "none": "UI: none"
+        },
         "draft": {
           "title": "Draft not published",
           "body": "This worktree holds changes you have not published. Archiving the thread discards them.",
@@ -2656,6 +2682,12 @@
         }
       },
       "bar": {
+        "mockGap": {
+          "changes": "This spec changes UI, and no approved mock is committed with it.",
+          "undeclared": "This spec does not say whether it changes UI, and no approved mock is committed with it.",
+          "hint": "Publish an approved mock first, or start without one.",
+          "startAnyway": "Start anyway"
+        },
         "publishAgain": "Publish again",
         "mocksAhead": "An approved mock has changed since the last publish.",
         "mockSkip": {

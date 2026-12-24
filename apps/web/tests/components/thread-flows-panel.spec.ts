@@ -4,7 +4,7 @@ import { nuxtUseState } from '../helpers/nuxt-use-state'
 import { enI18n, toastRecorder } from '../helpers/fleet-harness'
 import * as Vue from 'vue'
 import type { FleetFlowDto, FleetFlowPage } from '~/lib/fleet-flows'
-const flow: FleetFlowDto = { id: 'f1', projectId: 'p1', repoId: 'r1', threadId: 't1', entry: 'THREAD', createdBy: { type: 'USER', id: 'u1' }, branch: 'main', specSha: 'sha', pinnedRunnerId: null, roles: { reviewer: 'r', supervisor: 's' }, costCapUsd: '9', spentUsd: '1', state: 'WAITING_ANSWER', approval: null, stopReason: null, stopDetail: null, endedAt: null, createdAt: '', features: [], url: '' }
+const flow: FleetFlowDto = { id: 'f1', projectId: 'p1', repoId: 'r1', threadId: 't1', entry: 'THREAD', createdBy: { type: 'USER', id: 'u1' }, branch: 'main', specSha: 'sha', pinnedRunnerId: null, roles: { reviewer: 'r', supervisor: 's' }, costCapUsd: '9', spentUsd: '1', state: 'WAITING_ANSWER', approval: null, uiMockGap: null, uiMockGapAcked: false, stopReason: null, stopDetail: null, endedAt: null, createdAt: '', features: [], url: '' }
 const page = (records: FleetFlowDto[]): FleetFlowPage => ({ records, total: records.length, current: 1, size: 20, hasNext: false, hasPrev: false })
 async function mountPanel(records: FleetFlowDto[], keys = ['fleet.flow.read'], reject = false, repoId?: string) {
  const list = jest.fn(async (_page: number, _threadId?: string) => { if (reject) throw Error('nope'); return page(records) })

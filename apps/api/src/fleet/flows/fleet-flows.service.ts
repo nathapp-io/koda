@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
-import { Inject, Injectable } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException, type IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import type { HandoffRecordFile } from '@nathapp/fleet-protocol';
@@ -12,7 +13,8 @@ import { Prisma } from '../../generated/prisma/client';
 import { FleetActivityService } from '../activity/fleet-activity.service';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { FleetReposService } from '../repos/fleet-repos.service';
-import { resolveThreadWorktree } from '../threads/domain/chat-thread.domain';
+import { resolveThreadWorktree, type FlowThreadRecord } from '../threads/domain/chat-thread.domain';
+import type { ThreadWorktreeRecord } from '../threads/domain/thread-worktree.domain';
 import { ThreadsService } from '../threads/threads.service';
 import type { ThreadSpecPublishedEvent } from '../threads/ingest/thread-spec-published.event';
 import { GIT_REF_RE } from '../jobs/dispatch-input';
@@ -22,6 +24,7 @@ import {
   type FleetFlowRecord,
   type IFleetFlowRepository,
 } from './domain/fleet-flow.domain';
+import { flowMockPath, type UiMockGap } from './flow-mock-gap';
 import type { FlowAnswersInput } from './flow-answers';
 import type { NormalizedFlowFeature } from './flow-input';
 
@@ -53,12 +56,23 @@ export interface CreateFlowInput {
    * to the repository — the feature inputs never carry the record itself.
    */
   handoff?: { record: HandoffRecordFile[] };
+  /** mock-flow-checks, thread entry: the caller saw the missing-mock notice and started anyway. */
+  ackNoMock?: boolean;
 }
 
 /** The route's own facts: the project it resolved, and a clock a test can pin. */
 export interface CreateFlowContext { projectId: string; now?: Date }
 
 export interface CreatedFlow { flow: FleetFlowRecord; approvalRequestId: string | null }
+
+/** mock-flow-checks: the mock facts of the thread worktree a flow starts on, read when the flow is created. */
+export interface FlowWorktreeMocks {
+  gap: UiMockGap | null;
+  /** The feature the worktree's mocks are committed under. */
+  feature: string;
+  /** The committed mocks, empty when the set changed since the publish. */
+  slugs: readonly string[];
+}
 
 /** The branch, sha and runner a flow pins: everything an insert needs that the route did not supply. */
 export interface ResolvedFlowTarget {
@@ -68,6 +82,8 @@ export interface ResolvedFlowTarget {
   branch: string;
   specSha: string;
   pinnedRunnerId: string | null;
+  /** Null for a flow that does not start from a thread. */
+  mocks: FlowWorktreeMocks | null;
 }
 
 /** A flow target plus the tick that may start it without an approval. */
@@ -88,6 +104,8 @@ interface FlowTarget extends ResolvedFlowTarget {
  */
 @Injectable()
 export class FleetFlowsService {
+  private readonly logger = new Logger(FleetFlowsService.name);
+
   constructor(
     @Inject(FLEET_FLOW_REPOSITORY) private readonly flows: IFleetFlowRepository,
     private readonly threads: ThreadsService,
@@ -201,8 +219,13 @@ export class FleetFlowsService {
       const thread = await this.threads.lockForFlowTransition(target.projectId, event.threadId, target.repoId);
       const flow = await this.flows.lockById(target.id);
       if (!thread || !flow || flow.projectId !== target.projectId || flow.threadId !== event.threadId || flow.repoId !== event.repoId) return;
-      if (event.sha !== thread.publishedSha || event.sha === flow.specSha) return;
+      if (event.sha !== thread.publishedSha) return;
       if (flow.state !== 'PENDING' && flow.state !== 'APPROVED') return;
+      // The advance service may have re-pinned the flow first; only its mock record can still be behind.
+      if (event.sha === flow.specSha) {
+        if (await this.refreshMockRecord(flow, thread)) await this.auditRespec(flow, 'flow mock record refreshed');
+        return;
+      }
 
       // Paths describe only this publication, not any intervening ones. A stale/skipped event
       // (including an earlier line of this same committed batch) may have changed a spec, so
@@ -211,17 +234,54 @@ export class FleetFlowsService {
       const publishedPaths = new Set(event.paths.map((path) => posix.normalize(path)));
       const reask = flow.state === 'PENDING' || event.previousSha !== flow.specSha ||
         flow.features.some(({ specPath }) => publishedPaths.has(posix.normalize(specPath)));
+      if (reask && !canTransitionFlow(flow.state, 'PENDING')) return;
       if (reask) {
-        if (!canTransitionFlow(flow.state, 'PENDING')) return;
-        await this.reaskLocked(flow, event.sha, new Date());
+        await this.reaskLocked(flow, event.sha, new Date(), thread);
       } else {
+        // mock-flow-checks: the flow has not started, so its mock record follows the publication it is pinned to.
+        await this.refreshMockRecord(flow, thread);
         await this.recordRespec(await this.flows.updateSha(flow.id, event.sha));
       }
     });
   }
 
-  /** Caller holds parent then flow locks. Reapproval starts no more work; it never cancels a job. */
-  async reaskLocked(flow: FleetFlowRecord, specSha: string, now: Date): Promise<FleetFlowRecord> {
+  /**
+   * The missing-mock notice and the mock paths of a flow that is re-pinned or sent back to approval, read as creation
+   * reads them. The acknowledgement stands only for the notice it was given to. A removed checkout leaves the record as
+   * is. A refresh also clears the PRD check's result, which described the old spec. Writes only a record that differs,
+   * and says whether it did.
+   */
+  private async refreshMockRecord(flow: FleetFlowRecord, thread: FlowThreadRecord): Promise<boolean> {
+    const worktree = thread.worktrees.find((row) => row.repoId === flow.repoId && row.removedAt === null);
+    if (!worktree) return false;
+    const mocks = await this.worktreeMocks(thread.id, worktree);
+    const record = {
+      uiMockGap: mocks.gap,
+      uiMockGapAcked: mocks.gap !== null && mocks.gap === flow.uiMockGap && flow.uiMockGapAcked,
+      features: flow.features.map(({ id, feature }) => ({ id, mockPaths: mockPathsOf(mocks, feature) })),
+    };
+    const unchanged = record.uiMockGap === flow.uiMockGap && record.uiMockGapAcked === flow.uiMockGapAcked
+      && record.features.every(({ mockPaths }, index) => isDeepStrictEqual(mockPaths, flow.features[index].mockPaths))
+      && flow.features.every(({ mockRefsMissing }) => mockRefsMissing.length === 0);
+    if (unchanged) return false;
+    await this.flows.updateMockRecord(flow.id, record);
+    return true;
+  }
+
+  private async worktreeMocks(threadId: string, worktree: ThreadWorktreeRecord): Promise<FlowWorktreeMocks> {
+    return {
+      gap: worktree.uiMockGap,
+      feature: worktree.feature,
+      slugs: await this.threads.committedMockSlugs(threadId, worktree.repoId),
+    };
+  }
+
+  /**
+   * Caller holds parent then flow locks. Reapproval starts no more work; it never cancels a job. The mock record of a
+   * thread flow follows the spec the flow is sent back on; `thread` is the locked parent when the caller has it.
+   */
+  async reaskLocked(flow: FleetFlowRecord, specSha: string, now: Date, thread?: FlowThreadRecord): Promise<FleetFlowRecord> {
+    await this.refreshMockRecordOnReask(flow, thread);
     // close uses SKIP LOCKED. Even when a decision holds the old ask, the new request id
     // and sha on the flow make that late decision a no-op after our transaction commits.
     if (flow.approvalRequestId !== null) {
@@ -235,11 +295,29 @@ export class FleetFlowsService {
     return changed;
   }
 
-  private async recordRespec(flow: FleetFlowRecord): Promise<void> {
-    await this.audit.record({
-      key: 'system.flow.respec', resourceType: 'flow', resourceId: flow.id, projectId: flow.projectId,
-      summary: 'flow spec republished',
+  /**
+   * A record that cannot be refreshed never stops the re-ask. The re-ask's own audit entry covers the write. A failed
+   * database statement still aborts the whole transaction, as any other statement of the re-ask would.
+   */
+  private async refreshMockRecordOnReask(flow: FleetFlowRecord, locked?: FlowThreadRecord): Promise<void> {
+    if (flow.entry !== 'THREAD' || flow.threadId === null) return;
+    try {
+      // Locking the thread again is free: this transaction already holds it.
+      const thread = locked ?? await this.threads.lockForFlowTransition(flow.projectId, flow.threadId, flow.repoId);
+      if (thread) await this.refreshMockRecord(flow, thread);
+    } catch {
+      this.logger.warn(`Flow ${flow.id}: mock record refresh skipped`);
+    }
+  }
+
+  private auditRespec(flow: FleetFlowRecord, summary: string): Promise<unknown> {
+    return this.audit.record({
+      key: 'system.flow.respec', resourceType: 'flow', resourceId: flow.id, projectId: flow.projectId, summary,
     });
+  }
+
+  private async recordRespec(flow: FleetFlowRecord): Promise<void> {
+    await this.auditRespec(flow, 'flow spec republished');
     await this.activity.record({
       actorType: 'SYSTEM', actorId: 'flow', action: 'flow.respec', entityType: 'flow',
       entityId: flow.id, projectId: flow.projectId, payload: { flowId: flow.id, state: flow.state },
@@ -295,6 +373,7 @@ export class FleetFlowsService {
 
   /** The insert both create paths share: the flow and its features, PENDING and unapproved. */
   private insertFlow(target: ResolvedFlowTarget, input: CreateFlowInput, creator: FlowCreator): Promise<FleetFlowRecord> {
+    const uiMockGap = target.mocks?.gap ?? null;
     return this.flows.create({
       projectId: target.projectId,
       repoId: target.repoId,
@@ -309,7 +388,9 @@ export class FleetFlowsService {
       supervisorRole: input.roles.supervisor,
       costCapUsd: input.costCapUsd,
       approvalMode: null,
-      features: input.features,
+      uiMockGap,
+      uiMockGapAcked: uiMockGap !== null && input.ackNoMock === true,
+      features: input.features.map((feature) => ({ ...feature, mockPaths: mockPathsOf(target.mocks, feature.feature) })),
       // The handoff record travels with the flow, never with a feature input.
       ...(input.handoff ? { handoff: input.handoff } : {}),
     });
@@ -373,9 +454,11 @@ export class FleetFlowsService {
     const live = await this.flows.findLiveForThread(thread.id);
     if (live) throw new ConflictAppException({ flowId: live.id }, 'fleet.flows.threadBusy');
     // `lockForFlow` already refused a PROJECT or WORKSPACE thread; this only widens the fields to non-null.
-    const { repoId, feature } = resolveThreadWorktree(thread.worktrees, thread.repoId ?? undefined);
+    const worktree = resolveThreadWorktree(thread.worktrees, thread.repoId ?? undefined);
+    const { repoId, feature } = worktree;
 
     return {
+      mocks: await this.worktreeMocks(thread.id, worktree),
       projectId: thread.projectId,
       repoId,
       threadId: thread.id,
@@ -414,9 +497,16 @@ export class FleetFlowsService {
       branch: input.branch,
       specSha: input.specSha,
       pinnedRunnerId: null,
+      mocks: null,
       tick: null,
     };
   }
+}
+
+/** The committed mocks a feature can name, sorted: only the feature whose directory holds them. */
+function mockPathsOf(mocks: FlowWorktreeMocks | null, feature: string): string[] {
+  if (mocks === null || mocks.feature !== feature) return [];
+  return mocks.slugs.map((slug) => flowMockPath(feature, slug)).sort();
 }
 
 /**

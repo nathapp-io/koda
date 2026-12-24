@@ -1,18 +1,24 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
+import MockTargetsDialog from '~/components/fleet/mocks/MockTargetsDialog.vue'
 import { useMockManage } from '~/composables/useMockManage'
+import type { MockTargetRepo } from '~/composables/useMockRights'
 import { apiPath } from '~/lib/api-path'
 import type { MockDto } from '~/lib/mock-types'
 
-/** Rename, archive or restore, and delete. The title is untrusted text and is interpolated only. */
+/** Rename, target repositories, archive or restore, and delete. The title is untrusted text and is interpolated only. */
 const props = defineProps<{
   slug: string
   mock: MockDto
   canManage: boolean
   /** The comments and replies of the mock; null while they have not loaded. */
   commentCount: number | null
+  /** The repositories of the thread's live worktrees. */
+  repos: MockTargetRepo[]
   /** The mock may have changed: the page reads it again. */
   reload: () => unknown
+  /** The repository list may be out of date: the page reads the thread again. */
+  reloadRepos?: () => unknown
 }>()
 
 /** The API's limit on a mock's title. */
@@ -20,8 +26,8 @@ const TITLE_MAX = '120'
 
 const { t } = useI18n()
 const { confirm } = useConfirm()
-const { busy, error, rename, archive, restore, remove } =
-  useMockManage(props.slug, props.mock.id, () => props.reload())
+const { busy, error, rename, setTargets, archive, restore, remove } =
+  useMockManage(props.slug, props.mock.id, () => props.reload(), () => props.reloadRepos?.())
 
 const archived = computed(() => props.mock.status === 'ARCHIVED')
 const inputId = useId()
@@ -71,6 +77,39 @@ const changeStatus = async (change: () => Promise<unknown>): Promise<void> => {
   focusMenuButton()
 }
 
+const aiming = ref(false)
+/** With one repository there is nothing to choose between. */
+const canAim = computed(() => !archived.value && props.repos.length > 1)
+
+const openTargets = (): void => {
+  error.value = null
+  aiming.value = true
+}
+
+/** The dialog has no trigger of its own, so focus is put back on the menu button by hand. */
+const closeTargets = async (): Promise<void> => {
+  aiming.value = false
+  error.value = null
+  await nextTick()
+  focusMenuButton()
+}
+
+/** A live read can take the choice away under an open dialog. The refusal stays for the line beside the menu. */
+watch(() => props.canManage && canAim.value, async (offered) => {
+  if (offered || !aiming.value) return
+  aiming.value = false
+  await nextTick()
+  focusMenuButton()
+})
+
+const onSaveTargets = async (repoIds: string[]): Promise<void> => {
+  if (await setTargets(repoIds)) return closeTargets()
+  if (aiming.value) return
+  // Closed by the refusal's own read, while the menu button was still disabled.
+  await nextTick()
+  focusMenuButton()
+}
+
 const count = (key: 'versions' | 'comments', n: number): string =>
   t(`fleet.mocks.manage.${key}${n === 1 ? 'One' : 'Many'}`, { n })
 
@@ -108,6 +147,9 @@ const onDelete = async (): Promise<void> => {
         <DropdownMenuItem v-if="!archived" data-testid="mock-rename" @select="choose(openRename)">
           {{ t('fleet.mocks.manage.rename') }}
         </DropdownMenuItem>
+        <DropdownMenuItem v-if="canAim" data-testid="mock-targets" @select="choose(openTargets)">
+          {{ t('fleet.mocks.targets.menu') }}
+        </DropdownMenuItem>
         <DropdownMenuItem v-if="!archived" data-testid="mock-archive" @select="choose(() => changeStatus(archive))">
           {{ t('fleet.mocks.manage.archive') }}
         </DropdownMenuItem>
@@ -120,7 +162,7 @@ const onDelete = async (): Promise<void> => {
       </DropdownMenuContent>
     </DropdownMenu>
 
-    <p v-if="error && !renaming" role="alert" class="text-sm text-status-rejected" data-testid="mock-manage-error">{{ error }}</p>
+    <p v-if="error && !renaming && !aiming" role="alert" class="text-sm text-status-rejected" data-testid="mock-manage-error">{{ error }}</p>
 
     <Dialog :open="renaming" @update:open="setRenaming">
       <DialogContent v-if="renaming" class="sm:max-w-[420px]">
@@ -148,5 +190,15 @@ const onDelete = async (): Promise<void> => {
         </form>
       </DialogContent>
     </Dialog>
+
+    <MockTargetsDialog
+      v-if="aiming"
+      :repos="props.repos"
+      :target-repo-ids="props.mock.targetRepoIds ?? []"
+      :busy="busy"
+      :error="error"
+      @save="onSaveTargets"
+      @cancel="closeTargets"
+    />
   </div>
 </template>

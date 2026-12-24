@@ -1632,6 +1632,8 @@ model FleetFlow {
   stopReason        String?
   stopDetail        String?
   ticketId          String?
+  uiMockGap         String? // mock-flow-checks: 'changes' | 'undeclared', the notice that applied when created
+  uiMockGapAcked    Boolean   @default(false)
   endedAt           DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
@@ -1670,6 +1672,8 @@ model FleetFlowFeature {
   answeredAt    DateTime?
   handoff      Boolean @default(false) // US-003: the feature was handed over from a chat run
   handoffRecord Json? // US-003: the handoff record (the run's result.json and ledger.md); read only for the RUN dispatch
+  mockPaths     String[] @default([]) // mock-flow-checks: the mocks committed for the feature when the flow was created
+  mockRefsMissing String[] @default([]) // mock-flow-checks: committed mocks the spec names that the PRD dropped
 
   flow FleetFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
 
@@ -1784,6 +1788,8 @@ model ThreadWorktree {
   /// sent, never the published one (that is `publishedSha`).
   latestSpecVersion   Int?
   latestSpecSha256    String?
+  /// mock-flow-checks: that draft's `UI impact:` line, `none` | `changes`; null without one.
+  latestSpecUiImpact  String?
   /// thread-spec-panel-flow US-003/US-004: the SHA-256 of the spec the last publish committed, as the runner reported
   /// it on its `published` line. Null when the publish had no committed spec (or before this feature).
   publishedSpecSha256 String?
@@ -1823,6 +1829,8 @@ model ThreadSpecVersion {
   content    String   @db.Text
   sha256     String
   bytes      Int
+  /// mock-flow-checks: the draft's `UI impact:` line, `none` | `changes`; null without one.
+  uiImpact   String?
   jobId      String?
   createdAt  DateTime @default(now())
 
@@ -1954,6 +1962,8 @@ model Mock {
   approvedAt      DateTime?
   approvedByType  String?  // USER | AGENT
   approvedById    String?
+  // mock-flow-checks: the repositories of the thread the mock is published to; empty means the default rule.
+  targetRepoIds   String[]  @default([])
 
   thread   ChatThread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
   versions MockVersion[]

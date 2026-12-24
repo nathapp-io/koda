@@ -13,14 +13,14 @@ const FINDING = { id: 'F1', class: 'minor', summary: 'Missing AC', fix: 'add it'
 
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'f', specPath: '.nax/features/f/spec.md',
-  dependsOn: [], state: 'RUNNING', currentStep: 'SPEC_REVIEW', prNumber: null, ...over,
+  dependsOn: [], state: 'RUNNING', currentStep: 'SPEC_REVIEW', prNumber: null, mockPaths: [], mockRefsMissing: [], ...over,
 });
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   id: 'flow-1', projectId: 'p1', repoId: 'repo-1', threadId: null, entry: 'NAX',
   createdByType: 'USER', createdById: 'u1', branch: 'feat/f', specSha: 's1',
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'REQUEST', approverId: 'u1',
-  approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, stopDetail: null,
+  approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
   endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], ...over,
 });
 const job = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
@@ -114,6 +114,7 @@ function build(opts: Options = {}) {
     txManager as never, jobs as never, permissions as never, flowService as never, github as never,
     {} as never, testFleetConfig(), calls as never, outbox as never,
     { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never,
+    {} as never, {} as never, { checkMockRefs: vi.fn() } as never,
   );
   const wrote = () => [flows.stop, steps.setSpent, steps.complete, steps.markStep, steps.recordCalls,
     audit.record, activity.record, flowService.reaskLocked].some((fn) => fn.mock.calls.length > 0);

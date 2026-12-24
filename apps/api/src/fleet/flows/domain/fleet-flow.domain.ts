@@ -3,6 +3,7 @@ import type { IPageResult } from '@nathapp/nestjs-data';
 import type { HandoffRecordFile } from '@nathapp/fleet-protocol';
 import type { FleetFlowState } from '../flow-states';
 import type { FlowAnswer, FlowQuestion } from '../flow-calls';
+import type { UiMockGap } from '../flow-mock-gap';
 
 export const FLEET_FLOW_REPOSITORY = Symbol('FLEET_FLOW_REPOSITORY');
 
@@ -40,6 +41,14 @@ export interface FleetFlowFeatureRecord {
    * flow: the repository omits it, so only the RUN dispatch reads it (`findHandoffRecord`).
    */
   handoff?: boolean;
+  /** mock-flow-checks: the mock files committed for this feature when the flow was created. */
+  mockPaths: string[];
+  /**
+   * mock-flow-checks: the committed mocks the published spec names and the PRD no longer does, as found by the latest
+   * check that completed; a failed later check keeps the previous list; cleared when the flow's mock record is
+   * refreshed. Empty also when no check has been made.
+   */
+  mockRefsMissing: string[];
 }
 
 export interface FleetFlowRecord {
@@ -66,6 +75,9 @@ export interface FleetFlowRecord {
   stopReason: string | null;
   stopDetail?: string | null;
   ticketId?: string | null;
+  /** mock-flow-checks: the missing-mock notice that applied when the flow was created, and whether it was sent. */
+  uiMockGap: UiMockGap | null;
+  uiMockGapAcked: boolean;
   endedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -86,12 +98,21 @@ export interface CreateFleetFlow {
   supervisorRole: string;
   costCapUsd: string;
   approvalMode?: FleetFlowApprovalMode | null;
-  features: Array<Pick<FleetFlowFeatureRecord, 'feature' | 'specPath' | 'dependsOn'>>;
+  uiMockGap: UiMockGap | null;
+  uiMockGapAcked: boolean;
+  features: Array<Pick<FleetFlowFeatureRecord, 'feature' | 'specPath' | 'dependsOn' | 'mockPaths'>>;
   /**
    * US-003: the record a handoff flow carries. The repository writes it onto the flow's first
    * feature (`handoff: true`); the feature inputs never carry it.
    */
   handoff?: { record: HandoffRecordFile[] };
+}
+
+/** mock-flow-checks: what a flow records about the mocks of its worktree, per flow and per feature. */
+export interface FlowMockRecord {
+  uiMockGap: UiMockGap | null;
+  uiMockGapAcked: boolean;
+  features: Array<Pick<FleetFlowFeatureRecord, 'id' | 'mockPaths'>>;
 }
 
 export class FlowTransitionError extends Error {
@@ -127,6 +148,10 @@ export interface IFleetFlowRepository {
   setApprovalRequestId(id: string, approvalRequestId: string): Promise<FleetFlowRecord>;
   reask(id: string, data: { specSha: string; approvalRequestId: string }): Promise<FleetFlowRecord>;
   updateSha(id: string, specSha: string): Promise<FleetFlowRecord>;
+  /** mock-flow-checks: replaces the mock record of a re-pinned or re-asked flow and clears `mockRefsMissing`. */
+  updateMockRecord(id: string, data: FlowMockRecord): Promise<void>;
+  /** mock-flow-checks: replaces the result of the feature's mock reference check. */
+  updateMockRefsMissing(featureId: string, mockRefsMissing: string[]): Promise<void>;
   stop(id: string, reason: string, now: Date, detail?: string | null): Promise<FleetFlowRecord>;
   /**
    * Stores the answers a human gave to the review the feature waits on, and resumes the flow. The

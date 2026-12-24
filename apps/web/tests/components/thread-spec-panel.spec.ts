@@ -59,7 +59,7 @@ const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => (
   baseRef: 'main',
   specPath: '.nax/features/f/spec.md',
   writtenPaths: [],
-  publishedSha: null, mocksAhead: false, mockSkipReason: null,
+  publishedSha: null, mocksAhead: false, mockSkipReason: null, uiMockGap: null, latestSpecUiImpact: null,
   specPublished: false,
   lastWrite: null,
   stale: false,
@@ -835,7 +835,7 @@ describe('US-009 ThreadSpecPanel', () => {
     const flowRecord = (id: string, repoId: string): FleetFlowDto => ({
       id, projectId: 'p1', repoId, threadId: THREAD_ID, entry: 'THREAD', createdBy: { type: 'USER', id: 'u1' },
       branch: 'main', specSha: 'sha', pinnedRunnerId: null, roles: { reviewer: 'r', supervisor: 's' }, costCapUsd: '10',
-      spentUsd: '0', state: 'RUNNING', approval: null, stopReason: null, stopDetail: null, endedAt: null,
+      spentUsd: '0', state: 'RUNNING', approval: null, uiMockGap: null, uiMockGapAcked: false, stopReason: null, stopDetail: null, endedAt: null,
       createdAt: '2026-12-18T00:00:00.000Z', features: [], url: '',
     })
     const two = thread([

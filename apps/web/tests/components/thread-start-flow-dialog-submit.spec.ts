@@ -29,3 +29,31 @@ describe('US-007 ThreadStartFlowDialog submit',()=>{
  test('AC-14..15 invalid feature shows first issue and emits nothing',async()=>{const app=mount();await edit(app,'flow-start-feature',0,'bad name');await submit(app);expect(alertText(app)).toBe(t('fleet.flows.start.validation.feature'));expect(app.emitted('submit')).toHaveLength(0);app.unmount()})
  test('AC-14 reports the earliest row issue when an earlier row refinement and a later row field both fail',async()=>{const app=mount(thread({feature:'a',specPath:'.nax/features/a/spec.md',lastWrite:{kind:'published',paths:['.nax/features/b/spec.md','.nax/features/c/spec.md']}}));await edit(app,'flow-start-feature',0,' a ');await edit(app,'flow-start-spec-path',2,'docs/spec.txt');await submit(app);expect(alertText(app)).toBe(t('fleet.flows.start.validation.dependsOn'));expect(app.emitted('submit')).toHaveLength(0);app.unmount()})
 })
+
+describe('mock-flow-checks: the single-flow start of a spec with no mock', () => {
+  const gapThread = (uiMockGap: string | null) => thread({ worktrees: [{ ...worktree(), uiMockGap }] })
+  const submitted = async (app: ReturnType<typeof mount>) => { await submit(app); return (app.emitted('submit')[0] as unknown[])[0] }
+  const gapText = (app: ReturnType<typeof mount>) => { const node = app.one('[data-testid="flow-start-mock-gap"]'); return node === undefined ? null : app.textOf(node) }
+  const label = (app: ReturnType<typeof mount>) => app.textOf(app.one('[data-testid="flow-start-submit"]') as never)
+
+  test.each([
+    ['changes', 'This spec changes UI, and no approved mock is committed with it.'],
+    ['undeclared', 'This spec does not say whether it changes UI, and no approved mock is committed with it.'],
+  ])('a %s gap says so, offers Start anyway and emits the acknowledgement', async (uiMockGap, sentence) => {
+    const app = mount(gapThread(uiMockGap))
+    expect(gapText(app)).toBe(sentence)
+    expect(app.text()).toContain('Publish an approved mock first, or start without one.')
+    expect(label(app)).toBe('Start anyway')
+    expect(app.one('[data-testid="flow-start-submit"]')?.props.disabled).toBeUndefined()
+    expect(await submitted(app)).toHaveProperty('ackNoMock', true)
+    app.unmount()
+  })
+
+  test.each([[null], ['a_newer_gap']])('gap %s leaves the dialog and the body as before', async (uiMockGap) => {
+    const app = mount(gapThread(uiMockGap))
+    expect(gapText(app)).toBeNull()
+    expect(label(app)).toBe(t('fleet.flows.start.submit'))
+    expect(await submitted(app)).not.toHaveProperty('ackNoMock')
+    app.unmount()
+  })
+})

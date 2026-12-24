@@ -162,14 +162,14 @@ describe('FlowRouteCommands', () => {
     expect(flows.create).toHaveBeenCalledWith({
       entry: 'THREAD', threadId: 'thread-1',
       features: [{ feature: 'flow-x', specPath: '.nax/features/flow-x/spec.md', dependsOn: [] }],
-      roles: { reviewer: 'reviewer', supervisor: 'supervisor' }, costCapUsd: '25',
+      roles: { reviewer: 'reviewer', supervisor: 'supervisor' }, costCapUsd: '25', ackNoMock: false,
     }, { type: 'USER', id: 'user-1' }, { projectId: 'project-1' });
     expect(bundle.execute).not.toHaveBeenCalled();
   });
 
   it('AC-2: delegates thread create with the pinned project, thread, parsed body, and requesting principal', async () => {
     const { command: registeredCommand, commands, user, flows } = setup();
-    const parsed = { features: [{ feature: 'flow-x', specPath: '.nax/features/flow-x/spec.md', dependsOn: [] }], roles: { reviewer: 'acp:claude', supervisor: 'native:fast' }, costCapUsd: '25' };
+    const parsed = { features: [{ feature: 'flow-x', specPath: '.nax/features/flow-x/spec.md', dependsOn: [] }], roles: { reviewer: 'acp:claude', supervisor: 'native:fast' }, costCapUsd: '25', ackNoMock: false };
     const create = flows.create;
     const command = registeredCommand(THREAD_FLOW_CREATE_VARIANT);
     const routeInput = { projectId: 'project-1', threadId: 'thread-1', body: parsed };

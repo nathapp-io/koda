@@ -9,7 +9,7 @@ import type { FleetFlowDto, FleetFlowPage } from '~/lib/fleet-flows'
 /** thread-grow-in-place US-015: a REPO thread's published spec lives on its one worktree. */
 const worktree = (over: Record<string, unknown> = {}) => ({
   id: 'tw1', threadId: 't1', repoId: 'r1', repo: 'acme/app', feature: 'f-min', baseRef: 'main',
-  specPath: '.nax/features/f-min/spec.md', writtenPaths: [], publishedSha: 'sha', mocksAhead: false, mockSkipReason: null, specPublished: true,
+  specPath: '.nax/features/f-min/spec.md', writtenPaths: [], publishedSha: 'sha', mocksAhead: false, mockSkipReason: null, uiMockGap: null, latestSpecUiImpact: null, specPublished: true,
   lastWrite: null, stale: false, prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
   handoff: { plan: null, run: null }, ...over,
 })
@@ -23,7 +23,7 @@ const thread = (overrides: Partial<ThreadDetailDto> = {}): ThreadDetailDto => ({
 const flow = (state: string): FleetFlowDto => ({
   id: `f-${state}`, projectId: 'p1', repoId: 'r1', threadId: 't1', entry: 'THREAD', createdBy: { type: 'USER', id: 'u1' },
   branch: 'main', specSha: 'sha', pinnedRunnerId: null, roles: { reviewer: 'r', supervisor: 's' }, costCapUsd: '9',
-  spentUsd: '1', state, approval: null, stopReason: null, stopDetail: null, endedAt: null, createdAt: '', features: [], url: '',
+  spentUsd: '1', state, approval: null, uiMockGap: null, uiMockGapAcked: false, stopReason: null, stopDetail: null, endedAt: null, createdAt: '', features: [], url: '',
 })
 const page = (records: FleetFlowDto[]): FleetFlowPage => ({ records, total: records.length, current: 1, size: 20, hasNext: false, hasPrev: false })
 

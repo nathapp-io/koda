@@ -1,3 +1,4 @@
+import type { ThreadsService } from '../threads/threads.service';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import type { HandoffRecordFile } from '@nathapp/fleet-protocol';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
@@ -47,7 +48,7 @@ const SPEC_FINDING = { id: 'F1', class: 'minor', summary: 'Missing AC', fix: 'ad
 
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'f', specPath: '.nax/features/f/spec.md',
-  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, ...over,
+  dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
@@ -55,7 +56,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   createdByType: 'USER', createdById: 'u1', branch: 'feat/f', specSha: 'a'.repeat(40),
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'APPROVED', approvalMode: 'REQUEST', approverId: 'u1',
-  approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, stopDetail: null,
+  approvedAt: APPROVED_AT, approvalRequestId: null, stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
   endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], ...over,
 });
 
@@ -76,6 +77,7 @@ const job = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
 } as FleetJobRecord);
 
 interface HarnessOptions {
+  specContent?: string;
   /** The row the unlocked read returns. */
   flow?: Partial<FleetFlowRecord>;
   /** The row the flow lock returns; the unlocked row when absent, null for a flow deleted meanwhile. */
@@ -135,6 +137,7 @@ function build(opts: HarnessOptions = {}) {
     latestJobForStep: vi.fn<IFleetFlowStepRepository['latestJobForStep']>(async () => null),
   };
   const threads = {
+    publishedSpecContent: vi.fn<ThreadsService['publishedSpecContent']>(async () => opts.specContent ?? null),
     lockForFlowTransition: vi.fn(async () => {
       order.push('thread');
       return opts.threadMissing === true ? null : { id: 'thread-1', projectId: 'p1', publishedSha: opts.publishedSha ?? record.specSha };
@@ -214,6 +217,7 @@ function build(opts: HarnessOptions = {}) {
     activity as never, audit as never, txManager as never, jobs as never, permissions as never,
     flowService as never, github as never, reviews as never, config, { apply: vi.fn() } as never, outbox as never,
     rulings as never,
+    {} as never, {} as never, { checkMockRefs: vi.fn() } as never,
   );
   /** Every write the pass could make; each AC's "writes nothing" claim holds over all of them. */
   const wrote = (): boolean => [
@@ -1259,6 +1263,47 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     expect(task?.command).toBe('AGENT');
     expect(h.jobs.dispatch.mock.calls[0]?.[3]).toMatchObject({ flowStep: 'PRD_REVIEW' });
     if (task?.command === 'AGENT') expect(task.agent.task).toContain(FLOW_PRD_EDITS_INSTRUCTION);
+  });
+
+  describe('mock-flow-checks: the committed mocks in the PRD_REVIEW task', () => {
+    const MOCK = '.nax/features/f/mocks/inbox.html';
+    const prdReview = async (over: Partial<FleetFlowRecord>, mockPaths: string[], specContent?: string) => {
+      const plan = job({ flowStep: 'PLAN', command: 'PLAN', state: 'COMPLETED', resultSha: 'c'.repeat(40),
+        agentResult: { status: 'completed', output: '{"findings":[]}' } });
+      const h = build({ flow: { state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'PLAN', mockPaths })], ...over },
+        snapshot: { job: plan, ingestSettled: true }, specContent });
+      h.steps.latestJobForStep.mockResolvedValue(plan);
+      await h.service.advance('flow-1', NOW);
+      const body = h.jobs.dispatch.mock.calls[0]?.[2];
+      if (body?.command !== 'AGENT') throw new Error('no review was dispatched');
+      return { h, task: body.agent.task };
+    };
+
+    it('says which paths the published spec of a thread flow names, without the spec text', async () => {
+      const { h, task } = await prdReview({ entry: 'THREAD', threadId: 'thread-1' }, [MOCK], `SECRET-SPEC ${MOCK}`);
+      expect(h.threads.publishedSpecContent).toHaveBeenCalledWith('thread-1', 'repo-1');
+      expect(task).toContain(`- ${MOCK} (named in the spec)`);
+      expect(task).not.toContain('SECRET-SPEC');
+    });
+
+    it('states the paths without a verdict when the published spec is not found', async () => {
+      const { task } = await prdReview({ entry: 'THREAD', threadId: 'thread-1' }, [MOCK]);
+      expect(task).toContain(`- ${MOCK}\n`);
+      expect(task).not.toContain('named in the spec)');
+    });
+
+    it('reads no spec for a flow without a thread', async () => {
+      const { h, task } = await prdReview({ entry: 'NAX', threadId: null }, [MOCK], MOCK);
+      expect(h.threads.publishedSpecContent).not.toHaveBeenCalled();
+      expect(task).toContain(`\n\nMocks committed on this branch:\n- ${MOCK}\n\n`);
+    });
+
+    it('reads no spec for a feature without mocks', async () => {
+      const { h, task } = await prdReview({ entry: 'THREAD', threadId: 'thread-1' }, []);
+      expect(h.threads.publishedSpecContent).not.toHaveBeenCalled();
+      expect(task).not.toContain('/mocks/');
+      expect(task).not.toContain('Mocks committed on this branch:');
+    });
   });
 
   it('US-009 AC-9: stops a failed SPEC_REVIEW instead of dispatching another pass', async () => {

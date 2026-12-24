@@ -300,7 +300,7 @@ describe('the mock tools line (mocks-core)', () => {
 
   it('is the exact instruction text', () => {
     expect(MOCK_TOOLS_LINE).toBe(
-      'Mocks: when the request changes what a person sees, show it before the spec: publish an HTML mock with koda_publish_mock and revise it with koda_edit_mock (preferred for a change; koda_publish_mock with mockId replaces the whole file). A mock is one self-contained HTML file starting with <!doctype html>: inline CSS and scripts, images as data: URIs, no outside requests (they are blocked). Read this repository\'s real styles and components first, so the mock shows something the codebase can build. Put data-mock-id="<short-name>" on the elements a person would point at, and say in the mock where its data is invented. Links inside a mock should be buttons or same-page #anchors; do not navigate with location.hash or to other pages. People comment on a mock; read them with koda_list_mock_comments, change what a comment asks with koda_edit_mock, and answer with koda_reply_mock_comment (set resolve to true when your change answers the comment). An approved mock is committed at publish as `.nax/features/<feature>/mocks/<slug>.html`; when you write the spec, name that path in each story the mock covers.',
+      'Mocks: when the request changes what a person sees, show it before the spec: publish an HTML mock with koda_publish_mock and revise it with koda_edit_mock (preferred for a change; koda_publish_mock with mockId replaces the whole file). A mock is one self-contained HTML file starting with <!doctype html>: inline CSS and scripts, images as data: URIs, no outside requests (they are blocked). Read this repository\'s real styles and components first, so the mock shows something the codebase can build. Put data-mock-id="<short-name>" on the elements a person would point at, and say in the mock where its data is invented. Keep a mock\'s sample data in one `<script type="application/json" id="mock-data">` block and render the screen from it. Links inside a mock should be buttons or same-page #anchors; do not navigate with location.hash or to other pages. People comment on a mock; read them with koda_list_mock_comments, change what a comment asks with koda_edit_mock, and answer with koda_reply_mock_comment (set resolve to true when your change answers the comment). An approved mock is committed at publish as `.nax/features/<feature>/mocks/<slug>.html`; when you write the spec, name that path in each story the mock covers. Near the top of the spec write one line on its own, exactly `UI impact: none` or `UI impact: changes`, with no backticks and nothing after the value.',
     );
   });
 
@@ -385,6 +385,16 @@ describe('mock-publish: where an approved mock ends up', () => {
     ['a PROJECT thread', buildProjectThreadInstructions({ project: 'sandbox', skills: [source] })],
   ])('states the committed path to %s, inside the size the runner accepts', (_name, text) => {
     expect(text).toContain(sentence);
+    expect(text.length).toBeLessThanOrEqual(RUNNER_INSTRUCTIONS_MAX_CHARS);
+  });
+
+  it.each([
+    ['a read REPO thread', buildThreadInstructions(input)],
+    ['an ask REPO thread', buildThreadInstructions({ ...input, mode: 'ask' })],
+    ['a PROJECT thread', buildProjectThreadInstructions({ project: 'sandbox', skills: [source] })],
+  ])('asks %s for the UI impact line and for the sample data block', (_name, text) => {
+    expect(text).toContain('Near the top of the spec write one line on its own, exactly `UI impact: none` or `UI impact: changes`, with no backticks and nothing after the value.');
+    expect(text).toContain('Keep a mock\'s sample data in one `<script type="application/json" id="mock-data">` block and render the screen from it.');
     expect(text.length).toBeLessThanOrEqual(RUNNER_INSTRUCTIONS_MAX_CHARS);
   });
 

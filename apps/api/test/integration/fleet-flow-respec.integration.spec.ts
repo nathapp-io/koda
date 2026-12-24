@@ -4,6 +4,7 @@ import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-d
 import type { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../src/generated/prisma/client';
 import { FleetFlowsService } from '../../src/fleet/flows/fleet-flows.service';
+import { FleetFlowTicker } from '../../src/fleet/flows/fleet-flow.ticker';
 import { FleetFlowStartCommand } from '../../src/fleet/flows/fleet-flow-start.command';
 import { PrismaThreadIngestRepository } from '../../src/fleet/threads/ingest/prisma-thread-ingest.repository';
 import type { ThreadIngestBatch } from '../../src/fleet/threads/ingest/domain/thread-ingest.domain';
@@ -11,6 +12,7 @@ import type { ThreadLine } from '../../src/fleet/threads/ingest/thread-line';
 import { BudgetEvaluator } from '../../src/fleet/budgets/budget-evaluator';
 import { ApprovalAskService } from '../../src/approvals/approval-ask.service';
 import { runWithActionContext } from '../../src/action-context/action-context';
+import { mockSetOf } from '../../src/fleet/mocks/mock-set';
 import { fixtureDb, withTestActor } from '../helpers/action-context';
 import { insertRunner, seedFleetBase } from '../helpers/fleet-fixtures';
 import { bootHttpApp } from '../helpers/http-app';
@@ -261,5 +263,133 @@ integration('thread publication -> flow respec', () => {
     expect(await db.threadIngestCursor.findUniqueOrThrow({ where: { jobId_leaseEpoch: { jobId, leaseEpoch: 1 } } })).toMatchObject({ offset: 123n });
     expect((await db.fleetJob.findUniqueOrThrow({ where: { id: jobId } })).costSpentUsd.toString()).toBe('0.25');
     expect(signal).toHaveBeenCalledWith(['global', `project:${projectId}`, `repo:${repoId}`, `runner:${runnerId}`]);
+  });
+
+  describe('mock-flow-checks: a re-pin before the start refreshes the mock record', () => {
+    const MOCK_PATH = '.nax/features/flow/mocks/inbox.html';
+    const mock = { slug: 'inbox', version: 1, sha256: 'c'.repeat(64), bytes: 10 };
+    /** Approves one mock and records its set as published, as a publish that committed it would. */
+    const commitMock = async () => {
+      const created = await db.mock.create({ data: {
+        projectId, threadId, slug: mock.slug, title: 'Inbox', latestVersion: 1, approvedVersion: 1,
+        targetRepoIds: [repoId], createdByType: 'USER', createdById: creatorId,
+        versions: { create: { version: 1, sha256: mock.sha256, bytes: mock.bytes, storageKey: `mocks/${threadId}/inbox/1`, createdByType: 'USER', createdById: creatorId } },
+      } });
+      await db.threadWorktree.updateMany({ where: { threadId }, data: { publishedMockSetSha256: mockSetOf([{ id: created.id, ...mock }]).sha256 } });
+    };
+    const dropMock = async () => {
+      await db.threadWorktree.updateMany({ where: { threadId }, data: { publishedMockSetSha256: null } });
+    };
+    const record = async (id: string) => {
+      const row = await db.fleetFlow.findUniqueOrThrow({ where: { id }, include: { features: true } });
+      return { specSha: row.specSha, state: row.state, uiMockGap: row.uiMockGap, uiMockGapAcked: row.uiMockGapAcked, mockPaths: row.features.flatMap((feature) => feature.mockPaths) };
+    };
+    const acknowledge = (id: string) => db.fleetFlow.update({ where: { id }, data: { uiMockGapAcked: true } });
+
+    it.each([['PENDING', false, [PATH]], ['APPROVED that is re-asked', true, [PATH]], ['APPROVED that keeps its approval', true, [MOCK_PATH]]] as const)(
+      'clears the gap and lists the mock on a %s flow', async (_name, approved, paths) => {
+        const flow = await create(approved);
+        await acknowledge(flow.id);
+        expect(await record(flow.id)).toMatchObject({ uiMockGap: 'undeclared', mockPaths: [] });
+        await commitMock();
+        await publishEvent([...paths]);
+        expect(await record(flow.id)).toMatchObject({ specSha: NEW, uiMockGap: null, uiMockGapAcked: false, mockPaths: [MOCK_PATH] });
+      });
+
+    it.each([['APPROVED', true], ['PENDING', false]] as const)(
+      'refreshes a %s flow already pinned to the published sha, and changes nothing else', async (state, approved) => {
+        const flow = await create(approved);
+        await acknowledge(flow.id);
+        // The advance service can re-pin an unstarted flow before the publish listener runs.
+        await db.fleetFlow.update({ where: { id: flow.id }, data: { specSha: NEW } });
+        await commitMock();
+        await publishEvent();
+        expect(await record(flow.id)).toEqual({ specSha: NEW, state, uiMockGap: null, uiMockGapAcked: false, mockPaths: [MOCK_PATH] });
+        expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } })).toMatchObject({ approvalRequestId: flow.approvalRequestId, approvalMode: flow.approvalMode, approvedAt: flow.approvedAt });
+        // A second delivery finds the record current and writes nothing.
+        await publishEvent();
+        expect(await db.auditEntry.findMany({ where: { key: 'system.flow.respec' } })).toMatchObject([{ actorType: 'SYSTEM', resourceId: flow.id }]);
+        expect(await db.fleetActivity.count({ where: { action: 'flow.respec' } })).toBe(0);
+      });
+
+    it('leaves a RUNNING flow already pinned to the published sha as it started', async () => {
+      const flow = await create(true);
+      await db.fleetFlow.update({ where: { id: flow.id }, data: { state: 'RUNNING', specSha: NEW } });
+      await commitMock();
+      await publishEvent();
+      expect(await record(flow.id)).toEqual({ specSha: NEW, state: 'RUNNING', uiMockGap: 'undeclared', uiMockGapAcked: false, mockPaths: [] });
+    });
+
+    it('records the gap and drops the paths when the mock is no longer committed', async () => {
+      await commitMock();
+      const flow = await create();
+      expect(await record(flow.id)).toMatchObject({ uiMockGap: null, mockPaths: [MOCK_PATH] });
+      await dropMock();
+      await publishEvent();
+      expect(await record(flow.id)).toMatchObject({ specSha: NEW, uiMockGap: 'undeclared', uiMockGapAcked: false, mockPaths: [] });
+    });
+
+    it('keeps the acknowledgement while the gap is unchanged', async () => {
+      const flow = await create();
+      await acknowledge(flow.id);
+      await publishEvent();
+      expect(await record(flow.id)).toMatchObject({ specSha: NEW, uiMockGap: 'undeclared', uiMockGapAcked: true });
+    });
+
+    it('drops the acknowledgement when the gap becomes a different one', async () => {
+      const flow = await create();
+      await acknowledge(flow.id);
+      const sha256 = 'd'.repeat(64);
+      await db.threadWorktree.updateMany({ where: { threadId }, data: { latestSpecSha256: sha256, publishedSpecSha256: sha256, latestSpecUiImpact: 'changes' } });
+      await publishEvent();
+      expect(await record(flow.id)).toMatchObject({ specSha: NEW, uiMockGap: 'changes', uiMockGapAcked: false });
+    });
+
+    describe('publish while RUNNING, then the advance service re-asks', () => {
+      /** The flow started before the publication, so the listener drops the event and the ticker finds it behind. */
+      const publishWhileRunning = async (id: string) => {
+        await db.fleetFlow.update({ where: { id }, data: { state: 'RUNNING', approvalMode: 'REQUEST', approverId: creatorId, approvedAt: new Date() } });
+        await publishEvent();
+        expect((await record(id)).specSha).toBe(OLD);
+        await app.get(FleetFlowTicker).tick(new Date());
+      };
+      const missing = async (id: string) => (await db.fleetFlowFeature.findFirstOrThrow({ where: { flowId: id } })).mockRefsMissing;
+
+      it('clears the gap and lists the mock committed meanwhile', async () => {
+        const flow = await create();
+        await acknowledge(flow.id);
+        await commitMock();
+        await publishWhileRunning(flow.id);
+        expect(await record(flow.id)).toEqual({ specSha: NEW, state: 'PENDING', uiMockGap: null, uiMockGapAcked: false, mockPaths: [MOCK_PATH] });
+        expect(await db.auditEntry.findMany({ where: { key: 'system.flow.respec' } })).toMatchObject([{ actorType: 'SYSTEM', resourceId: flow.id }]);
+      });
+
+      it('records the gap, empties the paths and clears the old check when the mock was withdrawn', async () => {
+        await commitMock();
+        const flow = await create();
+        await db.fleetFlowFeature.updateMany({ where: { flowId: flow.id }, data: { mockRefsMissing: [MOCK_PATH] } });
+        await dropMock();
+        await publishWhileRunning(flow.id);
+        expect(await record(flow.id)).toEqual({ specSha: NEW, state: 'PENDING', uiMockGap: 'undeclared', uiMockGapAcked: false, mockPaths: [] });
+        expect(await missing(flow.id)).toEqual([]);
+      });
+
+      it('clears the old check even when the mocks are the same', async () => {
+        await commitMock();
+        const flow = await create();
+        await db.fleetFlowFeature.updateMany({ where: { flowId: flow.id }, data: { mockRefsMissing: [MOCK_PATH] } });
+        await publishWhileRunning(flow.id);
+        expect(await record(flow.id)).toMatchObject({ specSha: NEW, state: 'PENDING', mockPaths: [MOCK_PATH] });
+        expect(await missing(flow.id)).toEqual([]);
+      });
+    });
+
+    it('leaves a RUNNING flow as it started', async () => {
+      const flow = await create(true);
+      await db.fleetFlow.update({ where: { id: flow.id }, data: { state: 'RUNNING' } });
+      await commitMock();
+      await publishEvent();
+      expect(await record(flow.id)).toEqual({ specSha: OLD, state: 'RUNNING', uiMockGap: 'undeclared', uiMockGapAcked: false, mockPaths: [] });
+    });
   });
 });

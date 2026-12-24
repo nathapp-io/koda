@@ -8,6 +8,7 @@ import { useFleetFlows } from '~/composables/useFleetFlows'
 import { useProjectMemberNames } from '~/composables/useProjectMemberNames'
 import { flowStateKey, flowTitle, isLiveFlow, jobsByFeature } from '~/lib/fleet-flows'
 import { humanizeCode } from '~/lib/humanize-code'
+import { knownUiMockGap } from '~/lib/ui-mock-gap'
 import { useLocalDates } from '~/lib/local-dates'
 import { useProjectPermissions } from '~/composables/usePermissions'
 import { formatUsd } from '~/lib/fleet-jobs'
@@ -67,6 +68,16 @@ const approverName = computed(() => {
 const unknownCostText = computed(() => {
   const count = overview.value?.unknownCostCount ?? 0
   return count > 0 ? t('fleet.flows.detail.unknownCost', { count }) : ''
+})
+/**
+ * mock-flow-checks: said when the flow's spec needed a mock and none was committed. One line for every state, because
+ * the API has no fact saying whether the flow ever started.
+ */
+const mockGapText = computed(() => {
+  const gap = knownUiMockGap(flow.value?.uiMockGap)
+  if (gap === null) return ''
+  const key = flow.value?.uiMockGapAcked ? 'withoutAcked' : 'without'
+  return t(`fleet.flows.mocks.${key}`, { reason: t(`fleet.flows.mocks.reason.${gap}`) })
 })
 const groupedJobs = computed(() => jobsByFeature(overview.value?.jobs ?? [], flow.value?.features ?? []))
 const stopReasonLabel = (reason: string): string => {
@@ -217,6 +228,7 @@ onBeforeUnmount(() => {
           <div><dt class="text-muted-foreground">{{ t('fleet.flows.detail.createdAt') }}</dt><dd>{{ dates.dateTime(flow.createdAt) }}</dd></div>
           <div><dt class="text-muted-foreground">{{ t('fleet.flows.detail.spend') }}</dt><dd>{{ formatUsd(flow.spentUsd) }} / {{ formatUsd(flow.costCapUsd) }}</dd></div>
         </dl>
+        <p v-if="mockGapText" data-testid="flow-mock-gap" class="text-sm">{{ mockGapText }}</p>
         <p v-if="unknownCostText" data-testid="fleet-flow-unknown-cost" class="text-sm text-muted-foreground">{{ unknownCostText }}</p>
       </section>
 

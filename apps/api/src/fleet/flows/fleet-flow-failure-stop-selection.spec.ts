@@ -3,14 +3,14 @@ import { awaitedFeatures, failureStopFeature } from './fleet-flow-feature-passes
 
 const feature = (position: number, state: string): FleetFlowFeatureRecord => ({
   id: `f${position}`, flowId: 'flow', position, feature: `feature-${position}`, specPath: 'spec.md',
-  dependsOn: [], state, currentStep: null, prNumber: null,
+  dependsOn: [], state, currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [],
 });
 const flow = (state: string, features: FleetFlowFeatureRecord[]): FleetFlowRecord => ({
   id: 'flow', projectId: 'p', repoId: 'r', threadId: null, entry: 'NAX', createdByType: 'USER',
   createdById: 'u', branch: 'b', specSha: 's', setSha: 's', pinnedRunnerId: null, reviewerRole: 'r',
   supervisorRole: 's', costCapUsd: '1', spentUsd: '0', state: state as FleetFlowRecord['state'],
   approvalMode: 'REQUEST', approverId: 'u', approvedAt: new Date(0), approvalRequestId: null,
-  stopReason: null, stopDetail: null, endedAt: null, createdAt: new Date(0), updatedAt: new Date(0), features,
+  stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null, endedAt: null, createdAt: new Date(0), updatedAt: new Date(0), features,
 });
 
 describe('flow failure feature selection', () => {

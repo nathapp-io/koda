@@ -10,6 +10,7 @@ import type {
   ThreadSpecVersionRepository,
   ThreadSpecVersionSummary,
 } from './domain/thread-spec-version.domain';
+import { toSpecUiImpact, type SpecUiImpact } from './domain/spec-ui-impact';
 
 /**
  * The rows one page of a worktree's version list reads. The read answers the worktree's whole history: the keyset
@@ -52,6 +53,7 @@ export class PrismaThreadSpecVersionRepository
       content: row.content,
       sha256: row.sha256,
       bytes: row.bytes,
+      uiImpact: toSpecUiImpact(row.uiImpact),
       jobId: row.jobId,
       createdAt: row.createdAt,
     };
@@ -64,6 +66,7 @@ export class PrismaThreadSpecVersionRepository
       content: row.content,
       sha256: row.sha256,
       bytes: row.bytes,
+      uiImpact: row.uiImpact,
       jobId: row.jobId,
     };
   }
@@ -99,10 +102,15 @@ export class PrismaThreadSpecVersionRepository
   }
 
   /** Mirrors the draft just stored on its worktree, which is what the next upload compares its hash against. */
-  async setLatest(worktreeId: string, latest: { version: number; sha256: string }): Promise<void> {
+  async setLatest(
+    worktreeId: string,
+    latest: { version: number; sha256: string; uiImpact: SpecUiImpact | null },
+  ): Promise<void> {
     await this.prisma.client.threadWorktree.update({
       where: { id: worktreeId },
-      data: { latestSpecVersion: latest.version, latestSpecSha256: latest.sha256 },
+      data: {
+        latestSpecVersion: latest.version, latestSpecSha256: latest.sha256, latestSpecUiImpact: latest.uiImpact,
+      },
     });
   }
 

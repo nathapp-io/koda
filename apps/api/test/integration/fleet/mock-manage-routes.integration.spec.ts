@@ -181,6 +181,31 @@ describeIntegration('mock manage routes (PG)', () => {
     expect(await row(hidden)).toMatchObject({ status: 'ACTIVE' });
   });
 
+  it('aims a mock at repositories of its thread, and refuses anything else', async () => {
+    await prisma.threadWorktree.create({
+      data: { threadId, repoId: world.repoId, feature: 'aim', baseRef: 'trunk', specPath: '.nax/features/aim/spec.md' },
+    });
+    const aim = (token: string, body: object, id = mockId) => request(server).put(`${base(id)}/targets`).set(as(token)).send(body);
+
+    const aimed = data<Record<string, unknown>>(await aim(world.tokens.dev, { repoIds: [world.repoId] }).expect(200));
+    expect(aimed).toMatchObject({ id: mockId, targetRepoIds: [world.repoId] });
+    await aim(adminToken, { repoIds: [world.repoId] }).expect(200);
+    for (const body of [{}, { repoIds: null }, { repoIds: world.repoId }, { repoIds: [1] }, { repoIds: ['gone'] },
+      { repoIds: [''] }, { repoIds: [world.repoId, world.repoId] }]) {
+      const res = await aim(adminToken, body);
+      expect([body, res.status]).toEqual([body, 400]);
+    }
+    expect(await row()).toMatchObject({ targetRepoIds: [world.repoId] });
+    expect(data(await aim(adminToken, { repoIds: [] }).expect(200))).toMatchObject({ targetRepoIds: [] });
+    expect(await summaries()).toEqual(['set targets of inbox-row (1)', 'set targets of inbox-row (0)']);
+
+    await aim(world.tokens.viewer, { repoIds: [] }).expect(403);
+    const others = await publish('Admin row', await newThread(adminId));
+    await aim(world.tokens.dev, { repoIds: [] }, others).expect(403);
+    await archive(adminToken).expect(200);
+    await aim(adminToken, { repoIds: [world.repoId] }).expect(409);
+  });
+
   it('leaves no row, comment or stored object of a deleted mock', async () => {
     await comment(adminToken);
     await content(adminToken, 1).expect(200);

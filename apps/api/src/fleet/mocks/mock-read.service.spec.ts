@@ -26,7 +26,7 @@ describe('MockReadService.presentComment', () => {
 describe('MockReadService approval', () => {
   const summary = {
     id: 'm1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: 1, threadId: 't1', ticketId: null,
-    updatedAt: new Date(), versions: [], approvedVersion: null, approvedAt: null, approvedBy: null,
+    updatedAt: new Date(), versions: [], approvedVersion: null, approvedAt: null, approvedBy: null, targetRepoIds: [],
   };
   const approvedAt = new Date();
   const approved = { ...summary, id: 'm2', approvedVersion: 1, approvedAt, approvedBy: { type: 'USER' as const, id: 'user-kl' } };
@@ -66,7 +66,7 @@ describe('MockReadService.listForProject', () => {
   const row = {
     id: 'm1', projectId: 'p1', threadId: 't1', ticketId: 'k1', title: 'Inbox row', slug: 'inbox-row', createdByType: 'USER',
     createdById: 'user-kl', status: 'ACTIVE', latestVersion: 3, updatedAt, approvedVersion: 2, approvedAt: updatedAt,
-    approvedByType: 'USER', approvedById: 'user-kl', threadTitle: 'Inbox', ticketRef: 'WEB-7',
+    approvedByType: 'USER', approvedById: 'user-kl', threadTitle: 'Inbox', ticketRef: 'WEB-7', targetRepoIds: [],
   };
   const other = { ...row, id: 'm2', ticketId: null, ticketRef: null, approvedVersion: null };
 

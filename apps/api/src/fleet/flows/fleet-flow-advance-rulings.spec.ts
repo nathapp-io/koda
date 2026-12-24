@@ -28,7 +28,7 @@ const OPEN_ITEMS: FleetJobWorkflowItem[] = [
 
 const feature = (over: Partial<FleetFlowFeatureRecord> = {}): FleetFlowFeatureRecord => ({
   id: 'feature-1', flowId: 'flow-1', position: 0, feature: 'f', specPath: '.nax/features/f/spec.md',
-  dependsOn: [], state: 'RUNNING', currentStep: 'RULE', prNumber: 12, ...over,
+  dependsOn: [], state: 'RUNNING', currentStep: 'RULE', prNumber: 12, mockPaths: [], mockRefsMissing: [], ...over,
 });
 
 const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
@@ -36,7 +36,7 @@ const flow = (over: Partial<FleetFlowRecord> = {}): FleetFlowRecord => ({
   createdByType: 'USER', createdById: 'u1', branch: 'feat/f', specSha: 's1',
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000',
   spentUsd: '0.0000', state: 'RUNNING', approvalMode: 'REQUEST', approverId: 'approver-1',
-  approvedAt: APPROVED_AT, approvalRequestId: 'approval-1', stopReason: null, stopDetail: null,
+  approvedAt: APPROVED_AT, approvalRequestId: 'approval-1', stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null,
   endedAt: null, createdAt: APPROVED_AT, updatedAt: APPROVED_AT, features: [feature()], ...over,
 });
 

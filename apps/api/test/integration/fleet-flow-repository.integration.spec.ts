@@ -52,36 +52,36 @@ describeDb('PrismaFleetFlowRepository', () => {
     return repo.create({
       projectId, repoId, entry: 'NAX', createdByType: 'USER', createdById: 'creator',
       branch: 'main', specSha: 'sha-1', reviewerRole: 'reviewer', supervisorRole: 'supervisor', costCapUsd: '4.25',
-      features: [], ...overrides,
+      features: [], uiMockGap: null, uiMockGapAcked: false, ...overrides,
     });
   }
 
   /** A flow with its single feature, in the state a review leaves it in. */
   async function createRunningFlow() {
-    const flow = await createFlow({ features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }] });
+    const flow = await createFlow({ features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }] });
     await prisma.fleetFlow.update({ where: { id: flow.id }, data: { state: 'RUNNING' } });
     await prisma.fleetFlowFeature.update({ where: { id: flow.features[0].id }, data: { state: 'RUNNING' } });
     return flow;
   }
 
   it('AC-1 persists ordered features with pending state', async () => {
-    const flow = await createFlow({ features: ['a', 'b', 'c'].map((feature) => ({ feature, specPath: `${feature}/spec.md`, dependsOn: [] })) });
+    const flow = await createFlow({ features: ['a', 'b', 'c'].map((feature) => ({ feature, specPath: `${feature}/spec.md`, dependsOn: [], mockPaths: [] })) });
     expect(flow.features.map(({ position, state }) => [position, state])).toEqual([[0, 'PENDING'], [1, 'PENDING'], [2, 'PENDING']]);
   });
   it('AC-2 finds features ordered with dependencies', async () => {
     const flow = await createFlow({ features: [
-      { feature: 'b', specPath: 'b/spec.md', dependsOn: ['a'] },
-      { feature: 'a', specPath: 'a/spec.md', dependsOn: [] },
+      { feature: 'b', specPath: 'b/spec.md', dependsOn: ['a'], mockPaths: [] },
+      { feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] },
     ] });
     expect((await repo.findById(flow.id))?.features.map(({ feature, dependsOn }) => [feature, dependsOn])).toEqual([['b', ['a']], ['a', []]]);
   });
   it('AC-3 rolls back a flow when feature uniqueness fails', async () => {
     const before = await prisma.fleetFlow.count();
-    await expect(createFlow({ features: [1, 2].map(() => ({ feature: 'same', specPath: 'spec.md', dependsOn: [] })) })).rejects.toBeDefined();
+    await expect(createFlow({ features: [1, 2].map(() => ({ feature: 'same', specPath: 'spec.md', dependsOn: [], mockPaths: [] })) })).rejects.toBeDefined();
     expect(await prisma.fleetFlow.count()).toBe(before);
   });
   it.each(['./docs/spec.md', 'docs//spec.md', 'docs/./spec.md'])('B1 persists canonical specPath for %s', async (specPath) => {
-    const flow = await createFlow({ features: [{ feature: 'flow', specPath, dependsOn: [] }] });
+    const flow = await createFlow({ features: [{ feature: 'flow', specPath, dependsOn: [], mockPaths: [] }] });
     expect(flow.features[0].specPath).toBe('docs/spec.md');
     expect((await prisma.fleetFlowFeature.findFirstOrThrow({ where: { flowId: flow.id } })).specPath).toBe('docs/spec.md');
   });
@@ -157,7 +157,7 @@ describeDb('PrismaFleetFlowRepository', () => {
     expect(updated).toMatchObject({ specSha: 'sha-2', state: approved.state, approvalMode: approved.approvalMode, approverId: approved.approverId, approvedAt: approved.approvedAt, approvalRequestId: approved.approvalRequestId });
   });
   it('AC-10 stops a flow with reason, detail and end time, and stops every feature', async () => {
-    const flow = await createFlow({ features: ['a', 'b'].map((feature) => ({ feature, specPath: `${feature}/spec.md`, dependsOn: [] })) }); const now = new Date();
+    const flow = await createFlow({ features: ['a', 'b'].map((feature) => ({ feature, specPath: `${feature}/spec.md`, dependsOn: [], mockPaths: [] })) }); const now = new Date();
     expect(await repo.stop(flow.id, 'cost_cap', now, 'spent 5 of cap 5')).toMatchObject({ state: 'STOPPED', stopReason: 'cost_cap', stopDetail: 'spent 5 of cap 5', endedAt: now });
     const features = await prisma.fleetFlowFeature.findMany({ where: { flowId: flow.id }, orderBy: { position: 'asc' } });
     expect(features).toHaveLength(2);
@@ -177,7 +177,7 @@ describeDb('PrismaFleetFlowRepository', () => {
     expect(await repo.stop(flow.id, 'human_stop', new Date())).toMatchObject({ stopDetail: null });
   });
   it('resets every feature to pending with no current step on reask', async () => {
-    const flow = await createFlow({ features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }] });
+    const flow = await createFlow({ features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }] });
     await repo.approve(flow.id, { mode: 'REQUEST', approverId: 'approver', approvedAt: new Date(), approvalRequestId: 'request' });
     await prisma.fleetFlow.update({ where: { id: flow.id }, data: { state: 'RUNNING' } });
     await prisma.fleetFlowFeature.updateMany({ where: { flowId: flow.id }, data: { state: 'RUNNING', currentStep: 'SPEC_REVIEW' } });
@@ -211,7 +211,7 @@ describeDb('PrismaFleetFlowRepository', () => {
   });
   it('AC-13 cascades repo deletion to flows and features without breaking shared fixtures', async () => {
     const ownRepo = await seedFleetBase(prisma);
-    const flow = await createFlow({ repoId: ownRepo.repoId, projectId: ownRepo.projectId, features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }] });
+    const flow = await createFlow({ repoId: ownRepo.repoId, projectId: ownRepo.projectId, features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }] });
     await prisma.fleetRepo.delete({ where: { id: ownRepo.repoId } });
     expect(await prisma.fleetFlow.findUnique({ where: { id: flow.id } })).toBeNull();
     expect(await prisma.fleetFlowFeature.count({ where: { flowId: flow.id } })).toBe(0);
@@ -220,7 +220,7 @@ describeDb('PrismaFleetFlowRepository', () => {
   });
 
   it('AC-1 reads a feature created without the answer columns as empty', async () => {
-    const flow = await createFlow({ features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }] });
+    const flow = await createFlow({ features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }] });
     const feature = (await repo.findById(flow.id))?.features[0];
     expect(feature).toMatchObject({ questionsJobId: null, questions: null, answers: null, answeredById: null, answeredAt: null });
   });
@@ -300,7 +300,7 @@ describeDb('PrismaFleetFlowRepository', () => {
 
   it('US-003 AC-2: stores the handoff record on the first feature and reads it back', async () => {
     const flow = await createFlow({
-      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }],
+      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }],
       handoff: { record: handoffRecord },
     });
     expect(await repo.findHandoffRecord(flow.features[0].id)).toEqual(handoffRecord);
@@ -314,7 +314,7 @@ describeDb('PrismaFleetFlowRepository', () => {
       { runId: 'run-1', file: 'ledger.md', mtimeMs: 1_700_000_000_000, content: '# ledger\n"quoted" \\ backslash\ttab\n' },
     ];
     const flow = await createFlow({
-      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }],
+      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }],
       handoff: { record },
     });
     expect(await repo.findHandoffRecord(flow.features[0].id)).toEqual(record);
@@ -324,7 +324,7 @@ describeDb('PrismaFleetFlowRepository', () => {
     // The boundary the API's parser guards: JSONB cannot hold a NUL or an unpaired surrogate, so
     // the create parser refuses such a record before it reaches a column.
     const flow = await createFlow({
-      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }],
+      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }],
       handoff: { record: handoffRecord },
     });
     const unstorable = (content: string) => [{ runId: 'run-1', file: 'result.json', mtimeMs: 1, content }];
@@ -338,7 +338,7 @@ describeDb('PrismaFleetFlowRepository', () => {
 
   it('US-003 AC-3: marks the first feature of a handoff flow', async () => {
     const flow = await createFlow({
-      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }],
+      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }],
       handoff: { record: handoffRecord },
     });
     expect((await repo.findById(flow.id))?.features[0].handoff).toBe(true);
@@ -346,7 +346,7 @@ describeDb('PrismaFleetFlowRepository', () => {
 
   it('US-003 AC-4: never loads the handoff record with the flow', async () => {
     const flow = await createFlow({
-      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }],
+      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }],
       handoff: { record: handoffRecord },
     });
     // The row holds the record; the flow read must not carry it.
@@ -357,7 +357,7 @@ describeDb('PrismaFleetFlowRepository', () => {
 
   it('US-003 AC-5: create does not return the handoff record either', async () => {
     const flow = await createFlow({
-      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }],
+      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }],
       handoff: { record: handoffRecord },
     });
     const row = await prisma.fleetFlowFeature.findUniqueOrThrow({ where: { id: flow.features[0].id } });
@@ -366,7 +366,7 @@ describeDb('PrismaFleetFlowRepository', () => {
   });
 
   it('US-003 AC-6: a flow without a handoff has no handoff feature', async () => {
-    const flow = await createFlow({ features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }] });
+    const flow = await createFlow({ features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }] });
     expect((await repo.findById(flow.id))?.features.map((feature) => feature.handoff)).toEqual([false]);
   });
 
@@ -390,7 +390,7 @@ describeDb('PrismaFleetFlowRepository', () => {
 
   it('US-003 AC-13: reads back the flow it created', async () => {
     const flow = await createFlow({
-      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [] }],
+      features: [{ feature: 'a', specPath: 'a/spec.md', dependsOn: [], mockPaths: [] }],
       handoff: { record: handoffRecord },
     });
     const row = await prisma.fleetFlowFeature.findUniqueOrThrow({ where: { id: flow.features[0].id } });

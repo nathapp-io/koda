@@ -75,6 +75,8 @@ export class FleetFlowFeatureDto {
   @ApiPropertyOptional({ type: () => [FleetFlowQuestionDto], nullable: true }) declare questions: FleetFlowQuestionDto[] | null;
   @ApiPropertyOptional({ type: () => [FleetFlowAnswerDto], nullable: true }) declare answers: FleetFlowAnswerDto[] | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare answeredAt: string | null;
+  @ApiProperty({ type: [String], description: 'The mock files committed for this feature when the flow was created' }) declare mockPaths: string[];
+  @ApiProperty({ type: [String], description: 'Committed mocks the spec names that the PRD no longer does, as found by the latest check that completed; a failed later check keeps the previous list; cleared when the flow\'s mock record is refreshed' }) declare mockRefsMissing: string[];
 
   static from(feature: FleetFlowFeatureRecord): FleetFlowFeatureDto {
     return Object.assign(new FleetFlowFeatureDto(), {
@@ -84,6 +86,8 @@ export class FleetFlowFeatureDto {
       questions: feature.questions?.map((question) => ({ id: question.id, question: question.question })) ?? null,
       answers: feature.answers?.map((answer) => ({ id: answer.id, answer: answer.answer })) ?? null,
       answeredAt: iso(feature.answeredAt ?? null),
+      mockPaths: feature.mockPaths,
+      mockRefsMissing: feature.mockRefsMissing,
     });
   }
 }
@@ -108,6 +112,11 @@ export class FleetFlowDto {
   @ApiProperty({ enum: ['PENDING', 'APPROVED', 'RUNNING', 'WAITING_MERGE', 'WAITING_ANSWER', 'COMPLETED', 'STOPPED'] })
   declare state: string;
   @ApiPropertyOptional({ type: FleetFlowApprovalDto, nullable: true }) declare approval: FleetFlowApprovalDto | null;
+  @ApiProperty({
+    type: String, nullable: true, enum: ['changes', 'undeclared'],
+    description: 'The flow started for a spec that changes UI, or does not say, with no committed mock',
+  }) declare uiMockGap: 'changes' | 'undeclared' | null;
+  @ApiProperty({ description: 'The caller sent the acknowledgement of that notice' }) declare uiMockGapAcked: boolean;
   @ApiPropertyOptional({ type: String, nullable: true }) declare stopReason: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare stopDetail: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare endedAt: string | null;
@@ -132,6 +141,8 @@ export class FleetFlowDto {
       spentUsd: record.spentUsd,
       state: record.state,
       approval: approvalOf(record),
+      uiMockGap: record.uiMockGap,
+      uiMockGapAcked: record.uiMockGapAcked,
       stopReason: record.stopReason,
       stopDetail: record.stopDetail ?? null,
       endedAt: iso(record.endedAt),

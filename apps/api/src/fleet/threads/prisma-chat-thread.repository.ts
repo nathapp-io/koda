@@ -54,9 +54,12 @@ import { threadAuditKey } from './thread-audit';
 import { readApprovalDecision, type ThreadWebTrustInput } from './thread-decision';
 import { readApprovedMocks } from '../mocks/approved-mocks.queries';
 import { mockSetOf } from '../mocks/mock-set';
+import { mocksForWorktree } from '../mocks/mock-targets';
+import { mockCommitted } from '../flows/flow-mock-gap';
+import { toSpecUiImpact, type SpecUiImpact } from './domain/spec-ui-impact';
 import { isRetryableMockSkip } from '../mocks/mock-skip';
 import { planPublishMocks, type PublishMockPlan } from '../mocks/publish-mocks';
-import { mapThreadWorktree, THREAD_WITH_WORKTREES, worktreeHasUnpublishedWork, type ThreadWorktreeRecord, type ThreadWorktreeRow } from './domain/thread-worktree.domain';
+import { mapThreadWorktree, THREAD_WITH_WORKTREES, worktreeHasUnpublishedWork, type ThreadWorktreeRecord, type ThreadWorktreeRow, needsPublishedSpecLookup } from './domain/thread-worktree.domain';
 
 /** The states a thread's current job is no longer live in (job-state.ts owns these). Prisma's `notIn` wants a mutable list. */
 const TERMINAL_JOB_STATES: string[] = ['COMPLETED', 'FAILED', 'CANCELLED', 'CRASHED', 'ESCALATED'];
@@ -190,6 +193,9 @@ const effectiveCloseWhere = (jobId: string, leaseEpoch: number) => ({
   leaseEpoch,
   OR: [{ ackResult: null }, { ackedAt: null }, { ackResult: { not: 'rejected' } }],
 });
+
+/** The worktree columns the mock set digests read. */
+type DigestedWorktree = { repoId: string; latestSpecUiImpact: string | null; removedAt?: Date | null };
 
 @Injectable()
 export class PrismaChatThreadRepository implements ChatThreadRepository {
@@ -349,7 +355,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         summary: `created ${input.kind}`,
       }),
     );
-    return this.mapThread(row, null, { mockSetSha256: null });
+    // A new thread's worktree has no published spec, so there is no draft to look up.
+    return this.mapThread(row, null, { mockSets: null, uiImpacts: new Map() });
   }
 
   /**
@@ -418,24 +425,71 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   /**
-   * mock-publish: the digest of each thread's mock set, read in one query for all of them. Only a thread with a live
-   * worktree has somewhere to publish to, so the others are not asked and are absent from the answer.
+   * mock-publish: the digest of each live worktree's mock set, by thread and then repository, from one query for all
+   * the threads. Only a thread with a live worktree has somewhere to publish to, so the others are not asked and are
+   * absent from the answer.
    */
   private async mockSetDigests(
-    rows: ReadonlyArray<{ id: string; worktrees?: ReadonlyArray<{ removedAt?: Date | null }> }>,
-  ): Promise<ReadonlyMap<string, string>> {
-    const ids = rows.filter((row) => (row.worktrees ?? []).some((worktree) => !worktree.removedAt)).map((row) => row.id);
-    if (ids.length === 0) return new Map();
-    const approved = await readApprovedMocks(this.prisma.client, ids);
-    return new Map(ids.map((id) => [id, mockSetOf(approved.filter((mock) => mock.threadId === id)).sha256]));
+    rows: ReadonlyArray<{ id: string; worktrees?: ReadonlyArray<DigestedWorktree> }>,
+  ): Promise<ReadonlyMap<string, ReadonlyMap<string, string>>> {
+    const threads = rows
+      .map(({ id, worktrees }) => ({ id, live: (worktrees ?? []).filter((worktree) => !worktree.removedAt) }))
+      .filter((thread) => thread.live.length > 0);
+    if (threads.length === 0) return new Map();
+    const approved = await readApprovedMocks(this.prisma.client, threads.map((thread) => thread.id));
+    return new Map(threads.map(({ id, live }) => {
+      const mocks = approved.filter((mock) => mock.threadId === id);
+      return [id, new Map(live.map((worktree) => [worktree.repoId, mockSetOf(mocksForWorktree(mocks, worktree, live)).sha256]))];
+    }));
   }
 
   /**
-   * mock-publish: whether a publish of the live worktree of `repoId` has mocks to carry: the thread's set is ahead of
-   * it, or the current set was skipped for a reason another publish can clear.
+   * mock-flow-checks: the UI impact of the published draft of each worktree whose newest draft is another one, by
+   * worktree id, from one query for all of them; no query when no worktree needs it.
+   */
+  private async publishedUiImpacts(
+    rows: ReadonlyArray<{ worktrees?: ThreadWorktreeRow[] }>,
+  ): Promise<ReadonlyMap<string, SpecUiImpact | null>> {
+    const wanted = rows
+      .flatMap((row) => row.worktrees ?? [])
+      .filter(needsPublishedSpecLookup)
+      .flatMap(({ id, publishedSpecSha256 }) => publishedSpecSha256 === null ? [] : [{ worktreeId: id, sha256: publishedSpecSha256 }]);
+    if (wanted.length === 0) return new Map();
+    const versions = await this.prisma.client.threadSpecVersion.findMany({
+      where: { OR: wanted }, select: { worktreeId: true, uiImpact: true }, orderBy: { version: 'asc' },
+    });
+    // Ascending, so the newest draft with the published text is the one that stays.
+    return new Map(versions.map((version) => [version.worktreeId, toSpecUiImpact(version.uiImpact)]));
+  }
+
+  async publishedSpecContent(threadId: string, repoId: string): Promise<string | null> {
+    // A join, because the hash to match is a column of the worktree. The newest draft with the published text wins.
+    const rows = await this.prisma.client.$queryRaw<Array<{ content: string }>>`
+      SELECT v."content" FROM "ThreadWorktree" w
+      JOIN "ThreadSpecVersion" v ON v."worktreeId" = w."id" AND v."sha256" = w."publishedSpecSha256"
+      WHERE w."threadId" = ${threadId} AND w."repoId" = ${repoId}
+      ORDER BY v."version" DESC LIMIT 1`;
+    return rows[0]?.content ?? null;
+  }
+
+  async committedMockSlugs(threadId: string, repoId: string): Promise<string[]> {
+    const live = await this.prisma.client.threadWorktree.findMany({
+      where: { threadId, removedAt: null },
+      select: { repoId: true, latestSpecUiImpact: true, publishedMockSetSha256: true },
+    });
+    const worktree = live.find((row) => row.repoId === repoId);
+    if (!worktree || !mockCommitted(worktree)) return [];
+    const set = mockSetOf(mocksForWorktree(await readApprovedMocks(this.prisma.client, [threadId]), worktree, live));
+    // The committed files are those of the published set; once it has changed, their names are not known here.
+    return set.sha256 === worktree.publishedMockSetSha256 ? set.mocks.map((mock) => mock.slug) : [];
+  }
+
+  /**
+   * mock-publish: whether a publish of the live worktree of `repoId` has mocks to carry: its set is ahead of it, or the
+   * current set was skipped for a reason another publish can clear.
    */
   private async worktreeHasMocksToPublish(thread: { id: string; worktrees?: ThreadWorktreeRow[] }, repoId: string): Promise<boolean> {
-    const current = (await this.mockSetDigests([thread])).get(thread.id) ?? null;
+    const current = (await this.mockSetDigests([thread])).get(thread.id)?.get(repoId) ?? null;
     return (thread.worktrees ?? []).filter((row) => row.repoId === repoId).some((row) => {
       // `mockSkipReason` is answered only while the skipped set is still the current one and not already published.
       const { mocksAhead, mockSkipReason } = mapThreadWorktree(row, current);
@@ -445,8 +499,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
 
   /** mock-publish: what a publish into a live session does about the mocks of its worktree of `repoId`. */
   private async publishMockPlan(thread: { id: string; worktrees?: ThreadWorktreeRow[] }, repoId: string, supported: boolean): Promise<PublishMockPlan | null> {
-    const row = (thread.worktrees ?? []).find((worktree) => worktree.repoId === repoId && !worktree.removedAt);
-    const approved = await readApprovedMocks(this.prisma.client, [thread.id]);
+    const live = (thread.worktrees ?? []).filter((worktree) => !worktree.removedAt);
+    const row = live.find((worktree) => worktree.repoId === repoId);
+    const approved = mocksForWorktree(await readApprovedMocks(this.prisma.client, [thread.id]), { repoId }, live);
     return planPublishMocks({ approved, publishedMockSetSha256: row?.publishedMockSetSha256 ?? null, supported });
   }
 
@@ -456,7 +511,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     activeJob: Parameters<PrismaChatThreadRepository['mapThread']>[1],
   ): Promise<ChatThreadRecord> {
     const digests = await this.mockSetDigests([row]);
-    return this.mapThread(row, activeJob, { mockSetSha256: digests.get(row.id) ?? null });
+    const uiImpacts = await this.publishedUiImpacts([row]);
+    return this.mapThread(row, activeJob, { mockSets: digests.get(row.id) ?? null, uiImpacts });
   }
 
   /**
@@ -600,7 +656,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     for (const job of jobs) if (job.threadId && !active.has(job.threadId)) active.set(job.threadId, job);
     const names = await readPrincipalNames(this.prisma.client, rows.map((row) => row.createdById));
     const mockSets = await this.mockSetDigests(rows);
-    return rows.map((row) => ({ ...this.mapThread(row, active.get(row.id) ?? null, { omitMcpCatalog: true, mockSetSha256: mockSets.get(row.id) ?? null }), createdByName: names.get(row.createdById) ?? null }));
+    const uiImpacts = await this.publishedUiImpacts(rows);
+    return rows.map((row) => ({ ...this.mapThread(row, active.get(row.id) ?? null, { omitMcpCatalog: true, mockSets: mockSets.get(row.id) ?? null, uiImpacts }), createdByName: names.get(row.createdById) ?? null }));
   }
 
   async get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null> {
@@ -789,7 +846,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   async lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null> {
     await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
     const row = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId }, include: threadInclude() });
-    return row ? this.mapThread(row, null, { mockSetSha256: null }) : null;
+    return row ? this.mapThread(row, null, { mockSets: null, uiImpacts: await this.publishedUiImpacts([row]) }) : null;
   }
 
   async setPreApproval(projectId: string, threadId: string, preApproval: ThreadPreApproval): Promise<ChatThreadRecord> {
@@ -800,7 +857,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (before.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
       const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { preApproval: preApproval as unknown as Prisma.InputJsonValue }, include: threadInclude() });
       await this.audit.record({ key: 'fleet.thread.preapprove', resourceType: 'thread', resourceId: row.id, projectId, summary: 'pre-approval set' });
-      return this.mapThread(row, null, { mockSetSha256: null });
+      return this.mapThread(row, null, { mockSets: null, uiImpacts: await this.publishedUiImpacts([row]) });
     });
   }
 
@@ -1020,7 +1077,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   async moveEligibility(scope: ThreadScope, threadId: string, userId: string, canOperate = false): Promise<ChatThreadRecord> {
-    return this.mapThread(await this.moveCandidate(scope, threadId, userId, canOperate), null, { mockSetSha256: null });
+    const thread = await this.moveCandidate(scope, threadId, userId, canOperate);
+    return this.mapThread(thread, null, { mockSets: null, uiImpacts: await this.publishedUiImpacts([thread]) });
   }
 
   /**
@@ -1090,12 +1148,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         const worktrees = await this.prisma.client.threadWorktree.findMany({
           where: { threadId },
           select: {
-            writtenPaths: true, latestSpecSha256: true, publishedSpecSha256: true, removedAt: true,
+            repoId: true, latestSpecUiImpact: true, writtenPaths: true, latestSpecSha256: true, publishedSpecSha256: true, removedAt: true,
             publishedMockSetSha256: true, mockSkipSetSha256: true,
           },
         });
-        const mockSet = (await this.mockSetDigests([{ id: threadId, worktrees }])).get(threadId) ?? null;
-        if (worktrees.some((worktree) => worktreeHasUnpublishedWork(worktree, mockSet))) throw new ConflictAppException({}, 'threads.archiveUnpublished');
+        const mockSets = (await this.mockSetDigests([{ id: threadId, worktrees }])).get(threadId);
+        if (worktrees.some((worktree) => worktreeHasUnpublishedWork(worktree, mockSets?.get(worktree.repoId) ?? null))) throw new ConflictAppException({}, 'threads.archiveUnpublished');
       }
       const archived = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { status: 'ARCHIVED', archivedAt: new Date() } });
       await this.audit.record({ key: threadAuditKey('archive', scope.kind === 'workspace'), resourceType: 'thread', resourceId: archived.id, projectId: archived.projectId, summary: 'archived' });
@@ -2150,7 +2208,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   private mapThread(
     row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string }; ticket: ThreadTicketRow | null; worktrees?: ThreadWorktreeRow[] },
     activeJob: { id: string; state: string; requestedByType: string; requestedById: string } | null,
-    options: { omitMcpCatalog?: boolean; mockSetSha256: string | null },
+    options: { omitMcpCatalog?: boolean; mockSets: ReadonlyMap<string, string> | null; uiImpacts: ReadonlyMap<string, SpecUiImpact | null> },
   ): ChatThreadRecord {
     const storedSession = (row.session as unknown as ThreadSession | null) ?? null;
     const session = options.omitMcpCatalog && storedSession?.mcpCatalog !== undefined
@@ -2181,7 +2239,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       preApproval: (row.preApproval as unknown as ThreadPreApproval | null) ?? null,
       // thread-grow-in-place US-002: every thread read loads its worktrees in the same query (`THREAD_WITH_WORKTREES`),
       // so this stays synchronous; a row read without the include maps to no worktrees rather than failing.
-      worktrees: (row.worktrees ?? []).map((worktree) => mapThreadWorktree(worktree, options.mockSetSha256)),
+      worktrees: (row.worktrees ?? []).map((worktree) => mapThreadWorktree(
+        worktree, options.mockSets?.get(worktree.repoId) ?? null, options.uiImpacts.get(worktree.id) ?? null,
+      )),
     };
   }
 }

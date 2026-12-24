@@ -9,6 +9,7 @@ import { ThreadEventBus } from '../../live/thread-event-bus';
 import { ARTIFACT_STORE, ArtifactStore } from '../artifacts/artifact-store';
 import { MOCK_COMMENT_REPOSITORY, type MockCommentRepository } from './mock-comment.repository';
 import { mockSetOf } from './mock-set';
+import { mocksForWorktree } from './mock-targets';
 import { MOCK_LIMITS, applyMockEdits, checkMockHtml, mockSlug, prunableVersions, type MockEdit } from './mock-rules';
 import { MockException } from './mock.exception';
 import {
@@ -26,6 +27,7 @@ export type Published = { mockId: string; slug: string; version: number; bytes: 
 export type MockSummary = {
   id: string; title: string; slug: string; status: string; latestVersion: number; threadId: string; ticketId: string | null; updatedAt: Date;
   approvedVersion: number | null; approvedAt: Date | null; approvedBy: Actor | null;
+  targetRepoIds: string[];
 };
 export type VersionSummary = { version: number; bytes: number; note: string; jobId: string | null; toolCallId: string | null; createdAt: Date; expired: boolean };
 
@@ -110,9 +112,10 @@ export class MocksService {
     return this.mocks.listByProject(projectId, filter, skip, take);
   }
 
-  /** mock-publish: what a publish of the thread writes into the repository. The caller has checked access. */
-  async publishSet(threadId: string): Promise<ThreadMockSet> {
-    return mockSetOf(await this.mocks.listApproved(threadId));
+  /** mock-publish: what a publish writes into the thread's worktree of `repoId`. The caller has checked access. */
+  async publishSet(threadId: string, repoId: string): Promise<ThreadMockSet> {
+    const live = await this.mocks.listLiveWorktrees(threadId);
+    return mockSetOf(mocksForWorktree(await this.mocks.listApproved(threadId), { repoId }, live));
   }
 
   async get(projectId: string, mockId: string): Promise<MockSummary & { versions: VersionSummary[] }> {
@@ -316,6 +319,7 @@ function toView(mock: MockWithVersions): MockSummary & { versions: VersionSummar
     approvedVersion: mock.approvedVersion,
     approvedAt: mock.approvedAt,
     approvedBy: approverOf(mock),
+    targetRepoIds: mock.targetRepoIds,
     versions: mock.versions.map((v) => ({
       version: v.version,
       bytes: v.bytes,

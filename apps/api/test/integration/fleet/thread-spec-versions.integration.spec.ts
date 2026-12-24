@@ -184,6 +184,22 @@ describeIntegration('fleet runner spec-version upload route (PG, US-002)', () =>
     expect(rows[0]).toMatchObject({ version: 1, content: 'abc', sha256: sha('abc'), bytes: 3, jobId: s.jobId });
   });
 
+  it('stores the draft\'s UI impact line on the version and the worktree, and null for a draft without it', async () => {
+    const s = await projectJobWithWorktree();
+    const draft = (content: string) => ({ body: { repoId: world.repoId, sha256: sha(content), content } });
+    const worktreeImpact = async () =>
+      (await prisma.threadWorktree.findUniqueOrThrow({ where: { id: s.worktreeId } })).latestSpecUiImpact;
+
+    await upload(runner.apiKey, s.jobId, draft('# Spec\n\n- **UI impact:** changes\n')).expect(200);
+    expect(await worktreeImpact()).toBe('changes');
+
+    await upload(runner.apiKey, s.jobId, draft('# Spec\n')).expect(200);
+    expect(await worktreeImpact()).toBeNull();
+
+    const rows = await prisma.threadSpecVersion.findMany({ where: { worktreeId: s.worktreeId }, orderBy: { version: 'asc' } });
+    expect(rows.map((row) => row.uiImpact)).toEqual(['changes', null]);
+  });
+
   it('AC-3: repeating the same draft answers created false and leaves one row', async () => {
     const s = await projectJobWithWorktree();
     const call = { body: { repoId: world.repoId, ...AC1_BODY } };

@@ -115,6 +115,42 @@ Decided while planning and building the first half of feature 5; all are Claude'
 - **Open: mocks are fetched one after another while the repository lock is held;** a slow API can make other publishes of the same repository answer busy. Follow-up: one overall deadline, or skip files whose bytes already match.
 - **Open: the committed check is presence in the commit,** not a byte comparison.
 
+### Build amendments (mock-flow-checks, 2026-12-24)
+
+What was built for the second half of feature 5 (6.1 target repositories, 6.1a, 6.2 and 6.3); all are Claude's calls.
+
+- **The `UI impact` value** is stored on the spec version and mirrored on the worktree; drafts from before this feature read as "line missing".
+- **Only fenced code hides the line** (an indented code block or an HTML comment does not); a closing fence must be a bare fence line.
+- **The value used at Start** is the published spec's.
+- **The record.** A flow records `uiMockGap` and `uiMockGapAcked`; both thread start paths and the start tool record them, and nothing refuses a start.
+- **The acknowledgement** is `ackNoMock: true` on the start body, sent when a person presses Start anyway.
+- **A re-pin or a re-ask.** A flow's mock record is refreshed whenever the flow is re-pinned or sent back to approval on a republished spec; a flow that keeps running keeps its record.
+- **The flow page line** is neutral ("Without a committed approved mock") in every state, because the API exposes no "ever started" fact.
+- **The sentences** say "no approved mock is committed with it" (the design had "has no approved mock"), because the gap is about what is committed.
+- **Target repositories** are edited from the viewer's Manage menu only, not the approve dialog.
+- **The mock set is per worktree.** Ids of repositories that have no live worktree are ignored, and the default applies when none of the chosen ones is live.
+- **Narrowing** a mock removes its file from a repository at that repository's next publish.
+- **A flow feature snapshots its mock paths** at creation only when the committed set is current.
+- **The PRD review prompt** lists the paths under "Mocks committed on this branch:" with "(named in the spec)" or "(not named in the spec)" by a text match.
+- **Prompt limits.** Spec stories are not parsed, at most 20 paths are listed, and the verdict instructions are never cut.
+- **koda's own check** runs after the PRD review settles and its edits are applied, reads the PRD from the forge, and records the spec-named paths the PRD lacks.
+- **The check is advisory.** It stops nothing, is not retried, and keeps the previous list when a later check fails.
+- **The instructions** also ask for the `UI impact:` line near the top of the spec and for a mock's sample data in one `mock-data` block.
+- **6.2 "Builder: confirm", by reading (nax 0.96.17, spec skills 0.5.1):** `nax spec lint` checks only its machine-extracted sections, story dependencies and story count, and has no rule that rejects or reads a `UI impact:` line; the spec-review skill has no such rule either. Neither was run on a spec carrying the line.
+- **6.3 "Builder: confirm":** the API reads the PRD from the forge, at the head the flow builds from (the one the PRD-edit code uses).
+
+Open points:
+
+- For a running flow, "named in the spec" is judged against the latest published spec, not the flow's own.
+- The check's forge read is awaited, so a slow forge can hold up other flows in the same tick.
+- An empty missing-list does not say whether a check ran.
+- The notice wording differs from the one the owner saw in the design.
+- When the only repository whose spec says `changes` (or the only named target) is removed, the default falls back to
+  every live worktree, so a UI mock can be published to a repository whose spec says `none`. Nothing is stuck; the owner
+  may want to leave `none` worktrees out of the fallback.
+- The `UI impact` value also decides the default mock targets, so a line the parser reads as missing can widen where a
+  mock goes.
+
 ## 2. Goals, non-goals, anti-goals
 
 Goals
@@ -488,7 +524,8 @@ directory whose mock is no longer approved, archived or deleted. They are commit
 - A thread with one worktree: every approved mock goes into it.
 - A PROJECT thread with several worktrees (from `mock-flow-checks`; until then every worktree gets every mock):
   a mock goes into the worktrees it targets. `Mock.targetRepoIds`
-  (a list, empty by default) stores the choice, editable in the approve dialog and from the viewer menu.
+  (a list, empty by default) stores the choice, editable from the viewer menu
+  (see Build amendments, mock-flow-checks).
   While the list is empty the default applies: the worktrees whose spec says `UI impact: changes`, or every
   worktree when none says so. This keeps a web-screen mock off an unrelated backend repository's branch
   without anyone having to narrow it by hand.
@@ -539,6 +576,7 @@ the web app's own test set-up and outside this design.
 
 The spec declares its own UI impact with one line near the top: `UI impact: none` or `UI impact: changes`.
 The thread instructions tell the agent to write it. koda reads it from the latest spec draft of the worktree.
+(At Start the published spec's value counts: see Build amendments, mock-flow-checks.)
 
 Parse rule: within the first 40 lines of the spec, outside code fences, the first line matching
 `UI impact: none` or `UI impact: changes` (case-insensitive, surrounding whitespace and a leading `- ` or
@@ -546,6 +584,7 @@ Parse rule: within the first 40 lines of the spec, outside code fences, the firs
 stored on the spec version when the draft is uploaded, so the bar and the default in 6.1 read a column, not
 the text. Builder: confirm that `nax spec lint` and the spec-review skill accept this line in a spec; if
 either rejects it, bring that back.
+(Answered under Build amendments, mock-flow-checks.)
 
 At Start flow, for each worktree in the bundle:
 
@@ -553,14 +592,16 @@ At Start flow, for each worktree in the bundle:
 |:--|:--|:--|
 | `none` | any | nothing |
 | `changes` | yes | nothing |
-| `changes` | no | "This spec changes UI and has no approved mock." with **Start anyway** |
+| `changes` | no | "This spec changes UI, and no approved mock is committed with it." with **Start anyway** |
 | line missing | yes | nothing |
-| line missing | no | "This spec does not say whether it changes UI, and has no approved mock." with **Start anyway** |
+| line missing | no | "This spec does not say whether it changes UI, and no approved mock is committed with it." with **Start anyway** |
 
 - The notice is shown once per start, in the bar, as part of the existing start step. It never disables Start.
+  (The single-flow start dialog shows it too: see Build amendments, mock-flow-checks.)
 - The API does not refuse. The bundle route accepts an acknowledgement flag and records on each `FleetFlow`
   whether it started with a UI-changing (or undeclared) spec and no approved mock, so later analysis can see
-  whether skipping the mock costs rework.
+  whether skipping the mock costs rework. (The single-flow route and the start tool record it too: see Build
+  amendments, mock-flow-checks.)
 - An agent that starts a flow through a tool gets the same sentence in the tool result, as a fact.
 
 ### 6.3 The mock survives into the PRD (ruling M-6)
@@ -571,7 +612,8 @@ notices. The flow's PRD_REVIEW step already compares the PRD with the spec and c
 (feature `fleet-flow-prd-edits`), so the check lives there.
 
 - The step's input states, as facts: the mock paths under `.nax/features/<feature>/mocks/` that are committed
-  on the branch, and which stories of the spec name each one.
+  on the branch, and which stories of the spec name each one. (A text match says only whether the spec names
+  each path: see Build amendments, mock-flow-checks.)
 - The review reports a spec story that names a mock whose PRD story does not, and restores the reference as
   a PRD edit, the same way it restores any other content the planner lost. This is a fidelity finding, not a
   new kind of stop.
@@ -581,6 +623,7 @@ notices. The flow's PRD_REVIEW step already compares the PRD with the spec and c
   PRD text. A miss after the review's edits is recorded on the flow feature and shown on the flow page.
   Builder: confirm where the API can read the PRD text after PRD_REVIEW (the step's result, or the bundle);
   if it cannot, keep the review-side check and bring the mechanical one back as a finding.
+  (Answered under Build amendments, mock-flow-checks.)
 
 ### 6.4 What this does not do
 

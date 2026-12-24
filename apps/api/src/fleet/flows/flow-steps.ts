@@ -1,4 +1,5 @@
 import { AGENT_TASK_MAX_LENGTH } from '../common/agent-jobs';
+import { fitMockFacts, FLOW_MOCK_FACTS_HEADING, FLOW_MOCK_FACTS_INSTRUCTION } from './flow-mock-facts';
 
 export type FlowStep = 'SPEC_REVIEW' | 'PLAN' | 'PRD_REVIEW' | 'RUN' | 'REVIEW' | 'RULE' | 'FIX';
 
@@ -59,11 +60,22 @@ function setReviewInstruction(specPath: string, feature: string, setSpecPaths: r
     .replace('{features}', () => features);
 }
 
+/**
+ * The headed mock facts and their instruction, within `room` characters: whole lines are dropped to fit, and all of
+ * it is left out when not one path fits.
+ */
+function mockSection(facts: string, room: number): string {
+  const head = `\n\n${FLOW_MOCK_FACTS_HEADING}\n`;
+  const tail = `\n\n${FLOW_MOCK_FACTS_INSTRUCTION}`;
+  const fitted = fitMockFacts(facts, room - head.length - tail.length);
+  return fitted === '' ? '' : `${head}${fitted}${tail}`;
+}
+
 export function buildReviewTask(
   step: ReviewStep,
   specPath: string,
   feature: string,
-  options?: { prdEdits?: boolean; setSpecPaths?: string[] },
+  options?: { prdEdits?: boolean; setSpecPaths?: string[]; mockFacts?: string },
 ): string {
   const setInstruction = step === 'SPEC_REVIEW'
     ? setReviewInstruction(specPath, feature, options?.setSpecPaths ?? [])
@@ -74,5 +86,8 @@ export function buildReviewTask(
   const suffix = `\n\n${FLOW_CALLS_PRECEDENCE}\n\n${FLOW_VERDICT_INSTRUCTION}${step === 'PRD_REVIEW' && options?.prdEdits === true ? `\n\n${FLOW_PRD_EDITS_INSTRUCTION}` : ''}`;
   const promptLimit = Math.max(0, AGENT_TASK_MAX_LENGTH - suffix.length);
 
-  return `${prompt.slice(0, promptLimit)}${suffix}`;
+  const command = prompt.slice(0, promptLimit);
+  const mocks = step === 'PRD_REVIEW' ? mockSection(options?.mockFacts ?? '', promptLimit - command.length) : '';
+
+  return `${command}${mocks}${suffix}`;
 }

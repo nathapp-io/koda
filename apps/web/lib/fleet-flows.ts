@@ -41,6 +41,10 @@ export interface FleetFlowFeatureDto {
   questions: FleetFlowQuestionDto[] | null
   answers: FleetFlowAnswerDto[] | null
   answeredAt: string | null
+  /** mock-flow-checks: the mock files committed for this feature when the flow was created. Absent on an older API. */
+  mockPaths?: string[]
+  /** mock-flow-checks: committed mocks the spec names that the PRD no longer does. Absent on an older API. */
+  mockRefsMissing?: string[]
 }
 
 export interface FleetFlowDto {
@@ -58,6 +62,10 @@ export interface FleetFlowDto {
   spentUsd: string
   state: string
   approval: FleetFlowApprovalDto | null
+  /** mock-flow-checks: the flow started for a UI-changing or undeclared spec with no committed mock. */
+  uiMockGap?: string | null
+  /** mock-flow-checks: the caller acknowledged that notice at start. */
+  uiMockGapAcked?: boolean
   stopReason: string | null
   stopDetail: string | null
   endedAt: string | null

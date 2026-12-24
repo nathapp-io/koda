@@ -12,14 +12,14 @@ const SPEC_B = '.nax/features/b/spec.md';
 const specFile = (sha = 'blob-1'): ForgeFile => ({ sha, size: 12, content: Buffer.from('# spec') });
 const feature = (position: number, name: string, state: 'READY' | 'PENDING' | 'MERGED' = 'PENDING', dependsOn: string[] = []): FleetFlowFeatureRecord => ({
   id: `feature-${name}`, flowId: 'flow-1', position, feature: name, specPath: `.nax/features/${name}/spec.md`,
-  dependsOn, state, currentStep: null, prNumber: null,
+  dependsOn, state, currentStep: null, prNumber: null, mockPaths: [], mockRefsMissing: [],
 });
 const flow = (features: FleetFlowFeatureRecord[]): FleetFlowRecord => ({
   id: 'flow-1', projectId: 'p1', repoId: 'repo-1', threadId: null, entry: 'NAX',
   createdByType: 'USER', createdById: 'u1', branch: 'feat/a', specSha: SET_SHA, setSha: SET_SHA,
   pinnedRunnerId: null, reviewerRole: 'opus', supervisorRole: 'haiku', costCapUsd: '10.0000', spentUsd: '0.0000',
   state: 'RUNNING', approvalMode: 'REQUEST', approverId: 'u1', approvedAt: NOW, approvalRequestId: null,
-  stopReason: null, stopDetail: null, endedAt: null, createdAt: NOW, updatedAt: NOW, features,
+  stopReason: null, uiMockGap: null, uiMockGapAcked: false, stopDetail: null, endedAt: null, createdAt: NOW, updatedAt: NOW, features,
 });
 interface Options {
   files?: Record<string, ForgeFile | null>;
@@ -70,7 +70,7 @@ function build(opts: Options = {}) {
     { claimHead: vi.fn(), markDispatched: vi.fn(), release: vi.fn() } as never, testFleetConfig(),
     { apply: vi.fn(), applyPrdEdits: vi.fn() } as never, { record: vi.fn() } as never,
     { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never,
-    gitlabCredentials as never, gitlab as never,
+    gitlabCredentials as never, gitlab as never, { checkMockRefs: vi.fn() } as never,
   );
   return { service, flows, steps, repos, txManager, gitlabCredentials, gitlab, github, activity, audit };
 }

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { GitHubAppClient } from '../git-broker/github-app-client';
 import { GitLabAccessChecker } from '../git-broker/gitlab-access-checker';
 import { GitLabRepoCredentials } from '../git-broker/gitlab-repo-credentials';
+import type { ForgeFile } from '../git-broker/forge-tree';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import type { FleetFlowRecord } from './domain/fleet-flow.domain';
@@ -45,6 +46,8 @@ export interface FleetFlowCallsTarget {
 /** The repo row a calls write addresses: its identity, its forge and its host. */
 type ReviewRepo = NonNullable<Awaited<ReturnType<FleetReposService['findReviewRepo']>>>;
 
+const prdPath = (feature: string): string => `.nax/features/${feature}/prd.json`;
+
 /**
  * Appends a review's calls to the target feature's spec on its branch (spec US-006, US-007).
  *
@@ -61,6 +64,21 @@ export class FleetFlowCallsService {
     private readonly gitlab: GitLabAccessChecker,
   ) {}
 
+  /**
+   * mock-flow-checks: the feature's PRD at one commit, for a read-only check. Null when the repo is not
+   * connected or the file is not there; a forge failure throws.
+   */
+  async readPrd(repoId: string, feature: string, ref: string): Promise<ForgeFile | null> {
+    const repo = await this.repos.findReviewRepo(repoId);
+    if (!repo) return null;
+    if (repo.provider === 'gitlab') {
+      return this.gitlabCredentials.call(repo, 'read', (access) => this.gitlab.getFile(access, prdPath(feature), ref));
+    }
+    if (repo.githubInstallationId === null) return null;
+    const { token } = await this.github.mintReadOnlyToken(repo.githubInstallationId, repo.name);
+    return this.github.getFile(token, repo.owner, repo.name, prdPath(feature), ref);
+  }
+
   async applyPrdEdits(
     flow: FleetFlowRecord, action: ApplyPrdEditsAction, expectedHead: string, target: FleetFlowCallsTarget,
   ): Promise<PrdEditsOutcome> {
@@ -74,7 +92,7 @@ export class FleetFlowCallsService {
     if (repo.provider === 'gitlab') return this.applyPrdEditsGitLab(repo, action, expectedHead, target);
     if (repo.githubInstallationId === null) return { kind: 'failed', detail: 'repo not connected' };
 
-    const path = `.nax/features/${target.feature}/prd.json`;
+    const path = prdPath(target.feature);
     try {
       const { token } = await this.github.mintInstallationToken(repo.githubInstallationId, repo.name);
       const head = await this.github.getBranchHead(token, repo.owner, repo.name, target.branch);
@@ -121,7 +139,7 @@ export class FleetFlowCallsService {
   private async applyPrdEditsGitLab(
     repo: ReviewRepo, action: ApplyPrdEditsAction, expectedHead: string, target: FleetFlowCallsTarget,
   ): Promise<PrdEditsOutcome> {
-    const path = `.nax/features/${target.feature}/prd.json`;
+    const path = prdPath(target.feature);
     try {
       const head = await this.gitlabCredentials.call(repo, 'read', (access) =>
         this.gitlab.getBranchHead(access, target.branch));

@@ -1,3 +1,4 @@
+import { mockSetOf } from '../mocks/mock-set';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { mockAuditRecorder, mockPermissionService } from '../../common/test-helpers/global-stubs.module';
@@ -1549,7 +1550,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
     id: 'tw1', threadId: 'T', repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: '.nax/features/f/spec.md',
     writtenPaths: ['a.md'], publishedSha: 's1', specPublished: true, lastWrite: null, stale: false,
     prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
-    prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+    prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
     prState: null, removedAt: null, removedReason: null,
     publishedMockSetSha256: null, mockSkipReason: null, mockSkipSetSha256: null,
     createdAt: new Date(0), updatedAt: new Date(0),
@@ -1609,7 +1610,7 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
   });
 
   it('mock-publish: list() reads the mock sets of a page in one query and marks each worktree', async () => {
-    const approved = [{ threadId: 'T', id: 'M', slug: 'inbox', version: 1, sha256: 'a'.repeat(64), bytes: 10 }];
+    const approved = [{ threadId: 'T', id: 'M', slug: 'inbox', version: 1, sha256: 'a'.repeat(64), bytes: 10, targetRepoIds: [] as string[] }];
     const queryRaw = vi.fn(async () => approved);
     const repo = repositoryOf({
       chatThread: { findMany: vi.fn(async () => [
@@ -1626,6 +1627,72 @@ describe('PrismaChatThreadRepository worktrees (thread-grow-in-place US-002)', (
 
     expect(queryRaw).toHaveBeenCalledTimes(1);
     expect(threads.map((thread) => thread.worktrees.map((row) => row.mocksAhead))).toEqual([[true, true], [false]]);
+  });
+
+  it('mock-flow-checks: list() marks each worktree against its own set, still from one query', async () => {
+    const mock = { threadId: 'T', version: 1, sha256: 'a'.repeat(64), bytes: 10, targetRepoIds: [] as string[] };
+    const queryRaw = vi.fn(async () => [
+      { ...mock, id: 'M1', slug: 'aimed', targetRepoIds: ['R2'] },
+      { ...mock, id: 'M2', slug: 'undeclared' },
+    ]);
+    const repo = repositoryOf({
+      chatThread: { findMany: vi.fn(async () => [threadRow({ worktrees: [
+        worktreeRow({ publishedMockSetSha256: mockSetOf([{ ...mock, id: 'M2', slug: 'undeclared' }]).sha256, latestSpecUiImpact: 'changes' }),
+        worktreeRow({ id: 'tw2', repoId: 'R2', publishedMockSetSha256: mockSetOf([{ ...mock, id: 'M1', slug: 'aimed' }]).sha256 }),
+      ] })]) },
+      fleetJob: { findMany: vi.fn(async () => []) },
+      user: { findMany: vi.fn(async () => []) },
+      agent: { findMany: vi.fn(async () => []) },
+      $queryRaw: queryRaw,
+    });
+
+    const threads = await repo.list({ kind: 'project', projectId: 'P' }, undefined, 0, 20);
+
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(threads[0]?.worktrees.map((row) => row.mocksAhead)).toEqual([false, false]);
+  });
+
+  it('mock-flow-checks: get() looks up the published draft only when a newer one exists, once', async () => {
+    const published = 'a'.repeat(64);
+    const rowOf = (over: Record<string, unknown>) => worktreeRow({
+      publishedSpecSha256: published, latestSpecSha256: published, latestSpecUiImpact: 'changes', ...over,
+    });
+    const specVersions = vi.fn(async () => [{ worktreeId: 'tw2', uiImpact: 'none' }]);
+    const worktrees: unknown[] = [rowOf({})];
+    const repo = repositoryOf({
+      chatThread: { findFirst: vi.fn(async () => threadRow({ worktrees })) },
+      fleetJob: { findFirst: vi.fn(async () => null) },
+      threadSpecVersion: { findMany: specVersions },
+      $queryRaw: vi.fn(async () => []),
+    });
+
+    await repo.get({ kind: 'project', projectId: 'P' }, 'T');
+    expect(specVersions).not.toHaveBeenCalled();
+
+    worktrees.push(rowOf({ id: 'tw2', repoId: 'R2', latestSpecSha256: 'b'.repeat(64) }));
+    const thread = await repo.get({ kind: 'project', projectId: 'P' }, 'T');
+
+    expect(specVersions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: { OR: [{ worktreeId: 'tw2', sha256: published }] },
+    }));
+    expect(thread?.worktrees.map((row) => row.uiMockGap)).toEqual(['changes', null]);
+  });
+
+  it.each([
+    ['the committed set is still the current one', ['inbox-empty', 'inbox'], ['inbox', 'inbox-empty']],
+    ['the set changed since the publish', ['inbox'], []],
+  ])('mock-flow-checks: committedMockSlugs when %s', async (_name, publishedSlugs, expected) => {
+    const mock = { threadId: 'T', version: 1, sha256: 'a'.repeat(64), bytes: 10, targetRepoIds: [] as string[] };
+    const approved = ['inbox', 'inbox-empty'].map((slug) => ({ ...mock, id: slug, slug }));
+    const repo = repositoryOf({
+      threadWorktree: { findMany: vi.fn(async () => [{
+        repoId: 'R', latestSpecUiImpact: null,
+        publishedMockSetSha256: mockSetOf(approved.filter((each) => publishedSlugs.includes(each.slug))).sha256,
+      }]) },
+      $queryRaw: vi.fn(async () => approved),
+    });
+
+    await expect(repo.committedMockSlugs('T', 'R')).resolves.toEqual(expected);
   });
 
   it('lockRepo takes the repository row lock, so two feature claims serialize', async () => {

@@ -16,7 +16,7 @@ import { EMPTY_MOCK_SET_SHA256 } from '../../../src/fleet/mocks/mock-set';
 import { MocksService, type Published } from '../../../src/fleet/mocks/mocks.service';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data } from '../../helpers/http-app';
-import { FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { enrollRunner, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
 
 // The nax sandbox withholds host Postgres/Docker.
@@ -39,6 +39,7 @@ describeIntegration('fleet mock publish set (PG)', () => {
   let threadId: string;
   let artifactDir: string;
   let savedArtifactDir: string | undefined;
+  let savedThreadsEnabled: string | undefined;
   let calls = 0;
   let threads = 0;
 
@@ -61,9 +62,16 @@ describeIntegration('fleet mock publish set (PG)', () => {
     return data<{ items: ThreadBody[] }>(res).items.find((item) => item.id === threadId)?.worktrees ?? [];
   };
   const markPublished = async () => {
-    const { sha256 } = await svc.publishSet(threadId);
-    await prisma.threadWorktree.updateMany({ where: { threadId }, data: { publishedMockSetSha256: sha256 } });
+    for (const repoId of [world.repoId, secondRepoId]) {
+      const { sha256 } = await svc.publishSet(threadId, repoId);
+      await prisma.threadWorktree.updateMany({ where: { threadId, repoId }, data: { publishedMockSetSha256: sha256 } });
+    }
   };
+  const setTargets = (mockId: string, repoIds: string[]) =>
+    asDev(() => manage.setTargets(actor(), world.projectId, mockId, repoIds, false));
+  const declare = (repoId: string, latestSpecUiImpact: string | null) =>
+    prisma.threadWorktree.updateMany({ where: { threadId, repoId }, data: { latestSpecUiImpact } });
+  const digestOf = async (repoId: string) => (await svc.publishSet(threadId, repoId)).sha256;
   const flags = (rows: WorktreeBody[]) => rows.map((row) => [row.mocksAhead, row.unpublished]);
   const AHEAD = [[true, true], [true, true]];
   const LEVEL = [[false, false], [false, false]];
@@ -72,6 +80,8 @@ describeIntegration('fleet mock publish set (PG)', () => {
     savedArtifactDir = process.env.FLEET_ARTIFACT_DIR;
     artifactDir = mkdtempSync(join(tmpdir(), 'koda-mock-set-'));
     process.env.FLEET_ARTIFACT_DIR = artifactDir;
+    savedThreadsEnabled = process.env.FLEET_THREADS_ENABLED;
+    process.env.FLEET_THREADS_ENABLED = 'true';
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false });
     server = app.getHttpServer();
@@ -93,6 +103,8 @@ describeIntegration('fleet mock publish set (PG)', () => {
     } finally {
       if (savedArtifactDir === undefined) delete process.env.FLEET_ARTIFACT_DIR;
       else process.env.FLEET_ARTIFACT_DIR = savedArtifactDir;
+      if (savedThreadsEnabled === undefined) delete process.env.FLEET_THREADS_ENABLED;
+      else process.env.FLEET_THREADS_ENABLED = savedThreadsEnabled;
       rmSync(artifactDir, { recursive: true, force: true });
     }
   });
@@ -123,7 +135,7 @@ describeIntegration('fleet mock publish set (PG)', () => {
     await approve(gone.mockId, 1);
     await prisma.mockVersion.updateMany({ where: { mockId: gone.mockId }, data: { expiredAt: new Date() } });
 
-    const set = await svc.publishSet(threadId);
+    const set = await svc.publishSet(threadId, world.repoId);
 
     expect(set.mocks.map((mock) => [mock.id, mock.slug, mock.version])).toEqual([
       [inbox.mockId, 'inbox-row', 2], [zed.mockId, 'zed-panel', 1],
@@ -159,7 +171,7 @@ describeIntegration('fleet mock publish set (PG)', () => {
 
     await asDev(() => manage.withdrawApproval(actor(), world.projectId, mockId, false));
 
-    expect((await svc.publishSet(threadId)).sha256).toBe(EMPTY_MOCK_SET_SHA256);
+    expect(await digestOf(world.repoId)).toBe(EMPTY_MOCK_SET_SHA256);
     expect(flags(await detail())).toEqual(AHEAD);
 
     await approve(mockId, 1);
@@ -172,7 +184,7 @@ describeIntegration('fleet mock publish set (PG)', () => {
   it('answers the skip reason for the skipped set only', async () => {
     const { mockId } = await publish('Inbox row', page('one'));
     await approve(mockId, 1);
-    const { sha256 } = await svc.publishSet(threadId);
+    const { sha256 } = await svc.publishSet(threadId, world.repoId);
     await prisma.threadWorktree.updateMany({ where: { threadId }, data: { mockSkipReason: 'unsupported', mockSkipSetSha256: sha256 } });
 
     expect((await detail()).map((row) => [row.mocksAhead, row.mockSkipReason])).toEqual([[false, 'unsupported'], [false, 'unsupported']]);
@@ -191,5 +203,92 @@ describeIntegration('fleet mock publish set (PG)', () => {
     await archive().expect(409);
     await markPublished();
     await archive().expect(200);
+  });
+
+  it('narrowing a mock to one repository empties the other set and leaves that worktree ahead', async () => {
+    const { mockId } = await publish('Inbox row', page('one'));
+    await approve(mockId, 1);
+    await markPublished();
+
+    await setTargets(mockId, [world.repoId]);
+
+    expect(await digestOf(world.repoId)).not.toBe(EMPTY_MOCK_SET_SHA256);
+    expect(await digestOf(secondRepoId)).toBe(EMPTY_MOCK_SET_SHA256);
+    expect(flags(await detail())).toEqual([[false, false], [true, true]]);
+    expect(flags(await listed())).toEqual([[false, false], [true, true]]);
+
+    await setTargets(mockId, []);
+    expect(flags(await detail())).toEqual(LEVEL);
+  });
+
+  it('moves the default to the worktree whose spec says the UI changes', async () => {
+    const { mockId } = await publish('Inbox row', page('one'));
+    await approve(mockId, 1);
+    expect(flags(await detail())).toEqual(AHEAD);
+
+    await declare(world.repoId, 'changes');
+
+    expect(await digestOf(secondRepoId)).toBe(EMPTY_MOCK_SET_SHA256);
+    expect(flags(await detail())).toEqual([[true, true], [false, false]]);
+    expect(flags(await listed())).toEqual([[true, true], [false, false]]);
+
+    await declare(secondRepoId, 'changes');
+    expect(flags(await detail())).toEqual(AHEAD);
+  });
+
+  it('judges each of two worktrees holding different sets by its own set', async () => {
+    const shared = await publish('Inbox row', page('shared'));
+    const onlyFirst = await publish('Zed panel', page('first'));
+    await approve(shared.mockId, 1);
+    await approve(onlyFirst.mockId, 1);
+    await setTargets(onlyFirst.mockId, [world.repoId]);
+    expect(await digestOf(world.repoId)).not.toBe(await digestOf(secondRepoId));
+    await markPublished();
+    expect(flags(await detail())).toEqual(LEVEL);
+
+    await publish('Zed panel', page('first, again'), onlyFirst.mockId);
+    await approve(onlyFirst.mockId, 2);
+    const archive = () => request(server).post(`/api/projects/web/threads/${threadId}/archive`).set(auth());
+
+    expect(flags(await detail())).toEqual([[true, true], [false, false]]);
+    expect(flags(await listed())).toEqual([[true, true], [false, false]]);
+    await archive().expect(409);
+
+    // A skip of the first worktree's set is answered there and nowhere else.
+    await prisma.threadWorktree.updateMany({
+      where: { threadId, repoId: world.repoId },
+      data: { mockSkipReason: 'fetch_failed', mockSkipSetSha256: await digestOf(world.repoId) },
+    });
+    expect((await detail()).map((row) => row.mockSkipReason)).toEqual(['fetch_failed', null]);
+
+    // Read mode publishes only for a worktree with mocks to carry: the second is level, the first is worth a retry.
+    const { runnerId } = await enrollRunner(server, world.tokens.root, `mock-set-runner-${threads}`);
+    await prisma.runner.update({
+      where: { id: runnerId },
+      data: { protocolVersion: 4, lastSeenAt: new Date(), enabled: true, capabilities: { threadWrite: true, threadMocks: true } },
+    });
+    await prisma.chatThread.update({ where: { id: threadId }, data: { mode: 'read', runnerId } });
+    const publishThread = (repoId: string) =>
+      request(server).post(`/api/projects/web/threads/${threadId}/publish`).set(auth()).send({ repoId });
+    const refused = await publishThread(secondRepoId).expect(409);
+    expect(JSON.stringify(refused.body)).toContain('nothing to publish');
+    await publishThread(world.repoId).expect(200);
+
+    await markPublished();
+    expect(flags(await detail())).toEqual(LEVEL);
+    await archive().expect(200);
+  });
+
+  it('applies the default again once the only named worktree is removed', async () => {
+    const { mockId } = await publish('Inbox row', page('one'));
+    await approve(mockId, 1);
+    await setTargets(mockId, [secondRepoId]);
+    expect(await digestOf(world.repoId)).toBe(EMPTY_MOCK_SET_SHA256);
+
+    await prisma.threadWorktree.updateMany({ where: { threadId, repoId: secondRepoId }, data: { removedAt: new Date() } });
+
+    expect(await digestOf(world.repoId)).not.toBe(EMPTY_MOCK_SET_SHA256);
+    expect(flags(await detail())).toEqual([[true, true], [false, false]]);
+    await expect(setTargets(mockId, [secondRepoId])).rejects.toMatchObject({ prefix: 'mocks.targetInvalid' });
   });
 });

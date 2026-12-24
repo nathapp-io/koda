@@ -222,7 +222,8 @@ describeDb('PrismaFleetFlowStepRepository (PG)', () => {
     const created = await flowRepo.create({
       projectId, repoId, entry: 'NAX', createdByType: 'USER', createdById: creatorId,
       branch: `branch-${crypto.randomUUID()}`, specSha: 'sha-create', reviewerRole: 'reviewer',
-      supervisorRole: 'supervisor', costCapUsd: '10', features: [{ feature: 'f', specPath: 'spec.md', dependsOn: [] }],
+      supervisorRole: 'supervisor', costCapUsd: '10', uiMockGap: null, uiMockGapAcked: false,
+      features: [{ feature: 'f', specPath: 'spec.md', dependsOn: [], mockPaths: [] }],
     });
     expect(created.setSha).toBe(created.specSha);
     await flowRepo.updateSha(created.id, 'sha4');

@@ -109,6 +109,7 @@ describe('FleetFlowBundleCommand', () => {
           { repoId: 'r2', specSha: SHA_R2, costCapUsd: '5' },
         ],
         roles: ROLES,
+        ackNoMock: false,
       },
     });
     const persisted: unknown = JSON.parse(JSON.stringify(parsed));
@@ -165,6 +166,7 @@ describe('FleetFlowBundleCommand', () => {
     })).toEqual({
       repos: [{ repoId: 'r1', specSha: SHA_R1, costCapUsd: '10.5' }],
       roles: ROLES,
+      ackNoMock: false,
     });
   });
 
@@ -201,6 +203,7 @@ describe('FleetFlowBundleCommand', () => {
         { repoId: 'r2', specSha: SHA_R2, costCapUsd: '5' },
       ],
       roles: ROLES,
+      ackNoMock: false,
     }, { type: 'USER', id: 'owner-1' }, { approverId: 'owner-1', requestId: null });
   });
 
@@ -238,5 +241,25 @@ describe('FleetFlowBundleCommand', () => {
     await expect(runWithActionContext({ actor: { type: 'USER', id: 'owner-1' }, origin: 'rest' }, () => command.execute(input)))
       .rejects.toThrow(/approving principal/i);
     expect(bundle.start).not.toHaveBeenCalled();
+  });
+});
+
+describe('parseFlowBundleInput ackNoMock', () => {
+  const body = (over: Record<string, unknown>) => ({
+    repos: [{ repoId: 'r1', specSha: SHA_R1, costCapUsd: 10 }], roles: ROLES, ...over,
+  });
+
+  it.each([[{}, false], [{ ackNoMock: false }, false], [{ ackNoMock: true }, true]])('reads %j as %s', (over, expected) => {
+    expect(parseFlowBundleInput(body(over)).ackNoMock).toBe(expected);
+  });
+
+  it.each(['true', 1, null])('refuses a non-boolean %j', (ackNoMock) => {
+    expect(() => parseFlowBundleInput(body({ ackNoMock }))).toThrow(ValidationAppException);
+  });
+
+  it('keeps the flag through the replay of a frozen request', () => {
+    const parsed = parseFlowBundleInput(body({ ackNoMock: true }));
+
+    expect(parseFlowBundleInput(parsed).ackNoMock).toBe(true);
   });
 });

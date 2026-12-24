@@ -104,7 +104,7 @@ describeDb('nax flow entry endpoint', () => {
     const row = await db.fleetFlow.findUniqueOrThrow({ where: { id: original.id } });
     const service = app.get(FleetFlowsService);
     const create = vi.spyOn(service, 'create').mockResolvedValue({ approvalRequestId: row.approvalRequestId, flow: {
-      ...row, entry: 'NAX', state: 'PENDING', createdByType: 'AGENT', approvalMode: null, stopReason: null, costCapUsd: row.costCapUsd.toString(), spentUsd: row.spentUsd.toString(), features: features.map((feature, position) => ({ ...feature, id: `stub-${position}`, flowId: row.id, position, state: 'PENDING', currentStep: null, prNumber: null })),
+      ...row, entry: 'NAX', state: 'PENDING', createdByType: 'AGENT', approvalMode: null, stopReason: null, costCapUsd: row.costCapUsd.toString(), spentUsd: row.spentUsd.toString(), features: features.map((feature, position) => ({ ...feature, id: `stub-${position}`, flowId: row.id, position, state: 'PENDING', currentStep: null, prNumber: null, mockRefsMissing: [], mockPaths: [] })), uiMockGap: null,
     } });
     await post({ ...input, repoId: world.foreignRepoId, projectId: world.opsProjectId, createdBy: { type: 'USER', id: world.ids.root } }).expect(201);
     expect(create).toHaveBeenCalledOnce();

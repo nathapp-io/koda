@@ -15,13 +15,13 @@ import { flowStateDotClass } from '~/lib/fleet-flows'
 
 const feature = (over: Partial<FleetFlowFeatureDto> = {}): FleetFlowFeatureDto => ({
   feature: 'f1', specPath: 'docs/f1.md', branch: null, dependsOn: [], state: 'PENDING', currentStep: null,
-  prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null, ...over,
+  prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null, mockPaths: [], mockRefsMissing: [], ...over,
 })
 
 const flow = (over: Partial<FleetFlowDto> = {}): FleetFlowDto => ({
   id: 'flow1', projectId: 'p1', repoId: 'r1', threadId: null, entry: 'NAX', createdBy: { type: 'USER', id: 'u1' },
   branch: 'flow/branch', specSha: 'sha', pinnedRunnerId: null, roles: { reviewer: 'reviewer', supervisor: 'supervisor' },
-  costCapUsd: '10.0000', spentUsd: '0.0000', state: 'RUNNING', approval: null, stopReason: null, stopDetail: null,
+  costCapUsd: '10.0000', spentUsd: '0.0000', state: 'RUNNING', approval: null, uiMockGap: null, uiMockGapAcked: false, stopReason: null, stopDetail: null,
   endedAt: null, createdAt: '2026-11-09T00:00:00.000Z', features: [], url: '/p/flows/flow1', ...over,
 })
 

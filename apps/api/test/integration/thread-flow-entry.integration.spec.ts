@@ -72,7 +72,7 @@ describeDb('thread fleet flow entry endpoint', () => {
 
   afterAll(async () => { await app?.close(); });
 
-  const post = (id = threadId, token = world.tokens.dev, body = input) =>
+  const post = (id = threadId, token = world.tokens.dev, body: typeof input & { ackNoMock?: boolean } = input) =>
     request(app.getHttpServer()).post(`/api/projects/${slug}/threads/${id}/flows`).set({ Authorization: `Bearer ${token}` }).send(body);
 
   beforeEach(async () => {
@@ -140,6 +140,24 @@ describeDb('thread fleet flow entry endpoint', () => {
     expect(await db.approvalRequest.count()).toBe(1);
   });
 
+  it('mock-flow-checks: the single-flow route records the gap and the acknowledgement', async () => {
+    const specSha256 = 'a'.repeat(64);
+    await db.threadWorktree.updateMany({
+      where: { threadId }, data: { publishedSpecSha256: specSha256, latestSpecSha256: specSha256, latestSpecUiImpact: 'changes' },
+    });
+    try {
+      const flow = data<FleetFlowDto>(await post(threadId, world.tokens.dev, { ...input, ackNoMock: true }).expect(201));
+
+      expect(flow).toMatchObject({ uiMockGap: 'changes', uiMockGapAcked: true, features: [{ mockPaths: [] }] });
+      expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } }))
+        .toMatchObject({ uiMockGap: 'changes', uiMockGapAcked: true });
+    } finally {
+      await db.threadWorktree.updateMany({
+        where: { threadId }, data: { publishedSpecSha256: null, latestSpecSha256: null, latestSpecUiImpact: null },
+      });
+    }
+  });
+
   it('AC-2: the HTTP route calls the stubbed create once with pinned ids and parsed features, roles, cap and caller', async () => {
     const now = new Date();
     const result: CreatedFlow = { approvalRequestId: null, flow: {
@@ -147,7 +165,7 @@ describeDb('thread fleet flow entry endpoint', () => {
       createdByType: 'USER', createdById: world.ids.dev, branch: 'feat/flow-x', specSha: sha, pinnedRunnerId: runnerId,
       reviewerRole: input.roles.reviewer, supervisorRole: input.roles.supervisor, costCapUsd: '25', spentUsd: '0',
       state: 'PENDING', approvalMode: null, approverId: null, approvedAt: null, approvalRequestId: null,
-      stopReason: null, endedAt: null, createdAt: now, updatedAt: now, features: [],
+      stopReason: null, uiMockGap: null, uiMockGapAcked: false, endedAt: null, createdAt: now, updatedAt: now, features: [],
     } };
     const create = vi.spyOn(app.get(FleetFlowsService), 'create').mockResolvedValue(result);
     try {
@@ -156,7 +174,7 @@ describeDb('thread fleet flow entry endpoint', () => {
       const response = await post(threadId, world.tokens.dev, body).expect(201);
       expect(data<FleetFlowDto>(response).id).toBe('stub-flow');
       expect(create).toHaveBeenCalledOnce();
-      expect(create).toHaveBeenCalledWith({ entry: 'THREAD', threadId, features: parsedFeatures, roles: input.roles, costCapUsd: '25' },
+      expect(create).toHaveBeenCalledWith({ entry: 'THREAD', threadId, features: parsedFeatures, roles: input.roles, costCapUsd: '25', ackNoMock: false },
         { type: 'USER', id: world.ids.dev }, { projectId: world.projectId });
       await expectNoFlowWrites();
     } finally { create.mockRestore(); }
@@ -237,7 +255,7 @@ describeDb('thread fleet flow entry endpoint', () => {
         .set({ Authorization: `Bearer ${world.tokens.root}` }).send({ decision: 'approve' }).expect(200);
       expect(data<{ status: string }>(decision).status).toBe('executed');
       expect(create).toHaveBeenCalledOnce();
-      expect(create).toHaveBeenCalledWith({ entry: 'THREAD', threadId, features: parsedFeatures, roles: input.roles, costCapUsd: '25' },
+      expect(create).toHaveBeenCalledWith({ entry: 'THREAD', threadId, features: parsedFeatures, roles: input.roles, costCapUsd: '25', ackNoMock: false },
         { type: 'AGENT', id: agent.id }, { projectId: world.projectId });
       const flows = await db.fleetFlow.findMany();
       expect(flows).toHaveLength(1);

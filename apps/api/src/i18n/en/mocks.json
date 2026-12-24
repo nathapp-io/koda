@@ -8,6 +8,7 @@
   "editFailed": { "400": "Mock edit {index} could not be applied: {reason}" },
   "notThisThread": { "409": "This mock belongs to another thread" },
   "titleInvalid": { "400": "A mock title is one line of 1 to 120 characters" },
+  "targetInvalid": { "400": "A target must be a repository this thread is working in: at most 10, each named once" },
   "archived": { "409": "Mock is archived" },
   "tooMany": { "409": "This thread has too many active mocks" },
   "commentNotFound": { "404": "Comment not found" },

@@ -41,7 +41,7 @@ const factory = new Function('Vue', 'veeValidate', 'veeZod', 'zod', 'mocks', 'us
 const component = factory(Vue, { useForm }, { toTypedSchema }, { z }, mocks, () => ({ t: (key: string) => key }), () => ({ success() {}, error() {} }))
 const app = Vue.createApp(component, {
   slug: 'web', flowId: 'flow-1',
-  feature: { feature: 'feature-1', questionsJobId: 'job-1', questions: [{ id: 'q1', question: 'First?' }, { id: 'q2', question: 'Second?' }], answeredAt: null },
+  feature: { feature: 'feature-1', questionsJobId: 'job-1', questions: [{ id: 'q1', question: 'First?' }, { id: 'q2', question: 'Second?' }], answeredAt: null, mockPaths: [], mockRefsMissing: [] },
 })
 // Nuxt's type augmentation declares these global properties as read-only, so the harness assigns
 // them through a mutable view of `globalProperties`.

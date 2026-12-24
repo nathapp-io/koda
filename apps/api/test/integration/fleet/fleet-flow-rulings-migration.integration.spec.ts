@@ -41,6 +41,9 @@ describeDb('fleet flow rulings migration (PG)', () => {
     // The generated client selects the later handoff scalars (`handoff`, `handoffRecord`) too, so apply
     // their migration before the client reads; assertions remain scoped to the rulings migration.
     await applyMigration(scratch.db, '20261217090000_fleet_flow_handoff');
+    // And the flow mock gap scalars (`uiMockGap`, `uiMockGapAcked`, `mockPaths`) the client selects.
+    await applyMigration(scratch.db, '20270210090000_flow_mock_gap');
+    await applyMigration(scratch.db, '20270211090000_flow_mock_refs');
 
     const columns = await scratch.db.$queryRaw<Array<{ column_name: string; is_nullable: string; data_type: string }>>`
       SELECT column_name, is_nullable, data_type FROM information_schema.columns

@@ -15,7 +15,7 @@ const thread = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
 // thread-grow-in-place US-014: the bar takes the worktree row it acts on, which carries the written paths it counts.
 const worktree = (over: Record<string, unknown> = {}): ThreadWorktreeDto => ({
   id: 'tw1', threadId: 't', repoId: 'r1', repo: 'acme/app', feature: 'f', baseRef: 'main', specPath: 'spec.md',
-  writtenPaths: ['a.md'], publishedSha: null, mocksAhead: false, mockSkipReason: null, specPublished: true, lastWrite: null, stale: false, prUrl: null,
+  writtenPaths: ['a.md'], publishedSha: null, mocksAhead: false, mockSkipReason: null, uiMockGap: null, latestSpecUiImpact: null, specPublished: true, lastWrite: null, stale: false, prUrl: null,
   prNumber: null, prError: null, prReviewJobId: null, prReviewError: null, handoff: { plan: null, run: null }, ...over,
 })
 

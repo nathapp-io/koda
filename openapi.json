@@ -18966,6 +18966,72 @@
         ]
       }
     },
+    "/api/projects/{slug}/mocks/{mockId}/targets": {
+      "put": {
+        "operationId": "MockManageController_setTargets",
+        "parameters": [
+          {
+            "name": "mockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMockTargetsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "mocks.targetInvalid, or a malformed request"
+          },
+          "403": {
+            "description": "Project membership or mock.manage is missing, or an own-row holder did not create the thread"
+          },
+          "404": {
+            "description": "mocks.notFound"
+          },
+          "409": {
+            "description": "mocks.archived"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the repositories of its thread a mock is published to (mock.manage)",
+        "tags": [
+          "fleet mocks"
+        ]
+      }
+    },
     "/api/projects/{slug}/mocks/{mockId}/archive": {
       "post": {
         "operationId": "MockManageController_archive",
@@ -19650,6 +19716,9 @@
                         "type": "string"
                       }
                     ]
+                  },
+                  "ackNoMock": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -19790,6 +19859,9 @@
                         "type": "string"
                       }
                     }
+                  },
+                  "ackNoMock": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -31752,6 +31824,15 @@
             "nullable": true,
             "description": "Lowercase hex SHA-256 of the newest uploaded draft; null before the first upload"
           },
+          "latestSpecUiImpact": {
+            "enum": [
+              "none",
+              "changes"
+            ],
+            "type": "string",
+            "nullable": true,
+            "description": "What the newest uploaded draft declares on its `UI impact:` line; null without one, or before the first upload"
+          },
           "publishedSpecSha256": {
             "type": "string",
             "nullable": true,
@@ -31814,6 +31895,15 @@
             "nullable": true,
             "description": "Why the last publish left the mocks out; null unless the skipped set is still the current one"
           },
+          "uiMockGap": {
+            "enum": [
+              "changes",
+              "undeclared"
+            ],
+            "type": "string",
+            "nullable": true,
+            "description": "The notice before a flow start: the published spec changes UI (`changes`) or does not say (`undeclared`) and no mock is committed; null when there is none"
+          },
           "removedAt": {
             "type": "string",
             "nullable": true,
@@ -31852,6 +31942,7 @@
           "stale",
           "latestSpecVersion",
           "latestSpecSha256",
+          "latestSpecUiImpact",
           "publishedSpecSha256",
           "prUrl",
           "prNumber",
@@ -31862,6 +31953,7 @@
           "unpublished",
           "mocksAhead",
           "mockSkipReason",
+          "uiMockGap",
           "removedAt",
           "removedReason",
           "createdAt",
@@ -35348,6 +35440,13 @@
               }
             ]
           },
+          "targetRepoIds": {
+            "description": "The repositories the mock is aimed at; empty for the default",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "versions": {
             "description": "Newest first",
             "type": "array",
@@ -35380,6 +35479,7 @@
           "approvedVersion",
           "approvedAt",
           "approvedBy",
+          "targetRepoIds",
           "versions",
           "openComments",
           "unsentComments",
@@ -35741,6 +35841,21 @@
         },
         "required": [
           "title"
+        ]
+      },
+      "SetMockTargetsDto": {
+        "type": "object",
+        "properties": {
+          "repoIds": {
+            "description": "At most 10 repositories of live worktrees of the thread; empty for the default",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "repoIds"
         ]
       },
       "KnowledgeRepoStateDto": {
@@ -36213,13 +36328,29 @@
           "answeredAt": {
             "type": "string",
             "nullable": true
+          },
+          "mockPaths": {
+            "description": "The mock files committed for this feature when the flow was created",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mockRefsMissing": {
+            "description": "Committed mocks the spec names that the PRD no longer does, as found by the latest check that completed; a failed later check keeps the previous list; cleared when the flow's mock record is refreshed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
           "feature",
           "specPath",
           "dependsOn",
-          "state"
+          "state",
+          "mockPaths",
+          "mockRefsMissing"
         ]
       },
       "FleetFlowDto": {
@@ -36290,6 +36421,19 @@
               }
             ]
           },
+          "uiMockGap": {
+            "enum": [
+              "changes",
+              "undeclared"
+            ],
+            "type": "string",
+            "nullable": true,
+            "description": "The flow started for a spec that changes UI, or does not say, with no committed mock"
+          },
+          "uiMockGapAcked": {
+            "type": "boolean",
+            "description": "The caller sent the acknowledgement of that notice"
+          },
           "stopReason": {
             "type": "string",
             "nullable": true
@@ -36328,6 +36472,8 @@
           "costCapUsd",
           "spentUsd",
           "state",
+          "uiMockGap",
+          "uiMockGapAcked",
           "createdAt",
           "features",
           "url"

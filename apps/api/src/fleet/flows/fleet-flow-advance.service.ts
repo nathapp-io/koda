@@ -36,6 +36,7 @@ import { mayDispatch } from '../schedules/schedule-access';
 import { PermissionService } from '../../permissions/permission.service';
 import type { PrincipalRef } from '../../permissions/permissions.types';
 import { FleetFlowsService } from './fleet-flows.service';
+import { FlowMockRefsService } from './flow-mock-refs.service';
 import { GitHubAppClient } from '../git-broker/github-app-client';
 import { GitLabRepoCredentials } from '../git-broker/gitlab-repo-credentials';
 import { GitLabAccessChecker } from '../git-broker/gitlab-access-checker';
@@ -65,6 +66,11 @@ interface DispatchPass<A extends FlowPassAction = FlowPassAction> {
   plan: FleetJobRecord | null;
   remainingCapUsd: string;
   rule?: { ref: string; prNumber: number; items: FlowOpenItem[]; guidance: FlowRuleGuidance | null };
+  /**
+   * mock-flow-checks: set on the RUN that follows a PRD review whose edits were not applied: the head it builds
+   * from. A review with edits is checked where the edits are recorded.
+   */
+  reviewedPrdSha?: string;
 }
 
 /** Decide under parent/flow locks, dispatch or apply calls outside a transaction, then re-lock to record progress. */
@@ -92,6 +98,7 @@ export class FleetFlowAdvanceService {
     private readonly rulings: FleetPrRulingsService,
     private readonly gitlabCredentials: GitLabRepoCredentials,
     private readonly gitlab: GitLabAccessChecker,
+    private readonly mockRefs: FlowMockRefsService,
   ) {}
 
   async stopFailedFlow(flowId: string, detail: string, now: Date): Promise<boolean> {
@@ -168,6 +175,8 @@ export class FleetFlowAdvanceService {
     }
     await this.recordDispatched(flow, jobId, now, (current) =>
       this.recordStep(current, feature.id, action.step, jobId, action.pr?.number, action.accepted));
+    // mock-flow-checks: after the record committed, so the forge read holds up neither it nor the RUN.
+    if (pass.reviewedPrdSha) await this.mockRefs.checkMockRefs(flow, feature, pass.reviewedPrdSha);
   }
 
   /**
@@ -400,7 +409,7 @@ export class FleetFlowAdvanceService {
       await this.writeStop(flow, feature, 'calls_failed', `PRD_REVIEW edits: ${outcome.detail}`, now);
       return;
     }
-    await this.txManager.run(async () => {
+    const builtSha = await this.txManager.run(async () => {
       const current = await this.lockLive(flow);
       if (!current) return;
       if (outcome.kind === 'stale') {
@@ -421,7 +430,10 @@ export class FleetFlowAdvanceService {
         refused: outcome.refused,
         accepted: action.accepted.map((finding) => truncateFlowText(safeFlowJsonText(finding.summary), FLOW_CALL_TEXT_MAX)),
       });
+      return outcome.kind === 'committed' ? outcome.sha : expectedHead;
     });
+    // mock-flow-checks: the PRD the RUN will build from, read only after the edits are recorded.
+    if (builtSha) await this.mockRefs.checkMockRefs(flow, feature, builtSha);
   }
 
   /**
@@ -554,8 +566,9 @@ export class FleetFlowAdvanceService {
   ): Promise<string> {
     const { flow, feature, action, plan } = pass;
     const setSpecPaths = action.step === 'SPEC_REVIEW' ? this.setSpecPaths(flow) : undefined;
+    const specText = action.step === 'PRD_REVIEW' ? await this.mockSpecText(flow, feature) : null;
     const body = buildStepDispatch({
-      flow, feature, step: action.step,
+      flow, feature, step: action.step, specText,
       // US-006: a handoff feature runs against the head the chat run published, not a PLAN branch.
       ...(feature.handoff === true ? { handoff: true } : {}),
       // The set review covers every spec of the flow at once, in position order.
@@ -573,6 +586,15 @@ export class FleetFlowAdvanceService {
       ...(fence !== undefined ? { fence } : {}),
     });
     return result.job.id;
+  }
+
+  /**
+   * mock-flow-checks: the published spec a PRD review's mock paths are checked against. Only a thread flow has one
+   * stored here, and it is read only when the feature has mocks.
+   */
+  private async mockSpecText(flow: FleetFlowRecord, feature: FleetFlowFeatureRecord): Promise<string | null> {
+    if (flow.entry !== 'THREAD' || flow.threadId === null || feature.mockPaths.length === 0) return null;
+    return this.threads.publishedSpecContent(flow.threadId, flow.repoId);
   }
 
   /** The spec paths of the flow's set, in position order; a flow of one spec has no set. */
@@ -870,7 +892,12 @@ export class FleetFlowAdvanceService {
           guidance,
         };
       }
-      return { flow: current, feature, action, plan, remainingCapUsd: remaining, ...(rule ? { rule } : {}) };
+      const reviewedPrdSha = action.step === 'RUN' && job?.flowStep === 'PRD_REVIEW' && feature.prdEditsJobId !== job.id
+        ? plan?.resultSha : null;
+      return {
+        flow: current, feature, action, plan, remainingCapUsd: remaining, ...(rule ? { rule } : {}),
+        ...(reviewedPrdSha ? { reviewedPrdSha } : {}),
+      };
     });
   }
 

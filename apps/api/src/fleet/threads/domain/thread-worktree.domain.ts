@@ -1,8 +1,10 @@
 import type { Prisma } from '../../../generated/prisma/client';
 import type { ThreadSpecRefusalReason } from '@nathapp/fleet-protocol';
 import type { WorktreeRemovalReason } from '../../common/protocol';
+import { mockCommitted, uiMockGapOf, type UiMockGap } from '../../flows/flow-mock-gap';
 import { mocksAhead } from '../../mocks/mock-set';
 import type { ChatThreadHandoff, ThreadWriteResult } from './chat-thread.domain';
+import { toSpecUiImpact, type SpecUiImpact } from './spec-ui-impact';
 
 /**
  * thread-grow-in-place US-002: one checkout of a thread — `feat/<feature>` of one repository of the thread's project.
@@ -45,6 +47,8 @@ export interface ThreadWorktreeRecord {
    */
   latestSpecVersion: number | null;
   latestSpecSha256: string | null;
+  /** What that draft's `UI impact:` line declares; null without one, and before the first upload. */
+  latestSpecUiImpact: SpecUiImpact | null;
   /**
    * thread-spec-panel-flow US-003: the SHA-256 of the spec the last publish committed, as the runner reported it on
    * its `published` line, or null when that publish had no committed spec.
@@ -78,6 +82,12 @@ export interface ThreadWorktreeRecord {
    * already the published one.
    */
   mockSkipReason: string | null;
+  /**
+   * mock-flow-checks: the published spec may change UI and no mock is committed; null when there is no notice. Can be
+   * wrong where the published draft's UI impact was not looked up (records mapped with the default): while the newest
+   * draft is not the published one, such a read takes the published spec as undeclared.
+   */
+  uiMockGap: UiMockGap | null;
   specRefusal: { reason: ThreadSpecRefusalReason; bytes: number | null; at: string } | null;
   createdAt: Date;
   updatedAt: Date;
@@ -105,6 +115,8 @@ export interface ThreadWorktreeRow {
   prReviewError: string | null;
   latestSpecVersion: number | null;
   latestSpecSha256: string | null;
+  /** The column is a plain string; `mapThreadWorktree` narrows it. */
+  latestSpecUiImpact: string | null;
   publishedSpecSha256: string | null;
   /** mock-publish: the mock set the last publish wrote, and the set a publish left out and why. */
   publishedMockSetSha256: string | null;
@@ -134,12 +146,12 @@ export type WorktreeUnpublishedFields = Pick<
 /**
  * worktree-cleanup US-005: the archive warning's rule (rule 2). A checkout holds *unpublished work* when it is still
  * live and the owner has written into it (`writtenPaths` is not empty) or its newest uploaded draft is not the
- * published spec (`latestSpecSha256` set and different from `publishedSpecSha256`), or (mock-publish) the thread's
- * mock set is ahead of it. A removed row is history and never counts, so archiving a thread whose worktrees the
+ * published spec (`latestSpecSha256` set and different from `publishedSpecSha256`), or (mock-publish) its mock set
+ * is ahead of it. A removed row is history and never counts, so archiving a thread whose worktrees the
  * runner already cleaned up is never refused.
  *
  * The grouping is the rule itself: `removedAt is null AND (written paths OR a non-null differing latest hash OR mocks
- * ahead)`. `currentMockSet` is the digest of the thread's mock set, or null where it was not read.
+ * ahead)`. `currentMockSet` is the digest of the worktree's mock set, or null where it was not read.
  */
 export function worktreeHasUnpublishedWork(row: WorktreeUnpublishedFields, currentMockSet: string | null): boolean {
   if ((row.removedAt ?? null) !== null) return false;
@@ -151,11 +163,38 @@ export function worktreeHasUnpublishedWork(row: WorktreeUnpublishedFields, curre
     || (currentMockSet !== null && mocksAhead(currentMockSet, row));
 }
 
+/** The columns that say which spec was published and which draft is newest. */
+type PublishedSpecFields = Pick<
+  ThreadWorktreeRow,
+  'specPublished' | 'publishedSpecSha256' | 'latestSpecSha256' | 'removedAt'
+>;
+
+/**
+ * mock-flow-checks: whether the published spec's UI impact is on a stored draft other than the newest one, so the
+ * worktree columns cannot answer it and the caller has to look that draft up.
+ */
+export function needsPublishedSpecLookup(row: PublishedSpecFields): boolean {
+  return !row.removedAt && row.specPublished
+    && (row.publishedSpecSha256 ?? null) !== null && row.publishedSpecSha256 !== row.latestSpecSha256;
+}
+
+/** mock-flow-checks: the notice for a flow started on this worktree now; null without a published spec. */
+function uiMockGapFor(row: ThreadWorktreeRow, lookedUp: SpecUiImpact | null): UiMockGap | null {
+  if (row.removedAt || !row.specPublished) return null;
+  const sha = row.publishedSpecSha256 ?? null;
+  const uiImpact = sha !== null && sha === row.latestSpecSha256 ? toSpecUiImpact(row.latestSpecUiImpact) : lookedUp;
+  return uiMockGapOf({ uiImpact, mockCommitted: mockCommitted(row) });
+}
+
 /**
  * One stored worktree as the API answers it. Synchronous by design: every thread read loads its worktrees in the
  * same query (`THREAD_WITH_WORKTREES`), so mapping a thread never issues another read and the list is not N+1.
  */
-export function mapThreadWorktree(row: ThreadWorktreeRow, currentMockSet: string | null): ThreadWorktreeRecord {
+export function mapThreadWorktree(
+  row: ThreadWorktreeRow,
+  currentMockSet: string | null,
+  publishedUiImpact: SpecUiImpact | null = null,
+): ThreadWorktreeRecord {
   const {
     repo, lastWrite, removedAt: storedRemovedAt, removedReason: storedRemovedReason,
     specRefusalReason: storedSpecRefusalReason, specRefusalBytes: storedSpecRefusalBytes,
@@ -176,6 +215,7 @@ export function mapThreadWorktree(row: ThreadWorktreeRow, currentMockSet: string
       : null;
   return {
     ...rest,
+    latestSpecUiImpact: toSpecUiImpact(rest.latestSpecUiImpact),
     repo: repo ? `${repo.owner}/${repo.name}` : null,
     lastWrite: (lastWrite as ThreadWriteResult | null) ?? null,
     removedReason,
@@ -190,6 +230,7 @@ export function mapThreadWorktree(row: ThreadWorktreeRow, currentMockSet: string
     mockSkipReason: removedAt === null && currentMockSet !== null && mockSkipSetSha256 === currentMockSet
       && mocksAhead(currentMockSet, { publishedMockSetSha256, mockSkipSetSha256: null })
       ? mockSkipReason : null,
+    uiMockGap: uiMockGapFor(row, publishedUiImpact),
   };
 }
 

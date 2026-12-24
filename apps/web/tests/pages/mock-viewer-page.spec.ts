@@ -44,7 +44,7 @@ const mockDto = (versions: MockVersionDto[]): MockDto => ({
   id: 'm1', title: 'Inbox row', slug: 'inbox-row', status: 'ACTIVE', latestVersion: Math.max(...versions.map(entry => entry.version)),
   threadId: 'th1', ticketId: null, updatedAt: '2026-12-23T00:00:00.000Z', versions,
   openComments: 0, unsentComments: 0, threadArchived: false,
-  approvedVersion: null, approvedAt: null, approvedBy: null,
+  approvedVersion: null, approvedAt: null, approvedBy: null, targetRepoIds: [],
 })
 
 const htmlOf = (n: number): string => `<p>version ${n}</p>`
@@ -984,4 +984,80 @@ describe('mock viewer page: managing the mock', () => {
 
     expect(bodies[0]).toContain('and 2 comments.')
   })
+})
+
+describe('mock viewer page: target repositories', () => {
+  const thread = async () => ({
+    createdById: 'u1',
+    worktrees: [
+      { repoId: 'r1', repo: 'acme/api', removedAt: null },
+      { repoId: 'r2', repo: '<img src=x onerror=1>', removedAt: null },
+      { repoId: 'r3', repo: 'acme/old', removedAt: '2026-12-01T00:00:00.000Z' },
+    ],
+  })
+  const aimed = (targetRepoIds: string[]) => (): MockDto => ({ ...threeVersions(), targetRepoIds })
+
+  test('names the live targets under the title, as text', async () => {
+    const { app } = await mountPage({ dto: aimed(['r3', 'r2', 'r1']), getThread: thread })
+    expect(app.textOf(byTestId(app, 'mock-targets-line'))).toBe('Published to: acme/api, <img src=x onerror=1>')
+    expect(app.find('img')).toHaveLength(0)
+  })
+
+  test.each([
+    ['on the default', [], thread],
+    ['whose targets are all gone', ['r3'], thread],
+    ['whose thread cannot be read', ['r1'], async () => { throw apiError(403) }],
+  ])('has no line for a mock %s', async (_name, ids, getThread) => {
+    const { app } = await mountPage({ dto: aimed(ids), getThread })
+    expect(maybe(app, 'mock-targets-line')).toBeUndefined()
+  })
+
+  test('reads a mock from an older API, without the field, as on the default', async () => {
+    const older = (): MockDto => {
+      const { targetRepoIds: _omitted, ...rest } = threeVersions()
+      return rest
+    }
+    const { app } = await mountPage({ dto: older, permissions: ['mock.read', 'mock.manage'], getThread: thread })
+    expect(maybe(app, 'mock-viewer')).toBeDefined()
+    expect(maybe(app, 'mock-targets-line')).toBeUndefined()
+
+    await chooseFromMenu(app, 'mock-targets')
+    expect(byTestId(app, 'mock-targets-default').props.checked).toBe(true)
+    expect(maybe(app, 'mock-targets-gone')).toBeUndefined()
+  })
+
+  test('saves a choice from the menu and shows it after reading the mock again', async () => {
+    const page = await mountPage({ permissions: ['mock.read', 'mock.manage'], getThread: thread })
+    const { app, put, get, setDto } = page
+    put.mockImplementationOnce(async () => { setDto(aimed(['r1'])()); return {} })
+
+    await chooseFromMenu(app, 'mock-targets')
+    ;(byTestId(app, 'mock-target-r1').props.onChange as (event: unknown) => void)({ target: { checked: true } })
+    await flush()
+    ;(byTestId(app, 'mock-targets-form').props.onSubmit as (event: unknown) => void)({ preventDefault: () => undefined })
+    await flush()
+
+    expect(put).toHaveBeenCalledWith('/projects/acme/mocks/m1/targets', { repoIds: ['r1'] })
+    expect(app.textOf(byTestId(app, 'mock-targets-line'))).toBe('Published to: acme/api')
+    expect(get.mock.calls.filter(([path]) => path.includes('/threads/'))).toHaveLength(1)
+  })
+})
+
+test('reads the thread again after a target repository is refused', async () => {
+  const worktrees = [{ repoId: 'r1', repo: 'acme/api', removedAt: null }, { repoId: 'r2', repo: 'acme/web', removedAt: null }]
+  const { app, get, put } = await mountPage({
+    permissions: ['mock.read', 'mock.manage'], getThread: async () => ({ createdById: 'u1', worktrees }),
+  })
+  const threadReads = (): number => get.mock.calls.filter(([path]) => path === '/projects/acme/threads/th1').length
+  const before = threadReads()
+  put.mockRejectedValueOnce(new ApiError(400, 'A target must be a repository this thread is working in', undefined, 400))
+  ;(byTestId(app, 'mock-targets').props.onSelect as () => void)()
+  const menu = app.one('[data-stub="dropdown-menu-content"]')
+  ;(menu?.props.onCloseAutoFocus as (event: unknown) => void)({ preventDefault: () => undefined })
+  await flush()
+
+  ;(byTestId(app, 'mock-targets-form').props.onSubmit as (event: unknown) => void)({ preventDefault: () => undefined })
+  await flush()
+
+  expect(threadReads()).toBe(before + 1)
 })

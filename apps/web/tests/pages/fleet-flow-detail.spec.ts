@@ -14,13 +14,13 @@ const flow = (overrides: Partial<FleetFlowDto> = {}): FleetFlowDto => ({
   id: 'f-1', projectId: 'p-1', repoId: 'r-1', threadId: null, entry: 'THREAD',
   createdBy: { type: 'USER', id: 'creator' }, branch: 'feature/branch', specSha: 'sha', pinnedRunnerId: null,
   roles: { reviewer: 'review-model', supervisor: 'supervisor-model' }, costCapUsd: '10.0000', spentUsd: '2.5000',
-  state: 'RUNNING', approval: null, stopReason: null, stopDetail: null, endedAt: null,
+  state: 'RUNNING', approval: null, uiMockGap: null, uiMockGapAcked: false, stopReason: null, stopDetail: null, endedAt: null,
   createdAt: '2026-01-02T03:04:05.000Z', features: [], url: '/acme/flows/f-1', ...overrides,
 })
 const overview = (overrides: Partial<FleetFlowOverviewDto> = {}): FleetFlowOverviewDto => ({
   repo: null, ticketRef: null, jobs: [], truncated: false, unknownCostCount: 0, ...overrides,
 })
-const waitingFeature = { feature: 'US-1', specPath: 'a', branch: null, dependsOn: [], state: 'WAITING_ANSWER', currentStep: null, prNumber: null, questionsJobId: 'j1', questions: [{ id: 'q1', question: 'Q?' }], answers: null, answeredAt: null }
+const waitingFeature = { feature: 'US-1', specPath: 'a', branch: null, dependsOn: [], state: 'WAITING_ANSWER', currentStep: null, prNumber: null, questionsJobId: 'j1', questions: [{ id: 'q1', question: 'Q?' }], answers: null, answeredAt: null, mockPaths: [], mockRefsMissing: [] }
 
 type AnswerResult = { kind: 'done'; flow: FleetFlowDto } | { kind: 'pending'; request: { permissionKey: string } }
 
@@ -199,8 +199,8 @@ describe('fleet flow detail page (US-006)', () => {
 
   test('AC-1 renders feature sections in DTO order and AC-8 lists featureless jobs', async () => {
     const features = [
-      { feature: 'z-feature', specPath: 'z', branch: null, dependsOn: [], state: 'RUNNING', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null },
-      { feature: 'a-feature', specPath: 'a', branch: null, dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null },
+      { feature: 'z-feature', specPath: 'z', branch: null, dependsOn: [], state: 'RUNNING', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null, mockPaths: [], mockRefsMissing: [] },
+      { feature: 'a-feature', specPath: 'a', branch: null, dependsOn: [], state: 'PENDING', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null, mockPaths: [], mockRefsMissing: [] },
     ]
     const jobs = [
       { id: 'flow-job', feature: null, step: 'RUN', command: 'RUN', state: 'QUEUED', costUsd: '0.5', queuedAt: 'now', finishedAt: null },
@@ -216,7 +216,7 @@ describe('fleet flow detail page (US-006)', () => {
   })
 
   test('AC-9 omits Flow jobs when jobs are associated with features; AC-10 keeps features if overview fails', async () => {
-    const features = [{ feature: 'US-1', specPath: 'a', branch: null, dependsOn: [], state: 'RUNNING', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null }]
+    const features = [{ feature: 'US-1', specPath: 'a', branch: null, dependsOn: [], state: 'RUNNING', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null, mockPaths: [], mockRefsMissing: [] }]
     const associated = { id: 'j1', feature: 'US-1', step: null, command: 'RUN', state: 'QUEUED', costUsd: '0.5', queuedAt: 'now', finishedAt: null }
     const successful = await mountPage({ flow: flow({ features }), overview: overview({ jobs: [associated] }) })
     expect(successful.mounted.text()).not.toContain('fleet.flows.detail.flowJobs')

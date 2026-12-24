@@ -28,7 +28,7 @@ const worktree = (over: Partial<ThreadWorktreeDto> = {}): ThreadWorktreeDto => (
   baseRef: 'main',
   specPath: '.nax/features/f/spec.md',
   writtenPaths: [],
-  publishedSha: null, mocksAhead: false, mockSkipReason: null,
+  publishedSha: null, mocksAhead: false, mockSkipReason: null, uiMockGap: null, latestSpecUiImpact: null,
   specPublished: false,
   lastWrite: null,
   stale: false,
@@ -67,7 +67,7 @@ const thread = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
   activeJob: null,
   sendRefusal: null,
   writtenPaths: [],
-  publishedSha: null, mocksAhead: false, mockSkipReason: null,
+  publishedSha: null, mocksAhead: false, mockSkipReason: null, uiMockGap: null, latestSpecUiImpact: null,
   specPublished: false,
   lastWrite: null,
   handoff: { plan: null, run: null },
@@ -564,4 +564,30 @@ describe('mock-publish: the worktree row publishes a mock-only change', () => {
     expect(m.app.one('[data-testid="thread-action-publish"]', m.row(0))?.props.disabled).toBe(publishDisabled)
     m.app.unmount()
   })
+})
+
+describe('mock-flow-checks: the UI impact chip of a row', () => {
+  const chips = (latestSpecUiImpact: unknown): string[] => {
+    const { app } = mountStrip({ thread: thread({ worktrees: [worktree({ latestSpecUiImpact: latestSpecUiImpact as 'none' | null })] }) })
+    const texts = app.find('[data-testid="thread-worktree-ui-impact"]').map(node => app.textOf(node))
+    app.unmount()
+    return texts
+  }
+
+  test.each(['changes', 'none'])('shows no chip for %s on a removed worktree', (value) => {
+    const row = worktree({ latestSpecUiImpact: value as 'none' | 'changes', removedAt: '2026-12-01T00:00:00.000Z' })
+    const { app } = mountStrip({ thread: thread({ worktrees: [row] }) })
+    expect(app.one('[data-testid="thread-worktree-removed"]')).toBeDefined()
+    expect(app.find('[data-testid="thread-worktree-ui-impact"]')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test.each([['changes', 'UI: changes'], ['none', 'UI: none']])('shows %s as text', (value, text) => {
+    expect(chips(value)).toEqual([text])
+  })
+
+  test.each([['nothing is set', null], ['an older answer lacks the field', undefined], ['the value is newer than the page', 'maybe']])(
+    'shows no chip when %s', (_name, value) => {
+      expect(chips(value)).toEqual([])
+    })
 })

@@ -14,10 +14,12 @@ const translate = (key: string): string => {
   const value = localeValue(key)
   return typeof value === 'string' ? value : key
 }
+const interpolate = (key: string, named: Record<string, unknown> = {}): string =>
+  translate(key).replace(/\{(\w+)\}/g, (match, name: string) => name in named ? String(named[name]) : match)
 const hasTranslation = (key: string): boolean => typeof localeValue(key) === 'string'
 const flow = (overrides: Partial<FleetFlowDto> = {}): FleetFlowDto => ({
   id: 'flow-id', projectId: 'p', repoId: 'r', threadId: null, entry: 'THREAD', createdBy: { type: 'USER', id: 'u' }, branch: 'b', specSha: 'sha', pinnedRunnerId: null,
-  roles: { reviewer: 'reviewer', supervisor: 'supervisor' }, costCapUsd: '1', spentUsd: '0', state: 'COMPLETED', approval: null, stopReason: null, stopDetail: null, endedAt: null,
+  roles: { reviewer: 'reviewer', supervisor: 'supervisor' }, costCapUsd: '1', spentUsd: '0', state: 'COMPLETED', approval: null, uiMockGap: null, uiMockGapAcked: false, stopReason: null, stopDetail: null, endedAt: null,
   createdAt: '2026-01-02T03:04:05.000Z', features: [], url: '/', ...overrides,
 })
 const overview = (jobs: FleetFlowOverviewDto['jobs'] = []): FleetFlowOverviewDto => ({ repo: null, ticketRef: null, jobs, truncated: false, unknownCostCount: 0 })
@@ -26,7 +28,7 @@ const mountPage = async (current: FleetFlowDto, overviewValue = overview()) => {
   const mounted = mountSfc(webFile('pages', '[project]', 'flows', '[id].vue'), {
     globals: {
       useRoute: () => ({ params: { project: 'acme', id: current.id } }),
-      useI18n: () => ({ t: (key: string) => translate(key), te: hasTranslation }),
+      useI18n: () => ({ t: interpolate, te: hasTranslation }),
       useAppToast: () => ({ success: jest.fn(), error: jest.fn() }),
       useFleetFlows: () => ({ get: async () => current, overview: async () => overviewValue }),
       useProjectMemberNames: () => ({ load: async () => undefined, nameOf: () => null }),
@@ -55,7 +57,7 @@ describe('flow detail readable labels', () => {
     expect(valueAt(zh, 'fleet.flows.detail.id')?.trim()).toBeTruthy()
   })
   test('uses feature names as title, removes id from subtitle, and displays id/date details', async () => {
-    const { mounted, header } = await mountPage(flow({ features: [{ feature: 'f17-min3', specPath: '', branch: null, dependsOn: [], state: 'COMPLETED', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null }] }))
+    const { mounted, header } = await mountPage(flow({ features: [{ feature: 'f17-min3', specPath: '', branch: null, dependsOn: [], state: 'COMPLETED', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null, mockPaths: [], mockRefsMissing: [] }] }))
     expect(header.mock.calls[0]?.[0]).toMatchObject({ title: 'f17-min3', subtitle: expect.not.stringContaining('flow-id') })
     expect(mounted.text()).toContain(translate('fleet.flows.detail.id'))
     expect(mounted.text()).toContain('flow-id')
@@ -119,3 +121,48 @@ describe('R3-29: flow detail links the source thread, shows the id small and lab
   })
 })
 
+describe('mock-flow-checks: a flow without a committed approved mock', () => {
+  const feature = (currentStep: string | null): FleetFlowDto['features'][number] => ({
+    feature: 'f', specPath: '', branch: null, dependsOn: [], state: 'PENDING', currentStep, prNumber: null,
+    questionsJobId: null, questions: null, answers: null, answeredAt: null, mockPaths: [], mockRefsMissing: [],
+  })
+  const line = async (over: Partial<FleetFlowDto>) => {
+    const { mounted } = await mountPage(flow(over), overview([]))
+    const node = mounted.one('[data-testid="flow-mock-gap"]')
+    const text = node === undefined ? null : mounted.textOf(node)
+    expect(mounted.text()).toContain('flow-id')
+    mounted.unmount()
+    return text
+  }
+
+  const CHANGES = 'the spec changes UI'
+  const UNDECLARED = 'the spec does not say whether it changes UI'
+  const WITHOUT = `Without a committed approved mock: ${CHANGES}.`
+
+  test.each([
+    ['changes', false, WITHOUT],
+    ['changes', true, `Without a committed approved mock: ${CHANGES} (acknowledged when it was started).`],
+    ['undeclared', false, `Without a committed approved mock: ${UNDECLARED}.`],
+    ['undeclared', true, `Without a committed approved mock: ${UNDECLARED} (acknowledged when it was started).`],
+  ])('gap %s (acknowledged: %s) is said with its reason', async (uiMockGap, uiMockGapAcked, sentence) => {
+    expect(await line({ uiMockGap, uiMockGapAcked, state: 'RUNNING' })).toBe(sentence)
+  })
+
+  test.each(['STOPPED', 'PENDING', 'RUNNING'])('a %s flow shows the same line, whether or not a step ran', async (state) => {
+    expect(await line({ uiMockGap: 'changes', state, features: [feature(null)] })).toBe(WITHOUT)
+    expect(await line({ uiMockGap: 'changes', state, features: [feature('PLAN')] })).toBe(WITHOUT)
+  })
+
+  test.each([
+    ['no gap', { uiMockGap: null, uiMockGapAcked: false }],
+    ['a newer gap', { uiMockGap: 'a_newer_gap', uiMockGapAcked: true }],
+    ['an older answer without the fields', { uiMockGap: undefined, uiMockGapAcked: undefined }],
+  ])('says nothing for %s', async (_name, over) => {
+    expect(await line(over)).toBeNull()
+  })
+
+  test('has the wording in both locales', () => {
+    const keys = ['committed', 'refsMissing', 'without', 'withoutAcked', 'reason.changes', 'reason.undeclared']
+    for (const key of keys) expect(valueAt(zh, `fleet.flows.mocks.${key}`)?.trim()).toBeTruthy()
+  })
+})

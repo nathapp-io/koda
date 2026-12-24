@@ -13,7 +13,7 @@ import type { FlowStep } from '../../flows/flow-steps';
 
 export const FLEET_JOB_REPOSITORY = Symbol('FLEET_JOB_REPOSITORY');
 
-/** mock-publish: the thread's approved mocks and what the worktree a PUBLISH turn addresses last published. */
+/** mock-publish: the approved mocks of the worktree a PUBLISH turn addresses, and what it last published. */
 export interface PublishMockSource {
   approved: ThreadMockRef[];
   publishedMockSetSha256: string | null;

@@ -2,6 +2,7 @@ import { Prisma } from '../../generated/prisma/client';
 import type { DispatchFleetJobDto } from '../jobs/dto/dispatch-fleet-job.dto';
 import type { FlowStep } from './flow-steps';
 import { buildReviewTask } from './flow-steps';
+import { mockFactsBlock } from './flow-mock-facts';
 import { buildRuleTask, type FlowOpenItem, type FlowRuleGuidance } from './flow-rulings';
 
 const MIN_REMAINING_CAP_USD = new Prisma.Decimal('0.0001');
@@ -21,7 +22,12 @@ export interface BuildStepDispatchInput {
     pinnedRunnerId: string | null;
   };
   /** The feature the step runs for; its own branch wins over the flow branch once it has one. */
-  feature: { feature: string; specPath: string; branch?: string | null };
+  feature: { feature: string; specPath: string; branch?: string | null; mockPaths?: readonly string[] };
+  /**
+   * mock-flow-checks: the published spec of a thread flow, read to say which committed mocks it names. Only the
+   * PRD_REVIEW uses it, and its text never reaches the task.
+   */
+  specText?: string | null;
   /** Every spec path of the flow's set, in position order: a set review covers them all at once. */
   setSpecPaths?: string[];
   step: FlowStep;
@@ -63,6 +69,7 @@ export function buildStepDispatch(input: BuildStepDispatchInput): DispatchFleetJ
             prdEdits: input.prdEdits === true,
             // The set review covers every spec of the flow at once.
             ...(step === 'SPEC_REVIEW' && input.setSpecPaths !== undefined ? { setSpecPaths: input.setSpecPaths } : {}),
+            ...(step === 'PRD_REVIEW' ? { mockFacts: mockFactsBlock(feature.mockPaths ?? [], input.specText ?? null) } : {}),
           }),
           model: flow.reviewerRole,
         },

@@ -12,13 +12,46 @@ describe('thread-worktree domain mapping (US-002)', () => {
     stale: true, prUrl: 'https://github.com/acme/app/pull/7', prNumber: 7, prError: null,
     prRequestedById: 'U', prRequestedByType: 'USER', prReviewJobId: 'j2', prReviewError: null,
     // thread-spec-panel-flow US-002: a worktree with no uploaded draft and no published-spec hash.
-    latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+    latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
     // worktree-cleanup US-002: PR state and removal columns, unset on a live checkout.
     prState: null, removedAt: null, removedReason: null,
     // mock-publish: nothing published or skipped yet.
     publishedMockSetSha256: null, mockSkipReason: null, mockSkipSetSha256: null,
     createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     repo: { owner: 'acme', name: 'app' }, ...over,
+  });
+
+  it.each([
+    ['none', 'none'], ['changes', 'changes'], [null, null], ['maybe', null],
+  ])('answers a stored UI impact of %s as %s', (stored, expected) => {
+    expect(mapThreadWorktree(row({ latestSpecUiImpact: stored }), null).latestSpecUiImpact).toBe(expected);
+  });
+
+  describe('uiMockGap (mock-flow-checks)', () => {
+    const published = 'a'.repeat(64);
+    const spec = (over: Record<string, unknown> = {}) =>
+      row({ publishedSpecSha256: published, latestSpecSha256: published, latestSpecUiImpact: 'changes', ...over });
+
+    it('reads the latest draft\'s UI impact when it is the published spec', () => {
+      expect(mapThreadWorktree(spec(), null).uiMockGap).toBe('changes');
+      expect(mapThreadWorktree(spec({ latestSpecUiImpact: 'none' }), null).uiMockGap).toBeNull();
+    });
+
+    it('reads the looked-up impact of the published draft when a newer one exists', () => {
+      const newer = spec({ latestSpecSha256: 'b'.repeat(64), latestSpecUiImpact: 'changes' });
+
+      expect(mapThreadWorktree(newer, null, 'none').uiMockGap).toBeNull();
+      expect(mapThreadWorktree(newer, null, null).uiMockGap).toBe('undeclared');
+    });
+
+    it('is null once a mock is committed', () => {
+      expect(mapThreadWorktree(spec({ publishedMockSetSha256: 'c'.repeat(64) }), null).uiMockGap).toBeNull();
+    });
+
+    it('is null for a removed worktree and one with no published spec', () => {
+      expect(mapThreadWorktree(spec({ removedAt: new Date(0), removedReason: 'idle' }), null).uiMockGap).toBeNull();
+      expect(mapThreadWorktree(spec({ specPublished: false }), null).uiMockGap).toBeNull();
+    });
   });
 
   it('names the repository owner/name and keeps every stored column', () => {
@@ -28,9 +61,10 @@ describe('thread-worktree domain mapping (US-002)', () => {
       lastWrite: { kind: 'published', jobId: 'j1', at: '2026-10-15T00:00:00.000Z', sha: 's1', paths: ['a.md'], ignored: [] },
       stale: true, prUrl: 'https://github.com/acme/app/pull/7', prNumber: 7, prError: null,
       prRequestedById: 'U', prRequestedByType: 'USER', prReviewJobId: 'j2', prReviewError: null,
-      latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+      latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
       prState: null, removedAt: null, removedReason: null, unpublished: true, specRefusal: null,
       mocksAhead: false, mockSkipReason: null,
+      uiMockGap: 'undeclared',
       createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     });
   });
@@ -51,9 +85,10 @@ describe('thread-worktree domain mapping (US-002)', () => {
       lastWrite: { kind: 'published', jobId: 'j1', at: '2026-10-15T00:00:00.000Z', sha: 's1', paths: ['a.md'], ignored: [] },
       stale: true, prUrl: 'https://github.com/acme/app/pull/7', prNumber: 7, prError: null,
       prRequestedById: 'U', prRequestedByType: 'USER', prReviewJobId: 'j2', prReviewError: null,
-      latestSpecVersion: null, latestSpecSha256: null, publishedSpecSha256: null,
+      latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null, publishedSpecSha256: null,
       prState: null, removedAt: null, removedReason: null, unpublished: true, specRefusal: null,
       mocksAhead: false, mockSkipReason: null,
+      uiMockGap: 'undeclared',
       createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'),
     });
   });
@@ -140,7 +175,7 @@ describe('thread-worktree domain mapping (US-002)', () => {
       specPath: '.nax/features/auth/spec.md', writtenPaths: ['docs/a.md'], publishedSha: 's9', specPublished: true,
       lastWrite, stale: true, prUrl: 'https://github.com/acme/app/pull/9', prNumber: 9, prError: 'boom',
       prRequestedById: 'U9', prRequestedByType: 'AGENT', prReviewJobId: 'j10', prReviewError: null,
-      latestSpecVersion: 4, latestSpecSha256: 'c'.repeat(64), publishedSpecSha256: 'd'.repeat(64),
+      latestSpecVersion: 4, latestSpecSha256: 'c'.repeat(64), latestSpecUiImpact: null, publishedSpecSha256: 'd'.repeat(64),
       prState: 'merged', removedAt, removedReason: 'pr_done',
       createdAt: new Date('2026-10-14T01:00:00.000Z'), updatedAt: new Date('2026-10-15T02:00:00.000Z'),
       repo: { owner: 'acme', name: 'app' },
@@ -151,9 +186,10 @@ describe('thread-worktree domain mapping (US-002)', () => {
       specPath: '.nax/features/auth/spec.md', writtenPaths: ['docs/a.md'], publishedSha: 's9', specPublished: true,
       lastWrite, stale: true, prUrl: 'https://github.com/acme/app/pull/9', prNumber: 9, prError: 'boom',
       prRequestedById: 'U9', prRequestedByType: 'AGENT', prReviewJobId: 'j10', prReviewError: null,
-      latestSpecVersion: 4, latestSpecSha256: 'c'.repeat(64), publishedSpecSha256: 'd'.repeat(64),
+      latestSpecVersion: 4, latestSpecSha256: 'c'.repeat(64), latestSpecUiImpact: null, publishedSpecSha256: 'd'.repeat(64),
       prState: 'merged', removedAt: '2026-10-16T12:00:00.000Z', removedReason: 'pr_done', unpublished: false, specRefusal: null,
       mocksAhead: false, mockSkipReason: null,
+      uiMockGap: null,
       createdAt: new Date('2026-10-14T01:00:00.000Z'), updatedAt: new Date('2026-10-15T02:00:00.000Z'),
     });
   });
@@ -250,7 +286,7 @@ describe('thread-worktree mock set (mock-publish)', () => {
     id: 'tw1', threadId: 'T', repoId: 'R', feature: 'f', baseRef: 'trunk', specPath: '.nax/features/f/spec.md',
     writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null, stale: false,
     prUrl: null, prNumber: null, prError: null, prRequestedById: null, prRequestedByType: null,
-    prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null,
+    prReviewJobId: null, prReviewError: null, latestSpecVersion: null, latestSpecSha256: null, latestSpecUiImpact: null,
     publishedSpecSha256: null, prState: null, removedAt: null, removedReason: null,
     publishedMockSetSha256: null, mockSkipReason: null, mockSkipSetSha256: null,
     createdAt: new Date('2026-10-14T00:00:00.000Z'), updatedAt: new Date('2026-10-15T00:00:00.000Z'), ...over,
