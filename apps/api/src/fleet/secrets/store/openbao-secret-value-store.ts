@@ -14,7 +14,7 @@ export interface OpenBaoStoreOptions {
   address: string;
   /** KV version 2 mount. */
   mount: string;
-  /** Sent as `X-Vault-Namespace`. */
+  /** Sent as `X-Vault-Namespace`, on every call but `health`. */
   namespace?: string;
   /** Read at every call, so a replaced token file is picked up. */
   readToken: () => Promise<string>;
@@ -49,6 +49,20 @@ function parseAddress(address: string): URL {
   const bare = !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash;
   if (!(secure || loopback) || !bare) throw refuse();
   return url;
+}
+
+/**
+ * A missing key answers 404 with no `errors`. A missing mount or namespace answers 404 with one, and must not
+ * read as "no value".
+ */
+function isAbsentKey({ status, body }: Reply): boolean {
+  if (status !== 404) return false;
+  try {
+    const errors = (JSON.parse(body) as { errors?: unknown } | null)?.errors;
+    return !Array.isArray(errors) || errors.length === 0;
+  } catch {
+    return true;
+  }
 }
 
 const encodeKey = (key: string): string => key.split('/').map(encodeURIComponent).join('/');
@@ -109,7 +123,7 @@ export class OpenBaoSecretValueStore implements SecretValueStore {
   async get(key: string): Promise<string | null> {
     assertStoreKey(key);
     const reply = await this.call('GET', this.kvPath('data', key));
-    if (reply.status === 404) return null;
+    if (isAbsentKey(reply)) return null;
     if (reply.status !== 200) throw this.failure(reply.status);
     return this.readValue(reply.body);
   }
@@ -117,7 +131,7 @@ export class OpenBaoSecretValueStore implements SecretValueStore {
   async delete(key: string): Promise<void> {
     assertStoreKey(key);
     const reply = await this.call('DELETE', this.kvPath('metadata', key));
-    if (reply.status !== 204 && reply.status !== 404) throw this.failure(reply.status);
+    if (reply.status !== 204 && !isAbsentKey(reply)) throw this.failure(reply.status);
   }
 
   async health(): Promise<SecretStoreHealth> {
@@ -164,8 +178,9 @@ export class OpenBaoSecretValueStore implements SecretValueStore {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const { namespace, caCert, timeoutMs = DEFAULT_TIMEOUT_MS } = this.options;
     const headers = {
+      // The one call without a token is `sys/health`, which a real server refuses inside a namespace.
       ...(token !== undefined && { 'X-Vault-Token': token }),
-      ...(namespace !== undefined && { 'X-Vault-Namespace': namespace }),
+      ...(token !== undefined && namespace !== undefined && { 'X-Vault-Namespace': namespace }),
       ...(payload !== undefined && { 'Content-Type': 'application/json' }),
       'Content-Length': Buffer.byteLength(payload ?? ''),
     };

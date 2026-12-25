@@ -111,6 +111,40 @@ describe('OpenBaoSecretValueStore', () => {
     await shut(absent.server);
   });
 
+  it.each(['', '{}', '{"errors":[]}', '{"data":{"data":null}}'])(
+    'a 404 without errors means the key is absent: "%s"',
+    async (body) => {
+      const absent = await listen((_request, response) => response.writeHead(404).end(body));
+      const store = makeStore({ address: absent.address });
+
+      await expect(store.get('low/a')).resolves.toBeNull();
+      await expect(store.delete('low/a')).resolves.toBeUndefined();
+      await shut(absent.server);
+    },
+  );
+
+  it('get on an unknown mount throws unreachable, not null', async () => {
+    const error = await errorOf(makeStore({ mount: 'nowhere' }).get('low/a'));
+
+    expect(error).toBeInstanceOf(SecretStoreUnavailableError);
+    expect(error).toMatchObject({ failure: 'unreachable', message: 'secret store bao is unreachable' });
+  });
+
+  it('delete on an unknown mount throws unreachable', async () => {
+    await expect(errorOf(makeStore({ mount: 'nowhere' }).delete('low/a'))).resolves.toMatchObject({
+      failure: 'unreachable',
+      message: 'secret store bao is unreachable',
+    });
+  });
+
+  it('put on an unknown mount throws unreachable', async () => {
+    await expect(errorOf(makeStore({ mount: 'nowhere' }).put('low/a', 'v'))).resolves.toMatchObject({
+      failure: 'unreachable',
+      message: 'secret store bao is unreachable',
+    });
+    expect(fake.keys('nowhere')).toEqual([]);
+  });
+
   it('503 on get throws locked; 403 throws denied; 500 throws unreachable; a closed port throws unreachable', async () => {
     const failureOf = (store: OpenBaoSecretValueStore) => errorOf(store.get('low/a'));
 
@@ -245,6 +279,16 @@ describe('OpenBaoSecretValueStore', () => {
       reachable: false,
       locked: false,
     });
+  });
+
+  it('health sends no token and no namespace header, even when a namespace is configured', async () => {
+    const mark = fake.requests.length;
+
+    await expect(makeStore({ namespace: 'team/a' }).health()).resolves.toEqual({ reachable: true, locked: false });
+
+    const [request] = requestsSince(mark);
+    expect(request.headers).not.toHaveProperty('x-vault-token');
+    expect(request.headers).not.toHaveProperty('x-vault-namespace');
   });
 
   it.each([429, 472, 473])('health maps %i -> {true,false}', async (status) => {
