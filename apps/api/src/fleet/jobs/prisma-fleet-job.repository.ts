@@ -493,9 +493,10 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
   }
 
   async update(id: string, patch: FleetJobPatch): Promise<FleetJobRecord> {
-    const { bumpEpoch, costSpentUsd, costCarriedUsd, progress, stories, postRun, workflow, configResult, fixReady, prRulings, agentResult, ...rest } = patch;
+    const { bumpEpoch, maxCostUsd, costSpentUsd, costCarriedUsd, progress, stories, postRun, workflow, configResult, fixReady, prRulings, agentResult, ...rest } = patch;
     const data: Prisma.FleetJobUpdateInput = {
       ...rest,
+      ...(maxCostUsd !== undefined ? { maxCostUsd: new Prisma.Decimal(maxCostUsd) } : {}),
       ...(costSpentUsd !== undefined ? { costSpentUsd: new Prisma.Decimal(costSpentUsd) } : {}),
       ...(costCarriedUsd !== undefined ? { costCarriedUsd: new Prisma.Decimal(costCarriedUsd) } : {}),
       ...(progress !== undefined ? { progress: progress === null ? Prisma.DbNull : (progress as Prisma.InputJsonValue) } : {}),

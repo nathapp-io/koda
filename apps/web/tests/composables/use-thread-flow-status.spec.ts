@@ -183,6 +183,17 @@ describe('useThreadFlowStatus', () => {
     expect(get).toHaveBeenCalledWith('/projects/acme/flows/f1/overview')
   })
 
+  test('a stopped flow carries what the overview says about a retry; an older API says nothing', async () => {
+    const stopped = flow({ state: 'STOPPED', stopReason: 'step_failed', endedAt: '2026-12-20T11:00:00Z' })
+    for (const [facts, expected] of [
+      [{ retryJobId: 'j9', retryBlocked: null }, { retryJobId: 'j9', retryBlocked: null }],
+      [{ retryJobId: null, retryBlocked: 'job_gone' }, { retryJobId: null, retryBlocked: 'job_gone' }],
+      [{}, { retryJobId: null, retryBlocked: null }],
+    ] as const) {
+      expect(threadFlowStatus([stopped], [], facts)).toMatchObject({ kind: 'stopped', endedAt: '2026-12-20T11:00:00Z', ...expected })
+    }
+  })
+
   test('AC-4: a rejected overview keeps the selected flow with no current job', async () => {
     const threadId = 't-ac4'
     const running = flow({ id: 'f1', state: 'RUNNING' })

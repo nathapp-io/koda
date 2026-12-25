@@ -4,7 +4,7 @@ import { useFleetFlows } from '~/composables/useFleetFlows'
 import { useThreadFlows } from '~/composables/useThreadFlows'
 import { threadFlowStatus } from '~/lib/thread-flow-status'
 import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
-import type { FleetFlowDto, FleetFlowJobDto } from '~/lib/fleet-flows'
+import type { FleetFlowDto, FleetFlowJobDto, FlowRetryFacts } from '~/lib/fleet-flows'
 import type { ChatMessageDto } from '~/lib/thread-types'
 
 /** The key a viewer needs before its flow status may be read. */
@@ -62,8 +62,11 @@ export function useThreadFlowStatus(slug: string, threadId: string) {
       return
     }
     let jobs: FleetFlowJobDto[] = []
+    let retry: FlowRetryFacts = {}
     try {
-      jobs = (await fleetFlows.overview(base.flowId)).jobs
+      const overview = await fleetFlows.overview(base.flowId)
+      jobs = overview.jobs
+      retry = overview
     } catch {
       // An unreadable overview leaves the list-derived status with no current job or step start.
       jobs = []
@@ -75,7 +78,7 @@ export function useThreadFlowStatus(slug: string, threadId: string) {
       void refresh()
       return
     }
-    status.value = threadFlowStatus(flows, jobs)
+    status.value = threadFlowStatus(flows, jobs, retry)
   }
 
   function refresh(): Promise<void> {

@@ -159,7 +159,7 @@ const NUXT_AUTO_IMPORTS = [
   'useI18n', 'useAppToast', 'useState', 'useHead', 'navigateTo', 'clearError', 'useApi', 'useColorMode', 'useRuntimeConfig', 'definePageMeta', 'useRegistrationStatus',
   'defineNuxtRouteMiddleware', 'abortNavigation', 'createError',
   'useAsyncData', 'useVisiblePolling', 'useFleetRunners', 'useFleetRepos', 'useRoute', 'useRouter',
-  'useFleetDispatchOptions', 'useFleetJobs', 'useApprovalInbox', 'useHeldRequests', 'useProjectMembers', 'useThreadFlowStatus', 'useThreadFlowStatusDriver', 'useThreadPanelState', 'useThreadMocks',
+  'useFleetDispatchOptions', 'useFleetJobs', 'useApprovalInbox', 'useHeldRequests', 'useProjectMembers', 'useThreadFlowStatus', 'useThreadFlowStatusDriver', 'useFlowRetry', 'useThreadPanelState', 'useThreadMocks',
   // The ticket page reads the live comment list through useNuxtData (US-007 mounts it for real).
   'useNuxtData',
   'useAdminUsers', 'useProjectEvents', 'useAuth', 'useProjectMemberNames', 'useTimelineEvents', 'useFleetJobLogs',
@@ -191,6 +191,7 @@ const AUTO_IMPORT_DEFAULTS: Record<string, unknown> = {
   useThreads: undefined,
   useThreadFlowStatus: () => ({ status: Vue.ref(null), refresh: async () => undefined }),
   useThreadFlowStatusDriver: () => ({ notifyFleetJob: () => undefined, notifyResync: () => undefined }),
+  useFlowRetry: () => ({ view: Vue.ref({ allowed: false, busy: false, held: false, requestId: null }), retry: async () => undefined }),
   useThreadPanelState: () => ({ collapsed: Vue.ref(false) }),
   useThreadMocks: () => ({ mocks: Vue.ref([]), load: async () => undefined }),
   // Pages may mount without exercising roster lookups; these tests should make no API request.

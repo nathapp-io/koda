@@ -389,6 +389,7 @@ function mountPage(over: {
   /** worktree-cleanup US-009: the archive action the controls' confirmation reaches. */
   archive?: jest.Mock
   flowStatus?: Record<string, unknown> | null
+  flowRetry?: (...args: unknown[]) => unknown
   /** When set, the page runs the real useThreadMocks over this API read. */
   mocksGet?: jest.Mock
   /** Mounts the real spec panel and approval bar instead of their stubs. */
@@ -535,7 +536,7 @@ function mountPage(over: {
       FleetThreadsThreadComposer: composer,
       FleetThreadsThreadNeedsYou: needsYouPanel,
       FleetThreadsThreadTodoPanel: loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTodoPanel.vue'), { useI18n: () => enI18n() }),
-      FleetThreadsThreadFlowStrip: { props: ['slug', 'status'], emits: ['start-again', 'open-flow-tab', 'needs-you'], template: '<div v-if="status" data-testid="thread-flow-strip"><button data-testid="strip-start-again" @click="$emit(\'start-again\', { flowId: \'f1\', repoId: \'r1\' })" /><button data-testid="strip-open-flow-tab" @click="$emit(\'open-flow-tab\')" /><button data-testid="strip-needs-you" @click="$emit(\'needs-you\')" /></div>' },
+      FleetThreadsThreadFlowStrip: { props: ['slug', 'status', 'retry'], emits: ['start-again', 'retry-step', 'open-flow-tab', 'needs-you'], template: '<div v-if="status" data-testid="thread-flow-strip"><button data-testid="strip-retry" :data-allowed="String(retry && retry.allowed)" @click="$emit(\'retry-step\')" /><button data-testid="strip-start-again" @click="$emit(\'start-again\', { flowId: \'f1\', repoId: \'r1\' })" /><button data-testid="strip-open-flow-tab" @click="$emit(\'open-flow-tab\')" /><button data-testid="strip-needs-you" @click="$emit(\'needs-you\')" /></div>' },
       ErrorState: { emits: ['retry'], template: '<section data-testid="thread-load-error"><button data-testid="thread-retry" @click="$emit(\'retry\')">retry</button></section>' },
       LoadingState: { template: '<section data-testid="thread-loading" />' },
       ThreadTimeline: timeline,
@@ -587,6 +588,7 @@ function mountPage(over: {
       useThreadFlowStatus: () => ({ status: flowStatus, refresh: refreshFlowStatus }),
       useThreadPanelState: () => ({ collapsed: panelCollapsedState }),
       useThreadFlowStatusDriver: flowDriver,
+      ...(over.flowRetry ? { useFlowRetry: over.flowRetry } : {}),
       useHead: (value: unknown) => {
         Vue.watchEffect(() => {
           head = (typeof value === 'function' ? value() : value) as CapturedHead
@@ -1151,7 +1153,7 @@ describe('US-008 project Start now permission and interaction', () => {
 })
 
 describe('US-004 flow strip page integration', () => {
-  const running = { flowId: 'f1', repoId: 'r1', feature: 'x', kind: 'running', stages: [], nextStage: null, currentStep: 'PLAN', currentJobId: null, stepStartedAt: null, spentUsd: '0', costCapUsd: '1', stopReason: null, stopDetail: null, prNumber: null, questionCount: 0, liveCount: 1 }
+  const running = { flowId: 'f1', repoId: 'r1', feature: 'x', kind: 'running', stages: [], nextStage: null, currentStep: 'PLAN', currentJobId: null, stepStartedAt: null, spentUsd: '0', costCapUsd: '1', stopReason: null, stopDetail: null, prNumber: null, questionCount: 0, liveCount: 1, endedAt: null, retryJobId: null, retryBlocked: null }
   const pageEvents = (m: ReturnType<typeof mountPage>) => m.useProjectEvents.mock.calls[0]?.[1] as { onFleetJob: (event: { jobId: string }) => void; onResync: () => void }
 
   test('AC-9: project page forwards flow status to the worktree strip', async () => {
@@ -1169,6 +1171,23 @@ describe('US-004 flow strip page integration', () => {
     walk(m.app.root)
     expect(ids.indexOf('thread-todo-panel')).toBeLessThan(ids.indexOf('thread-flow-strip'))
     expect(ids.indexOf('thread-flow-strip')).toBeLessThan(ids.indexOf('thread-composer'))
+    m.app.unmount()
+  })
+  test('the strip retries the offered job of this stop, and the status is read again', async () => {
+    const retry = jest.fn(async () => undefined)
+    const flowRetry = jest.fn((..._args: unknown[]) => ({ view: ref({ allowed: true, busy: false, held: false, requestId: null }), retry }))
+    const m = mountPage({ thread: threadDetail(), flowRetry,
+      flowStatus: { ...running, kind: 'stopped', stopReason: 'step_failed', endedAt: '2026-01-01T00:00:00Z', retryJobId: 'j9', retryBlocked: null } })
+    const [slug, target, reload] = flowRetry.mock.calls[0] as [string, () => unknown, () => Promise<unknown>]
+    expect([slug, target()]).toEqual(['web', { flowId: 'f1', jobId: 'j9', stoppedAt: '2026-01-01T00:00:00Z' }])
+    const button = m.app.one('[data-testid="strip-retry"]')
+    expect(button?.props['data-allowed']).toBe('true')
+    ;(button?.props.onClick as () => void)()
+    expect(retry).toHaveBeenCalledTimes(1)
+    await reload()
+    expect(m.refreshFlowStatus).toHaveBeenCalledTimes(1)
+    m.flowStatus.value = running
+    expect(target()).toBeNull()
     m.app.unmount()
   })
   test('AC-13: non-handoff fleet job events notify the flow driver', () => {
@@ -2155,7 +2174,7 @@ describe('worktree-cleanup US-009: the archive dialog on the thread page', () =>
  */
 describe('US-013: project thread page — the Flow tab, start and start again', () => {
   const withSpec = () => threadDetail({ worktrees: [worktree({ repoId: 'r1', latestSpecVersion: 1, latestSpecSha256: 'a'.repeat(64) })] })
-  const stoppedStatus = { flowId: 'f1', repoId: 'r1', feature: 'add-auth', kind: 'stopped', stages: [], nextStage: null, currentStep: 'RUN', currentJobId: null, stepStartedAt: null, spentUsd: '0', costCapUsd: '1', stopReason: null, stopDetail: null, prNumber: null, questionCount: 0, liveCount: 1 }
+  const stoppedStatus = { flowId: 'f1', repoId: 'r1', feature: 'add-auth', kind: 'stopped', stages: [], nextStage: null, currentStep: 'RUN', currentJobId: null, stepStartedAt: null, spentUsd: '0', costCapUsd: '1', stopReason: null, stopDetail: null, prNumber: null, questionCount: 0, liveCount: 1, endedAt: null, retryJobId: null, retryBlocked: null }
 
   const inside = (node: FakeNode | undefined, ancestor: FakeNode | undefined): boolean => {
     if (node === undefined || ancestor === undefined) return false

@@ -83,6 +83,13 @@ describe('FleetFlowStopTicketSubscriber', () => {
     expect(f.effects.commentOnFlowTicket).toHaveBeenCalledExactlyOnceWith('t1', 'p1', 'Flow stopped (review_ambiguous): Which currency?');
   });
 
+  it('says when the flow stopped, so an equal stop after a retry is a comment of its own', async () => {
+    const f = fixture();
+    await f.handle({ ...payload, stopId: 'f1:stopped:j1:2', stoppedAt: '2026-12-25T05:24:01.000Z' });
+    expect(f.effects.commentOnFlowTicket).toHaveBeenCalledExactlyOnceWith(
+      't1', 'p1', 'Flow stopped (review_ambiguous) at 2026-12-25T05:24:01.000Z: Which currency?');
+  });
+
   it('AC-5: runs the registered handler as system flow on the payload creator’s behalf', async () => {
     const f = fixture();
     f.actors.load.mockImplementation(async () => {

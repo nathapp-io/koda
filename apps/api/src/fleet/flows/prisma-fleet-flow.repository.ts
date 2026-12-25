@@ -148,6 +148,12 @@ export class PrismaFleetFlowRepository extends AbstractPrismaRepository<FleetFlo
   stop(id: string, reason: string, now: Date, detail?: string | null): Promise<FleetFlowRecord> {
     return this.transition(id, FleetFlowState.STOPPED, { state: FleetFlowState.STOPPED, stopReason: reason, stopDetail: detail ?? null, endedAt: now });
   }
+  restart(id: string): Promise<FleetFlowRecord> {
+    return this.transactionManager.run(async () => {
+      await this.prisma.client.fleetFlowFeature.updateMany({ where: { flowId: id }, data: { state: 'RUNNING' } });
+      return this.transition(id, FleetFlowState.RUNNING, { state: FleetFlowState.RUNNING, stopReason: null, stopDetail: null, endedAt: null });
+    });
+  }
   /**
    * The answers a human gave to the review the feature waits on. The feature keeps the questions and
    * the job they belong to, so the stored answers apply to that review only; the flow resumes.

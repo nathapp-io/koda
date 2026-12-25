@@ -9,6 +9,14 @@ import type { FlowStep } from './flow-steps';
  */
 export const FLOW_NOTE_DETAIL_MAX = 300;
 
+/**
+ * The delivery id of a flow's stop. Each id is delivered once, and a flow can stop again after a retry, so it names
+ * the attempt that ended the flow; a stop no job caused has the flow alone.
+ */
+export function flowStopId(flowId: string, job: { id: string; leaseEpoch: number } | null): string {
+  return job === null ? `${flowId}:stopped` : `${flowId}:stopped:${job.id}:${job.leaseEpoch}`;
+}
+
 /** `Flow <flowId> (<feature>) started.` — `<feature>` is the flow's first feature by position. */
 export function flowStartedNote(flowId: string, feature: string): string {
   return `Flow ${flowId} (${feature}) started.`;
@@ -17,6 +25,11 @@ export function flowStartedNote(flowId: string, feature: string): string {
 /** `Flow <flowId> (<feature>): step <STEP> started, job <jobId>.` — the feature is the step's own. */
 export function flowStepNote(flowId: string, feature: string, step: FlowStep, jobId: string): string {
   return `Flow ${flowId} (${feature}): step ${step} started, job ${jobId}.`;
+}
+
+/** `Flow <flowId> (<feature>): step <STEP> is being tried again, job <jobId>.` */
+export function flowRetriedNote(flowId: string, feature: string, step: FlowStep, jobId: string): string {
+  return `Flow ${flowId} (${feature}): step ${step} is being tried again, job ${jobId}.`;
 }
 
 /** `Flow <flowId>: feature <feature> is ready[ (PR #<n>)].` */

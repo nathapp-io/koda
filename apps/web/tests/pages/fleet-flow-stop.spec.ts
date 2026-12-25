@@ -39,12 +39,20 @@ async function mountPage(options: {
   flowId?: string
   /** web-ux-p1-fixes US-003: the tab's shared useHeldRequests module (a fresh real one by default). */
   held?: Record<string, unknown>
+  /** The keys the caller holds, and what the overview says about a retry. */
+  keys?: string[]
+  overview?: Partial<FleetFlowOverviewDto>
+  retry?: jest.Mock<() => Promise<{ kind: 'done'; flow: FleetFlowDto }>>
+  polling?: { start: jest.Mock; stop: jest.Mock }
   stop?: jest.Mock<() => Promise<{ kind: 'done'; flow: FleetFlowDto } | { kind: 'pending'; request: { permissionKey: string; id: string } }>>
   get?: jest.Mock<() => Promise<FleetFlowDto>>
 } = {}) {
   const flowId = options.flowId ?? 'flow-1'
   const get = options.get ?? jest.fn<() => Promise<FleetFlowDto>>().mockResolvedValue(flow(options.state))
-  const overviewGet = jest.fn<() => Promise<FleetFlowOverviewDto>>().mockResolvedValue(overview)
+  const overviewGet = jest.fn<() => Promise<FleetFlowOverviewDto>>().mockResolvedValue({ ...overview, ...options.overview })
+  const retry = options.retry ?? jest.fn<() => Promise<{ kind: 'done'; flow: FleetFlowDto }>>().mockResolvedValue({ kind: 'done', flow: flow() })
+  const polling = options.polling ?? { start: jest.fn(), stop: jest.fn() }
+  const has = (key: string): boolean => options.keys ? options.keys.includes(key) : key === 'fleet.flow.stop' && (options.allowed ?? true)
   const stop = options.stop ?? jest.fn<() => Promise<{ kind: 'done'; flow: FleetFlowDto } | { kind: 'pending'; request: { permissionKey: string; id: string } }>>().mockResolvedValue({ kind: 'done', flow: flow('STOPPED') })
   const success = jest.fn()
   const error = jest.fn()
@@ -53,19 +61,19 @@ async function mountPage(options: {
   const mounted = mountSfc(webFile('pages', '[project]', 'flows', '[id].vue'), {
     globals: {
       useRoute: () => ({ params: { project: 'web', id: flowId } }),
-      useI18n: () => ({ t: (key: string) => key }),
+      useI18n: () => ({ t: (key: string) => key, te: () => true }),
       useAppToast: () => toast,
       useConfirm: () => ({ confirm }),
-      useFleetFlows: () => ({ get, overview: overviewGet, stop }),
+      useFleetFlows: () => ({ get, overview: overviewGet, stop, retry }),
       useProjectMemberNames: () => ({ members: [], load: jest.fn<() => Promise<void>>().mockResolvedValue(undefined), nameOf: () => null }),
-      useProjectPermissions: () => ({ permissions: { value: { has: (key: string) => key === 'fleet.flow.stop' && (options.allowed ?? true) } } }),
+      useProjectPermissions: () => ({ permissions: { value: { has } } }),
     },
     alias: {
-      '~/composables/useFleetFlows': { useFleetFlows: () => ({ get, overview: overviewGet, stop }) },
-      '~/composables/useVisiblePolling': { useVisiblePolling: () => ({ start: jest.fn(), stop: jest.fn(), runNow: async () => undefined, isActive: () => false }) },
+      '~/composables/useFleetFlows': { useFleetFlows: () => ({ get, overview: overviewGet, stop, retry }) },
+      '~/composables/useVisiblePolling': { useVisiblePolling: () => ({ ...polling, runNow: async () => undefined, isActive: () => false }) },
       '~/composables/useApi': { ApiError, extractApiError },
       '~/composables/useProjectMemberNames': { useProjectMemberNames: () => ({ members: [], load: jest.fn<() => Promise<void>>().mockResolvedValue(undefined), nameOf: () => null }) },
-      '~/composables/usePermissions': { useProjectPermissions: () => ({ permissions: { value: { has: (key: string) => key === 'fleet.flow.stop' && (options.allowed ?? true) } } }) },
+      '~/composables/usePermissions': { useProjectPermissions: () => ({ permissions: { value: { has } } }) },
       ...(options.held === undefined ? {} : { '~/composables/useHeldRequests': options.held }),
     },
     components: {
@@ -78,7 +86,7 @@ async function mountPage(options: {
   await Promise.resolve()
   await Promise.resolve()
   await Promise.resolve()
-  return { mounted, get, stop, success, error, confirm }
+  return { mounted, get, stop, success, error, confirm, retry, polling }
 }
 
 async function clickStop(mounted: Awaited<ReturnType<typeof mountPage>>['mounted']): Promise<void> {
@@ -214,5 +222,38 @@ describe('web-ux-p1-fixes US-003: a pending flow stop is held', () => {
     expect(second.error).toHaveBeenCalledWith(extractApiError(failure))
     expect(shared.store.held('fleet.flow.stop:flow-2')).toBeNull()
     second.mounted.unmount()
+  })
+})
+
+describe('fleet flow Retry step', () => {
+  const stopped = (): FleetFlowDto => ({ ...flow('STOPPED'), stopReason: 'step_failed', endedAt: '2026-01-02T04:00:00.000Z' })
+  const press = async (mounted: Awaited<ReturnType<typeof mountPage>>['mounted']): Promise<void> => {
+    const button = mounted.find('button').find(node => mounted.textOf(node) === 'fleet.flows.retry.button')
+    if (!button) throw new Error('Retry button not found')
+    ;(button.props.onClick as () => void)()
+    for (let i = 0; i < 6; i += 1) await new Promise<void>((resolve) => { setImmediate(resolve) })
+  }
+
+  test('retries the offered job and follows the flow again', async () => {
+    const get = jest.fn<() => Promise<FleetFlowDto>>().mockResolvedValueOnce(stopped()).mockResolvedValue(flow('RUNNING'))
+    const page = await mountPage({ get, keys: ['fleet.job.requeue'], overview: { retryJobId: 'j1', retryBlocked: null } })
+    expect(page.polling.start).not.toHaveBeenCalled()
+    await press(page.mounted)
+    expect(page.retry).toHaveBeenCalledWith('flow-1', 'j1', '2026-01-02T04:00:00.000Z')
+    expect(page.confirm).not.toHaveBeenCalled()
+    expect(page.polling.start).toHaveBeenCalledTimes(1)
+    expect(page.mounted.text()).not.toContain('fleet.flows.retry.button')
+    page.mounted.unmount()
+  })
+
+  test('says what blocks a retry, and shows neither to a caller without the key', async () => {
+    const get = () => jest.fn<() => Promise<FleetFlowDto>>().mockResolvedValue(stopped())
+    const blocked = await mountPage({ get: get(), keys: ['fleet.job.requeue'], overview: { retryJobId: null, retryBlocked: 'several_features' } })
+    expect(blocked.mounted.text()).toContain('fleet.flows.retry.blocked.several_features')
+    expect(blocked.mounted.find('button')).toHaveLength(0)
+    blocked.mounted.unmount()
+    const viewer = await mountPage({ get: get(), keys: [], overview: { retryJobId: 'j1', retryBlocked: null } })
+    expect(viewer.mounted.text()).not.toContain('fleet.flows.retry')
+    viewer.mounted.unmount()
   })
 })

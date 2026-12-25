@@ -27,6 +27,8 @@ export interface FleetHealthAlertPayload { alertId: string; kind: HealthAlertKin
 export interface FleetFlowStoppedPayload {
   flowId: string; projectId: string; feature: string; stopReason: string; detail: string;
   approverId: string | null; creatorType: 'USER' | 'AGENT'; creatorId: string;
+  /** Which stop of the flow this is, and when (ISO). An event stored before a flow could stop twice has neither. */
+  stopId?: string; stoppedAt?: string;
 }
 export interface FleetFlowQuestionsPayload {
   flowId: string; projectId: string; feature: string;
@@ -96,7 +98,10 @@ export function parseFlowStoppedPayload(raw: unknown): FleetFlowStoppedPayload |
     || typeof detail !== 'string' || (approverId !== null && !isText(approverId))
     || (creatorType !== 'USER' && creatorType !== 'AGENT') || !isText(creatorId)) return null;
   const validApproverId: string | null = typeof approverId === 'string' ? approverId : null;
-  return { flowId, projectId, feature, stopReason, detail, approverId: validApproverId, creatorType, creatorId };
+  return {
+    flowId, projectId, feature, stopReason, detail, approverId: validApproverId, creatorType, creatorId,
+    ...(isText(raw.stopId) ? { stopId: raw.stopId } : {}), ...(isText(raw.stoppedAt) ? { stoppedAt: raw.stoppedAt } : {}),
+  };
 }
 
 export function parseFlowQuestionsPayload(raw: unknown): FleetFlowQuestionsPayload | null {

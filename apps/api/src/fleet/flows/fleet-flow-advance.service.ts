@@ -48,7 +48,7 @@ import { FLEET_FLOW_QUESTIONS, FLEET_FLOW_STOPPED } from '../../notifications/fl
 import { FLEET_THREAD_OUTCOME, type ThreadOutcomePayload } from '../common/thread-outcome-events';
 import {
   flowCompletedNote, flowFeatureReadyNote, flowQuestionsNote, flowStartedNote, flowStepNote,
-  flowStoppedNote, flowWaitingMergeNote,
+  flowStopId, flowStoppedNote, flowWaitingMergeNote,
 } from './flow-thread-notes';
 
 type DispatchAction = Extract<FlowStepAction, { kind: 'dispatch' }>;
@@ -201,12 +201,14 @@ export class FleetFlowAdvanceService {
 
   /**
    * #730: ends a live job whose flow has stopped. It is left behind when the process dies, or the record
-   * transaction fails, between a dispatch and its record. STOPPED is final, so the flow needs no lock; the job is
-   * read again under its own lock, so one that finished or was cancelled meanwhile is skipped. No other entry
-   * covers this write, unlike a flow stop, so a cancelled job gets its own.
+   * transaction fails, between a dispatch and its record. A retry can start the flow again after the job was listed,
+   * so the flow is read again under its lock first. The job is read again under its own lock, so one that finished or
+   * was cancelled meanwhile is skipped. No other entry covers this write, unlike a flow stop, so a cancelled job gets
+   * its own.
    */
   async cancelOrphanedJob(job: OrphanedFlowJob, now: Date): Promise<void> {
     const cancellation = await this.txManager.run(async () => {
+      if ((await this.flows.lockById(job.flowId))?.state !== FleetFlowState.STOPPED) return null;
       const result = await this.jobs.cancelDispatchedForFlowStop(job.flowId, job.id, now);
       if (result.cancelled.length + result.requested.length > 0) {
         await this.audit.record({
@@ -216,7 +218,7 @@ export class FleetFlowAdvanceService {
       }
       return result;
     });
-    this.jobs.publishCancellation(cancellation);
+    if (cancellation) this.jobs.publishCancellation(cancellation);
   }
 
   /**
@@ -1067,6 +1069,7 @@ export class FleetFlowAdvanceService {
     if (action.kind === 'stop') {
       // A flow's stopDetail is one column and one activity payload: keep both bounded by the same cap.
       const detail = action.detail.slice(0, FLOW_STOP_DETAIL_MAX);
+      const stopId = flowStopId(flow.id, job);
       await this.flows.stop(flow.id, action.reason, now, detail);
       await this.record(flow, 'flow stopped', 'flow.stopped', {
         flowId: flow.id, stopReason: action.reason, detail, step: job?.flowStep ?? null, jobId: job?.id ?? null,
@@ -1077,11 +1080,12 @@ export class FleetFlowAdvanceService {
           flowId: flow.id, projectId: flow.projectId, feature: feature.feature,
           stopReason: action.reason, detail: detail.slice(0, 500), approverId: flow.approverId,
           creatorType: flow.createdByType, creatorId: flow.createdById,
+          stopId, stoppedAt: now.toISOString(),
         },
-        metadata: { projectId: flow.projectId, eventId: `${flow.id}:stopped` },
+        metadata: { projectId: flow.projectId, eventId: stopId },
       });
       await this.recordThreadOutcome(flow, {
-        eventId: `${flow.id}:stopped`,
+        eventId: stopId,
         note: () => flowStoppedNote(flow.id, feature.feature, action.reason, detail),
         wake: true,
       });

@@ -27,11 +27,13 @@ export function useFleetFlows(slug: string) {
   }
 
   const stop = (flowId: string): Promise<FlowWrite> => write($api.post<FleetFlowDto | ApprovalRequestSummary>(`${item(flowId)}/stop`))
+  const retry = (flowId: string, jobId: string, stoppedAt: string): Promise<FlowWrite> =>
+    write($api.post<FleetFlowDto | ApprovalRequestSummary>(`${item(flowId)}/retry`, { jobId, stoppedAt }))
   const answer = (flowId: string, jobId: string, answers: { id: string; answer: string }[]): Promise<FlowWrite> =>
     write($api.post<FleetFlowDto | ApprovalRequestSummary>(`${item(flowId)}/answers`, { jobId, answers }))
 
   const createFromThread = (threadId: string, body: FlowStartBody): Promise<FlowWrite> =>
     write($api.post<FleetFlowDto | ApprovalRequestSummary>(apiPath`/projects/${slug}/threads/${threadId}/flows`, { ...body }))
 
-  return { list, get, overview, stop, answer, createFromThread }
+  return { list, get, overview, stop, retry, answer, createFromThread }
 }

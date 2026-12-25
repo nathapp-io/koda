@@ -33,6 +33,13 @@ describe('FleetReviewClaimService', () => {
     vi.mocked(repository.findHead).mockResolvedValue(row({ jobId: 'j9', outcome: 'dispatched' }));
     await expect(service.claimHead('repo-1', 12, 'h1', now)).resolves.toEqual({ kind: 'owned', jobId: 'j9' });
   });
+  it('a head is reviewed only once its review was dispatched', async () => {
+    for (const [found, expected] of [[null, false], [row(), false], [row({ outcome: 'failed:x' }), false], [row({ jobId: 'j9', outcome: 'dispatched' }), true]] as const) {
+      vi.mocked(repository.findHead).mockResolvedValue(found);
+      await expect(service.isReviewed('repo-1', 12, 'h1')).resolves.toBe(expected);
+    }
+    expect(repository.findHead).toHaveBeenCalledWith('repo-1', 12, 'h1');
+  });
   it('AC-3: live pending claims are busy', async () => {
     vi.mocked(repository.insertPending).mockResolvedValue(null);
     vi.mocked(repository.findHead).mockResolvedValue(row({ createdAt: new Date(now.getTime() - 59_999) }));

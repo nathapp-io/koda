@@ -29,7 +29,7 @@ function setup() {
     key: 'fleet.flow.start', variant: 'rest:fleet-thread-flow.bundle',
     parse: vi.fn(), execute: vi.fn(),
   };
-  new FlowRouteCommands(registry as never, threads as never, loader as never, flows as never, bundle as never).onModuleInit();
+  new FlowRouteCommands(registry as never, threads as never, loader as never, flows as never, bundle as never, {} as never).onModuleInit();
   const command = (variant: string) => {
     const registered = commands.get(variant);
     if (!registered) throw new Error(`missing route command ${variant}`);

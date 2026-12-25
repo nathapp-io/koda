@@ -4,15 +4,26 @@ import {
   flowCompletedNote,
   flowFeatureReadyNote,
   flowQuestionsNote,
+  flowRetriedNote,
   flowStartedNote,
   flowStepNote,
+  flowStopId,
   flowStoppedNote,
   flowWaitingMergeNote,
 } from './flow-thread-notes';
 
 describe('flow thread notes (US-006)', () => {
+  it('names a stop by the attempt that ended it, or by the flow when there is none', () => {
+    expect(flowStopId('flow-1', { id: 'j9', leaseEpoch: 3 })).toBe('flow-1:stopped:j9:3');
+    expect(flowStopId('flow-1', null)).toBe('flow-1:stopped');
+  });
+
   it('builds the started note naming the given feature', () => {
     expect(flowStartedNote('flow-1', 'f')).toBe('Flow flow-1 (f) started.');
+  });
+
+  it('builds the retry note with the step and job', () => {
+    expect(flowRetriedNote('flow-1', 'f', 'FIX', 'j9')).toBe('Flow flow-1 (f): step FIX is being tried again, job j9.');
   });
 
   it('builds the step note with the step feature, step and job', () => {

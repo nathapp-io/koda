@@ -156,7 +156,8 @@ integration('classified fleet flow verdicts through tick and outbox (PG)', () =>
   });
 
   it('AC-3–AC-9: ambiguous review stops, and publishing its actual outbox row creates replay-safe ticket, comment and notification', async () => {
-    const { flow } = await seedReview('SPEC_REVIEW', ambiguous, 'THREAD');
+    const { flow, job } = await seedReview('SPEC_REVIEW', ambiguous, 'THREAD');
+    const stopId = `${flow.id}:stopped:${job.id}:${job.leaseEpoch}`;
     await ticker.tick(now);
 
     const stopped = await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } });
@@ -165,7 +166,7 @@ integration('classified fleet flow verdicts through tick and outbox (PG)', () =>
     const rows = await db.outboxEvent.findMany({ where: { projectId, type: 'fleet_flow_stopped' }, take: 2 });
     expect(rows).toHaveLength(1);
     const row = rows[0];
-    expect(row).toMatchObject({ eventId: `${flow.id}:stopped`, type: 'fleet_flow_stopped' });
+    expect(row).toMatchObject({ eventId: stopId, type: 'fleet_flow_stopped' });
     const payload: unknown = JSON.parse(row.payload);
     expect(payload).toMatchObject({ flowId: flow.id, feature: FEATURE, stopReason: 'review_ambiguous', approverId });
     const record = outboxRecord(row.type, payload, {
@@ -181,9 +182,9 @@ integration('classified fleet flow verdicts through tick and outbox (PG)', () =>
     expect(await db.fleetFlow.findUniqueOrThrow({ where: { id: flow.id } })).toMatchObject({ ticketId: ticket.id });
     const comments = await db.comment.findMany({ where: { ticketId: ticket.id }, take: 2 });
     expect(comments).toHaveLength(1);
-    expect(comments[0].body).toBe(`Flow stopped (review_ambiguous): ${stopped.stopDetail}`);
+    expect(comments[0].body).toBe(`Flow stopped (review_ambiguous) at ${now.toISOString()}: ${stopped.stopDetail}`);
     // A distinct approver proves this is not merely the human-creator notification path.
-    const notificationWhere = { userId: approverId, sourceType: 'fleet_flow', sourceId: flow.id, kind: 'flow_stopped' };
+    const notificationWhere = { userId: approverId, sourceType: 'fleet_flow', sourceId: stopId, kind: 'flow_stopped' };
     const notes = await db.notification.findMany({ where: notificationWhere, take: 2 });
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({ ...notificationWhere, projectId, category: 'FLEET_NEEDS_YOU' });
@@ -194,16 +195,16 @@ integration('classified fleet flow verdicts through tick and outbox (PG)', () =>
     expect(await db.comment.findMany({ where: { ticketId: ticket.id }, take: 2 })).toEqual(comments);
     expect(await db.notification.findMany({ where: notificationWhere, take: 2 })).toEqual(notes);
     await ticker.tick(new Date(now.getTime() + 1_000));
-    expect(await db.outboxEvent.count({ where: { type: 'fleet_flow_stopped', eventId: `${flow.id}:stopped` } })).toBe(1);
+    expect(await db.outboxEvent.count({ where: { type: 'fleet_flow_stopped', eventId: stopId } })).toBe(1);
     expect(github.putFile).not.toHaveBeenCalled();
     expect(Logger.prototype.error).not.toHaveBeenCalled();
   });
 
   it('AC-4: failure after persisting the stop event rolls back both writes', async () => {
-    const { flow } = await seedReview('SPEC_REVIEW', ambiguous, 'THREAD');
+    const { flow, job } = await seedReview('SPEC_REVIEW', ambiguous, 'THREAD');
     const outbox = app.get(OutboxService);
     const record = outbox.record.bind(outbox);
-    const eventWhere = { type: 'fleet_flow_stopped', eventId: `${flow.id}:stopped` };
+    const eventWhere = { type: 'fleet_flow_stopped', eventId: `${flow.id}:stopped:${job.id}:${job.leaseEpoch}` };
     // Fault after the real insert, inside the engine's own transaction. Do not wrap tick in a
     // test transaction: its forge preflight must still run without an open transaction.
     const fault = vi.spyOn(outbox, 'record').mockImplementationOnce(async (input) => {

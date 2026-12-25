@@ -1,5 +1,8 @@
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
+import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
+import { runAsSystem } from '../../../src/action-context/action-context';
+import { FleetJobsService } from '../../../src/fleet/jobs/fleet-jobs.service';
 import { FleetFlowTicker } from '../../../src/fleet/flows/fleet-flow.ticker';
 import { Prisma, type PrismaClient } from '../../../src/generated/prisma/client';
 import { fixtureDb } from '../../helpers/action-context';
@@ -109,6 +112,33 @@ describeDb('requeue of a flow job (PG)', () => {
     const { job } = await seed('STOPPED', 'QUEUED');
     await tick();
     expect(await row(job.id)).toMatchObject({ state: 'CANCELLED', cancelReason: 'flow stopped' });
+  });
+
+  it('requeues inside a caller\'s transaction with a new cap, and keeps the earlier cost', async () => {
+    const { flow, job } = await seed('RUNNING', 'FAILED', { maxCostUsd: new Prisma.Decimal(5), costSpentUsd: new Prisma.Decimal('0.5') });
+    const jobs = app.get(FleetJobsService, { strict: false });
+    const transactions = app.get<ITransactionManager>(TRANSACTION_MANAGER, { strict: false });
+
+    const result = await runAsSystem('flow', async () => jobs.finishRequeue(await transactions.run(() =>
+      jobs.requeueLocked(world.ids.dev, world.projectId, job.id, { maxCostUsd: '4.5000' }, new Date()))));
+
+    expect(result.job).toMatchObject({ id: job.id, state: 'QUEUED' });
+    const after = await row(job.id);
+    expect(after).toMatchObject({ state: 'QUEUED', flowId: flow.id });
+    expect([after.maxCostUsd, after.costCarriedUsd, after.costSpentUsd].map(Number)).toEqual([4.5, 0.5, 0]);
+  });
+
+  it('a requeue rolls back with the caller\'s transaction', async () => {
+    const { job } = await seed('RUNNING', 'FAILED');
+    const jobs = app.get(FleetJobsService, { strict: false });
+    const transactions = app.get<ITransactionManager>(TRANSACTION_MANAGER, { strict: false });
+
+    await expect(runAsSystem('flow', () => transactions.run(async () => {
+      await jobs.requeueLocked(world.ids.dev, world.projectId, job.id, {}, new Date());
+      throw new Error('later step failed');
+    }))).rejects.toThrow('later step failed');
+
+    expect(await row(job.id)).toMatchObject({ state: 'FAILED', leaseEpoch: job.leaseEpoch });
   });
 
   it('a refused requeue changes nothing', async () => {

@@ -100,7 +100,22 @@ export interface FleetFlowJobDto {
   finishedAt: string | null
 }
 
-export interface FleetFlowOverviewDto {
+/** Why a flow that stopped on a failed step offers no retry. */
+export type FlowRetryBlock = 'several_features' | 'job_gone'
+
+/** flow-retry-step: what a stopped flow says about running its failed step again. Absent on an older API. */
+export interface FlowRetryFacts {
+  /** The failed job a retry runs again. */
+  retryJobId?: string | null
+  retryBlocked?: string | null
+}
+
+/** The reason, when this page knows it: a newer API may send one it has no words for. */
+export function knownRetryBlock(value: string | null | undefined): FlowRetryBlock | null {
+  return value === 'several_features' || value === 'job_gone' ? value : null
+}
+
+export interface FleetFlowOverviewDto extends FlowRetryFacts {
   repo: FlowRepo | null
   ticketRef: string | null
   jobs: FleetFlowJobDto[]

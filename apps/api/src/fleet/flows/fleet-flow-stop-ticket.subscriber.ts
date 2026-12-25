@@ -80,7 +80,9 @@ export class FleetFlowStopTicketSubscriber implements OnModuleInit {
         ticketId = ticket.id;
         await bookkeeping('fleet.flow-bookkeeping', () => this.steps.setTicket(p.flowId, ticket.id));
       }
-      await this.effects.commentOnFlowTicket(ticketId, p.projectId, `Flow stopped (${p.stopReason}): ${p.detail}`);
+      // An equal comment is not written twice, so the time tells two stops of a retried flow apart.
+      const at = p.stoppedAt === undefined ? '' : ` at ${p.stoppedAt}`;
+      await this.effects.commentOnFlowTicket(ticketId, p.projectId, `Flow stopped (${p.stopReason})${at}: ${p.detail}`);
     });
   }
 
