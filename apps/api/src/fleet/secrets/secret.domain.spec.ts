@@ -2,10 +2,12 @@ import { SECRET_STORE_KEY_PATTERN } from './store/secret-value-store';
 import {
   AVAILABLE_DELIVERIES,
   deliveriesAllowedFor,
+  JOB_VARIABLE_LIMITS,
   jobVariableNameProblem,
   newStoreKey,
   RESERVED_JOB_VARIABLE_NAMES,
   RESERVED_JOB_VARIABLE_PREFIXES,
+  RESERVED_JOB_VARIABLE_SUFFIXES,
 } from './secret.domain';
 
 describe('jobVariableNameProblem', () => {
@@ -38,11 +40,37 @@ describe('jobVariableNameProblem', () => {
 
   it('reserves every prefix of the list', () => {
     expect(RESERVED_JOB_VARIABLE_PREFIXES).toEqual(
-      ['KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_'],
+      ['KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_', 'PIP_'],
     );
     expect(RESERVED_JOB_VARIABLE_PREFIXES.map((prefix) => jobVariableNameProblem(`${prefix}X`))).toEqual(
       RESERVED_JOB_VARIABLE_PREFIXES.map(() => 'reserved'),
     );
+  });
+
+  it.each([
+    'OPENAI_BASE_URL', 'ANTHROPIC_API_BASE', 'STRIPE_API_URL', 'openai_base_url', 'Some_Api_Base', 'my_api_url',
+    'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE', 'ssl_cert_file', 'Curl_Ca_Bundle',
+    'PIP_INDEX_URL', 'pip_config_file',
+  ])('reserves %s, which redirects traffic or changes trust', (name) => {
+    expect(jobVariableNameProblem(name)).toBe('reserved');
+  });
+
+  it.each(['BASE_URL_OVERRIDE', 'API_URL', 'API_BASE', 'BASE_URL', 'MY_APIURL', 'SSL_CERT', 'PIPELINE_ID'])(
+    'accepts %s, which is only near a reserved name',
+    (name) => {
+      expect(jobVariableNameProblem(name)).toBeNull();
+    },
+  );
+
+  it('reserves every suffix of the list', () => {
+    expect(RESERVED_JOB_VARIABLE_SUFFIXES).toEqual(['_BASE_URL', '_API_BASE', '_API_URL']);
+    expect(RESERVED_JOB_VARIABLE_SUFFIXES.map((suffix) => jobVariableNameProblem(`X${suffix}`))).toEqual(
+      RESERVED_JOB_VARIABLE_SUFFIXES.map(() => 'reserved'),
+    );
+  });
+
+  it('limits a job to 64 variables of 256 KiB in total', () => {
+    expect(JOB_VARIABLE_LIMITS).toEqual({ perJob: 64, totalBytes: 262_144 });
   });
 
   it('reserves every name of the list', () => {

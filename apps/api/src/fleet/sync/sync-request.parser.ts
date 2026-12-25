@@ -3,7 +3,7 @@ import type { CommandAck, DoneWorktree, JobReport, ProviderKeyRequest, RemovedWo
 import { PROVIDER_ID_PATTERN } from '../provider-credentials/provider-credential.domain';
 
 export const SYNC_LIMITS = Object.freeze({
-  jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, payloadBytes: 16_384,
+  jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, variableRequests: 16, payloadBytes: 16_384,
   /** worktree-cleanup US-003: the most removals one housekeeping report may carry. */
   removedWorktrees: 256,
 });

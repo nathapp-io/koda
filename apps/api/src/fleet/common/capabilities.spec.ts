@@ -207,6 +207,23 @@ describe('parseCapabilitiesCore', () => {
     });
   });
 
+  /** Dropped rather than fatal for anything but the literal `true`, like `threadModes`. */
+  describe('jobVariables', () => {
+    it('keeps jobVariables: true', () => {
+      expect(parseCapabilitiesCore({ ...valid, jobVariables: true }).jobVariables).toBe(true);
+    });
+
+    it.each([[false], ['yes'], [1], [{}], [null]])('drops jobVariables %p', (jobVariables) => {
+      const parsed = parseCapabilitiesCore({ ...valid, jobVariables });
+      expect(parsed).not.toHaveProperty('jobVariables');
+      expect(parsed).toEqual(valid);
+    });
+
+    it('omits jobVariables when absent (an older runner)', () => {
+      expect(parseCapabilitiesCore(valid)).not.toHaveProperty('jobVariables');
+    });
+  });
+
   /**
    * US-005: the AGENT job capability. Strict like `botFix` (a report the API accepts is what placement
    * trusts), so only the literal `true` is meaningful, a legacy runner omits the key, and `false` is a

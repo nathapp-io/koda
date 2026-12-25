@@ -1,7 +1,7 @@
 import { FLEET_PROTOCOL_VERSION, type CommandAck, type JobReport, type ProviderKeyRequest, type RunnerCapabilities, type RunnerHousekeepingReport, type SyncRequest, type TokenRequest } from '@nathapp/fleet-protocol';
 import type { Journal } from '../journal/journal';
 
-export const SYNC_LIMITS = Object.freeze({ jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, payloadBytes: 16_384 } as const);
+export const SYNC_LIMITS = Object.freeze({ jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, variableRequests: 16, payloadBytes: 16_384 } as const);
 /** Under the server's 1 MiB body cap (D26). */
 export const MAX_BODY_BYTES = 900_000;
 /** `{"seq":2147483647,"type":"lifecycle","payload":},` is 49 bytes around the payload; rounded up. */
