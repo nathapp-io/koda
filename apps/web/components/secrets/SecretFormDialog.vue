@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { OFFERED_LEVELS, nameProblem, offeredDeliveries } from '~/lib/secrets'
 import type { SecretLevel } from '~/lib/secrets'
 import type { SecretInput } from '~/composables/useSecrets'
@@ -40,6 +40,8 @@ const nameError = ref('')
 const valueError = ref('')
 
 const adding = computed(() => props.mode === 'add')
+/** Kept in a key or certificate file, but usually a paste slip in a token, which the mask hides. */
+const endsWithBreak = computed(() => /[\r\n]$/.test(value.value))
 const canDeliver = computed(() => offeredDeliveries(level.value).includes('JOB_VARIABLE'))
 const hasRepos = computed(() => props.repos.length > 0)
 
@@ -72,6 +74,24 @@ const errorId = (field: SecretFormField, id: string): string | false => errorOf(
 function chooseLevel(next: SecretLevel): void {
   level.value = next
   if (!offeredDeliveries(next).includes('JOB_VARIABLE')) deliver.value = false
+}
+
+const valueField = ref<HTMLTextAreaElement | null>(null)
+
+/** Puts the person at the end of the value. */
+function focusValue(): void {
+  const field = valueField.value
+  if (!field || typeof field.focus !== 'function') return
+  field.focus()
+  field.setSelectionRange(field.value.length, field.value.length)
+}
+defineExpose({ focusValue })
+
+/** The pressed button goes with the breaks, so the focus moves to the value. */
+async function removeTrailingBreaks(): Promise<void> {
+  value.value = value.value.replace(/(?<![\r\n])[\r\n]+$/, '')
+  await nextTick()
+  focusValue()
 }
 
 /** The only local rules: a name's presence and length, and that there is a value at all. */
@@ -162,6 +182,7 @@ onBeforeUnmount(() => { value.value = '' })
           <!-- A textarea keeps a key's or certificate's line breaks, which a single-line input drops; it is masked by style. -->
           <textarea
             id="secret-value"
+            ref="valueField"
             :value="value"
             rows="3"
             autocomplete="off"
@@ -173,11 +194,19 @@ onBeforeUnmount(() => { value.value = '' })
             style="-webkit-text-security: disc; text-security: disc"
             class="flex w-full resize-y rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             :aria-invalid="invalid('value')"
-            :aria-describedby="describedBy('secret-value-hint', !adding && showsLowHint && 'secret-level-hint', errorId('value', 'secret-value-error'))"
+            :aria-describedby="describedBy('secret-value-hint', endsWithBreak && 'secret-value-trailing-break', !adding && showsLowHint && 'secret-level-hint', errorId('value', 'secret-value-error'))"
             data-testid="secret-form-value"
             @input="value = ($event.target as HTMLTextAreaElement).value; valueError = ''"
           />
           <p id="secret-value-hint" class="text-xs text-muted-foreground">{{ t('secrets.valueHint') }}</p>
+          <!-- Always in the page: a screen reader announces a change to a status, not one that arrives with its text. -->
+          <p
+            id="secret-value-trailing-break"
+            role="status"
+            :class="endsWithBreak ? 'text-sm text-priority-high' : 'sr-only'"
+            :data-testid="endsWithBreak ? 'secret-value-trailing-break' : undefined"
+          >{{ endsWithBreak ? t('secrets.trailingBreak') : '' }}</p>
+          <Button v-if="endsWithBreak" type="button" variant="outline" size="sm" data-testid="secret-value-remove-break" @click="removeTrailingBreaks">{{ t('secrets.removeBreak') }}</Button>
           <p v-if="!adding && showsLowHint" id="secret-level-hint" class="text-xs text-muted-foreground">{{ t('secrets.lowHint') }}</p>
           <p v-if="errorOf('value')" id="secret-value-error" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-value-error">{{ errorOf('value') }}</p>
         </div>

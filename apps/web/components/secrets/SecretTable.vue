@@ -49,7 +49,7 @@ function move(row: SecretRow, choice: string): void {
 
 <template>
   <div class="min-w-0 space-y-2">
-    <Table :region-label="t('secrets.tableLabel')" data-testid="secrets-table">
+    <Table :region-label="t('secrets.tableLabel')" scroll-test-id="secrets-table-scroll" data-testid="secrets-table">
       <TableHeader>
         <TableRow>
           <TableHead>{{ t('secrets.name') }}</TableHead>
@@ -77,12 +77,12 @@ function move(row: SecretRow, choice: string): void {
             <div class="flex flex-wrap items-center justify-end gap-2">
               <template v-if="canUpdate">
                 <Button size="sm" variant="outline" :aria-label="t('secrets.actionLabels.rotate', { name: row.name })" :data-testid="`secret-rotate-${row.id}`" @click="emit('rotate', row)">{{ t('secrets.actions.rotate') }}</Button>
-                <Button size="sm" variant="outline" :aria-label="row.disabled ? t('secrets.actionLabels.enable', { name: row.name }) : t('secrets.actionLabels.disable', { name: row.name })" :data-testid="`secret-toggle-${row.id}`" @click="emit('toggle', row)">{{ row.disabled ? t('secrets.actions.enable') : t('secrets.actions.disable') }}</Button>
-                <Button v-if="offeredDeliveries(row.level).includes('JOB_VARIABLE')" size="sm" variant="outline" :aria-label="deliversToJobs(row) ? t('secrets.actionLabels.deliverOff', { name: row.name }) : t('secrets.actionLabels.deliverOn', { name: row.name })" :data-testid="`secret-delivery-${row.id}`" @click="emit('delivery', row)">
+                <Button size="sm" variant="outline" :aria-label="row.disabled ? t('secrets.actionLabels.enable', { name: row.name }) : t('secrets.actionLabels.disable', { name: row.name })" :id="`secret-toggle-${row.id}`" :data-testid="`secret-toggle-${row.id}`" @click="emit('toggle', row)">{{ row.disabled ? t('secrets.actions.enable') : t('secrets.actions.disable') }}</Button>
+                <Button v-if="offeredDeliveries(row.level).includes('JOB_VARIABLE')" size="sm" variant="outline" :aria-label="deliversToJobs(row) ? t('secrets.actionLabels.deliverOff', { name: row.name }) : t('secrets.actionLabels.deliverOn', { name: row.name })" :id="`secret-delivery-${row.id}`" :data-testid="`secret-delivery-${row.id}`" @click="emit('delivery', row)">
                   {{ deliversToJobs(row) ? t('secrets.actions.deliverOff') : t('secrets.actions.deliverOn') }}
                 </Button>
                 <Select v-if="movable" :model-value="row.repoId ?? PROJECT_CHOICE" :data-testid="`secret-move-${row.id}`" @update:model-value="(choice: string) => move(row, choice)">
-                  <SelectTrigger class="h-9 w-44" :aria-label="t('secrets.actionLabels.move', { name: row.name })" :data-testid="`secret-move-trigger-${row.id}`"><SelectValue /></SelectTrigger>
+                  <SelectTrigger class="h-9 w-44" :aria-label="t('secrets.actionLabels.move', { name: row.name })" :id="`secret-move-trigger-${row.id}`" :data-testid="`secret-move-trigger-${row.id}`"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem :value="PROJECT_CHOICE">{{ t('secrets.scopes.project') }}</SelectItem>
                     <SelectItem v-for="repo in repos" :key="repo.id" :value="repo.id">{{ repo.label }}</SelectItem>
@@ -90,7 +90,7 @@ function move(row: SecretRow, choice: string): void {
                   </SelectContent>
                 </Select>
               </template>
-              <Button v-if="canDelete" size="sm" variant="destructive" :aria-label="t('secrets.actionLabels.delete', { name: row.name })" :data-testid="`secret-delete-${row.id}`" @click="emit('remove', row)">{{ t('secrets.actions.delete') }}</Button>
+              <Button v-if="canDelete" size="sm" variant="destructive" :aria-label="t('secrets.actionLabels.delete', { name: row.name })" :id="`secret-delete-${row.id}`" :data-testid="`secret-delete-${row.id}`" @click="emit('remove', row)">{{ t('secrets.actions.delete') }}</Button>
             </div>
           </TableCell>
         </TableRow>

@@ -71,6 +71,79 @@ describe('SecretFormDialog', () => {
     app.unmount()
   })
 
+  const BREAK = 'secret-value-trailing-break'
+  const describedByValue = (app: Mounted) => String(byId(app, 'secret-form-value')?.props['aria-describedby']).split(' ')
+
+  test.each([
+    ['abc', false],
+    ['a\nb', false],
+    ['abc\n', true],
+    ['abc\r\n', true],
+    ['abc\r', true],
+    ['a\nb\n', true],
+  ])('the value %j warns of a trailing line break: %s', async (value, warned) => {
+    const app = await mountForm()
+    await paste(app, value)
+    expect(byId(app, BREAK) !== undefined).toBe(warned)
+    expect(byId(app, 'secret-value-remove-break') !== undefined).toBe(warned)
+    expect(describedByValue(app).includes('secret-value-trailing-break')).toBe(warned)
+    app.unmount()
+  })
+
+  test('the warning is a status that is there before it has anything to say', async () => {
+    const app = await mountForm()
+    const region = () => app.one('[id="secret-value-trailing-break"]')
+    expect(region()?.props.role).toBe('status')
+    await paste(app, `${SENTINEL}\n`)
+    expect(region()?.props.role).toBe('status')
+    expect(textOfId(app, BREAK)).toBe('secrets.trailingBreak')
+    expect(textOfId(app, 'secret-value-remove-break')).toBe('secrets.removeBreak')
+    expect(byId(app, 'secret-value-remove-break')?.props.type).toBe('button')
+    app.unmount()
+  })
+
+  test.each([
+    ['abc\n\n', 'abc'],
+    ['a\nb\r\n', 'a\nb'],
+    [' abc \n', ' abc '],
+  ])('removing the trailing line breaks of %j leaves %j', async (value, left) => {
+    const app = await mountForm()
+    await paste(app, value)
+    await click(app, 'secret-value-remove-break')
+    expect(valueOf(app, 'secret-form-value')).toBe(left)
+    expect(byId(app, BREAK)).toBeUndefined()
+    expect(describedByValue(app)).not.toContain('secret-value-trailing-break')
+    expect(onSubmit).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('removing the trailing line breaks moves focus to the value, caret at the end', async () => {
+    const app = await mountForm()
+    await paste(app, ' abc \n\n')
+    const field = byId(app, 'secret-form-value')
+    if (!field) throw new Error('no value field')
+    const focus = jest.fn()
+    const setSelectionRange = jest.fn()
+    Object.assign(field, { focus, setSelectionRange })
+    await click(app, 'secret-value-remove-break')
+    expect(focus).toHaveBeenCalledTimes(1)
+    expect(setSelectionRange).toHaveBeenCalledWith(5, 5)
+    app.unmount()
+  })
+
+  test.each([
+    ['add', { name: 'NPM_TOKEN', level: 'LOW', value: 'abc\n', deliveries: [] }],
+    ['rotate', { value: 'abc\n' }],
+  ])('when %s, the warning does not block submit and the value is sent unchanged', async (mode, sent) => {
+    const app = await mountForm({ mode, name: 'NPM_TOKEN' })
+    if (mode === 'add') await type(app, 'secret-form-name', 'NPM_TOKEN')
+    await paste(app, 'abc\n')
+    expect(byId(app, BREAK)).toBeDefined()
+    await submit(app)
+    expect(onSubmit).toHaveBeenCalledWith(sent)
+    app.unmount()
+  })
+
   test('says the name rules under the name and which names cannot be delivered', async () => {
     const app = await mountForm()
     expect(app.text()).toContain('secrets.nameHint')

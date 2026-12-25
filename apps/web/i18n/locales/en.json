@@ -5153,6 +5153,8 @@
     "value": "Value",
     "newValue": "New value",
     "valueHint": "Line breaks are kept. The value is hidden as you type and cannot be read back later.",
+    "trailingBreak": "This value ends with a line break. That is right for a key or certificate file, and usually a mistake for a single-line token.",
+    "removeBreak": "Remove it",
     "repo": "Repository",
     "wholeProject": "Whole project",
     "delivery": "Delivery",

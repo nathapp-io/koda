@@ -5152,6 +5152,8 @@
     "value": "值",
     "newValue": "新值",
     "valueHint": "换行会保留。输入时值会被隐藏，之后无法读回。",
+    "trailingBreak": "此值以换行结尾。对密钥或证书文件来说这是正确的，但对单行令牌来说通常是失误。",
+    "removeBreak": "移除换行",
     "repo": "仓库",
     "wholeProject": "整个项目",
     "delivery": "提供方式",

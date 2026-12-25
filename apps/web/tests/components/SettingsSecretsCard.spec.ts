@@ -1,8 +1,8 @@
 /** The secrets card: the list, who may do what, and every write behind a proof of identity. */
-import { beforeEach, describe, expect, jest, test } from '@jest/globals'
-import { defineComponent, h } from 'vue'
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
+import { defineComponent, h, onBeforeUnmount } from 'vue'
 import { readFileSync } from 'node:fs'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, i18nStub, toastRecorder } from '../helpers/fleet-harness'
 import { globalPermissionsStub, projectPermissionsStub } from '../helpers/permission-nav'
@@ -32,15 +32,25 @@ const remove = jest.fn<(path: string, options: unknown) => Promise<unknown>>()
 const confirm = jest.fn<(options: unknown) => Promise<boolean>>()
 let toast = toastRecorder()
 
+/** The `closeAutoFocus` of each proof dialog that has closed, as the dialog primitive sends it. */
+let closings: Array<{ defaultPrevented: boolean; preventDefault: () => void }> = []
+
 /** Stands in for the proof dialog, which has its own spec. */
 const Proof = defineComponent({
   props: ['title', 'body', 'confirmLabel', 'saving', 'error'],
-  emits: ['confirm', 'close'],
+  emits: ['confirm', 'close', 'closeAutoFocus'],
   inheritAttrs: false,
-  setup: (props, { emit }) => () => h('x-proof', {
-    'data-title': props.title, 'data-body': props.body, 'data-error': props.error,
-    onConfirm: (proof: unknown) => emit('confirm', proof), onClose: () => emit('close'),
-  }),
+  setup: (props, { emit }) => {
+    onBeforeUnmount(() => {
+      const event = { defaultPrevented: false, preventDefault: () => { event.defaultPrevented = true } }
+      closings.push(event)
+      emit('closeAutoFocus', event)
+    })
+    return () => h('x-proof', {
+      'data-title': props.title, 'data-body': props.body, 'data-error': props.error,
+      onConfirm: (proof: unknown) => emit('confirm', proof), onClose: () => emit('close'),
+    })
+  },
 })
 const proof = (app: Mounted) => app.one('x-proof')
 async function prove(app: Mounted): Promise<void> {
@@ -94,6 +104,7 @@ const failure = (status: number, message: string, ret = status, errors?: Record<
 const listReads = () => get.mock.calls.length
 
 beforeEach(() => {
+  closings = []
   toast = toastRecorder()
   get.mockReset().mockResolvedValue(page())
   post.mockReset().mockResolvedValue(row({ id: 's9' }))
@@ -259,6 +270,23 @@ describe('row controls are named after their secret', () => {
     const header = byId(app, 'secrets-actions-header')
     expect(header?.props.class).toBe('sr-only')
     expect(textOfId(app, 'secrets-actions-header')).toBe('Actions')
+    app.unmount()
+  })
+})
+
+describe('the table test ids', () => {
+  test('each is on one element: the table, and the wrapper that scrolls it', async () => {
+    const app = mountSfc(webFile('components', 'secrets', 'SecretTable.vue'), {
+      props: { rows, repos, movable: true, canUpdate: true, canDelete: true, now: new Date() },
+      components: { ...secretUiStubs(), Table: loadSfc(webFile('components', 'ui', 'table', 'Table.vue'), {}, { '~/lib/utils': { cn: (...names: unknown[]) => names.filter(Boolean).join(' ') } }) },
+      globals: { useI18n: () => enI18n() },
+    })
+    await settle()
+    const tables = app.find('[data-testid="secrets-table"]')
+    expect(tables.map((node) => node.tag)).toEqual(['table'])
+    const wrappers = app.find('[data-testid="secrets-table-scroll"]')
+    expect(wrappers.map((node) => node.tag)).toEqual(['div'])
+    expect(wrappers[0]?.props).toMatchObject({ role: 'region', tabindex: 0 })
     app.unmount()
   })
 })
@@ -547,6 +575,99 @@ describe('refusals', () => {
     await prove(app)
     expect(proof(app)).toBeUndefined()
     expect(toast.errors).toEqual(['The secret store is unavailable'])
+    app.unmount()
+  })
+})
+
+describe('focus after the proof dialog', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, 'document')
+  })
+
+  function spyOnValue(app: Mounted) {
+    const focus = jest.fn()
+    Object.assign(byId(app, 'secret-form-value') as FakeNode, { focus, setSelectionRange: jest.fn() })
+    return focus
+  }
+
+  /** A document that finds the rendered nodes by id and records which of them was focused. */
+  function trackFocus(app: Mounted): string[] {
+    const focused: string[] = []
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        getElementById: (id: string) => app.one(`[id="${id}"]`) ? { focus: () => focused.push(id) } : null,
+      },
+    })
+    return focused
+  }
+
+  test.each([
+    ['add', addSecret],
+    ['rotate', rotateSecret],
+  ])('cancelling on %s focuses the value field of the form', async (_mode, run) => {
+    const app = await mountCard()
+    await run(app)
+    const focus = spyOnValue(app)
+    await closeProof(app)
+    expect(focus).toHaveBeenCalledTimes(1)
+    expect(closings.map((event) => event.defaultPrevented)).toEqual([true])
+    app.unmount()
+  })
+
+  test('a failed write that leaves the form open focuses its value field', async () => {
+    post.mockRejectedValueOnce(failure(500, 'boom'))
+    const app = await mountCard()
+    await addSecret(app)
+    const focus = spyOnValue(app)
+    await prove(app)
+    expect(focus).toHaveBeenCalledTimes(1)
+    app.unmount()
+  })
+
+  test.each([
+    ['add', addSecret],
+    ['rotate', rotateSecret],
+  ])('a completed %s leaves the focus to the dialog', async (_mode, run) => {
+    const app = await mountCard()
+    await run(app)
+    const focus = spyOnValue(app)
+    await prove(app)
+    expect(focus).not.toHaveBeenCalled()
+    expect(closings.map((event) => event.defaultPrevented)).toEqual([false])
+    app.unmount()
+  })
+
+  test.each([
+    'secret-toggle-s1',
+    'secret-delivery-s1',
+    'secret-delete-s1',
+  ])('cancelling %s returns focus to that button', async (id) => {
+    const app = await mountCard()
+    const focused = trackFocus(app)
+    await click(app, id)
+    await closeProof(app)
+    expect(focused).toEqual([id])
+    expect(closings.map((event) => event.defaultPrevented)).toEqual([true])
+    app.unmount()
+  })
+
+  test('cancelling a move returns focus to the row\'s select', async () => {
+    const app = await mountCard()
+    const focused = trackFocus(app)
+    await select(app, 'secret-move-s1', 'r1')
+    await closeProof(app)
+    expect(focused).toEqual(['secret-move-trigger-s1'])
+    app.unmount()
+  })
+
+  test('a control that is gone leaves the focus to the dialog', async () => {
+    patch.mockRejectedValueOnce(failure(404, 'Secret not found'))
+    const app = await mountCard()
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { getElementById: () => null } })
+    await click(app, 'secret-toggle-s1')
+    await prove(app)
+    expect(closings.map((event) => event.defaultPrevented)).toEqual([false])
     app.unmount()
   })
 })

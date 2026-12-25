@@ -5,6 +5,7 @@ import SecretTable from '~/components/secrets/SecretTable.vue'
 import { apiErrorText, extractErrorStatus } from '~/composables/useApi'
 import { useSecrets } from '~/composables/useSecrets'
 import type { IdentityProof, SecretInput, SecretsScope } from '~/composables/useSecrets'
+import { focusById } from '~/lib/focus-target'
 import { isProofRefusal, limitReason, secretFormError } from '~/lib/secret-errors'
 import type { SecretFormError } from '~/lib/secret-errors'
 import { deliversToJobs } from '~/lib/secrets'
@@ -59,6 +60,8 @@ interface Write {
   body: string
   confirmLabel: string
   done: string
+  /** The id of the row control that started it; the form's writes have none. */
+  returnTo?: string
   run: (proof: IdentityProof) => Promise<unknown>
 }
 let write: Write | null = null
@@ -68,9 +71,12 @@ const proofError = ref('')
 const form = ref<{ mode: 'add' } | { mode: 'rotate'; row: SecretRow } | null>(null)
 const formError = ref<SecretFormError | null>(null)
 const resetKey = ref(0)
+const formDialog = ref<InstanceType<typeof SecretFormDialog> | null>(null)
+let returnTo = ''
 
 function ask(next: Write): void {
   write = next
+  returnTo = next.returnTo ?? ''
   proofError.value = ''
   formError.value = null
   asking.value = { title: next.title, body: next.body, confirmLabel: next.confirmLabel }
@@ -120,6 +126,18 @@ function refuse(attempt: Write, err: unknown): void {
   }
 }
 
+/**
+ * The proof dialog is closing. A form still open takes the focus at its value field, a row action gives it back
+ * to its control; otherwise the dialog is left to place it.
+ */
+function placeFocus(event: Event): void {
+  if (form.value) {
+    if (!formDialog.value) return
+    formDialog.value.focusValue()
+  } else if (!returnTo || !focusById(returnTo)) return
+  event.preventDefault()
+}
+
 function openForm(next: NonNullable<typeof form.value>): void {
   formError.value = null
   form.value = next
@@ -157,6 +175,7 @@ function toggle(row: SecretRow): void {
     body: enable ? t('secrets.proof.enable.body', { name: row.name }) : t('secrets.proof.disable.body', { name: row.name }),
     confirmLabel: enable ? t('secrets.actions.enable') : t('secrets.actions.disable'),
     done: enable ? t('secrets.toast.enabled') : t('secrets.toast.disabled'),
+    returnTo: `secret-toggle-${row.id}`,
     run: (proof) => setDisabled(row.id, !enable, proof),
   })
 }
@@ -169,6 +188,7 @@ function changeDelivery(row: SecretRow): void {
     body: off ? t('secrets.proof.deliverOff.body', { name: row.name }) : t('secrets.proof.deliverOn.body', { name: row.name }),
     confirmLabel: off ? t('secrets.actions.deliverOff') : t('secrets.actions.deliverOn'),
     done: off ? t('secrets.toast.deliveryOff') : t('secrets.toast.deliveryOn'),
+    returnTo: `secret-delivery-${row.id}`,
     run: (proof) => setDeliveries(row.id, next, proof),
   })
 }
@@ -180,6 +200,7 @@ function move(row: SecretRow, repoId: string | null): void {
     body: t('secrets.proof.move.body', { name: row.name, target }),
     confirmLabel: t('secrets.actions.move'),
     done: t('secrets.toast.moved'),
+    returnTo: `secret-move-trigger-${row.id}`,
     run: (proof) => moveToRepo(row.id, repoId, proof),
   })
 }
@@ -196,6 +217,7 @@ async function confirmDelete(row: SecretRow): Promise<void> {
     body: t('secrets.proof.delete.body', { name: row.name }),
     confirmLabel: t('secrets.actions.delete'),
     done: t('secrets.toast.deleted'),
+    returnTo: `secret-delete-${row.id}`,
     run: (proof) => remove(row.id, proof),
   })
 }
@@ -242,6 +264,7 @@ async function confirmDelete(row: SecretRow): Promise<void> {
 
     <SecretFormDialog
       v-if="form"
+      ref="formDialog"
       :mode="form.mode"
       :name="form.mode === 'rotate' ? form.row.name : undefined"
       :rotating-level="form.mode === 'rotate' ? form.row.level : undefined"
@@ -260,6 +283,7 @@ async function confirmDelete(row: SecretRow): Promise<void> {
       :saving="saving"
       :error="proofError"
       @close="drop"
+      @close-auto-focus="placeFocus"
       @confirm="prove"
     />
   </section>
