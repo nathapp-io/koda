@@ -30,6 +30,12 @@ function harness(jobs: FleetJobRecord[] = [record()]) {
     calls.push(`lock:${id}`);
     return jobs.find((job) => job.id === id) ?? null;
   });
+  const runner = { id: 'runner1', enabled: true };
+  const runners = [runner];
+  repo.findPlacementRunners.mockImplementation(async () => {
+    calls.push('runner');
+    return runners.map((row) => ({ ...row })) as Awaited<ReturnType<IFleetJobRepository['findPlacementRunners']>>;
+  });
   const fence = createMock<FenceService>();
   fence.holds.mockImplementation((job, runnerId, epoch) => job.runnerId === runnerId && job.leaseEpoch === epoch);
   const reader = createMock<JobVariableReader>();
@@ -56,7 +62,7 @@ function harness(jobs: FleetJobRecord[] = [record()]) {
   const granter = new JobVariableGranter(repo, fence, tx, reader, recorder, activity);
   const ask = (requests = [{ jobId: 'j1', leaseEpoch: lease }], enabled = true) =>
     granter.grant('runner1', requests, now, enabled);
-  return { calls, repo, fence, reader, recorder, activity, ask };
+  return { calls, repo, runner, runners, fence, reader, recorder, activity, ask };
 }
 
 const nothing = { jobVariables: [], jobVariableErrors: [], unknownJobIds: [] };
@@ -131,6 +137,13 @@ describe('JobVariableGranter', () => {
     const h = harness();
 
     expect((await h.ask(undefined, false)).jobVariableErrors).toEqual([{ jobId: 'j1', reason: 'job_not_active' }]);
+    expect(h.reader.resolve).not.toHaveBeenCalled();
+  });
+
+  it('answers job_not_active for a job whose cancel was requested, without reading the store', async () => {
+    const h = harness([record({ cancelRequestedAt: now })]);
+
+    expect((await h.ask()).jobVariableErrors).toEqual([{ jobId: 'j1', reason: 'job_not_active' }]);
     expect(h.reader.resolve).not.toHaveBeenCalled();
   });
 
@@ -246,6 +259,29 @@ describe('JobVariableGranter', () => {
       expectNothingRecorded(h);
     });
 
+    it.each([
+      ['was disabled', (h: ReturnType<typeof harness>) => { h.runner.enabled = false; }],
+      ['is gone', (h: ReturnType<typeof harness>) => { h.runners.splice(0); }],
+    ])('answers job_not_active for a runner that %s', async (_label, change) => {
+      const h = harness();
+      h.reader.resolve.mockImplementation(async () => {
+        change(h);
+        return { ok: true, variables: [variable('A_ONE')] };
+      });
+
+      expect(await h.ask()).toEqual({ ...nothing, jobVariableErrors: [{ jobId: 'j1', reason: 'job_not_active' }] });
+      expect(h.repo.findPlacementRunners).toHaveBeenCalledExactlyOnceWith(['runner1']);
+      expect(h.repo.lockRunners).not.toHaveBeenCalled();
+      expectNothingRecorded(h);
+    });
+
+    it('answers job_not_active for a job whose cancel was requested', async () => {
+      const h = changing((jobs) => jobs.splice(0, 1, record({ cancelRequestedAt: now })));
+
+      expect(await h.ask()).toEqual({ ...nothing, jobVariableErrors: [{ jobId: 'j1', reason: 'job_not_active' }] });
+      expectNothingRecorded(h);
+    });
+
     it('answers not_eligible for a job whose command changed', async () => {
       const h = changing((jobs) => jobs.splice(0, 1, record({ command: FleetJobKind.PLAN })));
 
@@ -265,7 +301,7 @@ describe('JobVariableGranter', () => {
 
       await h.ask();
 
-      expect(h.calls.slice(0, 4)).toEqual(['lock:j1', 'resolve:p1:0', 'lock:j1', 'record:runner.job-variable-issue:1']);
+      expect(h.calls.slice(0, 5)).toEqual(['lock:j1', 'resolve:p1:0', 'lock:j1', 'runner', 'record:runner.job-variable-issue:1']);
     });
   });
 

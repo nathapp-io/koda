@@ -68,7 +68,7 @@ export class JobVariableGranter {
     // One job at a time: a hand-out that cannot be recorded must not take another job's answer with it.
     for (const { job, variables, reason } of resolved) {
       const answer: Answer = variables
-        ? await this.handOut(runnerId, job, variables, runnerEnabled)
+        ? await this.handOut(runnerId, job, variables)
         : { error: { jobId: job.id, reason } };
       if ('grant' in answer) jobVariables.push(answer.grant);
       else if ('error' in answer) jobVariableErrors.push(answer.error);
@@ -101,7 +101,9 @@ export class JobVariableGranter {
 
   /** Why a job whose lease holds may not be given variables, or null when it may. */
   private refusalOf(job: FleetJobRecord, runnerEnabled: boolean): JobVariableError['reason'] | null {
-    if (!(RUNNER_HELD_STATES as readonly string[]).includes(job.state) || !runnerEnabled) return 'job_not_active';
+    if (!(RUNNER_HELD_STATES as readonly string[]).includes(job.state) || job.cancelRequestedAt || !runnerEnabled) {
+      return 'job_not_active';
+    }
     return VARIABLE_COMMANDS.includes(job.command) ? null : 'not_eligible';
   }
 
@@ -124,11 +126,10 @@ export class JobVariableGranter {
     runnerId: string,
     admitted: FleetJobRecord,
     variables: readonly ResolvedJobVariable[],
-    runnerEnabled: boolean,
   ): Promise<Answer> {
     const ordered = [...variables].sort(byName);
     try {
-      return await this.txManager.run(() => this.recordHandOut(runnerId, admitted, ordered, runnerEnabled));
+      return await this.txManager.run(() => this.recordHandOut(runnerId, admitted, ordered));
     } catch (error) {
       this.logger.error(`job variable hand-out not recorded for job ${admitted.id}: ${errorName(error)}`);
       return { error: { jobId: admitted.id, reason: 'store_unavailable' } };
@@ -143,7 +144,6 @@ export class JobVariableGranter {
     runnerId: string,
     admitted: FleetJobRecord,
     variables: readonly ResolvedJobVariable[],
-    runnerEnabled: boolean,
   ): Promise<Answer> {
     const job = await this.repo.lockById(admitted.id);
     if (!job) return { unknownJobId: admitted.id };
@@ -151,10 +151,19 @@ export class JobVariableGranter {
       await this.fence.abandon(runnerId, job, admitted.leaseEpoch);
       return { none: true };
     }
-    const reason = this.refusalOf(job, runnerEnabled);
+    const reason = this.refusalOf(job, await this.isRunnerEnabled(runnerId));
     if (reason) return { error: { jobId: job.id, reason } };
     await this.recordIssues(runnerId, job, variables);
     return { grant: { jobId: job.id, variables: variables.map(({ name, value }) => ({ name, value })) } };
+  }
+
+  /**
+   * The runner as it is now, not as the sync found it. A plain read on purpose: disabling a runner locks its row and
+   * then its jobs, so taking a runner lock while holding a job lock could deadlock.
+   */
+  private async isRunnerEnabled(runnerId: string): Promise<boolean> {
+    const [runner] = await this.repo.findPlacementRunners([runnerId]);
+    return runner?.enabled === true;
   }
 
   /**
