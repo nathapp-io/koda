@@ -13,6 +13,7 @@ function harness() {
     repository, createMock(), createMock(), createMock(), createMock(), createMock(),
     { syncWaitMs: 5_000 }, createMock(), createMock(), createMock(), createMock(), createMock(),
     createMock(), createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }), createMock(), createMock(), createMock(),
+    createMock(),
   );
   const reserve = (runnerId = 'runner-1') =>
     (service as unknown as { reserveIdleRelease(value: ThreadPressure, id: string): Promise<{ capacity: number } | { retryInMs: number } | undefined> })

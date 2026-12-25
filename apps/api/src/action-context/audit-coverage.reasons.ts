@@ -14,6 +14,7 @@ export const BOOKKEEPING_REASONS = {
   'runner.event-log': "Runner event rows, the acked sequence, the job fields mirrored from the runner's reported run facts (cost, progress, `naxRunId`, result branch, sha and PR url, finish result, escalation reason, post-run, stories, config result), and a rejected event's activity row; the state transition that ends a run records its own entry.",
   'runner.fence-abandon': 'The ABANDON command and activity row a fence queues for a stale holder.',
   'runner.provider-key-issue': 'The provider credential issue row of one fenced hand-out, and the `credential.issued` activity row the first issue of a key to a job records.',
+  'runner.job-variable-issue': 'The secret issue rows of one fenced job variable hand-out, and the `secret.issued` activity row the first issue of a secret version to a job records.',
   'runner.boot-reconcile': "A pending ASSIGN's boot id moved to the runner's new boot.",
   'runner.housekeeping': "The `removedAt`, `removedReason` and emptied `writtenPaths` a sync's housekeeping report stamps on the thread worktrees it says it removed.",
   'runner.worktree-done-offer': 'The last-offered stamp a sync puts on the done worktrees it listed, which rotates the list so the worktrees it could not fit reach the runner on a later sync.',

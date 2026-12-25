@@ -15,6 +15,7 @@ const EXPECTED_REASON_IDS = [
   'runner.event-log',
   'runner.fence-abandon',
   'runner.provider-key-issue',
+  'runner.job-variable-issue',
   'runner.boot-reconcile',
   'runner.housekeeping',
   'runner.worktree-done-offer',

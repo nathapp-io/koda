@@ -2,12 +2,14 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '@nathapp/nestjs-prisma';
 import { JobVariableReader } from './job-variable.reader';
 import { PrismaSecretRepository } from './prisma-secret.repository';
+import { SecretIssueRecorder } from './secret-issue.recorder';
+import { PrismaSecretIssueRepository } from './secret-issue.repository';
 import { SecretValueCleaner } from './secret-value-cleaner';
 import { SECRET_REPOSITORY } from './secret.domain';
 import { ConfiguredSecretStoreRegistry, SECRET_STORE_REGISTRY } from './store/secret-store-registry';
 
 /**
- * The stores, the metadata repository, the value clean-up and the job-variable reader, with no controller:
+ * The stores, the metadata repository, the value clean-up, the job-variable reader and the hand-out record, with no controller:
  * a module that only deletes rows holding secrets (fleet repos), or only hands their values to jobs,
  * imports this without the management surface.
  */
@@ -20,7 +22,9 @@ import { ConfiguredSecretStoreRegistry, SECRET_STORE_REGISTRY } from './store/se
     { provide: SECRET_REPOSITORY, useExisting: PrismaSecretRepository },
     SecretValueCleaner,
     JobVariableReader,
+    PrismaSecretIssueRepository,
+    SecretIssueRecorder,
   ],
-  exports: [SECRET_STORE_REGISTRY, SecretValueCleaner, JobVariableReader],
+  exports: [SECRET_STORE_REGISTRY, SecretValueCleaner, JobVariableReader, SecretIssueRecorder],
 })
 export class SecretsCoreModule {}

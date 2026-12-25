@@ -2635,6 +2635,19 @@ model ProviderCredentialIssue {
   @@unique([jobId, credentialId, fingerprint])
 }
 
+/// One row per (job, secret, version) hand-out — the attribution record behind `secret.issued`.
+/// The unique index is also the dedupe: insertion uses skip-on-duplicate. Plain strings, no foreign keys,
+/// so the record survives the deletion of the job or the secret it names.
+model SecretIssue {
+  id        String   @id @default(cuid())
+  jobId     String
+  secretId  String
+  version   Int
+  createdAt DateTime @default(now())
+
+  @@unique([jobId, secretId, version])
+}
+
 /// A secret's metadata: which store holds the value and under what key. koda's database holds no value and
 /// no ciphertext. `scopeKey` is computed as for ProviderCredential (`global`, `project:<id>`, `repo:<id>`);
 /// `scope`, `level` (LOW | STANDARD | HIGH) and `deliveries` are plain values: Prisma enums are not used.

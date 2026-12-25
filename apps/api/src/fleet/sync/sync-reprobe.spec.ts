@@ -29,6 +29,7 @@ function harness(pressure?: number) {
     { syncWaitMs: 5_000 }, createMock(), createMock(), createMock(), createMock(), createMock(),
     createMock(), createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }), createMock(), createMock(),
     createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
+    createMock(),
   );
   return {
     repository, notifier,

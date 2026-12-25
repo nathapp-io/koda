@@ -13,6 +13,7 @@ function harness() {
     createMock(), createMock(), createMock(), createMock(), createMock(), createMock(),
     { syncWaitMs: 0 }, createMock(), createMock(), createMock(), createMock(), createMock(),
     createMock(), threads, createMock(), createMock(), createMock(),
+    createMock(),
   );
   return { threads, service, controller: new RunnerSyncController(service) };
 }

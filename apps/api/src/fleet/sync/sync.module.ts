@@ -8,19 +8,21 @@ import { GitBrokerModule } from '../git-broker/git-broker.module';
 import { FleetJobsModule } from '../jobs/fleet-jobs.module';
 import { FleetTicketsModule } from '../tickets/fleet-tickets.module';
 import { ProviderCredentialsModule } from '../provider-credentials/provider-credentials.module';
+import { SecretsCoreModule } from '../secrets/secrets-core.module';
 import { ThreadStoreModule } from '../threads/thread-store.module';
 import { CommandAckProcessor } from './command-ack.processor';
 import { FenceService } from './fence.service';
 import { FleetSweeper } from './fleet-sweeper';
 import { JobReportProcessor } from './job-report.processor';
+import { JobVariableGranter } from './job-variable.granter';
 import { PrAttributionService } from './pr-attribution.service';
 import { RunnerSyncController } from './runner-sync.controller';
 import { SyncService } from './sync.service';
 
 @Module({
-  imports: [PrismaModule, ApprovalStoreModule, FleetActivityModule, BudgetsModule, FleetJobsModule, GitBrokerModule, FleetTicketsModule, ThreadStoreModule, ProviderCredentialsModule, ProjectMcpModule],
+  imports: [PrismaModule, ApprovalStoreModule, FleetActivityModule, BudgetsModule, FleetJobsModule, GitBrokerModule, FleetTicketsModule, ThreadStoreModule, ProviderCredentialsModule, ProjectMcpModule, SecretsCoreModule],
   controllers: [RunnerSyncController],
-  providers: [FenceService, JobReportProcessor, CommandAckProcessor, PrAttributionService, SyncService, FleetSweeper],
+  providers: [FenceService, JobReportProcessor, CommandAckProcessor, PrAttributionService, SyncService, JobVariableGranter, FleetSweeper],
   exports: [FenceService, FleetSweeper],
 })
 export class SyncModule {}

@@ -158,3 +158,30 @@ describe('parseSyncRequest housekeeping (worktree-cleanup US-003)', () => {
     expect(() => withHousekeeping([])).toThrow(ValidationAppException);
   });
 });
+
+describe('parseSyncRequest variable requests', () => {
+  const one = { jobId: 'j1', leaseEpoch: 1 };
+
+  it('keeps the two fields, and defaults to none', () => {
+    expect(parseSyncRequest(base).variableRequests).toEqual([]);
+    expect(parseSyncRequest({ ...base, variableRequests: [{ ...one, extra: 'x' }] }).variableRequests).toEqual([one]);
+  });
+
+  it('takes at most 16', () => {
+    const many = Array.from({ length: SYNC_LIMITS.variableRequests + 1 }, () => one);
+
+    expect(() => parseSyncRequest({ ...base, variableRequests: many })).toThrow(ValidationAppException);
+    expect(parseSyncRequest({ ...base, variableRequests: many.slice(1) }).variableRequests).toHaveLength(16);
+  });
+
+  it.each([
+    ['not a list', one],
+    ['an entry that is not an object', ['j1']],
+    ['an empty job id', [{ jobId: '', leaseEpoch: 1 }]],
+    ['a 65-character job id', [{ jobId: 'j'.repeat(65), leaseEpoch: 1 }]],
+    ['a negative lease epoch', [{ jobId: 'j1', leaseEpoch: -1 }]],
+    ['a missing lease epoch', [{ jobId: 'j1' }]],
+  ])('rejects %s', (_label, variableRequests) => {
+    expect(() => parseSyncRequest({ ...base, variableRequests })).toThrow(ValidationAppException);
+  });
+});
