@@ -27,7 +27,8 @@ interface Admission {
   unknownJobIds: string[];
 }
 
-type Answer = { grant: JobVariableGrant } | { error: JobVariableError };
+/** What a job's hand-out ends in. `none` is the stale lease: it gets no entry at all. */
+type Answer = { grant: JobVariableGrant } | { error: JobVariableError } | { unknownJobId: string } | { none: true };
 
 const errorName = (error: unknown): string => (error instanceof Error ? error.name : 'unknown');
 
@@ -35,8 +36,8 @@ const byName = (a: ResolvedJobVariable, b: ResolvedJobVariable): number => (a.na
 
 /**
  * Hands a job's variables to the runner that holds it. Three phases: the jobs are fenced and checked under their
- * locks, the values are read with no transaction or lock held, and each hand-out is recorded. A value is only ever in
- * the answer: nothing here logs or stores one.
+ * locks, the values are read with no transaction or lock held, and each job is locked and checked again before its
+ * hand-out is recorded and answered. A value is only ever in the answer: nothing here logs or stores one.
  */
 @Injectable()
 export class JobVariableGranter {
@@ -63,15 +64,17 @@ export class JobVariableGranter {
 
     const jobVariables: JobVariableGrant[] = [];
     const jobVariableErrors = [...admission.jobVariableErrors];
+    const unknownJobIds = [...admission.unknownJobIds];
     // One job at a time: a hand-out that cannot be recorded must not take another job's answer with it.
     for (const { job, variables, reason } of resolved) {
       const answer: Answer = variables
-        ? await this.handOut(runnerId, job, variables)
+        ? await this.handOut(runnerId, job, variables, runnerEnabled)
         : { error: { jobId: job.id, reason } };
       if ('grant' in answer) jobVariables.push(answer.grant);
-      else jobVariableErrors.push(answer.error);
+      else if ('error' in answer) jobVariableErrors.push(answer.error);
+      else if ('unknownJobId' in answer) unknownJobIds.push(answer.unknownJobId);
     }
-    return { jobVariables, jobVariableErrors, unknownJobIds: admission.unknownJobIds };
+    return { jobVariables, jobVariableErrors, unknownJobIds };
   }
 
   /** Inside one transaction. Locks are taken in jobId order, so reversed batches cannot deadlock. */
@@ -89,15 +92,17 @@ export class JobVariableGranter {
         else await this.fence.abandon(runnerId, job, req.leaseEpoch);
       }
       if (!held) continue;
-      if (!(RUNNER_HELD_STATES as readonly string[]).includes(job.state) || !runnerEnabled) {
-        admission.jobVariableErrors.push({ jobId: job.id, reason: 'job_not_active' });
-      } else if (!VARIABLE_COMMANDS.includes(job.command)) {
-        admission.jobVariableErrors.push({ jobId: job.id, reason: 'not_eligible' });
-      } else {
-        admission.eligible.push(job);
-      }
+      const reason = this.refusalOf(job, runnerEnabled);
+      if (reason) admission.jobVariableErrors.push({ jobId: job.id, reason });
+      else admission.eligible.push(job);
     }
     return admission;
+  }
+
+  /** Why a job whose lease holds may not be given variables, or null when it may. */
+  private refusalOf(job: FleetJobRecord, runnerEnabled: boolean): JobVariableError['reason'] | null {
+    if (!(RUNNER_HELD_STATES as readonly string[]).includes(job.state) || !runnerEnabled) return 'job_not_active';
+    return VARIABLE_COMMANDS.includes(job.command) ? null : 'not_eligible';
   }
 
   /** Outside any transaction: the stores are remote. */
@@ -114,16 +119,42 @@ export class JobVariableGranter {
     }
   }
 
-  /** A hand-out that cannot be recorded is not made. */
-  private async handOut(runnerId: string, job: FleetJobRecord, variables: readonly ResolvedJobVariable[]): Promise<Answer> {
+  /** A hand-out that cannot be checked and recorded is not made. */
+  private async handOut(
+    runnerId: string,
+    admitted: FleetJobRecord,
+    variables: readonly ResolvedJobVariable[],
+    runnerEnabled: boolean,
+  ): Promise<Answer> {
     const ordered = [...variables].sort(byName);
     try {
-      if (ordered.length > 0) await this.recordIssues(runnerId, job, ordered);
+      return await this.txManager.run(() => this.recordHandOut(runnerId, admitted, ordered, runnerEnabled));
     } catch (error) {
-      this.logger.error(`job variable hand-out not recorded for job ${job.id}: ${errorName(error)}`);
-      return { error: { jobId: job.id, reason: 'store_unavailable' } };
+      this.logger.error(`job variable hand-out not recorded for job ${admitted.id}: ${errorName(error)}`);
+      return { error: { jobId: admitted.id, reason: 'store_unavailable' } };
     }
-    return { grant: { jobId: job.id, variables: ordered.map(({ name, value }) => ({ name, value })) } };
+  }
+
+  /**
+   * Inside one transaction that locks this job only. The job may have been requeued, leased to another runner or ended
+   * while its values were read, so it is checked again, with the lease it was admitted under.
+   */
+  private async recordHandOut(
+    runnerId: string,
+    admitted: FleetJobRecord,
+    variables: readonly ResolvedJobVariable[],
+    runnerEnabled: boolean,
+  ): Promise<Answer> {
+    const job = await this.repo.lockById(admitted.id);
+    if (!job) return { unknownJobId: admitted.id };
+    if (!this.fence.holds(job, runnerId, admitted.leaseEpoch)) {
+      await this.fence.abandon(runnerId, job, admitted.leaseEpoch);
+      return { none: true };
+    }
+    const reason = this.refusalOf(job, runnerEnabled);
+    if (reason) return { error: { jobId: job.id, reason } };
+    await this.recordIssues(runnerId, job, variables);
+    return { grant: { jobId: job.id, variables: variables.map(({ name, value }) => ({ name, value })) } };
   }
 
   /**
@@ -131,7 +162,7 @@ export class JobVariableGranter {
    * written in name order, so two syncs recording the same job cannot deadlock.
    */
   private recordIssues(runnerId: string, job: FleetJobRecord, variables: readonly ResolvedJobVariable[]): Promise<void> {
-    return bookkeeping('runner.job-variable-issue', () => this.txManager.run(async () => {
+    return bookkeeping('runner.job-variable-issue', async () => {
       for (const { secretId, name, version, scope } of variables) {
         if (!(await this.issues.record({ jobId: job.id, secretId, version }))) continue;
         await this.activity.record({
@@ -140,6 +171,6 @@ export class JobVariableGranter {
           payload: { name, level: 'LOW', scope, version },
         });
       }
-    }));
+    });
   }
 }

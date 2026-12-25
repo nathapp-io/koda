@@ -1,5 +1,5 @@
 /**
- * secret-store job variables: the hand-written migration builds the same `SecretIssue` table as `schema.prisma`,
+ * The hand-written migration builds the same `SecretIssue` table as `schema.prisma`,
  * which the test schema is pushed from.
  *
  * Run: cd apps/api && bun run test:scoped test/integration/fleet/secrets/secret-issues-migration.integration.spec.ts

@@ -8,11 +8,13 @@ import type { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../src/generated/prisma/client';
 import type { SyncRequest, SyncResponse } from '../../src/fleet/common/protocol';
 import { scopeKeyFor, type ProviderCredentialScope } from '../../src/fleet/provider-credentials/provider-credential.domain';
+import { JobVariableReader } from '../../src/fleet/secrets/job-variable.reader';
 import { SECRET_STORE_REGISTRY, type SecretStoreRegistry } from '../../src/fleet/secrets/store/secret-store-registry';
 import { expectGuardActive, fixtureDb } from '../helpers/action-context';
 import { enrollRunner, FleetHttpWorld, seedFleetHttpWorld, syncBody } from '../helpers/fleet-fixtures';
 import { data } from '../helpers/http-app';
 import { resetDb } from '../helpers/reset-db';
+import { createTestPrismaClient } from '../helpers/test-prisma';
 import { bootSecretStoreApp, type SecretStoreApp } from '../helpers/secret-store-fixture';
 
 // The nax sandbox withholds host Postgres/Docker.
@@ -211,6 +213,33 @@ describeIntegration('job variable sync hand-out (PG)', () => {
     expect(await issueCount(job.id)).toBe(0);
   });
 
+  it('gives nothing when the lease changes while the values are read', async () => {
+    const job = await startRunning('variables-released');
+    await createSecret('ALPHA', `alpha-${SENTINEL}`);
+    const reader = app.get(JobVariableReader, { strict: false });
+    const resolve = reader.resolve.bind(reader);
+    // An unguarded client: this write stands for another request's, so it must not be tallied to the sync's.
+    const elsewhere = createTestPrismaClient();
+    const spy = vi.spyOn(reader, 'resolve').mockImplementationOnce(async (scope) => {
+      const resolution = await resolve(scope);
+      await elsewhere.fleetJob.update({ where: { id: job.id }, data: { leaseEpoch: job.leaseEpoch + 1 } });
+      return resolution;
+    });
+    try {
+      const response = await ask(job);
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(response.jobVariables).toEqual([]);
+      expect(response.jobVariableErrors).toEqual([]);
+      expect(await issueCount(job.id)).toBe(0);
+      expect(await issuedRows(job.id)).toEqual([]);
+      expect(await prisma.fleetCommand.count({ where: { jobId: job.id, type: 'ABANDON', leaseEpoch: job.leaseEpoch } })).toBe(1);
+    } finally {
+      spy.mockRestore();
+      await elsewhere.$disconnect();
+    }
+  });
+
   it('leaves no value in the activity, issue, audit or command tables', async () => {
     const job = await startRunning('variables-sentinel');
     await createSecret('ALPHA', `alpha-${SENTINEL}`);
@@ -224,8 +253,8 @@ describeIntegration('job variable sync hand-out (PG)', () => {
         `SELECT count(*)::int AS total, count(*) FILTER (WHERE t::text LIKE '%${SENTINEL}%')::int AS leaked FROM "${table}" t`,
       );
       expect({ table, leaked }).toEqual({ table, leaked: 0 });
-      // The scan is only worth something over tables this flow actually writes.
-      if (table !== 'FleetCommand' && table !== 'AuditEntry') expect(total).toBeGreaterThan(0);
+      // A scan of an empty table would prove nothing.
+      expect({ table, scanned: total > 0 }).toEqual({ table, scanned: true });
     }
   });
 });

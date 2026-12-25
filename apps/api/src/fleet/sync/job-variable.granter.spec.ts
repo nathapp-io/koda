@@ -211,6 +211,64 @@ describe('JobVariableGranter', () => {
     expect(h.calls.slice(0, 4)).toEqual(['lock:j1', 'lock:j2', 'resolve:p1:0', 'resolve:p2:0']);
   });
 
+  describe('a job that changed while its values were read', () => {
+    /** The store read is where time passes: what `change` does there is seen by the hand-out, not by the admission. */
+    function changing(change: (jobs: FleetJobRecord[]) => void, variables = [variable('A_ONE')]) {
+      const jobs = [record()];
+      const h = harness(jobs);
+      h.reader.resolve.mockImplementation(async () => {
+        change(jobs);
+        return { ok: true, variables };
+      });
+      return h;
+    }
+    const expectNothingRecorded = (h: ReturnType<typeof harness>) => {
+      expect(h.recorder.record).not.toHaveBeenCalled();
+      expect(h.activity.record).not.toHaveBeenCalled();
+    };
+    const newLease = (jobs: FleetJobRecord[]) => jobs.splice(0, 1, record({ leaseEpoch: lease + 1 }));
+
+    it.each([
+      ['variables', [variable('A_ONE')]],
+      ['an empty list', []],
+    ])('abandons a lease that no longer holds and gives no entry, with %s', async (_label, variables) => {
+      const h = changing(newLease, variables);
+
+      expect(await h.ask()).toEqual(nothing);
+      expect(h.fence.abandon).toHaveBeenCalledExactlyOnceWith('runner1', expect.objectContaining({ leaseEpoch: lease + 1 }), lease);
+      expectNothingRecorded(h);
+    });
+
+    it('answers job_not_active for a job that left the held states', async () => {
+      const h = changing((jobs) => jobs.splice(0, 1, record({ state: FleetJobState.COMPLETED })));
+
+      expect(await h.ask()).toEqual({ ...nothing, jobVariableErrors: [{ jobId: 'j1', reason: 'job_not_active' }] });
+      expectNothingRecorded(h);
+    });
+
+    it('answers not_eligible for a job whose command changed', async () => {
+      const h = changing((jobs) => jobs.splice(0, 1, record({ command: FleetJobKind.PLAN })));
+
+      expect(await h.ask()).toEqual({ ...nothing, jobVariableErrors: [{ jobId: 'j1', reason: 'not_eligible' }] });
+      expectNothingRecorded(h);
+    });
+
+    it('puts a job that disappeared in unknownJobIds', async () => {
+      const h = changing((jobs) => jobs.splice(0, 1));
+
+      expect(await h.ask()).toEqual({ ...nothing, unknownJobIds: ['j1'] });
+      expectNothingRecorded(h);
+    });
+
+    it('locks the job again before recording it', async () => {
+      const h = harness();
+
+      await h.ask();
+
+      expect(h.calls.slice(0, 4)).toEqual(['lock:j1', 'resolve:p1:0', 'lock:j1', 'record:runner.job-variable-issue:1']);
+    });
+  });
+
   it('answers a repeated job once', async () => {
     const h = harness();
 
