@@ -1,6 +1,6 @@
 # Check the default branch before a flow starts: design
 
-Status: DRAFT, waiting for the owner's approval.
+Status: approved by the owner on 2026-12-25.
 
 ## 1. Intent
 
