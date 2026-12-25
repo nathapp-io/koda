@@ -144,7 +144,7 @@ const revealFlowTarget = async (target: 'flow' | 'start'): Promise<void> => {
   specSheetOpen.value = true
 }
 /**
- * US-013: "Start again" on the strip. No API resumes a stopped flow, so the page reveals the approval bar's
+ * US-013: "Start again" on the strip: a new flow, unlike "Retry step", which resumes this one. The page reveals the approval bar's
  * "Approve & start flow" and focuses it — the bar's one-approval bundle request is the start, as it was the first
  * time. When focusStart() finds no enabled start control the panel stays expanded on the Flow tab.
  */
@@ -176,6 +176,11 @@ watch(specTab, (tab) => { if (tab !== 'flow') specAllRepos.value = false })
 const handoffJobs = useThreadHandoffJobs(slug, controller.thread)
 const flowStatusState = useThreadFlowStatus(slug, threadId)
 const flowStatus = flowStatusState.status
+/** flow-retry-step: the failed step of the flow on the strip, run again in that flow. */
+const flowRetry = useFlowRetry(slug, () => {
+  const status = flowStatus.value
+  return status === null || status.retryJobId === null ? null : { flowId: status.flowId, jobId: status.retryJobId, stoppedAt: status.endedAt }
+}, () => flowStatusState.refresh())
 watch(flowStatus, async (status, previous) => {
   if (previous !== null || status === null) return
   const page = pageScroller.value
@@ -520,7 +525,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         @answer="onAnswer"
       />
       <FleetThreadsThreadTodoPanel v-if="!showNeedsYouInPanel" class="shrink-0" :todos="controller.thread.value.todos" />
-      <FleetThreadsThreadFlowStrip class="shrink-0" :slug="slug" :status="flowStatus" @start-again="onStartAgain" @open-flow-tab="onOpenFlowTab" @needs-you="focusNeedsYou" />
+      <FleetThreadsThreadFlowStrip class="shrink-0" :slug="slug" :status="flowStatus" :retry="flowRetry.view.value" @retry-step="flowRetry.retry" @start-again="onStartAgain" @open-flow-tab="onOpenFlowTab" @needs-you="focusNeedsYou" />
       <FleetThreadsThreadComposer
         ref="composerHandle"
         class="sticky bottom-0 z-10 shrink-0"

@@ -5,14 +5,16 @@ import { requestFingerprint, useHeldRequests } from '~/composables/useHeldReques
 import { inboxHref } from '~/lib/approval-requests'
 import { useVisiblePolling } from '~/composables/useVisiblePolling'
 import { useFleetFlows } from '~/composables/useFleetFlows'
+import { useFlowRetry } from '~/composables/useFlowRetry'
 import { useProjectMemberNames } from '~/composables/useProjectMemberNames'
-import { flowStateKey, flowTitle, isLiveFlow, jobsByFeature } from '~/lib/fleet-flows'
+import { flowStateKey, flowTitle, isLiveFlow, jobsByFeature, knownRetryBlock } from '~/lib/fleet-flows'
 import { humanizeCode } from '~/lib/humanize-code'
 import { knownUiMockGap } from '~/lib/ui-mock-gap'
 import { useLocalDates } from '~/lib/local-dates'
 import { useProjectPermissions } from '~/composables/usePermissions'
 import { formatUsd } from '~/lib/fleet-jobs'
 import FlowFeatureSection from '~/components/fleet/flows/FlowFeatureSection.vue'
+import FlowRetryControl from '~/components/fleet/flows/FlowRetryControl.vue'
 import FlowStepList from '~/components/fleet/flows/FlowStepList.vue'
 import type { FleetFlowDto, FleetFlowOverviewDto } from '~/lib/fleet-flows'
 
@@ -124,6 +126,15 @@ async function stopFlow(): Promise<void> {
     stopBusy.value = false
   }
 }
+
+/** flow-retry-step: the failed step, run again in this flow. A stopped flow is not polled, so a restarted one is again. */
+const flowRetry = useFlowRetry(slug, () => {
+  const jobId = overview.value?.retryJobId ?? null
+  return jobId === null || !flow.value ? null : { flowId, jobId, stoppedAt: flow.value.endedAt }
+}, async () => {
+  await refresh()
+  if (pageMounted && flow.value && isLiveFlow(flow.value.state)) polling.start()
+})
 
 async function load(): Promise<void> {
   pending.value = true
@@ -271,6 +282,9 @@ onBeforeUnmount(() => {
           <div v-if="flow.stopReason"><dt class="text-muted-foreground">{{ t('fleet.flows.detail.stopReason') }}</dt><dd data-testid="flow-stop-reason">{{ stopReasonLabel(flow.stopReason) }}</dd></div>
           <div v-if="flow.stopDetail"><dt class="text-muted-foreground">{{ t('fleet.flows.detail.stopDetail') }}</dt><dd>{{ flow.stopDetail }}</dd></div>
         </dl>
+        <div class="text-sm [&_button]:rounded-md [&_button]:border [&_button]:border-border [&_button]:px-3 [&_button]:py-1">
+          <FlowRetryControl :slug="slug" :job-id="overview?.retryJobId ?? null" :blocked="knownRetryBlock(overview?.retryBlocked)" :retry="flowRetry.view.value" @retry="flowRetry.retry" />
+        </div>
         <NuxtLink v-if="overview?.ticketRef" class="text-sm underline" :to="`/${slug}/tickets/${overview.ticketRef}`">{{ t('fleet.flows.detail.ticket', { ref: overview.ticketRef }) }}</NuxtLink>
       </section>
     </template>

@@ -16,10 +16,10 @@ const status = (over: Partial<ThreadFlowStatus> = {}): ThreadFlowStatus => ({
   ],
   nextStage: 'RUN', currentStep: 'PLAN', currentJobId: 'j1', stepStartedAt: null,
   spentUsd: '0.04', costCapUsd: '1.00', stopReason: null, stopDetail: null,
-  prNumber: null, questionCount: 0, liveCount: 1, ...over,
+  prNumber: null, questionCount: 0, liveCount: 1, endedAt: null, retryJobId: null, retryBlocked: null, ...over,
 })
-const mount = (value: ThreadFlowStatus | null, slug = 'acme') => mountSfc(file, {
-  components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }, globals: { ...Vue, useI18n: () => enI18n() }, props: { slug, status: value },
+const mount = (value: ThreadFlowStatus | null, slug = 'acme', retry?: object) => mountSfc(file, {
+  components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }, globals: { ...Vue, useI18n: () => enI18n() }, props: { slug, status: value, retry },
 })
 const stageChips = (app: ReturnType<typeof mount>) => app.find('[data-testid="thread-flow-stage"]')
 const stageClass = (chip: { props: Record<string, unknown> }) => String(chip.props.class)
@@ -101,6 +101,52 @@ describe('ThreadFlowStrip (US-004)', () => {
   test('AC-16: missing step start renders no elapsed time', () => {
     const app = mount(status({ stepStartedAt: null }))
     expect(app.one('[data-testid="thread-flow-elapsed"]')).toBeUndefined()
+    app.unmount()
+  })
+})
+
+describe('ThreadFlowStrip retry of a failed step', () => {
+  const failed = (over: Partial<ThreadFlowStatus> = {}) => status({ kind: 'stopped', stopReason: 'step_failed', retryJobId: 'j1', ...over })
+  const can = { allowed: true, busy: false, held: false, requestId: null }
+  const labels = (app: ReturnType<typeof mount>) => app.find('button').map(node => app.textOf(node))
+
+  test('offers the step before a new flow, and names the job', () => {
+    const app = mount(failed(), 'acme', can)
+    expect(labels(app)).toEqual(['Retry step', 'Start again'])
+    ;(app.find('button')[0]?.props.onClick as () => void)()
+    expect(app.emitted('retry-step')).toHaveLength(1)
+    app.unmount()
+  })
+  test('is absent without the permission, with no reason line', () => {
+    for (const over of [{}, { retryJobId: null, retryBlocked: 'job_gone' as const }]) {
+      const app = mount(failed(over), 'acme', { ...can, allowed: false })
+      expect(labels(app)).toEqual(['Start again'])
+      expect(app.one('[data-testid="flow-retry-blocked"]')).toBeUndefined()
+      app.unmount()
+    }
+  })
+  test('says why a failed step cannot be retried', () => {
+    const app = mount(failed({ retryJobId: null, retryBlocked: 'several_features' }), 'acme', can)
+    expect(labels(app)).toEqual(['Start again'])
+    expect(app.text()).toContain('A flow with several features cannot retry a step. Start it again.')
+    app.unmount()
+  })
+  test('a flow stopped for another reason has neither', () => {
+    const app = mount(status({ kind: 'stopped', stopReason: 'human_stop' }), 'acme', can)
+    expect(labels(app)).toEqual(['Start again'])
+    expect(app.one('[data-testid="flow-retry-blocked"]')).toBeUndefined()
+    app.unmount()
+  })
+  test('is disabled while the request is on its way', () => {
+    const app = mount(failed(), 'acme', { ...can, busy: true })
+    expect(app.find('button')[0]?.props.disabled).toBe(true)
+    app.unmount()
+  })
+  test('a request that waits for approval replaces the button with its link', () => {
+    const app = mount(failed(), 'acme', { ...can, held: true, requestId: 'ask-1' })
+    expect(labels(app)).toEqual(['Start again'])
+    expect(app.text()).toContain('Waiting for approval to retry')
+    expect(app.one('[data-testid="flow-retry-approval"]')?.props.href).toBe('/acme/approvals?id=ask-1')
     app.unmount()
   })
 })

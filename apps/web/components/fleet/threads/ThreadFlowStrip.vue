@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import FlowRetryControl from '~/components/fleet/flows/FlowRetryControl.vue'
+import type { FlowRetryView } from '~/composables/useFlowRetry'
 import { elapsedSeconds, flowStageOf } from '~/lib/thread-flow-status'
 import type { ThreadFlowStatus } from '~/lib/thread-flow-status'
 import { flowStepKey } from '~/lib/fleet-flows'
 import { inboxHref } from '~/lib/approval-requests'
 
-const props = defineProps<{ slug: string; status: ThreadFlowStatus | null }>()
+const props = defineProps<{ slug: string; status: ThreadFlowStatus | null; retry?: FlowRetryView }>()
 const emit = defineEmits<{
   (event: 'needs-you'): void
   (event: 'start-again', payload: { flowId: string; repoId: string }): void
+  (event: 'retry-step'): void
   (event: 'open-flow-tab'): void
 }>()
 const { t } = useI18n()
@@ -83,6 +86,7 @@ const next = (): string | null => {
       <NuxtLink v-if="status.kind === 'waiting_merge' || status.kind === 'done'" :to="`/${slug}/flows/${status.flowId}`">{{ t('fleet.threads.flowStrip.openFlow') }}</NuxtLink>
       <template v-if="status.kind === 'stopped'">
         <NuxtLink :to="`/${slug}/flows/${status.flowId}`">{{ t('fleet.threads.flowStrip.details') }}</NuxtLink>
+        <FlowRetryControl v-if="props.retry" :slug="slug" :job-id="status.retryJobId" :blocked="status.retryBlocked" :retry="props.retry" @retry="emit('retry-step')" />
         <button type="button" @click="emit('start-again', { flowId: status.flowId, repoId: status.repoId })">{{ t('fleet.threads.flowStrip.startAgain') }}</button>
       </template>
       <button v-if="status.liveCount > 1" type="button" @click="emit('open-flow-tab')">{{ t('fleet.threads.flowStrip.more', { count: status.liveCount - 1 }) }}</button>

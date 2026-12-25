@@ -1,5 +1,5 @@
-import type { FleetFlowDto, FleetFlowJobDto } from '~/lib/fleet-flows'
-import { isLiveFlow, openQuestions } from '~/lib/fleet-flows'
+import type { FleetFlowDto, FleetFlowJobDto, FlowRetryBlock, FlowRetryFacts } from '~/lib/fleet-flows'
+import { isLiveFlow, knownRetryBlock, openQuestions } from '~/lib/fleet-flows'
 
 export type FlowStatusKind = 'running' | 'needs' | 'waiting_merge' | 'stopped' | 'done' | 'approval'
 
@@ -27,6 +27,10 @@ export interface ThreadFlowStatus {
   prNumber: number | null
   questionCount: number
   liveCount: number
+  endedAt: string | null
+  /** The failed job "Retry step" runs again, or what blocks it; both null when neither applies. */
+  retryJobId: string | null
+  retryBlocked: FlowRetryBlock | null
 }
 
 const FINISHED_FEATURE_STATES = new Set(['READY', 'MERGED', 'COMPLETED'])
@@ -70,7 +74,9 @@ function kindOf(state: string): FlowStatusKind {
   }
 }
 
-export function threadFlowStatus(flows: readonly FleetFlowDto[], jobs: readonly FleetFlowJobDto[]): ThreadFlowStatus | null {
+export function threadFlowStatus(
+  flows: readonly FleetFlowDto[], jobs: readonly FleetFlowJobDto[], retry: FlowRetryFacts = {},
+): ThreadFlowStatus | null {
   if (flows.length === 0) return null
 
   const liveFlows = flows.filter(({ state }) => isLiveFlow(state))
@@ -122,6 +128,9 @@ export function threadFlowStatus(flows: readonly FleetFlowDto[], jobs: readonly 
     prNumber: activeFeature?.prNumber ?? null,
     questionCount: activeFeature === undefined ? 0 : openQuestions(activeFeature).length,
     liveCount: liveFlows.length,
+    endedAt: selected.endedAt,
+    retryJobId: kind === 'stopped' ? retry.retryJobId ?? null : null,
+    retryBlocked: kind === 'stopped' ? knownRetryBlock(retry.retryBlocked) : null,
   }
 }
 

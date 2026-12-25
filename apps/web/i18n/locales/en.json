@@ -2000,6 +2000,15 @@
         "autoApprove": "Auto-approve flows under",
         "hint": "Flows the agent starts from this thread run without asking you while their cost stays under this limit. This is separate from the thread spending cap."
       },
+      "retry": {
+        "button": "Retry step",
+        "started": "The step is running again",
+        "pending": "Waiting for approval to retry",
+        "blocked": {
+          "several_features": "A flow with several features cannot retry a step. Start it again.",
+          "job_gone": "The failed job was run again on its own, so this flow cannot retry it."
+        }
+      },
       "stop": {
         "button": "Stop flow",
         "confirm": "Stop this flow?",
