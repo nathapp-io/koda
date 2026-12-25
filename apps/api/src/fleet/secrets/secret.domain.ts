@@ -154,8 +154,11 @@ export interface ISecretRepository {
   patch(id: string, patch: SecretPatch): Promise<Secret | null>;
   /** Hard-deletes one row; true when a row was deleted. */
   remove(id: string): Promise<boolean>;
-  /** The values of a repo's REPO rows, at most `REPO_VALUE_REFS_MAX` of them. */
-  listValueRefsOfRepo(repoId: string): Promise<SecretValueRef[]>;
+  /**
+   * The values of a repo's REPO rows, at most `REPO_VALUE_REFS_MAX` of them. Locks those rows for the
+   * lifetime of the caller's transaction.
+   */
+  listValueRefsOfRepoForUpdate(repoId: string): Promise<SecretValueRef[]>;
   /** How many rows of `level` are held by a store other than `boundStoreId`. */
   countOffBoundStore(level: SecretLevel, boundStoreId: string): Promise<number>;
 }

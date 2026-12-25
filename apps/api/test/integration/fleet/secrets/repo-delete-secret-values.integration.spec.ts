@@ -8,6 +8,7 @@ import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
 import { Prisma } from '../../../../src/generated/prisma/client';
+import { FLEET_REPO_REPOSITORY, type IFleetRepoRepository } from '../../../../src/fleet/repos/domain/fleet-repo.domain';
 import { FleetReposService } from '../../../../src/fleet/repos/fleet-repos.service';
 import { AfterCommitService } from '../../../../src/permissions/after-commit.service';
 import { SecretsService } from '../../../../src/fleet/secrets/secrets.service';
@@ -105,6 +106,52 @@ describeDb('repo delete and secret values (PG)', () => {
     expect(beforeCommit).toBe('repo-value');
     expect(await db.secret.count({ where: { id: scoped.id } })).toBe(0);
     expect(bao.valueOf('everyday', row.storeKey)).toBeUndefined();
+  });
+
+  /** True once another session waits for a row lock on the secret table. */
+  const awaitsSecretLock = async (): Promise<boolean> => {
+    const [{ waiting }] = await db.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"Secret"%FOR UPDATE%'`;
+    return waiting > 0;
+  };
+
+  it('leaves no value behind when a secret is rotated while its repo is being deleted', async () => {
+    const repo = await createRepo('rotated-meanwhile');
+    const scoped = await createSecret(repo.id, 'RACED_VALUE');
+    const before = bao.keys('everyday');
+    const repos = app.get<IFleetRepoRepository>(FLEET_REPO_REPOSITORY);
+    const deleteRow = repos.delete.bind(repos);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let held = false;
+    const spy = vi.spyOn(repos, 'delete').mockImplementation(async (id) => {
+      held = true;
+      await gate;
+      await deleteRow(id);
+    });
+    try {
+      const deletion = remove(repo.id).expect(204).then(() => undefined);
+      await vi.waitFor(() => expect(held).toBe(true));
+
+      let settled = false;
+      const rotation = secrets()
+        .updateForProject(world.ids.root, world.projectId, scoped.id, { value: 'rotated-value' })
+        .then(() => 'rotated', (error: { prefix?: string }) => error.prefix)
+        .finally(() => { settled = true; });
+      // The rotation has written its new value and either waits for the delete or is already through.
+      await vi.waitFor(async () => expect(settled || (await awaitsSecretLock())).toBe(true), { timeout: 5_000 });
+      release();
+
+      await deletion;
+      expect(await rotation).toBe('fleet.secrets.notFound');
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+
+    expect(await db.secret.count({ where: { id: scoped.id } })).toBe(0);
+    expect(bao.keys('everyday')).toEqual(before.filter((key) => !key.includes(scoped.id)));
   });
 
   it('keeps the value when the delete is refused because the repo is busy', async () => {

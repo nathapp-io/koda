@@ -11,13 +11,13 @@ describe('SecretValueCleaner', () => {
     storeKey,
   });
   let store: InMemorySecretValueStore;
-  let repository: { listValueRefsOfRepo: ReturnType<typeof vi.fn> };
+  let repository: { listValueRefsOfRepoForUpdate: ReturnType<typeof vi.fn> };
   let cleaner: SecretValueCleaner;
   let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     store = new InMemorySecretValueStore('bao');
-    repository = { listValueRefsOfRepo: vi.fn().mockResolvedValue([ref('s1')]) };
+    repository = { listValueRefsOfRepoForUpdate: vi.fn().mockResolvedValue([ref('s1')]) };
     cleaner = new SecretValueCleaner(
       new StaticSecretStoreRegistry([store], {}),
       repository as unknown as ISecretRepository,
@@ -60,7 +60,7 @@ describe('SecretValueCleaner', () => {
   });
 
   it('warns once, with the repo id and the cap only, when the refs reach the cap', async () => {
-    repository.listValueRefsOfRepo.mockResolvedValue(
+    repository.listValueRefsOfRepoForUpdate.mockResolvedValue(
       Array.from({ length: REPO_VALUE_REFS_MAX }, (_, index) => ref(`s${index}`)),
     );
 
@@ -73,7 +73,7 @@ describe('SecretValueCleaner', () => {
 
   it('reads the value refs of a repo from the repository', async () => {
     expect(await cleaner.valueRefsOfRepo('repo-1')).toEqual([ref('s1')]);
-    expect(repository.listValueRefsOfRepo).toHaveBeenCalledExactlyOnceWith('repo-1');
+    expect(repository.listValueRefsOfRepoForUpdate).toHaveBeenCalledExactlyOnceWith('repo-1');
     expect(warn).not.toHaveBeenCalled();
   });
 });

@@ -173,13 +173,11 @@ export class PrismaSecretRepository
     return count > 0;
   }
 
-  async listValueRefsOfRepo(repoId: string): Promise<SecretValueRef[]> {
-    const rows = await this.prisma.client.secret.findMany({
-      where: { repoId },
-      select: { id: true, storeId: true, storeKey: true },
-      orderBy: { id: 'asc' },
-      take: REPO_VALUE_REFS_MAX,
-    });
+  async listValueRefsOfRepoForUpdate(repoId: string): Promise<SecretValueRef[]> {
+    const rows = await this.prisma.client.$queryRaw<{ id: string; storeId: string; storeKey: string }[]>(Prisma.sql`
+      SELECT id, "storeId", "storeKey" FROM "Secret" WHERE "repoId" = ${repoId}
+      ORDER BY id LIMIT ${REPO_VALUE_REFS_MAX} FOR UPDATE
+    `);
     return rows.map(({ id, storeId, storeKey }) => ({ secretId: id, storeId, storeKey }));
   }
 

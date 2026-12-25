@@ -103,6 +103,8 @@ export class ConfiguredSecretStoreRegistry
   }
 
   onModuleInit(): void {
+    // Also at start: an API restarted more often than the interval would otherwise let the token expire.
+    void this.renewAll();
     this.timer = setInterval(() => void this.renewAll(), RENEW_INTERVAL_MS);
     this.timer.unref();
   }

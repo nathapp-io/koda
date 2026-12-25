@@ -267,8 +267,8 @@ chat, ticket or repository.
 BAO_TOKEN="$(cat /etc/openbao/koda/token)" bao token lookup    # policies [koda-everyday], period 72h, orphan true
 ```
 
-A token that goes unrenewed for 72 hours expires. That happens if the API is stopped that long, or is restarted more
-often than every six hours for three days. Make a new root token (step 9) and issue another one.
+The token expires only if the API is stopped for 72 hours; koda renews it at every start and every six hours. If it
+has expired, make a new root token (step 9) and issue another one.
 
 If you will take snapshots (step 14), create that token now too.
 

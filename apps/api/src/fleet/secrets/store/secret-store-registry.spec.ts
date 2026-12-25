@@ -161,11 +161,21 @@ describe('ConfiguredSecretStoreRegistry', () => {
   describe('token renewal', () => {
     const config = { stores: { bao: definition(), spare: definition() }, bindings: {} };
 
+    it('renews every store once at start', () => {
+      vi.useFakeTimers();
+      const renew = vi.spyOn(OpenBaoSecretValueStore.prototype, 'renewToken').mockResolvedValue(true);
+
+      build(config).onModuleInit();
+
+      expect(renew).toHaveBeenCalledTimes(2);
+    });
+
     it('renewal runs every six hours and stops after onModuleDestroy', async () => {
       vi.useFakeTimers();
       const renew = vi.spyOn(OpenBaoSecretValueStore.prototype, 'renewToken').mockResolvedValue(true);
       const built = build(config);
       built.onModuleInit();
+      renew.mockClear();
 
       await vi.advanceTimersByTimeAsync(SIX_HOURS_MS - 1);
       expect(renew).not.toHaveBeenCalled();

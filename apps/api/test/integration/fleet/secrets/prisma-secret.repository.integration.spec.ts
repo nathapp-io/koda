@@ -287,10 +287,10 @@ describeDb('secret repository (PG)', () => {
     await repository.insert(secret({ scope: 'PROJECT', projectId }));
     await repository.insert(secret({ id: 'of-repo', scope: 'REPO', projectId, repoId, storeKey: 'repo-key' }));
 
-    expect(await repository.listValueRefsOfRepo(repoId)).toEqual([
+    expect(await repository.listValueRefsOfRepoForUpdate(repoId)).toEqual([
       { secretId: 'of-repo', storeId: 'bao', storeKey: 'repo-key' },
     ]);
-    expect(await repository.listValueRefsOfRepo(otherRepoId)).toEqual([]);
+    expect(await repository.listValueRefsOfRepoForUpdate(otherRepoId)).toEqual([]);
   });
 
   it('counts the rows of a level that are not on the bound store', async () => {

@@ -19,9 +19,13 @@ export class SecretValueCleaner {
     for (const ref of refs) await this.discardOne(ref);
   }
 
-  /** The values of a repo's REPO-scoped secrets; read BEFORE the repo row is deleted. */
+  /**
+   * The values of a repo's REPO-scoped secrets; read BEFORE the repo row is deleted. Call it inside the
+   * deleting transaction, after the repo row is locked: the secret rows stay locked until it ends, so no
+   * rotation can move a value between this read and the delete.
+   */
   async valueRefsOfRepo(repoId: string): Promise<SecretValueRef[]> {
-    const refs = await this.repository.listValueRefsOfRepo(repoId);
+    const refs = await this.repository.listValueRefsOfRepoForUpdate(repoId);
     if (refs.length >= REPO_VALUE_REFS_MAX) {
       this.logger.warn(
         `secret values of repo repoId=${repoId} reached the cap of ${REPO_VALUE_REFS_MAX}; any beyond it are left behind`,

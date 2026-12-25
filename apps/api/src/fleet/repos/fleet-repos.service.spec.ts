@@ -362,11 +362,18 @@ describe('FleetReposService', () => {
     });
   });
 
-  it('reads the secret value refs before the delete and discards them after it', async () => {
+  it('reads the secret value refs under the repo lock, inside the transaction, and discards them after it', async () => {
     repo.findById.mockResolvedValue(created());
     repo.countUnfinishedJobs.mockResolvedValue(0);
     const refs = [{ secretId: 's1', storeId: 'bao', storeKey: 'low/s1/1-aaaaaaaa' }];
     const order: string[] = [];
+    tx.run.mockImplementationOnce(async <T>(fn: () => Promise<T>) => {
+      order.push('begin');
+      const result = await fn();
+      order.push('commit');
+      return result;
+    });
+    repo.lockForDelete.mockImplementationOnce(async () => { order.push('lock'); });
     secretValues.valueRefsOfRepo.mockImplementationOnce(async () => { order.push('read'); return refs; });
     repo.delete.mockImplementationOnce(async () => { order.push('delete'); });
     secretValues.discard.mockImplementationOnce(async () => { order.push('discard'); });
@@ -375,7 +382,7 @@ describe('FleetReposService', () => {
 
     expect(secretValues.valueRefsOfRepo).toHaveBeenCalledWith('fr1');
     expect(secretValues.discard).toHaveBeenCalledWith(refs);
-    expect(order).toEqual(['read', 'delete', 'discard']);
+    expect(order).toEqual(['begin', 'lock', 'read', 'delete', 'commit', 'discard']);
   });
 
   it('leaves the discard to the owner of an enclosing transaction, after its commit', async () => {

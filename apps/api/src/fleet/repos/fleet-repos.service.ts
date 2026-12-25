@@ -864,9 +864,7 @@ export class FleetReposService {
    * is locked FOR UPDATE first so the count sees a stable row (review m6).
    */
   async remove(actorId: string, id: string): Promise<void> {
-    // Read before the delete cascades the rows away; discarded only once the delete committed.
-    const secretRefs = await this.secretValues.valueRefsOfRepo(id);
-    await this.txManager.run(async () => {
+    const secretRefs = await this.txManager.run(async () => {
       await this.repo.lockForDelete(id);
       const row = await this.repo.findById(id);
       if (!row) throw new NotFoundAppException({}, 'fleet.repos');
@@ -876,12 +874,15 @@ export class FleetReposService {
       // independent cleanup records first — inside this transaction, so the copy commits or rolls back with
       // the delete — and the nightly retention pass deletes the files afterwards.
       await this.repo.captureCleanupTargets(id);
+      // Read under the lock, before the delete cascades the rows away; discarded only once it committed.
+      const refs = await this.secretValues.valueRefsOfRepo(id);
       await this.repo.delete(id);
       await this.activity.record({
         actorType: 'USER', actorId, action: 'repo.deleted', entityType: 'repo', entityId: id,
         payload: { provider: row.provider, owner: row.owner, name: row.name },
       });
       await this.audit.record({ key: 'fleet.repo.delete', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId, summary: 'deleted' });
+      return refs;
     });
     // An approved delete runs inside the approval execution's transaction, so the run above only joined
     // it: the values go once the owner committed. A delete that owns its transaction has committed here.
