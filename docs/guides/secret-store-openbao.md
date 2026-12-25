@@ -21,7 +21,7 @@ Files that go with this guide, in [`docs/deployment/openbao/`](../deployment/ope
 | Recovery keys | The right to make a new root token | Offline, split between people or places, apart from every backup |
 | Production unseal keys | The production area, which stays sealed | Offline, apart from the seal key and every backup |
 | Break-glass password | The other half of making a new root token | A password manager, apart from the recovery keys |
-| koda's token | Reading and writing values in the everyday area | A file only the koda API can read |
+| koda's token | Reading and writing values in the everyday area | A file only root and the koda API's group can read |
 
 Recovery keys cannot replace the seal key. If the seal key file is lost and there is no copy, the stored values are
 gone, including those in every snapshot.
@@ -80,11 +80,11 @@ do). A small private CA signs it:
 ```bash
 cd /etc/openbao/tls
 
-openssl req -newkey rsa:4096 -nodes -subj "/CN=openbao-ca" -keyout ca.key -out ca.csr
+( umask 077; openssl req -newkey rsa:4096 -nodes -subj "/CN=openbao-ca" -keyout ca.key -out ca.csr )
 printf 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n' > ca.ext
 openssl x509 -req -in ca.csr -signkey ca.key -days 1825 -extfile ca.ext -out ca.crt
 
-openssl req -newkey rsa:4096 -nodes -subj "/CN=openbao" -keyout openbao.key -out openbao.csr
+( umask 077; openssl req -newkey rsa:4096 -nodes -subj "/CN=openbao" -keyout openbao.key -out openbao.csr )
 printf 'subjectAltName=DNS:host.docker.internal,DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > openbao.ext
 openssl x509 -req -in openbao.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -extfile openbao.ext -out openbao.crt
 
@@ -127,7 +127,8 @@ bao operator init -recovery-shares=5 -recovery-threshold=3
 ```
 
 The output shows five recovery keys and the first root token, once. Write the recovery keys down offline, apart from
-any backup and from the seal key. Do not save the output to a file on the server.
+any backup and from the seal key. Do not save the output to a file on the server. Keep the root token at hand, not in a
+file, until step 11 revokes it: you log in with it again in step 9.
 
 With the static seal the server unseals itself, now and after every restart.
 
@@ -186,7 +187,8 @@ bao policy write koda-everyday /etc/openbao/koda-everyday-policy.hcl
 ## 9. Keep a way back in
 
 After the root token is revoked, making a new one needs **both** a login that may start the request and three recovery
-keys. Set that login up now; it can do nothing else.
+keys. Set that login up now. It can do two things: start and feed a root-token request, and read the production area's
+seal status (used when upgrading).
 
 ```bash
 bao auth enable userpass
@@ -199,11 +201,15 @@ path "sys/generate-root-token/attempt" {
 path "sys/generate-root-token/update" {
   capabilities = ["update"]
 }
+
+path "sys/namespaces/production/seal-status" {
+  capabilities = ["read"]
+}
 EOF
 
 read -rs BREAKGLASS_PASSWORD      # type a long random password
 printf '%s' "$BREAKGLASS_PASSWORD" | bao write auth/userpass/users/breakglass \
-  password=- token_policies=koda-breakglass token_ttl=15m
+  password=- token_policies=koda-breakglass token_no_default_policy=true token_ttl=15m
 unset BREAKGLASS_PASSWORD
 ```
 
@@ -233,13 +239,25 @@ A periodic token lives as long as it is renewed within its period. koda renews i
 
 `-orphan` matters: without it, revoking the root token in the next step would revoke this token too.
 
+`bao login` and `bao server -dev` write the token to the CLI's token helper file in the operator's home directory; use
+`-no-store` (`-dev-no-store-token` for the dev server) where a token must not be left there.
+
+The API container reads the token through group 1001, the group of its user. Check that for your image, and check who
+holds uid and gid 1001 on the host: any member of that group can read the token.
+
 ```bash
-install -d -m 0750 -o 1001 -g 1001 /etc/openbao/koda     # 1001 is the user of the koda API image
+docker run --rm --entrypoint id <your koda API image>    # uid=1001(koda) gid=1001(koda)
+getent passwd 1001; getent group 1001                    # on the host
+```
+
+```bash
+install -d -m 0750 -o root -g 1001 /etc/openbao/koda
 
 ( umask 077
   bao token create -orphan -no-default-policy -policy=koda-everyday \
     -period=72h -display-name=koda -field=token > /etc/openbao/koda/token )
-chown 1001:1001 /etc/openbao/koda/token
+chown root:1001 /etc/openbao/koda/token
+chmod 0640 /etc/openbao/koda/token
 ```
 
 Check it without putting it on a command line. It will look like `s.EXAMPLE-NOT-A-REAL-TOKEN`; never paste it into a
@@ -322,7 +340,7 @@ KODA_SECRET_STORES_FILE=/run/openbao/secret-stores.json
 ```
 
 Then recreate the API container (`docker compose up -d api`). An invalid configuration, or a CA file that cannot be
-read, stops the API from starting and names the field. Outside Docker, set the same variable to the file's host path
+read, stops the API from starting and says what is wrong. Outside Docker, set the same variable to the file's host path
 and use `https://127.0.0.1:8200`. (`KODA_SECRET_STORES` takes the same JSON inline; set one of the two, not both.)
 
 **Bindings change only by configuration and a restart.** Rebinding moves nothing: a secret stays in the store that
@@ -403,7 +421,11 @@ unreadable: check the server log and restart the service.
 2. Take a snapshot (step 14).
 3. Release the package hold, install the new version, and hold it again.
 4. `systemctl restart openbao`, then `bao status`: `Sealed: false`.
-5. `bao namespace seal-status production`: still `Sealed: true`.
+5. Log in as break-glass, then confirm the production area is still sealed (`Sealed: true`):
+   ```bash
+   bao login -method=userpass username=breakglass
+   bao namespace seal-status production
+   ```
 6. Check koda (step 13).
 
 A downgrade is not a supported path: go back by installing the old version and restoring the snapshot.
