@@ -27,10 +27,12 @@ describe('FleetReposService', () => {
   const broker = { evictRepo: vi.fn() };
   const activity = { record: vi.fn() };
   const tx = { run: vi.fn(<T>(fn: () => Promise<T>) => fn()), isInTransaction: () => false };
+  const secretValues = { valueRefsOfRepo: vi.fn(), discard: vi.fn() };
   const make = () => new FleetReposService(
     repo as never, github as never, gitlab as never, credentials as never, broker as never,
     { gitlabBotName: 'koda-fleet' } as never, activity as never, tx as never,
     mockAuditRecorder, { canHoldKey: vi.fn().mockResolvedValue(true) } as never, { webPublicUrl: null } as never,
+    secretValues as never,
   );
 
   const created = (over = {}) => ({
@@ -359,6 +361,22 @@ describe('FleetReposService', () => {
     });
   });
 
+  it('reads the secret value refs before the delete and discards them after it', async () => {
+    repo.findById.mockResolvedValue(created());
+    repo.countUnfinishedJobs.mockResolvedValue(0);
+    const refs = [{ secretId: 's1', storeId: 'bao', storeKey: 'low/s1/1-aaaaaaaa' }];
+    const order: string[] = [];
+    secretValues.valueRefsOfRepo.mockImplementationOnce(async () => { order.push('read'); return refs; });
+    repo.delete.mockImplementationOnce(async () => { order.push('delete'); });
+    secretValues.discard.mockImplementationOnce(async () => { order.push('discard'); });
+
+    await make().remove('u9', 'fr1');
+
+    expect(secretValues.valueRefsOfRepo).toHaveBeenCalledWith('fr1');
+    expect(secretValues.discard).toHaveBeenCalledWith(refs);
+    expect(order).toEqual(['read', 'delete', 'discard']);
+  });
+
   it('deletes and records', async () => {
     repo.findById.mockResolvedValue(created());
     repo.countUnfinishedJobs.mockResolvedValue(0);
@@ -376,6 +394,7 @@ describe('FleetReposService', () => {
     expect(repo.delete).not.toHaveBeenCalled();
     // US-009: a refused removal captures nothing either.
     expect(repo.captureCleanupTargets).not.toHaveBeenCalled();
+    expect(secretValues.discard).not.toHaveBeenCalled();
   });
 
   /**

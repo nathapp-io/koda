@@ -28,6 +28,7 @@ import {
   IProviderCredentialsConfig,
   PROVIDER_CREDENTIALS_CFG,
 } from '../../config/provider-credentials.config';
+import { type ISecretStoresConfig, SECRET_STORES_CFG } from '../../config/secret-stores.config';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../../config/two-factor.config';
 import { testFleetConfig } from './fleet-config';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
@@ -214,6 +215,9 @@ export const mockEmailConfig: IEmailConfig = {
 /** Provider credential vault (US-001): off by default, exactly as an unset env value behaves. */
 export const mockProviderCredentialsConfig: IProviderCredentialsConfig = { encryptionKey: undefined };
 
+/** secret-store-core: no store defined and no level bound, as an unset env behaves. */
+export const mockSecretStoresConfig: ISecretStoresConfig = { stores: {}, bindings: {} };
+
 /** account-2fa US-001: the 2FA key unset, as every environment without `TWO_FACTOR_ENCRYPTION_KEY`. */
 export const mockTwoFactorConfig: ITwoFactorConfig = { encryptionKey: undefined };
 
@@ -256,7 +260,8 @@ export const mockTwoFactorConfig: ITwoFactorConfig = { encryptionKey: undefined 
     { provide: EMAIL_CFG, useValue: mockEmailConfig },
     { provide: PROVIDER_CREDENTIALS_CFG, useValue: mockProviderCredentialsConfig },
     { provide: TWO_FACTOR_CFG, useValue: mockTwoFactorConfig },
+    { provide: SECRET_STORES_CFG, useValue: mockSecretStoresConfig },
   ],
-  exports: [AuditRecorder, PrismaService, TRANSACTION_MANAGER, ConfigModule, AgentsService, CacheManager, OutboxService, PREFERENCE_SERVICE, NOTIFY_SERVICE, EmailAvailability, EmailScheduleService, PermissionService, MembershipService, RoleAdminService, I18nWrapper, AfterCommitService, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, EMAIL_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG],
+  exports: [AuditRecorder, PrismaService, TRANSACTION_MANAGER, ConfigModule, AgentsService, CacheManager, OutboxService, PREFERENCE_SERVICE, NOTIFY_SERVICE, EmailAvailability, EmailScheduleService, PermissionService, MembershipService, RoleAdminService, I18nWrapper, AfterCommitService, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, EMAIL_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG, SECRET_STORES_CFG],
 })
 export class GlobalStubsModule {}

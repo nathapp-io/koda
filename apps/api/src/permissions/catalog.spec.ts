@@ -186,6 +186,15 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'project.credential.create': 'project',
   'project.credential.update': 'project',
   'project.credential.delete': 'project',
+  // secret-store-core: the secret keys, global and project-scoped.
+  'fleet.secret.read': 'global',
+  'fleet.secret.create': 'global',
+  'fleet.secret.update': 'global',
+  'fleet.secret.delete': 'global',
+  'project.secret.read': 'project',
+  'project.secret.create': 'project',
+  'project.secret.update': 'project',
+  'project.secret.delete': 'project',
   'project.mcp.connect': 'project',
   'fleet.flow.read': 'project',
   'fleet.flow.create': 'project',
@@ -231,6 +240,8 @@ const HIGH_RISK_PREFIXES = [
   'fleet.credential.',
   // C10 US-005: project credential writes are high risk for the same reason as the global ones.
   'project.credential.',
+  'fleet.secret.',
+  'project.secret.',
   'fleet.job.shell.',
   'thread.mode.',
 ];
@@ -1002,7 +1013,9 @@ describe('thread image upload keys', () => {
     }
     expect(NON_APPROVABLE_KEYS).toEqual(
       new Set(['project.mcp.connect', 'thread.image.upload', 'thread.workspace.image.upload', 'mock.create', 'mock.comment', 'mock.manage',
-        'mock.workspace.create', 'mock.workspace.comment', 'mock.workspace.manage']),
+        'mock.workspace.create', 'mock.workspace.comment', 'mock.workspace.manage',
+        'fleet.secret.create', 'fleet.secret.update', 'fleet.secret.delete',
+        'project.secret.create', 'project.secret.update', 'project.secret.delete']),
     );
   });
 
@@ -1097,5 +1110,30 @@ describe('workspace mock keys', () => {
 
     expect(member?.scope).toBe('GLOBAL');
     expect(member?.permissions).toEqual(expect.arrayContaining(KEYS));
+  });
+});
+
+describe('secret keys', () => {
+  const writes = ['create', 'update', 'delete'].flatMap((verb) => [`fleet.secret.${verb}`, `project.secret.${verb}`]);
+
+  it('makes every write high risk and never approvable', () => {
+    for (const key of writes) {
+      expect(findCatalogEntry(key)).toMatchObject({
+        risk: 'high', approval: { approvable: false, floor: 'none', default: 'none' },
+      });
+    }
+  });
+
+  it('keeps the reads low risk, and none of the keys can return a value', () => {
+    for (const key of ['fleet.secret.read', 'project.secret.read']) {
+      expect(findCatalogEntry(key)?.risk).toBe('low');
+    }
+    expect([...CREDENTIAL_KEYS].filter((key) => key.includes('.secret.'))).toEqual([]);
+  });
+
+  it('waits for the routes to declare the keys', () => {
+    for (const key of [...writes, 'fleet.secret.read', 'project.secret.read']) {
+      expect(PENDING_SURFACE_KEYS.has(key)).toBe(true);
+    }
   });
 });

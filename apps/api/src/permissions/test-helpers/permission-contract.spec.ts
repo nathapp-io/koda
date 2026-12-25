@@ -24,6 +24,15 @@ vi.mock('../../projects/mcp/oauth/project-mcp-oauth.service', () => ({ ProjectMc
 
 describe('permission contract checker', () => {
   const expectedPending = new Set([
+    // secret-store-core: the secret routes that declare these arrive next.
+    'fleet.secret.read',
+    'fleet.secret.create',
+    'fleet.secret.update',
+    'fleet.secret.delete',
+    'project.secret.read',
+    'project.secret.create',
+    'project.secret.update',
+    'project.secret.delete',
     'member.remove',
     'fleet.job.shell.escalate',
     'fleet.budget.override',

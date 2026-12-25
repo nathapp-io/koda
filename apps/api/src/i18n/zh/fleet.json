@@ -48,6 +48,14 @@
     "unknownItem": { "404": "未找到工作流条目" },
     "invalidPr": { "400": "任务必须指定拉取请求或合并请求" }
   },
+  "secrets": {
+    "duplicate": { "409": "该范围内已存在同名机密" },
+    "notFound": { "404": "未找到机密" },
+    "validation": { "-2": "机密的 {property} 无效" },
+    "levelUnbound": { "503": "该级别未绑定任何机密存储" },
+    "storeUnavailable": { "503": "机密存储不可用" },
+    "conflict": { "409": "更新期间机密已被更改" }
+  },
   "providerCredentials": {
     "duplicate": { "409": "该范围内已存在此提供商的密钥" },
     "vaultOff": { "503": "提供商凭证保险库未配置" },

@@ -67,6 +67,15 @@ export const PUBLIC_KEYS: ReadonlySet<string> = new Set([
  * roles still hold it; it waits for P3 policy to decide whether it gates binding removal.
  */
 export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
+  // secret-store-core: the secret service records these now; the routes that declare them arrive next.
+  'fleet.secret.read',
+  'fleet.secret.create',
+  'fleet.secret.update',
+  'fleet.secret.delete',
+  'project.secret.read',
+  'project.secret.create',
+  'project.secret.update',
+  'project.secret.delete',
   'member.remove',
   'fleet.job.shell.escalate',
   'fleet.budget.override',
@@ -208,6 +217,16 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'project.credential.create': 'project',
   'project.credential.update': 'project',
   'project.credential.delete': 'project',
+  // secret-store-core: the secret keys. The fleet ones reach GLOBAL secrets, the project ones a
+  // project's own PROJECT and REPO secrets.
+  'fleet.secret.read': 'global',
+  'fleet.secret.create': 'global',
+  'fleet.secret.update': 'global',
+  'fleet.secret.delete': 'global',
+  'project.secret.read': 'project',
+  'project.secret.create': 'project',
+  'project.secret.update': 'project',
+  'project.secret.delete': 'project',
   'project.mcp.connect': 'project',
   'fleet.flow.read': 'project',
   'fleet.flow.create': 'project',
@@ -265,6 +284,8 @@ const HIGH_RISK_PREFIXES: readonly string[] = [
   'fleet.credential.',
   // C10 US-005: a project provider key is the same secret as a GLOBAL one, only narrower in reach.
   'project.credential.',
+  'fleet.secret.',
+  'project.secret.',
   'fleet.job.shell.',
   'thread.mode.',
 ];
@@ -598,6 +619,14 @@ export const NON_APPROVABLE_KEYS: ReadonlySet<string> = new Set([
   'mock.workspace.create',
   'mock.workspace.comment',
   'mock.workspace.manage',
+  // secret-store-core: the secret routes need a fresh proof of identity from a person and are not
+  // approval-gated.
+  'fleet.secret.create',
+  'fleet.secret.update',
+  'fleet.secret.delete',
+  'project.secret.create',
+  'project.secret.update',
+  'project.secret.delete',
 ]);
 
 /** Keys whose decision needs the decider's input, so nobody-asked (`none`) cannot run them. */

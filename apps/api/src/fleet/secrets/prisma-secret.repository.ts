@@ -20,10 +20,24 @@ import {
   type SecretDelivery,
   type SecretPatch,
   type SecretScope,
+  type SecretValueRef,
 } from './secret.domain';
 
 /** Names repeat across a project's scopes, so `id` is what keeps a page boundary stable. */
 const SECRET_ORDER_BY: Prisma.SecretOrderByWithRelationInput[] = [{ name: 'asc' }, { id: 'asc' }];
+
+/** How many of a deleted repo's values are cleaned up. */
+const REPO_VALUE_REFS_MAX = 1000;
+
+/** `scopeKeyFor` words its refusal for provider keys, so a secret is checked here first. */
+function assertScopeColumns(scope: SecretScope, projectId?: string | null, repoId?: string | null): void {
+  if (scope === 'REPO' && (!projectId || !repoId)) {
+    throw new Error('a REPO secret requires projectId and repoId');
+  }
+  if (scope === 'PROJECT' && !projectId) {
+    throw new Error('a PROJECT secret requires projectId');
+  }
+}
 
 /** The stored column is free JSON; anything that is not a known delivery name is left out. */
 function readDeliveries(value: unknown): SecretDelivery[] {
@@ -38,6 +52,7 @@ function patchedScope(current: SecretRow, patch: SecretPatch) {
   const scope = patch.scope ?? (current.scope as SecretScope);
   const projectId = scope === 'GLOBAL' ? null : patch.projectId === undefined ? current.projectId : patch.projectId;
   const repoId = scope !== 'REPO' ? null : patch.repoId === undefined ? current.repoId : patch.repoId;
+  assertScopeColumns(scope, projectId, repoId);
   return { scope, projectId, repoId, scopeKey: scopeKeyFor({ scope, projectId, repoId }) };
 }
 
@@ -112,6 +127,7 @@ export class PrismaSecretRepository
   }
 
   async insert(data: NewSecret): Promise<Secret> {
+    assertScopeColumns(data.scope, data.projectId, data.repoId);
     const row = await this.prisma.client.secret.create({
       data: {
         id: data.id,
@@ -157,6 +173,16 @@ export class PrismaSecretRepository
   async remove(id: string): Promise<boolean> {
     const { count } = await this.prisma.client.secret.deleteMany({ where: { id } });
     return count > 0;
+  }
+
+  async listValueRefsOfRepo(repoId: string): Promise<SecretValueRef[]> {
+    const rows = await this.prisma.client.secret.findMany({
+      where: { repoId },
+      select: { id: true, storeId: true, storeKey: true },
+      orderBy: { id: 'asc' },
+      take: REPO_VALUE_REFS_MAX,
+    });
+    return rows.map(({ id, storeId, storeKey }) => ({ secretId: id, storeId, storeKey }));
   }
 
   async countOffBoundStore(level: SecretLevel, boundStoreId: string): Promise<number> {

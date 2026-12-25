@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { SecretLevel } from '../../config/secret-stores.config';
@@ -15,6 +16,65 @@ export type SecretScope = (typeof SECRET_SCOPES)[number];
 /** How a secret's value may reach a job; stored as a JSON array of these names. */
 export const SECRET_DELIVERIES = ['JOB_VARIABLE', 'MASKED_VARIABLE', 'CI_SECRET'] as const;
 export type SecretDelivery = (typeof SECRET_DELIVERIES)[number];
+
+export const SECRET_NAME_MAX_LENGTH = 128;
+export const SECRET_VALUE_MAX_LENGTH = 16384;
+
+/** One shape for every secret, so adding a job-variable delivery later never needs a rename. */
+const SECRET_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** The deliveries that can be chosen now. */
+export const AVAILABLE_DELIVERIES: readonly SecretDelivery[] = ['JOB_VARIABLE'];
+
+const DELIVERIES_BY_LEVEL: Readonly<Record<SecretLevel, readonly SecretDelivery[]>> = {
+  LOW: ['JOB_VARIABLE'],
+  STANDARD: ['MASKED_VARIABLE', 'CI_SECRET'],
+  HIGH: [],
+};
+
+export function deliveriesAllowedFor(level: SecretLevel): readonly SecretDelivery[] {
+  return DELIVERIES_BY_LEVEL[level];
+}
+
+/**
+ * Job variables a secret may not take, besides the `KODA_` and `NAX_` prefixes. The forge ones are the
+ * runner's credential variables (`apps/runner/src/credentials/credential-env.ts`).
+ */
+export const RESERVED_JOB_VARIABLE_NAMES: readonly string[] = [
+  'PATH',
+  'HOME',
+  'NODE_OPTIONS',
+  'GH_TOKEN',
+  'GH_ENTERPRISE_TOKEN',
+  'GITHUB_TOKEN',
+  'GITLAB_TOKEN',
+  'GL_TOKEN',
+];
+const RESERVED_JOB_VARIABLE_PREFIXES: readonly string[] = ['KODA_', 'NAX_'];
+/** The one prefixed name a job is meant to receive from a secret. */
+const ALLOWED_PREFIXED_NAME = 'KODA_API_KEY';
+
+/** `shape` for a name no secret may have; `reserved` for one a job variable may not use. */
+export function jobVariableNameProblem(name: string): 'shape' | 'reserved' | null {
+  if (name.length > SECRET_NAME_MAX_LENGTH || !SECRET_NAME_PATTERN.test(name)) return 'shape';
+  if (name === ALLOWED_PREFIXED_NAME) return null;
+  const reserved =
+    RESERVED_JOB_VARIABLE_NAMES.includes(name) ||
+    RESERVED_JOB_VARIABLE_PREFIXES.some((prefix) => name.startsWith(prefix));
+  return reserved ? 'reserved' : null;
+}
+
+/** A new store key for one version of a value; the random part keeps two writers apart. */
+export function newStoreKey(level: SecretLevel, secretId: string, version: number): string {
+  return `${level.toLowerCase()}/${secretId}/${version}-${randomBytes(4).toString('hex')}`;
+}
+
+/** Where one value lives: what a best-effort delete needs, and nothing of the value. */
+export interface SecretValueRef {
+  secretId: string;
+  storeId: string;
+  storeKey: string;
+}
 
 /** Hard cap on one page of secrets (api-data rule: a management list is a bounded read). */
 export const SECRET_PAGE_SIZE_MAX = 200;
@@ -88,6 +148,8 @@ export interface ISecretRepository {
   patch(id: string, patch: SecretPatch): Promise<Secret | null>;
   /** Hard-deletes one row; true when a row was deleted. */
   remove(id: string): Promise<boolean>;
+  /** The values of a repo's REPO rows, at most 1000 of them. */
+  listValueRefsOfRepo(repoId: string): Promise<SecretValueRef[]>;
   /** How many rows of `level` are held by a store other than `boundStoreId`. */
   countOffBoundStore(level: SecretLevel, boundStoreId: string): Promise<number>;
 }

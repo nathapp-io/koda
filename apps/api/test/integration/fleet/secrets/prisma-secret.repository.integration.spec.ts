@@ -253,6 +253,46 @@ describeDb('secret repository (PG)', () => {
     expect((await repository.findById(row.id))?.scopeKey).toBe(`project:${projectId}`);
   });
 
+  it('refuses to insert a row whose scope columns are incomplete', async () => {
+    const repoMessage = 'a REPO secret requires projectId and repoId';
+    await expect(repository.insert(secret({ scope: 'REPO', repoId }))).rejects.toThrow(repoMessage);
+    await expect(repository.insert(secret({ scope: 'REPO', projectId }))).rejects.toThrow(repoMessage);
+    await expect(repository.insert(secret({ scope: 'PROJECT' }))).rejects.toThrow(
+      'a PROJECT secret requires projectId',
+    );
+
+    expect(await prisma.secret.count()).toBe(0);
+  });
+
+  it('refuses a patch that would leave the scope columns incomplete', async () => {
+    const global = await repository.insert(secret());
+    const repoRow = await repository.insert(secret({ scope: 'REPO', projectId, repoId, name: 'SCOPED' }));
+
+    await expect(repository.patch(global.id, { scope: 'REPO', repoId })).rejects.toThrow(
+      'a REPO secret requires projectId and repoId',
+    );
+    await expect(repository.patch(global.id, { scope: 'PROJECT' })).rejects.toThrow(
+      'a PROJECT secret requires projectId',
+    );
+    await expect(repository.patch(repoRow.id, { repoId: null })).rejects.toThrow(
+      'a REPO secret requires projectId and repoId',
+    );
+
+    expect((await repository.findById(global.id))?.scope).toBe('GLOBAL');
+    expect((await repository.findById(repoRow.id))?.repoId).toBe(repoId);
+  });
+
+  it('lists where the values of a repo are, and nothing of another scope', async () => {
+    await repository.insert(secret());
+    await repository.insert(secret({ scope: 'PROJECT', projectId }));
+    await repository.insert(secret({ id: 'of-repo', scope: 'REPO', projectId, repoId, storeKey: 'repo-key' }));
+
+    expect(await repository.listValueRefsOfRepo(repoId)).toEqual([
+      { secretId: 'of-repo', storeId: 'bao', storeKey: 'repo-key' },
+    ]);
+    expect(await repository.listValueRefsOfRepo(otherRepoId)).toEqual([]);
+  });
+
   it('counts the rows of a level that are not on the bound store', async () => {
     await repository.insert(secret({ name: 'A', storeId: 'bao' }));
     await repository.insert(secret({ name: 'B', storeId: 'old' }));

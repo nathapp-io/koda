@@ -1,0 +1,66 @@
+import { Logger } from '@nestjs/common';
+import { SecretValueCleaner } from './secret-value-cleaner';
+import { InMemorySecretValueStore } from './store/test-helpers/in-memory-secret-value-store';
+import { StaticSecretStoreRegistry } from './store/test-helpers/static-secret-store-registry';
+import type { ISecretRepository } from './secret.domain';
+
+describe('SecretValueCleaner', () => {
+  const ref = (secretId: string, storeId = 'bao', storeKey = `low/${secretId}/1-aaaaaaaa`) => ({
+    secretId,
+    storeId,
+    storeKey,
+  });
+  let store: InMemorySecretValueStore;
+  let repository: { listValueRefsOfRepo: ReturnType<typeof vi.fn> };
+  let cleaner: SecretValueCleaner;
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    store = new InMemorySecretValueStore('bao');
+    repository = { listValueRefsOfRepo: vi.fn().mockResolvedValue([ref('s1')]) };
+    cleaner = new SecretValueCleaner(
+      new StaticSecretStoreRegistry([store], {}),
+      repository as unknown as ISecretRepository,
+    );
+    warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('deletes each value from the store its ref names', async () => {
+    await store.put(ref('s1').storeKey, 'one');
+    await store.put(ref('s2').storeKey, 'two');
+
+    await cleaner.discard([ref('s1'), ref('s2')]);
+
+    expect(store.keys()).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('logs one warning for a store that throws, goes on, and does not throw', async () => {
+    store.setFailure('unreachable');
+
+    await expect(cleaner.discard([ref('s1')])).resolves.toBeUndefined();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const [message] = warn.mock.calls[0] as [string];
+    expect(message).toContain('s1');
+    expect(message).toContain('bao');
+    expect(message).toContain(ref('s1').storeKey);
+  });
+
+  it('logs one warning for a store id the registry no longer knows, and deletes the rest', async () => {
+    await store.put(ref('s2').storeKey, 'two');
+
+    await expect(cleaner.discard([ref('s1', 'gone'), ref('s2')])).resolves.toBeUndefined();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain('gone');
+    expect(store.keys()).toEqual([]);
+  });
+
+  it('reads the value refs of a repo from the repository', async () => {
+    expect(await cleaner.valueRefsOfRepo('repo-1')).toEqual([ref('s1')]);
+    expect(repository.listValueRefsOfRepo).toHaveBeenCalledExactlyOnceWith('repo-1');
+  });
+});

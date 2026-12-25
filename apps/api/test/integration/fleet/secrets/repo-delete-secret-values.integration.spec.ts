@@ -1,0 +1,107 @@
+/**
+ * secret-store-core: deleting a fleet repo cascades its REPO-scoped secret rows away, so their values
+ * are removed from the store as well. The store is the real adapter against an in-process OpenBao.
+ *
+ * Run: cd apps/api && bun run test:scoped test/integration/fleet/secrets/repo-delete-secret-values.integration.spec.ts
+ */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import request from 'supertest';
+import type { NathApplication } from '@nathapp/nestjs-app';
+import { Prisma } from '../../../../src/generated/prisma/client';
+import { SecretsService } from '../../../../src/fleet/secrets/secrets.service';
+import { startFakeOpenBao, type FakeOpenBao } from '../../../../src/fleet/secrets/store/test-helpers/fake-openbao';
+import { asTestActor, fixtureDb } from '../../../helpers/action-context';
+import { seedFleetHttpWorld, type FleetHttpWorld } from '../../../helpers/fleet-fixtures';
+import { bootHttpApp } from '../../../helpers/http-app';
+import { resetDb } from '../../../helpers/reset-db';
+import { canRunDbTests } from '../../../helpers/test-environment';
+
+const describeDb = canRunDbTests() ? describe : describe.skip;
+const STORES_ENV = 'KODA_SECRET_STORES';
+
+describeDb('repo delete and secret values (PG)', () => {
+  let app: NathApplication;
+  let db: ReturnType<typeof fixtureDb>;
+  let world: FleetHttpWorld;
+  let bao: FakeOpenBao;
+  let tokenDir: string;
+
+  const remove = (repoId: string) =>
+    request(app.getHttpServer())
+      .delete(`/api/fleet/repos/${repoId}`)
+      .set({ Authorization: `Bearer ${world.tokens.root}` });
+  const createRepo = (name: string) =>
+    db.fleetRepo.create({
+      data: {
+        projectId: world.projectId, provider: 'github', owner: 'acme', name, defaultBranch: 'main',
+        githubInstallationId: BigInt(77), createdById: world.ids.root,
+      },
+    });
+  /** The service as the request of `root` would call it. */
+  const secrets = () => asTestActor(app.get(SecretsService), { type: 'USER', id: world.ids.root });
+  const createSecret = (repoId: string, name: string) =>
+    secrets().createForProject(world.ids.root, world.projectId, { name, level: 'LOW', value: 'repo-value', repoId });
+
+  beforeAll(async () => {
+    bao = await startFakeOpenBao();
+    tokenDir = mkdtempSync(join(tmpdir(), 'koda-bao-token-'));
+    const tokenFile = join(tokenDir, 'token');
+    writeFileSync(tokenFile, bao.token, { mode: 0o600 });
+    const previous = process.env[STORES_ENV];
+    process.env[STORES_ENV] = JSON.stringify({
+      stores: { bao: { kind: 'openbao', address: bao.address, mount: 'everyday', tokenFile } },
+      bindings: { low: 'bao', standard: 'bao' },
+    });
+    try {
+      await resetDb();
+      app = await bootHttpApp({ registrationEnabled: true, ownerEmail: null });
+    } finally {
+      if (previous === undefined) delete process.env[STORES_ENV];
+      else process.env[STORES_ENV] = previous;
+    }
+    db = fixtureDb(app);
+    world = await seedFleetHttpWorld(app.getHttpServer(), db);
+  }, 90_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await bao?.close();
+    if (tokenDir) rmSync(tokenDir, { recursive: true, force: true });
+  });
+
+  it('removes the rows and the values of a deleted repo, and leaves other secrets alone', async () => {
+    const repo = await createRepo('delete-me');
+    const scoped = await createSecret(repo.id, 'REPO_VALUE');
+    await secrets().createForProject(world.ids.root, world.projectId, {
+      name: 'PROJECT_VALUE', level: 'LOW', value: 'project-value',
+    });
+    expect(bao.keys('everyday')).toHaveLength(2);
+
+    await remove(repo.id).expect(204);
+
+    expect(await db.secret.findUnique({ where: { id: scoped.id } })).toBeNull();
+    const left = await db.secret.findMany();
+    expect(left.map((row) => row.name)).toEqual(['PROJECT_VALUE']);
+    expect(bao.keys('everyday')).toEqual([left[0]?.storeKey]);
+  });
+
+  it('keeps the value when the delete is refused because the repo is busy', async () => {
+    const repo = await createRepo('busy');
+    const scoped = await createSecret(repo.id, 'BUSY_VALUE');
+    await db.fleetJob.create({
+      data: {
+        projectId: world.projectId, repoId: repo.id, ref: 'main', command: 'RUN', feature: 'secret-repo-busy',
+        profiles: [], maxCostUsd: new Prisma.Decimal(5), selectorLabels: [], requestedById: world.ids.root,
+        state: 'QUEUED',
+      },
+    });
+    const row = await db.secret.findUniqueOrThrow({ where: { id: scoped.id } });
+
+    await remove(repo.id).expect(409);
+
+    expect(await db.secret.count({ where: { id: scoped.id } })).toBe(1);
+    expect(bao.valueOf('everyday', row.storeKey)).toBe('repo-value');
+  });
+});

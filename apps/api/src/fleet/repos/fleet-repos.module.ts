@@ -7,6 +7,7 @@ import { ProjectAccessModule } from '../../projects/project-access.module';
 import { VcsModule } from '../../vcs/vcs.module';
 import { FleetActivityModule } from '../activity/fleet-activity.module';
 import { GitBrokerModule } from '../git-broker/git-broker.module';
+import { SecretsCoreModule } from '../secrets/secrets-core.module';
 import { FleetReposController } from './fleet-repos.controller';
 import { FleetAvailableReposController } from './fleet-available-repos.controller';
 import { FleetReviewSettingsController } from './fleet-review-settings.controller';
@@ -20,7 +21,7 @@ import { FLEET_REPO_REPOSITORY } from './domain/fleet-repo.domain';
 import { FLEET_REVIEW_SETTING_REPOSITORY } from './domain/fleet-review-setting.domain';
 
 @Module({
-  imports: [ApprovalEngineModule, AuthRepositoryModule, PrismaModule, ProjectAccessModule, VcsModule, FleetActivityModule, GitBrokerModule],
+  imports: [ApprovalEngineModule, AuthRepositoryModule, PrismaModule, ProjectAccessModule, VcsModule, FleetActivityModule, GitBrokerModule, SecretsCoreModule],
   controllers: [FleetReposController, ProjectFleetReposController, FleetReviewSettingsController, FleetAvailableReposController],
   providers: [
     FleetRepoRouteCommands, PrismaFleetRepoRepository, { provide: FLEET_REPO_REPOSITORY, useExisting: PrismaFleetRepoRepository }, FleetReposService,
