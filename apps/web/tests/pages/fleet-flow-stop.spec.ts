@@ -78,6 +78,7 @@ async function mountPage(options: {
     },
     components: {
       LoadingState: { template: '<div>loading</div>' },
+      Button: { inheritAttrs: false, props: ['variant', 'size'], template: `<button v-bind="$attrs" :data-variant="variant || 'default'" :data-size="size"><slot /></button>` },
       FlowFeatureSection: { template: '<article />' },
       PageHeader: { template: '<header><slot name="actions" /></header>', props: ['title', 'subtitle'] },
       NuxtLink: { template: '<a :href="to"><slot /></a>', props: ['to'] },

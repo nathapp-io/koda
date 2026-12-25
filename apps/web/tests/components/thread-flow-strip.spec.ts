@@ -19,7 +19,7 @@ const status = (over: Partial<ThreadFlowStatus> = {}): ThreadFlowStatus => ({
   prNumber: null, questionCount: 0, liveCount: 1, endedAt: null, retryJobId: null, retryBlocked: null, ...over,
 })
 const mount = (value: ThreadFlowStatus | null, slug = 'acme', retry?: object) => mountSfc(file, {
-  components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }, globals: { ...Vue, useI18n: () => enI18n() }, props: { slug, status: value, retry },
+  components: { Button: { inheritAttrs: false, props: ['variant', 'size'], template: `<button v-bind="$attrs" :data-variant="variant || 'default'" :data-size="size"><slot /></button>` }, NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }, globals: { ...Vue, useI18n: () => enI18n() }, props: { slug, status: value, retry },
 })
 const stageChips = (app: ReturnType<typeof mount>) => app.find('[data-testid="thread-flow-stage"]')
 const stageClass = (chip: { props: Record<string, unknown> }) => String(chip.props.class)
@@ -148,6 +148,29 @@ describe('ThreadFlowStrip retry of a failed step', () => {
     expect(app.text()).toContain('Waiting for approval to retry')
     expect(app.one('[data-testid="flow-retry-approval"]')?.props.href).toBe('/acme/approvals?id=ask-1')
     app.unmount()
+  })
+})
+
+describe('ThreadFlowStrip actions look like what they are', () => {
+  const variants = (app: ReturnType<typeof mount>) => app.find('button').map(node => [app.textOf(node), node.props['data-variant'], node.props['data-size']])
+  test('the way on is the filled button, a new flow the outlined one', () => {
+    const app = mount(status({ kind: 'stopped', stopReason: 'step_failed', retryJobId: 'j1' }), 'acme', { allowed: true, busy: false, held: false, requestId: null })
+    expect(variants(app)).toEqual([['Retry step', 'default', 'sm'], ['Start again', 'outline', 'sm']])
+    app.unmount()
+  })
+  test('a question to answer is the filled button, the other flows the outlined one', () => {
+    const app = mount(status({ kind: 'needs', questionCount: 1, liveCount: 3 }))
+    expect(variants(app).map(([, variant, size]) => [variant, size])).toEqual([['default', 'sm'], ['outline', 'sm']])
+    app.unmount()
+  })
+  test('links are coloured and underlined', () => {
+    for (const over of [{}, { kind: 'stopped' }, { kind: 'done' }, { kind: 'approval', approvalRequestId: 'a1' }] as const) {
+      const app = mount(status(over))
+      const links = app.find('a')
+      expect(links).toHaveLength(1)
+      expect(String(links[0]?.props.class)).toMatch(/text-link.*underline/)
+      app.unmount()
+    }
   })
 })
 
@@ -373,7 +396,7 @@ describe('ThreadFlowStrip (US-005)', () => {
     const zhT = (key: string): string =>
       key.split('.').reduce<unknown>((node, part) => (node as Tree | undefined)?.[part], zh) as string
     const zhApp = mountSfc(file, {
-      components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
+      components: { Button: { inheritAttrs: false, props: ['variant', 'size'], template: `<button v-bind="$attrs" :data-variant="variant || 'default'" :data-size="size"><slot /></button>` }, NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
       globals: { ...Vue, useI18n: () => ({ t: zhT }) },
       props: { slug: 'acme', status: status() },
     })

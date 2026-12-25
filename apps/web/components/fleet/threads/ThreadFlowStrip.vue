@@ -24,6 +24,7 @@ const stageStateClasses: Record<ThreadFlowStatus['stages'][number]['state'], str
   failed: 'border-destructive text-status-rejected',
   pending: 'border-dashed border-border text-muted-foreground',
 }
+const LINK = 'text-link underline underline-offset-4'
 const now = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | null = null
 onMounted(() => { timer = setInterval(() => { now.value = Date.now() }, 10_000) })
@@ -80,16 +81,16 @@ const next = (): string | null => {
       <p v-if="status.kind === 'stopped' && status.stopDetail">{{ status.stopDetail.length > 160 ? `${status.stopDetail.slice(0, 160)}…` : status.stopDetail }}</p>
       <span v-if="status.kind === 'running' && status.stepStartedAt !== null && elapsed() !== null" data-testid="thread-flow-elapsed">{{ elapsed() }}</span>
       <span v-if="status.kind === 'running' && next()">{{ next() }}</span>
-      <NuxtLink v-if="status.kind === 'running' && status.currentJobId" :to="`/${slug}/fleet/jobs/${status.currentJobId}`">{{ t('fleet.threads.flowStrip.viewJob') }}</NuxtLink>
-      <NuxtLink v-if="status.kind === 'approval' && typeof status.approvalRequestId === 'string' && status.approvalRequestId.length > 0" :to="inboxHref(slug, status.approvalRequestId)" data-testid="thread-flow-open-approval">{{ t('fleet.threads.flowStrip.openApproval') }}</NuxtLink>
-      <button v-if="status.kind === 'needs'" type="button" @click="emit('needs-you')">{{ t('fleet.threads.flowStrip.goToIt') }}</button>
-      <NuxtLink v-if="status.kind === 'waiting_merge' || status.kind === 'done'" :to="`/${slug}/flows/${status.flowId}`">{{ t('fleet.threads.flowStrip.openFlow') }}</NuxtLink>
+      <NuxtLink v-if="status.kind === 'running' && status.currentJobId" :class="LINK" :to="`/${slug}/fleet/jobs/${status.currentJobId}`">{{ t('fleet.threads.flowStrip.viewJob') }}</NuxtLink>
+      <NuxtLink v-if="status.kind === 'approval' && typeof status.approvalRequestId === 'string' && status.approvalRequestId.length > 0" :class="LINK" :to="inboxHref(slug, status.approvalRequestId)" data-testid="thread-flow-open-approval">{{ t('fleet.threads.flowStrip.openApproval') }}</NuxtLink>
+      <Button v-if="status.kind === 'needs'" type="button" size="sm" @click="emit('needs-you')">{{ t('fleet.threads.flowStrip.goToIt') }}</Button>
+      <NuxtLink v-if="status.kind === 'waiting_merge' || status.kind === 'done'" :class="LINK" :to="`/${slug}/flows/${status.flowId}`">{{ t('fleet.threads.flowStrip.openFlow') }}</NuxtLink>
       <template v-if="status.kind === 'stopped'">
-        <NuxtLink :to="`/${slug}/flows/${status.flowId}`">{{ t('fleet.threads.flowStrip.details') }}</NuxtLink>
+        <NuxtLink :class="LINK" :to="`/${slug}/flows/${status.flowId}`">{{ t('fleet.threads.flowStrip.details') }}</NuxtLink>
         <FlowRetryControl v-if="props.retry" :slug="slug" :job-id="status.retryJobId" :blocked="status.retryBlocked" :retry="props.retry" @retry="emit('retry-step')" />
-        <button type="button" @click="emit('start-again', { flowId: status.flowId, repoId: status.repoId })">{{ t('fleet.threads.flowStrip.startAgain') }}</button>
+        <Button type="button" variant="outline" size="sm" @click="emit('start-again', { flowId: status.flowId, repoId: status.repoId })">{{ t('fleet.threads.flowStrip.startAgain') }}</Button>
       </template>
-      <button v-if="status.liveCount > 1" type="button" @click="emit('open-flow-tab')">{{ t('fleet.threads.flowStrip.more', { count: status.liveCount - 1 }) }}</button>
+      <Button v-if="status.liveCount > 1" type="button" variant="outline" size="sm" @click="emit('open-flow-tab')">{{ t('fleet.threads.flowStrip.more', { count: status.liveCount - 1 }) }}</Button>
       <span>{{ t('fleet.threads.flowStrip.cost', { spent: status.spentUsd, cap: status.costCapUsd }) }}</span>
     </div>
   </section>
