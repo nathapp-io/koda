@@ -2,7 +2,7 @@ import { ageParts } from '~/lib/fleet-age'
 import type { AgeParts } from '~/lib/fleet-age'
 import { usd } from '~/lib/fleet-analytics-format'
 import type { ChipTone } from '~/lib/fleet-capabilities'
-import { CREDENTIAL_WHY, UNPLACEABLE_VERDICTS } from '~/lib/fleet-dashboard-types'
+import { CREDENTIAL_WHY, SECRET_STORE_STATES, UNPLACEABLE_VERDICTS } from '~/lib/fleet-dashboard-types'
 import type {
   AttentionItem, DashboardCounts, DashboardCredential, RunnerCondition, ScopeKind, Severity, TileId,
 } from '~/lib/fleet-dashboard-types'
@@ -109,6 +109,8 @@ export interface I18nText {
   params?: Readonly<Record<string, string | number>>
   ages?: Readonly<Record<string, AgeParts>>
   labels?: Readonly<Record<string, string>>
+  /** Keys translated one by one, then joined into one param. */
+  lists?: Readonly<Record<string, readonly string[]>>
 }
 
 export type Translate = (key: string, named?: Record<string, unknown>) => string
@@ -120,10 +122,14 @@ const labelText = (key: string, t: Translate, te: HasKey): string => (te(key) ? 
 export function renderText(text: I18nText, t: Translate, te: HasKey): string {
   const ages = Object.entries(text.ages ?? {}).map(([name, age]) => [name, t(`fleet.common.duration.${age.unit}`, { n: age.n })] as const)
   const labels = Object.entries(text.labels ?? {}).map(([name, key]) => [name, labelText(key, t, te)] as const)
-  return t(text.key, { ...(text.params ?? {}), ...Object.fromEntries(ages), ...Object.fromEntries(labels) })
+  const lists = Object.entries(text.lists ?? {}).map(([name, keys]) =>
+    [name, keys.map((key) => labelText(key, t, te)).join(t('fleet.dashboard.attention.listSeparator'))] as const)
+  return t(text.key, { ...(text.params ?? {}), ...Object.fromEntries(ages), ...Object.fromEntries(labels), ...Object.fromEntries(lists) })
 }
 
 export interface AttentionMessage {
+  /** Replaces the subject name on the first line, for an item whose name alone says nothing. */
+  title?: I18nText
   /** The line under the subject; null for a runner item, whose conditions are the message. */
   summary: I18nText | null
   details: I18nText[]
@@ -169,6 +175,17 @@ function unplaceable(item: AttentionItem): AttentionMessage {
   }
 }
 
+function secretStore(item: AttentionItem): AttentionMessage {
+  if (!known(SECRET_STORE_STATES, item.state)) return { summary: { key: `${A}.unknown` }, details: [], more: 0 }
+  const levels = (item.levels ?? []).map((level) => `secrets.levels.${level}`)
+  return {
+    title: { key: `${A}.secretStore.${item.state}`, params: { store: item.storeId ?? item.subjectName } },
+    summary: { key: `${A}.secretStore.body` },
+    details: levels.length > 0 ? [{ key: `${A}.secretStore.levels`, lists: { levels } }] : [],
+    more: 0,
+  }
+}
+
 /** D418: the words for one attention item, from its structured fields only (the API sends no prose, spec §2). */
 export function attentionMessage(item: AttentionItem, generatedAt: string, now: Date): AttentionMessage {
   const one = (summary: I18nText): AttentionMessage => ({ summary, details: [], more: 0 })
@@ -183,6 +200,8 @@ export function attentionMessage(item: AttentionItem, generatedAt: string, now: 
       return one({ key: `${A}.approvals`, params: { n: item.pending ?? 0 }, ages: { age: secParts(liveSec(item.oldestSec, generatedAt, now)) } })
     case 'job_unplaceable':
       return unplaceable(item)
+    case 'secret_store_unavailable':
+      return secretStore(item)
     case 'runner_unhealthy': {
       // A runner item without conditions (a newer API) must still say something.
       const details = (item.conditions ?? []).map(conditionText)
@@ -217,8 +236,10 @@ export function visibleStateReason(state: string, reason: string | null | undefi
 }
 
 /** D419: where an attention item leads; null renders the subject as plain text. */
-export function attentionLink(item: AttentionItem, scope: ScopeKind): string | null {
+export function attentionLink(item: AttentionItem, scope: ScopeKind, canReadSecrets = false): string | null {
   if (item.subjectType === 'runner') return scope === 'global' ? '/admin/fleet/runners' : null
+  // The secrets page needs its own permission; the dashboard's alone would lead to a no-access page.
+  if (item.subjectType === 'secret_store') return scope === 'global' && canReadSecrets ? '/admin/fleet/secrets' : null
   if (item.projectSlug === null) return null
   // P3b US-007: a job waiting on approvals opens the project's engine inbox, not the fleet one.
   if (item.kind === 'job_waiting_approval') return `/${item.projectSlug}/approvals`

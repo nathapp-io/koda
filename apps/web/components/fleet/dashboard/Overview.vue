@@ -16,6 +16,8 @@ const props = defineProps<{
   analyticsTo: string
   /** R3-32: where a project viewer with admin access finds a runner's detail; null otherwise. */
   adminHref?: string | null
+  /** The viewer may open the admin secrets page. */
+  canReadSecrets?: boolean
 }>()
 const emit = defineEmits<{ retry: [] }>()
 const { t } = useI18n()
@@ -46,7 +48,7 @@ const attentionRunnerIds = computed(() => (props.snapshot?.attention ?? []).filt
         <p class="text-xs text-muted-foreground" data-testid="fleet-dashboard-attention-help">
           {{ scope === 'global' ? t('fleet.dashboard.sections.attentionHelpGlobal') : t('fleet.dashboard.sections.attentionHelpProject') }}
         </p>
-        <FleetDashboardAttentionList :items="snapshot.attention" :generated-at="snapshot.generatedAt" :now="now" :scope="scope" :admin-href="adminHref" />
+        <FleetDashboardAttentionList :items="snapshot.attention" :generated-at="snapshot.generatedAt" :now="now" :scope="scope" :admin-href="adminHref" :can-read-secrets="canReadSecrets" />
       </section>
 
       <section :id="SECTION_IDS.active" class="scroll-mt-20 space-y-3" data-testid="fleet-dashboard-section-active">

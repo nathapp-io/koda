@@ -21,6 +21,7 @@ export interface FleetPage<T> {
 // Agent API keys never hold the global ADMIN authority; runner and repo-registry routes need a
 // global-admin user's access token passed through KODA_API_KEY (same as `koda user`).
 export const ADMIN_TOKEN_HINT = 'Requires a global-admin user access token: KODA_API_KEY=<token> koda fleet …';
+export const SECRET_ADMIN_TOKEN_HINT = 'Requires a global-admin user access token: KODA_API_KEY=<token> koda secret list';
 
 /** Compact age of an ISO instant: 42s, 5m, 3h, 2d; '-' when absent or unparseable. */
 export function ago(iso: string | null | undefined, now: Date = new Date()): string {

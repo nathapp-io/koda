@@ -25,12 +25,13 @@ function copyOf(key: string): string {
  */
 function mountPage(
   query: Record<string, unknown>,
-  projectState: { error?: unknown } = {},
+  projectState: { error?: unknown; keys?: string[] } = {},
   i18n: () => { t: (key: string, params?: Record<string, unknown>) => string } = () => i18nStub(),
 ) {
   const replace = jest.fn(async () => undefined)
   const toasts = toastRecorder()
   let call = 0
+  const get = jest.fn(async () => project)
   const project = { id: 'p1', name: 'Web', slug: 'web', key: 'WEB' }
   const app = mountSfc(webFile('pages', '[project]', 'settings.vue'), {
     components: {
@@ -41,9 +42,9 @@ function mountPage(
     },
     alias: { '~/composables/useApi': apiModule, ...settingsPageCardsStub },
     globals: {
-      useApi: () => ({ $api: { get: jest.fn(async () => project) } }),
+      useApi: () => ({ $api: { get } }),
       useI18n: i18n, useAppToast: () => toasts,
-      useProjectPermissions: () => projectPermissionsStub([]),
+      useProjectPermissions: () => projectPermissionsStub(projectState.keys ?? []),
       useRoute: () => ({ params: { project: 'web' }, query }),
       useRouter: () => ({ replace }),
       // First call: the VCS connection; second: the project.
@@ -54,7 +55,7 @@ function mountPage(
       },
     },
   })
-  return { app, replace, toasts }
+  return { app, replace, toasts, get }
 }
 
 const tabs = (app: ReturnType<typeof mountSfc>) => app.one('[data-stub="tabs"]')
@@ -199,5 +200,27 @@ describe('MCP OAuth callback on the settings page (US-022)', () => {
         expect(i18n.global.t(`projects.settings.mcp.oauth.error.${code}`)).not.toContain('.oauth.error.')
       }
     }
+  })
+})
+
+describe('the Secrets tab', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  test('reads the repo choices only when it is the open tab', async () => {
+    const closed = mountPage({ tab: 'members' }, { keys: ['fleet.repo.read'] })
+    const open = mountPage({ tab: 'secrets' }, { keys: ['fleet.repo.read'] })
+    await settle()
+    expect(closed.get).not.toHaveBeenCalled()
+    expect(open.get).toHaveBeenCalledWith('/projects/web/fleet/repos', { query: { size: '100' } })
+    closed.app.unmount()
+    open.app.unmount()
+  })
+
+  test('without fleet.repo.read it reads no repos and toasts nothing', async () => {
+    const { app, get, toasts } = mountPage({ tab: 'secrets' })
+    await settle()
+    expect(get).not.toHaveBeenCalled()
+    expect(toasts.errors).toEqual([])
+    app.unmount()
   })
 })

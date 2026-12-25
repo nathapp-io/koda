@@ -23,7 +23,7 @@ describe('settingsTab (R3-46)', () => {
   })
 
   test('the tab list is General, Members, Provider keys, Memory, then the existing VCS, Skills and Knowledge', () => {
-    expect(SETTINGS_TABS).toEqual(['project', 'members', 'tools', 'automation', 'provider-keys', 'memory', 'vcs', 'skills', 'knowledge'])
+    expect(SETTINGS_TABS).toEqual(['project', 'members', 'tools', 'automation', 'provider-keys', 'secrets', 'memory', 'vcs', 'skills', 'knowledge'])
   })
 })
 
@@ -32,7 +32,7 @@ describe('project settings page tabs (R3-46)', () => {
     const general = tabContent('project')
     expect(general).toContain('<SettingsProjectCard')
     expect(general).toContain('<SettingsDangerZoneCard')
-    for (const moved of ['<SettingsWebCard', '<SettingsMcpCard', '<SettingsDispatchCard', 'project-thread-pr-koda-link', '<ProjectMembersPanel', '<ProjectInvitesPanel', '<SettingsProviderKeysCard', '<SettingsMemoryCard']) {
+    for (const moved of ['<SettingsWebCard', '<SettingsMcpCard', '<SettingsDispatchCard', 'project-thread-pr-koda-link', '<ProjectMembersPanel', '<ProjectInvitesPanel', '<SettingsProviderKeysCard', '<SettingsSecretsCard', '<SettingsMemoryCard']) {
       expect(general).not.toContain(moved)
     }
   })
@@ -48,6 +48,7 @@ describe('project settings page tabs (R3-46)', () => {
     expect(tabContent('members')).toContain('<ProjectMembersPanel')
     expect(tabContent('members')).toContain('<ProjectInvitesPanel')
     expect(tabContent('provider-keys')).toContain('<SettingsProviderKeysCard')
+    expect(tabContent('secrets')).toContain('<SettingsSecretsCard')
     expect(tabContent('memory')).toContain('<SettingsMemoryCard')
   })
 

@@ -35,6 +35,7 @@ const ADMIN_LINKS: ReadonlyArray<readonly [href: string, key: string]> = [
   ['/admin/fleet/repos', 'fleet.repo.read'],
   ['/admin/fleet/budgets', 'fleet.budget.read'],
   ['/admin/fleet/analytics', 'fleet.analytics.read'],
+  ['/admin/fleet/secrets', 'fleet.secret.read'],
   ['/admin/skills', 'skill.source.read'],
 ]
 

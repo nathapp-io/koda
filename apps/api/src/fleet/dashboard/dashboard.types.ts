@@ -1,4 +1,5 @@
 import type { FleetJobKind, FleetJobState } from '../../common/enums';
+import type { SecretLevel } from '../../config/secret-stores.config';
 import type { AgentJobInput } from '../common/agent-jobs';
 import type { BashMode, RunnerCapabilities } from '../common/protocol';
 import type { ChatThreadKind, ThreadAction, ThreadBackend, ThreadMode } from '../common/thread-jobs';
@@ -139,8 +140,12 @@ export interface PendingSummary {
   oldestRequestedAt: Date;
 }
 
-export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy'] as const;
+export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable'] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
+export const SUBJECT_TYPES = ['job', 'runner', 'secret_store'] as const;
+export type SubjectType = (typeof SUBJECT_TYPES)[number];
+export const SECRET_STORE_STATES = ['locked', 'unreachable'] as const;
+export type SecretStoreState = (typeof SECRET_STORE_STATES)[number];
 export const SEVERITIES = ['error', 'warning'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 export const CONDITION_TYPES = ['offline', 'credential', 'interaction', 'stale_nax', 'configuration'] as const;
@@ -180,7 +185,7 @@ export interface AttentionItem {
   key: string;
   kind: AttentionKind;
   severity: Severity;
-  subjectType: 'job' | 'runner';
+  subjectType: SubjectType;
   subjectId: string;
   subjectName: string;
   projectSlug: string | null;
@@ -194,6 +199,9 @@ export interface AttentionItem {
   reasons?: AttentionReason[];
   reasonsTotal?: number;
   conditions?: RunnerCondition[];
+  storeId?: string;
+  state?: SecretStoreState;
+  levels?: SecretLevel[];
 }
 
 /** Whole seconds from `at` to `now`, never negative. */

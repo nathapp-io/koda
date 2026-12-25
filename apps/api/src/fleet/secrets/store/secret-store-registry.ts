@@ -14,17 +14,50 @@ import type { SecretValueStore } from './secret-value-store';
 
 export const SECRET_STORE_REGISTRY = Symbol('SECRET_STORE_REGISTRY');
 
+/** How long a store's health answer is reused. */
+export const SECRET_STORE_HEALTH_TTL_MS = 30_000;
+
+/** A bound store's last health. Health only: nothing read from the store, nothing about where it is. */
+export interface SecretStoreHealthSnapshot {
+  storeId: string;
+  reachable: boolean;
+  locked: boolean;
+  checkedAt: Date;
+  /**
+   * When the store was first seen locked, or unreachable, without interruption; null while healthy, and when
+   * the start is unknown because it was never seen healthy.
+   */
+  since: Date | null;
+}
+
 export interface SecretStoreRegistry {
   /** Null when the level is not bound. */
   storeFor(level: SecretLevel): SecretValueStore | null;
   storeById(id: string): SecretValueStore | null;
   bindings(): ReadonlyArray<{ level: SecretLevel; storeId: string | null }>;
   stores(): ReadonlyArray<SecretValueStore>;
+  /** Bound stores only, each checked at most once per `SECRET_STORE_HEALTH_TTL_MS`. Never rejects for a store. */
+  healthSnapshot(now: Date): Promise<ReadonlyArray<SecretStoreHealthSnapshot>>;
+}
+
+type StoreState = 'healthy' | 'locked' | 'unreachable';
+
+/** The state a health answer is reported as: locked says more than unreachable. */
+const storeState = ({ reachable, locked }: { reachable: boolean; locked: boolean }): StoreState =>
+  locked ? 'locked' : reachable ? 'healthy' : 'unreachable';
+
+/** A state's start: known only when the state it replaced had a known start, or was healthy. */
+function stateSince(state: StoreState, previous: SecretStoreHealthSnapshot | undefined, now: Date): Date | null {
+  if (state === 'healthy' || previous === undefined) return null;
+  if (storeState(previous) === state) return previous.since;
+  return storeState(previous) === 'healthy' || previous.since !== null ? now : null;
 }
 
 /** The lookups every registry shares. Defining a store binds nothing. */
 export abstract class BoundSecretStoreRegistry implements SecretStoreRegistry {
   private readonly byId: ReadonlyMap<string, SecretValueStore>;
+  private readonly lastHealth = new Map<string, SecretStoreHealthSnapshot>();
+  private readonly pendingHealth = new Map<string, Promise<SecretStoreHealthSnapshot>>();
 
   protected constructor(
     stores: ReadonlyArray<SecretValueStore>,
@@ -48,6 +81,32 @@ export abstract class BoundSecretStoreRegistry implements SecretStoreRegistry {
 
   stores(): ReadonlyArray<SecretValueStore> {
     return [...this.byId.values()];
+  }
+
+  healthSnapshot(now: Date): Promise<ReadonlyArray<SecretStoreHealthSnapshot>> {
+    const bound = new Set(Object.values(this.boundStoreIds));
+    return Promise.all(this.stores().filter((store) => bound.has(store.id)).map((store) => this.healthFor(store, now)));
+  }
+
+  private healthFor(store: SecretValueStore, now: Date): Promise<SecretStoreHealthSnapshot> {
+    const last = this.lastHealth.get(store.id);
+    if (last && now.getTime() - last.checkedAt.getTime() <= SECRET_STORE_HEALTH_TTL_MS) return Promise.resolve(last);
+    const pending = this.pendingHealth.get(store.id);
+    if (pending) return pending;
+    const check = this.checkHealth(store, now).finally(() => this.pendingHealth.delete(store.id));
+    this.pendingHealth.set(store.id, check);
+    return check;
+  }
+
+  private async checkHealth(store: SecretValueStore, now: Date): Promise<SecretStoreHealthSnapshot> {
+    // `health()` never throws by contract; a store that breaks it is counted as not reachable.
+    const { reachable, locked } = await Promise.resolve()
+      .then(() => store.health())
+      .catch(() => ({ reachable: false, locked: false }));
+    const since = stateSince(storeState({ reachable, locked }), this.lastHealth.get(store.id), now);
+    const next = { storeId: store.id, reachable, locked, checkedAt: now, since };
+    this.lastHealth.set(store.id, next);
+    return next;
   }
 }
 

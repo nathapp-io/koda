@@ -301,6 +301,7 @@
     "fleetCredentials": "凭据看板",
     "fleetProviderKeys": "提供商密钥",
     "fleetModelAccess": "模型访问",
+    "fleetSecrets": "机密",
     "switcher": {
       "label": "切换项目",
       "none": "选择项目",
@@ -2902,6 +2903,7 @@
       "bot_fix": "此运行器上的 nax 无法执行 PR 修复",
       "agents_run": "此运行器上的 nax 无法执行代理任务",
       "builtin_explore": "此运行器上的 nax 没有内置 explore 智能体（请升级 nax 和 koda-runner）",
+      "job_variables": "此任务有需要提供的机密，但执行机版本过旧，无法提供（请升级执行机）",
       "trust_domain": "执行机正在运行其他项目的任务（隔离）",
       "thread_capacity": "运行器已达到线程容量上限",
       "thread_backend": "运行器不提供此线程后端",
@@ -4417,6 +4419,13 @@
         "misfitOn": "{runner}：{reason}",
         "more": "还有 {n} 台执行机",
         "unknown": "需要关注",
+        "listSeparator": "、",
+        "secretStore": {
+          "locked": "机密存储 {store} 已锁定",
+          "unreachable": "无法访问机密存储 {store}",
+          "body": "在它恢复之前，需要其中机密的任务会在启动时失败。",
+          "levels": "级别：{levels}"
+        },
         "verdict": {
           "never": "没有任何执行机能运行此任务",
           "budget_paused": "预算已暂停，此任务将被取消",
@@ -5117,5 +5126,151 @@
     },
     "retry": "重试",
     "home": "返回首页"
+  },
+  "secrets": {
+    "tab": "机密",
+    "title": "机密",
+    "subtitle": "所有项目都可使用的命名机密。",
+    "globalTitle": "全局机密",
+    "globalDescription": "已保存的值不会再次显示。同名的项目机密或仓库机密优先生效。",
+    "projectTitle": "项目机密",
+    "projectDescription": "本项目及其仓库的机密。已保存的值不会再次显示。",
+    "tableLabel": "机密列表",
+    "add": "添加机密",
+    "name": "名称",
+    "nameHint": "只能包含字母、数字和下划线，且不能以数字开头。",
+    "level": "级别",
+    "levels": {
+      "LOW": "低",
+      "STANDARD": "标准",
+      "HIGH": "高"
+    },
+    "lowHint": "代理以及任何能读取任务日志的人都可能看到此值。",
+    "deliver": "作为环境变量提供给任务",
+    "deliverHint": "在运行、代理和修复任务的进程中设置。会话线程目前还不会收到。控制工具行为的名称（如 PATH 或 GITHUB_TOKEN）不能提供给任务。",
+    "deliveryReserved": "这通常表示该名称为保留名称。请换一个名称，或取消勾选提供给任务。",
+    "value": "值",
+    "newValue": "新值",
+    "valueHint": "换行会保留。输入时值会被隐藏，之后无法读回。",
+    "repo": "仓库",
+    "wholeProject": "整个项目",
+    "delivery": "提供方式",
+    "jobVariable": "任务环境变量",
+    "scope": "范围",
+    "scopes": {
+      "global": "全局",
+      "project": "项目"
+    },
+    "version": "版本",
+    "changed": "更新时间",
+    "state": "状态",
+    "enabled": "已启用",
+    "disabled": "已停用",
+    "actions": {
+      "rotate": "轮换",
+      "enable": "启用",
+      "disable": "停用",
+      "deliverOn": "提供给任务",
+      "deliverOff": "不再提供给任务",
+      "move": "移动",
+      "delete": "删除"
+    },
+    "actionsColumn": "操作",
+    "actionLabels": {
+      "rotate": "轮换 {name}",
+      "enable": "启用 {name}",
+      "disable": "停用 {name}",
+      "deliverOn": "将 {name} 提供给任务",
+      "deliverOff": "不再将 {name} 提供给任务",
+      "move": "移动 {name}",
+      "delete": "删除 {name}"
+    },
+    "form": {
+      "addTitle": "添加机密",
+      "rotateTitle": "轮换机密值",
+      "writeOnly": "此处只能写入机密值，无法读回。",
+      "submitAdd": "添加",
+      "submitRotate": "替换值"
+    },
+    "proof": {
+      "add": {
+        "title": "添加此机密？",
+        "body": "{name} 将保存为新机密。"
+      },
+      "rotate": {
+        "title": "替换机密值？",
+        "body": "{name} 的值将被替换，旧值会被丢弃。"
+      },
+      "disable": {
+        "title": "停用此机密？",
+        "body": "重新启用之前，{name} 将不再提供给任何任务。"
+      },
+      "enable": {
+        "title": "启用此机密？",
+        "body": "{name} 将可以再次被使用。"
+      },
+      "deliverOn": {
+        "title": "提供给任务？",
+        "body": "{name} 将作为环境变量设置到任务中。"
+      },
+      "deliverOff": {
+        "title": "不再提供给任务？",
+        "body": "{name} 将不再设置到任务中。"
+      },
+      "move": {
+        "title": "移动此机密？",
+        "body": "{name} 将移动到：{target}。"
+      },
+      "delete": {
+        "title": "删除此机密？",
+        "body": "{name} 及其值将被删除，此操作无法撤销。"
+      }
+    },
+    "delete": {
+      "title": "删除机密 {name}？",
+      "body": "依赖它的任务将无法再获取它。"
+    },
+    "toast": {
+      "added": "机密已添加",
+      "rotated": "机密值已替换",
+      "enabled": "机密已启用",
+      "disabled": "机密已停用",
+      "deliveryOn": "已开启提供给任务",
+      "deliveryOff": "已关闭提供给任务",
+      "moved": "机密已移动",
+      "deleted": "机密已删除"
+    },
+    "errors": {
+      "nameRequired": "请输入名称",
+      "valueRequired": "请输入值",
+      "nameTooLong": "名称最多 128 个字符",
+      "duplicate": "此处已存在同名机密",
+      "tooMany": "尝试次数过多，请稍后再试。"
+    },
+    "empty": "暂无机密",
+    "emptyHint": "添加机密，让令牌和密钥不必写进代码仓库或任务配置。",
+    "noReadPermission": "你没有查看机密的权限。",
+    "loadFailed": "无法加载机密列表。",
+    "stores": {
+      "title": "机密存储",
+      "reload": "重新加载",
+      "store": "存储",
+      "notBound": "未绑定",
+      "reachable": "可访问",
+      "locked": "已锁定",
+      "unreachable": "无法访问",
+      "highNotBindable": "当前版本无法为高级别绑定存储。",
+      "offBoundOne": "仍有 {n} 个值保存在之前的存储中，下次轮换时迁移。",
+      "offBoundMany": "仍有 {n} 个值保存在之前的存储中，每个值在下次轮换时迁移。",
+      "other": "其他存储",
+      "noAccess": "你没有查看机密存储的权限。",
+      "loadFailed": "无法加载机密存储。",
+      "bindingNote": "绑定关系在 API 配置中设置，重启后生效。"
+    },
+    "pager": {
+      "prev": "上一页",
+      "next": "下一页",
+      "info": "第 {current} 页 · 共 {total} 条"
+    }
   }
 }

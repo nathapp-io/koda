@@ -136,6 +136,27 @@ describe('admin fleet overview page (spec §4.1)', () => {
   })
 })
 
+describe('admin fleet overview page: secret store link gate', () => {
+  const withStore = (): FleetDashboard => ({
+    ...snapshot('global'),
+    attention: [{
+      key: 'secret_store:bao', kind: 'secret_store_unavailable', severity: 'error', subjectType: 'secret_store', subjectId: 'bao',
+      subjectName: 'bao', projectSlug: null, since: null, storeId: 'bao', state: 'locked', levels: ['LOW'],
+    }],
+  })
+
+  test.each([
+    [['fleet.dashboard.read', 'fleet.secret.read'], ['/admin/fleet/secrets']],
+    [['fleet.dashboard.read'], []],
+  ])('with %j the secret store item links to %j', async (keys, links) => {
+    const p = mountPage(adminPage, jest.fn(async () => withStore()) as Get, { keys })
+    await p.settle()
+    expect(p.byId('fleet-dashboard-attention-item')).toHaveLength(1)
+    expect(p.byId('fleet-dashboard-attention-link').map((n) => n.props.to)).toEqual(links)
+    p.app.unmount()
+  })
+})
+
 describe('project fleet overview page: admin link gate (R3-32)', () => {
   test('a viewer holding fleet.dashboard.read sees the link to the admin dashboard for the configuration detail', async () => {
     const p = mountPage(projectPage, jest.fn(async () => snapshot('project')) as Get, { keys: ['fleet.dashboard.read'] })

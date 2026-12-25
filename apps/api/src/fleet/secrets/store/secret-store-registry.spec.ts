@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import type { ISecretStoresConfig, OpenBaoStoreDefinition } from '../../../config/secret-stores.config';
 import { OpenBaoSecretValueStore } from './openbao-secret-value-store';
-import { ConfiguredSecretStoreRegistry, SECRET_STORE_REGISTRY } from './secret-store-registry';
-import { SecretStoreUnavailableError, type SecretValueStore } from './secret-value-store';
+import { ConfiguredSecretStoreRegistry, SECRET_STORE_HEALTH_TTL_MS, SECRET_STORE_REGISTRY } from './secret-store-registry';
+import { SecretStoreUnavailableError, type SecretStoreHealth, type SecretValueStore } from './secret-value-store';
 import { InMemorySecretValueStore } from './test-helpers/in-memory-secret-value-store';
 import { StaticSecretStoreRegistry } from './test-helpers/static-secret-store-registry';
 
@@ -71,6 +71,111 @@ describe('StaticSecretStoreRegistry', () => {
 
   it('stores() lists every store', () => {
     expect(registry.stores()).toEqual([low, spare]);
+  });
+});
+
+describe('healthSnapshot', () => {
+  const T0 = new Date('2026-10-05T12:00:00.000Z');
+  const at = (ms: number) => new Date(T0.getTime() + ms);
+  const UP: SecretStoreHealth = { reachable: true, locked: false };
+  const LOCKED: SecretStoreHealth = { reachable: true, locked: true };
+  const DOWN: SecretStoreHealth = { reachable: false, locked: false };
+
+  /** A bound store whose next health answer the test sets. */
+  const setup = (first: SecretStoreHealth = UP) => {
+    const store = new InMemorySecretValueStore('bao');
+    const health = vi.spyOn(store, 'health').mockResolvedValue(first);
+    return { health, registry: new StaticSecretStoreRegistry([store], { LOW: 'bao' }) };
+  };
+  const past = SECRET_STORE_HEALTH_TTL_MS + 1;
+
+  it('checks bound stores only, once per store however many levels it serves', async () => {
+    const bound = new InMemorySecretValueStore('bao');
+    const spare = new InMemorySecretValueStore('spare');
+    const boundHealth = vi.spyOn(bound, 'health');
+    const spareHealth = vi.spyOn(spare, 'health');
+    const registry = new StaticSecretStoreRegistry([bound, spare], { LOW: 'bao', STANDARD: 'bao' });
+
+    await expect(registry.healthSnapshot(T0)).resolves.toEqual([
+      { storeId: 'bao', reachable: true, locked: false, checkedAt: T0, since: null },
+    ]);
+    expect(boundHealth).toHaveBeenCalledTimes(1);
+    expect(spareHealth).not.toHaveBeenCalled();
+  });
+
+  it('keeps the answer until it is older than the TTL', async () => {
+    const { registry, health } = setup();
+    await registry.healthSnapshot(T0);
+    health.mockResolvedValue(LOCKED);
+
+    await expect(registry.healthSnapshot(at(SECRET_STORE_HEALTH_TTL_MS))).resolves.toMatchObject([{ locked: false, checkedAt: T0 }]);
+    expect(health).toHaveBeenCalledTimes(1);
+    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ locked: true, checkedAt: at(past) }]);
+    expect(health).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one in-flight check between concurrent callers', async () => {
+    const { registry, health } = setup();
+    let answer: (value: SecretStoreHealth) => void = () => undefined;
+    health.mockReturnValue(new Promise<SecretStoreHealth>((resolve) => { answer = resolve; }));
+
+    const both = Promise.all([registry.healthSnapshot(T0), registry.healthSnapshot(at(5))]);
+    answer(LOCKED);
+    const [first, second] = await both;
+
+    expect(health).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+  });
+
+  it('leaves since unknown for a store that was already down when first seen, however long it stays', async () => {
+    const { registry } = setup(DOWN);
+    await expect(registry.healthSnapshot(T0)).resolves.toMatchObject([{ since: null }]);
+    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ since: null, checkedAt: at(past) }]);
+  });
+
+  it('dates an outage from the first down answer after a healthy one, keeps it, and clears it on recovery', async () => {
+    const { registry, health } = setup();
+    await registry.healthSnapshot(T0);
+    health.mockResolvedValue(DOWN);
+    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ since: at(past) }]);
+    await expect(registry.healthSnapshot(at(2 * past))).resolves.toMatchObject([{ since: at(past), checkedAt: at(2 * past) }]);
+    health.mockResolvedValue(UP);
+    await expect(registry.healthSnapshot(at(3 * past))).resolves.toMatchObject([{ since: null }]);
+  });
+
+  it('starts since again when the store goes from one non-healthy state to the other', async () => {
+    const { registry, health } = setup();
+    await registry.healthSnapshot(T0);
+    health.mockResolvedValue(DOWN);
+    await registry.healthSnapshot(at(past));
+    health.mockResolvedValue(LOCKED);
+    await expect(registry.healthSnapshot(at(2 * past))).resolves.toMatchObject([{ locked: true, since: at(2 * past) }]);
+  });
+
+  it('keeps since unknown across a change of state when the store was never seen healthy', async () => {
+    const { registry, health } = setup(DOWN);
+    await registry.healthSnapshot(T0);
+    health.mockResolvedValue(LOCKED);
+    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ locked: true, since: null }]);
+  });
+
+  it('continues an outage while the reported state stays locked, whatever reachable says', async () => {
+    const { registry, health } = setup();
+    await registry.healthSnapshot(T0);
+    health.mockResolvedValue(LOCKED);
+    await registry.healthSnapshot(at(past));
+    health.mockResolvedValue({ reachable: false, locked: true });
+    await expect(registry.healthSnapshot(at(2 * past))).resolves.toMatchObject([{ reachable: false, locked: true, since: at(past) }]);
+  });
+
+  it('counts a rejecting or throwing health() as unreachable, and checks again after the TTL', async () => {
+    const { registry, health } = setup();
+    await registry.healthSnapshot(T0);
+    health.mockRejectedValueOnce(new Error('boom'));
+    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ reachable: false, locked: false, since: at(past) }]);
+    health.mockImplementationOnce(() => { throw new Error('boom'); });
+    await expect(registry.healthSnapshot(at(2 * past))).resolves.toMatchObject([{ reachable: false, since: at(past) }]);
+    await expect(registry.healthSnapshot(at(3 * past))).resolves.toMatchObject([{ reachable: true, since: null }]);
   });
 });
 

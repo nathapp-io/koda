@@ -21,7 +21,7 @@ function leafPaths(node: unknown, prefix = ''): string[] {
 // dynamic key (fleet.state.<STATE> ...), which used-keys-exist.spec cannot see.
 const ENUMS: Record<string, string[]> = {
   'fleet.state': ['QUEUED', 'ASSIGNED', 'RUNNING', 'UPLOADING', 'COMPLETED', 'FAILED', 'ESCALATED', 'CRASHED', 'CANCELLED'],
-  'fleet.misfit': ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'builtin_explore', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'thread_worktrees', 'threads_disabled', 'thread_write', 'thread_images', 'project_threads', 'workspace_threads'],
+  'fleet.misfit': ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'builtin_explore', 'job_variables', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'thread_worktrees', 'threads_disabled', 'thread_write', 'thread_images', 'project_threads', 'workspace_threads'],
   'fleet.repoReason': [
     'github_app_not_configured', 'github_app_key_unreadable', 'app_not_installed', 'app_permissions_insufficient',
     'repo_not_found', 'provider_unreachable', 'provider_error', 'vcs_connection_missing', 'vcs_connection_mismatch',
@@ -82,6 +82,7 @@ const ENUMS: Record<string, string[]> = {
   'fleet.credentials.state': ['ok', 'expiring', 'expired', 'unavailable', 'missing', 'unknown'],
   'fleet.credentials.profiles': ['profile', 'needs', 'needsValue', 'sandbox', 'differs', 'ready', 'absent', 'unknown'],
   'fleet.dashboard.attention.condition.interaction': ['base', 'profile'],
+  'fleet.dashboard.attention.secretStore': ['locked', 'unreachable', 'body', 'levels'],
   'fleet.jobs.detail.pipeline.stage': ['stories', 'acceptance', 'regression', 'finish', 'review', 'gates', 'publish'],
   'fleet.jobs.detail.pipeline.state': ['pending', 'running', 'passed', 'failed', 'skipped', 'unknown'],
   'fleet.jobs.detail.pipeline.view': ['label', 'graph', 'list'],
@@ -170,6 +171,12 @@ describe('Fleet locale parity (en and zh)', () => {
     expect(at(en, 'fleet.misfit.builtin_explore')).toBe('nax on this runner has no built-in explore agent (upgrade nax and koda-runner)')
     expect(String(at(zh, 'fleet.misfit.builtin_explore') ?? '').trim()).not.toBe('')
     expect(at(zh, 'fleet.misfit.builtin_explore')).not.toBe(at(en, 'fleet.misfit.builtin_explore'))
+  })
+
+  test('job_variables tells the person to upgrade the runner, in both locales', () => {
+    expect(at(en, 'fleet.misfit.job_variables')).toBe('This job has secrets to deliver and the runner is too old to deliver them (upgrade the runner)')
+    expect(String(at(zh, 'fleet.misfit.job_variables') ?? '').trim()).not.toBe('')
+    expect(at(zh, 'fleet.misfit.job_variables')).not.toBe(at(en, 'fleet.misfit.job_variables'))
   })
 
   test('AC-3: agents_run keeps its English capability message through vue-i18n', () => {

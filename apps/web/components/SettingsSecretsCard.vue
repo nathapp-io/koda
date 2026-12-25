@@ -1,0 +1,266 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import SecretFormDialog from '~/components/secrets/SecretFormDialog.vue'
+import SecretTable from '~/components/secrets/SecretTable.vue'
+import { apiErrorText, extractErrorStatus } from '~/composables/useApi'
+import { useSecrets } from '~/composables/useSecrets'
+import type { IdentityProof, SecretInput, SecretsScope } from '~/composables/useSecrets'
+import { isProofRefusal, limitReason, secretFormError } from '~/lib/secret-errors'
+import type { SecretFormError } from '~/lib/secret-errors'
+import { deliversToJobs } from '~/lib/secrets'
+import type { SecretRow } from '~/lib/secrets'
+
+/**
+ * The named secrets of one scope, the admin's global list or a project's. Every write collects the
+ * route's fields, asks for a proof of identity and only then calls the API. No value is ever read
+ * back; one being written is held only until that write finishes, fails or is abandoned.
+ */
+const props = defineProps<{ scope: SecretsScope; repos?: Array<{ id: string; label: string }> }>()
+
+const { t } = useI18n()
+const toast = useAppToast()
+const { confirm } = useConfirm()
+const isProject = props.scope.kind === 'project'
+const { permissions, pending: permissionsPending } = props.scope.kind === 'project'
+  ? useProjectPermissions(props.scope.slug)
+  : useGlobalPermissions()
+const prefix = isProject ? 'project' : 'fleet'
+const can = (action: 'read' | 'create' | 'update' | 'delete') => permissions.value.has(`${prefix}.secret.${action}`)
+const canRead = computed(() => can('read'))
+const { secrets, pending, current, total, hasNext, hasPrev, load, create, rotate, setDisabled, setDeliveries, moveToRepo, remove } = useSecrets(props.scope)
+
+const settled = ref(false)
+const refused = ref(false)
+const failed = ref(false)
+/** The clock the "changed" column is measured against, taken at each load. */
+const now = ref(new Date())
+
+async function reload(page?: number): Promise<void> {
+  if (!canRead.value) return
+  failed.value = false
+  try {
+    await load(page)
+    // The last row of a later page is gone: show the page before it.
+    if (secrets.value.length === 0 && current.value > 1) await load(current.value - 1)
+  } catch (err: unknown) {
+    if (extractErrorStatus(err) === 403) refused.value = true
+    else failed.value = true
+  } finally {
+    now.value = new Date()
+    settled.value = true
+  }
+}
+watch(canRead, (allowed) => { if (allowed) void reload() }, { immediate: true })
+
+/** A write waiting for its proof. `run` is what holds a value, so dropping the write drops it. */
+interface Write {
+  form?: 'add' | 'rotate'
+  title: string
+  body: string
+  confirmLabel: string
+  done: string
+  run: (proof: IdentityProof) => Promise<unknown>
+}
+let write: Write | null = null
+const asking = ref<Pick<Write, 'title' | 'body' | 'confirmLabel'> | null>(null)
+const saving = ref(false)
+const proofError = ref('')
+const form = ref<{ mode: 'add' } | { mode: 'rotate'; row: SecretRow } | null>(null)
+const formError = ref<SecretFormError | null>(null)
+const resetKey = ref(0)
+
+function ask(next: Write): void {
+  write = next
+  proofError.value = ''
+  formError.value = null
+  asking.value = { title: next.title, body: next.body, confirmLabel: next.confirmLabel }
+}
+
+/** The write is over, done or not: nothing keeps its value, the form included. */
+function drop(): void {
+  write = null
+  asking.value = null
+  resetKey.value += 1
+}
+
+async function prove(proof: IdentityProof): Promise<void> {
+  const attempt = write
+  if (!attempt || saving.value) return
+  saving.value = true
+  proofError.value = ''
+  try {
+    await attempt.run(proof)
+  } catch (err: unknown) {
+    refuse(attempt, err)
+    return
+  } finally {
+    saving.value = false
+  }
+  drop()
+  form.value = null
+  toast.success(attempt.done)
+  await reload()
+}
+
+function refuse(attempt: Write, err: unknown): void {
+  const status = extractErrorStatus(err)
+  if (status === 429) proofError.value = limitReason(err) ?? t('secrets.errors.tooMany')
+  else if (isProofRefusal(err)) proofError.value = apiErrorText(err, t)
+  else {
+    drop()
+    // A rotated secret that is gone leaves the form nothing to act on.
+    const gone = attempt.form === 'rotate' && status === 404
+    if (attempt.form && !gone) formError.value = secretFormError(err, attempt.form === 'add', t)
+    else {
+      if (gone) form.value = null
+      toast.error(apiErrorText(err, t))
+    }
+    // The write may have been applied, or the row changed or gone under us: show what is there now.
+    void reload()
+  }
+}
+
+function openForm(next: NonNullable<typeof form.value>): void {
+  formError.value = null
+  form.value = next
+}
+
+function submit(input: SecretInput | { value: string }): void {
+  const open = form.value
+  if (!open) return
+  if (open.mode === 'rotate') {
+    ask({
+      form: 'rotate',
+      title: t('secrets.proof.rotate.title'),
+      body: t('secrets.proof.rotate.body', { name: open.row.name }),
+      confirmLabel: t('secrets.actions.rotate'),
+      done: t('secrets.toast.rotated'),
+      run: (proof) => rotate(open.row.id, input.value, proof),
+    })
+  } else {
+    const fields = input as SecretInput
+    ask({
+      form: 'add',
+      title: t('secrets.proof.add.title'),
+      body: t('secrets.proof.add.body', { name: fields.name }),
+      confirmLabel: t('secrets.form.submitAdd'),
+      done: t('secrets.toast.added'),
+      run: (proof) => create(fields, proof),
+    })
+  }
+}
+
+function toggle(row: SecretRow): void {
+  const enable = row.disabled
+  ask({
+    title: enable ? t('secrets.proof.enable.title') : t('secrets.proof.disable.title'),
+    body: enable ? t('secrets.proof.enable.body', { name: row.name }) : t('secrets.proof.disable.body', { name: row.name }),
+    confirmLabel: enable ? t('secrets.actions.enable') : t('secrets.actions.disable'),
+    done: enable ? t('secrets.toast.enabled') : t('secrets.toast.disabled'),
+    run: (proof) => setDisabled(row.id, !enable, proof),
+  })
+}
+
+function changeDelivery(row: SecretRow): void {
+  const off = deliversToJobs(row)
+  const next = off ? row.deliveries.filter((delivery) => delivery !== 'JOB_VARIABLE') : [...row.deliveries, 'JOB_VARIABLE' as const]
+  ask({
+    title: off ? t('secrets.proof.deliverOff.title') : t('secrets.proof.deliverOn.title'),
+    body: off ? t('secrets.proof.deliverOff.body', { name: row.name }) : t('secrets.proof.deliverOn.body', { name: row.name }),
+    confirmLabel: off ? t('secrets.actions.deliverOff') : t('secrets.actions.deliverOn'),
+    done: off ? t('secrets.toast.deliveryOff') : t('secrets.toast.deliveryOn'),
+    run: (proof) => setDeliveries(row.id, next, proof),
+  })
+}
+
+function move(row: SecretRow, repoId: string | null): void {
+  const target = repoId === null ? t('secrets.scopes.project') : (props.repos?.find((repo) => repo.id === repoId)?.label ?? repoId)
+  ask({
+    title: t('secrets.proof.move.title'),
+    body: t('secrets.proof.move.body', { name: row.name, target }),
+    confirmLabel: t('secrets.actions.move'),
+    done: t('secrets.toast.moved'),
+    run: (proof) => moveToRepo(row.id, repoId, proof),
+  })
+}
+
+async function confirmDelete(row: SecretRow): Promise<void> {
+  if (!(await confirm({
+    title: t('secrets.delete.title', { name: row.name }),
+    body: t('secrets.delete.body'),
+    confirmLabel: t('secrets.actions.delete'),
+    destructive: true,
+  }))) return
+  ask({
+    title: t('secrets.proof.delete.title'),
+    body: t('secrets.proof.delete.body', { name: row.name }),
+    confirmLabel: t('secrets.actions.delete'),
+    done: t('secrets.toast.deleted'),
+    run: (proof) => remove(row.id, proof),
+  })
+}
+</script>
+
+<template>
+  <section class="min-w-0 space-y-4 rounded-md border border-border p-6" data-testid="secrets-card">
+    <header class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-semibold">{{ isProject ? t('secrets.projectTitle') : t('secrets.globalTitle') }}</h2>
+        <p class="text-sm text-muted-foreground">{{ isProject ? t('secrets.projectDescription') : t('secrets.globalDescription') }}</p>
+      </div>
+      <Button v-if="canRead && !refused && can('create')" type="button" data-testid="secrets-add" @click="openForm({ mode: 'add' })">{{ t('secrets.add') }}</Button>
+    </header>
+
+    <div v-if="permissionsPending || (canRead && (!settled || (pending && secrets.length === 0)))" class="text-sm text-muted-foreground" data-testid="secrets-loading">{{ t('common.loading') }}</div>
+    <p v-else-if="!canRead || refused" class="text-sm text-muted-foreground" data-testid="secrets-no-access">{{ t('secrets.noReadPermission') }}</p>
+    <ErrorState v-else-if="failed" :message="t('secrets.loadFailed')" data-testid="secrets-load-failed" @retry="reload()" />
+    <template v-else>
+      <div v-if="secrets.length === 0" class="space-y-1 rounded-lg border border-dashed border-border p-6 text-center" data-testid="secrets-empty">
+        <p class="font-medium">{{ t('secrets.empty') }}</p>
+        <p class="text-sm text-muted-foreground">{{ t('secrets.emptyHint') }}</p>
+      </div>
+      <SecretTable
+        v-else
+        :rows="secrets"
+        :repos="repos ?? []"
+        :movable="isProject"
+        :can-update="can('update')"
+        :can-delete="can('delete')"
+        :now="now"
+        @rotate="(row: SecretRow) => openForm({ mode: 'rotate', row })"
+        @toggle="toggle"
+        @delivery="changeDelivery"
+        @move="move"
+        @remove="confirmDelete"
+      />
+      <div v-if="hasPrev || hasNext" class="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" :disabled="pending || !hasPrev" data-testid="secrets-prev" @click="reload(current - 1)">{{ t('secrets.pager.prev') }}</Button>
+        <span class="text-sm text-muted-foreground">{{ t('secrets.pager.info', { current, total }) }}</span>
+        <Button type="button" variant="outline" :disabled="pending || !hasNext" data-testid="secrets-next" @click="reload(current + 1)">{{ t('secrets.pager.next') }}</Button>
+      </div>
+    </template>
+
+    <SecretFormDialog
+      v-if="form"
+      :mode="form.mode"
+      :name="form.mode === 'rotate' ? form.row.name : undefined"
+      :rotating-level="form.mode === 'rotate' ? form.row.level : undefined"
+      :repos="repos ?? []"
+      :error="formError"
+      :locked="asking !== null"
+      :reset-key="resetKey"
+      @close="form = null"
+      @submit="submit"
+    />
+    <IdentityProofDialog
+      v-if="asking"
+      :title="asking.title"
+      :body="asking.body"
+      :confirm-label="asking.confirmLabel"
+      :saving="saving"
+      :error="proofError"
+      @close="drop"
+      @confirm="prove"
+    />
+  </section>
+</template>

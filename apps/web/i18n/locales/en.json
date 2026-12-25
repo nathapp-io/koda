@@ -301,6 +301,7 @@
     "fleetCredentials": "Credential board",
     "fleetProviderKeys": "Provider keys",
     "fleetModelAccess": "Model access",
+    "fleetSecrets": "Secrets",
     "switcher": {
       "label": "Switch project",
       "none": "Select a project",
@@ -2902,6 +2903,7 @@
       "bot_fix": "nax on this runner cannot run PR fixes",
       "agents_run": "nax on this runner cannot run agent tasks",
       "builtin_explore": "nax on this runner has no built-in explore agent (upgrade nax and koda-runner)",
+      "job_variables": "This job has secrets to deliver and the runner is too old to deliver them (upgrade the runner)",
       "trust_domain": "Runner holds another project's job (isolation)",
       "thread_capacity": "Runner is at thread capacity",
       "thread_backend": "Runner does not offer this thread backend",
@@ -4417,6 +4419,13 @@
         "misfitOn": "{runner}: {reason}",
         "more": "and {n} more runner(s)",
         "unknown": "Needs attention",
+        "listSeparator": ", ",
+        "secretStore": {
+          "locked": "Secret store {store} is locked",
+          "unreachable": "Secret store {store} cannot be reached",
+          "body": "Jobs that need its secrets fail at start until it is back.",
+          "levels": "Levels: {levels}"
+        },
         "verdict": {
           "never": "No runner can ever run this",
           "budget_paused": "Budget paused; this job will be cancelled",
@@ -5118,5 +5127,151 @@
     },
     "retry": "Try again",
     "home": "Go to home"
+  },
+  "secrets": {
+    "tab": "Secrets",
+    "title": "Secrets",
+    "subtitle": "Named secrets that every project can use.",
+    "globalTitle": "Global secrets",
+    "globalDescription": "Stored values are never shown again. A project or repo secret with the same name takes precedence.",
+    "projectTitle": "Project secrets",
+    "projectDescription": "Secrets of this project and its repos. Stored values are never shown again.",
+    "tableLabel": "Secrets",
+    "add": "Add secret",
+    "name": "Name",
+    "nameHint": "Letters, digits and underscores; cannot start with a digit.",
+    "level": "Level",
+    "levels": {
+      "LOW": "Low",
+      "STANDARD": "Standard",
+      "HIGH": "High"
+    },
+    "lowHint": "Agents and anyone who can read a job's logs may see this value.",
+    "deliver": "Deliver to jobs as an environment variable",
+    "deliverHint": "Set on the job process for run, agent and fix jobs. Thread sessions do not receive it yet. Names that control tools, such as PATH or GITHUB_TOKEN, cannot be delivered.",
+    "deliveryReserved": "This usually means the name is reserved. Choose another name or untick delivery.",
+    "value": "Value",
+    "newValue": "New value",
+    "valueHint": "Line breaks are kept. The value is hidden as you type and cannot be read back later.",
+    "repo": "Repository",
+    "wholeProject": "Whole project",
+    "delivery": "Delivery",
+    "jobVariable": "Job variable",
+    "scope": "Scope",
+    "scopes": {
+      "global": "Global",
+      "project": "Project"
+    },
+    "version": "Version",
+    "changed": "Changed",
+    "state": "State",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "actions": {
+      "rotate": "Rotate",
+      "enable": "Enable",
+      "disable": "Disable",
+      "deliverOn": "Deliver to jobs",
+      "deliverOff": "Stop delivering to jobs",
+      "move": "Move",
+      "delete": "Delete"
+    },
+    "actionsColumn": "Actions",
+    "actionLabels": {
+      "rotate": "Rotate {name}",
+      "enable": "Enable {name}",
+      "disable": "Disable {name}",
+      "deliverOn": "Deliver {name} to jobs",
+      "deliverOff": "Stop delivering {name} to jobs",
+      "move": "Move {name}",
+      "delete": "Delete {name}"
+    },
+    "form": {
+      "addTitle": "Add a secret",
+      "rotateTitle": "Rotate the value",
+      "writeOnly": "The value can be written but never read back here.",
+      "submitAdd": "Add",
+      "submitRotate": "Replace value"
+    },
+    "proof": {
+      "add": {
+        "title": "Add this secret?",
+        "body": "{name} will be stored as a new secret."
+      },
+      "rotate": {
+        "title": "Replace the value?",
+        "body": "The value of {name} will be replaced. The old value is discarded."
+      },
+      "disable": {
+        "title": "Disable this secret?",
+        "body": "{name} will no longer be delivered until it is enabled again."
+      },
+      "enable": {
+        "title": "Enable this secret?",
+        "body": "{name} can be delivered again."
+      },
+      "deliverOn": {
+        "title": "Deliver to jobs?",
+        "body": "{name} will be set as an environment variable on jobs."
+      },
+      "deliverOff": {
+        "title": "Stop delivering to jobs?",
+        "body": "{name} will no longer be set on jobs."
+      },
+      "move": {
+        "title": "Move this secret?",
+        "body": "{name} will move to: {target}."
+      },
+      "delete": {
+        "title": "Delete this secret?",
+        "body": "{name} and its value will be deleted. This cannot be undone."
+      }
+    },
+    "delete": {
+      "title": "Delete the secret {name}?",
+      "body": "Jobs that rely on it will no longer receive it."
+    },
+    "toast": {
+      "added": "Secret added",
+      "rotated": "Value replaced",
+      "enabled": "Secret enabled",
+      "disabled": "Secret disabled",
+      "deliveryOn": "Delivery to jobs is on",
+      "deliveryOff": "Delivery to jobs is off",
+      "moved": "Secret moved",
+      "deleted": "Secret deleted"
+    },
+    "errors": {
+      "nameRequired": "Enter a name",
+      "valueRequired": "Enter a value",
+      "nameTooLong": "The name can be at most 128 characters",
+      "duplicate": "A secret with this name already exists here",
+      "tooMany": "Too many attempts. Wait a moment, then try again."
+    },
+    "empty": "No secrets yet",
+    "emptyHint": "Add one to keep a token or key out of repositories and job settings.",
+    "noReadPermission": "You do not have permission to view secrets.",
+    "loadFailed": "The secrets could not be loaded.",
+    "stores": {
+      "title": "Secret stores",
+      "reload": "Reload",
+      "store": "Store",
+      "notBound": "Not bound",
+      "reachable": "Reachable",
+      "locked": "Locked",
+      "unreachable": "Unreachable",
+      "highNotBindable": "The high level cannot be bound in this version.",
+      "offBoundOne": "{n} value is still on a previous store; it moves when it is next rotated.",
+      "offBoundMany": "{n} values are still on a previous store; each moves when it is next rotated.",
+      "other": "Other stores",
+      "noAccess": "You do not have permission to view secret stores.",
+      "loadFailed": "The secret stores could not be loaded.",
+      "bindingNote": "Bindings are set in the API's configuration and change with a restart."
+    },
+    "pager": {
+      "prev": "Previous",
+      "next": "Next",
+      "info": "Page {current} · {total} total"
+    }
   }
 }

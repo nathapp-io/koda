@@ -29,6 +29,7 @@ import { notificationsCommand } from './commands/notifications';
 import { ciWebhookCommand } from './commands/ci-webhook';
 import { fleetCommand } from './commands/fleet';
 import { approvalCommand } from './commands/approval';
+import { secretCommand } from './commands/secret';
 import { setJsonMode } from './utils/json-mode';
 import { installSignalHandlers } from './utils/signals';
 import { resolveSecret, API_KEY_SECRET } from './utils/secret-input';
@@ -267,6 +268,9 @@ fleetCommand(program);
 
 // Approval requests
 approvalCommand(program);
+
+// Stored secrets (metadata only)
+secretCommand(program);
 
 // Global error handling for uncaught exceptions
 process.on('uncaughtException', (error: Error) => {

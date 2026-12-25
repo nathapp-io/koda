@@ -259,6 +259,14 @@ export const settingsPageCardsStub: Record<string, unknown> = {
       setup: () => () => h('x-stub-settings-mcp-card', { 'data-stub': 'settings-mcp-card' }),
     }),
   },
+  '~/components/SettingsSecretsCard.vue': {
+    __esModule: true,
+    default: defineComponent({
+      name: 'StubSettingsSecretsCard',
+      props: ['scope', 'repos'],
+      setup: () => () => h('x-stub-settings-secrets-card', { 'data-stub': 'settings-secrets-card' }),
+    }),
+  },
   '~/components/SettingsDispatchCard.vue': {
     __esModule: true,
     default: defineComponent({

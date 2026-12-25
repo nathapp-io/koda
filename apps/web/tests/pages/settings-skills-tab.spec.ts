@@ -69,7 +69,10 @@ function mountSettings() {
       LoadingState: inert('loading'),
       ErrorState: inert('error'),
     },
-    alias: { '~/composables/useApi': apiModule },
+    alias: {
+      '~/composables/useApi': apiModule,
+      '~/components/SettingsSecretsCard.vue': { __esModule: true, default: inert('secrets-card') },
+    },
     globals: {
       ref, computed, watch, nextTick,
       useRoute: () => ({ params: { project: 'web' } }), useRouter: () => ({ replace: async () => undefined }),
@@ -94,7 +97,7 @@ describe('settings page skills tab (US-007)', () => {
     const app = mountSettings()
 
     const triggers = app.find('[data-stub="tabs-trigger"]').map((t) => t.props.value)
-    expect(triggers).toEqual(['project', 'members', 'tools', 'automation', 'provider-keys', 'memory', 'vcs', 'skills', 'knowledge'])
+    expect(triggers).toEqual(['project', 'members', 'tools', 'automation', 'provider-keys', 'secrets', 'memory', 'vcs', 'skills', 'knowledge'])
     app.unmount()
   })
 

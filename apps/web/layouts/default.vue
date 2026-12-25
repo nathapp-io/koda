@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, Lock, ChevronDown, X, LayoutTemplate } from 'lucide-vue-next'
+import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, KeySquare, Lock, ChevronDown, X, LayoutTemplate } from 'lucide-vue-next'
 import { mockCrumb } from '~/lib/mock-crumb'
 import { defaultNavGroupOpen, projectNavGroup, projectNavParent } from '~/lib/nav-groups'
 
@@ -105,6 +105,8 @@ const canDecideApprovals = computed(() => globalPermissions.value.mayDecide())
 const canManageApprovalPolicies = computed(() => globalPermissions.value.has('approval.policy.manage'))
 // R3-11: the credential board and provider keys share the global credential read key.
 const canReadFleetCredentials = computed(() => globalPermissions.value.has('fleet.credential.read'))
+// The global secrets list follows the key its routes read.
+const canReadFleetSecrets = computed(() => globalPermissions.value.has('fleet.secret.read'))
 const showAdminNav = computed(() =>
   canReadSlos.value
   || canReadUsers.value
@@ -119,7 +121,8 @@ const showAdminNav = computed(() =>
   || canReadFleetBudgets.value
   || canReadFleetAnalytics.value
   || canReadSkills.value
-  || canReadFleetCredentials.value,
+  || canReadFleetCredentials.value
+  || canReadFleetSecrets.value,
 )
 
 const projectSlug = computed(() => route.params.project as string | undefined)
@@ -184,6 +187,7 @@ const adminCrumbLeaves: Record<string, string> = {
   'fleet/runners': 'nav.fleetRunners',
   'fleet/repos': 'nav.fleetRepos',
   'fleet/model-access': 'nav.fleetModelAccess',
+  'fleet/secrets': 'nav.fleetSecrets',
 }
 /** Workspace pages outside any project, keyed by the path without its leading slash. */
 const workspaceCrumbLeaves: Record<string, string> = {
@@ -445,6 +449,8 @@ const backTo = computed(() => {
         <NuxtLink v-if="canReadFleetBudgets" to="/admin/fleet/budgets" :class="navLinkClass" :active-class="activeClass"><Wallet class="h-4 w-4 shrink-0" />{{ t('nav.fleetBudgets') }}</NuxtLink>
 
         <NuxtLink v-if="canReadFleetCredentials" to="/admin/fleet/model-access" :class="navLinkClass" :active-class="activeClass"><KeyRound class="h-4 w-4 shrink-0" />{{ t('nav.fleetModelAccess') }}</NuxtLink>
+
+        <NuxtLink v-if="canReadFleetSecrets" to="/admin/fleet/secrets" :class="navLinkClass" :active-class="activeClass"><KeySquare class="h-4 w-4 shrink-0" />{{ t('nav.fleetSecrets') }}</NuxtLink>
 
 
         <NuxtLink v-if="canReadFleetAnalytics" to="/admin/fleet/analytics" :class="navLinkClass" :active-class="activeClass"><BarChart3 class="h-4 w-4 shrink-0" />{{ t('nav.allFleetAnalytics') }}</NuxtLink>
