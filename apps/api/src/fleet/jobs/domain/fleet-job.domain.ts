@@ -447,6 +447,13 @@ export interface QueuedCursor {
   queuedAt: Date;
 }
 
+/** A scanned row with what a fill reads for a whole page at once, before it locks any job. */
+export interface QueuedCandidate extends QueuedCursor {
+  command: string;
+  projectId: string;
+  repoId: string;
+}
+
 export interface ProjectWebSettings {
   webEnabled: boolean;
   webSearchBackend: string | null;
@@ -552,7 +559,7 @@ export interface IFleetJobRepository {
    * oldest first (`queuedAt`, then `id`). A soft-deleted project's jobs are never candidates. `after` continues from
    * the last row of the previous page.
    */
-  findQueuedPage(filter: QueuedScanFilter, limit: number, after: QueuedCursor | null): Promise<QueuedCursor[]>;
+  findQueuedPage(filter: QueuedScanFilter, limit: number, after: QueuedCursor | null): Promise<QueuedCandidate[]>;
   /**
    * Review P2 (US-001): ids of the project's unstarted jobs — QUEUED and ASSIGNED, with no cancel
    * requested — oldest first (`queuedAt`, then `id`), at most `limit`. A soft-deleted project never

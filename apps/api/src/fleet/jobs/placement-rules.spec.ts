@@ -4,11 +4,12 @@ import { MISFIT_REASONS } from '../dashboard/dashboard.types';
 import {
   EMPTY_LOAD, evaluateRunners, firstMisfit, jobScopePause, MAX_QUEUED_SCAN_PAGES, orderCandidates, PERMANENT_MISFITS, PlacementJob, PlacementRunner, placementThreadOf, PlacementThread, profileMisfit, QUEUED_SCAN_LIMIT, lacksBuiltinExplore,
   THREAD_MISFIT_ORDER,
-  toLoads, toPlacementJob, withVaultProviders,
+  toLoads, toPlacementJob, withJobVariables, withVaultProviders,
   servesThreadBackend, threadCapabilityMisfit,
 } from './placement-rules';
 import type { ThreadAssign, ThreadImageRef } from '../common/thread-jobs';
 import type { ThreadBackends } from '../common/thread-jobs';
+import { providerScopeLookupKey } from '../provider-credentials/provider-credential.domain';
 
 const NOW = new Date('2026-10-01T12:00:00.000Z');
 const cred = (over: Record<string, unknown> = {}) => ({ providerId: 'deepseek', available: true, stored: null, ambient: false, ...over });
@@ -793,5 +794,39 @@ describe('thread image placement (thread-images US-007)', () => {
 
   it('AC-7: the dashboard misfit reason list includes thread_images', () => {
     expect(MISFIT_REASONS).toContain('thread_images');
+  });
+});
+
+describe('job variables placement misfit', () => {
+  const capable = runner({ capabilities: caps({ jobVariables: true, botReview: true, botFix: true, agentsRun: true }) });
+  const incapable = runner({ capabilities: caps({ botReview: true, botFix: true, agentsRun: true }) });
+  const holding = new Set([providerScopeLookupKey({ projectId: 'p1', repoId: 'repo-1' })]);
+  const judged = (command: string) => withJobVariables(job({ command }), holding);
+
+  it.each(['RUN', 'FIX', 'AGENT'])('%s in a scope with variables needs a runner with jobVariables', (command) => {
+    expect(judged(command).needsJobVariables).toBe(true);
+    expect(misfit(judged(command), capable)).toBeNull();
+    expect(misfit(judged(command), incapable)).toBe('job_variables');
+  });
+
+  it.each(['RUN', 'FIX', 'AGENT'])('%s in a scope without variables takes a runner without jobVariables', (command) => {
+    const plain = withJobVariables(job({ command }), new Set([providerScopeLookupKey({ projectId: 'p1', repoId: 'repo-2' })]));
+    expect(plain).not.toHaveProperty('needsJobVariables');
+    expect(misfit(plain, incapable)).toBeNull();
+  });
+
+  it.each(['THREAD', 'PLAN', 'REVIEW', 'CONFIG', 'CONFIG_READ', 'CONFIG_WRITE'])('%s never needs the capability', (command) => {
+    expect(judged(command)).not.toHaveProperty('needsJobVariables');
+    expect(misfit(judged(command), incapable)).not.toBe('job_variables');
+  });
+
+  it('is named after the command capability and before the profile rules', () => {
+    expect(misfit(judged('AGENT'), runner())).toBe('agents_run');
+    expect(misfit(judged('RUN'), runner({ capabilities: caps({ credentials: [] }) }))).toBe('job_variables');
+  });
+
+  it('is recoverable and listed for the dashboard', () => {
+    expect(PERMANENT_MISFITS.has('job_variables')).toBe(false);
+    expect(MISFIT_REASONS).toContain('job_variables');
   });
 });

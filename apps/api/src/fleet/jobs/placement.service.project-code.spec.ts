@@ -68,6 +68,7 @@ function fixture(kind: 'REPO' | 'PROJECT' | 'WORKSPACE', runners: PlacementRunne
     { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) } as never,
     { threadsEnabled: true, runnerOfflineSec: 90 } as never,
     { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never, {} as never, {} as never,
+    { hasAny: vi.fn(async () => new Set<string>()) } as never,
   );
   /** The thread block of the one ASSIGN command the service queued. */
   const assignThread = (): Record<string, unknown> => {

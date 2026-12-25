@@ -176,6 +176,7 @@ function placementFixture(threadAssign: ThreadAssign, capabilities: RunnerCapabi
     { threadsEnabled: true, runnerOfflineSec: 90 } as never,
     { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never,
     {} as never, {} as never,
+    { hasAny: vi.fn(async () => new Set<string>()) } as never,
   );
   return { service, repo, now };
 }

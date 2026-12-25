@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { BudgetGate } from '../budgets/budget-gate';
+import { takesJobVariables } from '../common/job-variable-commands';
+import { JobVariableReader } from '../secrets/job-variable.reader';
 import { QUEUED_SCAN_LIMIT, toLoads } from '../jobs/placement-rules';
 import { ProviderCredentialsService } from '../provider-credentials/provider-credentials.service';
 import { providerScopeLookupKey, type ProviderLookupScope } from '../provider-credentials/provider-credential.domain';
@@ -26,6 +28,7 @@ export class FleetDashboardService {
      * vault's public service which providers it can serve for the queued window's scopes.
      */
     private readonly credentials: ProviderCredentialsService,
+    private readonly jobVariables: JobVariableReader,
   ) {}
 
   async snapshot(scope: DashboardScope, now: Date, viewerId: string): Promise<DashboardView> {
@@ -49,7 +52,7 @@ export class FleetDashboardService {
       runnerOfflineSec: this.cfg.runnerOfflineSec, jobSilentSec: this.cfg.jobSilentSec, jobSilentErrorSec: this.cfg.jobSilentErrorSec,
       jobStartSec: this.cfg.jobStartSec, jobQueuedWarnSec: this.cfg.jobQueuedWarnSec, credentialExpiryWarnDays: this.cfg.credentialExpiryWarnDays,
     };
-    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)) } }, now, thresholds);
+    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
     const runLoads = new Map([...loads].map(([id, load]) => [id, load.active] as const));
     return buildDashboardView({ scope, now, offlineSec: this.cfg.runnerOfflineSec, runners, heldByRunner: runLoads, active, recent, counts, pending, attention });
   }
@@ -67,5 +70,21 @@ export class FleetDashboardService {
     const scopes: ProviderLookupScope[] = queued.map((job) => ({ projectId: job.projectId, repoId: job.repoId }));
     const answers = await this.credentials.availableProviders(scopes);
     return { vaultProviders: (job) => answers.get(providerScopeLookupKey(job)) ?? NO_PROVIDERS };
+  }
+
+  /**
+   * The queued scopes that hold a job variable, read once for the whole window: its `QUEUED_SCAN_LIMIT` rows are
+   * well under what one `hasAny` takes. A fleet whose runners all deliver variables pays no read.
+   */
+  private async jobVariableAvailability(
+    queued: readonly DashboardQueuedJobRow[],
+    runners: readonly DashboardRunnerRow[],
+  ): Promise<{ jobVariableScopes?: ReadonlySet<string> }> {
+    if (runners.every((runner) => runner.capabilities === null || runner.capabilities.jobVariables === true)) return {};
+    const scopes = new Map(queued
+      .filter((job) => takesJobVariables(job.command))
+      .map(({ projectId, repoId }) => [providerScopeLookupKey({ projectId, repoId }), { projectId, repoId }] as const));
+    if (scopes.size === 0) return {};
+    return { jobVariableScopes: await this.jobVariables.hasAny([...scopes.values()]) };
   }
 }

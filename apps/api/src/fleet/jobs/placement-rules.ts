@@ -2,6 +2,8 @@ import type { ProfileNeeds, RunnerCapabilities, BashMode } from '../common/proto
 import { isRunnerOnline } from '../common/runner-online';
 import { isConfigKind } from '../common/config-jobs';
 import { jobGateKeys } from '../budgets/budget-rules';
+import { takesJobVariables } from '../common/job-variable-commands';
+import { providerScopeLookupKey } from '../provider-credentials/provider-credential.domain';
 import { isThreadKind } from '../common/thread-jobs';
 import type { ThreadAction, ThreadAssign, ThreadBackend, ThreadMode, ChatThreadKind, ThreadAcpModelEfforts } from '../common/thread-jobs';
 import type { FleetJobRecord, FleetRepoRef } from './domain/fleet-job.domain';
@@ -10,7 +12,7 @@ import type { FleetJobRecord, FleetRepoRef } from './domain/fleet-job.domain';
 export type MisfitReason =
   | 'disabled' | 'offline' | 'budget_paused' | 'labels' | 'executor' | 'protocol' | 'provider_missing'
   | 'provider_unavailable' | 'sandbox' | 'interaction' | 'tools' | 'approvals_relay' | 'busy_repo' | 'capacity'
-  | 'config_jobs' | 'bot_review' | 'bot_fix' | 'bot_rulings' | 'agents_run' | 'builtin_explore' | 'trust_domain' | 'thread_capacity' | 'thread_backend' | 'thread_modes' | 'thread_worktrees' | 'threads_disabled' | 'thread_images' | 'thread_write' | 'project_threads' | 'workspace_threads';
+  | 'config_jobs' | 'bot_review' | 'bot_fix' | 'bot_rulings' | 'agents_run' | 'builtin_explore' | 'job_variables' | 'trust_domain' | 'thread_capacity' | 'thread_backend' | 'thread_modes' | 'thread_worktrees' | 'threads_disabled' | 'thread_images' | 'thread_write' | 'project_threads' | 'workspace_threads';
 
 // budget_paused is not permanent either: it clears on resume or month rollover (S1b §2.3).
 // provider_unavailable is not permanent: a later probe may fix it, so the job queues and a
@@ -52,6 +54,8 @@ export interface PlacementJob {
   /** Only explicit FIX jobs with a non-empty ruling snapshot need this capability. */
   needsBotRulings?: true;
   needsBuiltinExplore?: true;
+  /** The job's command receives job variables and its scope holds at least one, so the runner must deliver them. */
+  needsJobVariables?: true;
   /**
    * C10 (branch review B3): the provider ids koda can hand this job through a runner's provider-key
    * socket — the active keys of the job's own project/repo scope. Absent means none, and then a
@@ -140,6 +144,8 @@ function capabilityMisfit(job: PlacementJob, caps: RunnerCapabilities): MisfitRe
     if (caps.agentsRun !== true) return 'agents_run';
     if (job.needsBuiltinExplore && caps.builtinExplore !== true) return 'builtin_explore';
   }
+  // Recoverable: a runner that predates job variables never asks for them; an upgrade clears it.
+  if (job.needsJobVariables && caps.jobVariables !== true) return 'job_variables';
   // Fleet S3 D470: a config job runs no agent, so only the S3 capability and the forge tools matter.
   if (isConfigKind(job.command)) return caps.configJobs === true ? toolsMisfit(job, caps) : 'config_jobs';
   // Plan D270: a gated/escalate job on a runner without the relay would have every ask denied (A7), so never place it.
@@ -388,6 +394,13 @@ export const toPlacementJob = (
  */
 export const withVaultProviders = <J extends PlacementJob>(job: J, providers: ReadonlySet<string>): J =>
   providers.size === 0 ? job : ({ ...job, vaultProviders: providers } as J);
+
+/**
+ * The job as placement must judge it when its scope holds job variables. `holding` is the scopes that do, as
+ * `providerScopeLookupKey` keys (`JobVariableReader.hasAny`); only a command that receives variables is marked.
+ */
+export const withJobVariables = <J extends PlacementJob>(job: J, holding: ReadonlySet<string>): J =>
+  takesJobVariables(job.command) && holding.has(providerScopeLookupKey(job)) ? ({ ...job, needsJobVariables: true } as J) : job;
 
 /** S1b §2.3 pre-assign pause check; config jobs spend nothing, so a pause never holds or cancels them (fleet S3 D470). */
 export function jobScopePause<T>(

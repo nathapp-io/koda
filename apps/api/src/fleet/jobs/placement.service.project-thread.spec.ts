@@ -63,6 +63,7 @@ function fixture(kind: 'REPO' | 'PROJECT', mode: 'read' | 'ask' | 'full' = 'read
     txManager as never,
     { threadsEnabled: true, runnerOfflineSec: 90 } as never,
     { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never, {} as never, {} as never,
+    { hasAny: vi.fn(async () => new Set<string>()) } as never,
   );
   let runners: PlacementRunnerRow[] = [runnerRow()];
   return { service, repo, notify, setRunners: (rows: PlacementRunnerRow[]) => { runners = rows; } };

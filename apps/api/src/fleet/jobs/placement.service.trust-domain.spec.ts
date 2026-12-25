@@ -76,6 +76,7 @@ function fixture(queued: QueuedJob[], held: ActiveJobRef[] = []) {
     { threadsEnabled: true, runnerOfflineSec: OFFLINE_SEC } as never,
     { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never,
     { record: vi.fn(async () => undefined) } as never, {} as never,
+    { hasAny: vi.fn(async () => new Set<string>()) } as never,
   );
   return { service, assigned };
 }

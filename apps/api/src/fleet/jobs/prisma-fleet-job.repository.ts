@@ -29,7 +29,7 @@ import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
   ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
   FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobPrAttempt, JobRuleOverrideSummary, NewFleetJob,
-  ThreadAssignSource, PublishMockSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCursor, QueuedScanFilter,
+  ThreadAssignSource, PublishMockSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCandidate, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -525,7 +525,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
    * `(queuedAt, id)`: `queuedAt` alone is not unique (a schedule tick queues several jobs at once), so the tie is
    * broken by `id` and the cursor compares the pair.
    */
-  async findQueuedPage(filter: QueuedScanFilter, limit: number, after: QueuedCursor | null): Promise<QueuedCursor[]> {
+  async findQueuedPage(filter: QueuedScanFilter, limit: number, after: QueuedCursor | null): Promise<QueuedCandidate[]> {
     const rows = await this.db.fleetJob.findMany({
       where: {
         state: FleetJobState.QUEUED,
@@ -538,9 +538,9 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       },
       orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }],
       take: limit,
-      select: { id: true, queuedAt: true },
+      select: { id: true, queuedAt: true, command: true, projectId: true, repoId: true },
     });
-    return rows.map((row) => ({ id: row.id, queuedAt: row.queuedAt }));
+    return rows;
   }
 
   /** US-001: the project's unstarted jobs, oldest first. ASSIGNED rides along because an unacked ASSIGN is still unstarted. */

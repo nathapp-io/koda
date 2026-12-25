@@ -28683,7 +28683,8 @@
               "bot_fix",
               "bot_rulings",
               "agents_run",
-              "builtin_explore"
+              "builtin_explore",
+              "job_variables"
             ],
             "type": "string"
           }
@@ -32063,7 +32064,8 @@
               "bot_fix",
               "bot_rulings",
               "agents_run",
-              "builtin_explore"
+              "builtin_explore",
+              "job_variables"
             ],
             "type": "string"
           }
@@ -32731,7 +32733,8 @@
               "bot_fix",
               "bot_rulings",
               "agents_run",
-              "builtin_explore"
+              "builtin_explore",
+              "job_variables"
             ],
             "type": "string"
           }
@@ -34441,6 +34444,7 @@
               "bot_rulings",
               "agents_run",
               "builtin_explore",
+              "job_variables",
               "trust_domain",
               "thread_capacity",
               "thread_backend",

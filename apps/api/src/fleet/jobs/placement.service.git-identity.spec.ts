@@ -49,6 +49,7 @@ it('US-003 AC-9: passes the GitLab write user through findRepo into the REVIEW A
     { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never,
     {} as never,
     { availableProviders: vi.fn(async () => new Map()) } as never,
+    { hasAny: vi.fn(async () => new Set<string>()) } as never,
   );
 
   const outcome = await service.placeJob(job.id, NOW);

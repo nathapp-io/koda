@@ -1,8 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { bookkeeping } from '../../action-context/audit-coverage';
-import { FleetJobKind } from '../../common/enums';
 import { FleetActivityService } from '../activity/fleet-activity.service';
+import { takesJobVariables } from '../common/job-variable-commands';
 import type { JobVariableError, JobVariableGrant, JobVariableRequest } from '../common/protocol';
 import { responsibleUserOf } from '../common/responsible-user';
 import { FLEET_JOB_REPOSITORY, type FleetJobRecord, type IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
@@ -18,8 +18,6 @@ export interface JobVariableOutcome {
   unknownJobIds: string[];
 }
 
-/** The commands whose jobs receive variables (for FIX, the runner sets them on the fix step only). */
-const VARIABLE_COMMANDS: readonly string[] = [FleetJobKind.RUN, FleetJobKind.FIX, FleetJobKind.AGENT];
 
 interface Admission {
   eligible: FleetJobRecord[];
@@ -104,7 +102,7 @@ export class JobVariableGranter {
     if (!(RUNNER_HELD_STATES as readonly string[]).includes(job.state) || job.cancelRequestedAt || !runnerEnabled) {
       return 'job_not_active';
     }
-    return VARIABLE_COMMANDS.includes(job.command) ? null : 'not_eligible';
+    return takesJobVariables(job.command) ? null : 'not_eligible';
   }
 
   /** Outside any transaction: the stores are remote. */
