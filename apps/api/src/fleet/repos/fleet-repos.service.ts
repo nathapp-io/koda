@@ -41,6 +41,8 @@ import { assertRotationGiven, type UpdateGitlabCredentialsDto } from './dto/upda
 import { RepoCheckResultDto } from './dto/repo-check-result.dto';
 import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { AfterCommitService } from '../../permissions/after-commit.service';
+import { SecretValueCleaner } from '../secrets/secret-value-cleaner';
 import { fleetWebhookBaseUrl } from '../reviews/review-webhook-url';
 
 /** US-006: the delivery route of one repo's GitLab review webhook, under the public base URL. */
@@ -86,6 +88,9 @@ export class FleetReposService {
     private readonly permissions: PermissionService,
     /** US-006: the public base URL a repo's GitLab webhook URL hangs off, when fleet's own is unset. */
     @Inject(EMAIL_CFG) private readonly emailConfig: Pick<IEmailConfig, 'webPublicUrl'>,
+    /** secret-store-core: a deleted repo's secret rows cascade away, so their values are removed here. */
+    private readonly secretValues: SecretValueCleaner,
+    private readonly afterCommit: AfterCommitService,
   ) {}
 
   async create(actorId: string, dto: CreateFleetRepoDto): Promise<FleetRepoDto> {
@@ -859,7 +864,7 @@ export class FleetReposService {
    * is locked FOR UPDATE first so the count sees a stable row (review m6).
    */
   async remove(actorId: string, id: string): Promise<void> {
-    await this.txManager.run(async () => {
+    const secretRefs = await this.txManager.run(async () => {
       await this.repo.lockForDelete(id);
       const row = await this.repo.findById(id);
       if (!row) throw new NotFoundAppException({}, 'fleet.repos');
@@ -869,13 +874,20 @@ export class FleetReposService {
       // independent cleanup records first — inside this transaction, so the copy commits or rolls back with
       // the delete — and the nightly retention pass deletes the files afterwards.
       await this.repo.captureCleanupTargets(id);
+      // Read under the lock, before the delete cascades the rows away; discarded only once it committed.
+      const refs = await this.secretValues.valueRefsOfRepo(id);
       await this.repo.delete(id);
       await this.activity.record({
         actorType: 'USER', actorId, action: 'repo.deleted', entityType: 'repo', entityId: id,
         payload: { provider: row.provider, owner: row.owner, name: row.name },
       });
       await this.audit.record({ key: 'fleet.repo.delete', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId, summary: 'deleted' });
+      return refs;
     });
+    // An approved delete runs inside the approval execution's transaction, so the run above only joined
+    // it: the values go once the owner committed. A delete that owns its transaction has committed here.
+    const discard = () => this.secretValues.discard(secretRefs);
+    if (!this.afterCommit.defer(discard)) await discard();
   }
 
   /**

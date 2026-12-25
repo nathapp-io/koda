@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import { FleetReposService } from './fleet-repos.service';
-import { mockAuditRecorder } from '../../common/test-helpers/global-stubs.module';
+import { mockAfterCommitService, mockAuditRecorder } from '../../common/test-helpers/global-stubs.module';
 
 /**
  * US-002 (GitLab parity F1): the host rule resolves an address before every request, so the
@@ -27,10 +27,13 @@ describe('FleetReposService', () => {
   const broker = { evictRepo: vi.fn() };
   const activity = { record: vi.fn() };
   const tx = { run: vi.fn(<T>(fn: () => Promise<T>) => fn()), isInTransaction: () => false };
+  const secretValues = { valueRefsOfRepo: vi.fn(), discard: vi.fn() };
   const make = () => new FleetReposService(
     repo as never, github as never, gitlab as never, credentials as never, broker as never,
     { gitlabBotName: 'koda-fleet' } as never, activity as never, tx as never,
     mockAuditRecorder, { canHoldKey: vi.fn().mockResolvedValue(true) } as never, { webPublicUrl: null } as never,
+    secretValues as never,
+    mockAfterCommitService,
   );
 
   const created = (over = {}) => ({
@@ -359,6 +362,56 @@ describe('FleetReposService', () => {
     });
   });
 
+  it('reads the secret value refs under the repo lock, inside the transaction, and discards them after it', async () => {
+    repo.findById.mockResolvedValue(created());
+    repo.countUnfinishedJobs.mockResolvedValue(0);
+    const refs = [{ secretId: 's1', storeId: 'bao', storeKey: 'low/s1/1-aaaaaaaa' }];
+    const order: string[] = [];
+    tx.run.mockImplementationOnce(async <T>(fn: () => Promise<T>) => {
+      order.push('begin');
+      const result = await fn();
+      order.push('commit');
+      return result;
+    });
+    repo.lockForDelete.mockImplementationOnce(async () => { order.push('lock'); });
+    secretValues.valueRefsOfRepo.mockImplementationOnce(async () => { order.push('read'); return refs; });
+    repo.delete.mockImplementationOnce(async () => { order.push('delete'); });
+    secretValues.discard.mockImplementationOnce(async () => { order.push('discard'); });
+
+    await make().remove('u9', 'fr1');
+
+    expect(secretValues.valueRefsOfRepo).toHaveBeenCalledWith('fr1');
+    expect(secretValues.discard).toHaveBeenCalledWith(refs);
+    expect(order).toEqual(['begin', 'lock', 'read', 'delete', 'commit', 'discard']);
+  });
+
+  it('leaves the discard to the owner of an enclosing transaction, after its commit', async () => {
+    repo.findById.mockResolvedValue(created());
+    repo.countUnfinishedJobs.mockResolvedValue(0);
+    secretValues.valueRefsOfRepo.mockResolvedValue([]);
+    let discardedBeforeCommit: number | undefined;
+
+    await mockAfterCommitService.scope(async () => {
+      await make().remove('u9', 'fr1');
+      discardedBeforeCommit = secretValues.discard.mock.calls.length;
+    });
+
+    expect(discardedBeforeCommit).toBe(0);
+    expect(secretValues.discard).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards nothing when the owner of the transaction rolls back', async () => {
+    repo.findById.mockResolvedValue(created());
+    repo.countUnfinishedJobs.mockResolvedValue(0);
+
+    await expect(mockAfterCommitService.scope(async () => {
+      await make().remove('u9', 'fr1');
+      throw new Error('a later step failed');
+    })).rejects.toThrow('a later step failed');
+
+    expect(secretValues.discard).not.toHaveBeenCalled();
+  });
+
   it('deletes and records', async () => {
     repo.findById.mockResolvedValue(created());
     repo.countUnfinishedJobs.mockResolvedValue(0);
@@ -376,6 +429,7 @@ describe('FleetReposService', () => {
     expect(repo.delete).not.toHaveBeenCalled();
     // US-009: a refused removal captures nothing either.
     expect(repo.captureCleanupTargets).not.toHaveBeenCalled();
+    expect(secretValues.discard).not.toHaveBeenCalled();
   });
 
   /**

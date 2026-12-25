@@ -24,9 +24,10 @@ import { AssistantModule } from './assistant/assistant.module';
 import { KnowledgeModule } from './knowledge/knowledge.module';
 import { ProviderCredentialsModule } from './provider-credentials/provider-credentials.module';
 import { FlowsModule } from './flows/flows.module';
+import { SecretsModule } from './secrets/secrets.module';
 
 /** Fleet S1 (spec docs/superpowers/specs/2026-09-29-fleet-s1-dispatch-design.md). */
 @Module({
-  imports: [FleetRulingsModule, FleetActivityModule, BudgetsModule, ApprovalsModule, SchedulesModule, FleetReposModule, FleetReviewsModule, FleetJobsModule, RepoConfigModule, FleetTicketsModule, FleetPrStateModule, RunnersModule, SyncModule, ArtifactsModule, LogsModule, IngestModule, AnalyticsModule, DashboardModule, ThreadsModule, MocksModule, ThreadIngestModule, AssistantModule, KnowledgeModule, ProviderCredentialsModule, FlowsModule],
+  imports: [FleetRulingsModule, FleetActivityModule, BudgetsModule, ApprovalsModule, SchedulesModule, FleetReposModule, FleetReviewsModule, FleetJobsModule, RepoConfigModule, FleetTicketsModule, FleetPrStateModule, RunnersModule, SyncModule, ArtifactsModule, LogsModule, IngestModule, AnalyticsModule, DashboardModule, ThreadsModule, MocksModule, ThreadIngestModule, AssistantModule, KnowledgeModule, ProviderCredentialsModule, FlowsModule, SecretsModule],
 })
 export class FleetModule {}

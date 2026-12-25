@@ -221,7 +221,7 @@ describe('the seeded-role allow/deny matrix', () => {
 
     for (const row of rows) {
       expect(Object.keys(row.cells)).toEqual(PERMISSION_CATALOG.map((entry) => entry.key));
-      expect(Object.keys(row.cells)).toHaveLength(282);
+      expect(Object.keys(row.cells)).toHaveLength(290);
     }
   });
 
@@ -286,6 +286,21 @@ describe('the seeded-role allow/deny matrix', () => {
     }
     for (const role of ['owner', 'admin', 'member', 'agent']) {
       expect([role, matrix[role][read][0]]).toEqual([role, 'no-project']);
+    }
+  });
+
+  it('secret-store-core: Project Admin holds every project secret key, and the other project roles read only', () => {
+    const writes = ['project.secret.create', 'project.secret.update', 'project.secret.delete'];
+    const read = 'project.secret.read';
+    const globals = ['fleet.secret.read', 'fleet.secret.create', 'fleet.secret.update', 'fleet.secret.delete'];
+
+    for (const key of [read, ...writes]) expect([key, matrix['project-admin'][key][1]]).toEqual([key, 'granted']);
+    for (const role of ['developer', 'reviewer', 'verifier', 'triager', 'approver', 'viewer']) {
+      expect([role, matrix[role][read][1]]).toEqual([role, 'granted']);
+      for (const key of writes) expect([role, key, matrix[role][key][1]]).toEqual([role, key, 'not-granted']);
+    }
+    for (const role of ['owner', 'admin']) {
+      for (const key of globals) expect([role, key, matrix[role][key][0]]).toEqual([role, key, 'granted']);
     }
   });
 

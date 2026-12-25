@@ -21619,6 +21619,510 @@
         ]
       }
     },
+    "/api/fleet/secrets": {
+      "get": {
+        "operationId": "FleetSecretsController_list",
+        "parameters": [
+          {
+            "name": "current",
+            "required": false,
+            "in": "query",
+            "description": "Page number (1-based)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "description": "Page size",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of SecretDto; never carries a value"
+          },
+          "403": {
+            "description": "fleet.secret.read is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the global secrets as metadata only (fleet.secret.read)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "post": {
+        "operationId": "FleetSecretsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSecretDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name, level, value or deliveries"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "409": {
+            "description": "A secret with this name already exists (fleet.secrets.duplicate)"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server\n\nThe level is bound to no store (fleet.secrets.levelUnbound), or the store cannot take the value (fleet.secrets.storeUnavailable)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a global secret (fleet.secret.create)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/secrets/{id}": {
+      "patch": {
+        "operationId": "FleetSecretsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSecretDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or empty patch"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "404": {
+            "description": "No global secret has that id"
+          },
+          "409": {
+            "description": "The secret changed during the update (fleet.secrets.conflict)"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server\n\nThe level is bound to no store (fleet.secrets.levelUnbound), or the store cannot take the value (fleet.secrets.storeUnavailable)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rotate or update a global secret; the level cannot change (fleet.secret.update)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "delete": {
+        "operationId": "FleetSecretsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityProofDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Secret deleted"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "404": {
+            "description": "No global secret has that id"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a global secret; the proof of identity goes in a JSON body (fleet.secret.delete)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/secret-stores": {
+      "get": {
+        "operationId": "FleetSecretStoresController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretStoreStatusDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.secret.read is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Report the secret stores and level bindings (fleet.secret.read)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/secrets": {
+      "get": {
+        "operationId": "ProjectSecretsController_list",
+        "parameters": [
+          {
+            "name": "current",
+            "required": false,
+            "in": "query",
+            "description": "Page number (1-based)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "description": "Page size",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of SecretDto; never carries a value"
+          },
+          "403": {
+            "description": "project.secret.read is missing in this project"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the project's secrets as metadata only (project.secret.read)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "post": {
+        "operationId": "ProjectSecretsController_create",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectSecretDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name, level, value or deliveries"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "404": {
+            "description": "The repo is not one of this project (fleet.repos)"
+          },
+          "409": {
+            "description": "A secret with this name already exists at this scope (fleet.secrets.duplicate)"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server\n\nThe level is bound to no store (fleet.secrets.levelUnbound), or the store cannot take the value (fleet.secrets.storeUnavailable)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a PROJECT secret, or a REPO secret when repoId is set (project.secret.create)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/secrets/{id}": {
+      "patch": {
+        "operationId": "ProjectSecretsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSecretDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or empty patch"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "404": {
+            "description": "No secret of this project has that id, or the repo is not one of it"
+          },
+          "409": {
+            "description": "Duplicate name at the target scope, or changed during the update"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server\n\nThe level is bound to no store (fleet.secrets.levelUnbound), or the store cannot take the value (fleet.secrets.storeUnavailable)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rotate or update a project secret; the level cannot change (project.secret.update)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "delete": {
+        "operationId": "ProjectSecretsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityProofDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Secret deleted"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "404": {
+            "description": "No secret of this project has that id"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a project secret; the proof of identity goes in a JSON body (project.secret.delete)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/home": {
       "get": {
         "operationId": "HomeController_get",
@@ -37533,6 +38037,350 @@
           "jobs",
           "truncated",
           "unknownCostCount"
+        ]
+      },
+      "CreateSecretDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name, unique at its scope"
+          },
+          "level": {
+            "enum": [
+              "LOW",
+              "STANDARD",
+              "HIGH"
+            ],
+            "type": "string",
+            "description": "Fixed for the life of the secret"
+          },
+          "value": {
+            "type": "string",
+            "description": "The value; written to the secret store and never returned"
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "JOB_VARIABLE",
+                "MASKED_VARIABLE",
+                "CI_SECRET"
+              ]
+            }
+          },
+          "password": {
+            "type": "string",
+            "description": "Proof by password"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "Proof by authenticator code"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "Proof by recovery code"
+          },
+          "passkey": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
+          }
+        },
+        "required": [
+          "name",
+          "level",
+          "value"
+        ]
+      },
+      "SecretDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "GLOBAL",
+              "PROJECT",
+              "REPO"
+            ],
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "repoId": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "LOW",
+              "STANDARD",
+              "HIGH"
+            ],
+            "type": "string"
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "JOB_VARIABLE",
+                "MASKED_VARIABLE",
+                "CI_SECRET"
+              ]
+            }
+          },
+          "version": {
+            "type": "number",
+            "description": "Counts the values the secret has had"
+          },
+          "storeId": {
+            "type": "string",
+            "description": "The store that holds the current value"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "createdById": {
+            "type": "string"
+          },
+          "updatedById": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "ISO 8601"
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "ISO 8601"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "projectId",
+          "repoId",
+          "name",
+          "level",
+          "deliveries",
+          "version",
+          "storeId",
+          "disabled",
+          "createdById",
+          "updatedById",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "UpdateSecretDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "Replacement value; written to the secret store and never returned"
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "JOB_VARIABLE",
+                "MASKED_VARIABLE",
+                "CI_SECRET"
+              ]
+            }
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "repoId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Project route only: null moves the secret to the project"
+          },
+          "password": {
+            "type": "string",
+            "description": "Proof by password"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "Proof by authenticator code"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "Proof by recovery code"
+          },
+          "passkey": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
+          }
+        }
+      },
+      "IdentityProofDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "Proof by password"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "Proof by authenticator code"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "Proof by recovery code"
+          },
+          "passkey": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
+          }
+        }
+      },
+      "SecretStoreHealthDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id the configuration gives the store"
+          },
+          "kind": {
+            "type": "string",
+            "description": "The adapter behind the store"
+          },
+          "reachable": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "reachable",
+          "locked"
+        ]
+      },
+      "SecretLevelBindingDto": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "enum": [
+              "LOW",
+              "STANDARD",
+              "HIGH"
+            ],
+            "type": "string"
+          },
+          "storeId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null when the level is not bound"
+          },
+          "offBoundStore": {
+            "type": "number",
+            "description": "Secrets of this level not yet on its bound store; 0 when unbound"
+          }
+        },
+        "required": [
+          "level",
+          "storeId",
+          "offBoundStore"
+        ]
+      },
+      "SecretStoreStatusDto": {
+        "type": "object",
+        "properties": {
+          "stores": {
+            "description": "Ordered by id",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretStoreHealthDto"
+            }
+          },
+          "bindings": {
+            "description": "Every level, in the order LOW, STANDARD, HIGH",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretLevelBindingDto"
+            }
+          }
+        },
+        "required": [
+          "stores",
+          "bindings"
+        ]
+      },
+      "CreateProjectSecretDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name, unique at its scope"
+          },
+          "level": {
+            "enum": [
+              "LOW",
+              "STANDARD",
+              "HIGH"
+            ],
+            "type": "string",
+            "description": "Fixed for the life of the secret"
+          },
+          "value": {
+            "type": "string",
+            "description": "The value; written to the secret store and never returned"
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "JOB_VARIABLE",
+                "MASKED_VARIABLE",
+                "CI_SECRET"
+              ]
+            }
+          },
+          "repoId": {
+            "type": "string",
+            "nullable": true,
+            "description": "A fleet repo of this project"
+          },
+          "password": {
+            "type": "string",
+            "description": "Proof by password"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "Proof by authenticator code"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "Proof by recovery code"
+          },
+          "passkey": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
+          }
+        },
+        "required": [
+          "name",
+          "level",
+          "value"
         ]
       },
       "HomeActivityDto": {

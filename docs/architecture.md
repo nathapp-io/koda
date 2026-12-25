@@ -251,6 +251,10 @@ Request handling pattern:
   `useAsyncData` `refresh()`).
 - **Single instance**: the bus is in memory; a multi-instance API would need a shared bus.
 
+## Secret Store
+
+Secret values live in an external secret store, never in koda's database, which holds no value and no ciphertext: only a secret's metadata (name, level, scope, delivery choices) and the store id and key its value is filed under. The API reaches a store through the `SecretValueStore` contract (`apps/api/src/fleet/secrets/store/`: `put`, `get`, `delete`, `health`), which a new store implements; OpenBao (KV version 2) is the adapter shipped. Stores and level bindings come from `KODA_SECRET_STORES_FILE` or `KODA_SECRET_STORES`, never from the database, so they change only with a restart. No route returns a value, and koda never falls back to a cached one when a store is down or locked. Set-up: [`guides/secret-store-openbao.md`](guides/secret-store-openbao.md).
+
 ## Ticket Workflow Architecture
 
 The ticket lifecycle is enforced in the API rather than in the UI or CLI.

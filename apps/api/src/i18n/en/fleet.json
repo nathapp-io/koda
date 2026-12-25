@@ -48,6 +48,14 @@
     "unknownItem": { "404": "Workflow item not found" },
     "invalidPr": { "400": "The job must identify a pull or merge request" }
   },
+  "secrets": {
+    "duplicate": { "409": "A secret with this name already exists at this scope" },
+    "notFound": { "404": "Secret not found" },
+    "validation": { "-2": "{property} is not valid for a secret" },
+    "levelUnbound": { "503": "No secret store is bound to this level" },
+    "storeUnavailable": { "503": "The secret store is unavailable" },
+    "conflict": { "409": "The secret changed while it was being updated" }
+  },
   "providerCredentials": {
     "duplicate": { "409": "A key for this provider already exists at this scope" },
     "vaultOff": { "503": "The provider credential vault is not configured" },

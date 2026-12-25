@@ -377,6 +377,32 @@ describe('fleet OpenAPI contract', () => {
     expect(spec.components.schemas['AttentionReasonDto']).toBeDefined();
   });
 
+  it('secret-store-core: documents the key and the 403 of every secret route, and no value in an answer', () => {
+    const routes: Array<[string, string, string]> = [
+      ['/api/fleet/secrets', 'get', 'fleet.secret.read'],
+      ['/api/fleet/secrets', 'post', 'fleet.secret.create'],
+      ['/api/fleet/secrets/{id}', 'patch', 'fleet.secret.update'],
+      ['/api/fleet/secrets/{id}', 'delete', 'fleet.secret.delete'],
+      ['/api/projects/{slug}/secrets', 'get', 'project.secret.read'],
+      ['/api/projects/{slug}/secrets', 'post', 'project.secret.create'],
+      ['/api/projects/{slug}/secrets/{id}', 'patch', 'project.secret.update'],
+      ['/api/projects/{slug}/secrets/{id}', 'delete', 'project.secret.delete'],
+    ];
+    const documented = routes.map(([path, method, key]) => {
+      const op = (spec.paths[path]?.[method] ?? {}) as { summary?: string; responses?: Record<string, unknown> };
+      return { path, method, key, summary: op.summary ?? null, forbidden: op.responses?.['403'] !== undefined };
+    });
+    expect(documented).toEqual(
+      routes.map(([path, method, key]) => ({ path, method, key, summary: expect.stringContaining(`(${key}`), forbidden: true })),
+    );
+    const answer = Object.keys(spec.components.schemas['SecretDto']?.properties ?? {});
+    expect(answer).toContain('name');
+    expect(answer).not.toContain('value');
+    expect(answer).not.toContain('storeKey');
+    // The level is fixed: the patch body does not offer it.
+    expect(Object.keys(spec.components.schemas['UpdateSecretDto']?.properties ?? {})).not.toContain('level');
+  });
+
   it('documents the permission key and the 403 of every project fleet read (P1d US-004)', () => {
     // The committed spec is the CLI's and web's contract, so a migrated route must read as one that
     // needs its catalog key — a stale openapi.json still advertises "project member" (R10) and no 403.

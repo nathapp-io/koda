@@ -265,6 +265,7 @@ model Project {
   webhookDeliveries  WebhookDelivery[]
   fleetRepos         FleetRepo[]
   providerCredentials ProviderCredential[]
+  secrets             Secret[]
   fleetJobs          FleetJob[]
   fleetPrRulings     FleetPrRuling[]
   fleetFlows         FleetFlow[]
@@ -1130,6 +1131,7 @@ model FleetRepo {
   prReviews      FleetPrReview[]
   prCommands     FleetPrCommand[]
   providerCredentials ProviderCredential[]
+  secrets             Secret[]
   fleetFlows          FleetFlow[]
   ruleOverride       FleetRepoRuleOverride?
   gitlabCredential   FleetRepoGitlabCredential?
@@ -2631,6 +2633,37 @@ model ProviderCredentialIssue {
   createdAt    DateTime @default(now())
 
   @@unique([jobId, credentialId, fingerprint])
+}
+
+/// A secret's metadata: which store holds the value and under what key. koda's database holds no value and
+/// no ciphertext. `scopeKey` is computed as for ProviderCredential (`global`, `project:<id>`, `repo:<id>`);
+/// `scope`, `level` (LOW | STANDARD | HIGH) and `deliveries` are plain values: Prisma enums are not used.
+model Secret {
+  id          String    @id @default(cuid())
+  scope       String // GLOBAL | PROJECT | REPO
+  scopeKey    String // global | project:<id> | repo:<id>
+  projectId   String?
+  repoId      String?
+  name        String
+  level       String // LOW | STANDARD | HIGH, fixed at creation
+  deliveries  Json      @default("[]") // string[]
+  storeId     String // the store that holds the current value
+  storeKey    String // opaque key of the current value in that store
+  version     Int       @default(1)
+  /// Plain strings, no foreign key: a deleted principal leaves the row readable.
+  createdById String
+  updatedById String
+  disabledAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  project Project?   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  repo    FleetRepo? @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@unique([scopeKey, name])
+  @@index([projectId])
+  @@index([repoId])
+  @@index([storeId, level])
 }
 
 // account-passkeys US-001: a registered WebAuthn credential. credentialId and publicKey are base64url text.

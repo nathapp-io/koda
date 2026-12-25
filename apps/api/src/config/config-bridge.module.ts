@@ -11,6 +11,7 @@ import {
   IProviderCredentialsConfig,
   PROVIDER_CREDENTIALS_CFG,
 } from './provider-credentials.config';
+import { ISecretStoresConfig, SECRET_STORES_CFG } from './secret-stores.config';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from './two-factor.config';
 import { EMAIL_CFG, type IEmailConfig } from './email.config';
 
@@ -90,6 +91,15 @@ import { EMAIL_CFG, type IEmailConfig } from './email.config';
       inject: [ConfigService],
     },
     {
+      provide: SECRET_STORES_CFG,
+      useFactory: (cs: ConfigService) => {
+        const cfg = cs.get<ISecretStoresConfig>('secretStores');
+        if (!cfg) throw new Error('ConfigBridgeModule: secret stores config not loaded — ensure secretStoresConfig is in ConfigModule.forRoot load array');
+        return cfg;
+      },
+      inject: [ConfigService],
+    },
+    {
       provide: EMAIL_CFG,
       useFactory: (cs: ConfigService) => {
         const cfg = cs.get<IEmailConfig>('email');
@@ -108,6 +118,6 @@ import { EMAIL_CFG, type IEmailConfig } from './email.config';
       inject: [ConfigService],
     },
   ],
-  exports: [APP_CFG, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG, EMAIL_CFG],
+  exports: [APP_CFG, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, PROVIDER_CREDENTIALS_CFG, SECRET_STORES_CFG, TWO_FACTOR_CFG, EMAIL_CFG],
 })
 export class ConfigBridgeModule {}

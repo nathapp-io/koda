@@ -296,6 +296,21 @@ jobs:
           --health-timeout 5s
           --health-retries 10
           --tmpfs /var/lib/postgresql/data
+      # A dev server (in memory, unsealed, KV v2 at `secret`) for the secret store contract spec. Every shard
+      # gets one, because the spec lands in whichever shard Vitest puts it in.
+      openbao:
+        image: openbao/openbao:2.7.4
+        env:
+          # Read by the image's entrypoint. A throwaway value for a server that lives as long as the job.
+          BAO_DEV_ROOT_TOKEN_ID: koda-ci-root
+          BAO_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+        ports:
+          - 8200:8200
+        options: >-
+          --health-cmd "bao status -address=http://127.0.0.1:8200"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -341,6 +356,8 @@ jobs:
         env:
           # Explicit, so a broken service fails the job instead of falling back to Testcontainers.
           KODA_TEST_DATABASE_URL: postgresql://koda:koda@localhost:5433/koda_test
+          KODA_OPENBAO_TEST_ADDR: http://127.0.0.1:8200
+          KODA_OPENBAO_TEST_TOKEN: koda-ci-root
 
   # ─── Integration gate (required-check name) ────────────────────────────────
   # Branch protection on main requires a check named exactly `integration`. A
