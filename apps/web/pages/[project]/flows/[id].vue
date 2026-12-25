@@ -283,7 +283,7 @@ onBeforeUnmount(() => {
           <div v-if="flow.stopReason"><dt class="text-muted-foreground">{{ t('fleet.flows.detail.stopReason') }}</dt><dd data-testid="flow-stop-reason">{{ stopReasonLabel(flow.stopReason) }}</dd></div>
           <div v-if="flow.stopDetail"><dt class="text-muted-foreground">{{ t('fleet.flows.detail.stopDetail') }}</dt><dd>{{ flow.stopDetail }}</dd></div>
         </dl>
-        <div class="text-sm [&_button]:rounded-md [&_button]:border [&_button]:border-border [&_button]:px-3 [&_button]:py-1">
+        <div class="text-sm">
           <FlowRetryControl :slug="slug" :job-id="overview?.retryJobId ?? null" :blocked="knownRetryBlock(overview?.retryBlocked)" :retry="flowRetry.view.value" @retry="flowRetry.retry" />
         </div>
         <NuxtLink v-if="overview?.ticketRef" class="text-sm underline" :to="`/${slug}/tickets/${overview.ticketRef}`">{{ t('fleet.flows.detail.ticket', { ref: overview.ticketRef }) }}</NuxtLink>
