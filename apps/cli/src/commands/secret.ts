@@ -4,7 +4,7 @@ import { unwrap } from '../utils/api';
 import { withContext } from '../utils/context';
 import { getStatusAndMessage, handleApiError } from '../utils/error';
 import { finishSuccess, table, warn } from '../utils/output';
-import { ADMIN_TOKEN_HINT, type FleetPage } from './fleet-shared';
+import { handleFleetValidation, SECRET_ADMIN_TOKEN_HINT, type FleetPage } from './fleet-shared';
 
 const PAGE_SIZE = 100;
 const MAX_PAGES = 50;
@@ -46,7 +46,7 @@ function secretRow(secret: SecretDto): string[] {
 }
 
 function errorOptions(project: string | undefined, err: unknown): Parameters<typeof handleApiError>[1] {
-  return project === undefined ? { forbiddenHint: ADMIN_TOKEN_HINT } : { notFoundMessage: getStatusAndMessage(err).message };
+  return project === undefined ? { forbiddenHint: SECRET_ADMIN_TOKEN_HINT } : { notFoundMessage: getStatusAndMessage(err).message };
 }
 
 export function secretCommand(program: Command): void {
@@ -57,6 +57,8 @@ export function secretCommand(program: Command): void {
     .option('--project <slug>', "List this project's secrets instead of the global ones")
     .option('--json', 'Output as JSON')
     .action(async (options: { project?: string; json?: boolean }) => {
+      // An unset shell variable must not be read as "no project" or as the configured one.
+      if (options.project?.trim() === '') handleFleetValidation('--project needs a project slug');
       try {
         const { rows, cut } = await listFor(options.project);
         if (options.json) console.log(JSON.stringify(rows, null, 2));

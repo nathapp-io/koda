@@ -133,6 +133,37 @@ describe('koda secret list', () => {
     expect(stderr().includes('global-admin')).toBe(args.length === 0);
   });
 
+  it.each(['', '   '])('refuses --project %j (an unset shell variable) and lists nothing', async (slug) => {
+    exitSpy.mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);
+    await expect(run('--project', slug)).rejects.toThrow('exit 3');
+    expect(stderr()).toContain('--project needs a project slug');
+    expect(stderr()).not.toContain('koda init');
+    expect(fleetSecretsControllerList).not.toHaveBeenCalled();
+    expect(projectSecretsControllerList).not.toHaveBeenCalled();
+    expect(exitSpy).not.toHaveBeenCalledWith(0);
+  });
+
+  it('names this command in the hint of a global 403', async () => {
+    (fleetSecretsControllerList as jest.Mock).mockRejectedValue({ ret: 40003, message: 'Missing permission' });
+    await run();
+    expect(stderr()).toContain('KODA_API_KEY=<token> koda secret list');
+    expect(stderr()).not.toContain('koda fleet');
+  });
+
+  it('an empty list is [] under --json', async () => {
+    (fleetSecretsControllerList as jest.Mock).mockResolvedValue(page([]));
+    await run('--json');
+    expect(JSON.parse(logSpy.mock.calls[0][0])).toEqual([]);
+    expect(exitSpy).toHaveBeenCalledWith(0);
+  });
+
+  it('an empty list is a header-only table', async () => {
+    (fleetSecretsControllerList as jest.Mock).mockResolvedValue(page([]));
+    await run();
+    expect(tableSpy).toHaveBeenCalledWith(HEADERS, []);
+    expect(exitSpy).toHaveBeenCalledWith(0);
+  });
+
   it('a missing project prints the API 404 message and exits 4', async () => {
     (projectSecretsControllerList as jest.Mock).mockRejectedValue({ ret: 404, message: 'Project not found' });
     await run('--project', 'nope');
