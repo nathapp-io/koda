@@ -110,6 +110,8 @@ describeDb('retry of a flow\'s failed step (PG)', () => {
     expect(after).toMatchObject({ state: 'QUEUED', flowId: flow.id, flowFeatureId: flow.features[0].id, flowStep: step, cancelRequestedAt: null });
     // 5 of cap, less 1.25 for the plan and 0.5 for the failed attempt.
     expect([after.maxCostUsd, after.costCarriedUsd].map(Number)).toEqual([3.25, 0.5]);
+    // The step's elapsed time is counted from here.
+    expect(after.queuedAt.getTime()).toBeGreaterThan(job.finishedAt?.getTime() ?? Infinity);
     expect(await db.fleetJob.count({ where: { flowId: flow.id } })).toBe(2);
     expect(await db.fleetActivity.findFirst({ where: { entityId: flow.id, action: 'flow.retried' } }))
       .toMatchObject({ actorId: creatorId, payload: { flowId: flow.id, step, jobId: job.id } });

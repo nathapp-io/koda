@@ -82,7 +82,7 @@ export class FlowRetryService {
 
     // The flow first: a requeue detaches the job of a flow that is still STOPPED.
     const restarted = await this.flows.restart(flow.id);
-    const requeued = await this.jobs.requeueLocked(actor.id, flow.projectId, job.id, { maxCostUsd: remaining }, now);
+    const requeued = await this.jobs.requeueLocked(actor.id, flow.projectId, job.id, { maxCostUsd: remaining, queuedAt: now }, now);
     await this.record(flow, requeued.job, actor);
     return { flow: restarted, requeued };
   }

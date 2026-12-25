@@ -585,10 +585,11 @@ export class FleetJobsService {
   /**
    * The database part of a requeue, for a caller that holds the transaction. The caller passes its error to
    * `requeueError` and the result to `finishRequeue` once it has committed.
-   * `maxCostUsd` replaces the job's cap: a retried flow step may spend only what its flow has left.
+   * `maxCostUsd` replaces the job's cap: a retried flow step may spend only what its flow has left. `queuedAt` starts
+   * its time again; absent, the job keeps its place in the queue.
    */
   async requeueLocked(
-    actorId: string, projectId: string, jobId: string, opts: { originThreadId?: string; maxCostUsd?: string }, now: Date,
+    actorId: string, projectId: string, jobId: string, opts: { originThreadId?: string; maxCostUsd?: string; queuedAt?: Date }, now: Date,
   ): Promise<RequeuedJob> {
     const current = await this.repo.lockById(jobId);
     if (!current || current.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.jobs');
@@ -615,6 +616,7 @@ export class FleetJobsService {
         naxRunId: null, naxLogRunId: null, naxCostRunId: null, progress: null, currentStoryId: null, currentPhase: null,
         // S1b §2.1: requeue keeps spend; the attempt's cost moves into costCarriedUsd.
         ...(opts.maxCostUsd === undefined ? {} : { maxCostUsd: opts.maxCostUsd }),
+        ...(opts.queuedAt === undefined ? {} : { queuedAt: opts.queuedAt }),
         costSpentUsd: '0', costCarriedUsd: addUsd(current.costCarriedUsd, current.costSpentUsd), cancelReason: null,
         lastHeartbeatAt: null, finishResult: null, escalationReason: null, exitCode: null,
         resultBranch: null, resultSha: null, resultPrUrl: null, wipPush: null, stories: null, storiesTruncated: false, postRun: null, workflow: null,
