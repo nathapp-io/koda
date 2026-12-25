@@ -2,10 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import SecretFormDialog from '~/components/secrets/SecretFormDialog.vue'
 import SecretTable from '~/components/secrets/SecretTable.vue'
-import { extractApiError, extractErrorStatus } from '~/composables/useApi'
+import { apiErrorText, extractErrorStatus } from '~/composables/useApi'
 import { useSecrets } from '~/composables/useSecrets'
 import type { IdentityProof, SecretInput, SecretsScope } from '~/composables/useSecrets'
-import { isProofRefusal, secretFormError } from '~/lib/secret-errors'
+import { isProofRefusal, limitReason, secretFormError } from '~/lib/secret-errors'
 import type { SecretFormError } from '~/lib/secret-errors'
 import { deliversToJobs } from '~/lib/secrets'
 import type { SecretRow } from '~/lib/secrets'
@@ -103,16 +103,20 @@ async function prove(proof: IdentityProof): Promise<void> {
 }
 
 function refuse(attempt: Write, err: unknown): void {
-  if (extractErrorStatus(err) === 429) proofError.value = t('secrets.errors.tooMany')
-  else if (isProofRefusal(err)) proofError.value = extractApiError(err)
+  const status = extractErrorStatus(err)
+  if (status === 429) proofError.value = limitReason(err) ?? t('secrets.errors.tooMany')
+  else if (isProofRefusal(err)) proofError.value = apiErrorText(err, t)
   else {
     drop()
-    if (attempt.form) formError.value = secretFormError(err, attempt.form === 'add', t('secrets.errors.duplicate'))
+    // A rotated secret that is gone leaves the form nothing to act on.
+    const gone = attempt.form === 'rotate' && status === 404
+    if (attempt.form && !gone) formError.value = secretFormError(err, attempt.form === 'add', t)
     else {
-      toast.error(extractApiError(err))
-      // The row may have changed or gone under us: show what is there now.
-      void reload()
+      if (gone) form.value = null
+      toast.error(apiErrorText(err, t))
     }
+    // The write may have been applied, or the row changed or gone under us: show what is there now.
+    void reload()
   }
 }
 

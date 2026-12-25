@@ -86,6 +86,8 @@ async function rotateSecret(app: Mounted): Promise<void> {
   await submit(app)
 }
 
+const unanswered = () => Object.assign(new Error('[PATCH] "https://koda.invalid/api/x": <no response> Failed to fetch'), { name: 'FetchError' })
+
 const failure = (status: number, message: string, ret = status, errors?: Record<string, string[]>) =>
   new apiModule.ApiError(ret, message, errors, status)
 
@@ -395,7 +397,8 @@ describe('refusals', () => {
   test.each([
     [403, 'Wrong password', 'Wrong password'],
     [401, 'Sign in', 'Sign in'],
-    [429, 'slow down', 'secrets.errors.tooMany'],
+    [429, 'Too Many Requests', 'secrets.errors.tooMany'],
+    [429, 'Too many two-factor attempts, try again later', 'Too many two-factor attempts, try again later'],
   ])('a %i keeps the proof dialog open and the value for another try', async (status, message, shown) => {
     post.mockRejectedValueOnce(failure(status, message))
     const app = await mountCard()
@@ -459,6 +462,68 @@ describe('refusals', () => {
     await submit(app)
     expect(textOfId(app, 'secret-form-value-error')).toBe('secrets.errors.valueRequired')
     expect(proof(app)).toBeUndefined()
+    app.unmount()
+  })
+
+  test('a 429 with no API answer says there were too many attempts', async () => {
+    post.mockRejectedValueOnce(Object.assign(new Error('[POST] "https://koda.invalid/api/x": 429'), { name: 'FetchError', status: 429 }))
+    const app = await mountCard()
+    await addSecret(app)
+    await prove(app)
+    expect(proof(app)?.props['data-error']).toBe('secrets.errors.tooMany')
+    app.unmount()
+  })
+
+  test.each([
+    ['add', () => post, addSecret],
+    ['rotate', () => patch, rotateSecret],
+  ])('an unanswered %s says so in the person\'s language and reads the list again', async (_mode, call, run) => {
+    call().mockRejectedValueOnce(unanswered())
+    const app = await mountCard()
+    await run(app)
+    const reads = listReads()
+    await prove(app)
+    expect(textOfId(app, 'secret-form-error')).toBe('common.networkError')
+    expect(app.text()).not.toContain('koda.invalid')
+    expect(valueOf(app, 'secret-form-value')).toBe('')
+    expect(listReads()).toBe(reads + 1)
+    app.unmount()
+  })
+
+  test.each([
+    ['add', () => post, addSecret],
+    ['rotate', () => patch, rotateSecret],
+  ])('a refused %s reads the list again', async (_mode, call, run) => {
+    call().mockRejectedValueOnce(failure(500, 'boom'))
+    const app = await mountCard()
+    await run(app)
+    const reads = listReads()
+    await prove(app)
+    expect(listReads()).toBe(reads + 1)
+    app.unmount()
+  })
+
+  test('an unanswered row action is a translated toast', async () => {
+    patch.mockRejectedValueOnce(unanswered())
+    const app = await mountCard()
+    await click(app, 'secret-toggle-s1')
+    await prove(app)
+    expect(toast.errors).toEqual(['common.networkError'])
+    app.unmount()
+  })
+
+  test('rotating a secret that is gone closes the form, says so and reads the list again', async () => {
+    patch.mockRejectedValueOnce(failure(404, 'Secret not found'))
+    const app = await mountCard()
+    await rotateSecret(app)
+    const reads = listReads()
+    get.mockResolvedValue(page(rows.slice(1)))
+    await prove(app)
+    expect(proof(app)).toBeUndefined()
+    expect(byId(app, 'secret-form')).toBeUndefined()
+    expect(toast.errors).toEqual(['Secret not found'])
+    expect(listReads()).toBe(reads + 1)
+    expect(byId(app, 'secret-row-s1')).toBeUndefined()
     app.unmount()
   })
 
