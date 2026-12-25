@@ -216,3 +216,17 @@ describe('idle thread sessions (US-003)', () => {
     expect(byteLength(request)).toBeLessThanOrEqual(MAX_BODY_BYTES);
   });
 });
+
+describe('job variable requests', () => {
+  test('are capped at 16 and carry only the job and lease', () => {
+    const variableRequests = Array.from({ length: 20 }, (_, i) => ({ jobId: `j${i}`, leaseEpoch: 1, extra: true }));
+    const request = build({ variableRequests });
+    expect(request.variableRequests).toHaveLength(16);
+    expect(request.variableRequests?.[0]).toEqual({ jobId: 'j0', leaseEpoch: 1 });
+  });
+
+  test('add no field when there are none, so an older API sees nothing new', () => {
+    expect('variableRequests' in build()).toBe(false);
+    expect('variableRequests' in build({ variableRequests: [] })).toBe(false);
+  });
+});

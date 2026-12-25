@@ -6,6 +6,7 @@ import type { JobRow } from '../journal/types';
 import type { Sleep } from '../time';
 import { CredentialServer, type CredentialReply, type ProviderReply } from './cred-server';
 import { helperValue, writeShims } from './job-files';
+import type { JobVariableCache, JobVariablesAnswer } from './job-variable-cache';
 import type { CachedProviderKey, ProviderKeyCache, ProviderOAuthKeyAnswer } from './provider-key-cache';
 import { TUNING } from '../daemon/tuning';
 import { SocketDirError, ensureSocketDir, socketPathFor } from './socket-dir';
@@ -58,6 +59,8 @@ export interface CredentialProvider {
   /** OAuth MCP keys have fingerprint refusals and a distinct sign-in-required answer, never socket reasons. */
   providerOAuthKey?(job: JobRow, providerId: string, opts: { refused: boolean }): Promise<ProviderOAuthKeyAnswer>;
   releaseProviderKeys?(job: JobRow): Promise<void>;
+  /** The variables koda holds for this job, asked for afresh over sync. All of them, or a reason for none. */
+  jobVariables?(job: JobRow, isCancelled?: () => boolean): Promise<JobVariablesAnswer>;
 }
 
 /** Read-only project repository credentials; no job-local command shims. */
@@ -101,6 +104,8 @@ export interface BrokerDeps {
   readonly uid?: number;
   /** US-008: the provider keys handed out over sync; absent in a broker that serves only git credentials. */
   readonly providerKeys?: ProviderKeyCache;
+  /** The job variable requests answered over sync; absent, a job gets no variables. */
+  readonly jobVariables?: JobVariableCache;
 }
 
 const NONE: JobCredentials = { helper: null, binDir: null };
@@ -369,6 +374,28 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     }
   }
 
+  /** Waits up to `waitMs` for the sync loop to answer; a caller that stops waiting takes its request back. */
+  async jobVariables(job: JobRow, isCancelled?: () => boolean): Promise<JobVariablesAnswer> {
+    const cache = this.deps.jobVariables;
+    if (!cache) return { ok: true, variables: {} };
+    const { nowMs, sleep, timing } = this.deps;
+    const cancelled = (): boolean => this.closing || isCancelled?.() === true;
+    if (cancelled()) return { ok: false, reason: 'cancelled' };
+    const deadline = nowMs() + timing.waitMs;
+    const answered = cache.want(job.jobId, job.leaseEpoch);
+    const giveUp = (reason: string): JobVariablesAnswer => {
+      cache.withdraw(job.jobId, job.leaseEpoch, answered);
+      return { ok: false, reason };
+    };
+    for (;;) {
+      const tick = Math.max(0, Math.min(timing.pollMs, deadline - nowMs()));
+      const answer = await Promise.race([answered, sleep(tick).then((): null => null)]);
+      if (cancelled()) return giveUp('cancelled');
+      if (answer !== null) return answer;
+      if (nowMs() >= deadline) return giveUp('job variables: timeout');
+    }
+  }
+
   /** US-008: this epoch's provider-key socket closes and its grants and served set go. Other epochs are untouched. */
   async releaseProviderKeys(job: JobRow): Promise<void> {
     const key = keyOf(job);
@@ -377,6 +404,7 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     this.providerEpochs.delete(key);   // invalidate every provider waiter before dropping this epoch's cache
     this.providerServers = new Map([...this.providerServers].filter(([other]) => other !== key));
     this.deps.providerKeys?.drop(job.jobId, job.leaseEpoch);
+    this.deps.jobVariables?.drop(job.jobId, job.leaseEpoch);
     if (pending) await closeQuietly(pending);
   }
 

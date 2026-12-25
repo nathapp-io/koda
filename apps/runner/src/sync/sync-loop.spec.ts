@@ -1241,3 +1241,64 @@ describe('housekeeping reporting (US-008)', () => {
     expect(seen).toEqual([list, []]);
   });
 });
+
+describe('job variable requests', () => {
+  const asks = [{ jobId: 'j1', leaseEpoch: 1 }];
+  type Seen = Parameters<NonNullable<SyncLoopDeps['onJobVariables']>>;
+  const hooks = (seen: Seen[], requests = () => asks): Partial<SyncLoopDeps> => ({
+    variableRequests: requests,
+    onJobVariables: (...args) => { seen.push(args); },
+  });
+
+  test('puts the requests on the sync and hands the answer to the hook', async () => {
+    const seen: Seen[] = [];
+    const grants = [{ jobId: 'j1', variables: [] }];
+    const errors = [{ jobId: 'j2', reason: 'not_eligible' as const }];
+    script.push(ok({ jobVariables: grants, jobVariableErrors: errors, unknownJobIds: ['j3'] }));
+    await makeLoop(hooks(seen)).syncOnce();
+    expect(calls[0].variableRequests).toEqual(asks);
+    expect(seen).toEqual([[asks, grants, errors, ['j3'], true]]);
+  });
+
+  test('keysPresent is false only when the response has neither key', async () => {
+    const seen: Seen[] = [];
+    const loop = makeLoop(hooks(seen));
+    script.push(ok(), ok({ jobVariables: [] }), ok({ jobVariableErrors: [] }));
+    await loop.syncOnce();
+    await loop.syncOnce();
+    await loop.syncOnce();
+    expect(seen.map((args) => args[4])).toEqual([false, true, true]);
+  });
+
+  test('the field is omitted when there is nothing to ask', async () => {
+    script.push(ok(), ok());
+    await makeLoop(hooks([], () => [])).syncOnce();
+    await makeLoop().syncOnce();
+    expect('variableRequests' in calls[0]).toBe(false);
+    expect('variableRequests' in calls[1]).toBe(false);
+  });
+
+  test('a request that carries them is not an idle poll: a wake does not abort it', async () => {
+    let signal: AbortSignal | undefined;
+    let answer: (response: SyncResponse) => void = () => undefined;
+    script.push((_req, given) => { signal = given; return new Promise((resolve) => { answer = resolve; }); });
+    const loop = makeLoop(hooks([]));
+    const running = loop.syncOnce();
+    loop.wake();
+    expect(signal?.aborted).toBe(false);
+    answer(empty);
+    expect(await running).toEqual({ kind: 'ok' });
+  });
+
+  test('a capability probe carries none of them, and they make the refused batch probe the capabilities alone', async () => {
+    capsNow = caps('h1');
+    const reject: Step = async () => { throw new ServerError(400, 'bad', null); };
+    script.push(reject, ok());
+    const seen: Seen[] = [];
+    await makeLoop(hooks(seen)).syncOnce();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].capabilities).toBeDefined();
+    expect(calls[1].variableRequests).toBeUndefined();
+    expect(seen.map((args) => args[0])).toEqual([[]]);
+  });
+});
