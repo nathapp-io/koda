@@ -41,6 +41,7 @@ import { assertRotationGiven, type UpdateGitlabCredentialsDto } from './dto/upda
 import { RepoCheckResultDto } from './dto/repo-check-result.dto';
 import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { AfterCommitService } from '../../permissions/after-commit.service';
 import { SecretValueCleaner } from '../secrets/secret-value-cleaner';
 import { fleetWebhookBaseUrl } from '../reviews/review-webhook-url';
 
@@ -89,6 +90,7 @@ export class FleetReposService {
     @Inject(EMAIL_CFG) private readonly emailConfig: Pick<IEmailConfig, 'webPublicUrl'>,
     /** secret-store-core: a deleted repo's secret rows cascade away, so their values are removed here. */
     private readonly secretValues: SecretValueCleaner,
+    private readonly afterCommit: AfterCommitService,
   ) {}
 
   async create(actorId: string, dto: CreateFleetRepoDto): Promise<FleetRepoDto> {
@@ -881,7 +883,10 @@ export class FleetReposService {
       });
       await this.audit.record({ key: 'fleet.repo.delete', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId, summary: 'deleted' });
     });
-    await this.secretValues.discard(secretRefs);
+    // An approved delete runs inside the approval execution's transaction, so the run above only joined
+    // it: the values go once the owner committed. A delete that owns its transaction has committed here.
+    const discard = () => this.secretValues.discard(secretRefs);
+    if (!this.afterCommit.defer(discard)) await discard();
   }
 
   /**

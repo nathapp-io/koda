@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { SECRET_REPOSITORY, type ISecretRepository, type SecretValueRef } from './secret.domain';
+import { REPO_VALUE_REFS_MAX, SECRET_REPOSITORY, type ISecretRepository, type SecretValueRef } from './secret.domain';
 import { SECRET_STORE_REGISTRY, type SecretStoreRegistry } from './store/secret-store-registry';
 
 export type { SecretValueRef } from './secret.domain';
@@ -21,7 +21,13 @@ export class SecretValueCleaner {
 
   /** The values of a repo's REPO-scoped secrets; read BEFORE the repo row is deleted. */
   async valueRefsOfRepo(repoId: string): Promise<SecretValueRef[]> {
-    return this.repository.listValueRefsOfRepo(repoId);
+    const refs = await this.repository.listValueRefsOfRepo(repoId);
+    if (refs.length >= REPO_VALUE_REFS_MAX) {
+      this.logger.warn(
+        `secret values of repo repoId=${repoId} reached the cap of ${REPO_VALUE_REFS_MAX}; any beyond it are left behind`,
+      );
+    }
+    return refs;
   }
 
   private async discardOne({ secretId, storeId, storeKey }: SecretValueRef): Promise<void> {

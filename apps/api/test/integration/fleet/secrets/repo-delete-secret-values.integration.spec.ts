@@ -9,10 +9,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
+import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
 import { Prisma } from '../../../../src/generated/prisma/client';
+import { FleetReposService } from '../../../../src/fleet/repos/fleet-repos.service';
+import { AfterCommitService } from '../../../../src/permissions/after-commit.service';
 import { SecretsService } from '../../../../src/fleet/secrets/secrets.service';
 import { startFakeOpenBao, type FakeOpenBao } from '../../../../src/fleet/secrets/store/test-helpers/fake-openbao';
-import { asTestActor, fixtureDb } from '../../../helpers/action-context';
+import { asTestActor, fixtureDb, withTestActor } from '../../../helpers/action-context';
 import { seedFleetHttpWorld, type FleetHttpWorld } from '../../../helpers/fleet-fixtures';
 import { bootHttpApp } from '../../../helpers/http-app';
 import { resetDb } from '../../../helpers/reset-db';
@@ -85,6 +88,44 @@ describeDb('repo delete and secret values (PG)', () => {
     const left = await db.secret.findMany();
     expect(left.map((row) => row.name)).toEqual(['PROJECT_VALUE']);
     expect(bao.keys('everyday')).toEqual([left[0]?.storeKey]);
+  });
+
+  /** A delete inside a transaction its caller owns, as the approval execution runs an approved one. */
+  const removeInOwnedTransaction = (repoId: string, beforeCommit: () => void) =>
+    withTestActor({ type: 'USER', id: world.ids.root }, () =>
+      app.get(AfterCommitService).scope(() =>
+        app.get<ITransactionManager>(TRANSACTION_MANAGER).run(async () => {
+          await app.get(FleetReposService).remove(world.ids.root, repoId);
+          beforeCommit();
+        }),
+      ),
+    );
+
+  it('keeps the value when the transaction that owns the delete rolls back', async () => {
+    const repo = await createRepo('rolled-back');
+    const scoped = await createSecret(repo.id, 'ROLLBACK_VALUE');
+    const row = await db.secret.findUniqueOrThrow({ where: { id: scoped.id } });
+
+    await expect(
+      removeInOwnedTransaction(repo.id, () => { throw new Error('a later step failed'); }),
+    ).rejects.toThrow('a later step failed');
+
+    expect(await db.fleetRepo.count({ where: { id: repo.id } })).toBe(1);
+    expect(await db.secret.count({ where: { id: scoped.id } })).toBe(1);
+    expect(bao.valueOf('everyday', row.storeKey)).toBe('repo-value');
+  });
+
+  it('removes the value only once the transaction that owns the delete committed', async () => {
+    const repo = await createRepo('committed');
+    const scoped = await createSecret(repo.id, 'COMMIT_VALUE');
+    const row = await db.secret.findUniqueOrThrow({ where: { id: scoped.id } });
+    let beforeCommit: string | undefined;
+
+    await removeInOwnedTransaction(repo.id, () => { beforeCommit = bao.valueOf('everyday', row.storeKey); });
+
+    expect(beforeCommit).toBe('repo-value');
+    expect(await db.secret.count({ where: { id: scoped.id } })).toBe(0);
+    expect(bao.valueOf('everyday', row.storeKey)).toBeUndefined();
   });
 
   it('keeps the value when the delete is refused because the repo is busy', async () => {

@@ -37,30 +37,33 @@ export function deliveriesAllowedFor(level: SecretLevel): readonly SecretDeliver
 }
 
 /**
- * Job variables a secret may not take, besides the `KODA_` and `NAX_` prefixes. The forge ones are the
- * runner's credential variables (`apps/runner/src/credentials/credential-env.ts`).
+ * Job variables a secret may not take, compared in upper case. A job variable is set on a process outside
+ * the sandbox, so a name that makes a loader, shell, git or runtime run code, or that redirects traffic,
+ * is refused. The forge ones are the runner's credential variables
+ * (`apps/runner/src/credentials/credential-env.ts`).
  */
 export const RESERVED_JOB_VARIABLE_NAMES: readonly string[] = [
-  'PATH',
-  'HOME',
-  'NODE_OPTIONS',
-  'GH_TOKEN',
-  'GH_ENTERPRISE_TOKEN',
-  'GITHUB_TOKEN',
-  'GITLAB_TOKEN',
-  'GL_TOKEN',
+  'PATH', 'HOME', 'SHELL', 'USER', 'TMPDIR', 'IFS',
+  'ENV', 'BASH_ENV', 'SHELLOPTS', 'BASHOPTS', 'PS4', 'PROMPT_COMMAND',
+  'GCONV_PATH', 'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED',
+  'PERL5OPT', 'PERL5LIB', 'RUBYOPT', 'RUBYLIB', 'JAVA_TOOL_OPTIONS',
+  'SSH_ASKPASS', 'SSH_AUTH_SOCK', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'XDG_CONFIG_HOME',
+  'GH_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_TOKEN', 'GITLAB_TOKEN', 'GL_TOKEN',
 ];
-const RESERVED_JOB_VARIABLE_PREFIXES: readonly string[] = ['KODA_', 'NAX_'];
-/** The one prefixed name a job is meant to receive from a secret. */
+export const RESERVED_JOB_VARIABLE_PREFIXES: readonly string[] = [
+  'KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_',
+];
+/** The one reserved-looking name a job is meant to receive from a secret; matched as written. */
 const ALLOWED_PREFIXED_NAME = 'KODA_API_KEY';
 
 /** `shape` for a name no secret may have; `reserved` for one a job variable may not use. */
 export function jobVariableNameProblem(name: string): 'shape' | 'reserved' | null {
   if (name.length > SECRET_NAME_MAX_LENGTH || !SECRET_NAME_PATTERN.test(name)) return 'shape';
   if (name === ALLOWED_PREFIXED_NAME) return null;
+  const upper = name.toUpperCase();
   const reserved =
-    RESERVED_JOB_VARIABLE_NAMES.includes(name) ||
-    RESERVED_JOB_VARIABLE_PREFIXES.some((prefix) => name.startsWith(prefix));
+    RESERVED_JOB_VARIABLE_NAMES.includes(upper) ||
+    RESERVED_JOB_VARIABLE_PREFIXES.some((prefix) => upper.startsWith(prefix));
   return reserved ? 'reserved' : null;
 }
 
@@ -68,6 +71,9 @@ export function jobVariableNameProblem(name: string): 'shape' | 'reserved' | nul
 export function newStoreKey(level: SecretLevel, secretId: string, version: number): string {
   return `${level.toLowerCase()}/${secretId}/${version}-${randomBytes(4).toString('hex')}`;
 }
+
+/** How many of a deleted repo's values are read for clean-up. */
+export const REPO_VALUE_REFS_MAX = 1000;
 
 /** Where one value lives: what a best-effort delete needs, and nothing of the value. */
 export interface SecretValueRef {
@@ -148,7 +154,7 @@ export interface ISecretRepository {
   patch(id: string, patch: SecretPatch): Promise<Secret | null>;
   /** Hard-deletes one row; true when a row was deleted. */
   remove(id: string): Promise<boolean>;
-  /** The values of a repo's REPO rows, at most 1000 of them. */
+  /** The values of a repo's REPO rows, at most `REPO_VALUE_REFS_MAX` of them. */
   listValueRefsOfRepo(repoId: string): Promise<SecretValueRef[]>;
   /** How many rows of `level` are held by a store other than `boundStoreId`. */
   countOffBoundStore(level: SecretLevel, boundStoreId: string): Promise<number>;

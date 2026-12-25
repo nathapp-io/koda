@@ -168,7 +168,9 @@ export class SecretsService {
     if (value !== undefined) this.assertValue(value);
     if (deliveries !== undefined) this.assertDeliveries(current.level, current.name, deliveries);
     if (disabled !== undefined && typeof disabled !== 'boolean') throw this.validationError('disabled');
-    if (projectId !== null && typeof repoId === 'string') await this.assertRepoInProject(projectId, repoId);
+    if (projectId !== null && repoId !== undefined && repoId !== null) {
+      await this.assertRepoInProject(projectId, repoId);
+    }
     return {
       ...(deliveries !== undefined && { deliveries }),
       ...(disabled !== undefined && { disabledAt: disabled ? new Date() : null }),
@@ -284,6 +286,8 @@ export class SecretsService {
       // The name only: a store's own message is not trusted to be free of the value.
       const name = error instanceof Error ? error.name : 'unknown';
       this.logger.warn(`secret value write failed with ${name}: secretId=${ref.secretId} storeId=${ref.storeId}`);
+      // A write that failed here (a timeout) may still have been applied by the store.
+      await this.cleaner.discard([ref]);
       throw this.unavailable('fleet.secrets.storeUnavailable');
     }
   }
@@ -297,6 +301,7 @@ export class SecretsService {
   }
 
   private async assertRepoInProject(projectId: string, repoId: string): Promise<void> {
+    if (typeof repoId !== 'string') throw this.validationError('repoId');
     const owner = await this.repository.findRepoProject(repoId);
     if (owner !== projectId) throw new NotFoundAppException({}, 'fleet.repos');
   }

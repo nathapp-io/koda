@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { SecretValueCleaner } from './secret-value-cleaner';
 import { InMemorySecretValueStore } from './store/test-helpers/in-memory-secret-value-store';
 import { StaticSecretStoreRegistry } from './store/test-helpers/static-secret-store-registry';
-import type { ISecretRepository } from './secret.domain';
+import { REPO_VALUE_REFS_MAX, type ISecretRepository } from './secret.domain';
 
 describe('SecretValueCleaner', () => {
   const ref = (secretId: string, storeId = 'bao', storeKey = `low/${secretId}/1-aaaaaaaa`) => ({
@@ -59,8 +59,21 @@ describe('SecretValueCleaner', () => {
     expect(store.keys()).toEqual([]);
   });
 
+  it('warns once, with the repo id and the cap only, when the refs reach the cap', async () => {
+    repository.listValueRefsOfRepo.mockResolvedValue(
+      Array.from({ length: REPO_VALUE_REFS_MAX }, (_, index) => ref(`s${index}`)),
+    );
+
+    expect(await cleaner.valueRefsOfRepo('repo-1')).toHaveLength(REPO_VALUE_REFS_MAX);
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      `secret values of repo repoId=repo-1 reached the cap of ${REPO_VALUE_REFS_MAX}; any beyond it are left behind`,
+    );
+  });
+
   it('reads the value refs of a repo from the repository', async () => {
     expect(await cleaner.valueRefsOfRepo('repo-1')).toEqual([ref('s1')]);
     expect(repository.listValueRefsOfRepo).toHaveBeenCalledExactlyOnceWith('repo-1');
+    expect(warn).not.toHaveBeenCalled();
   });
 });

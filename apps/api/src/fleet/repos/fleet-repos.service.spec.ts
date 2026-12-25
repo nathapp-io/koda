@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import { FleetReposService } from './fleet-repos.service';
-import { mockAuditRecorder } from '../../common/test-helpers/global-stubs.module';
+import { mockAfterCommitService, mockAuditRecorder } from '../../common/test-helpers/global-stubs.module';
 
 /**
  * US-002 (GitLab parity F1): the host rule resolves an address before every request, so the
@@ -33,6 +33,7 @@ describe('FleetReposService', () => {
     { gitlabBotName: 'koda-fleet' } as never, activity as never, tx as never,
     mockAuditRecorder, { canHoldKey: vi.fn().mockResolvedValue(true) } as never, { webPublicUrl: null } as never,
     secretValues as never,
+    mockAfterCommitService,
   );
 
   const created = (over = {}) => ({
@@ -375,6 +376,33 @@ describe('FleetReposService', () => {
     expect(secretValues.valueRefsOfRepo).toHaveBeenCalledWith('fr1');
     expect(secretValues.discard).toHaveBeenCalledWith(refs);
     expect(order).toEqual(['read', 'delete', 'discard']);
+  });
+
+  it('leaves the discard to the owner of an enclosing transaction, after its commit', async () => {
+    repo.findById.mockResolvedValue(created());
+    repo.countUnfinishedJobs.mockResolvedValue(0);
+    secretValues.valueRefsOfRepo.mockResolvedValue([]);
+    let discardedBeforeCommit: number | undefined;
+
+    await mockAfterCommitService.scope(async () => {
+      await make().remove('u9', 'fr1');
+      discardedBeforeCommit = secretValues.discard.mock.calls.length;
+    });
+
+    expect(discardedBeforeCommit).toBe(0);
+    expect(secretValues.discard).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards nothing when the owner of the transaction rolls back', async () => {
+    repo.findById.mockResolvedValue(created());
+    repo.countUnfinishedJobs.mockResolvedValue(0);
+
+    await expect(mockAfterCommitService.scope(async () => {
+      await make().remove('u9', 'fr1');
+      throw new Error('a later step failed');
+    })).rejects.toThrow('a later step failed');
+
+    expect(secretValues.discard).not.toHaveBeenCalled();
   });
 
   it('deletes and records', async () => {

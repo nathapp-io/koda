@@ -208,6 +208,19 @@ describe('SecretsService', () => {
       },
     );
 
+    it('removes a value the store applied before it failed', async () => {
+      const put = store.put.bind(store);
+      vi.spyOn(store, 'put').mockImplementation(async (key, value) => {
+        await put(key, value);
+        throw new Error('timed out');
+      });
+
+      await expect(create()).rejects.toMatchObject({ prefix: 'fleet.secrets.storeUnavailable' });
+
+      expect(store.keys()).toEqual([]);
+      expect(repository.inserts).toBe(0);
+    });
+
     it('answers 503 for any other store error and logs its name only', async () => {
       vi.spyOn(store, 'put').mockRejectedValue(new TypeError(`bad ${VALUE}`));
 
@@ -356,6 +369,21 @@ describe('SecretsService', () => {
       expect(store.keys()).toEqual([before.storeKey]);
     });
 
+    it('removes a new value the store applied before it failed, keeping the old one', async () => {
+      const dto = await create();
+      const { storeKey } = rowOf(dto.id);
+      const put = store.put.bind(store);
+      vi.spyOn(store, 'put').mockImplementation(async (key, value) => {
+        await put(key, value);
+        throw new Error('timed out');
+      });
+
+      await expect(service.updateGlobal('user-1', dto.id, { value: 'second-value' }))
+        .rejects.toMatchObject({ prefix: 'fleet.secrets.storeUnavailable' });
+
+      expect(store.keys()).toEqual([storeKey]);
+    });
+
     it('records one rotation for a patch that also changes other fields', async () => {
       const dto = await create();
       activity.record.mockClear();
@@ -422,6 +450,18 @@ describe('SecretsService', () => {
       await expect(service.updateForProject('user-1', 'project-1', dto.id, { repoId: 'repo-2' }))
         .rejects.toMatchObject({ prefix: 'fleet.repos' });
       expect(rowOf(dto.id).scope).toBe('PROJECT');
+    });
+
+    it.each([7, {}, true])('refuses a repoId of %j as invalid, on create and on update', async (repoId) => {
+      const dto = await service.createForProject('user-1', 'project-1', { name: 'A', level: 'LOW', value: VALUE });
+      const lookup = vi.spyOn(repository, 'findRepoProject');
+
+      await expect(service.updateForProject('user-1', 'project-1', dto.id, { repoId: repoId as never }))
+        .rejects.toMatchObject(validation('repoId'));
+      await expect(service.createForProject('user-1', 'project-1', {
+        name: 'B', level: 'LOW', value: VALUE, repoId: repoId as never,
+      })).rejects.toMatchObject(validation('repoId'));
+      expect(lookup).not.toHaveBeenCalled();
     });
 
     it('answers 409 duplicate when the name is taken at the target scope', async () => {

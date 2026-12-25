@@ -12,6 +12,7 @@ import { isRecordNotFound } from '../../common/utils/prisma-errors';
 import type { SecretLevel } from '../../config/secret-stores.config';
 import { GLOBAL_SCOPE_KEY, scopeKeyFor } from '../provider-credentials/provider-credential.domain';
 import {
+  REPO_VALUE_REFS_MAX,
   SECRET_DELIVERIES,
   SECRET_PAGE_SIZE_MAX,
   type ISecretRepository,
@@ -25,9 +26,6 @@ import {
 
 /** Names repeat across a project's scopes, so `id` is what keeps a page boundary stable. */
 const SECRET_ORDER_BY: Prisma.SecretOrderByWithRelationInput[] = [{ name: 'asc' }, { id: 'asc' }];
-
-/** How many of a deleted repo's values are cleaned up. */
-const REPO_VALUE_REFS_MAX = 1000;
 
 /** `scopeKeyFor` words its refusal for provider keys, so a secret is checked here first. */
 function assertScopeColumns(scope: SecretScope, projectId?: string | null, repoId?: string | null): void {

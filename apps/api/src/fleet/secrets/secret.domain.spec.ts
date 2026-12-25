@@ -5,10 +5,11 @@ import {
   jobVariableNameProblem,
   newStoreKey,
   RESERVED_JOB_VARIABLE_NAMES,
+  RESERVED_JOB_VARIABLE_PREFIXES,
 } from './secret.domain';
 
 describe('jobVariableNameProblem', () => {
-  it.each(['API_KEY', 'a', '_private', 'KODA_API_KEY', 'Path', 'MY_KODA_X'])('accepts %s', (name) => {
+  it.each(['API_KEY', 'a', '_private', 'KODA_API_KEY', 'MY_KODA_X', 'MY_APP_KEY', 'DATABASE_URL', 'STRIPE_TEST_KEY'])('accepts %s', (name) => {
     expect(jobVariableNameProblem(name)).toBeNull();
   });
 
@@ -26,6 +27,23 @@ describe('jobVariableNameProblem', () => {
       expect(jobVariableNameProblem(name)).toBe('reserved');
     },
   );
+
+  it.each([
+    'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'BASH_ENV', 'GIT_SSH_COMMAND', 'PYTHONPATH', 'http_proxy', 'HTTPS_PROXY',
+    'npm_config_registry', 'BUN_OPTIONS', 'koda_api_key', 'Path', 'ld_preload', 'BASH_FUNC_x', 'SHELL',
+    'NODE_EXTRA_CA_CERTS', 'JAVA_TOOL_OPTIONS', 'SSH_ASKPASS', 'XDG_CONFIG_HOME',
+  ])('reserves %s, whatever its case', (name) => {
+    expect(jobVariableNameProblem(name)).toBe('reserved');
+  });
+
+  it('reserves every prefix of the list', () => {
+    expect(RESERVED_JOB_VARIABLE_PREFIXES).toEqual(
+      ['KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_'],
+    );
+    expect(RESERVED_JOB_VARIABLE_PREFIXES.map((prefix) => jobVariableNameProblem(`${prefix}X`))).toEqual(
+      RESERVED_JOB_VARIABLE_PREFIXES.map(() => 'reserved'),
+    );
+  });
 
   it('reserves every name of the list', () => {
     expect(RESERVED_JOB_VARIABLE_NAMES.map(jobVariableNameProblem)).toEqual(
