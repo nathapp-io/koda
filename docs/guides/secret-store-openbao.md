@@ -34,6 +34,8 @@ gone, including those in every snapshot.
   code, or password) from a signed-in person. These requests are limited like sign-in, to five a minute; more answer 429.
 - This version accepts values at the `low` and `standard` levels. The `high` level cannot be bound, so creating a
   `high` secret answers 503.
+- This version stores and manages secrets through the API only: there is no web page and no CLI command yet.
+- No job receives a value yet, so a `JOB_VARIABLE` secret is not delivered anywhere in this version.
 
 ## 1. Install and pin the version
 
@@ -137,6 +139,10 @@ bao status        # Sealed: false
 bao login         # paste the root token at the hidden prompt
 ```
 
+`bao login` and `bao server -dev` write the token to the CLI's token helper file in the operator's home directory; use
+`-no-store` (`-dev-no-store-token` for the dev server) where a token must not be left there. With `-no-store`, later
+commands need the token another way, such as `BAO_TOKEN` for that shell.
+
 ## 5. Enable the everyday area
 
 A KV version 2 mount named `everyday`:
@@ -239,15 +245,19 @@ A periodic token lives as long as it is renewed within its period. koda renews i
 
 `-orphan` matters: without it, revoking the root token in the next step would revoke this token too.
 
-`bao login` and `bao server -dev` write the token to the CLI's token helper file in the operator's home directory; use
-`-no-store` (`-dev-no-store-token` for the dev server) where a token must not be left there.
-
 The API container reads the token through group 1001, the group of its user. Check that for your image, and check who
 holds uid and gid 1001 on the host: any member of that group can read the token.
 
 ```bash
 docker run --rm --entrypoint id <your koda API image>    # uid=1001(koda) gid=1001(koda)
-getent passwd 1001; getent group 1001                    # on the host
+getent passwd 1001; getent group 1001                    # on a Linux host
+```
+
+macOS has no `getent`. There, use:
+
+```bash
+dscl . -list /Users UniqueID | awk '$2 == 1001'
+dscl . -list /Groups PrimaryGroupID | awk '$2 == 1001'
 ```
 
 ```bash
