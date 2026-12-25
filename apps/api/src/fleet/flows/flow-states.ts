@@ -17,7 +17,8 @@ const transitions: Readonly<Record<FleetFlowState, readonly FleetFlowState[]>> =
   WAITING_MERGE: ['RUNNING', 'STOPPED'],
   WAITING_ANSWER: ['RUNNING', 'PENDING', 'STOPPED'],
   COMPLETED: [],
-  STOPPED: [],
+  // flow-retry-step: a retry of the failed step. A stopped flow is not live until then.
+  STOPPED: ['RUNNING'],
 };
 const states = new Set<string>(Object.values(FleetFlowState));
 

@@ -7,6 +7,7 @@ describe('flow state rules', () => {
     ['RUNNING', 'WAITING_MERGE'], ['RUNNING', 'WAITING_ANSWER'], ['RUNNING', 'COMPLETED'], ['RUNNING', 'STOPPED'], ['RUNNING', 'PENDING'],
     ['WAITING_MERGE', 'RUNNING'], ['WAITING_MERGE', 'STOPPED'],
     ['WAITING_ANSWER', 'RUNNING'], ['WAITING_ANSWER', 'PENDING'], ['WAITING_ANSWER', 'STOPPED'],
+    ['STOPPED', 'RUNNING'], // a retry of the failed step
   ])('allows %s -> %s', (from, to) => expect(canTransitionFlow(from, to)).toBe(true));
 
   it.each([

@@ -63,6 +63,11 @@ export class FleetReviewClaimService {
     return { kind: 'busy' };
   }
 
+  /** Whether koda dispatched a review of exactly this head: `nax bot fix` refuses a head with none. */
+  async isReviewed(repoId: string, prNumber: number, headSha: string): Promise<boolean> {
+    return (await this.reviews.findHead(repoId, prNumber, headSha))?.outcome === 'dispatched';
+  }
+
   markDispatched(claimId: string, jobId: string): Promise<void> {
     return bookkeeping('fleet.pr-review-bookkeeping', () => this.reviews.markDispatched(claimId, jobId));
   }

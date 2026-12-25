@@ -27,6 +27,11 @@ export function flowStepNote(flowId: string, feature: string, step: FlowStep, jo
   return `Flow ${flowId} (${feature}): step ${step} started, job ${jobId}.`;
 }
 
+/** `Flow <flowId> (<feature>): step <STEP> is being tried again, job <jobId>.` */
+export function flowRetriedNote(flowId: string, feature: string, step: FlowStep, jobId: string): string {
+  return `Flow ${flowId} (${feature}): step ${step} is being tried again, job ${jobId}.`;
+}
+
 /** `Flow <flowId>: feature <feature> is ready[ (PR #<n>)].` */
 export function flowFeatureReadyNote(flowId: string, feature: string, prNumber: number | null): string {
   const pr = prNumber === null ? '' : ` (PR #${prNumber})`;

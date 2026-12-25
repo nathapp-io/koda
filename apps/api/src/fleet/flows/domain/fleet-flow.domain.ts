@@ -148,6 +148,8 @@ export interface IFleetFlowRepository {
   setApprovalRequestId(id: string, approvalRequestId: string): Promise<FleetFlowRecord>;
   reask(id: string, data: { specSha: string; approvalRequestId: string }): Promise<FleetFlowRecord>;
   updateSha(id: string, specSha: string): Promise<FleetFlowRecord>;
+  /** flow-retry-step: STOPPED -> RUNNING for a flow of one feature, which runs again; what the stop recorded is cleared. */
+  restart(id: string): Promise<FleetFlowRecord>;
   /** mock-flow-checks: replaces the mock record of a re-pinned or re-asked flow and clears `mockRefsMissing`. */
   updateMockRecord(id: string, data: FlowMockRecord): Promise<void>;
   /** mock-flow-checks: replaces the result of the feature's mock reference check. */
