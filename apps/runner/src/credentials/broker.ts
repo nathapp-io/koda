@@ -108,6 +108,9 @@ export interface BrokerDeps {
   readonly jobVariables?: JobVariableCache;
 }
 
+/** The reason of a wait that its caller, or a closing daemon, ended. */
+export const CANCELLED_REASON = 'cancelled';
+
 const NONE: JobCredentials = { helper: null, binDir: null };
 const keyOf = (job: JobRow, repoId?: string): string => `${job.jobId}:${job.leaseEpoch}${repoId === undefined ? '' : `:${repoId}`}`;
 
@@ -215,7 +218,7 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
         if (state.kind === 'token' && Date.parse(state.token.expiresAt) - nowMs() >= minRemainingMs) {
           return { ok: true, token: state.token.token };
         }
-        if (this.closing || isCancelled?.()) return { ok: false, reason: 'cancelled' };
+        if (this.closing || isCancelled?.()) return { ok: false, reason: CANCELLED_REASON };
         if (nowMs() >= deadline) return { ok: false, reason: 'git token: timeout' };
         await sleep(timing.pollMs);
       }
@@ -382,7 +385,7 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     if (this.releasedProviderEpochs.has(keyOf(job))) return { ok: false, reason: 'job variables: job ended' };
     const { nowMs, sleep, timing } = this.deps;
     const cancelled = (): boolean => this.closing || isCancelled?.() === true;
-    if (cancelled()) return { ok: false, reason: 'cancelled' };
+    if (cancelled()) return { ok: false, reason: CANCELLED_REASON };
     const deadline = nowMs() + timing.waitMs;
     const answered = cache.want(job.jobId, job.leaseEpoch);
     const giveUp = (reason: string): JobVariablesAnswer => {
@@ -392,7 +395,7 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     for (;;) {
       const tick = Math.max(0, Math.min(timing.pollMs, deadline - nowMs()));
       const answer = await Promise.race([answered, sleep(tick).then((): null => null)]);
-      if (cancelled()) return giveUp('cancelled');
+      if (cancelled()) return giveUp(CANCELLED_REASON);
       if (answer !== null) return answer;
       if (nowMs() >= deadline) return giveUp('job variables: timeout');
     }
@@ -469,7 +472,7 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
       const state = tokens.state(job.jobId, job.leaseEpoch, nowMs(), repoId);
       if (state.kind === 'token') return null;
       if (state.kind === 'error') return { ok: false, reason: `git token: ${state.reason}` };
-      if (this.closing || isCancelled?.()) return { ok: false, reason: 'cancelled', cancelled: true };
+      if (this.closing || isCancelled?.()) return { ok: false, reason: CANCELLED_REASON, cancelled: true };
       if (nowMs() >= deadline) return { ok: false, reason: 'git token: timeout' };
       await sleep(timing.pollMs);
     }

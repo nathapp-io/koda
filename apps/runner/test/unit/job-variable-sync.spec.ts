@@ -107,6 +107,44 @@ describe('job variables through the daemon', () => {
   });
 });
 
+describe('a new job variable request wakes the sync loop', () => {
+  test('an idle poll that would stay open is ended and the request goes out at once', async () => {
+    // Every sync without a variable request is held until the daemon aborts it.
+    const held = (signal: AbortSignal | null | undefined): Promise<Response> =>
+      new Promise((_resolve, reject) => { signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true }); });
+    const syncs: SyncRequest[] = [];
+    const fetchFn: FetchFn = async (url, init) => {
+      if (url.endsWith('/me')) return envelope({ id: 'r1', name: 'box', labels: [], capacity: 2, enabled: true });
+      if (!url.endsWith('/sync')) return new Response('nope', { status: 404 });
+      const request = JSON.parse(String(init?.body)) as SyncRequest;
+      syncs.push(request);
+      if (!request.variableRequests) return held(init?.signal);
+      return envelope({ ...empty, jobVariables: [{ jobId: 'j1', variables: [] }], jobVariableErrors: [] });
+    };
+    const base = await tmp.make('jv-wake');
+    const config = parseRunnerConfig({
+      serverUrl: 'https://runner.test', workspaceRoot: join(base, 'ws'), naxHome: join(base, 'naxhome'), jobRetentionDays: 1,
+      socketDir: join(tmpdir(), `kjw-${process.pid}`),
+      capabilities: { nax: { version: '0.83.1', protocols: ['native'] }, sandbox: { available: true }, tools: { git: true, gh: true, glab: false }, executors: ['host'] },
+    }, {});
+    const identity = { runnerId: 'r1', apiKey: 'kr_test', serverUrl: config.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' };
+    let broker: CredentialBroker | null = null;
+    const daemon = await startDaemon({
+      home: resolveHome({}, join(base, 'home')), config, identity, fetchFn, log: createMemoryLogger(),
+      tuning: { syncMinGapMs: 5, syncTimeoutMs: 60_000, tokenPollMs: 5 },
+      executorFactory: (given) => { broker = given; return new FakeExecutor(); },
+    });
+    try {
+      if (!broker) throw new Error('the daemon built no broker');
+      await waitFor(() => syncs.length === 1);
+      const answer = await within((broker as CredentialBroker).jobVariables(jobRow()), 'job variables without waiting for the poll', 2_000);
+      expect(answer).toEqual({ ok: true, variables: {} });
+    } finally {
+      await daemon.stop();
+    }
+  }, 15_000);
+});
+
 describe('a job variable reaches the nax the daemon starts', () => {
   const shortDirs: string[] = [];
   afterAll(async () => { await Promise.all(shortDirs.map((dir) => rm(dir, { recursive: true, force: true }))); });

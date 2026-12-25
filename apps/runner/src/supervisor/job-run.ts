@@ -1,6 +1,7 @@
 import { CONFIG_COMPLETED_OUTCOMES, isConfigKind, type ConfigJobKind, type SnapshotEventPayload, type StateEventPayload } from '@nathapp/fleet-protocol';
 import type { BundleFile } from '../bundle/build-bundle';
 import type { UploadOutcome } from '../bundle/upload-bundle';
+import { CANCELLED_REASON } from '../credentials/broker';
 import { errorMessage } from '../errors';
 import { readDiagnosticTail, sanitizeDiagnostic } from '../diagnostics';
 import { fitConfigResult } from '../executor/config-job/result-fit';
@@ -289,11 +290,12 @@ export class JobRun {
     try {
       handle = await this.deps.executor.spawn(row, { isCancelled: () => this.spawnStopped() });
     } catch (error) {
-      // A spawn whose wait was ended by a cancel or a halt is not a failure. A halted run records nothing (D40, D67:
-      // halted is read first, the journal may be closed); the next daemon prepares the ASSIGNED row again.
-      if (errorMessage(error) === 'cancelled' && this.spawnStopped()) {
-        return this.halted ? false : this.endBeforeSpawn('CANCELLED', 'cancelled before start');
-      }
+      // A spawn whose wait was ended by a halt is not a failure. A halted run records nothing (D40, D67: halted is
+      // read first, the journal may be closed); the next daemon prepares the ASSIGNED row again.
+      if (this.halted && errorMessage(error) === CANCELLED_REASON) return false;
+      // With a cancel pending the job was cancelled, whatever the error says: the server may refuse a cancelled
+      // job's variables before this runner has handled the cancel command of the same answer.
+      if (!this.halted && this.cancelRequested()) return this.endBeforeSpawn('CANCELLED', 'cancelled before start');
       return this.endBeforeSpawn('FAILED', `spawn failed: ${errorMessage(error)}`);
     }
     this.events.transition('RUNNING', undefined, { pid: handle.pid, pgid: handle.pgid, branch: prepared.branch });

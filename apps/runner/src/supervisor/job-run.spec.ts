@@ -412,6 +412,13 @@ describe('FIX step chaining (US-010)', () => {
     expect(states(b).at(-1)?.to).toBe('CANCELLED');
   });
 
+  test('a fix step refused with a pending cancel ends CANCELLED, not FAILED', async () => {
+    const b = fix();
+    b.ex.spawnFixStep = async () => { b.run.requestCancel(); throw new Error('job variables: job not active'); };
+    await b.run.start('prepare');
+    expect(states(b).at(-1)?.to).toBe('CANCELLED');
+  });
+
   test('REVIEW marker read errors retain the failSafe behavior', async () => {
     const b = build('REVIEW');
     b.ex.reviewPostedError = new Error('stdout unreadable');
@@ -673,6 +680,12 @@ describe('failures before the process runs', () => {
     expect(probeAfterCancel).toBe(true);
     expect(states(b)).toEqual([{ to: 'CANCELLED', reason: 'cancelled before start' }]);
     expect(b.ex.calls).not.toContain('spawn:j1');
+  });
+  test('a refusal that arrives with a pending cancel ends CANCELLED, not FAILED', async () => {
+    const b = build();
+    b.ex.spawn = async () => { b.run.requestCancel(); throw new Error('job variables: job not active'); };
+    await b.run.start('prepare');
+    expect(states(b)).toEqual([{ to: 'CANCELLED', reason: 'cancelled before start' }]);
   });
   test('reprepare reaps the registry before preparing again (a crash between spawn and RUNNING, D65)', async () => {
     const b = build();
