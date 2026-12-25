@@ -10,6 +10,7 @@ import { grantKeys } from '../../src/approvals/test-helpers/approval-fixtures';
 import { PermissionCache } from '../../src/permissions/permission-cache';
 import { grantRole } from '../../src/permissions/test-helpers/permission-fixtures';
 import { fixtureDb } from '../helpers/action-context';
+import { apiSentence } from '../helpers/api-sentence';
 import { rosterFleetAgent, seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../helpers/fleet-fixtures';
 import { data, resetThrottle, TEST_PASSWORD } from '../helpers/http-app';
 import { resetDb } from '../helpers/reset-db';
@@ -147,21 +148,25 @@ describeIntegration('PROJECT and REPO secrets API (PG)', () => {
     const foreign = data<SecretRow>(
       await request(server()).post('/api/projects/ops/secrets').set(auth(world.tokens.root)).send(body()).expect(201),
     );
-    const before = await db.secret.findUniqueOrThrow({ where: { id: foreign.id } });
+    try {
+      const before = await db.secret.findUniqueOrThrow({ where: { id: foreign.id } });
 
-    for (const headers of [admin(), auth(world.tokens.root)]) {
+      for (const headers of [admin(), auth(world.tokens.root)]) {
+        resetThrottle(app);
+        await patch(foreign.id, { value: ROTATED, disabled: true, ...proof }, headers).expect(404);
+        await remove(foreign.id, headers).expect(404);
+      }
+
+      expect(await db.secret.findUniqueOrThrow({ where: { id: foreign.id } })).toEqual(before);
+      const keys = stores.fake.keys('everyday');
+      expect(keys).toHaveLength(1);
+      expect(stores.fake.valueOf('everyday', keys[0] as string)).toBe(SENTINEL);
+    } finally {
+      // The shared clean-up deletes through the `web` routes, so this row goes through its own.
       resetThrottle(app);
-      await patch(foreign.id, { value: ROTATED, disabled: true, ...proof }, headers).expect(404);
-      await remove(foreign.id, headers).expect(404);
+      await request(server()).delete(`/api/projects/ops/secrets/${foreign.id}`)
+        .set(auth(world.tokens.root)).send(proof).expect(200);
     }
-
-    expect(await db.secret.findUniqueOrThrow({ where: { id: foreign.id } })).toEqual(before);
-    const keys = stores.fake.keys('everyday');
-    expect(keys).toHaveLength(1);
-    expect(stores.fake.valueOf('everyday', keys[0] as string)).toBe(SENTINEL);
-    // The shared clean-up deletes through the `web` routes, so this row goes through its own.
-    await request(server()).delete(`/api/projects/ops/secrets/${foreign.id}`)
-      .set(auth(world.tokens.root)).send(proof).expect(200);
   });
 
   it.each([
@@ -183,7 +188,8 @@ describeIntegration('PROJECT and REPO secrets API (PG)', () => {
     await request(server()).get(ROUTE).set(auth(agent.apiKey)).expect(200);
 
     resetThrottle(app);
-    await call(row.id).set(admin()).send(payload).expect(403);
+    const without = await call(row.id).set(admin()).send(payload).expect(403);
+    expect(without.body.message).toBe(apiSentence('auth', ['identityProofRequired', '40003']));
     resetThrottle(app);
     await call(row.id).set(auth(agent.apiKey)).send({ ...payload, ...proof }).expect(401);
 

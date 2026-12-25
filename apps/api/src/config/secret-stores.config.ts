@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 export const SECRET_STORES_CFG = 'secretStores';
 
 export const SECRET_LEVELS = ['LOW', 'STANDARD', 'HIGH'] as const;
-export type SecretLevel = 'LOW' | 'STANDARD' | 'HIGH';
+export type SecretLevel = (typeof SECRET_LEVELS)[number];
 
 export interface OpenBaoStoreDefinition {
   kind: 'openbao';

@@ -340,7 +340,7 @@ KODA_SECRET_STORES_FILE=/run/openbao/secret-stores.json
 ```
 
 Then recreate the API container (`docker compose up -d api`). An invalid configuration, or a CA file that cannot be
-read, stops the API from starting and says what is wrong. Outside Docker, set the same variable to the file's host path
+read or is empty, stops the API from starting and names the store and what is wrong. Outside Docker, set the same variable to the file's host path
 and use `https://127.0.0.1:8200`. (`KODA_SECRET_STORES` takes the same JSON inline; set one of the two, not both.)
 
 **Bindings change only by configuration and a restart.** Rebinding moves nothing: a secret stays in the store that

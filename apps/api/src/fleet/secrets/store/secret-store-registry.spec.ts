@@ -101,7 +101,8 @@ describe('ConfiguredSecretStoreRegistry', () => {
     ['address', { address: 'http://bao.example.test:8200' }, 'invalid secret store address'],
     ['mount', { mount: 'a/b' }, 'invalid secret store mount'],
   ])('stops on a bad %s', (_field, overrides, message) => {
-    expect(() => build({ stores: { bao: definition(overrides) }, bindings: {} })).toThrow(message);
+    expect(() => build({ stores: { bao: definition(overrides) }, bindings: {} }))
+      .toThrow(`secret stores: stores.bao: ${message}`);
   });
 
   it('stops on a missing CA file, naming the store and the field', () => {
@@ -110,14 +111,27 @@ describe('ConfiguredSecretStoreRegistry', () => {
     expect(() => build(config)).toThrow('stores.bao.caCertFile');
   });
 
+  it.each([
+    ['empty', ''],
+    ['blank', ' \n\t\n'],
+  ])('stops on a CA file that is %s, naming the store and the field', (name, content) => {
+    const caCertFile = join(root, `${name}-ca.pem`);
+    writeFileSync(caCertFile, content);
+
+    expect(() => build({ stores: { bao: definition({ caCertFile }) }, bindings: {} }))
+      .toThrow('secret stores: stores.bao.caCertFile is empty');
+  });
+
   describe('token file', () => {
     const tokens: (string | string[] | undefined)[] = [];
+    const namespaces: (string | string[] | undefined)[] = [];
     let server: Server;
     let address: string;
 
     beforeAll(async () => {
       server = createServer((request, response) => {
         tokens.push(request.headers['x-vault-token']);
+        namespaces.push(request.headers['x-vault-namespace']);
         response.end(JSON.stringify({ data: { data: { value: 'v' } } }));
       });
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -142,6 +156,18 @@ describe('ConfiguredSecretStoreRegistry', () => {
       await store.get('a/key');
 
       expect(tokens).toEqual(['first', 'second']);
+    });
+
+    it('sends the configured namespace with the call', async () => {
+      const tokenFile = join(root, 'namespace-token');
+      writeFileSync(tokenFile, 'first');
+      const store = build({ stores: { bao: definition({ address, tokenFile, namespace: 'team' }) }, bindings: {} })
+        .storeById('bao');
+      namespaces.length = 0;
+
+      await store?.get('a/key');
+
+      expect(namespaces).toEqual(['team']);
     });
 
     it.each([

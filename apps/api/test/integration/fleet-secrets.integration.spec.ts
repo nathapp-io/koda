@@ -5,13 +5,12 @@
  *
  * Run: cd apps/api && bun run test:scoped test/integration/fleet-secrets.integration.spec.ts
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { grantKeys } from '../../src/approvals/test-helpers/approval-fixtures';
 import { PermissionCache } from '../../src/permissions/permission-cache';
 import { fixtureDb } from '../helpers/action-context';
+import { apiSentence } from '../helpers/api-sentence';
 import { seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../helpers/fleet-fixtures';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../helpers/http-app';
 import { resetDb } from '../helpers/reset-db';
@@ -23,17 +22,6 @@ const describeIntegration = canRunDbTests() ? describe : describe.skip;
 const ROUTE = '/api/fleet/secrets';
 const SENTINEL = 'sentinel-global-secret-value';
 const ROTATED = 'sentinel-global-rotated-value';
-
-/** The API's own English sentence for a message key, so a wording change does not silently pass. */
-function apiSentence(file: string, path: readonly string[]): string {
-  const catalog = JSON.parse(readFileSync(join(__dirname, `../../src/i18n/en/${file}.json`), 'utf8')) as unknown;
-  const sentence = path.reduce<unknown>(
-    (node, segment) => (typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[segment] : undefined),
-    catalog,
-  );
-  if (typeof sentence !== 'string') throw new Error(`${file}: ${path.join('.')} is not a sentence`);
-  return sentence;
-}
 
 interface SecretRow {
   id: string;

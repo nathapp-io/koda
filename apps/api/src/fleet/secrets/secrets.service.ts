@@ -47,6 +47,21 @@ export interface UpdateSecretBody {
 
 type SecretAction = 'created' | 'rotated' | 'updated' | 'deleted';
 
+/** A patch that disables or enables a secret; `only` when it changes nothing else. */
+interface Toggle {
+  disabled: boolean;
+  only: boolean;
+}
+
+/** Undefined when the patch leaves the secret as enabled or disabled as it was. */
+function toggleOf(current: Secret, patch: SecretPatch): Toggle | undefined {
+  if (patch.disabledAt === undefined) return undefined;
+  const disabled = patch.disabledAt !== null;
+  if (disabled === (current.disabledAt !== null)) return undefined;
+  const only = Object.keys(patch).every((field) => field === 'disabledAt' || field === 'updatedById');
+  return { disabled, only };
+}
+
 const PERMISSION_VERBS: Readonly<Record<SecretAction, 'create' | 'update' | 'delete'>> = {
   created: 'create',
   rotated: 'update',
@@ -129,6 +144,7 @@ export class SecretsService {
       const { reachable, locked } = await store.health();
       return { id, kind, reachable, locked };
     } catch {
+      this.logger.warn(`health check failed for secret store ${id}`);
       return { id, kind, reachable: false, locked: false };
     }
   }
@@ -217,8 +233,8 @@ export class SecretsService {
     patch: SecretPatch,
   ): Promise<Secret> {
     return this.commit(null, async () => {
-      this.assertInScope(await this.repository.lockById(id), projectId);
-      return this.patchAndRecord('updated', actorId, projectId, id, patch);
+      const locked = this.assertInScope(await this.repository.lockById(id), projectId);
+      return this.patchAndRecord('updated', actorId, projectId, locked, patch);
     });
   }
 
@@ -239,7 +255,7 @@ export class SecretsService {
       const locked = this.assertInScope(await this.repository.lockById(id), projectId);
       if (locked.version !== current.version) throw new ConflictAppException({}, 'fleet.secrets.conflict');
       return {
-        row: await this.patchAndRecord('rotated', actorId, projectId, id, {
+        row: await this.patchAndRecord('rotated', actorId, projectId, locked, {
           ...patch,
           storeId: next.storeId,
           storeKey: next.storeKey,
@@ -266,38 +282,62 @@ export class SecretsService {
     action: SecretAction,
     actorId: string,
     projectId: string | null,
-    id: string,
+    locked: Secret,
     patch: SecretPatch,
   ): Promise<Secret> {
-    const row = await this.repository.patch(id, patch);
+    const row = await this.repository.patch(locked.id, patch);
     if (!row) throw this.notFound();
-    await this.record(action, actorId, projectId, row);
+    await this.record(action, actorId, projectId, row, toggleOf(locked, patch));
     return row;
   }
 
-  /** One transaction; when it fails, the value written for it (if any) is removed again. */
+  /** One transaction; when it fails, the value written for it (if any) is removed again if no row holds it. */
   private async commit<T>(written: SecretValueRef | null, work: () => Promise<T>): Promise<T> {
     try {
       return await this.txManager.run(work);
     } catch (error) {
-      if (written) await this.cleaner.discard([written]);
+      if (written) await this.discardUncommitted(written);
       if (isUniqueViolation(error, 'scopeKey')) throw new ConflictAppException({}, 'fleet.secrets.duplicate');
       throw error;
     }
   }
 
+  /**
+   * A failed transaction may still have committed (the connection dropped during COMMIT), so the new value
+   * is removed only when the row, read again outside any transaction, does not point at it.
+   */
+  private async discardUncommitted(written: SecretValueRef): Promise<void> {
+    const { secretId, storeId, storeKey } = written;
+    let row: Secret | null;
+    try {
+      row = await this.repository.findById(secretId);
+    } catch {
+      this.logger.warn(
+        `secret value kept, the outcome of its write is unknown: secretId=${secretId} storeId=${storeId} storeKey=${storeKey}`,
+      );
+      return;
+    }
+    if (row?.storeKey !== storeKey) await this.cleaner.discard([written]);
+  }
+
   /** The activity and audit entry of one write, inside the caller's transaction. No value reaches either. */
-  private async record(action: SecretAction, actorId: string, projectId: string | null, row: Secret): Promise<void> {
+  private async record(
+    action: SecretAction,
+    actorId: string,
+    projectId: string | null,
+    row: Secret,
+    toggle?: Toggle,
+  ): Promise<void> {
     const { id, name, level, deliveries, scope } = row;
     await this.activity.record({
       actorType: 'USER', actorId, action: `secret.${action}`, entityType: 'secret', entityId: id,
       projectId: row.projectId,
-      payload: { name, level, deliveries, scope },
+      payload: { name, level, deliveries, scope, ...(toggle && { disabled: toggle.disabled }) },
     });
     await this.audit.record({
       key: `${projectId === null ? 'fleet' : 'project'}.secret.${PERMISSION_VERBS[action]}`,
       resourceType: 'secret', resourceId: id, projectId: row.projectId,
-      summary: `${action} ${name} (${level}, ${scope})`,
+      summary: `${toggle?.only ? (toggle.disabled ? 'disabled' : 'enabled') : action} ${name} (${level}, ${scope})`,
     });
   }
 

@@ -60,11 +60,15 @@ const isRenewable = (store: SecretValueStore): store is SecretValueStore & Renew
 
 /** Read once, at start. The message does not echo the file or its path. */
 function readCaCert(id: string, path: string): string {
+  let pem: string;
   try {
-    return readFileSync(path, 'utf8');
+    pem = readFileSync(path, 'utf8');
   } catch {
     throw new Error(`secret stores: stores.${id}.caCertFile cannot be read`);
   }
+  // An empty `ca` would silently drop the pin.
+  if (!pem.trim()) throw new Error(`secret stores: stores.${id}.caCertFile is empty`);
+  return pem;
 }
 
 /** Read at every call, so a replaced token file is picked up. */
@@ -76,14 +80,21 @@ async function readTokenFile(path: string): Promise<string> {
 
 function buildStore(id: string, definition: OpenBaoStoreDefinition): SecretValueStore {
   const { address, mount, namespace, tokenFile, caCertFile } = definition;
-  return new OpenBaoSecretValueStore({
-    id,
-    address,
-    mount,
-    namespace,
-    readToken: () => readTokenFile(tokenFile),
-    ...(caCertFile !== undefined && { caCert: readCaCert(id, caCertFile) }),
-  });
+  const caCert = caCertFile === undefined ? undefined : readCaCert(id, caCertFile);
+  try {
+    return new OpenBaoSecretValueStore({
+      id,
+      address,
+      mount,
+      namespace,
+      readToken: () => readTokenFile(tokenFile),
+      ...(caCert !== undefined && { caCert }),
+    });
+  } catch (error) {
+    // The adapter's messages never echo what was configured.
+    const reason = error instanceof Error ? error.message : 'cannot be built';
+    throw new Error(`secret stores: stores.${id}: ${reason}`);
+  }
 }
 
 /** The stores and bindings of the API's configuration. */

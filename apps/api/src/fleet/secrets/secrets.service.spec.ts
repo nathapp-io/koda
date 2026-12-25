@@ -80,7 +80,26 @@ describe('SecretsService', () => {
   let warn: ReturnType<typeof vi.spyOn>;
   let service: SecretsService;
 
-  const txManager = { run: <T>(fn: () => Promise<T>) => fn() } as unknown as ITransactionManager;
+  /** Puts the rows back when the work throws, as a rolled-back transaction would. */
+  const rollingBack = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const before = [...repository.rows];
+    try {
+      return await fn();
+    } catch (error) {
+      repository.rows.clear();
+      before.forEach(([id, row]) => repository.rows.set(id, row));
+      throw error;
+    }
+  };
+  let commitLost: boolean;
+  const txManager = {
+    /** `commitLost`: a connection that drops during COMMIT, so the work is applied and the caller sees an error. */
+    run: async <T>(fn: () => Promise<T>) => {
+      if (!commitLost) return rollingBack(fn);
+      await fn();
+      throw new Error('connection lost');
+    },
+  } as unknown as ITransactionManager;
   const build = (bindings: ConstructorParameters<typeof StaticSecretStoreRegistry>[1]): SecretsService => {
     const registry = new StaticSecretStoreRegistry([store, other], bindings);
     const secrets = repository as unknown as ISecretRepository;
@@ -114,6 +133,7 @@ describe('SecretsService', () => {
   });
 
   beforeEach(() => {
+    commitLost = false;
     store = new InMemorySecretValueStore('bao');
     other = new InMemorySecretValueStore('bao-two');
     repository = new FakeSecretRepository();
@@ -399,6 +419,53 @@ describe('SecretsService', () => {
     });
   });
 
+  describe('a transaction whose outcome is unknown', () => {
+    it('keeps the value of a created row that holds the new key', async () => {
+      commitLost = true;
+
+      await expect(create()).rejects.toThrow('connection lost');
+
+      const [row] = [...repository.rows.values()];
+      expect(store.keys()).toEqual([row?.storeKey]);
+    });
+
+    it('keeps the value of a rotated row that holds the new key', async () => {
+      const dto = await create();
+      commitLost = true;
+
+      await expect(service.updateGlobal('user-1', dto.id, { value: 'second-value' }))
+        .rejects.toThrow('connection lost');
+
+      expect(await store.get(rowOf(dto.id).storeKey)).toBe('second-value');
+    });
+
+    it('keeps the value and logs one warning when the row cannot be read again', async () => {
+      commitLost = true;
+      repository.findById = async () => {
+        throw new Error('still down');
+      };
+
+      await expect(create()).rejects.toThrow('connection lost');
+
+      const [row] = [...repository.rows.values()];
+      expect(store.keys()).toEqual([row?.storeKey]);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        `secret value kept, the outcome of its write is unknown: secretId=${row?.id} storeId=bao storeKey=${row?.storeKey}`,
+      );
+    });
+
+    it('removes the new key of a rotation whose row still holds the old one', async () => {
+      const dto = await create();
+      const { storeKey } = rowOf(dto.id);
+      activity.record.mockRejectedValue(new Error('database down'));
+
+      await expect(service.updateGlobal('user-1', dto.id, { value: 'second-value' }))
+        .rejects.toThrow('database down');
+
+      expect(store.keys()).toEqual([storeKey]);
+    });
+  });
+
   describe('other patches', () => {
     it('disables and enables without calling the store', async () => {
       const dto = await create();
@@ -411,6 +478,54 @@ describe('SecretsService', () => {
       expect(put).not.toHaveBeenCalled();
       expect(activity.record).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'secret.updated' }));
       expect(audit.record).toHaveBeenLastCalledWith(expect.objectContaining({ key: 'fleet.secret.update' }));
+    });
+
+    it('tells a disable and an enable apart in the activity payload and the audit summary', async () => {
+      const dto = await create();
+      const payload = { name: 'DEPLOY_VALUE', level: 'LOW', deliveries: [], scope: 'GLOBAL' };
+
+      await service.updateGlobal('user-1', dto.id, { disabled: true });
+      expect(activity.record).toHaveBeenLastCalledWith(expect.objectContaining({
+        payload: { ...payload, disabled: true },
+      }));
+      expect(audit.record).toHaveBeenLastCalledWith(expect.objectContaining({
+        summary: 'disabled DEPLOY_VALUE (LOW, GLOBAL)',
+      }));
+
+      await service.updateGlobal('user-1', dto.id, { disabled: false });
+      expect(activity.record).toHaveBeenLastCalledWith(expect.objectContaining({
+        payload: { ...payload, disabled: false },
+      }));
+      expect(audit.record).toHaveBeenLastCalledWith(expect.objectContaining({
+        summary: 'enabled DEPLOY_VALUE (LOW, GLOBAL)',
+      }));
+    });
+
+    it('keeps the plain summary and payload for a patch that leaves the state as it was', async () => {
+      const dto = await create();
+
+      await service.updateGlobal('user-1', dto.id, { disabled: false });
+
+      expect(activity.record.mock.lastCall?.[0].payload).not.toHaveProperty('disabled');
+      expect(audit.record).toHaveBeenLastCalledWith(expect.objectContaining({
+        summary: 'updated DEPLOY_VALUE (LOW, GLOBAL)',
+      }));
+    });
+
+    it('records a disable beside other changes as an update or a rotation', async () => {
+      const dto = await create();
+
+      await service.updateGlobal('user-1', dto.id, { disabled: true, deliveries: ['JOB_VARIABLE'] });
+      expect(activity.record.mock.lastCall?.[0].payload).toMatchObject({ disabled: true });
+      expect(audit.record).toHaveBeenLastCalledWith(expect.objectContaining({
+        summary: 'updated DEPLOY_VALUE (LOW, GLOBAL)',
+      }));
+
+      await service.updateGlobal('user-1', dto.id, { disabled: false, value: 'second-value' });
+      expect(activity.record.mock.lastCall?.[0].payload).toMatchObject({ disabled: false });
+      expect(audit.record).toHaveBeenLastCalledWith(expect.objectContaining({
+        summary: 'rotated DEPLOY_VALUE (LOW, GLOBAL)',
+      }));
     });
 
     it('rotates a disabled secret and leaves it disabled', async () => {
@@ -602,6 +717,7 @@ describe('SecretsService', () => {
       const status = await service.storeStatus();
 
       expect(status.stores[0]).toEqual({ id: 'bao', kind: 'memory', reachable: false, locked: false });
+      expect(warn.mock.calls).toEqual([['health check failed for secret store bao']]);
     });
 
     it('counts the rows of a level left on a previous store', async () => {
@@ -617,7 +733,7 @@ describe('SecretsService', () => {
   });
 
   describe('what leaves the service', () => {
-    it('never carries the value, and every activity payload has exactly four fields', async () => {
+    it('never carries the value, and every activity payload has the allowed fields only', async () => {
       const returned: unknown[] = [];
       const thrown: unknown[] = [];
 
@@ -649,7 +765,8 @@ describe('SecretsService', () => {
       expect(spoken).not.toContain(SENTINEL);
       expect(activity.record.mock.calls.length).toBeGreaterThanOrEqual(4);
       for (const [entry] of activity.record.mock.calls) {
-        expect(Object.keys(entry.payload).sort()).toEqual(['deliveries', 'level', 'name', 'scope']);
+        const toggled = 'disabled' in entry.payload ? ['disabled'] : [];
+        expect(Object.keys(entry.payload).sort()).toEqual(['deliveries', ...toggled, 'level', 'name', 'scope'].sort());
       }
     });
   });

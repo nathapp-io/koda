@@ -82,7 +82,7 @@ describe('parseSecretStoresConfig', () => {
     it.each<[string, unknown, string]>([
       ['a document that is not an object', [], INLINE],
       ['an unknown top-level field', { extra: 1 }, 'extra'],
-      ['stores that is not an object', { stores: [] }, 'stores'],
+      ['stores that is not an object', { stores: [] }, 'stores must be an object'],
       ['bindings that is not an object', { bindings: 'bao' }, 'bindings'],
       ['a store that is not an object', { stores: { bao: 'x' } }, 'stores.bao'],
       ['an unknown store field', withStore({ ...STORE, token: 'x' }), 'stores.bao.token'],
