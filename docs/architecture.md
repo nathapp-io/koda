@@ -102,6 +102,7 @@ Important architecture note:
 
 Key responsibilities:
 - expose project/ticket/comment/agent/label/KB commands
+- list stored secrets, metadata only (`koda secret list`)
 - resolve auth and project context from flags, env, global config, and local `.koda/config.json`
 - format output for humans and machine consumers
 - call only API-backed operations

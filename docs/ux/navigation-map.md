@@ -42,6 +42,7 @@
 /admin/fleet/runners            ← Admin: runner registry
 /admin/fleet/repos              ← Admin: repo registry
 /admin/fleet/budgets            ← Admin: budget policies
+/admin/fleet/secrets            ← Admin: secret stores and instance-wide secrets
 /admin/approval-policies        ← Admin: global approval policies
 /admin/fleet/analytics          ← Admin: fleet analytics
 ```
