@@ -76,6 +76,21 @@ export function jobVariableNameProblem(name: string): 'shape' | 'reserved' | nul
 /** The most one job may receive: variables, and the bytes of all of them together. */
 export const JOB_VARIABLE_LIMITS = { perJob: 64, totalBytes: 262_144 } as const;
 
+/**
+ * The most rows one scope's read takes. A name is unique within each of the three scopes, so a read that
+ * reaches this holds more names than one job may receive.
+ */
+export const DELIVERABLE_ROWS_MAX = JOB_VARIABLE_LIMITS.perJob * 3 + 1;
+
+/** The most scopes one availability read takes. */
+export const JOB_VARIABLE_SCOPES_MAX = 200;
+
+/** What a job's variables are resolved for: its project, and its repo when it has one. */
+export interface JobVariableScope {
+  projectId: string;
+  repoId: string | null;
+}
+
 /** A new store key for one version of a value; the random part keeps two writers apart. */
 export function newStoreKey(level: SecretLevel, secretId: string, version: number): string {
   return `${level.toLowerCase()}/${secretId}/${version}-${randomBytes(4).toString('hex')}`;
@@ -154,6 +169,18 @@ export interface ISecretRepository {
   listGlobal(page: IPageOption): Promise<IPageResult<Secret>>;
   /** One bounded page of a project's own scopes: its PROJECT rows and the REPO rows of its repos. */
   listForProject(projectId: string, page: IPageOption): Promise<IPageResult<Secret>>;
+  /**
+   * The enabled LOW job-variable rows of the GLOBAL, project and repo scopes, by name then id, at most
+   * `DELIVERABLE_ROWS_MAX` of them. Empty when the project is deleted or unknown.
+   */
+  listDeliverable(scope: JobVariableScope): Promise<Secret[]>;
+  /**
+   * The names `listDeliverable` would answer for each scope, read at once for at most
+   * `JOB_VARIABLE_SCOPES_MAX` of them. A scope of a deleted or unknown project has no entry.
+   */
+  listDeliverableNames(
+    scopes: ReadonlyArray<JobVariableScope>,
+  ): Promise<Array<{ scope: JobVariableScope; names: string[] }>>;
   /** Throws P2002 on a duplicate (scopeKey, name). */
   insert(data: NewSecret): Promise<Secret>;
   /**

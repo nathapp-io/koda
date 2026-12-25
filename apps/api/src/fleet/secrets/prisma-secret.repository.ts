@@ -12,10 +12,12 @@ import { isRecordNotFound } from '../../common/utils/prisma-errors';
 import type { SecretLevel } from '../../config/secret-stores.config';
 import { GLOBAL_SCOPE_KEY, scopeKeyFor } from '../provider-credentials/provider-credential.domain';
 import {
+  DELIVERABLE_ROWS_MAX,
   REPO_VALUE_REFS_MAX,
   SECRET_DELIVERIES,
   SECRET_PAGE_SIZE_MAX,
   type ISecretRepository,
+  type JobVariableScope,
   type NewSecret,
   type Secret,
   type SecretDelivery,
@@ -26,6 +28,18 @@ import {
 
 /** Names repeat across a project's scopes, so `id` is what keeps a page boundary stable. */
 const SECRET_ORDER_BY: Prisma.SecretOrderByWithRelationInput[] = [{ name: 'asc' }, { id: 'asc' }];
+
+/** A row `s` a job may receive as a variable, wherever its scope is. */
+const DELIVERABLE = Prisma.sql`s."disabledAt" IS NULL AND s.level = 'LOW' AND s.deliveries @> '["JOB_VARIABLE"]'::jsonb`;
+
+/** The `scopeKey`s whose rows a scope receives. */
+function scopeKeysOf({ projectId, repoId }: JobVariableScope): string[] {
+  return [
+    GLOBAL_SCOPE_KEY,
+    scopeKeyFor({ scope: 'PROJECT', projectId, repoId: null }),
+    ...(repoId === null ? [] : [scopeKeyFor({ scope: 'REPO', projectId, repoId })]),
+  ];
+}
 
 /** `scopeKeyFor` words its refusal for provider keys, so a secret is checked here first. */
 function assertScopeColumns(scope: SecretScope, projectId?: string | null, repoId?: string | null): void {
@@ -122,6 +136,38 @@ export class PrismaSecretRepository
       { where, orderBy: SECRET_ORDER_BY },
     );
     return rows.remap((row: SecretRow) => this.toDomain(row));
+  }
+
+  async listDeliverable(scope: JobVariableScope): Promise<Secret[]> {
+    const rows = await this.prisma.client.$queryRaw<SecretRow[]>(Prisma.sql`
+      SELECT s.* FROM "Secret" s
+      WHERE ${DELIVERABLE} AND s."scopeKey" IN (${Prisma.join(scopeKeysOf(scope))})
+        AND EXISTS (SELECT 1 FROM "Project" p WHERE p.id = ${scope.projectId} AND p."deletedAt" IS NULL)
+      ORDER BY s.name, s.id LIMIT ${DELIVERABLE_ROWS_MAX}
+    `);
+    return rows.map((row) => this.toDomain(row));
+  }
+
+  async listDeliverableNames(
+    scopes: ReadonlyArray<JobVariableScope>,
+  ): Promise<Array<{ scope: JobVariableScope; names: string[] }>> {
+    if (scopes.length === 0) return [];
+    const projectIds = [...new Set(scopes.map((scope) => scope.projectId))];
+    const scopeKeys = [...new Set(scopes.flatMap(scopeKeysOf))];
+    // One statement: a `live` row per project that is not deleted, and the names held under each scope key.
+    const rows = await this.prisma.client.$queryRaw<{ bucket: string; names: string[] }[]>(Prisma.sql`
+      SELECT 'live:' || p.id AS bucket, ARRAY[]::text[] AS names FROM "Project" p
+      WHERE p.id IN (${Prisma.join(projectIds)}) AND p."deletedAt" IS NULL
+      UNION ALL
+      SELECT s."scopeKey" AS bucket, (array_agg(s.name ORDER BY s.name, s.id))[1:${DELIVERABLE_ROWS_MAX}::int] AS names
+      FROM "Secret" s
+      WHERE ${DELIVERABLE} AND s."scopeKey" IN (${Prisma.join(scopeKeys)})
+      GROUP BY s."scopeKey"
+    `);
+    const byBucket = new Map(rows.map((row) => [row.bucket, row.names]));
+    return scopes
+      .filter((scope) => byBucket.has(`live:${scope.projectId}`))
+      .map((scope) => ({ scope, names: scopeKeysOf(scope).flatMap((key) => byBucket.get(key) ?? []) }));
   }
 
   async insert(data: NewSecret): Promise<Secret> {
