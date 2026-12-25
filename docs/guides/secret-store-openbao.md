@@ -35,7 +35,25 @@ gone, including those in every snapshot.
 - This version accepts values at the `low` and `standard` levels. The `high` level cannot be bound, so creating a
   `high` secret answers 503.
 - This version stores and manages secrets through the API only: there is no web page and no CLI command yet.
-- No job receives a value yet, so a `JOB_VARIABLE` secret is not delivered anywhere in this version.
+- A `low` secret with the `JOB_VARIABLE` delivery reaches RUN and AGENT jobs, and the fix step of a FIX job. PLAN and
+  REVIEW jobs, the review step of a FIX job, and config jobs receive none. Thread sessions do not receive them yet.
+- A job gets the enabled secrets of its repository, its project and the global scope. For one name, the repository's
+  secret wins over the project's, and the project's over the global one. A job of a deleted project gets none.
+- A job gets every variable in its scope or none: at most 64 variables and 256 KiB (262,144 bytes) of values.
+- Each variable is set in the environment of the nax process the runner starts. By default nax removes some names from
+  the commands it runs (`quality.stripEnvVars`, which includes `NPM_TOKEN`, `ANTHROPIC_API_KEY` and
+  `OPENAI_API_KEY`), so a secret with such a name is set but may not reach the agent's commands. This is nax
+  configuration, which a repository can change.
+- The agent can read these values, by design: that is what the `low` level means.
+- Names koda sets itself, or that could make a loader, shell, git, forge CLI or runtime run code, redirect traffic or
+  change which certificates are trusted, are refused for `JOB_VARIABLE` (`KODA_API_KEY` is allowed). Creating such a
+  secret fails validation on `deliveries`.
+- The runner asks for the values at each start that needs them, and koda never uses a remembered value. If the store is
+  down or locked, the job fails at that start and shows the reason.
+- Hand-outs are recorded in the activity feed as `secret.issued`, once for each job, secret and version, with the name
+  and never the value.
+- A job with variables in scope is placed only on a runner that reports it can deliver them. An older runner is not
+  given such jobs until it is updated.
 - A deleted project's secrets can no longer be reached through koda. Delete a project's secrets before deleting the
   project.
 
@@ -418,6 +436,7 @@ koda never falls back to a remembered value.
 | Situation | What koda answers |
 |---|---|
 | Server down, unreachable, sealed, or the token refused | Creating or rotating a secret: 503 `fleet.secrets.storeUnavailable` |
+| Starting a job with variables in scope while their store is down, unreachable or locked, or refuses the token | The job fails: `spawn failed: job variables: secret store unavailable`. For the fix step of a FIX job, after the review step has run: `fix spawn failed: job variables: secret store unavailable` |
 | Level bound to no store (including `high`) | 503 `fleet.secrets.levelUnbound` |
 | Server down or unreachable | `GET /api/fleet/secret-stores`: `reachable: false` |
 | Server sealed ("locked") | `reachable: true`, `locked: true` |
