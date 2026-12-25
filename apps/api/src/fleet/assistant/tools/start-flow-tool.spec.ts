@@ -122,6 +122,8 @@ interface HarnessOptions {
   liveRepoIds?: readonly string[];
   /** The flows `FleetFlowBundleService.start` answers. */
   started?: unknown;
+  /** The repositories `FlowRepoReadiness.findUnready` names. */
+  unready?: readonly string[];
 }
 
 /** The tool over its three collaborators, with every call spied. */
@@ -134,14 +136,16 @@ function harness(options: HarnessOptions = {}) {
   const findById = vi.fn(async (id: string) => ({
     id, permissionKey: 'fleet.flow.start', createdAt: REQUEST_CREATED_AT, status: 'approved',
   }));
+  const findUnready = vi.fn(async () => [...(options.unready ?? [])]);
   const tool = startFlowTool(
     { get } as unknown as ThreadsService,
     { findLive, start } as unknown as FleetFlowBundleService,
     { findById } as unknown as ApprovalRequestQueries,
     { findIdentity: vi.fn(async (id: string) => (id === 'r1' ? { provider: 'github', owner: 'acme', name: 'app' } : id === 'r2' ? { provider: 'github', owner: 'acme', name: 'lib' } : null)) },
+    { findUnready },
   );
   const context: ToolContext = { ...ctx, can: async () => options.allowed ?? true };
-  return { tool, context, get, findLive, start, findById, thread };
+  return { tool, context, get, findLive, start, findById, findUnready, thread };
 }
 
 /** The tool's raw preview result; fails loudly when a write tool declares none. */
@@ -432,6 +436,17 @@ describe('koda_start_flow preview (US-008)', () => {
 
     expect(failure.reason).toBe('busy');
     expect(failure.refusalText).toContain('acme/lib');
+  });
+
+  it('refuses a repository whose default branch is not protected, naming it and what to do', async () => {
+    const { tool, context, findUnready } = harness({ unready: ['acme/lib (main)'] });
+
+    const failure = await previewFailure(tool, context, {});
+
+    expect(findUnready).toHaveBeenCalledWith('p-web', ['r1', 'r2']);
+    expect(failure.reason).toBe('branch_unprotected');
+    expect(failure.refusalText).toContain('acme/lib (main)');
+    expect(failure.refusalText).toContain('allow fixes on an unprotected branch');
   });
 
   it('AC-12: refuses a caller that does not hold fleet.flow.create', async () => {

@@ -1,3 +1,4 @@
+import type { MockInstance } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import request from 'supertest';
@@ -8,6 +9,8 @@ import { ApprovalRequestQueries } from '../../../src/approvals/approval-request.
 import { startFlowTool } from '../../../src/fleet/assistant/tools/start-flow-tool';
 import type { ToolContext } from '../../../src/fleet/assistant/assistant-tool.types';
 import { FleetFlowBundleService } from '../../../src/fleet/flows/fleet-flow-bundle.service';
+import { FlowRepoReadiness } from '../../../src/fleet/flows/flow-repo-readiness.service';
+import { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
 import { mockSetOf } from '../../../src/fleet/mocks/mock-set';
 import { FleetReposService } from '../../../src/fleet/repos/fleet-repos.service';
 import { ThreadsService } from '../../../src/fleet/threads/threads.service';
@@ -84,6 +87,19 @@ describeDb('POST /projects/:slug/threads/:id/flow-bundles', () => {
     .set({ Authorization: `Bearer ${token}` })
     .send(payload as object);
 
+  const startTool = () => startFlowTool(
+    app.get(ThreadsService, { strict: false }),
+    app.get(FleetFlowBundleService, { strict: false }),
+    app.get(ApprovalRequestQueries, { strict: false }),
+    app.get(FleetReposService, { strict: false }),
+    app.get(FlowRepoReadiness, { strict: false }),
+  );
+  const toolContext = (threadId: string) => ({
+    projectId: world.projectId, projectSlug: SLUG,
+    actor: { id: world.ids.root, actorType: 'user', email: 'root@koda.test', role: 'ADMIN' },
+    threadId, jobId: null, now: new Date(), data: (text: string) => text, can: async () => true,
+  } as unknown as ToolContext);
+
   const flowRows = (threadId: string) => db.fleetFlow.findMany({ where: { threadId } });
 
   beforeAll(async () => {
@@ -155,24 +171,53 @@ describeDb('POST /projects/:slug/threads/:id/flow-bundles', () => {
       where: { threadId_repoId: { threadId, repoId: r2 } },
       data: { removedAt: new Date('2026-10-17T00:00:00.000Z'), removedReason: 'pr_done' },
     });
-    const tool = startFlowTool(
-      app.get(ThreadsService, { strict: false }),
-      app.get(FleetFlowBundleService, { strict: false }),
-      app.get(ApprovalRequestQueries, { strict: false }),
-      app.get(FleetReposService, { strict: false }),
-    );
-    const ctx = {
-      projectId: world.projectId, projectSlug: SLUG,
-      actor: { id: world.ids.root, actorType: 'user', email: 'root@koda.test', role: 'ADMIN' },
-      threadId, jobId: null, now: new Date(), data: (text: string) => text, can: async () => true,
-    } as unknown as ToolContext;
 
-    const preview = await tool.preview?.(ctx, {}) as { text: string; proposal: { repos: Array<{ repoId: string }> } } | undefined;
+    const preview = await startTool().preview?.(toolContext(threadId), {}) as { text: string; proposal: { repos: Array<{ repoId: string }> } } | undefined;
 
     expect(preview?.proposal.repos.map((pin) => pin.repoId)).toEqual([r1]);
     expect(preview?.text).toContain('acme/bundle-one');
     expect(preview?.text).not.toContain('acme/bundle-two');
     expect(await flowRows(threadId)).toEqual([]);
+  });
+
+  describe('a default branch that is not protected', () => {
+    let isProtected: MockInstance<GitHubAppClient['isBranchProtected']>;
+
+    beforeEach(async () => {
+      const github = app.get(GitHubAppClient, { strict: false });
+      vi.spyOn(github, 'mintReadOnlyToken').mockResolvedValue({ token: 'read-secret', expiresAt: new Date() });
+      isProtected = vi.spyOn(github, 'isBranchProtected').mockImplementation(async (_token, _owner, name) => name !== 'bundle-two');
+      await db.fleetRepo.updateMany({ where: { id: { in: [r1, r2] } }, data: { githubInstallationId: 77n } });
+    });
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      await db.fleetRepo.updateMany({ where: { id: { in: [r1, r2] } }, data: { githubInstallationId: null } });
+    });
+
+    it('refuses the whole bundle for a person and for an agent, naming the failing repository only', async () => {
+      const threadId = await projectThread();
+      for (const token of [world.tokens.root, agent.apiKey]) {
+        refusal(await post(threadId, token).expect(409), 'fleet.flows.branchUnprotected.409', { repos: 'acme/bundle-two (main)' });
+      }
+      expect(await flowRows(threadId)).toEqual([]);
+      expect(await db.approvalRequest.count()).toBe(0);
+    });
+
+    it('koda_start_flow refuses in its preview', async () => {
+      const threadId = await projectThread();
+      await expect(startTool().preview?.(toolContext(threadId), {})).rejects.toMatchObject({
+        reason: 'branch_unprotected', detail: expect.stringContaining('acme/bundle-two (main)'),
+      });
+      expect(await flowRows(threadId)).toEqual([]);
+      expect(await db.approvalRequest.count()).toBe(0);
+    });
+
+    it('starts both flows once every default branch is protected', async () => {
+      isProtected.mockResolvedValue(true);
+      const threadId = await projectThread();
+      await post(threadId, world.tokens.root).expect(201);
+      expect(await flowRows(threadId)).toHaveLength(2);
+    });
   });
 
   it('AC-2: the same call by an agent answers 202 with a fleet.flow.start request and creates no flow', async () => {

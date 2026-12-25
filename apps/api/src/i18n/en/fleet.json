@@ -78,6 +78,7 @@
     "handoffBranchMismatch": { "422": "The handoff PRD names another branch than the one handed over" },
     "handoffStoriesPending": { "422": "These stories of the handoff PRD are still pending: {storyIds}" },
     "handoffPrOpen": { "409": "A pull request is already open at this commit: {prNumber}" },
+    "branchUnprotected": { "409": "The default branch is not protected: {repos}. This flow could not finish, because its fix step would be refused. Protect the branch, or allow fixes on an unprotected default branch in the repository's settings." },
     "branchBusy": { "409": "A live flow already owns this branch: {flowId}" },
     "humanOnly": { "40003": "Only a human can set or clear a thread pre-approval" },
     "answerHumanOnly": { "40003": "Only a human can answer a flow's questions" },

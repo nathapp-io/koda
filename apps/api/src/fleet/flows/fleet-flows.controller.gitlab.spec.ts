@@ -1,4 +1,5 @@
 import { AppException } from '@nathapp/nestjs-common';
+import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { FleetFlowsController } from './fleet-flows.controller';
 import { RepoCheckException, type RepoCheckReason } from '../git-broker/repo-check.exception';
 import { FleetReposService } from '../repos/fleet-repos.service';
@@ -25,10 +26,11 @@ function setup(options: { installationId?: bigint | null; repo?: boolean; repos?
     listOpenMergeRequests: vi.fn().mockResolvedValue([]) };
   const github = { mintReadOnlyToken: vi.fn(), mintThreadReadToken: vi.fn(), getBranchHead: vi.fn(), getFile: vi.fn() };
   const gate = { run: vi.fn().mockResolvedValue({ status: 'pending', request: { id: 'create-ask' } }) };
+  const readiness = { assertReady: vi.fn().mockResolvedValue(undefined) };
   const controller = new FleetFlowsController(repos as never, projects as never, permissions as never, github as never,
-    gate as never, {} as never, credentials as never, gitlab as never);
+    gate as never, {} as never, credentials as never, gitlab as never, readiness as never);
   const principal = { actorType: 'agent', id: 'agent-1' } as const;
-  return { repo, repos, projects, permissions, credentials, gitlab, github, gate, principal,
+  return { repo, repos, projects, permissions, credentials, gitlab, github, gate, readiness, principal,
     send: (input: unknown = body) => controller.create(input, principal as never) };
 }
 
@@ -153,6 +155,15 @@ describe('FleetFlowsController GitLab handoff preflight', () => {
     expect(gitlab.listOpenMergeRequests).toHaveBeenCalledWith({ token: 'read-secret' }, 'grp/app');
     expect(gate.run).toHaveBeenCalledWith(expect.objectContaining({ variant: 'rest:fleet-nax-handoff-flow.create' }));
     expect(github.mintThreadReadToken).not.toHaveBeenCalled();
+  });
+
+  it('refuses a hand-over to a repository that is not ready, without opening the gate', async () => {
+    const { send, gitlab, gate, readiness } = setup();
+    gitlab.getFile.mockResolvedValue({ content: prd('feat/handoff-x') });
+    readiness.assertReady.mockRejectedValue(new ConflictAppException({ repos: 'grp/app (main)' }, 'fleet.flows.branchUnprotected'));
+    await refusal(send(handoffBody('feat/handoff-x')), 409, 'fleet.flows.branchUnprotected', { repos: 'grp/app (main)' });
+    expect(readiness.assertReady).toHaveBeenCalledWith('project-1', ['repo-1']);
+    expect(gate.run).not.toHaveBeenCalled();
   });
 
   it('AC-2: refuses a handoff on the default branch with 400 before any read', async () => {

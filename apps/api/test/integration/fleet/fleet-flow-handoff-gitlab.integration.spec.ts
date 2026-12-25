@@ -57,19 +57,20 @@ describeIntegration('GitLab nax handoff flow entry (PG)', () => {
    * merge requests of the project. The credential is the repo's own read token, so the stub sees it
    * in the access it is handed.
    */
-  const withGitLab = (options: { head?: string; prd?: string | null; mergeRequests?: OpenPullRequest[] } = {}) => {
+  const withGitLab = (options: { head?: string; prd?: string | null; mergeRequests?: OpenPullRequest[]; canPush?: boolean } = {}) => {
     const gitlab = app.get(GitLabAccessChecker);
     const head = vi.spyOn(gitlab, 'getBranchHead');
     const file = vi.spyOn(gitlab, 'getFile');
     const list = vi.spyOn(gitlab, 'listOpenMergeRequests');
+    const pushState = vi.spyOn(gitlab, 'getBranchPushState').mockResolvedValue({ protected: true, canPush: options.canPush ?? false });
     head.mockResolvedValue(options.head ?? headSha);
     file.mockImplementation(async () => options.prd === null
       ? null
       : { sha: 'prd-sha', size: 8, content: Buffer.from(options.prd ?? JSON.stringify({ branchName: currentBranch, userStories: [] })) });
     list.mockResolvedValue(options.mergeRequests ?? []);
     return {
-      head, file, list,
-      restore: () => { head.mockRestore(); file.mockRestore(); list.mockRestore(); },
+      head, file, list, pushState,
+      restore: () => { head.mockRestore(); file.mockRestore(); list.mockRestore(); pushState.mockRestore(); },
     };
   };
 
@@ -160,6 +161,19 @@ describeIntegration('GitLab nax handoff flow entry (PG)', () => {
       const response = await post(handoffBody(currentBranch)).expect(409);
       refusal(response, 'fleet.flows.handoffPrOpen.409', { prNumber: 9 });
       expect(await flowsOn(currentBranch)).toBe(0);
+    } finally { gitlab.restore(); }
+  });
+
+  it('refuses a handoff when the write credential can push to the default branch', async () => {
+    currentBranch = 'feat/handoff-gitlab-unprotected';
+    const gitlab = withGitLab({ canPush: true });
+    const asks = await db.approvalRequest.count();
+    try {
+      const response = await post(handoffBody(currentBranch)).expect(409);
+      refusal(response, 'fleet.flows.branchUnprotected.409', { repos: 'grp/app (main)' });
+      expect(gitlab.pushState).toHaveBeenCalledWith(expect.objectContaining({ token: 'glpat-write' }), 'main');
+      expect(await flowsOn(currentBranch)).toBe(0);
+      expect(await db.approvalRequest.count()).toBe(asks);
     } finally { gitlab.restore(); }
   });
 

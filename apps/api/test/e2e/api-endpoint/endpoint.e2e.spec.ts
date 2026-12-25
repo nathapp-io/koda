@@ -4861,6 +4861,7 @@ describeIntegration('API Integration Tests', () => {
       githubSpies = [
         vi.spyOn(github, 'mintInstallationToken').mockResolvedValue({ token: 't', expiresAt: new Date(Date.now() + 3_600_000) }),
         vi.spyOn(github, 'getBranchHead').mockResolvedValue('e2e0000aaaa'),
+        vi.spyOn(github, 'isBranchProtected').mockResolvedValue(true),
         vi.spyOn(github, 'getFile').mockResolvedValue(null),
       ];
     });
@@ -6155,9 +6156,11 @@ describeIntegration('API Integration Tests', () => {
           expect(features).toHaveLength(1);
           expect(features[0]).toMatchObject({ feature: handoffFeature, specPath: `.nax/features/${handoffFeature}/spec.md`, dependsOn: [], handoff: true });
 
-          // AC-3: the handoff form mints the thread read token, never the read-only one.
+          // AC-3: the handoff form lists with the thread read token; the read-only one, which cannot list, only
+          // answers the default branch check before the start.
           expect(forge.mintThread).toHaveBeenCalledWith(BigInt(77), 'threads-app');
-          expect(forge.mintReadOnly).not.toHaveBeenCalled();
+          expect(forge.list).toHaveBeenCalledWith('handoff-read-token', 'acme', 'threads-app');
+          expect(forge.mintReadOnly).toHaveBeenCalledOnce();
 
           // AC-4: the stored record never reaches the response body.
           for (const feature of flow.features) expect(feature).not.toHaveProperty('handoffRecord');

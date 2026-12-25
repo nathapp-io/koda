@@ -34,6 +34,7 @@ import { FleetFlowAdvanceService } from './fleet-flow-advance.service';
 import { FleetFlowCallsService } from './fleet-flow-calls.service';
 import { FlowRetryFactsService } from './flow-retry-facts.service';
 import { FlowRetryService } from './flow-retry.service';
+import { FlowRepoReadiness } from './flow-repo-readiness.service';
 import { FlowMockRefsService } from './flow-mock-refs.service';
 import { FleetFlowTicker } from './fleet-flow.ticker';
 import { OutboxModule } from '../../outbox/outbox.module';
@@ -61,12 +62,13 @@ import { FleetFlowStopTicketSubscriber } from './fleet-flow-stop-ticket.subscrib
     FleetFlowAdvanceService,
     FleetFlowCallsService,
     FlowMockRefsService,
+    FlowRepoReadiness,
     FlowRetryFactsService,
     FlowRetryService,
     FleetFlowTicker,
     FleetFlowStopTicketSubscriber,
   ],
-  exports: [FleetFlowsService, FleetFlowBundleService],
+  exports: [FleetFlowsService, FleetFlowBundleService, FlowRepoReadiness],
 })
 export class FlowsModule implements OnModuleInit {
   constructor(private readonly registry: ApprovalCommandRegistry, private readonly start: FleetFlowStartCommand) {}

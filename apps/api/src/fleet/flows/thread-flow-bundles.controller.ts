@@ -10,7 +10,8 @@ import { CurrentProject } from '../../projects/current-project.decorator';
 import type { ProjectContext } from '../../projects/project-context';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import { FleetFlowDto } from './dto/fleet-flow.dto';
-import { THREAD_FLOW_BUNDLE_VARIANT } from './fleet-flow-bundle.command';
+import { parseFlowBundleInput, THREAD_FLOW_BUNDLE_VARIANT } from './fleet-flow-bundle.command';
+import { FlowRepoReadiness } from './flow-repo-readiness.service';
 import type { StartedFlowBundle } from './fleet-flow-bundle.service';
 
 /** The lowercase hex 40-character commit hash the parser accepts for a bundle pin's `specSha` (branch fix M2). */
@@ -31,7 +32,10 @@ const SPEC_SHA_PATTERN = '^[a-f0-9]{40}$';
 @Controller('projects/:slug/threads/:id/flow-bundles')
 @UseGuards(ProjectMembershipGuard, RequiresGuard)
 export class ThreadFlowBundlesController {
-  constructor(private readonly routeGate: ApprovalRouteGate) {}
+  constructor(
+    private readonly routeGate: ApprovalRouteGate,
+    private readonly readiness: FlowRepoReadiness,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -44,12 +48,15 @@ export class ThreadFlowBundlesController {
   @ApiResponse({ status: 400, description: 'Invalid flow bundle input' })
   @ApiResponse({ status: 403, description: 'fleet.flow.create or fleet.flow.start is missing' })
   @ApiResponse({ status: 404, description: 'threads.notFound' })
-  @ApiResponse({ status: 409, description: 'Thread is not eligible, a repository already carries a live flow, or a pin is stale' })
+  @ApiResponse({ status: 409, description: 'Thread is not eligible, a repository already carries a live flow, a pin is stale, or a default branch is not protected' })
   async create(
     @Param('id') id: string,
     @Body() body: unknown,
     @CurrentProject() project: ProjectContext,
   ) {
+    // Before the gate, so nobody is asked to approve a flow that could not finish.
+    const { repos } = parseFlowBundleInput(body);
+    await this.readiness.assertReady(project.project.id, repos.map((pin) => pin.repoId));
     const outcome = await this.routeGate.run<StartedFlowBundle>({
       key: 'fleet.flow.start', variant: THREAD_FLOW_BUNDLE_VARIANT, alsoKeys: ['fleet.flow.create'],
       projectId: project.project.id,
