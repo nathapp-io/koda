@@ -1,7 +1,7 @@
 /** Shared mounting helpers for the secrets screens' specs. */
 import { defineComponent, h, nextTick } from 'vue'
 import { loadSfc, webFile } from './mount-sfc'
-import type { Mounted } from './mount-sfc'
+import type { FakeNode, Mounted } from './mount-sfc'
 import { uiStubs } from './fleet-harness'
 
 const passThrough = (tag: string) => defineComponent({
@@ -20,6 +20,15 @@ export function secretUiStubs(): Record<string, unknown> {
     SelectValue: passThrough('select-value'),
     SelectContent: passThrough('select-content'),
     SelectItem: passThrough('select-item'),
+  }
+}
+
+/** The row menu imports these wrappers itself, so they are replaced by path rather than by name. */
+export function secretMenuAlias(): Record<string, unknown> {
+  const wrapper = (name: string) => ({ __esModule: true, default: passThrough(name) })
+  return {
+    '~/components/ui/dropdown-menu/DropdownMenuRadioGroup.vue': wrapper('dropdown-menu-radio-group'),
+    '~/components/ui/dropdown-menu/DropdownMenuRadioItem.vue': wrapper('dropdown-menu-radio-item'),
   }
 }
 
@@ -59,6 +68,33 @@ export async function select(app: Mounted, id: string, value: string): Promise<v
   const update = (props['onUpdate:modelValue'] ?? props['onUpdate:model-value']) as (next: string) => void
   update(value)
   await settle()
+}
+
+const menuContentOf = (node: FakeNode | null): FakeNode => {
+  if (!node) throw new Error('not inside a menu')
+  return node.props['data-stub'] === 'dropdown-menu-content' ? node : menuContentOf(node.parent)
+}
+
+/** What the menu holding this node does as it closes; says whether it was told to leave the focus alone. */
+export async function closeMenu(app: Mounted, id: string): Promise<boolean> {
+  let prevented = false
+  const handler = menuContentOf(required(app, id)).props.onCloseAutoFocus as (event: unknown) => void
+  handler({ preventDefault: () => { prevented = true } })
+  await settle()
+  return prevented
+}
+
+/** Chooses a menu item and lets its menu close, which is when the choice takes effect. */
+export async function pick(app: Mounted, id: string): Promise<void> {
+  const handler = required(app, id).props.onSelect as () => void
+  handler()
+  await closeMenu(app, id)
+}
+
+/** Chooses a place among a row's Move choices and lets the menu close. */
+export async function moveTo(app: Mounted, group: string, value: string): Promise<void> {
+  await select(app, group, value)
+  await closeMenu(app, group)
 }
 
 export async function submit(app: Mounted): Promise<void> {

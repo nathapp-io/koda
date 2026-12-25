@@ -5180,6 +5180,7 @@
     },
     "actionsColumn": "Actions",
     "actionLabels": {
+      "menu": "Actions for {name}",
       "rotate": "Rotate {name}",
       "enable": "Enable {name}",
       "disable": "Disable {name}",

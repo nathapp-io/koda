@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import SecretFormDialog from '~/components/secrets/SecretFormDialog.vue'
 import SecretTable from '~/components/secrets/SecretTable.vue'
 import { apiErrorText, extractErrorStatus } from '~/composables/useApi'
@@ -53,6 +53,9 @@ async function reload(page?: number): Promise<void> {
 }
 watch(canRead, (allowed) => { if (allowed) void reload() }, { immediate: true })
 
+/** The card's own button, where the focus goes when the row it was on has gone. */
+const ADD_ID = 'secrets-add'
+
 /** A write waiting for its proof. `run` is what holds a value, so dropping the write drops it. */
 interface Write {
   form?: 'add' | 'rotate'
@@ -60,7 +63,7 @@ interface Write {
   body: string
   confirmLabel: string
   done: string
-  /** The id of the row control that started it; the form's writes have none. */
+  /** The id of the menu button of the row it was started from; an added secret has none. */
   returnTo?: string
   run: (proof: IdentityProof) => Promise<unknown>
 }
@@ -105,7 +108,17 @@ async function prove(proof: IdentityProof): Promise<void> {
   drop()
   form.value = null
   toast.success(attempt.done)
+  await reloadKeepingFocus(attempt.returnTo)
+}
+
+/** The read can take away the row whose button holds the focus, which would leave it on the page itself. */
+async function reloadKeepingFocus(returnedTo: string | undefined): Promise<void> {
   await reload()
+  await nextTick()
+  const page = globalThis.document
+  if (!returnedTo || !page || page.getElementById(returnedTo)) return
+  if (page.activeElement && page.activeElement !== page.body) return
+  focusById(ADD_ID)
 }
 
 function refuse(attempt: Write, err: unknown): void {
@@ -122,19 +135,19 @@ function refuse(attempt: Write, err: unknown): void {
       toast.error(apiErrorText(err, t))
     }
     // The write may have been applied, or the row changed or gone under us: show what is there now.
-    void reload()
+    void reloadKeepingFocus(attempt.returnTo)
   }
 }
 
 /**
  * The proof dialog is closing. A form still open takes the focus at its value field, a row action gives it back
- * to its control; otherwise the dialog is left to place it.
+ * to its menu button, or to the Add button when the row has gone; otherwise the dialog is left to place it.
  */
 function placeFocus(event: Event): void {
   if (form.value) {
     if (!formDialog.value) return
     formDialog.value.focusValue()
-  } else if (!returnTo || !focusById(returnTo)) return
+  } else if (!returnTo || !(focusById(returnTo) || focusById(ADD_ID))) return
   event.preventDefault()
 }
 
@@ -153,6 +166,7 @@ function submit(input: SecretInput | { value: string }): void {
       body: t('secrets.proof.rotate.body', { name: open.row.name }),
       confirmLabel: t('secrets.actions.rotate'),
       done: t('secrets.toast.rotated'),
+      returnTo: actionsOf(open.row),
       run: (proof) => rotate(open.row.id, input.value, proof),
     })
   } else {
@@ -168,6 +182,8 @@ function submit(input: SecretInput | { value: string }): void {
   }
 }
 
+const actionsOf = (row: SecretRow): string => `secret-actions-${row.id}`
+
 function toggle(row: SecretRow): void {
   const enable = row.disabled
   ask({
@@ -175,7 +191,7 @@ function toggle(row: SecretRow): void {
     body: enable ? t('secrets.proof.enable.body', { name: row.name }) : t('secrets.proof.disable.body', { name: row.name }),
     confirmLabel: enable ? t('secrets.actions.enable') : t('secrets.actions.disable'),
     done: enable ? t('secrets.toast.enabled') : t('secrets.toast.disabled'),
-    returnTo: `secret-toggle-${row.id}`,
+    returnTo: actionsOf(row),
     run: (proof) => setDisabled(row.id, !enable, proof),
   })
 }
@@ -188,7 +204,7 @@ function changeDelivery(row: SecretRow): void {
     body: off ? t('secrets.proof.deliverOff.body', { name: row.name }) : t('secrets.proof.deliverOn.body', { name: row.name }),
     confirmLabel: off ? t('secrets.actions.deliverOff') : t('secrets.actions.deliverOn'),
     done: off ? t('secrets.toast.deliveryOff') : t('secrets.toast.deliveryOn'),
-    returnTo: `secret-delivery-${row.id}`,
+    returnTo: actionsOf(row),
     run: (proof) => setDeliveries(row.id, next, proof),
   })
 }
@@ -200,7 +216,7 @@ function move(row: SecretRow, repoId: string | null): void {
     body: t('secrets.proof.move.body', { name: row.name, target }),
     confirmLabel: t('secrets.actions.move'),
     done: t('secrets.toast.moved'),
-    returnTo: `secret-move-trigger-${row.id}`,
+    returnTo: actionsOf(row),
     run: (proof) => moveToRepo(row.id, repoId, proof),
   })
 }
@@ -217,7 +233,7 @@ async function confirmDelete(row: SecretRow): Promise<void> {
     body: t('secrets.proof.delete.body', { name: row.name }),
     confirmLabel: t('secrets.actions.delete'),
     done: t('secrets.toast.deleted'),
-    returnTo: `secret-delete-${row.id}`,
+    returnTo: actionsOf(row),
     run: (proof) => remove(row.id, proof),
   })
 }
@@ -230,7 +246,7 @@ async function confirmDelete(row: SecretRow): Promise<void> {
         <h2 class="text-lg font-semibold">{{ isProject ? t('secrets.projectTitle') : t('secrets.globalTitle') }}</h2>
         <p class="text-sm text-muted-foreground">{{ isProject ? t('secrets.projectDescription') : t('secrets.globalDescription') }}</p>
       </div>
-      <Button v-if="canRead && !refused && can('create')" type="button" data-testid="secrets-add" @click="openForm({ mode: 'add' })">{{ t('secrets.add') }}</Button>
+      <Button v-if="canRead && !refused && can('create')" type="button" :id="ADD_ID" data-testid="secrets-add" @click="openForm({ mode: 'add' })">{{ t('secrets.add') }}</Button>
     </header>
 
     <div v-if="permissionsPending || (canRead && (!settled || (pending && secrets.length === 0)))" class="text-sm text-muted-foreground" data-testid="secrets-loading">{{ t('common.loading') }}</div>

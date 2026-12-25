@@ -6,7 +6,7 @@ import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, i18nStub, toastRecorder } from '../helpers/fleet-harness'
 import { globalPermissionsStub, projectPermissionsStub } from '../helpers/permission-nav'
-import { byId, check, click, secretUiStubs, select, settle, submit, type, valueOf, textOfId } from '../helpers/secrets-harness'
+import { byId, check, click, closeMenu, moveTo, pick, secretMenuAlias, secretUiStubs, select, settle, submit, type, valueOf, textOfId } from '../helpers/secrets-harness'
 import * as apiModule from '../../composables/useApi'
 
 const SENTINEL = 'sentinel-secret-value'
@@ -69,7 +69,7 @@ async function mountCard(keys: readonly string[] = ALL, props: Record<string, un
   const app = mountSfc(webFile('components', 'SettingsSecretsCard.vue'), {
     props: { scope: { kind: 'project', slug: 'web' }, repos, ...props },
     components: { ...secretUiStubs(), IdentityProofDialog: Proof },
-    alias: { '~/composables/useApi': apiModule },
+    alias: { '~/composables/useApi': apiModule, ...secretMenuAlias() },
     globals: {
       useApi: () => ({ $api: { get, post, patch, delete: remove } }),
       useI18n: () => i18nStub(),
@@ -91,7 +91,7 @@ async function addSecret(app: Mounted): Promise<void> {
 }
 
 async function rotateSecret(app: Mounted): Promise<void> {
-  await click(app, 'secret-rotate-s1')
+  await pick(app, 'secret-rotate-s1')
   await type(app, 'secret-form-value', SENTINEL)
   await submit(app)
 }
@@ -208,7 +208,7 @@ describe('the list', () => {
     remove.mockImplementation(async () => { gone = true })
     const app = await mountCard()
     await click(app, 'secrets-next')
-    await click(app, 'secret-delete-s4')
+    await pick(app, 'secret-delete-s4')
     await prove(app)
     expect(byId(app, 'secret-row-s1')).toBeDefined()
     app.unmount()
@@ -234,7 +234,7 @@ describe('the low warning', () => {
     ['secret-rotate-s2', false],
   ])('%s shows it in the form: %s', async (id, shown) => {
     const app = await mountCard()
-    await click(app, id)
+    await pick(app, id)
     expect(textOfId(app, 'secret-form').includes('secrets.lowHint')).toBe(shown)
     app.unmount()
   })
@@ -245,6 +245,7 @@ describe('row controls are named after their secret', () => {
     const app = mountSfc(webFile('components', 'secrets', 'SecretTable.vue'), {
       props: { rows, repos, movable: true, canUpdate: true, canDelete: true, now: new Date() },
       components: secretUiStubs(),
+      alias: secretMenuAlias(),
       globals: { useI18n: () => enI18n() },
     })
     await settle()
@@ -252,12 +253,13 @@ describe('row controls are named after their secret', () => {
   }
 
   test.each([
+    ['secret-actions-s1', 'Actions for NPM_TOKEN'],
     ['secret-rotate-s1', 'Rotate NPM_TOKEN'],
     ['secret-toggle-s1', 'Disable NPM_TOKEN'],
     ['secret-toggle-s2', 'Enable DEPLOY_KEY'],
     ['secret-delivery-s1', 'Deliver NPM_TOKEN to jobs'],
     ['secret-delivery-s3', 'Stop delivering OLD_KEY to jobs'],
-    ['secret-move-trigger-s1', 'Move NPM_TOKEN'],
+    ['secret-move-s1', 'Move NPM_TOKEN'],
     ['secret-delete-s1', 'Delete NPM_TOKEN'],
   ])('%s is labelled %s', async (id, label) => {
     const app = await mountTable()
@@ -279,6 +281,7 @@ describe('the table test ids', () => {
     const app = mountSfc(webFile('components', 'secrets', 'SecretTable.vue'), {
       props: { rows, repos, movable: true, canUpdate: true, canDelete: true, now: new Date() },
       components: { ...secretUiStubs(), Table: loadSfc(webFile('components', 'ui', 'table', 'Table.vue'), {}, { '~/lib/utils': { cn: (...names: unknown[]) => names.filter(Boolean).join(' ') } }) },
+      alias: secretMenuAlias(),
       globals: { useI18n: () => enI18n() },
     })
     await settle()
@@ -291,8 +294,8 @@ describe('the table test ids', () => {
   })
 })
 
-describe('the move select', () => {
-  const choices = (app: Mounted, id: string) => app.find('[data-stub="select-item"]')
+describe('the move choices', () => {
+  const choices = (app: Mounted, id: string) => app.find('[data-stub="dropdown-menu-radio-item"]')
     .filter(node => isInside(node, byId(app, `secret-move-${id}`)))
     .map(node => [node.props.value, app.textOf(node).trim()])
   const isInside = (node: FakeNode, parent: FakeNode | undefined): boolean =>
@@ -311,15 +314,86 @@ describe('the move select', () => {
   })
 })
 
+describe('the row menu', () => {
+  const mountTable = async (props: Record<string, unknown> = {}) => {
+    const app = mountSfc(webFile('components', 'secrets', 'SecretTable.vue'), {
+      props: { rows, repos, movable: true, canUpdate: true, canDelete: true, now: new Date(), ...props },
+      components: secretUiStubs(),
+      alias: secretMenuAlias(),
+      globals: { useI18n: () => enI18n() },
+    })
+    await settle()
+    return app
+  }
+
+  test('there is no trigger for a person who may neither update nor delete', async () => {
+    const app = await mountTable({ canUpdate: false, canDelete: false })
+    for (const id of ['s1', 's2', 's3']) expect(byId(app, `secret-actions-${id}`)).toBeUndefined()
+    expect(app.find('[data-stub="dropdown-menu-content"]')).toEqual([])
+    app.unmount()
+  })
+
+  test.each([
+    ['secret-rotate-s1', 'rotate', 0],
+    ['secret-toggle-s2', 'toggle', 1],
+    ['secret-delivery-s3', 'delivery', 2],
+    ['secret-delete-s2', 'remove', 1],
+  ])('%s emits %s with its row, once the menu has closed', async (id, event, index) => {
+    const app = await mountTable()
+    ;(byId(app, id)?.props.onSelect as () => void)()
+    await settle()
+    expect(app.emitted()).toEqual([])
+    const trigger = byId(app, `secret-actions-${rows[index]?.id}`) as FakeNode
+    const emittedAtFocus: number[] = []
+    Object.assign(trigger, { focus: () => emittedAtFocus.push(app.emitted().length) })
+    expect(await closeMenu(app, id)).toBe(true)
+    expect(emittedAtFocus).toEqual([0])
+    expect(app.emitted()).toEqual([[rows[index]]])
+    expect(app.emitted(event)).toEqual([[rows[index]]])
+    app.unmount()
+  })
+
+  test('a menu closed without a choice keeps its own focus return and emits nothing', async () => {
+    const app = await mountTable()
+    expect(await closeMenu(app, 'secret-rotate-s1')).toBe(false)
+    expect(app.emitted()).toEqual([])
+    app.unmount()
+  })
+
+  test.each([
+    ['s1', 'project'],
+    ['s2', 'r1'],
+    ['s3', 'gone'],
+  ])('%s marks %s as its place, and choosing it emits nothing', async (id, current) => {
+    const app = await mountTable()
+    const props = byId(app, `secret-move-${id}`)?.props
+    expect(props?.['model-value'] ?? props?.modelValue).toBe(current)
+    expect(byId(app, `secret-move-${id}-${current}`)?.props.value).toBe(current)
+    await moveTo(app, `secret-move-${id}`, current)
+    expect(app.emitted()).toEqual([])
+    app.unmount()
+  })
+
+  test.each([
+    ['s1', 'r1', 0, 'r1'],
+    ['s2', 'project', 1, null],
+  ])('%s moving to %s emits the row and the place', async (id, choice, index, repoId) => {
+    const app = await mountTable()
+    await moveTo(app, `secret-move-${id}`, choice)
+    expect(app.emitted('move')).toEqual([[rows[index], repoId]])
+    app.unmount()
+  })
+})
+
 describe('permissions', () => {
   test.each([
     ['read only', ['project.secret.read'], []],
     ['create', ['project.secret.read', 'project.secret.create'], ['secrets-add']],
-    ['update', ['project.secret.read', 'project.secret.update'], ['secret-rotate-s1', 'secret-toggle-s1', 'secret-delivery-s1', 'secret-move-s1']],
-    ['delete', ['project.secret.read', 'project.secret.delete'], ['secret-delete-s1']],
+    ['update', ['project.secret.read', 'project.secret.update'], ['secret-actions-s1', 'secret-rotate-s1', 'secret-toggle-s1', 'secret-delivery-s1', 'secret-move-s1']],
+    ['delete', ['project.secret.read', 'project.secret.delete'], ['secret-actions-s1', 'secret-delete-s1']],
   ])('%s shows exactly its own controls', async (_name, keys, shown) => {
     const app = await mountCard(keys)
-    for (const id of ['secrets-add', 'secret-rotate-s1', 'secret-toggle-s1', 'secret-delivery-s1', 'secret-move-s1', 'secret-delete-s1']) {
+    for (const id of ['secrets-add', 'secret-actions-s1', 'secret-rotate-s1', 'secret-toggle-s1', 'secret-delivery-s1', 'secret-move-s1', 'secret-delete-s1']) {
       expect([id, byId(app, id) !== undefined]).toEqual([id, (shown as string[]).includes(id)])
     }
     app.unmount()
@@ -365,7 +439,7 @@ describe('writes', () => {
     ['secret-delivery-s3', `${PATH}/s3`, { deliveries: [] }, 'deliverOff', 'deliveryOff'],
   ])('%s goes through the proof dialog and reloads', async (id, path, fields, action, done) => {
     const app = await mountCard()
-    await click(app, id)
+    await pick(app, id)
     expect(patch).not.toHaveBeenCalled()
     expect(proof(app)?.props['data-body']).toBe(`secrets.proof.${action}.body`)
     const reads = listReads()
@@ -387,7 +461,7 @@ describe('writes', () => {
     ['secret-move-s2', 'project', 's2', { repoId: null }],
   ])('%s moves to %s', async (id, choice, secretId, fields) => {
     const app = await mountCard()
-    await select(app, id, choice)
+    await moveTo(app, id, choice)
     await prove(app)
     expect(patch).toHaveBeenCalledWith(`${PATH}/${secretId}`, { ...PROOF, ...fields })
     expect(toast.successes).toEqual(['secrets.toast.moved'])
@@ -398,7 +472,7 @@ describe('writes', () => {
     let answer: (ok: boolean) => void = () => undefined
     confirm.mockImplementation(() => new Promise<boolean>((resolve) => { answer = resolve }))
     const app = await mountCard()
-    await click(app, 'secret-delete-s1')
+    await pick(app, 'secret-delete-s1')
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'secrets.delete.title', destructive: true }))
     expect(proof(app)).toBeUndefined()
     answer(true)
@@ -414,7 +488,7 @@ describe('writes', () => {
   test('a declined delete asks for no proof', async () => {
     confirm.mockResolvedValue(false)
     const app = await mountCard()
-    await click(app, 'secret-delete-s1')
+    await pick(app, 'secret-delete-s1')
     expect(proof(app)).toBeUndefined()
     expect(remove).not.toHaveBeenCalled()
     app.unmount()
@@ -486,7 +560,7 @@ describe('refusals', () => {
     if (mode === 'add') {
       await click(app, 'secrets-add')
       await type(app, 'secret-form-name', 'NEW_TOKEN')
-    } else await click(app, 'secret-rotate-s1')
+    } else await pick(app, 'secret-rotate-s1')
     await submit(app)
     expect(textOfId(app, 'secret-form-value-error')).toBe('secrets.errors.valueRequired')
     expect(proof(app)).toBeUndefined()
@@ -534,7 +608,7 @@ describe('refusals', () => {
   test('an unanswered row action is a translated toast', async () => {
     patch.mockRejectedValueOnce(unanswered())
     const app = await mountCard()
-    await click(app, 'secret-toggle-s1')
+    await pick(app, 'secret-toggle-s1')
     await prove(app)
     expect(toast.errors).toEqual(['common.networkError'])
     app.unmount()
@@ -560,7 +634,7 @@ describe('refusals', () => {
     const app = await mountCard()
     const reads = listReads()
     get.mockResolvedValue(page(rows.slice(1)))
-    await click(app, 'secret-toggle-s1')
+    await pick(app, 'secret-toggle-s1')
     await prove(app)
     expect(toast.errors).toEqual(['Secret not found'])
     expect(listReads()).toBe(reads + 1)
@@ -571,7 +645,7 @@ describe('refusals', () => {
   test('a failed row action is a toast', async () => {
     patch.mockRejectedValueOnce(failure(503, 'The secret store is unavailable'))
     const app = await mountCard()
-    await click(app, 'secret-toggle-s1')
+    await pick(app, 'secret-toggle-s1')
     await prove(app)
     expect(proof(app)).toBeUndefined()
     expect(toast.errors).toEqual(['The secret store is unavailable'])
@@ -642,22 +716,59 @@ describe('focus after the proof dialog', () => {
     'secret-toggle-s1',
     'secret-delivery-s1',
     'secret-delete-s1',
-  ])('cancelling %s returns focus to that button', async (id) => {
+  ])('cancelling %s returns focus to the row\'s menu button', async (id) => {
     const app = await mountCard()
     const focused = trackFocus(app)
-    await click(app, id)
+    await pick(app, id)
     await closeProof(app)
-    expect(focused).toEqual([id])
+    expect(focused).toEqual(['secret-actions-s1'])
     expect(closings.map((event) => event.defaultPrevented)).toEqual([true])
     app.unmount()
   })
 
-  test('cancelling a move returns focus to the row\'s select', async () => {
+  test('cancelling a move returns focus to the row\'s menu button', async () => {
     const app = await mountCard()
     const focused = trackFocus(app)
-    await select(app, 'secret-move-s1', 'r1')
+    await moveTo(app, 'secret-move-s1', 'r1')
     await closeProof(app)
-    expect(focused).toEqual(['secret-move-trigger-s1'])
+    expect(focused).toEqual(['secret-actions-s1'])
+    app.unmount()
+  })
+
+  test('after a delete the focus goes to the Add secret button', async () => {
+    const app = await mountCard()
+    const focused = trackFocus(app)
+    await pick(app, 'secret-delete-s1')
+    get.mockResolvedValue(page(rows.slice(1)))
+    await prove(app)
+    expect(byId(app, 'secret-row-s1')).toBeUndefined()
+    expect(focused.at(-1)).toBe('secrets-add')
+    app.unmount()
+  })
+
+  test('rotating a secret that is gone ends on the Add secret button', async () => {
+    patch.mockRejectedValueOnce(failure(404, 'Secret not found'))
+    const app = await mountCard()
+    const focused = trackFocus(app)
+    await rotateSecret(app)
+    get.mockResolvedValue(page(rows.slice(1)))
+    await prove(app)
+    expect(focused.at(-1)).toBe('secrets-add')
+    app.unmount()
+  })
+
+  test('a row that has gone sends a cancelled action to the Add secret button', async () => {
+    patch.mockRejectedValueOnce(failure(403, 'Wrong password'))
+    const app = await mountCard()
+    const focused: string[] = []
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { getElementById: (id: string) => id === 'secrets-add' ? { focus: () => focused.push(id) } : null },
+    })
+    await pick(app, 'secret-toggle-s1')
+    await closeProof(app)
+    expect(focused).toEqual(['secrets-add'])
+    expect(closings.map((event) => event.defaultPrevented)).toEqual([true])
     app.unmount()
   })
 
@@ -665,7 +776,7 @@ describe('focus after the proof dialog', () => {
     patch.mockRejectedValueOnce(failure(404, 'Secret not found'))
     const app = await mountCard()
     Object.defineProperty(globalThis, 'document', { configurable: true, value: { getElementById: () => null } })
-    await click(app, 'secret-toggle-s1')
+    await pick(app, 'secret-toggle-s1')
     await prove(app)
     expect(closings.map((event) => event.defaultPrevented)).toEqual([false])
     app.unmount()
@@ -690,6 +801,7 @@ describe('locales', () => {
     ['components', 'SettingsSecretsCard.vue'],
     ['components', 'secrets', 'SecretFormDialog.vue'],
     ['components', 'secrets', 'SecretTable.vue'],
+    ['components', 'secrets', 'SecretRowMenu.vue'],
     ['pages', 'admin', 'fleet', 'secrets.vue'],
     ['pages', '[project]', 'settings.vue'],
   ]
