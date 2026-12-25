@@ -236,9 +236,10 @@ export function visibleStateReason(state: string, reason: string | null | undefi
 }
 
 /** D419: where an attention item leads; null renders the subject as plain text. */
-export function attentionLink(item: AttentionItem, scope: ScopeKind): string | null {
+export function attentionLink(item: AttentionItem, scope: ScopeKind, canReadSecrets = false): string | null {
   if (item.subjectType === 'runner') return scope === 'global' ? '/admin/fleet/runners' : null
-  if (item.subjectType === 'secret_store') return scope === 'global' ? '/admin/fleet/secrets' : null
+  // The secrets page needs its own permission; the dashboard's alone would lead to a no-access page.
+  if (item.subjectType === 'secret_store') return scope === 'global' && canReadSecrets ? '/admin/fleet/secrets' : null
   if (item.projectSlug === null) return null
   // P3b US-007: a job waiting on approvals opens the project's engine inbox, not the fleet one.
   if (item.kind === 'job_waiting_approval') return `/${item.projectSlug}/approvals`

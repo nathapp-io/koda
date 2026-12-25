@@ -199,7 +199,7 @@ describeIntegration('fleet dashboard API: a locked secret store (PG)', () => {
   it('shows the item on the global dashboard and never on a project dashboard', async () => {
     expect(await attention('/api/fleet/dashboard', 'root')).toEqual([expect.objectContaining({
       key: 'secret_store:bao', kind: 'secret_store_unavailable', severity: 'error', storeId: 'bao', state: 'locked',
-      levels: ['LOW', 'STANDARD'], since: expect.any(String),
+      levels: ['LOW', 'STANDARD'], since: null,
     })]);
     expect(await attention('/api/projects/web/fleet/dashboard', 'root')).toEqual([]);
   });

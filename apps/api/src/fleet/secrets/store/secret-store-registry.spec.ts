@@ -127,30 +127,55 @@ describe('healthSnapshot', () => {
     expect(second).toEqual(first);
   });
 
-  it('keeps since while the state lasts and clears it on recovery', async () => {
-    const { registry, health } = setup(DOWN);
-    await expect(registry.healthSnapshot(T0)).resolves.toMatchObject([{ since: T0 }]);
-    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ since: T0, checkedAt: at(past) }]);
-    health.mockResolvedValue(UP);
-    await expect(registry.healthSnapshot(at(2 * past))).resolves.toMatchObject([{ since: null }]);
+  it('leaves since unknown for a store that was already down when first seen, however long it stays', async () => {
+    const { registry } = setup(DOWN);
+    await expect(registry.healthSnapshot(T0)).resolves.toMatchObject([{ since: null }]);
+    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ since: null, checkedAt: at(past) }]);
+  });
+
+  it('dates an outage from the first down answer after a healthy one, keeps it, and clears it on recovery', async () => {
+    const { registry, health } = setup();
+    await registry.healthSnapshot(T0);
     health.mockResolvedValue(DOWN);
-    await expect(registry.healthSnapshot(at(3 * past))).resolves.toMatchObject([{ since: at(3 * past) }]);
+    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ since: at(past) }]);
+    await expect(registry.healthSnapshot(at(2 * past))).resolves.toMatchObject([{ since: at(past), checkedAt: at(2 * past) }]);
+    health.mockResolvedValue(UP);
+    await expect(registry.healthSnapshot(at(3 * past))).resolves.toMatchObject([{ since: null }]);
   });
 
   it('starts since again when the store goes from one non-healthy state to the other', async () => {
+    const { registry, health } = setup();
+    await registry.healthSnapshot(T0);
+    health.mockResolvedValue(DOWN);
+    await registry.healthSnapshot(at(past));
+    health.mockResolvedValue(LOCKED);
+    await expect(registry.healthSnapshot(at(2 * past))).resolves.toMatchObject([{ locked: true, since: at(2 * past) }]);
+  });
+
+  it('keeps since unknown across a change of state when the store was never seen healthy', async () => {
     const { registry, health } = setup(DOWN);
     await registry.healthSnapshot(T0);
     health.mockResolvedValue(LOCKED);
-    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ locked: true, since: at(past) }]);
+    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ locked: true, since: null }]);
+  });
+
+  it('continues an outage while the reported state stays locked, whatever reachable says', async () => {
+    const { registry, health } = setup();
+    await registry.healthSnapshot(T0);
+    health.mockResolvedValue(LOCKED);
+    await registry.healthSnapshot(at(past));
+    health.mockResolvedValue({ reachable: false, locked: true });
+    await expect(registry.healthSnapshot(at(2 * past))).resolves.toMatchObject([{ reachable: false, locked: true, since: at(past) }]);
   });
 
   it('counts a rejecting or throwing health() as unreachable, and checks again after the TTL', async () => {
     const { registry, health } = setup();
+    await registry.healthSnapshot(T0);
     health.mockRejectedValueOnce(new Error('boom'));
-    await expect(registry.healthSnapshot(T0)).resolves.toMatchObject([{ reachable: false, locked: false, since: T0 }]);
+    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ reachable: false, locked: false, since: at(past) }]);
     health.mockImplementationOnce(() => { throw new Error('boom'); });
-    await expect(registry.healthSnapshot(at(past))).resolves.toMatchObject([{ reachable: false, since: T0 }]);
-    await expect(registry.healthSnapshot(at(2 * past))).resolves.toMatchObject([{ reachable: true, since: null }]);
+    await expect(registry.healthSnapshot(at(2 * past))).resolves.toMatchObject([{ reachable: false, since: at(past) }]);
+    await expect(registry.healthSnapshot(at(3 * past))).resolves.toMatchObject([{ reachable: true, since: null }]);
   });
 });
 

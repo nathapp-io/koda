@@ -154,8 +154,10 @@ describe('a secret store that is unavailable', () => {
   })
 
   test('opens the admin secrets page in the admin scope', () => {
-    expect(attentionLink(store(), 'global')).toBe('/admin/fleet/secrets')
-    expect(attentionLink(store(), 'project')).toBeNull()
+    expect(attentionLink(store(), 'global', true)).toBe('/admin/fleet/secrets')
+    expect(attentionLink(store(), 'global', false)).toBeNull()
+    expect(attentionLink(store(), 'global')).toBeNull()
+    expect(attentionLink(store(), 'project', true)).toBeNull()
   })
 })
 

@@ -107,12 +107,23 @@ describe('FleetDashboardAttentionList (spec §4.2, D418, D419)', () => {
       key: 'secret_store:bao', kind: 'secret_store_unavailable', severity: 'error', subjectType: 'secret_store', subjectId: 'bao',
       subjectName: 'bao', projectSlug: null, since: '2026-10-05T11:50:00.000Z', storeId: 'bao', state, levels: ['LOW'],
     }
-    const app = mount('AttentionList.vue', { items: [store], generatedAt: GEN, now: NOW, scope: 'global' })
+    const app = mount('AttentionList.vue', { items: [store], generatedAt: GEN, now: NOW, scope: 'global', canReadSecrets: true })
     const [link] = byId(app, 'fleet-dashboard-attention-link')
     expect(link.props.to).toBe('/admin/fleet/secrets')
     expect(app.textOf(link)).toBe(title)
     expect(app.textOf(byId(app, 'fleet-dashboard-attention-summary')[0])).toBe('Jobs that need its secrets fail at start until it is back.')
     expect(app.textOf(byId(app, 'fleet-dashboard-attention-detail')[0])).toBe('Levels: Low')
+  })
+
+  it('a secret store whose outage start is unknown shows no age, and no link without the secrets permission', () => {
+    const store: AttentionItem = {
+      key: 'secret_store:bao', kind: 'secret_store_unavailable', severity: 'error', subjectType: 'secret_store', subjectId: 'bao',
+      subjectName: 'bao', projectSlug: null, since: null, storeId: 'bao', state: 'locked', levels: ['LOW'],
+    }
+    const app = mount('AttentionList.vue', { items: [store], generatedAt: GEN, now: NOW, scope: 'global' })
+    expect(byId(app, 'fleet-dashboard-attention-link')).toHaveLength(0)
+    expect(app.textOf(byId(app, 'fleet-dashboard-attention-item')[0])).toContain('Secret store bao is locked')
+    expect(app.textOf(byId(app, 'fleet-dashboard-attention-item')[0])).not.toMatch(/ago|since/i)
   })
 
   it('an empty list says All clear', () => {

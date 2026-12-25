@@ -211,11 +211,12 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
   });
 
   it('still answers, with one warning by error name, when the health read throws', async () => {
-    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    // The global test set-up already spies on the logger: clear it, and leave it installed for other files.
+    const warn = vi.mocked(Logger.prototype.warn);
+    warn.mockClear();
     const healthSnapshot = vi.fn(async () => { throw new TypeError('https://bao.internal refused'); });
     const view = await dashboard(lockedStores(healthSnapshot)).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(view.attention).toEqual([]);
     expect(warn.mock.calls).toEqual([['secret store health could not be read: TypeError']]);
-    warn.mockRestore();
   });
 });

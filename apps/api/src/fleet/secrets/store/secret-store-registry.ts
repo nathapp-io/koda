@@ -23,7 +23,10 @@ export interface SecretStoreHealthSnapshot {
   reachable: boolean;
   locked: boolean;
   checkedAt: Date;
-  /** When the store was first seen locked, or unreachable, without interruption; null while healthy. */
+  /**
+   * When the store was first seen locked, or unreachable, without interruption; null while healthy, and when
+   * the start is unknown because it was never seen healthy.
+   */
   since: Date | null;
 }
 
@@ -35,6 +38,19 @@ export interface SecretStoreRegistry {
   stores(): ReadonlyArray<SecretValueStore>;
   /** Bound stores only, each checked at most once per `SECRET_STORE_HEALTH_TTL_MS`. Never rejects for a store. */
   healthSnapshot(now: Date): Promise<ReadonlyArray<SecretStoreHealthSnapshot>>;
+}
+
+type StoreState = 'healthy' | 'locked' | 'unreachable';
+
+/** The state a health answer is reported as: locked says more than unreachable. */
+const storeState = ({ reachable, locked }: { reachable: boolean; locked: boolean }): StoreState =>
+  locked ? 'locked' : reachable ? 'healthy' : 'unreachable';
+
+/** A state's start: known only when the state it replaced had a known start, or was healthy. */
+function stateSince(state: StoreState, previous: SecretStoreHealthSnapshot | undefined, now: Date): Date | null {
+  if (state === 'healthy' || previous === undefined) return null;
+  if (storeState(previous) === state) return previous.since;
+  return storeState(previous) === 'healthy' || previous.since !== null ? now : null;
 }
 
 /** The lookups every registry shares. Defining a store binds nothing. */
@@ -87,10 +103,7 @@ export abstract class BoundSecretStoreRegistry implements SecretStoreRegistry {
     const { reachable, locked } = await Promise.resolve()
       .then(() => store.health())
       .catch(() => ({ reachable: false, locked: false }));
-    const previous = this.lastHealth.get(store.id);
-    const healthy = reachable && !locked;
-    const unchanged = previous !== undefined && previous.reachable === reachable && previous.locked === locked;
-    const since = healthy ? null : ((unchanged ? previous.since : null) ?? now);
+    const since = stateSince(storeState({ reachable, locked }), this.lastHealth.get(store.id), now);
     const next = { storeId: store.id, reachable, locked, checkedAt: now, since };
     this.lastHealth.set(store.id, next);
     return next;

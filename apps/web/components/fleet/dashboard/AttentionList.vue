@@ -5,7 +5,15 @@ import type { I18nText } from '~/lib/fleet-dashboard'
 import type { AttentionItem, ScopeKind } from '~/lib/fleet-dashboard-types'
 
 /** Spec §4.2: what needs a human, in server order (errors first). Every line is worded here (D418). */
-const props = withDefaults(defineProps<{ items: readonly AttentionItem[]; generatedAt: string; now: Date; scope: ScopeKind; adminHref?: string | null }>(), { adminHref: null })
+const props = withDefaults(defineProps<{
+  items: readonly AttentionItem[]
+  generatedAt: string
+  now: Date
+  scope: ScopeKind
+  adminHref?: string | null
+  /** The viewer may open the admin secrets page. */
+  canReadSecrets?: boolean
+}>(), { adminHref: null })
 const { t, te } = useI18n()
 
 const say = (text: I18nText): string => renderText(text, (key, named) => t(key, named ?? {}), te)
@@ -16,7 +24,7 @@ const rows = computed(() =>
     return {
       item,
       severity: severityOf(item),
-      link: attentionLink(item, props.scope),
+      link: attentionLink(item, props.scope, props.canReadSecrets),
       adminLink: attentionAdminHref(item, props.scope, props.adminHref),
       title: message.title ? say(message.title) : item.subjectName,
       summary: message.summary ? say(message.summary) : null,
