@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, test } from '@jest/globals'
+import { afterEach, beforeAll, describe, expect, jest, test } from '@jest/globals'
 import { defineComponent, getCurrentInstance, h, onMounted, reactive, nextTick, ref } from 'vue'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
@@ -204,6 +204,14 @@ afterEach(() => {
   delete g.localStorage
   jest.restoreAllMocks()
 })
+
+// The first mount compiles the real page and every component it renders. Paid here with the hook's own budget, because
+// on a loaded CI runner with no cache it took longer than the first test's five seconds.
+beforeAll(async () => {
+  const { app } = await mountPage()
+  app.unmount()
+  mounted = null
+}, 60_000)
 
 describe('mock viewer page', () => {
   test('shows title, version select newest first, and the latest version by default', async () => {
