@@ -85,9 +85,10 @@ there overrides the probe.
 A runner reports the `jobVariables` capability when it can set a job's
 [secret variables](../guides/secret-store-openbao.md#what-koda-does-and-does-not-do) on the nax process it starts.
 There is nothing to configure on the runner. koda places a job that has variables in scope only on a runner that
-reports the capability (misfit `job_variables`), so upgrade an older runner to give it those jobs. The runner asks for
-the values at each start that needs them, keeps them in memory and in the child process's environment, and does not
-write them to its disk.
+reports the capability (misfit `job_variables`), so upgrade an older runner to give it those jobs. This is checked when
+a job is placed: a secret added afterwards does not reach a job already placed on an older runner, which starts without
+it. The runner asks for the values at each start that needs them, keeps them in memory and in the child process's
+environment, and does not write them to its disk.
 
 ## Trust the workspace
 

@@ -29,7 +29,8 @@ gone, including those in every snapshot.
 ## What koda does and does not do
 
 - koda's database holds a secret's name, level, scope, delivery choices and the key the value is filed under. It never
-  holds the value, and **koda never shows a value** to anyone, in any role. Values only go in.
+  holds the value, and **koda never shows a value** to any person, in any role. A value leaves the store only to be
+  delivered to a job as a job variable (described below).
 - Creating, rotating, changing and deleting a secret need a fresh proof of identity (passkey, two-factor or recovery
   code, or password) from a signed-in person. These requests are limited like sign-in, to five a minute; more answer 429.
 - This version accepts values at the `low` and `standard` levels. The `high` level cannot be bound, so creating a
@@ -39,7 +40,9 @@ gone, including those in every snapshot.
   REVIEW jobs, the review step of a FIX job, and config jobs receive none. Thread sessions do not receive them yet.
 - A job gets the enabled secrets of its repository, its project and the global scope. For one name, the repository's
   secret wins over the project's, and the project's over the global one. A job of a deleted project gets none.
-- A job gets every variable in its scope or none: at most 64 variables and 256 KiB (262,144 bytes) of values.
+- A job gets every variable in its scope or none: at most 64 variables and 256 KiB (262,144 bytes) of values. Beyond
+  either limit the job fails at start with `spawn failed: job variables: too many or too large` (for the fix step of a
+  FIX job, `fix spawn failed: ...`).
 - Each variable is set in the environment of the nax process the runner starts. By default nax removes some names from
   the commands it runs (`quality.stripEnvVars`, which includes `NPM_TOKEN`, `ANTHROPIC_API_KEY` and
   `OPENAI_API_KEY`), so a secret with such a name is set but may not reach the agent's commands. This is nax
@@ -53,7 +56,8 @@ gone, including those in every snapshot.
 - Hand-outs are recorded in the activity feed as `secret.issued`, once for each job, secret and version, with the name
   and never the value.
 - A job with variables in scope is placed only on a runner that reports it can deliver them. An older runner is not
-  given such jobs until it is updated.
+  given such jobs until it is updated. This is checked when a job is placed: a secret added afterwards does not reach a
+  job already placed on an older runner, which starts without it.
 - A deleted project's secrets can no longer be reached through koda. Delete a project's secrets before deleting the
   project.
 
