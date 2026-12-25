@@ -5,8 +5,12 @@ import { SecretStoreUnavailableError } from './secret-value-store';
 import { startFakeOpenBao, type FakeOpenBao } from './test-helpers/fake-openbao';
 import { describeSecretValueStoreContract } from './test-helpers/secret-value-store.contract';
 
+/** Every temporary server, closed in `afterAll` so that a failed assertion does not leave one open. */
+const opened: Server[] = [];
+
 const listen = async (handler: RequestListener): Promise<{ server: Server; address: string }> => {
   const server = createServer(handler);
+  opened.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { server, address: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 };
@@ -38,6 +42,7 @@ describe('OpenBaoSecretValueStore', () => {
   });
 
   afterAll(async () => {
+    await Promise.all(opened.map(shut));
     await fake.close();
   });
 
@@ -106,22 +111,38 @@ describe('OpenBaoSecretValueStore', () => {
     ]);
     expect(fake.keys('everyday')).not.toContain('low/gone');
 
-    const absent = await listen((_request, response) => response.writeHead(404).end());
+    const absent = await listen((_request, response) => response.writeHead(404).end('{"errors":[]}'));
     await expect(makeStore({ address: absent.address }).delete('low/gone')).resolves.toBeUndefined();
-    await shut(absent.server);
   });
 
-  it.each(['', '{}', '{"errors":[]}', '{"data":{"data":null}}'])(
-    'a 404 without errors means the key is absent: "%s"',
+  it.each(['{"errors":[]}', '{"data":{"data":null,"metadata":{"deletion_time":"2026-01-01T00:00:00Z"}}}'])(
+    'a 404 that OpenBao answers for a missing value means absent: %s',
     async (body) => {
       const absent = await listen((_request, response) => response.writeHead(404).end(body));
       const store = makeStore({ address: absent.address });
 
       await expect(store.get('low/a')).resolves.toBeNull();
       await expect(store.delete('low/a')).resolves.toBeUndefined();
-      await shut(absent.server);
     },
   );
+
+  it.each([
+    '',
+    '{}',
+    '<html><body>404 Not Found</body></html>',
+    'null',
+    '[]',
+    '{"data":null}',
+    '{"errors":null,"data":{}}',
+    '{"errors":["no handler for route"]}',
+  ])('a 404 that is not an OpenBao answer for a missing value throws unreachable: "%s"', async (body) => {
+    const misrouted = await listen((_request, response) => response.writeHead(404).end(body));
+    const store = makeStore({ address: misrouted.address });
+
+    for (const call of [store.get('low/a'), store.delete('low/a')]) {
+      await expect(errorOf(call)).resolves.toMatchObject({ failure: 'unreachable' });
+    }
+  });
 
   it('get on an unknown mount throws unreachable, not null', async () => {
     const error = await errorOf(makeStore({ mount: 'nowhere' }).get('low/a'));
@@ -165,7 +186,6 @@ describe('OpenBaoSecretValueStore', () => {
     for (const call of [store.put('low/a', 'v'), store.get('low/a'), store.delete('low/a')]) {
       await expect(errorOf(call)).resolves.toMatchObject({ failure: 'denied' });
     }
-    await shut(refusing.server);
   });
 
   it('a request slower than timeoutMs throws unreachable', async () => {
@@ -233,7 +253,6 @@ describe('OpenBaoSecretValueStore', () => {
       failure: 'unreachable',
     });
     expect(requestsSince(mark)).toEqual([]);
-    await shut(redirecting.server);
   });
 
   it('a response body over 1 MiB throws unreachable', async () => {
@@ -245,7 +264,6 @@ describe('OpenBaoSecretValueStore', () => {
     await expect(errorOf(makeStore({ address: large.address }).get('low/a'))).resolves.toMatchObject({
       failure: 'unreachable',
     });
-    await shut(large.server);
   });
 
   it.each(['not json', 'null', '{"data":{"data":{"other":"v"}}}'])(
@@ -256,7 +274,6 @@ describe('OpenBaoSecretValueStore', () => {
       await expect(errorOf(makeStore({ address: odd.address }).get('low/a'))).resolves.toMatchObject({
         failure: 'unreachable',
       });
-      await shut(odd.server);
     },
   );
 
@@ -274,7 +291,6 @@ describe('OpenBaoSecretValueStore', () => {
       reachable: false,
       locked: false,
     });
-    await shut(uninitialised.server);
     await expect(makeStore({ address: await closedAddress() }).health()).resolves.toEqual({
       reachable: false,
       locked: false,
@@ -295,7 +311,6 @@ describe('OpenBaoSecretValueStore', () => {
     const standby = await listen((_request, response) => response.writeHead(status).end());
 
     await expect(makeStore({ address: standby.address }).health()).resolves.toEqual({ reachable: true, locked: false });
-    await shut(standby.server);
   });
 
   it('an http: address that is not loopback is refused in the constructor', () => {

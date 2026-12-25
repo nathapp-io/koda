@@ -51,18 +51,25 @@ function parseAddress(address: string): URL {
   return url;
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 /**
- * A missing key answers 404 with no `errors`. A missing mount or namespace answers 404 with one, and must not
- * read as "no value".
+ * True only for OpenBao's own "no such value" 404: `errors` empty, or (a soft-deleted version) no `errors` and a
+ * `data` object. Anything else, such as a missing mount or a misrouted proxy, must not read as "no value".
  */
 function isAbsentKey({ status, body }: Reply): boolean {
   if (status !== 404) return false;
+  let answer: unknown;
   try {
-    const errors = (JSON.parse(body) as { errors?: unknown } | null)?.errors;
-    return !Array.isArray(errors) || errors.length === 0;
+    answer = JSON.parse(body);
   } catch {
-    return true;
+    return false;
   }
+  if (!isObject(answer)) return false;
+  const { errors, data } = answer;
+  if (errors === undefined) return isObject(data);
+  return Array.isArray(errors) && errors.length === 0;
 }
 
 const encodeKey = (key: string): string => key.split('/').map(encodeURIComponent).join('/');
