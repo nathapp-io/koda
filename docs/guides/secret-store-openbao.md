@@ -29,8 +29,8 @@ gone, including those in every snapshot.
 ## What koda does and does not do
 
 - koda's database holds a secret's name, level, scope, delivery choices and the key the value is filed under. It never
-  holds the value, and **koda never shows a value** to any person, in any role. A value leaves the store only to be
-  delivered to a job as a job variable (described below).
+  holds the value, and **koda itself never displays a stored value** to any person, in any role. A value leaves the
+  store only to be delivered to a job as a job variable (described below). A job can print one: see below.
 - Creating, rotating, changing and deleting a secret need a fresh proof of identity (passkey, two-factor or recovery
   code, or password) from a signed-in person. These requests are limited like sign-in, to five a minute; more answer 429.
 - This version accepts values at the `low` and `standard` levels. The `high` level cannot be bound, so creating a
@@ -47,10 +47,17 @@ gone, including those in every snapshot.
   the commands it runs (`quality.stripEnvVars`, which includes `NPM_TOKEN`, `ANTHROPIC_API_KEY` and
   `OPENAI_API_KEY`), so a secret with such a name is set but may not reach the agent's commands. This is nax
   configuration, which a repository can change.
-- The agent can read these values, by design: that is what the `low` level means.
-- Names koda sets itself, or that could make a loader, shell, git, forge CLI or runtime run code, redirect traffic or
-  change which certificates are trusted, are refused for `JOB_VARIABLE` (`KODA_API_KEY` is allowed). Creating such a
-  secret fails validation on `deliveries`.
+- nax also starts an ACP agent (for example Claude Code or Codex) with an allow-list environment of its own. A job
+  variable therefore reaches nax, the quality commands and a native agent's commands, but not an ACP agent's own shell
+  unless nax is configured to pass it.
+- What receives these values can read them, by design: that is what the `low` level means.
+- A value that a job prints ends up in that job's logs and uploaded run files, which koda stores and shows to people who
+  can read the job. koda does not scrub them.
+- `JOB_VARIABLE` refuses names koda sets itself, and the well-known names that make a loader, shell, git, forge CLI or
+  runtime run code, redirect traffic, change which certificates are trusted or replace a tool's configuration
+  (`KODA_API_KEY` and `NODE_ENV` are allowed). This is not every variable some tool might read, so a value is only as
+  trusted as the people allowed to create secrets. Creating a secret with a refused name fails validation on
+  `deliveries`.
 - The runner asks for the values at each start that needs them, and koda never uses a remembered value. If the store is
   down or locked, the job fails at that start and shows the reason.
 - Hand-outs are recorded in the activity feed as `secret.issued`, once for each job, secret and version, with the name
