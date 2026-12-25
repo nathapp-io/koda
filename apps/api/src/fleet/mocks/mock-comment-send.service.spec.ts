@@ -65,6 +65,7 @@ function world(count = 2) {
   const threads = {
     threadGate: vi.fn(async () => ({ kind: 'PROJECT' as const, status: 'ACTIVE' })),
     messageStatus: vi.fn(async (id: string) => [...state.messages.values()].find((row) => row.id === id)?.status ?? null),
+    messageIdOf: vi.fn(async (_threadId: string, clientMessageId: string) => state.messages.get(clientMessageId)?.id ?? null),
   } as unknown as ChatThreadRepository;
   const audit = {
     audited: async <T>(fn: () => Promise<T>, entriesOf: AuditEntriesOf<T>) => {
@@ -114,11 +115,9 @@ const unmarkedSends: [string, (w: World) => Promise<void>][] = [
     await expect(service.send(PROJECT, MOCK_ID)).rejects.toThrow('database gone');
   }],
   ['the send was held and approved later', async ({ service, run, deliver }) => {
-    run.mockImplementationOnce(async (call) => {
-      await deliver(call);
-      return { status: 'pending', request: { id: 'approval-1' } } as never;
-    });
+    run.mockResolvedValueOnce({ status: 'pending', request: { id: 'approval-1' } } as never);
     await expect(service.send(PROJECT, MOCK_ID)).rejects.toBeInstanceOf(ApprovalPending);
+    await deliver(run.mock.calls[0][0]);
   }],
 ];
 
@@ -258,6 +257,28 @@ describe('MockCommentSendService', () => {
     expect(w.comments.markPending.mock.calls).toEqual([[
       w.state.open.slice(0, 50).map(({ id, sendSeq }) => ({ id, sendSeq })), input.message.clientMessageId,
     ]]);
+  });
+
+  it('marks the comments sent when the request was approved before they were marked waiting', async () => {
+    const w = world();
+    w.run.mockImplementationOnce(async (call) => {
+      await w.deliver(call);
+      return { status: 'pending', request: { id: 'approval-1' } } as never;
+    });
+    await expect(w.service.send(PROJECT, MOCK_ID)).rejects.toBeInstanceOf(ApprovalPending);
+    expect(w.state.marked).toEqual([{ ids: ['comment-01', 'comment-02'], messageId: 'message-1' }]);
+    expect(w.state.events).toHaveLength(1);
+  });
+
+  it('still answers the held request when that mark fails', async () => {
+    const w = world();
+    w.run.mockImplementationOnce(async (call) => {
+      await w.deliver(call);
+      return { status: 'pending', request: { id: 'approval-1' } } as never;
+    });
+    w.comments.markSent.mockRejectedValueOnce(new Error('database gone'));
+    await expect(w.service.send(PROJECT, MOCK_ID)).rejects.toBeInstanceOf(ApprovalPending);
+    expect(w.state.events).toEqual([]);
   });
 
   it('remembers nothing for a send that was accepted or refused', async () => {

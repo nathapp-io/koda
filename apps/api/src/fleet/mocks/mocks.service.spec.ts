@@ -7,7 +7,6 @@ import { MOCK_LIMITS } from './mock-rules';
 import type { MockRecord, MockRepository, MockVersionRecord } from './mock.repository';
 import { MockException } from './mock.exception';
 import { MocksService, type CallRef } from './mocks.service';
-import { EMPTY_MOCK_SET_SHA256, mockSetOf } from './mock-set';
 import { Prisma } from '../../generated/prisma/client';
 import { projectMockScope, type MockScope } from './mock-scope';
 import type { Mock } from 'vitest';
@@ -39,7 +38,7 @@ class FakeMocks implements MockRepository {
   async findThreadDoor() {
     return { kind: 'PROJECT', createdById: 'user-kl' };
   }
-  async countActive(threadId: string) {
+  async lockAndCountActive(threadId: string) {
     return this.state.mocks.filter((m) => m.threadId === threadId && m.status === 'ACTIVE').length;
   }
   async findSlugs(threadId: string, prefix: string) {
@@ -84,13 +83,6 @@ class FakeMocks implements MockRepository {
     return this.state.mocks
       .filter((m) => scope.kind === 'project' && m.projectId === scope.projectId && m.threadId === threadId)
       .map((m) => this.withVersions(m));
-  }
-  async listApproved(threadId: string) {
-    return this.state.mocks
-      .filter((m) => m.threadId === threadId && m.status === 'ACTIVE' && m.approvedVersion !== null)
-      .flatMap((m) => this.state.versions
-        .filter((v) => v.mockId === m.id && v.version === m.approvedVersion && v.expiredAt === null)
-        .map((v) => ({ id: m.id, slug: m.slug, version: v.version, sha256: v.sha256, bytes: v.bytes, targetRepoIds: m.targetRepoIds })));
   }
   async listWorktrees() {
     return this.liveWorktrees.map((worktree) => ({ removedAt: null, ...worktree }));
@@ -316,7 +308,7 @@ describe('MocksService', () => {
   });
 
   it('refuses the 201st ACTIVE mock of a thread with mocks.tooMany', async () => {
-    vi.spyOn(repo, 'countActive').mockResolvedValue(MOCK_LIMITS.activePerThread);
+    vi.spyOn(repo, 'lockAndCountActive').mockResolvedValue(MOCK_LIMITS.activePerThread);
 
     expect(await refusal(seed())).toMatchObject({ status: 409, prefix: 'mocks.tooMany' });
     expect(store.put).not.toHaveBeenCalled();
@@ -546,37 +538,14 @@ describe('MocksService', () => {
     expect(publish.mock.calls.map(([event]) => [event.type, event.threadId])).toEqual([['thread', 'thread-1'], ['thread', 'thread-1']]);
   });
 
-  it('mock-publish: answers the approved versions of a thread as one digested set', async () => {
-    const { mockId } = await seed('set-1');
-    await svc.publish(ACTOR, call('set-2'), { title: 'Draft only', html: HTML });
-    await repo.setApproval(mockId, { version: 1, byType: 'USER', byId: 'u1', at: new Date() });
-
-    const set = await svc.publishSet('thread-1', 'repo-web');
-
-    expect(set).toEqual(mockSetOf(await repo.listApproved('thread-1')));
-    expect(set.mocks).toMatchObject([{ id: mockId, version: 1 }]);
+  it.each([['   '], ['two\nlines'], ['\u200b\u202e']])('refuses the title %j an agent gives a new mock, as a rename does', async (title) => {
+    await expect(svc.publish(ACTOR, call('t'), { title, html: HTML })).rejects.toMatchObject({ prefix: 'mocks.titleInvalid' });
+    expect(repo.state.mocks).toEqual([]);
   });
 
-  it('leaves out of a worktree set a mock aimed at another repository', async () => {
-    const { mockId } = await seed('aimed-1');
-    await repo.setApproval(mockId, { version: 1, byType: 'USER', byId: 'u1', at: new Date() });
-    repo.liveWorktrees = [{ repoId: 'repo-web', latestSpecUiImpact: null }, { repoId: 'repo-api', latestSpecUiImpact: null }];
-    await repo.setTargets(mockId, ['repo-api']);
-
-    expect((await svc.publishSet('thread-1', 'repo-web')).sha256).toBe(EMPTY_MOCK_SET_SHA256);
-    expect((await svc.publishSet('thread-1', 'repo-api')).mocks).toMatchObject([{ id: mockId }]);
-  });
-
-  it('gives a live worktree nothing of a mock that was for a removed one, whose say still counts', async () => {
-    const { mockId } = await seed('removed-1');
-    await repo.setApproval(mockId, { version: 1, byType: 'USER', byId: 'u1', at: new Date() });
-    repo.liveWorktrees = [
-      { repoId: 'repo-web', latestSpecUiImpact: 'none' },
-      { repoId: 'repo-api', latestSpecUiImpact: 'changes', removedAt: new Date(0) },
-    ];
-
-    expect((await svc.publishSet('thread-1', 'repo-web')).sha256).toBe(EMPTY_MOCK_SET_SHA256);
-    expect((await svc.publishSet('thread-1', 'repo-api')).sha256).toBe(EMPTY_MOCK_SET_SHA256);
+  it('stores the cleaned title of a new mock', async () => {
+    await svc.publish(ACTOR, call('t'), { title: ' Check\u202eout ', html: HTML });
+    expect(repo.state.mocks).toMatchObject([{ title: 'Checkout', slug: 'checkout' }]);
   });
 });
 

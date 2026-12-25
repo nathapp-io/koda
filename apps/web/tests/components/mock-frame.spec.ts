@@ -44,6 +44,29 @@ describe('MockFrame', () => {
     app.unmount()
   })
 
+  test('says so when there is no room for the chosen width', async () => {
+    const g = globalThis as Record<string, unknown>
+    let resized: () => void = () => undefined
+    const disconnect = jest.fn()
+    g.ResizeObserver = class { constructor(run: () => void) { resized = run } observe = (): void => undefined; disconnect = disconnect }
+    try {
+      const app = mountFrame(1280)
+      const at = async (clientWidth: number): Promise<string | undefined> => {
+        Object.assign(app.one(WRAPPER) ?? {}, { clientWidth })
+        resized()
+        await nextTick()
+        const note = app.one('[data-testid="mock-frame-narrowed"]')
+        return note && app.textOf(note)
+      }
+      expect(await at(832)).toBe('Shown at 832 px. There is no room for 1280 px in this window.')
+      expect(await at(1280)).toBeUndefined()
+      app.unmount()
+      expect(disconnect).toHaveBeenCalledTimes(1)
+    } finally {
+      delete g.ResizeObserver
+    }
+  })
+
   test('uses the full width for "fit"', () => {
     const app = mountFrame('fit')
     expect(propsOf(app, WRAPPER).style).toEqual({ maxWidth: '100%' })

@@ -1739,6 +1739,7 @@
       "expired": "为节省空间，此版本已被移除。",
       "notFound": "该原型不存在，或你无权打开。",
       "error": "原型加载失败。",
+      "narrowed": "当前以 {shown} px 显示。此窗口放不下 {width} px。",
       "frameShort": "锁定框架。请勿在其中输入真实的密码或密钥。",
       "frameLabel": "锁定框架：无法访问 koda，也无法加载外部内容",
       "frameWarning": "原型由代理编写。请勿在其中输入真实的密码或密钥。",

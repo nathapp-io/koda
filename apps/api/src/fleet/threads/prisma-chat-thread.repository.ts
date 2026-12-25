@@ -1443,6 +1443,11 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return row?.status ?? null;
   }
 
+  async messageIdOf(threadId: string, clientMessageId: string): Promise<string | null> {
+    const row = await this.prisma.client.chatMessage.findUnique({ where: { threadId_clientMessageId: { threadId, clientMessageId } }, select: { id: true } });
+    return row?.id ?? null;
+  }
+
   async sendMessage(input: { scope: ThreadScope; threadId: string; userId: string; text: string; clientMessageId: string; imageIds?: readonly string[]; repoContext?: string; canOperate?: boolean; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }> {
     // Permissions P1 US-002: ownership comes from the keys. An any-row `thread.message.send` holder sends into
     // another creator's thread; a `.own` holder (or the unchanged workspace callers, which pass no flag) keeps the

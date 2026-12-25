@@ -11,9 +11,11 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
+import { projectMockScope } from '../../../src/fleet/mocks/mock-scope';
 import { MockManageService } from '../../../src/fleet/mocks/mock-manage.service';
 import { EMPTY_MOCK_SET_SHA256 } from '../../../src/fleet/mocks/mock-set';
 import { MocksService, type Published } from '../../../src/fleet/mocks/mocks.service';
+import { publishMockSet } from '../../helpers/publish-mock-set';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data } from '../../helpers/http-app';
 import { enrollRunner, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
@@ -63,7 +65,7 @@ describeIntegration('fleet mock publish set (PG)', () => {
   };
   const markPublished = async () => {
     for (const repoId of [world.repoId, secondRepoId]) {
-      const { sha256 } = await svc.publishSet(threadId, repoId);
+      const { sha256 } = await publishMockSet(prisma, threadId, repoId);
       await prisma.threadWorktree.updateMany({ where: { threadId, repoId }, data: { publishedMockSetSha256: sha256 } });
     }
   };
@@ -71,7 +73,7 @@ describeIntegration('fleet mock publish set (PG)', () => {
     asDev(() => manage.setTargets(actor(), world.projectId, mockId, repoIds, false));
   const declare = (repoId: string, latestSpecUiImpact: string | null) =>
     prisma.threadWorktree.updateMany({ where: { threadId, repoId }, data: { latestSpecUiImpact } });
-  const digestOf = async (repoId: string) => (await svc.publishSet(threadId, repoId)).sha256;
+  const digestOf = async (repoId: string) => (await publishMockSet(prisma, threadId, repoId)).sha256;
   const flags = (rows: WorktreeBody[]) => rows.map((row) => [row.mocksAhead, row.unpublished]);
   const AHEAD = [[true, true], [true, true]];
   const LEVEL = [[false, false], [false, false]];
@@ -124,6 +126,26 @@ describeIntegration('fleet mock publish set (PG)', () => {
     threadId = thread.id;
   });
 
+  it('lets only one of two mocks past the limit when a new one and a restore arrive together', async () => {
+    const { mockId } = await publish('Shelved', page('shelved'));
+    await prisma.mock.update({ where: { id: mockId }, data: { status: 'ARCHIVED' } });
+    await prisma.mock.createMany({ data: Array.from({ length: 199 }, (_, n) => ({
+      projectId: world.projectId, threadId, title: `M ${n}`, slug: `m-${n}`, createdByType: 'USER', createdById: world.ids.dev, latestVersion: 1,
+    })) });
+
+    const outcomes = await Promise.allSettled([
+      publish('One more', page('more')),
+      publish('And another', page('another')),
+      asDev(() => manage.restore(actor(), projectMockScope(world.projectId), mockId, false)),
+    ]);
+
+    expect(outcomes.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') expect(outcome.reason).toMatchObject({ prefix: 'mocks.tooMany' });
+    }
+    expect(await prisma.mock.count({ where: { threadId, status: 'ACTIVE' } })).toBe(200);
+  });
+
   it('holds only the approved, unexpired versions of active mocks, sorted by slug', async () => {
     const zed = await publish('Zed panel', page('zed'));
     const inbox = await publish('Inbox row', page('inbox'));
@@ -135,7 +157,7 @@ describeIntegration('fleet mock publish set (PG)', () => {
     await approve(gone.mockId, 1);
     await prisma.mockVersion.updateMany({ where: { mockId: gone.mockId }, data: { expiredAt: new Date() } });
 
-    const set = await svc.publishSet(threadId, world.repoId);
+    const set = await publishMockSet(prisma, threadId, world.repoId);
 
     expect(set.mocks.map((mock) => [mock.id, mock.slug, mock.version])).toEqual([
       [inbox.mockId, 'inbox-row', 2], [zed.mockId, 'zed-panel', 1],
@@ -184,7 +206,7 @@ describeIntegration('fleet mock publish set (PG)', () => {
   it('answers the skip reason for the skipped set only', async () => {
     const { mockId } = await publish('Inbox row', page('one'));
     await approve(mockId, 1);
-    const { sha256 } = await svc.publishSet(threadId, world.repoId);
+    const { sha256 } = await publishMockSet(prisma, threadId, world.repoId);
     await prisma.threadWorktree.updateMany({ where: { threadId }, data: { mockSkipReason: 'unsupported', mockSkipSetSha256: sha256 } });
 
     expect((await detail()).map((row) => [row.mocksAhead, row.mockSkipReason])).toEqual([[false, 'unsupported'], [false, 'unsupported']]);

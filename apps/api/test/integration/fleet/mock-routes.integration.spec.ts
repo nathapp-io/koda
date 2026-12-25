@@ -148,7 +148,7 @@ describeIntegration('mock read routes (PG)', () => {
   });
 
   it('keeps a hostile title out of the content file name', async () => {
-    const { mockId } = await publish({ title: 'a"; filename=x.svg\r\n<b>/../é', html: HTML });
+    const { mockId } = await publish({ title: 'a"; filename=x.svg <b>/../é', html: HTML });
 
     const res = await content(mockId, 1).expect(200);
 

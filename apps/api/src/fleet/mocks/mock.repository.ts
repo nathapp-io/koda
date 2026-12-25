@@ -91,16 +91,6 @@ export interface StoredMockCall {
   bytes: number;
 }
 
-/** One approved mock version, as a publish of the thread writes it. */
-export interface ApprovedMock {
-  id: string;
-  slug: string;
-  version: number;
-  sha256: string;
-  bytes: number;
-  targetRepoIds: string[];
-}
-
 /** A worktree of a thread, live or removed, as the target rule reads it. */
 export type ThreadTargetWorktree = TargetWorktree;
 
@@ -109,7 +99,8 @@ export interface MockRepository {
   findThread(projectId: string, threadId: string): Promise<{ ticketId: string | null } | null>;
   /** What decides through which door the mocks of a thread are reached; null when there is no such thread. */
   findThreadDoor(threadId: string): Promise<{ kind: string; createdById: string } | null>;
-  countActive(threadId: string): Promise<number>;
+  /** How many ACTIVE mocks the thread has, holding until commit whoever else asks; call inside a transaction. */
+  lockAndCountActive(threadId: string): Promise<number>;
   /** The slugs of the thread's mocks that start with `prefix`. */
   findSlugs(threadId: string, prefix: string): Promise<string[]>;
   create(row: NewMock): Promise<MockRecord>;
@@ -123,8 +114,6 @@ export interface MockRepository {
   findWithVersions(mockId: string): Promise<MockWithVersions | null>;
   /** The thread's mocks, most recently updated first; none when the scope's door does not reach the thread. */
   listByThread(scope: MockScope, threadId: string): Promise<MockWithVersions[]>;
-  /** The thread's ACTIVE mocks with an approved version whose bytes are still stored. */
-  listApproved(threadId: string): Promise<ApprovedMock[]>;
   /** Every worktree of the thread, removed ones included: the target rule needs what a removed one declared. */
   listWorktrees(threadId: string): Promise<ThreadTargetWorktree[]>;
   /** The versions whose bytes are still stored, newest first. */

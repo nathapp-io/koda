@@ -166,7 +166,7 @@ describe('syncThreadMocks', () => {
       admit: async (changes) => { seen.push(changes); return false; },
     });
     expect(result).toEqual({ ok: false, reason: 'too_many_paths' });
-    expect(seen).toEqual([{ writes: [`${MOCKS}/inbox.html`, `${MOCKS}/added.html`], removals: [`${MOCKS}/old.html`] }]);
+    expect(seen).toEqual([{ writes: [`${MOCKS}/inbox.html`, `${MOCKS}/added.html`], removals: [`${MOCKS}/old.html`], others: [], putBack: [] }]);
     expect(await snapshot(worktree)).toEqual(before);
   });
 
