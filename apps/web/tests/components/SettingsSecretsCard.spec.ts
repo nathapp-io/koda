@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { defineComponent, h } from 'vue'
 import { readFileSync } from 'node:fs'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
-import type { Mounted } from '../helpers/mount-sfc'
+import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { i18nStub, toastRecorder } from '../helpers/fleet-harness'
 import { globalPermissionsStub, projectPermissionsStub } from '../helpers/permission-nav'
 import { byId, check, click, secretUiStubs, select, settle, submit, type, valueOf, textOfId } from '../helpers/secrets-harness'
@@ -198,6 +198,26 @@ describe('the list', () => {
     await click(app, 'secret-delete-s4')
     await prove(app)
     expect(byId(app, 'secret-row-s1')).toBeDefined()
+    app.unmount()
+  })
+})
+
+describe('the move select', () => {
+  const choices = (app: Mounted, id: string) => app.find('[data-stub="select-item"]')
+    .filter(node => isInside(node, byId(app, `secret-move-${id}`)))
+    .map(node => [node.props.value, app.textOf(node).trim()])
+  const isInside = (node: FakeNode, parent: FakeNode | undefined): boolean =>
+    node.parent !== null && (node.parent === parent || isInside(node.parent, parent))
+
+  test('keeps the current value of a repo that is not among the choices', async () => {
+    const app = await mountCard(ALL, { repos: [] })
+    expect(choices(app, 's3')).toEqual([['project', 'secrets.scopes.project'], ['gone', 'gone']])
+    app.unmount()
+  })
+
+  test('adds no extra choice for a repo already listed', async () => {
+    const app = await mountCard()
+    expect(choices(app, 's2')).toEqual([['project', 'secrets.scopes.project'], ['r1', 'acme/app']])
     app.unmount()
   })
 })

@@ -33,6 +33,10 @@ function scopeText(row: SecretRow): string {
   return scope === 'global' ? t('secrets.scopes.global') : t('secrets.scopes.project')
 }
 
+/** The row's own repo when the choices do not include it, so the select can still show its current value. */
+const unlistedRepos = (row: SecretRow): string[] =>
+  row.repoId !== null && !props.repos.some((repo) => repo.id === row.repoId) ? [row.repoId] : []
+
 function move(row: SecretRow, choice: string): void {
   const repoId = choice === PROJECT_CHOICE ? null : choice
   if (repoId !== row.repoId) emit('move', row, repoId)
@@ -77,6 +81,7 @@ function move(row: SecretRow, choice: string): void {
                 <SelectContent>
                   <SelectItem :value="PROJECT_CHOICE">{{ t('secrets.scopes.project') }}</SelectItem>
                   <SelectItem v-for="repo in repos" :key="repo.id" :value="repo.id">{{ repo.label }}</SelectItem>
+                  <SelectItem v-for="id in unlistedRepos(row)" :key="id" :value="id">{{ id }}</SelectItem>
                 </SelectContent>
               </Select>
             </template>

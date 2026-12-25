@@ -11,8 +11,11 @@ import * as apiModule from '../../composables/useApi'
 
 const Card = defineComponent({
   props: ['scope'],
-  setup: (props: { scope?: { kind: string } }) => () => h('x-card', { 'data-kind': props.scope?.kind }),
+  setup: (props: { scope?: { kind: string } }) => () => h('x-card', { 'data-kind': props.scope?.kind }, 'card'),
 })
+
+/** Stands in for the store panel, which has its own spec. An alias, because the page imports it. */
+const Panel = defineComponent({ setup: () => () => h('x-panel', 'panel') })
 
 // The fake renderer cannot run a native v-model, so the palette is mounted from a copy without it.
 const scratch = mkdtempSync(join(tmpdir(), 'secrets-palette-'))
@@ -46,13 +49,16 @@ function mountPalette(keys: readonly string[]) {
 }
 
 describe('the admin secrets page', () => {
-  test('renders the card for the global scope', () => {
+  test('renders the store panel above the card for the global scope', () => {
     const definePageMeta = jest.fn()
     const app = mountSfc(webFile('pages', 'admin', 'fleet', 'secrets.vue'), {
       components: { ...uiStubs, SettingsSecretsCard: Card },
+      alias: { '~/components/secrets/SecretStorePanel.vue': { __esModule: true, default: Panel } },
       globals: { useI18n: () => i18nStub(), definePageMeta },
     })
     expect(app.one('x-card')?.props['data-kind']).toBe('global')
+    expect(app.text().indexOf('panel')).toBeGreaterThanOrEqual(0)
+    expect(app.text().indexOf('panel')).toBeLessThan(app.text().indexOf('card'))
     expect(app.one('[data-stub="page-header"]')?.props.title).toBe('secrets.title')
     expect(definePageMeta).toHaveBeenCalledWith({ layout: 'default' })
     app.unmount()

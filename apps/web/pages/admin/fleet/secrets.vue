@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SecretStorePanel from '~/components/secrets/SecretStorePanel.vue'
+
 definePageMeta({ layout: 'default' })
 
 const { t } = useI18n()
@@ -7,7 +9,7 @@ const { t } = useI18n()
 <template>
   <div class="space-y-6">
     <PageHeader :title="t('secrets.title')" :subtitle="t('secrets.subtitle')" />
-    <!-- Slot: the secret store status panel goes here, above the list. -->
+    <SecretStorePanel />
     <SettingsSecretsCard :scope="{ kind: 'global' }" />
   </div>
 </template>
