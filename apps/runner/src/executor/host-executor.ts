@@ -6,7 +6,7 @@ import { NO_JOB_CHECK, requiresSandbox, type JobCheck } from '../capabilities/jo
 import { buildBundle, type BundleFile } from '../bundle/build-bundle';
 import type { RunnerConfig } from '../config/runner-config';
 import type { CredentialProvider } from '../credentials/broker';
-import { withoutCredentialVars } from '../credentials/credential-env';
+import { jobVariableNameProblem } from '../credentials/job-variable-names';
 import { sanitizeDiagnostic } from '../diagnostics';
 import { errorMessage } from '../errors';
 import type { JobRow } from '../journal/types';
@@ -30,8 +30,9 @@ import { AGENT_TASK_FILE, removeAgentTask, writeAgentTask } from './agent-job/ag
 import { prepareCheckout } from './checkout';
 import { reasonFromError, type Git } from './git';
 import { handoffRunIds, restoreHandoffRecord } from './handoff-restore';
-import type { ConfigJobContext, ConfigJobRun, JobExecutor, JobWatcher, FinishPlanOptions, PlanPushOutcome, PrepareOptions, PrepareOutcome, PushProgressOptions, SpawnHandle, WatchOptions } from './job-executor';
+import type { ConfigJobContext, ConfigJobRun, JobExecutor, JobWatcher, FinishPlanOptions, PlanPushOutcome, PrepareOptions, PrepareOutcome, PushProgressOptions, SpawnHandle, SpawnOptions, WatchOptions } from './job-executor';
 import { deleteJobProfile, jobProfileName, projectNameFor, writeJobProfile } from './job-profile';
+import { composeNaxEnv } from './nax-env';
 import { buildFixArgv, buildNaxArgv, isProcessAlive, signalGroup, spawnNax, type SpawnNaxOptions } from './nax-process';
 import { PS_PROCESS_INFO, reapNaxPids, type ProcessInfo } from './pid-registry';
 import { commitAndPushPlan, stashPlanOutputs } from './plan-commit';
@@ -192,8 +193,10 @@ export class HostExecutor implements JobExecutor {
     await Promise.all(stale.map((name) => rm(join(dir, 'plan', name), { force: true })));
   }
 
-  async spawn(job: JobRow): Promise<SpawnHandle> {
+  async spawn(job: JobRow, spawnOptions: SpawnOptions = {}): Promise<SpawnHandle> {
     const { repoDir, jobDir } = this.dirs(job);
+    // Asked before anything is written or started. PLAN, REVIEW and FIX's review step get none.
+    const variables = job.command === 'RUN' || job.command === 'AGENT' ? await this.jobVariables(job, spawnOptions) : {};
     // fleet-agent-job US-008: an AGENT job's task goes on a 0600 file, never in argv (it is up to 16 KiB and would be
     // visible in the process list). A write that fails rejects the spawn before anything is started or written.
     const agent = job.command === 'AGENT' ? job.assign.agent : undefined;
@@ -213,13 +216,12 @@ export class HostExecutor implements JobExecutor {
     const inherited = process.env['PATH'] ?? '';
     // D88: the shims come first on nax's PATH; no token variable is ever set here.
     const path = binDir ? `${binDir}${delimiter}${inherited}` : inherited;
-    const env: Record<string, string | undefined> = { ...withoutCredentialVars(process.env), NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome, PATH: path };
     // US-009: the provider-key socket this job epoch serves, never a key: nax's exec helper reads the key over it.
-    Object.assign(env, await serveProviderSocket(this.deps.credentials, job, this.deps.log));
+    const socket = await serveProviderSocket(this.deps.credentials, job, this.deps.log);
     // US-006: a REVIEW overlays the stripped environment AFTER stripping, so a copy the daemon inherited cannot leak in.
     // US-008: a GitHub RUN gets login-only identity only when its credential shims are on PATH.
     const identity = reviewJob ? await this.reviewEnv(job, jobDir) : await this.runIdentityEnv(job, binDir);
-    Object.assign(env, identity);
+    const env = composeNaxEnv(variables, { NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome, PATH: path, ...socket, ...identity });
     const tokenWritten = identity['NAX_FORGE_TOKEN_FILE'] !== undefined;
     const options: SpawnNaxOptions = {
       cwd: repoDir, stdoutPath: join(jobDir, 'nax.stdout'), stderrPath: join(jobDir, 'nax.stderr'), env,
@@ -232,12 +234,14 @@ export class HostExecutor implements JobExecutor {
     }
   }
 
-  async spawnFixStep(job: JobRow): Promise<SpawnHandle> {
+  async spawnFixStep(job: JobRow, spawnOptions: SpawnOptions = {}): Promise<SpawnHandle> {
     const { repoDir, jobDir, outDir } = this.dirs(job);
     const assign = job.assign;
     const spentUsd = await this.readPlanCost(job);
     const remainder = fixBudgetRemainder(assign.maxCostUsd, spentUsd);
     if (remainder === null) throw new Error('budget spent');
+    // Always asked, whatever the review step was given; before this call writes anything.
+    const variables = await this.jobVariables(job, spawnOptions);
 
     const acquired = await this.deps.credentials.acquire(job, { wait: false });
     if (!acquired.ok) throw new Error(acquired.reason);
@@ -253,18 +257,33 @@ export class HostExecutor implements JobExecutor {
     await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), undefined, remainder, undefined, ruleContext, undefined, true);
     const tokenPath = await writeReviewToken(jobDir, token);
     const inherited = process.env['PATH'] ?? '';
-    const env: Record<string, string | undefined> = {
-      ...withoutCredentialVars(process.env), NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome,
+    const env = composeNaxEnv(variables, {
+      NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome,
       PATH: binDir ? `${binDir}${delimiter}${inherited}` : inherited,
-      NAX_FORGE_TOKEN_FILE: tokenPath, NAX_FORGE_LOGIN: login,
       ...(await serveProviderSocket(this.deps.credentials, job, this.deps.log)),   // US-009: the same socket as the review step
-    };
+      NAX_FORGE_TOKEN_FILE: tokenPath, NAX_FORGE_LOGIN: login,
+    });
     try {
       return this.startNax(argv, { cwd: repoDir, stdoutPath: join(jobDir, 'fix.stdout'), stderrPath: join(jobDir, 'fix.stderr'), env });
     } catch (error) {
       await this.dropReviewToken(job, jobDir);
       throw error;
     }
+  }
+
+  /**
+   * The job's variables, asked for afresh on every start: all of them, or the start fails with the reason. They go
+   * into the nax environment and nowhere else; the log says only how many there were.
+   */
+  private async jobVariables(job: JobRow, { isCancelled }: SpawnOptions): Promise<Readonly<Record<string, string>>> {
+    const answer = await this.deps.credentials.jobVariables?.(job, isCancelled);
+    if (answer === undefined) return {};
+    if (!answer.ok) throw new Error(answer.reason);
+    const names = Object.keys(answer.variables);
+    // The cache already refused such a grant; this process sets them, so it checks for itself.
+    if (names.some((name) => jobVariableNameProblem(name) !== null)) throw new Error('job variables: invalid answer');
+    if (names.length > 0) this.deps.log.info('job variables received', { jobId: job.jobId, count: names.length });
+    return answer.variables;
   }
 
   private startNax(argv: readonly string[], options: SpawnNaxOptions): SpawnHandle {

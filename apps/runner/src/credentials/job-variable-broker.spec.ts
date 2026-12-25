@@ -65,6 +65,13 @@ describe('CredentialBroker.jobVariables', () => {
     expect(await within(staying, 'the remaining wait')).toEqual({ ok: true, variables: { A: '1' } });
   });
 
+  test('a released job epoch is answered job ended and queues no request', async () => {
+    const w = world({ sleep: held });
+    await w.broker.releaseProviderKeys(w.job);
+    expect(await within(w.broker.jobVariables(w.job), 'released epoch')).toEqual({ ok: false, reason: 'job variables: job ended' });
+    expect(w.cache.requests()).toEqual([]);
+  });
+
   test('a closing broker answers cancelled, to a wait in progress and to a new one', async () => {
     const w = world();
     const pending = w.broker.jobVariables(w.job);

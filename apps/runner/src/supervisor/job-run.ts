@@ -287,12 +287,22 @@ export class JobRun {
     if (this.cancelRequested()) return this.endBeforeSpawn('CANCELLED', 'cancelled before start');
     let handle;
     try {
-      handle = await this.deps.executor.spawn(row);
+      handle = await this.deps.executor.spawn(row, { isCancelled: () => this.spawnStopped() });
     } catch (error) {
+      // A spawn whose wait was ended by a cancel or a halt is not a failure. A halted run records nothing (D40, D67:
+      // halted is read first, the journal may be closed); the next daemon prepares the ASSIGNED row again.
+      if (errorMessage(error) === 'cancelled' && this.spawnStopped()) {
+        return this.halted ? false : this.endBeforeSpawn('CANCELLED', 'cancelled before start');
+      }
       return this.endBeforeSpawn('FAILED', `spawn failed: ${errorMessage(error)}`);
     }
     this.events.transition('RUNNING', undefined, { pid: handle.pid, pgid: handle.pgid, branch: prepared.branch });
     return true;
+  }
+
+  /** Halted first: after a daemon crash the journal is closed and `cancelRequested` would throw (D40, D67). */
+  private spawnStopped(): boolean {
+    return this.halted || this.cancelRequested();
   }
 
   private async endBeforeSpawn(to: 'FAILED' | 'CANCELLED', reason: string): Promise<false> {
@@ -425,7 +435,7 @@ export class JobRun {
     this.fixChainAttempted = true;
     let handle;
     try {
-      handle = await this.deps.executor.spawnFixStep(row);
+      handle = await this.deps.executor.spawnFixStep(row, { isCancelled: () => this.spawnStopped() });
     } catch (error) {
       // Keep the review bundle and let judge decide the outcome; never retry or enter failSafe.
       this.fixSpawnFailure = errorMessage(error);

@@ -378,6 +378,8 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
   async jobVariables(job: JobRow, isCancelled?: () => boolean): Promise<JobVariablesAnswer> {
     const cache = this.deps.jobVariables;
     if (!cache) return { ok: true, variables: {} };
+    // Release is final here too: a late caller must not queue a request for an epoch that has ended.
+    if (this.releasedProviderEpochs.has(keyOf(job))) return { ok: false, reason: 'job variables: job ended' };
     const { nowMs, sleep, timing } = this.deps;
     const cancelled = (): boolean => this.closing || isCancelled?.() === true;
     if (cancelled()) return { ok: false, reason: 'cancelled' };

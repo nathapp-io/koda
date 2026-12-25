@@ -1,20 +1,28 @@
 // apps/runner/test/unit/job-variable-sync.spec.ts
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SyncRequest, SyncResponse } from '@nathapp/fleet-protocol';
+import type { FleetCommandOut, SyncRequest, SyncResponse } from '@nathapp/fleet-protocol';
 import { parseRunnerConfig, resolveHome } from '../../src/config/runner-config';
 import type { CredentialBroker } from '../../src/credentials/broker';
 import { startDaemon } from '../../src/daemon/daemon';
+import { createGit } from '../../src/executor/git';
+import { HostExecutor } from '../../src/executor/host-executor';
+import type { SpawnNaxOptions } from '../../src/executor/nax-process';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import type { FetchFn } from '../../src/sync/http';
 import { assignFor } from '../helpers/assign';
 import { within } from '../helpers/deadline';
 import { FakeExecutor } from '../helpers/fake-executor';
+import { isolateGit, makeOrigin } from '../helpers/git-fixture';
+import { NO_APPROVALS } from '../helpers/no-approvals';
 import { makeTempDirs } from '../helpers/tmp';
+import { waitFor } from '../helpers/wait';
 
 const tmp = makeTempDirs();
+beforeAll(() => isolateGit());
 afterAll(() => tmp.cleanup());
 
 const SENTINEL = 'sentinel-job-variable-value';
@@ -97,4 +105,89 @@ describe('job variables through the daemon', () => {
       expect(await within(broker.jobVariables(jobRow()), 'older API')).toEqual({ ok: true, variables: {} });
     });
   });
+});
+
+describe('a job variable reaches the nax the daemon starts', () => {
+  const shortDirs: string[] = [];
+  afterAll(async () => { await Promise.all(shortDirs.map((dir) => rm(dir, { recursive: true, force: true }))); });
+
+  /** One runner home and a `file://` origin; `start` boots a daemon whose real executor only records its nax starts. */
+  async function runner() {
+    const base = await tmp.make('jv-e2e');
+    const socketDir = await mkdtemp(join(tmpdir(), 'x'));
+    shortDirs.push(socketDir);
+    const prd = JSON.stringify({ branchName: 'feat/feat', userStories: [{ id: 'S-1' }] });
+    const origin = await makeOrigin(base, 'origin', { files: { '.nax/features/feat/prd.json': prd } });
+    const config = parseRunnerConfig({
+      serverUrl: 'https://runner.test', workspaceRoot: join(base, 'ws'), naxHome: join(base, 'naxhome'), jobRetentionDays: 1, socketDir,
+      capabilities: { nax: { version: '0.83.1', protocols: ['native'] }, sandbox: { available: true }, tools: { git: true, gh: true, glab: false }, executors: ['host'] },
+    }, {});
+    const identity = { runnerId: 'r1', apiKey: 'kr_test', serverUrl: config.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' };
+    const assign: FleetCommandOut = {
+      commandId: 'c1', type: 'ASSIGN', jobId: 'j1', leaseEpoch: 1,
+      payload: assignFor('RUN', { repo: { provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main', cloneUrl: origin.url } }),
+    };
+    const world = { syncs: [] as SyncRequest[], queue: [assign], grant: true, spawns: [] as SpawnNaxOptions[] };
+    const fetchFn: FetchFn = async (url, init) => {
+      if (url.endsWith('/me')) return envelope({ id: 'r1', name: 'box', labels: [], capacity: 2, enabled: true });
+      if (!url.endsWith('/sync')) return new Response('nope', { status: 404 });
+      const request = JSON.parse(String(init?.body)) as SyncRequest;
+      world.syncs.push(request);
+      await Bun.sleep(5);
+      const grant = world.grant && request.variableRequests
+        ? { jobVariables: [{ jobId: 'j1', variables: [{ name: 'APP_SETTING', value: SENTINEL }] }], jobVariableErrors: [] }
+        : { jobVariables: [], jobVariableErrors: [] };
+      return envelope({ ...empty, commands: world.queue.splice(0), ...grant });
+    };
+    const log = createMemoryLogger();
+    const start = () => startDaemon({
+      home: resolveHome({}, join(base, 'home')), config, identity, fetchFn, log, allowLocalCloneUrls: true,
+      tuning: { syncMinGapMs: 5, syncTimeoutMs: 2_000, tokenPollMs: 5, statusPollMs: 5 },
+      executorFactory: (broker) => new HostExecutor({
+        config, git: createGit(), log, nowMs: () => Date.now(), sleep: async () => undefined, credentials: broker,
+        approvals: NO_APPROVALS, allowLocalCloneUrls: true,
+        processInfo: { start: async () => null, command: async () => null },
+        // A pid no process has: the run sees it gone at its first look and finishes.
+        spawnNax: (_argv, options) => { world.spawns.push(options); return { pid: 2_147_483_000, pgid: 2_147_483_000 }; },
+      }),
+    });
+    return { world, log, start };
+  }
+  const asks = (syncs: SyncRequest[]) => syncs.flatMap((sync) => sync.variableRequests ?? []);
+
+  test('the API grants a RUN its variable and the recorded child environment has it', async () => {
+    const r = await runner();
+    const daemon = await r.start();
+    try {
+      await waitFor(() => r.world.spawns.length === 1, { timeoutMs: 15_000 });
+      expect(r.world.spawns[0]?.env['APP_SETTING']).toBe(SENTINEL);
+      expect(asks(r.world.syncs)[0]).toEqual({ jobId: 'j1', leaseEpoch: 1 });
+      expect(JSON.stringify(r.log.lines)).not.toContain(SENTINEL);
+    } finally {
+      await daemon.stop();
+    }
+  }, 30_000);
+
+  test('a restart while the job waits for its variables asks again', async () => {
+    const r = await runner();
+    r.world.grant = false;
+    const first = await r.start();
+    try {
+      await waitFor(() => asks(r.world.syncs).length >= 1, { timeoutMs: 15_000 });
+    } finally {
+      await first.stop();
+    }
+    expect(r.world.spawns).toEqual([]);
+    const before = r.world.syncs.length;
+    r.world.grant = true;
+    r.world.queue.push({ commandId: 'c2', type: 'READOPT', jobId: 'j1', leaseEpoch: 1, payload: {} });   // the API sees a new boot
+    const second = await r.start();
+    try {
+      await waitFor(() => r.world.spawns.length === 1, { timeoutMs: 15_000 });
+      expect(asks(r.world.syncs.slice(before))[0]).toEqual({ jobId: 'j1', leaseEpoch: 1 });
+      expect(r.world.spawns[0]?.env['APP_SETTING']).toBe(SENTINEL);
+    } finally {
+      await second.stop();
+    }
+  }, 30_000);
 });
