@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, Send, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox, KeyRound, Lock, CalendarClock, Wallet, FolderGit2, LayoutTemplate } from 'lucide-vue-next'
+import { Search, Send, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox, KeyRound, KeySquare, Lock, CalendarClock, Wallet, FolderGit2, LayoutTemplate } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
@@ -27,6 +27,7 @@ const canReadSecurity = computed(() => globalPermissions.value.has('instance.sec
 const canReadAudit = computed(() => globalPermissions.value.has('audit.read'))
 // R3-11: the credential board and provider keys, under the global credential read key.
 const canReadFleetCredentials = computed(() => globalPermissions.value.has('fleet.credential.read'))
+const canReadFleetSecrets = computed(() => globalPermissions.value.has('fleet.secret.read'))
 // P3b US-006: `/approvals` is a top-level destination (the badge and the sidebar both lead there), so
 // the palette offers it. Any decide key counts, narrowed patterns included — hence `mayDecide()`.
 const mayDecideApprovals = computed(() => globalPermissions.value.mayDecide())
@@ -109,6 +110,9 @@ const commands = computed<Command[]>(() => {
   }
   if (canReadFleetCredentials.value) {
     list.push({ id: 'fleet-model-access', label: t('nav.fleetModelAccess'), icon: KeyRound, run: go('/admin/fleet/model-access') })
+  }
+  if (canReadFleetSecrets.value) {
+    list.push({ id: 'fleet-secrets', label: t('nav.fleetSecrets'), icon: KeySquare, run: go('/admin/fleet/secrets') })
   }
   const slug = props.projectSlug
   if (slug) {

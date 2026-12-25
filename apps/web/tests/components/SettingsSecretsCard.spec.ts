@@ -1,0 +1,413 @@
+/** The secrets card: the list, who may do what, and every write behind a proof of identity. */
+import { beforeEach, describe, expect, jest, test } from '@jest/globals'
+import { defineComponent, h } from 'vue'
+import { readFileSync } from 'node:fs'
+import { mountSfc, webFile } from '../helpers/mount-sfc'
+import type { Mounted } from '../helpers/mount-sfc'
+import { i18nStub, toastRecorder } from '../helpers/fleet-harness'
+import { globalPermissionsStub, projectPermissionsStub } from '../helpers/permission-nav'
+import { byId, check, click, secretUiStubs, select, settle, submit, type, valueOf, textOfId } from '../helpers/secrets-harness'
+import * as apiModule from '../../composables/useApi'
+
+const SENTINEL = 'sentinel-secret-value'
+const PATH = '/projects/web/secrets'
+const PROOF = { password: 'pw' }
+
+const row = (overrides: Record<string, unknown> = {}) => ({
+  id: 's1', scope: 'PROJECT', projectId: 'p1', repoId: null, name: 'NPM_TOKEN', level: 'LOW', deliveries: [],
+  version: 2, storeId: 'main', disabled: false, createdById: 'u1', updatedById: 'u1',
+  createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z', ...overrides,
+})
+const rows = [
+  row(),
+  row({ id: 's2', scope: 'REPO', repoId: 'r1', name: 'DEPLOY_KEY', level: 'STANDARD', disabled: true }),
+  row({ id: 's3', scope: 'REPO', repoId: 'gone', name: 'OLD_KEY', deliveries: ['JOB_VARIABLE'] }),
+]
+const page = (records: unknown[] = rows, extra: Record<string, unknown> = {}) => ({ records, current: 1, total: records.length, hasNext: false, hasPrev: false, ...extra })
+
+const get = jest.fn<(path: string, options?: { query?: Record<string, string> }) => Promise<unknown>>()
+const post = jest.fn<(path: string, body: Record<string, unknown>) => Promise<unknown>>()
+const patch = jest.fn<(path: string, body: Record<string, unknown>) => Promise<unknown>>()
+const remove = jest.fn<(path: string, options: unknown) => Promise<unknown>>()
+const confirm = jest.fn<(options: unknown) => Promise<boolean>>()
+let toast = toastRecorder()
+
+/** Stands in for the proof dialog, which has its own spec. */
+const Proof = defineComponent({
+  props: ['title', 'body', 'confirmLabel', 'saving', 'error'],
+  emits: ['confirm', 'close'],
+  inheritAttrs: false,
+  setup: (props, { emit }) => () => h('x-proof', {
+    'data-title': props.title, 'data-body': props.body, 'data-error': props.error,
+    onConfirm: (proof: unknown) => emit('confirm', proof), onClose: () => emit('close'),
+  }),
+})
+const proof = (app: Mounted) => app.one('x-proof')
+async function prove(app: Mounted): Promise<void> {
+  (proof(app)?.props.onConfirm as (value: unknown) => void)(PROOF)
+  await settle()
+}
+async function closeProof(app: Mounted): Promise<void> {
+  (proof(app)?.props.onClose as () => void)()
+  await settle()
+}
+
+const ALL = ['project.secret.read', 'project.secret.create', 'project.secret.update', 'project.secret.delete']
+const repos = [{ id: 'r1', label: 'acme/app' }]
+
+async function mountCard(keys: readonly string[] = ALL, props: Record<string, unknown> = {}): Promise<Mounted> {
+  const app = mountSfc(webFile('components', 'SettingsSecretsCard.vue'), {
+    props: { scope: { kind: 'project', slug: 'web' }, repos, ...props },
+    components: { ...secretUiStubs(), IdentityProofDialog: Proof },
+    alias: { '~/composables/useApi': apiModule },
+    globals: {
+      useApi: () => ({ $api: { get, post, patch, delete: remove } }),
+      useI18n: () => i18nStub(),
+      useAppToast: () => toast,
+      useConfirm: () => ({ confirm }),
+      useProjectPermissions: () => projectPermissionsStub(keys),
+      useGlobalPermissions: () => globalPermissionsStub(keys),
+    },
+  })
+  await settle()
+  return app
+}
+
+async function addSecret(app: Mounted): Promise<void> {
+  await click(app, 'secrets-add')
+  await type(app, 'secret-form-name', 'NEW_TOKEN')
+  await type(app, 'secret-form-value', SENTINEL)
+  await submit(app)
+}
+
+async function rotateSecret(app: Mounted): Promise<void> {
+  await click(app, 'secret-rotate-s1')
+  await type(app, 'secret-form-value', SENTINEL)
+  await submit(app)
+}
+
+const failure = (status: number, message: string, ret = status, errors?: Record<string, string[]>) =>
+  new apiModule.ApiError(ret, message, errors, status)
+
+const listReads = () => get.mock.calls.length
+
+beforeEach(() => {
+  toast = toastRecorder()
+  get.mockReset().mockResolvedValue(page())
+  post.mockReset().mockResolvedValue(row({ id: 's9' }))
+  patch.mockReset().mockResolvedValue(row())
+  remove.mockReset().mockResolvedValue(undefined)
+  confirm.mockReset().mockResolvedValue(true)
+})
+
+describe('the list', () => {
+  test('shows name, level, delivery, scope, version, age and state', async () => {
+    const app = await mountCard()
+    expect(get).toHaveBeenCalledWith(PATH, { query: { size: '100' } })
+    const first = textOfId(app, 'secret-row-s1')
+    for (const part of ['NPM_TOKEN', 'secrets.levels.LOW', '—', 'secrets.scopes.project', '2', 'secrets.enabled']) expect(first).toContain(part)
+    const second = textOfId(app, 'secret-row-s2')
+    for (const part of ['secrets.levels.STANDARD', 'acme/app', 'secrets.disabled']) expect(second).toContain(part)
+    const third = textOfId(app, 'secret-row-s3')
+    for (const part of ['secrets.jobVariable', 'gone']) expect(third).toContain(part)
+    expect(app.find('[data-stub="fleet-age"]')[0]?.props.iso).toBe('2026-01-02T00:00:00Z')
+    app.unmount()
+  })
+
+  test('the admin scope reads the global list with the fleet keys', async () => {
+    get.mockResolvedValue(page([row({ scope: 'GLOBAL', projectId: null })]))
+    const app = await mountCard(['fleet.secret.read', 'fleet.secret.update'], { scope: { kind: 'global' }, repos: undefined })
+    expect(get).toHaveBeenCalledWith('/fleet/secrets', { query: { size: '100' } })
+    expect(textOfId(app, 'secret-row-s1')).toContain('secrets.scopes.global')
+    expect(byId(app, 'secret-rotate-s1')).toBeDefined()
+    expect(byId(app, 'secret-move-s1')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('says so when there is nothing yet', async () => {
+    get.mockResolvedValue(page([]))
+    const app = await mountCard()
+    expect(textOfId(app, 'secrets-empty')).toContain('secrets.empty')
+    expect(textOfId(app, 'secrets-empty')).toContain('secrets.emptyHint')
+    app.unmount()
+  })
+
+  test('shows loading until the first answer', async () => {
+    get.mockImplementation(() => new Promise(() => undefined))
+    const app = await mountCard()
+    expect(byId(app, 'secrets-loading')).toBeDefined()
+    app.unmount()
+  })
+
+  test('without the read permission shows a note and reads nothing', async () => {
+    const app = await mountCard([])
+    expect(textOfId(app, 'secrets-no-access')).toBe('secrets.noReadPermission')
+    expect(get).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('a refused read shows the same note', async () => {
+    get.mockRejectedValue(failure(403, 'no', 40003))
+    const app = await mountCard()
+    expect(byId(app, 'secrets-no-access')).toBeDefined()
+    app.unmount()
+  })
+
+  test('a failed read offers a retry', async () => {
+    get.mockRejectedValueOnce(failure(500, 'down'))
+    const app = await mountCard()
+    const failed = byId(app, 'secrets-load-failed')
+    expect(failed).toBeDefined()
+    ;(failed?.props.onRetry as () => void)()
+    await settle()
+    expect(byId(app, 'secret-row-s1')).toBeDefined()
+    app.unmount()
+  })
+
+  test('pages forward and back', async () => {
+    get.mockImplementation(async (_path, options) => options?.query?.current === '2'
+      ? page([row({ id: 's4' })], { current: 2, total: 101, hasPrev: true })
+      : page(rows, { total: 101, hasNext: true }))
+    const app = await mountCard()
+    await click(app, 'secrets-next')
+    expect(byId(app, 'secret-row-s4')).toBeDefined()
+    await click(app, 'secrets-prev')
+    expect(byId(app, 'secret-row-s1')).toBeDefined()
+    app.unmount()
+  })
+
+  test('steps back when a write leaves the page empty', async () => {
+    let gone = false
+    get.mockImplementation(async (_path, options) => {
+      if (options?.query?.current !== '2') return page(rows, { total: 101, hasNext: !gone })
+      return gone ? page([], { current: 2, total: 100, hasPrev: true }) : page([row({ id: 's4' })], { current: 2, total: 101, hasPrev: true })
+    })
+    remove.mockImplementation(async () => { gone = true })
+    const app = await mountCard()
+    await click(app, 'secrets-next')
+    await click(app, 'secret-delete-s4')
+    await prove(app)
+    expect(byId(app, 'secret-row-s1')).toBeDefined()
+    app.unmount()
+  })
+})
+
+describe('permissions', () => {
+  test.each([
+    ['read only', ['project.secret.read'], []],
+    ['create', ['project.secret.read', 'project.secret.create'], ['secrets-add']],
+    ['update', ['project.secret.read', 'project.secret.update'], ['secret-rotate-s1', 'secret-toggle-s1', 'secret-delivery-s1', 'secret-move-s1']],
+    ['delete', ['project.secret.read', 'project.secret.delete'], ['secret-delete-s1']],
+  ])('%s shows exactly its own controls', async (_name, keys, shown) => {
+    const app = await mountCard(keys)
+    for (const id of ['secrets-add', 'secret-rotate-s1', 'secret-toggle-s1', 'secret-delivery-s1', 'secret-move-s1', 'secret-delete-s1']) {
+      expect([id, byId(app, id) !== undefined]).toEqual([id, (shown as string[]).includes(id)])
+    }
+    app.unmount()
+  })
+})
+
+describe('writes', () => {
+  test('add collects the fields, asks for a proof, sends both and reloads', async () => {
+    const app = await mountCard()
+    await click(app, 'secrets-add')
+    await type(app, 'secret-form-name', 'NEW_TOKEN')
+    await type(app, 'secret-form-value', SENTINEL)
+    await check(app, 'secret-form-deliver', true)
+    await select(app, 'secret-form-repo', 'r1')
+    await submit(app)
+    expect(post).not.toHaveBeenCalled()
+    expect(proof(app)?.props['data-body']).toBe('secrets.proof.add.body')
+    const reads = listReads()
+    await prove(app)
+    expect(post).toHaveBeenCalledWith(PATH, { ...PROOF, name: 'NEW_TOKEN', level: 'LOW', value: SENTINEL, deliveries: ['JOB_VARIABLE'], repoId: 'r1' })
+    expect(proof(app)).toBeUndefined()
+    expect(byId(app, 'secret-form')).toBeUndefined()
+    expect(toast.successes).toEqual(['secrets.toast.added'])
+    expect(listReads()).toBe(reads + 1)
+    await click(app, 'secrets-add')
+    expect(valueOf(app, 'secret-form-value')).toBe('')
+    app.unmount()
+  })
+
+  test('rotate sends only the value', async () => {
+    const app = await mountCard()
+    await rotateSecret(app)
+    await prove(app)
+    expect(patch).toHaveBeenCalledWith(`${PATH}/s1`, { ...PROOF, value: SENTINEL })
+    expect(toast.successes).toEqual(['secrets.toast.rotated'])
+    app.unmount()
+  })
+
+  test.each([
+    ['secret-toggle-s1', `${PATH}/s1`, { disabled: true }, 'disable', 'disabled'],
+    ['secret-toggle-s2', `${PATH}/s2`, { disabled: false }, 'enable', 'enabled'],
+    ['secret-delivery-s1', `${PATH}/s1`, { deliveries: ['JOB_VARIABLE'] }, 'deliverOn', 'deliveryOn'],
+    ['secret-delivery-s3', `${PATH}/s3`, { deliveries: [] }, 'deliverOff', 'deliveryOff'],
+  ])('%s goes through the proof dialog and reloads', async (id, path, fields, action, done) => {
+    const app = await mountCard()
+    await click(app, id)
+    expect(patch).not.toHaveBeenCalled()
+    expect(proof(app)?.props['data-body']).toBe(`secrets.proof.${action}.body`)
+    const reads = listReads()
+    await prove(app)
+    expect(patch).toHaveBeenCalledWith(path, { ...PROOF, ...fields })
+    expect(toast.successes).toEqual([`secrets.toast.${done}`])
+    expect(listReads()).toBe(reads + 1)
+    app.unmount()
+  })
+
+  test('delivery is not offered for a Standard secret', async () => {
+    const app = await mountCard()
+    expect(byId(app, 'secret-delivery-s2')).toBeUndefined()
+    app.unmount()
+  })
+
+  test.each([
+    ['secret-move-s1', 'r1', 's1', { repoId: 'r1' }],
+    ['secret-move-s2', 'project', 's2', { repoId: null }],
+  ])('%s moves to %s', async (id, choice, secretId, fields) => {
+    const app = await mountCard()
+    await select(app, id, choice)
+    await prove(app)
+    expect(patch).toHaveBeenCalledWith(`${PATH}/${secretId}`, { ...PROOF, ...fields })
+    expect(toast.successes).toEqual(['secrets.toast.moved'])
+    app.unmount()
+  })
+
+  test('delete is confirmed first, then proven', async () => {
+    let answer: (ok: boolean) => void = () => undefined
+    confirm.mockImplementation(() => new Promise<boolean>((resolve) => { answer = resolve }))
+    const app = await mountCard()
+    await click(app, 'secret-delete-s1')
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'secrets.delete.title', destructive: true }))
+    expect(proof(app)).toBeUndefined()
+    answer(true)
+    await settle()
+    const reads = listReads()
+    await prove(app)
+    expect(remove).toHaveBeenCalledWith(`${PATH}/s1`, { body: PROOF })
+    expect(toast.successes).toEqual(['secrets.toast.deleted'])
+    expect(listReads()).toBe(reads + 1)
+    app.unmount()
+  })
+
+  test('a declined delete asks for no proof', async () => {
+    confirm.mockResolvedValue(false)
+    const app = await mountCard()
+    await click(app, 'secret-delete-s1')
+    expect(proof(app)).toBeUndefined()
+    expect(remove).not.toHaveBeenCalled()
+    app.unmount()
+  })
+})
+
+describe('refusals', () => {
+  test.each([
+    [403, 'Wrong password', 'Wrong password'],
+    [401, 'Sign in', 'Sign in'],
+    [429, 'slow down', 'secrets.errors.tooMany'],
+  ])('a %i keeps the proof dialog open and the value for another try', async (status, message, shown) => {
+    post.mockRejectedValueOnce(failure(status, message))
+    const app = await mountCard()
+    await addSecret(app)
+    await prove(app)
+    expect(proof(app)?.props['data-error']).toBe(shown)
+    expect(valueOf(app, 'secret-form-value')).toBe(SENTINEL)
+    await prove(app)
+    expect(post).toHaveBeenLastCalledWith(PATH, expect.objectContaining({ value: SENTINEL }))
+    expect(toast.successes).toEqual(['secrets.toast.added'])
+    app.unmount()
+  })
+
+  test('abandoning a refused proof empties the value', async () => {
+    post.mockRejectedValueOnce(failure(403, 'Wrong password'))
+    const app = await mountCard()
+    await addSecret(app)
+    await prove(app)
+    await closeProof(app)
+    expect(proof(app)).toBeUndefined()
+    expect(valueOf(app, 'secret-form-value')).toBe('')
+    expect(valueOf(app, 'secret-form-name')).toBe('NEW_TOKEN')
+    app.unmount()
+  })
+
+  test.each([
+    ['duplicate name', failure(409, 'dup'), 'secret-form-name-error', 'secrets.errors.duplicate'],
+    ['store down', failure(503, 'The secret store is unavailable'), 'secret-form-error', 'The secret store is unavailable'],
+    ['field refused by the pipe', failure(400, 'bad', -2, { value: ['value must not be empty'] }), 'secret-form-value-error', 'value must not be empty'],
+    ['property named by the message', failure(400, 'name is not valid for a secret', -2), 'secret-form-name-error', 'name is not valid for a secret'],
+    ['property named in Chinese', failure(400, '机密的 deliveries 无效', -2), 'secret-form-deliveries-error', '机密的 deliveries 无效'],
+    ['anything else', failure(500, 'boom'), 'secret-form-error', 'boom'],
+  ])('%s closes the proof dialog and shows in the form', async (_name, err, id, shown) => {
+    post.mockRejectedValueOnce(err)
+    const app = await mountCard()
+    await addSecret(app)
+    await prove(app)
+    expect(proof(app)).toBeUndefined()
+    expect(textOfId(app, id)).toBe(shown)
+    expect(valueOf(app, 'secret-form-value')).toBe('')
+    expect(toast.errors).toEqual([])
+    app.unmount()
+  })
+
+  test('a rotate conflict shows the API message, not the duplicate one', async () => {
+    patch.mockRejectedValueOnce(failure(409, 'The secret changed while it was being updated'))
+    const app = await mountCard()
+    await rotateSecret(app)
+    await prove(app)
+    expect(textOfId(app, 'secret-form-error')).toBe('The secret changed while it was being updated')
+    expect(valueOf(app, 'secret-form-value')).toBe('')
+    app.unmount()
+  })
+
+  test('a failed row action is a toast', async () => {
+    patch.mockRejectedValueOnce(failure(503, 'The secret store is unavailable'))
+    const app = await mountCard()
+    await click(app, 'secret-toggle-s1')
+    await prove(app)
+    expect(proof(app)).toBeUndefined()
+    expect(toast.errors).toEqual(['The secret store is unavailable'])
+    app.unmount()
+  })
+})
+
+test('the value appears in no toast, after success or failure', async () => {
+  post.mockRejectedValueOnce(failure(500, 'boom'))
+  const app = await mountCard()
+  await addSecret(app)
+  await prove(app)
+  await type(app, 'secret-form-value', SENTINEL)
+  await submit(app)
+  await prove(app)
+  expect(toast.calls.length).toBeGreaterThan(0)
+  expect(JSON.stringify(toast.calls)).not.toContain(SENTINEL)
+  expect(app.emitted()).toEqual([])
+  app.unmount()
+})
+
+describe('locales', () => {
+  const files = [
+    ['components', 'SettingsSecretsCard.vue'],
+    ['components', 'secrets', 'SecretFormDialog.vue'],
+    ['components', 'secrets', 'SecretTable.vue'],
+    ['pages', 'admin', 'fleet', 'secrets.vue'],
+    ['pages', '[project]', 'settings.vue'],
+  ]
+  const used = files.flatMap(parts => [...readFileSync(webFile(...parts), 'utf8').matchAll(/['`](secrets\.[\w.]*\w(?:\.\$\{[^}]+\})?)['`]/g)].map(m => m[1] ?? ''))
+  const keys = [...new Set(used.flatMap(key => key.includes('${') ? ['LOW', 'STANDARD', 'HIGH'].map(level => key.replace(/\$\{[^}]+\}/, level)) : [key]))]
+  const block = (locale: string): unknown => JSON.parse(readFileSync(webFile('i18n', 'locales', `${locale}.json`), 'utf8')).secrets
+  const leaves = (node: unknown, prefix: string): string[] => typeof node === 'string'
+    ? [prefix]
+    : Object.entries(node as Record<string, unknown>).flatMap(([name, child]) => leaves(child, `${prefix}.${name}`))
+
+  test.each(['en', 'zh'])('%s has every key the screens use', (locale) => {
+    expect(keys.length).toBeGreaterThan(40)
+    const present = new Set(leaves(block(locale), 'secrets'))
+    expect(keys.filter(key => !present.has(key))).toEqual([])
+  })
+
+  test('both locales have the same keys', () => {
+    expect(leaves(block('zh'), 'secrets').sort()).toEqual(leaves(block('en'), 'secrets').sort())
+  })
+})

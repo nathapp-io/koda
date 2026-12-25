@@ -31,6 +31,7 @@ function mountPage(
   const replace = jest.fn(async () => undefined)
   const toasts = toastRecorder()
   let call = 0
+  const get = jest.fn(async () => project)
   const project = { id: 'p1', name: 'Web', slug: 'web', key: 'WEB' }
   const app = mountSfc(webFile('pages', '[project]', 'settings.vue'), {
     components: {
@@ -41,7 +42,7 @@ function mountPage(
     },
     alias: { '~/composables/useApi': apiModule, ...settingsPageCardsStub },
     globals: {
-      useApi: () => ({ $api: { get: jest.fn(async () => project) } }),
+      useApi: () => ({ $api: { get } }),
       useI18n: i18n, useAppToast: () => toasts,
       useProjectPermissions: () => projectPermissionsStub([]),
       useRoute: () => ({ params: { project: 'web' }, query }),
@@ -54,7 +55,7 @@ function mountPage(
       },
     },
   })
-  return { app, replace, toasts }
+  return { app, replace, toasts, get }
 }
 
 const tabs = (app: ReturnType<typeof mountSfc>) => app.one('[data-stub="tabs"]')
@@ -199,5 +200,17 @@ describe('MCP OAuth callback on the settings page (US-022)', () => {
         expect(i18n.global.t(`projects.settings.mcp.oauth.error.${code}`)).not.toContain('.oauth.error.')
       }
     }
+  })
+})
+
+describe('the Secrets tab', () => {
+  test('reads the repo choices only when it is the open tab', async () => {
+    const closed = mountPage({ tab: 'members' })
+    const open = mountPage({ tab: 'secrets' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(closed.get).not.toHaveBeenCalled()
+    expect(open.get).toHaveBeenCalledWith('/projects/web/fleet/repos', { query: { size: '100' } })
+    closed.app.unmount()
+    open.app.unmount()
   })
 })

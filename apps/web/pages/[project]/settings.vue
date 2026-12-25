@@ -2,12 +2,14 @@
 import { onMounted, ref } from 'vue'
 import { ApiError, extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
+import { useProjectRepoChoices } from '~/composables/useProjectRepoChoices'
 import { pendingApproval } from '~/lib/approval-requests'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 import SettingsDangerZoneCard from '~/components/SettingsDangerZoneCard.vue'
 import SettingsWebCard from '~/components/SettingsWebCard.vue'
 import SettingsDispatchCard from '~/components/SettingsDispatchCard.vue'
 import SettingsMcpCard from '~/components/SettingsMcpCard.vue'
+import SettingsSecretsCard from '~/components/SettingsSecretsCard.vue'
 import { settingsTab } from '~/lib/settings-tabs'
 import { mcpOAuthErrorKey, mcpOAuthOutcome, queryWithoutMcpOAuth } from '~/lib/mcp-oauth-callback'
 
@@ -71,6 +73,14 @@ onMounted(() => {
   if (settingsTab(query.tab) === 'project') query.tab = 'tools'
   void router.replace({ query })
 })
+
+// The Secrets tab labels and offers this project's repos; they are read when that tab opens.
+const { repos: secretRepos, load: loadSecretRepos } = useProjectRepoChoices(slug)
+function loadSecretReposWhenOpen(): void {
+  if (activeTab.value === 'secrets') void loadSecretRepos().catch((err: unknown) => toast.error(extractApiError(err)))
+}
+onMounted(loadSecretReposWhenOpen)
+watch(activeTab, loadSecretReposWhenOpen)
 
 interface ProjectDetails {
   id: string
@@ -170,6 +180,9 @@ async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
         </TabsTrigger>
         <TabsTrigger value="provider-keys">
           {{ t('projects.settings.tabs.providerKeys') }}
+        </TabsTrigger>
+        <TabsTrigger value="secrets">
+          {{ t('secrets.tab') }}
         </TabsTrigger>
         <TabsTrigger value="memory">
           {{ t('projects.settings.tabs.memory') }}
@@ -271,6 +284,10 @@ async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
 
       <TabsContent value="provider-keys" class="space-y-4">
         <SettingsProviderKeysCard :slug="slug" />
+      </TabsContent>
+
+      <TabsContent value="secrets" class="space-y-4">
+        <SettingsSecretsCard :scope="{ kind: 'project', slug }" :repos="secretRepos" />
       </TabsContent>
 
       <TabsContent value="memory" class="space-y-4">

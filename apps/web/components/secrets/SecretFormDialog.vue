@@ -1,0 +1,159 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { OFFERED_LEVELS, nameProblem, offeredDeliveries } from '~/lib/secrets'
+import type { SecretLevel } from '~/lib/secrets'
+import type { SecretInput } from '~/composables/useSecrets'
+import type { SecretFormError, SecretFormField } from '~/lib/secret-errors'
+
+/**
+ * The add and rotate form of a secret. The value is held in one local ref and leaves only in `submit`;
+ * it is emptied on cancel, on unmount, and whenever the parent raises `resetKey` (a write that finished,
+ * failed or was abandoned). Rotating replaces the value and nothing else.
+ */
+const props = defineProps<{
+  mode: 'add' | 'rotate'
+  /** The secret being rotated. */
+  name?: string
+  /** A project's repo choices; none hides the choice. */
+  repos: ReadonlyArray<{ id: string; label: string }>
+  /** The API's refusal of the last write. */
+  error: SecretFormError | null
+  /** A write is waiting for its proof or in flight: the form cannot be left. */
+  locked: boolean
+  resetKey: number
+}>()
+const emit = defineEmits<{ close: []; submit: [input: SecretInput | { value: string }] }>()
+
+const { t } = useI18n()
+
+/** The select item for "no repo": radix forbids an empty item value. */
+const PROJECT_CHOICE = 'project'
+
+const name = ref('')
+const level = ref<SecretLevel>(OFFERED_LEVELS[0] ?? 'STANDARD')
+const deliver = ref(false)
+const repo = ref(PROJECT_CHOICE)
+const value = ref('')
+const nameError = ref('')
+
+const adding = computed(() => props.mode === 'add')
+const canDeliver = computed(() => offeredDeliveries(level.value).includes('JOB_VARIABLE'))
+const hasRepos = computed(() => props.repos.length > 0)
+
+/** The fields on screen; an error about any other one shows at the top. */
+const shown = computed<Record<SecretFormField, boolean>>(() => ({
+  name: adding.value,
+  value: true,
+  level: adding.value,
+  deliveries: adding.value && canDeliver.value,
+  repoId: adding.value && hasRepos.value,
+}))
+const topError = computed(() => {
+  const field = props.error?.field
+  return props.error && (field === undefined || !shown.value[field]) ? props.error.message : ''
+})
+function errorOf(field: SecretFormField): string {
+  if (field === 'name' && nameError.value) return nameError.value
+  return props.error?.field === field ? props.error.message : ''
+}
+
+function chooseLevel(next: SecretLevel): void {
+  level.value = next
+  if (!offeredDeliveries(next).includes('JOB_VARIABLE')) deliver.value = false
+}
+
+function submit(): void {
+  if (props.locked) return
+  if (!adding.value) return emit('submit', { value: value.value })
+  const problem = nameProblem(name.value)
+  nameError.value = problem === null ? '' : t(problem === 'empty' ? 'secrets.errors.nameRequired' : 'secrets.errors.nameTooLong')
+  if (problem !== null) return
+  emit('submit', {
+    name: name.value,
+    level: level.value,
+    value: value.value,
+    deliveries: deliver.value ? ['JOB_VARIABLE'] : [],
+    ...(hasRepos.value && repo.value !== PROJECT_CHOICE ? { repoId: repo.value } : {}),
+  })
+}
+
+function close(): void {
+  if (props.locked) return
+  value.value = ''
+  emit('close')
+}
+
+watch(() => props.resetKey, () => { value.value = '' })
+onBeforeUnmount(() => { value.value = '' })
+</script>
+
+<template>
+  <Dialog :open="true" @update:open="(open: boolean) => { if (!open) close() }">
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{{ adding ? t('secrets.form.addTitle') : t('secrets.form.rotateTitle') }}</DialogTitle>
+      </DialogHeader>
+      <DialogDescription>{{ t('secrets.form.writeOnly') }}</DialogDescription>
+      <form class="space-y-4" data-testid="secret-form" @submit.prevent="submit">
+        <p v-if="topError" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-error">{{ topError }}</p>
+        <div class="space-y-2">
+          <template v-if="adding">
+            <Label for="secret-name">{{ t('secrets.name') }}</Label>
+            <Input id="secret-name" :model-value="name" autocomplete="off" data-testid="secret-form-name" @update:model-value="(next: string) => { name = next; nameError = '' }" />
+          </template>
+          <template v-else>
+            <p class="text-sm font-medium">{{ t('secrets.name') }}</p>
+            <p class="break-all font-mono text-sm" data-testid="secret-form-rotating">{{ props.name }}</p>
+          </template>
+          <p v-if="errorOf('name') && shown.name" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-name-error">{{ errorOf('name') }}</p>
+        </div>
+        <fieldset v-if="adding" class="space-y-2">
+          <legend class="mb-2 text-sm font-medium">{{ t('secrets.level') }}</legend>
+          <div class="flex flex-wrap gap-2">
+            <Button
+              v-for="option in OFFERED_LEVELS"
+              :key="option"
+              type="button"
+              :variant="level === option ? 'default' : 'outline'"
+              :aria-pressed="level === option"
+              :data-testid="`secret-form-level-${option}`"
+              @click="chooseLevel(option)"
+            >
+              {{ t(`secrets.levels.${option}`) }}
+            </Button>
+          </div>
+          <p v-if="level === 'LOW'" class="text-xs text-muted-foreground">{{ t('secrets.lowHint') }}</p>
+          <p v-if="errorOf('level')" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-level-error">{{ errorOf('level') }}</p>
+        </fieldset>
+        <div class="space-y-2">
+          <Label for="secret-value">{{ adding ? t('secrets.value') : t('secrets.newValue') }}</Label>
+          <Input id="secret-value" :model-value="value" type="password" autocomplete="new-password" data-testid="secret-form-value" @update:model-value="(next: string) => { value = next }" />
+          <p v-if="errorOf('value')" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-value-error">{{ errorOf('value') }}</p>
+        </div>
+        <div v-if="adding && canDeliver" class="space-y-1">
+          <label class="flex items-center gap-2 text-sm">
+            <input type="checkbox" :checked="deliver" data-testid="secret-form-deliver" @change="deliver = ($event.target as HTMLInputElement).checked">
+            {{ t('secrets.deliver') }}
+          </label>
+          <p class="text-xs text-muted-foreground">{{ t('secrets.deliverHint') }}</p>
+          <p v-if="errorOf('deliveries')" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-deliveries-error">{{ errorOf('deliveries') }}</p>
+        </div>
+        <div v-if="adding && hasRepos" class="space-y-2">
+          <Label id="secret-repo-label">{{ t('secrets.repo') }}</Label>
+          <Select :model-value="repo" data-testid="secret-form-repo" @update:model-value="(next: string) => { repo = next }">
+            <SelectTrigger aria-labelledby="secret-repo-label"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem :value="PROJECT_CHOICE">{{ t('secrets.wholeProject') }}</SelectItem>
+              <SelectItem v-for="option in repos" :key="option.id" :value="option.id">{{ option.label }}</SelectItem>
+            </SelectContent>
+          </Select>
+          <p v-if="errorOf('repoId')" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-repoId-error">{{ errorOf('repoId') }}</p>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" :disabled="locked" data-testid="secret-form-cancel" @click="close">{{ t('common.cancel') }}</Button>
+          <Button type="submit" :disabled="locked" data-testid="secret-form-submit">{{ adding ? t('secrets.form.submitAdd') : t('secrets.form.submitRotate') }}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>
+</template>

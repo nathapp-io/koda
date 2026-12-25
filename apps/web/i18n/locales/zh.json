@@ -301,6 +301,7 @@
     "fleetCredentials": "凭据看板",
     "fleetProviderKeys": "提供商密钥",
     "fleetModelAccess": "模型访问",
+    "fleetSecrets": "机密",
     "switcher": {
       "label": "切换项目",
       "none": "选择项目",
@@ -5117,5 +5118,121 @@
     },
     "retry": "重试",
     "home": "返回首页"
+  },
+  "secrets": {
+    "tab": "机密",
+    "title": "机密",
+    "subtitle": "所有项目都可使用的命名机密。",
+    "globalTitle": "全局机密",
+    "globalDescription": "已保存的值不会再次显示。同名的项目机密或仓库机密优先生效。",
+    "projectTitle": "项目机密",
+    "projectDescription": "本项目及其仓库的机密。已保存的值不会再次显示。",
+    "tableLabel": "机密列表",
+    "add": "添加机密",
+    "name": "名称",
+    "level": "级别",
+    "levels": {
+      "LOW": "低",
+      "STANDARD": "标准",
+      "HIGH": "高"
+    },
+    "lowHint": "代理以及任何能读取任务日志的人都可能看到此值。",
+    "deliver": "作为环境变量提供给任务",
+    "deliverHint": "在运行、代理和修复任务的进程中设置。会话线程目前还不会收到。",
+    "value": "值",
+    "newValue": "新值",
+    "repo": "仓库",
+    "wholeProject": "整个项目",
+    "delivery": "提供方式",
+    "jobVariable": "任务环境变量",
+    "scope": "范围",
+    "scopes": {
+      "global": "全局",
+      "project": "项目"
+    },
+    "version": "版本",
+    "changed": "更新时间",
+    "state": "状态",
+    "enabled": "已启用",
+    "disabled": "已停用",
+    "actions": {
+      "rotate": "轮换",
+      "enable": "启用",
+      "disable": "停用",
+      "deliverOn": "提供给任务",
+      "deliverOff": "不再提供给任务",
+      "move": "移动",
+      "delete": "删除"
+    },
+    "form": {
+      "addTitle": "添加机密",
+      "rotateTitle": "轮换机密值",
+      "writeOnly": "此处只能写入机密值，无法读回。",
+      "submitAdd": "添加",
+      "submitRotate": "替换值"
+    },
+    "proof": {
+      "add": {
+        "title": "添加此机密？",
+        "body": "{name} 将保存为新机密。"
+      },
+      "rotate": {
+        "title": "替换机密值？",
+        "body": "{name} 的值将被替换，旧值会被丢弃。"
+      },
+      "disable": {
+        "title": "停用此机密？",
+        "body": "重新启用之前，{name} 将不再提供给任何任务。"
+      },
+      "enable": {
+        "title": "启用此机密？",
+        "body": "{name} 将可以再次被使用。"
+      },
+      "deliverOn": {
+        "title": "提供给任务？",
+        "body": "{name} 将作为环境变量设置到任务中。"
+      },
+      "deliverOff": {
+        "title": "不再提供给任务？",
+        "body": "{name} 将不再设置到任务中。"
+      },
+      "move": {
+        "title": "移动此机密？",
+        "body": "{name} 将移动到：{target}。"
+      },
+      "delete": {
+        "title": "删除此机密？",
+        "body": "{name} 及其值将被删除，此操作无法撤销。"
+      }
+    },
+    "delete": {
+      "title": "删除机密 {name}？",
+      "body": "依赖它的任务将无法再获取它。"
+    },
+    "toast": {
+      "added": "机密已添加",
+      "rotated": "机密值已替换",
+      "enabled": "机密已启用",
+      "disabled": "机密已停用",
+      "deliveryOn": "已开启提供给任务",
+      "deliveryOff": "已关闭提供给任务",
+      "moved": "机密已移动",
+      "deleted": "机密已删除"
+    },
+    "errors": {
+      "nameRequired": "请输入名称",
+      "nameTooLong": "名称最多 128 个字符",
+      "duplicate": "此处已存在同名机密",
+      "tooMany": "尝试次数过多，请稍后再试。"
+    },
+    "empty": "暂无机密",
+    "emptyHint": "添加机密，让令牌和密钥不必写进代码仓库或任务配置。",
+    "noReadPermission": "你没有查看机密的权限。",
+    "loadFailed": "无法加载机密列表。",
+    "pager": {
+      "prev": "上一页",
+      "next": "下一页",
+      "info": "第 {current} 页 · 共 {total} 条"
+    }
   }
 }

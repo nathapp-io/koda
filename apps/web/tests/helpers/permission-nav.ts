@@ -77,6 +77,7 @@ export const ADMIN_NAV_KEYS = [
   'fleet.budget.read',
   'fleet.analytics.read',
   'skill.source.read',
+  'fleet.secret.read',
 ] as const
 
 /** A `useGlobalPermissions` double whose set is fixed at mount. `pending` keeps every gate closed. */
@@ -127,6 +128,7 @@ export function adminNavFlags(keys: readonly string[]): Record<string, boolean> 
     canReadFleetBudgets: held.has('fleet.budget.read'),
     canReadFleetAnalytics: held.has('fleet.analytics.read'),
     canReadSkills: held.has('skill.source.read'),
+    canReadFleetSecrets: held.has('fleet.secret.read'),
   }
   return { ...flags, showAdminNav: Object.values(flags).some(Boolean) }
 }

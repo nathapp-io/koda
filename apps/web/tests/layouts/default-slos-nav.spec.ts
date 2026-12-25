@@ -56,6 +56,7 @@ describe('US-006 AC7 (Behavioral SSR): default layout renders /admin/slos top-le
       projectSlug: undefined,
       showAdminNav: true,
       canReadSlos: true,
+      canReadFleetSecrets: false,
       breadcrumbItems: [{ label: 'Koda', to: '/' }],
       backTo: '/',
       navLinkClass: 'nav-link',
