@@ -55,7 +55,7 @@ function move(row: SecretRow, choice: string): void {
     </TableHeader>
     <TableBody>
       <TableRow v-for="row in rows" :key="row.id" :data-testid="`secret-row-${row.id}`">
-        <TableCell class="break-all font-mono text-xs">{{ row.name }}</TableCell>
+        <TableCell class="font-mono text-xs"><div class="min-w-[10rem] break-all">{{ row.name }}</div></TableCell>
         <TableCell><Badge variant="outline">{{ t(`secrets.levels.${row.level}`) }}</Badge></TableCell>
         <TableCell>{{ deliversToJobs(row) ? t('secrets.jobVariable') : '—' }}</TableCell>
         <TableCell>{{ scopeText(row) }}</TableCell>

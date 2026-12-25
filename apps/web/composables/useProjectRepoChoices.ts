@@ -1,12 +1,16 @@
-/** Every fleet repo of a project, as `{ id, label }` choices; a shared `owner/name` is told apart by host. */
-import { ref } from 'vue'
+/**
+ * Every fleet repo of a project: the rows as the API sends them, and as `{ id, label }` choices where
+ * a shared `owner/name` is told apart by host.
+ */
+import { computed, ref } from 'vue'
 import { apiPath } from '~/lib/api-path'
 import { repoChoices } from '~/lib/fleet-repo-choices'
 import type { RepoChoiceInput } from '~/lib/fleet-repo-choices'
 
 export function useProjectRepoChoices(slug: string) {
   const { $api } = useApi()
-  const repos = ref<Array<{ id: string; label: string }>>([])
+  const repos = ref<RepoChoiceInput[]>([])
+  const choices = computed(() => repoChoices(repos.value).map(({ value, label }) => ({ id: value, label })))
 
   async function load(): Promise<void> {
     const all: RepoChoiceInput[] = []
@@ -20,8 +24,8 @@ export function useProjectRepoChoices(slug: string) {
       hasNext = result.hasNext === true
       page += 1
     }
-    repos.value = repoChoices(all).map(({ value, label }) => ({ id: value, label }))
+    repos.value = all
   }
 
-  return { repos, load }
+  return { repos, choices, load }
 }

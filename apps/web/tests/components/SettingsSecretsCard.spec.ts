@@ -164,6 +164,16 @@ describe('the list', () => {
     app.unmount()
   })
 
+  test('a retry shows loading, not the empty state, while the read is pending', async () => {
+    get.mockRejectedValueOnce(failure(500, 'down')).mockImplementation(() => new Promise(() => undefined))
+    const app = await mountCard()
+    ;(byId(app, 'secrets-load-failed')?.props.onRetry as () => void)()
+    await settle()
+    expect(byId(app, 'secrets-loading')).toBeDefined()
+    expect(byId(app, 'secrets-empty')).toBeUndefined()
+    app.unmount()
+  })
+
   test('pages forward and back', async () => {
     get.mockImplementation(async (_path, options) => options?.query?.current === '2'
       ? page([row({ id: 's4' })], { current: 2, total: 101, hasPrev: true })
@@ -361,6 +371,31 @@ describe('refusals', () => {
     app.unmount()
   })
 
+  test.each(['add', 'rotate'])('an empty value on %s asks for no proof', async (mode) => {
+    const app = await mountCard()
+    if (mode === 'add') {
+      await click(app, 'secrets-add')
+      await type(app, 'secret-form-name', 'NEW_TOKEN')
+    } else await click(app, 'secret-rotate-s1')
+    await submit(app)
+    expect(textOfId(app, 'secret-form-value-error')).toBe('secrets.errors.valueRequired')
+    expect(proof(app)).toBeUndefined()
+    app.unmount()
+  })
+
+  test('a failed row action reads the list again', async () => {
+    patch.mockRejectedValueOnce(failure(404, 'Secret not found'))
+    const app = await mountCard()
+    const reads = listReads()
+    get.mockResolvedValue(page(rows.slice(1)))
+    await click(app, 'secret-toggle-s1')
+    await prove(app)
+    expect(toast.errors).toEqual(['Secret not found'])
+    expect(listReads()).toBe(reads + 1)
+    expect(byId(app, 'secret-row-s1')).toBeUndefined()
+    app.unmount()
+  })
+
   test('a failed row action is a toast', async () => {
     patch.mockRejectedValueOnce(failure(503, 'The secret store is unavailable'))
     const app = await mountCard()
@@ -382,7 +417,6 @@ test('the value appears in no toast, after success or failure', async () => {
   await prove(app)
   expect(toast.calls.length).toBeGreaterThan(0)
   expect(JSON.stringify(toast.calls)).not.toContain(SENTINEL)
-  expect(app.emitted()).toEqual([])
   app.unmount()
 })
 

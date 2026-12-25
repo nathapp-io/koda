@@ -1,5 +1,6 @@
 /** The add and rotate form of a secret: what it collects, and that the value never lingers. */
 import { describe, expect, jest, test } from '@jest/globals'
+import * as Vue from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
 import { i18nStub } from '../helpers/fleet-harness'
@@ -9,12 +10,13 @@ const SENTINEL = 'sentinel-secret-value'
 const onSubmit = jest.fn()
 const onClose = jest.fn()
 
-async function mountForm(props: Record<string, unknown> = {}): Promise<Mounted> {
+async function mountForm(props: Record<string, unknown> = {}, alias: Record<string, unknown> = {}): Promise<Mounted> {
   onSubmit.mockClear()
   onClose.mockClear()
   const app = mountSfc(webFile('components', 'secrets', 'SecretFormDialog.vue'), {
     props: { mode: 'add', repos: [], error: null, locked: false, resetKey: 0, onSubmit, onClose, ...props },
     components: secretUiStubs(),
+    alias,
     globals: { useI18n: () => i18nStub() },
   })
   await settle()
@@ -142,6 +144,55 @@ describe('SecretFormDialog', () => {
     expect(valueOf(app, 'secret-form-value')).toBe('')
     expect(valueOf(app, 'secret-form-name')).toBe('NPM_TOKEN')
     app.unmount()
+  })
+
+  test('an empty value is refused beside the field when adding', async () => {
+    const app = await mountForm()
+    await type(app, 'secret-form-name', 'NPM_TOKEN')
+    await submit(app)
+    expect(textOfId(app, 'secret-form-value-error')).toBe('secrets.errors.valueRequired')
+    expect(onSubmit).not.toHaveBeenCalled()
+    await type(app, 'secret-form-value', ' ')
+    expect(byId(app, 'secret-form-value-error')).toBeUndefined()
+    await submit(app)
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'NPM_TOKEN', level: 'LOW', value: ' ', deliveries: [] })
+    app.unmount()
+  })
+
+  test('an empty value is refused beside the field when rotating', async () => {
+    const app = await mountForm({ mode: 'rotate', name: 'NPM_TOKEN' })
+    await submit(app)
+    expect(textOfId(app, 'secret-form-value-error')).toBe('secrets.errors.valueRequired')
+    expect(onSubmit).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('a locked form can neither be submitted nor closed', async () => {
+    const app = await mountForm({ locked: true })
+    await fill(app)
+    await submit(app)
+    await click(app, 'secret-form-cancel')
+    ;(app.one('[data-stub="dialog"]')?.props['onUpdate:open'] as (open: boolean) => void)(false)
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(valueOf(app, 'secret-form-value')).toBe(SENTINEL)
+    app.unmount()
+  })
+
+  test('unmounting empties the value', async () => {
+    // Nothing renders after an unmount, so the refs the form created are watched directly.
+    const created: Array<{ value: unknown }> = []
+    const ref = (initial: unknown) => {
+      const made = Vue.ref(initial)
+      created.push(made)
+      return made
+    }
+    const app = await mountForm({}, { vue: { ...Vue, ref } })
+    await fill(app)
+    const holdsValue = () => created.some(made => made.value === SENTINEL)
+    expect(holdsValue()).toBe(true)
+    app.unmount()
+    expect(holdsValue()).toBe(false)
   })
 
   test('the value leaves the form only in the submit event', async () => {

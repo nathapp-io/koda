@@ -108,7 +108,11 @@ function refuse(attempt: Write, err: unknown): void {
   else {
     drop()
     if (attempt.form) formError.value = secretFormError(err, attempt.form === 'add', t('secrets.errors.duplicate'))
-    else toast.error(extractApiError(err))
+    else {
+      toast.error(extractApiError(err))
+      // The row may have changed or gone under us: show what is there now.
+      void reload()
+    }
   }
 }
 
@@ -203,7 +207,7 @@ async function confirmDelete(row: SecretRow): Promise<void> {
       <Button v-if="canRead && !refused && can('create')" type="button" data-testid="secrets-add" @click="openForm({ mode: 'add' })">{{ t('secrets.add') }}</Button>
     </header>
 
-    <div v-if="permissionsPending || (canRead && !settled)" class="text-sm text-muted-foreground" data-testid="secrets-loading">{{ t('common.loading') }}</div>
+    <div v-if="permissionsPending || (canRead && (!settled || (pending && secrets.length === 0)))" class="text-sm text-muted-foreground" data-testid="secrets-loading">{{ t('common.loading') }}</div>
     <p v-else-if="!canRead || refused" class="text-sm text-muted-foreground" data-testid="secrets-no-access">{{ t('secrets.noReadPermission') }}</p>
     <ErrorState v-else-if="failed" :message="t('secrets.loadFailed')" data-testid="secrets-load-failed" @retry="reload()" />
     <template v-else>

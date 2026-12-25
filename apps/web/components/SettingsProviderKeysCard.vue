@@ -6,16 +6,15 @@ import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { extractApiError } from '~/composables/useApi'
 import { useProviderCredentials, type ProviderCredentialRow } from '~/composables/useProviderCredentials'
 import { useModelProviders } from '~/composables/useModelProviders'
+import { useProjectRepoChoices } from '~/composables/useProjectRepoChoices'
 import { useToolTokenProviders } from '~/composables/useToolTokenProviders'
 import { OTHER_PROVIDER, isToolProvider, modelKeyFormSchema, providerKeySchema } from '~/lib/provider-credentials'
 import { repoChoices } from '~/lib/fleet-repo-choices'
-import { apiPath } from '~/lib/api-path'
 
 const props = defineProps<{ slug: string }>()
 const { t } = useI18n()
 const { confirm } = useConfirm()
 const toast = useAppToast()
-const { $api } = useApi()
 const { permissions } = useProjectPermissions(props.slug)
 const vault = useProviderCredentials({ kind: 'project', slug: props.slug })
 /**
@@ -27,8 +26,7 @@ const vault = useProviderCredentials({ kind: 'project', slug: props.slug })
  */
 const modelProviders = useModelProviders(() => props.slug)
 const toolTokenProviders = useToolTokenProviders(() => props.slug)
-interface Repo { id: string; owner: string; name: string; host?: string }
-const repos = ref<Repo[]>([])
+const { repos, load: loadRepositories } = useProjectRepoChoices(props.slug)
 /** US-005: the REPO scope chooser labels a name two repos share with its host; `repoName` stays plain. */
 const repoScopeOptions = computed(() => repoChoices(repos.value))
 const can = (key: string) => permissions.value.has(key)
@@ -85,20 +83,6 @@ const CredentialRows = defineComponent({
     ])))
   },
 })
-async function loadRepositories(): Promise<void> {
-  const all: Repo[] = []
-  let page = 1
-  let hasNext = true
-  while (hasNext) {
-    const result = await $api.get<{ records?: Repo[]; hasNext?: boolean }>(apiPath`/projects/${props.slug}/fleet/repos`, {
-      query: { size: '100', ...(page > 1 ? { current: String(page) } : {}) },
-    })
-    all.push(...(result.records ?? []))
-    hasNext = result.hasNext === true
-    page += 1
-  }
-  repos.value = all
-}
 /**
  * The loading text shows until the first load settles, not while `vault.pending` is true: on the server no
  * load has started, so `pending` alone renders a different branch there than on the hydrating client (R2-15).

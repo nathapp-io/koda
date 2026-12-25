@@ -75,12 +75,14 @@ onMounted(() => {
 })
 
 // The Secrets tab labels and offers this project's repos; they are read when that tab opens.
-const { repos: secretRepos, load: loadSecretRepos } = useProjectRepoChoices(slug)
+const { choices: secretRepos, load: loadSecretRepos } = useProjectRepoChoices(slug)
+// The repo list needs `fleet.repo.read`; without it a repo secret shows its repo id.
+const canReadRepos = computed(() => permissions.value.has('fleet.repo.read'))
 function loadSecretReposWhenOpen(): void {
-  if (activeTab.value === 'secrets') void loadSecretRepos().catch((err: unknown) => toast.error(extractApiError(err)))
+  if (activeTab.value === 'secrets' && canReadRepos.value) void loadSecretRepos().catch((err: unknown) => toast.error(extractApiError(err)))
 }
 onMounted(loadSecretReposWhenOpen)
-watch(activeTab, loadSecretReposWhenOpen)
+watch([activeTab, canReadRepos], loadSecretReposWhenOpen)
 
 interface ProjectDetails {
   id: string

@@ -5222,6 +5222,7 @@
     },
     "errors": {
       "nameRequired": "Enter a name",
+      "valueRequired": "Enter a value",
       "nameTooLong": "The name can be at most 128 characters",
       "duplicate": "A secret with this name already exists here",
       "tooMany": "Too many attempts. Wait a moment, then try again."

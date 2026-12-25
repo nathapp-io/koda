@@ -35,6 +35,7 @@ const deliver = ref(false)
 const repo = ref(PROJECT_CHOICE)
 const value = ref('')
 const nameError = ref('')
+const valueError = ref('')
 
 const adding = computed(() => props.mode === 'add')
 const canDeliver = computed(() => offeredDeliveries(level.value).includes('JOB_VARIABLE'))
@@ -54,6 +55,7 @@ const topError = computed(() => {
 })
 function errorOf(field: SecretFormField): string {
   if (field === 'name' && nameError.value) return nameError.value
+  if (field === 'value' && valueError.value) return valueError.value
   return props.error?.field === field ? props.error.message : ''
 }
 
@@ -62,12 +64,17 @@ function chooseLevel(next: SecretLevel): void {
   if (!offeredDeliveries(next).includes('JOB_VARIABLE')) deliver.value = false
 }
 
-function submit(): void {
-  if (props.locked) return
-  if (!adding.value) return emit('submit', { value: value.value })
-  const problem = nameProblem(name.value)
+/** The only local rules: a name's presence and length, and that there is a value at all. */
+function accepted(): boolean {
+  const problem = adding.value ? nameProblem(name.value) : null
   nameError.value = problem === null ? '' : t(problem === 'empty' ? 'secrets.errors.nameRequired' : 'secrets.errors.nameTooLong')
-  if (problem !== null) return
+  valueError.value = value.value === '' ? t('secrets.errors.valueRequired') : ''
+  return nameError.value === '' && valueError.value === ''
+}
+
+function submit(): void {
+  if (props.locked || !accepted()) return
+  if (!adding.value) return emit('submit', { value: value.value })
   emit('submit', {
     name: name.value,
     level: level.value,
@@ -127,7 +134,7 @@ onBeforeUnmount(() => { value.value = '' })
         </fieldset>
         <div class="space-y-2">
           <Label for="secret-value">{{ adding ? t('secrets.value') : t('secrets.newValue') }}</Label>
-          <Input id="secret-value" :model-value="value" type="password" autocomplete="new-password" data-testid="secret-form-value" @update:model-value="(next: string) => { value = next }" />
+          <Input id="secret-value" :model-value="value" type="password" autocomplete="new-password" data-testid="secret-form-value" @update:model-value="(next: string) => { value = next; valueError = '' }" />
           <p v-if="errorOf('value')" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-value-error">{{ errorOf('value') }}</p>
         </div>
         <div v-if="adding && canDeliver" class="space-y-1">
