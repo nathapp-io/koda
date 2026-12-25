@@ -5,7 +5,8 @@
  * are the lists below, pinned against the locale files by tests/i18n/fleet-locale-parity.spec.ts.
  */
 
-export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy'] as const
+export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable'] as const
+export const SECRET_STORE_STATES = ['locked', 'unreachable'] as const
 export const SEVERITIES = ['error', 'warning'] as const
 export const UNPLACEABLE_VERDICTS = [
   'never', 'budget_paused', 'runners_paused', 'waiting_capacity', 'no_fit', 'no_runners', 'fits_not_placed',
@@ -123,11 +124,11 @@ export interface AttentionItem {
   key: string
   kind: string
   severity: string
-  subjectType: 'job' | 'runner'
+  subjectType: 'job' | 'runner' | 'secret_store'
   subjectId: string
-  /** Job feature or runner name. */
+  /** Job feature, runner name or secret store id. */
   subjectName: string
-  /** null for runner items. */
+  /** null for runner and secret store items. */
   projectSlug: string | null
   since: string | null
   stage?: string
@@ -139,6 +140,10 @@ export interface AttentionItem {
   reasons?: AttentionReason[]
   reasonsTotal?: number
   conditions?: RunnerCondition[]
+  storeId?: string
+  state?: string
+  /** The levels bound to the store. */
+  levels?: string[]
 }
 
 export interface FleetDashboard {

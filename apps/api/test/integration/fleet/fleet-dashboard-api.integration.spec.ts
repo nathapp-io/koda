@@ -8,6 +8,7 @@ import { NathApplication } from '@nathapp/nestjs-app';
 import { Prisma, PrismaClient } from '../../../src/generated/prisma/client';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data } from '../../helpers/http-app';
+import { bootSecretStoreApp, type SecretStoreApp } from '../../helpers/secret-store-fixture';
 import { FLEET_CAPS, FleetHttpWorld, insertRunner, seedFleetHttpAgent, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { seedFleetAsk } from '../../helpers/fleet-ask-fixtures';
 import { PlacementService } from '../../../src/fleet/jobs/placement.service';
@@ -174,5 +175,32 @@ describeIntegration('fleet dashboard API (PG)', () => {
     const s = await admin();
     expect([s.activeJobs.length, s.activeTruncated, s.recentJobs.length, s.recentTruncated]).toEqual([200, true, 20, true]);
     expect(s.counts.queued).toBe(207);
+  });
+});
+
+describeIntegration('fleet dashboard API: a locked secret store (PG)', () => {
+  let stores: SecretStoreApp;
+  let world: FleetHttpWorld;
+  const server = () => stores.app.getHttpServer();
+  const attention = async (path: string, who: keyof FleetHttpWorld['tokens']) =>
+    data<Snapshot>(await request(server()).get(path).set({ Authorization: `Bearer ${world.tokens[who]}` }).expect(200)).attention;
+
+  beforeAll(async () => {
+    await resetDb();
+    stores = await bootSecretStoreApp();
+    world = await seedFleetHttpWorld(server(), fixtureDb(stores.app));
+    // Before the first dashboard read: the health answer is reused for a while.
+    stores.fake.setMode('locked');
+  }, 90_000);
+  afterAll(async () => {
+    await stores?.close();
+  });
+
+  it('shows the item on the global dashboard and never on a project dashboard', async () => {
+    expect(await attention('/api/fleet/dashboard', 'root')).toEqual([expect.objectContaining({
+      key: 'secret_store:bao', kind: 'secret_store_unavailable', severity: 'error', storeId: 'bao', state: 'locked',
+      levels: ['LOW', 'STANDARD'], since: expect.any(String),
+    })]);
+    expect(await attention('/api/projects/web/fleet/dashboard', 'root')).toEqual([]);
   });
 });

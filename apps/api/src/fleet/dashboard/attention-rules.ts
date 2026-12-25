@@ -1,5 +1,6 @@
 import { jobApprovalItems, jobSilentItems } from './attention-jobs';
 import { runnerUnhealthyItems } from './attention-runners';
+import { SecretStoreAttentionInput, secretStoreItems } from './attention-secret-stores';
 import { DryRunInput, jobUnplaceableItems } from './attention-unplaceable';
 import {
   AttentionItem, AttentionThresholds, DashboardJobRow, DashboardRunnerRow, DashboardScope, PendingSummary, RunnerCondition, Severity,
@@ -16,6 +17,8 @@ export interface AttentionInput {
   pending: ReadonlyMap<string, PendingSummary>;
   /** Global dry-run inputs (the window is not scoped; items are filtered after). */
   dryRun: Omit<DryRunInput, 'runners'>;
+  /** Read for the global scope only; ignored in project scope. */
+  secretStores: SecretStoreAttentionInput;
 }
 
 const RANK: Record<Severity, number> = { error: 0, warning: 1 };
@@ -55,5 +58,6 @@ export function buildAttention(input: AttentionInput, now: Date, t: AttentionThr
     ...jobApprovalItems(input.activeJobs, input.pending, now),
     ...unplaceable,
     ...(projectId === null ? runnerItems : runnerItems.map(forProjectScope)),
+    ...(projectId === null ? secretStoreItems(input.secretStores.health, input.secretStores.bindings) : []),
   ]);
 }

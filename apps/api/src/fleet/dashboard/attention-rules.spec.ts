@@ -23,12 +23,16 @@ const input = (scope: AttentionInput['scope']): AttentionInput => ({
     pauses: NO_PAUSE,
     threadsEnabled: true,
   },
+  secretStores: {
+    health: [{ storeId: 'bao', reachable: true, locked: true, checkedAt: DASH_NOW, since: DASH_NOW }],
+    bindings: [{ level: 'LOW', storeId: 'bao' }],
+  },
 });
 
 describe('buildAttention (S2b (c) §2)', () => {
   it('global scope: one runner item for the offline runner (no job_silent), the foreign queued job, full conditions', () => {
     const items = buildAttention(input({ kind: 'global' }), DASH_NOW, DASH_THRESHOLDS);
-    expect(items.map((i) => i.key)).toEqual(['runner_unhealthy:r2', 'job_unplaceable:j9']);
+    expect(items.map((i) => i.key)).toEqual(['runner_unhealthy:r2', 'secret_store:bao', 'job_unplaceable:j9']);
     expect(items[0]).toMatchObject({ severity: 'error' });
     expect(items[0].conditions).toEqual([
       { type: 'offline', jobsHeld: 1 },
@@ -42,7 +46,7 @@ describe('buildAttention (S2b (c) §2)', () => {
     expect(items.map((i) => i.key)).toEqual(['runner_unhealthy:r2']);
     expect(items[0].conditions).toEqual([{ type: 'offline', jobsHeld: 1 }, { type: 'configuration' }]);
     const json = JSON.stringify(items);
-    for (const leak of ['secret-feature', 'j9', 'ops', 'deepseek', '0.82.0', '0.83.3']) expect(json).not.toContain(leak);
+    for (const leak of ['secret-feature', 'j9', 'ops', 'deepseek', '0.82.0', '0.83.3', 'bao', 'secret_store']) expect(json).not.toContain(leak);
   });
 });
 

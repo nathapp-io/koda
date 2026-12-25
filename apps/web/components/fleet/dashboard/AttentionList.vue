@@ -18,6 +18,7 @@ const rows = computed(() =>
       severity: severityOf(item),
       link: attentionLink(item, props.scope),
       adminLink: attentionAdminHref(item, props.scope, props.adminHref),
+      title: message.title ? say(message.title) : item.subjectName,
       summary: message.summary ? say(message.summary) : null,
       details: message.details.map(say),
       more: message.more,
@@ -49,8 +50,8 @@ const rows = computed(() =>
             :to="row.link"
             class="break-all font-medium text-link underline-offset-4 hover:underline"
             data-testid="fleet-dashboard-attention-link"
-          >{{ row.item.subjectName }}</NuxtLink>
-          <span v-else class="break-all font-medium">{{ row.item.subjectName }}</span>
+          >{{ row.title }}</NuxtLink>
+          <span v-else class="break-all font-medium">{{ row.title }}</span>
           <span
             v-if="scope === 'global' && row.item.projectSlug"
             class="text-xs text-muted-foreground"

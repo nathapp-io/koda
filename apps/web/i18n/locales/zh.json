@@ -4419,6 +4419,13 @@
         "misfitOn": "{runner}：{reason}",
         "more": "还有 {n} 台执行机",
         "unknown": "需要关注",
+        "listSeparator": "、",
+        "secretStore": {
+          "locked": "机密存储 {store} 已锁定",
+          "unreachable": "无法访问机密存储 {store}",
+          "body": "在它恢复之前，需要其中机密的任务会在启动时失败。",
+          "levels": "级别：{levels}"
+        },
         "verdict": {
           "never": "没有任何执行机能运行此任务",
           "budget_paused": "预算已暂停，此任务将被取消",

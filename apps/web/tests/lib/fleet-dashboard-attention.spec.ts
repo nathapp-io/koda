@@ -128,6 +128,37 @@ describe('a runner item with no conditions (final review)', () => {
   })
 })
 
+describe('a secret store that is unavailable', () => {
+  const store = (over: Partial<AttentionItem> = {}) => item({
+    kind: 'secret_store_unavailable', key: 'secret_store:bao', severity: 'error', subjectType: 'secret_store', subjectId: 'bao',
+    subjectName: 'bao', projectSlug: null, storeId: 'bao', state: 'locked', levels: ['LOW', 'STANDARD'], ...over,
+  })
+  const said = (over: Partial<AttentionItem> = {}) => {
+    const m = attentionMessage(store(over), GEN, NOW)
+    return [...(m.title ? [renderText(m.title, t, te)] : []), ...words(m)]
+  }
+
+  test.each([
+    ['locked', 'Secret store bao is locked'],
+    ['unreachable', 'Secret store bao cannot be reached'],
+  ])('%s: title, body and the bound levels', (state, title) => {
+    expect(said({ state })).toEqual([title, 'Jobs that need its secrets fail at start until it is back.', 'Levels: Low, Standard'])
+  })
+
+  test.each([[[]], [undefined]])('without levels (%p) there is no levels line', (levels) => {
+    expect(said({ levels })).toEqual(['Secret store bao is locked', 'Jobs that need its secrets fail at start until it is back.'])
+  })
+
+  test('a newer state degrades to the generic line', () => {
+    expect(said({ state: 'sealed_twice' })).toEqual(['Needs attention'])
+  })
+
+  test('opens the admin secrets page in the admin scope', () => {
+    expect(attentionLink(store(), 'global')).toBe('/admin/fleet/secrets')
+    expect(attentionLink(store(), 'project')).toBeNull()
+  })
+})
+
 describe('severityOf and attentionLink (D419)', () => {
   test('anything but error reads as a warning', () => {
     expect(severityOf(item({ severity: 'error' }))).toBe('error')

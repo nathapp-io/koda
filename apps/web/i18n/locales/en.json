@@ -4419,6 +4419,13 @@
         "misfitOn": "{runner}: {reason}",
         "more": "and {n} more runner(s)",
         "unknown": "Needs attention",
+        "listSeparator": ", ",
+        "secretStore": {
+          "locked": "Secret store {store} is locked",
+          "unreachable": "Secret store {store} cannot be reached",
+          "body": "Jobs that need its secrets fail at start until it is back.",
+          "levels": "Levels: {levels}"
+        },
         "verdict": {
           "never": "No runner can ever run this",
           "budget_paused": "Budget paused; this job will be cancelled",

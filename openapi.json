@@ -32479,7 +32479,8 @@
               "job_silent",
               "job_waiting_approval",
               "job_unplaceable",
-              "runner_unhealthy"
+              "runner_unhealthy",
+              "secret_store_unavailable"
             ],
             "type": "string"
           },
@@ -32493,7 +32494,8 @@
           "subjectType": {
             "enum": [
               "job",
-              "runner"
+              "runner",
+              "secret_store"
             ],
             "type": "string"
           },
@@ -32502,12 +32504,12 @@
           },
           "subjectName": {
             "type": "string",
-            "description": "Job feature or runner name"
+            "description": "Job feature, runner name or secret store id"
           },
           "projectSlug": {
             "type": "string",
             "nullable": true,
-            "description": "null for runner items"
+            "description": "null for runner and secret store items"
           },
           "since": {
             "type": "string",
@@ -32562,6 +32564,30 @@
             "items": {
               "$ref": "#/components/schemas/RunnerConditionDto"
             }
+          },
+          "storeId": {
+            "type": "string",
+            "description": "secret_store_unavailable (global admin scope only)"
+          },
+          "state": {
+            "enum": [
+              "locked",
+              "unreachable"
+            ],
+            "type": "string",
+            "description": "secret_store_unavailable"
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "LOW",
+                "STANDARD",
+                "HIGH"
+              ]
+            },
+            "description": "secret_store_unavailable: the levels bound to the store"
           }
         },
         "required": [

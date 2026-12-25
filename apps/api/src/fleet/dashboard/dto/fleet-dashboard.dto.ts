@@ -1,11 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { SECRET_LEVELS, type SecretLevel } from '../../../config/secret-stores.config';
 import type { MisfitReason } from '../../jobs/placement-rules';
 import type {
   DashboardActiveJobView, DashboardCountsView, DashboardCredentialView, DashboardRecentJobView, DashboardRunnerView, DashboardView,
 } from '../dashboard-view';
 import {
   ATTENTION_KINDS, AttentionItem, AttentionKind, AttentionReason, CONDITION_TYPES, ConditionType, CREDENTIAL_WHY, CredentialWhy, MISFIT_REASONS,
-  RunnerCondition, SEVERITIES, Severity, UNPLACEABLE_VERDICTS, UnplaceableVerdict,
+  RunnerCondition, SECRET_STORE_STATES, SecretStoreState, SEVERITIES, Severity, SUBJECT_TYPES, SubjectType, UNPLACEABLE_VERDICTS,
+  UnplaceableVerdict,
 } from '../dashboard.types';
 
 const USD = { example: '0.42', description: 'Decimal as string' };
@@ -105,10 +107,10 @@ export class AttentionItemDto implements AttentionItem {
   @ApiProperty({ description: '`${kind}:${subjectId}`, stable across polls' }) key: string;
   @ApiProperty({ enum: ATTENTION_KINDS }) kind: AttentionKind;
   @ApiProperty({ enum: SEVERITIES }) severity: Severity;
-  @ApiProperty({ enum: ['job', 'runner'] }) subjectType: 'job' | 'runner';
+  @ApiProperty({ enum: SUBJECT_TYPES }) subjectType: SubjectType;
   @ApiProperty() subjectId: string;
-  @ApiProperty({ description: 'Job feature or runner name' }) subjectName: string;
-  @ApiProperty({ ...NULLABLE_STRING, description: 'null for runner items' }) projectSlug: string | null;
+  @ApiProperty({ description: 'Job feature, runner name or secret store id' }) subjectName: string;
+  @ApiProperty({ ...NULLABLE_STRING, description: 'null for runner and secret store items' }) projectSlug: string | null;
   @ApiProperty({ ...NULLABLE_DATE, description: 'When the condition started; null when unknown' }) since: string | null;
   @ApiPropertyOptional({ enum: ['starting', 'running'] }) stage?: 'starting' | 'running';
   @ApiPropertyOptional() silentSec?: number;
@@ -119,6 +121,9 @@ export class AttentionItemDto implements AttentionItem {
   @ApiPropertyOptional({ type: [AttentionReasonDto], description: 'At most 20, by runner name' }) reasons?: AttentionReasonDto[];
   @ApiPropertyOptional() reasonsTotal?: number;
   @ApiPropertyOptional({ type: [RunnerConditionDto] }) conditions?: RunnerConditionDto[];
+  @ApiPropertyOptional({ description: 'secret_store_unavailable (global admin scope only)' }) storeId?: string;
+  @ApiPropertyOptional({ enum: SECRET_STORE_STATES, description: 'secret_store_unavailable' }) state?: SecretStoreState;
+  @ApiPropertyOptional({ enum: SECRET_LEVELS, isArray: true, description: 'secret_store_unavailable: the levels bound to the store' }) levels?: SecretLevel[];
 }
 
 export class FleetDashboardDto implements DashboardView {
