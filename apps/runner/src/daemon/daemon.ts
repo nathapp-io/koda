@@ -15,6 +15,7 @@ import { vaultHelperEnabled } from '../commands/vault';
 import type { RunnerConfig, RunnerHome } from '../config/runner-config';
 import { errorMessage, StartupError } from '../errors';
 import { CredentialBroker } from '../credentials/broker';
+import { JobVariableCache } from '../credentials/job-variable-cache';
 import { ProviderKeyCache } from '../credentials/provider-key-cache';
 import { TokenCache } from '../credentials/token-cache';
 import { defaultSocketDir, ensureSocketDir } from '../credentials/socket-dir';
@@ -445,8 +446,9 @@ async function startOwnedDaemon(
   const tokens = new TokenCache({ refreshMarginMs: tuning.tokenRefreshMarginMs, cooldownMs: tuning.tokenCooldownMs });
   // US-008: the provider keys handed out over sync, in memory only, like the tokens.
   const providerKeys = new ProviderKeyCache({ refreshMarginMs: tuning.providerKeyRefreshMarginMs });
+  const jobVariables = new JobVariableCache();   // holds requests only; a value passes through to its waiter
   const broker = new CredentialBroker({
-    tokens, providerKeys, socketDir, runnerId: identity.runnerId, selfCommand: self,
+    tokens, providerKeys, jobVariables, socketDir, runnerId: identity.runnerId, selfCommand: self,
     nowMs: () => Date.now(), sleep,
     timing: { waitMs: tuning.tokenWaitMs, serveWaitMs: tuning.tokenServeWaitMs, pollMs: tuning.tokenPollMs, providerKeyWaitMs: tuning.providerKeyServeWaitMs, providerOAuthKeyWaitMs: tuning.providerOAuthKeyWaitMs },
     uid,
@@ -567,6 +569,11 @@ async function startOwnedDaemon(
       providerKeys.apply(requested, granted, errors);
       for (const error of errors) log.warn('provider key refused', { jobId: error.jobId, providerId: error.providerId, reason: error.reason });
     },
+    variableRequests: () => jobVariables.requests(),
+    onJobVariables: (requested, granted, errors, unknownJobIds, keysPresent) => {
+      jobVariables.apply(requested, granted, errors, unknownJobIds, keysPresent);
+      for (const error of errors) log.warn('job variables refused', { jobId: error.jobId, reason: error.reason });
+    },
     ...threadSyncDeps(supervisor),
     onArchivedThreads: (ids) => { archivedThreadIds = [...ids]; },
     // Review B4: merge each sync's page into the worktrees the prune pass will evaluate, so a page the API has
@@ -593,11 +600,13 @@ async function startOwnedDaemon(
   const stopNeedListener = tokens.onNeed(() => loop.wake());
   const stopThreadIdleListener = wireThreadIdleWake(supervisor, loop);
   const stopProviderKeyNeedListener = providerKeys.onNeed(() => loop.wake());   // US-008: a new request wakes the poll
+  const stopJobVariableNeedListener = jobVariables.onNeed(() => loop.wake());
   const running = loop.run().then((): StopReason | 'stopped' => stopReason ?? 'stopped');
   opened.push(async () => {
     stopNeedListener();
     stopThreadIdleListener();
     stopProviderKeyNeedListener();
+    stopJobVariableNeedListener();
     loop.stop();
     await running;
   });
@@ -645,6 +654,7 @@ async function startOwnedDaemon(
       stopNeedListener();
       stopThreadIdleListener();
       stopProviderKeyNeedListener();
+      stopJobVariableNeedListener();
       await running;
       supervisor.shutdown();
       await shipper.close();
@@ -679,6 +689,7 @@ async function startOwnedDaemon(
     stopNeedListener();
     stopThreadIdleListener();
     stopProviderKeyNeedListener();
+    stopJobVariableNeedListener();
     supervisor.shutdown();   // a real kill ends every run; in one process they must at least stop emitting
     void shipper.close();   // a killed daemon's uploads die with it; the next daemon resumes at the server's size (R3)
     approvals.stopAll();   // a killed daemon's listeners die with it; READOPT re-binds on the next boot

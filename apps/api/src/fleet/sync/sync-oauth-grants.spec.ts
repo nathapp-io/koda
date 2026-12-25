@@ -57,6 +57,7 @@ function harness() {
     createMock(), createMock(), createMock(), { syncWaitMs: 5_000 }, createMock(), fence,
     createMock(), createMock(), tx, createMock(),
     createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }), credentials, activity, oauth,
+    createMock(),
   );
   const sync = (requests: ProviderKeyRequest[] = [request()]) => service.sync('runner1', {
     protocolVersion: 4, bootId: 'b1', daemonVersion: '1', freeSlots: 0,

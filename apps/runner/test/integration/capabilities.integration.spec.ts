@@ -25,6 +25,7 @@ describe.skipIf(!enabled)('runner 3b-2 against the real API: capabilities from n
       tools: { git: true, gh: true },
       executors: ['host'],
       configJobs: true,
+      jobVariables: true,
     });
   });
 

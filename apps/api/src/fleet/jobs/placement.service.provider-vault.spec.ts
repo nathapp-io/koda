@@ -81,6 +81,7 @@ function fixture(runners: PlacementRunnerRow[], keys: Record<string, string[]> =
     { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never,
     { record: vi.fn(async () => undefined) } as never,
     vault as never,
+    { hasAny: vi.fn(async () => new Set<string>()) } as never,
   );
   return { service, repo, vault };
 }

@@ -1,6 +1,8 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import { GlobalStubsModule } from '../../common/test-helpers/global-stubs.module';
+import { JobVariableReader } from './job-variable.reader';
 import { PrismaSecretRepository } from './prisma-secret.repository';
+import { SecretIssueRecorder } from './secret-issue.recorder';
 import { SecretValueCleaner } from './secret-value-cleaner';
 import { SECRET_REPOSITORY } from './secret.domain';
 import { SecretsCoreModule } from './secrets-core.module';
@@ -14,15 +16,22 @@ describe('SecretsCoreModule', () => {
     module = undefined;
   });
 
-  it('compiles without a database or a store, and provides its three parts', async () => {
+  it('compiles without a database or a store, and provides its parts', async () => {
     module = await Test.createTestingModule({ imports: [GlobalStubsModule, SecretsCoreModule] }).compile();
 
     expect(module.get(SECRET_STORE_REGISTRY)).toBeInstanceOf(ConfiguredSecretStoreRegistry);
     expect(module.get(SECRET_REPOSITORY)).toBeInstanceOf(PrismaSecretRepository);
     expect(module.get(SecretValueCleaner)).toBeInstanceOf(SecretValueCleaner);
+    expect(module.get(JobVariableReader)).toBeInstanceOf(JobVariableReader);
+    expect(module.get(SecretIssueRecorder)).toBeInstanceOf(SecretIssueRecorder);
   });
 
-  it('exports the registry and the cleaner, never the repository token', () => {
-    expect(Reflect.getMetadata('exports', SecretsCoreModule)).toEqual([SECRET_STORE_REGISTRY, SecretValueCleaner]);
+  it('exports the registry, the cleaner and the reader, the issue recorder, never a repository token', () => {
+    expect(Reflect.getMetadata('exports', SecretsCoreModule)).toEqual([
+      SECRET_STORE_REGISTRY,
+      SecretValueCleaner,
+      JobVariableReader,
+      SecretIssueRecorder,
+    ]);
   });
 });

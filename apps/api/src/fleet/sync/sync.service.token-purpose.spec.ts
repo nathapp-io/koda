@@ -46,6 +46,7 @@ function harness(command: FleetJobKind, provider: 'github' | 'gitlab' = 'github'
     createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }),
     createMock<ProviderCredentialsService>(), createMock<FleetActivityService>(),
     createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
+    createMock(),
   );
   const sync = (fresh = false) => service.sync('runner-1', { ...base, tokenRequests: [{ jobId: job.id, leaseEpoch: job.leaseEpoch, ...(fresh ? { fresh: true } : {}) }] });
   return { sync, github, job, repo: selectedRepo, broker, credentials, checker };

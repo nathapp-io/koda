@@ -1,4 +1,4 @@
-import type { CommandAck, DoneWorktree, FleetCommandOut, GitToken, GitTokenError, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest, RunnerCapabilities, RunnerHousekeepingReport, SyncRequest, SyncResponse, TokenRequest } from '@nathapp/fleet-protocol';
+import type { CommandAck, DoneWorktree, FleetCommandOut, GitToken, GitTokenError, JobVariableError, JobVariableGrant, JobVariableRequest, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest, RunnerCapabilities, RunnerHousekeepingReport, SyncRequest, SyncResponse, TokenRequest } from '@nathapp/fleet-protocol';
 import { errorMessage } from '../errors';
 import type { Journal } from '../journal/journal';
 import type { Logger } from '../logger';
@@ -65,6 +65,19 @@ export interface SyncLoopDeps {
   readonly providerRequests?: () => readonly ProviderKeyRequest[];
   /** US-008: the server's answer to this request's provider requests (ProviderKeyCache.apply). */
   readonly onProviderKeys?: (requested: readonly ProviderKeyRequest[], grants: readonly ProviderKeyGrant[], errors: readonly ProviderKeyError[]) => void;
+  /** Which jobs are waiting for their variables now (JobVariableCache.requests). */
+  readonly variableRequests?: () => readonly JobVariableRequest[];
+  /**
+   * The server's answer to this request's variable requests (JobVariableCache.apply). `keysPresent` is false when the
+   * response has neither variable field: an API that does not know the feature.
+   */
+  readonly onJobVariables?: (
+    requested: readonly JobVariableRequest[],
+    grants: readonly JobVariableGrant[],
+    errors: readonly JobVariableError[],
+    unknownJobIds: readonly string[],
+    keysPresent: boolean,
+  ) => void;
   readonly onThreadCapacityPressure?: (capacity: number) => void;
   /** Fleet S5a §3: the thread ids the server has archived. An absent field keeps the previous list. */
   readonly onArchivedThreads?: (ids: readonly string[]) => void;
@@ -188,13 +201,14 @@ export class SyncLoop {
       acks: this.acksExcluded ? [] : [...this.pendingAcks.values()], capabilities: report?.capabilities, scale: this.scale,
       tokenRequests: this.deps.tokenRequests(),
       providerRequests: this.deps.providerRequests?.() ?? [],
+      variableRequests: this.deps.variableRequests?.() ?? [],
       // US-003: read once for the whole sync, so the probes built from this request report the same count.
       ...(idleThreadSessions === undefined ? {} : { idleThreadSessions }),
       ...(housekeeping === undefined ? {} : { housekeeping }),
     });
     const controller = new AbortController();
     this.inflightIdle = request.jobs.length === 0 && request.commandAcks.length === 0 && request.tokenRequests.length === 0
-      && (request.providerRequests ?? []).length === 0 && request.housekeeping === undefined;
+      && (request.providerRequests ?? []).length === 0 && request.variableRequests === undefined && request.housekeeping === undefined;
     this.inflight = controller;
     let settled = false;
     try {
@@ -248,6 +262,10 @@ export class SyncLoop {
     }
     this.deps.onTokens(request.tokenRequests, response.gitTokens ?? [], response.gitTokenErrors ?? []);
     this.deps.onProviderKeys?.(request.providerRequests ?? [], response.providerKeys ?? [], response.providerKeyErrors ?? []);
+    this.deps.onJobVariables?.(
+      request.variableRequests ?? [], response.jobVariables ?? [], response.jobVariableErrors ?? [], response.unknownJobIds ?? [],
+      response.jobVariables !== undefined || response.jobVariableErrors !== undefined,
+    );
     // Fleet S5a §3: the daemon keeps the worktrees it was offered; a response without the field offers nothing
     // (review B4: the daemon merges the pages it is given, so an absent field drops nothing).
     if (response.archivedThreadIds !== undefined) this.deps.onArchivedThreads?.(response.archivedThreadIds);
@@ -359,7 +377,7 @@ export class SyncLoop {
   /** True when the request carried nothing but the envelope: its own refusal is the isolated evidence. */
   private isCapabilityOnly(request: SyncRequest): boolean {
     return request.jobs.length === 0 && request.commandAcks.length === 0 && request.tokenRequests.length === 0
-      && (request.providerRequests ?? []).length === 0 && request.housekeeping === undefined;
+      && (request.providerRequests ?? []).length === 0 && request.variableRequests === undefined && request.housekeeping === undefined;
   }
 
   /**
@@ -376,6 +394,7 @@ export class SyncLoop {
     };
     // US-008: a probe never carries the report and its answer never settles it.
     delete probe.housekeeping;
+    delete probe.variableRequests;
     if (capabilities) probe.capabilities = capabilities;
     else delete probe.capabilities;
     return probe;

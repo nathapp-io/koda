@@ -152,6 +152,7 @@ export const MISFIT_REASONS: readonly MisfitReason[] = [
   'disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox',
   'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'thread_worktrees', 'threads_disabled', 'thread_images', 'thread_write',
   'project_threads', 'workspace_threads', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'builtin_explore',
+  'job_variables',
 ];
 
 export interface AttentionReason {

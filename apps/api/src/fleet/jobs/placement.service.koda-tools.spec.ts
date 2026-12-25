@@ -77,6 +77,7 @@ function fixture(action: 'SESSION' | 'PUBLISH' | 'DISCARD', runners: PlacementRu
     { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) } as never,
     { threadsEnabled: true, runnerOfflineSec: 90 } as never,
     { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never, {} as never, {} as never,
+    { hasAny: vi.fn(async () => new Set<string>()) } as never,
   );
   /** The payload of the one ASSIGN command the service queued. */
   const assignPayload = (): Record<string, unknown> => {

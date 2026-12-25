@@ -54,7 +54,7 @@ function harness() {
     placement, createMock(), createMock(), { syncWaitMs: 0 }, broker, fence,
     createMock(), createMock(), tx, createMock(), createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }),
     createMock<ProviderCredentialsService>(), createMock<FleetActivityService>(),
-    createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }));
+    createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }), createMock());
   const sync = (requests: unknown[] = [request], overrides: Record<string, unknown> = {}) => service.sync('runner1', { ...base, ...overrides, tokenRequests: requests });
   return { repo, job, r1, broker, token, fence, placement, sync };
 }

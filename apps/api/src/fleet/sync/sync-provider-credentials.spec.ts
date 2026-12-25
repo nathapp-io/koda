@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { createMock } from '@golevelup/ts-vitest';
 import type { ProjectMcpOAuthTokens } from '../../projects/mcp/oauth/project-mcp-oauth-tokens';
 import { ValidationAppException } from '@nathapp/nestjs-common';
@@ -13,6 +14,7 @@ import type { ChatThreadRepository } from '../threads/domain/chat-thread.domain'
 import { RunnerNotifier } from '../jobs/runner-notifier';
 import { CommandAckProcessor } from './command-ack.processor';
 import { FenceService } from './fence.service';
+import type { JobVariableGranter } from './job-variable.granter';
 import { SyncService } from './sync.service';
 import { parseSyncRequest } from './sync-request.parser';
 
@@ -48,17 +50,21 @@ function harness() {
   const activity = createMock<FleetActivityService>();
   const tx = createMock<ITransactionManager>({ run: async (fn) => fn() });
 
+  const granter = createMock<JobVariableGranter>();
+  granter.grant.mockResolvedValue({ jobVariables: [], jobVariableErrors: [], unknownJobIds: [] });
+
   const service = new SyncService(
     repo, createMock(), createMock<CommandAckProcessor>({ process: async () => ({ live: [] }) }),
     createMock<PlacementService>(), createMock(), notifier, { syncWaitMs: 5_000 },
     createMock<GitTokenBroker>(), fence, createMock(), createMock(), tx, createMock(),
     createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }), credentials, activity,
     createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
+    granter,
   );
   const sync = (providerRequests: unknown[], overrides: Record<string, unknown> = {}) =>
     service.sync('runner1', { ...base, ...overrides, providerRequests });
   const request = (over: Record<string, unknown> = {}) => [{ jobId: 'j1', leaseEpoch: lease, providerId: 'openrouter', ...over }];
-  return { repo, job, notifier, fence, credentials, activity, sync, request };
+  return { repo, job, notifier, fence, credentials, activity, granter, sync, request };
 }
 
 describe('sync provider credential requests', () => {
@@ -280,5 +286,53 @@ describe('sync provider credential requests', () => {
     expect(response.unknownJobIds).toEqual(['j1']);
     expect(response.providerKeyErrors).toEqual([]);
     expect(h.credentials.resolve).not.toHaveBeenCalled();
+  });
+});
+
+describe('sync job variable requests', () => {
+  const variableRequests = [{ jobId: 'j1', leaseEpoch: lease }];
+  const grant = { jobId: 'j1', variables: [{ name: 'A_ONE', value: 'one' }] };
+
+  it('always carries both keys, and asks nothing when nothing was requested', async () => {
+    const h = harness();
+
+    const response = await h.sync([]);
+
+    expect(response).toMatchObject({ jobVariables: [], jobVariableErrors: [] });
+    expect(h.granter.grant).not.toHaveBeenCalled();
+    expect(h.notifier.wait).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a grant', { jobVariables: [grant], jobVariableErrors: [], unknownJobIds: [] }],
+    ['an error', { jobVariables: [], jobVariableErrors: [{ jobId: 'j1', reason: 'not_eligible' as const }], unknownJobIds: [] }],
+    ['an unknown job', { jobVariables: [], jobVariableErrors: [], unknownJobIds: ['j1'] }],
+  ])('answers %s without waiting on the long poll', async (_label, outcome) => {
+    const h = harness();
+    h.granter.grant.mockResolvedValue(outcome);
+
+    const response = await h.sync([], { variableRequests });
+
+    expect(response).toMatchObject(outcome);
+    expect(h.granter.grant).toHaveBeenCalledExactlyOnceWith('runner1', variableRequests, true);
+    expect(h.notifier.wait).not.toHaveBeenCalled();
+  });
+
+  it('answers store_unavailable for every requested job when the granter throws', async () => {
+    const h = harness();
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    h.granter.grant.mockRejectedValue(new TypeError('boom'));
+
+    const response = await h.sync([], {
+      variableRequests: [...variableRequests, { jobId: 'j2', leaseEpoch: 1 }, ...variableRequests],
+    });
+
+    expect(response.jobVariables).toEqual([]);
+    expect(response.jobVariableErrors).toEqual([
+      { jobId: 'j1', reason: 'store_unavailable' },
+      { jobId: 'j2', reason: 'store_unavailable' },
+    ]);
+    expect(logged).toHaveBeenCalledExactlyOnceWith('Sync: job variables for runner runner1 failed: TypeError');
+    logged.mockRestore();
   });
 });

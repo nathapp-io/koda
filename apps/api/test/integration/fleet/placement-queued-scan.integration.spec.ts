@@ -148,20 +148,22 @@ describeIntegration('findQueuedPage (PG)', () => {
     const d = await queue('d', { id: 'us004-d', queuedAt: t1 });
     const e = await queue('e', { id: 'us004-e', queuedAt: t2 });
 
+    const row = (id: string, queuedAt: Date) => ({ id, queuedAt, command: 'RUN', projectId, repoId });
+
     const first = await repo.findQueuedPage(WORK, 2, null);
     expect(first).toEqual([
-      { id: a.id, queuedAt: t0 },
-      { id: b.id, queuedAt: t1 },
+      row(a.id, t0),
+      row(b.id, t1),
     ]);
 
     const second = await repo.findQueuedPage(WORK, 2, first[1]);
     expect(second).toEqual([
-      { id: c.id, queuedAt: t1 },
-      { id: d.id, queuedAt: t1 },
+      row(c.id, t1),
+      row(d.id, t1),
     ]);
 
     const third = await repo.findQueuedPage(WORK, 2, second[1]);
-    expect(third).toEqual([{ id: e.id, queuedAt: t2 }]);
+    expect(third).toEqual([row(e.id, t2)]);
   });
 
   it('never answers a job that is no longer QUEUED, whatever the cursor', async () => {

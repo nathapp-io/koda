@@ -142,6 +142,8 @@ export interface RunnerCapabilities {
   agentsRun?: true;
   /** agents run resolves explore without any installed agents. */
   builtinExplore?: true;
+  /** The runner sets job variables on the job process it starts. Absent on older runners. */
+  jobVariables?: true;
 }
 
 export interface EnrollRequest {
@@ -291,6 +293,9 @@ export interface TokenRequest { jobId: string; leaseEpoch: number; repoId?: stri
  */
 export interface ProviderKeyRequest { jobId: string; leaseEpoch: number; providerId: string; refusedFingerprint?: string }
 
+/** Job variables: the runner asks for the variables of a job it holds, again for every start. */
+export interface JobVariableRequest { jobId: string; leaseEpoch: number }
+
 export type WorktreeRemovalReason = 'pr_done' | 'idle';
 export interface RemovedWorktree { threadId: string; repoId: string; reason: WorktreeRemovalReason }
 export interface RunnerDiskUsage { threadsBytes: number; workspaceBytes: number; measuredAt: string }
@@ -311,6 +316,8 @@ export interface SyncRequest {
   tokenRequests: TokenRequest[];
   /** Optional: absent on peers that do not use the provider vault. At most 64 entries. */
   providerRequests?: ProviderKeyRequest[];
+  /** Optional: absent on peers that do not use job variables. At most 16 entries. */
+  variableRequests?: JobVariableRequest[];
   housekeeping?: RunnerHousekeepingReport;
 }
 
@@ -460,6 +467,14 @@ export interface ProviderKeyGrant {
 export type ProviderKeyErrorReason = 'none' | 'job_not_active' | 'vault_off' | 'sign_in_required';
 export interface ProviderKeyError { jobId: string; providerId: string; reason: ProviderKeyErrorReason }
 
+/** One environment variable for a job process. `value` is secret: held in memory only, never logged or stored. */
+export interface JobVariable { name: string; value: string }
+/** Every variable in the job's scope, never a part of them; `variables` is empty when the scope has none. */
+export interface JobVariableGrant { jobId: string; variables: JobVariable[] }
+/** Why a job's variables were not handed out (fixed reason codes). */
+export type JobVariableErrorReason = 'job_not_active' | 'not_eligible' | 'store_unavailable' | 'limit_exceeded';
+export interface JobVariableError { jobId: string; reason: JobVariableErrorReason }
+
 export interface SyncResponse {
   jobAcks: JobAck[];
   commands: FleetCommandOut[];
@@ -472,6 +487,10 @@ export interface SyncResponse {
   providerKeys?: ProviderKeyGrant[];
   /** Provider vault: why a requested key was not granted. Optional, like `providerKeys`. */
   providerKeyErrors?: ProviderKeyError[];
+  /** Job variables: the variables this sync handed out. Optional, like `providerKeys`. */
+  jobVariables?: JobVariableGrant[];
+  /** Job variables: why a requested job got none. Optional, like `providerKeys`. */
+  jobVariableErrors?: JobVariableError[];
   /** Fleet S5a: archived thread ids the runner should close; at most THREAD_LIMITS.maxArchivedThreadIds. */
   archivedThreadIds?: string[];
   /** Completed PROJECT thread worktrees the runner may safely clean up. */

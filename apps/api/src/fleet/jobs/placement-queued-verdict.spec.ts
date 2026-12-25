@@ -30,6 +30,7 @@ function fixture(options: { state?: string; ageSec?: number; pinnedRunnerId?: st
   const service = new PlacementService(
     repo as never, {} as never, {} as never, {} as never, budgets as never, {} as never,
     { threadsEnabled: true, runnerOfflineSec: 90 } as never, {} as never, {} as never, {} as never,
+    { hasAny: vi.fn(async () => new Set<string>()) } as never,
   );
   return { service, repo, budgets, job };
 }

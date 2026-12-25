@@ -16,6 +16,11 @@ export interface PrepareOptions {
   readonly isCancelled?: () => boolean;
 }
 
+/** Polled while a start waits for the job's variables; true ends the wait with `cancelled` (the run feeds cancel and halt). */
+export interface SpawnOptions {
+  readonly isCancelled?: () => boolean;
+}
+
 /** Polled while the PLAN push waits for its first token; true ends the wait at once (the run feeds cancel and halt). */
 export interface FinishPlanOptions {
   readonly isCancelled?: () => boolean;
@@ -65,9 +70,9 @@ export type ConfigJobRun =
  */
 export interface JobExecutor {
   prepare(job: JobRow, options?: PrepareOptions): Promise<PrepareOutcome>;
-  spawn(job: JobRow): Promise<SpawnHandle>;
+  spawn(job: JobRow, options?: SpawnOptions): Promise<SpawnHandle>;
   /** US-009: starts FIX's second nax process with its own output files and current brokered token. */
-  spawnFixStep(job: JobRow): Promise<SpawnHandle>;
+  spawnFixStep(job: JobRow, options?: SpawnOptions): Promise<SpawnHandle>;
   isAlive(pid: number): boolean;
   processIdentity(job: JobRow): Promise<'ours' | 'other' | 'unknown'>;
   matchesProcess(job: JobRow): Promise<boolean>;

@@ -1,9 +1,9 @@
 import { ValidationAppException } from '@nathapp/nestjs-common';
-import type { CommandAck, DoneWorktree, JobReport, ProviderKeyRequest, RemovedWorktree, RunnerDiskUsage, RunnerEvent, RunnerHousekeepingReport, SyncRequest, TokenRequest } from '../common/protocol';
+import type { CommandAck, DoneWorktree, JobReport, JobVariableRequest, ProviderKeyRequest, RemovedWorktree, RunnerDiskUsage, RunnerEvent, RunnerHousekeepingReport, SyncRequest, TokenRequest } from '../common/protocol';
 import { PROVIDER_ID_PATTERN } from '../provider-credentials/provider-credential.domain';
 
 export const SYNC_LIMITS = Object.freeze({
-  jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, payloadBytes: 16_384,
+  jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, variableRequests: 16, payloadBytes: 16_384,
   /** worktree-cleanup US-003: the most removals one housekeeping report may carry. */
   removedWorktrees: 256,
 });
@@ -93,6 +93,12 @@ function parseProviderRequest(v: unknown): ProviderKeyRequest {
   };
 }
 
+/** A job variable request names the job and the lease it is held under, nothing else. */
+function parseVariableRequest(v: unknown): JobVariableRequest {
+  if (!isObj(v) || !isStr(v.jobId, 64) || !isInt(v.leaseEpoch, 0)) fail('variableRequest');
+  return { jobId: v.jobId as string, leaseEpoch: v.leaseEpoch as number };
+}
+
 /**
  * worktree-cleanup US-003: one reported removal. Its thread and repo ids follow the sync's other id bounds
  * (1 to 64 characters, no NUL) and its reason is one of the two the runner may report.
@@ -154,6 +160,7 @@ export function parseSyncRequest(raw: unknown): ParsedSync {
     commandAcks: list(raw.commandAcks, SYNC_LIMITS.acks, 'commandAcks').map(parseAck),
     tokenRequests: list(raw.tokenRequests, SYNC_LIMITS.tokenRequests, 'tokenRequests').map(parseTokenRequest),
     providerRequests: list(raw.providerRequests, SYNC_LIMITS.providerRequests, 'providerRequests').map(parseProviderRequest),
+    variableRequests: list(raw.variableRequests, SYNC_LIMITS.variableRequests, 'variableRequests').map(parseVariableRequest),
     ...(raw.housekeeping !== undefined ? { housekeeping: parseHousekeeping(raw.housekeeping) } : {}),
   };
 }

@@ -15,7 +15,7 @@ import { buildAssignPayload, carriesRuleOverride, gitIdentityFor } from './assig
 import { planPublishMocks } from '../mocks/publish-mocks';
 import { FleetJobLivePublisher } from './fleet-job-live.publisher';
 import { JobTransitionsService, SYSTEM_ACTOR } from './job-transitions.service';
-import { addJobToLoad, EMPTY_LOAD, evaluateRunners, firstMisfit, jobScopePause, MAX_QUEUED_SCAN_PAGES, MisfitReason, orderCandidates, PlacementJob, placementThreadOf, QUEUED_SCAN_LIMIT, toLoads, toPlacementJob, withVaultProviders } from './placement-rules';
+import { addJobToLoad, EMPTY_LOAD, evaluateRunners, firstMisfit, jobScopePause, MAX_QUEUED_SCAN_PAGES, MisfitReason, orderCandidates, PlacementJob, placementThreadOf, QUEUED_SCAN_LIMIT, toLoads, toPlacementJob, withJobVariables, withVaultProviders } from './placement-rules';
 import { judgeUnplaceable, type UnplaceableVerdict } from './unplaceable-verdict';
 import { isThreadKind, type ThreadAssign } from '../common/thread-jobs';
 import { withProjectRepos } from './project-repos-assign';
@@ -24,9 +24,11 @@ import { canAttachThreadMcp, withThreadMcp } from './thread-mcp-assign';
 import type { RunnerCapabilities } from '../common/protocol';
 import { ProviderCredentialsService } from '../provider-credentials/provider-credentials.service';
 import { providerScopeLookupKey, type ProviderLookupScope } from '../provider-credentials/provider-credential.domain';
+import { jobVariableScopesOf } from '../common/job-variable-commands';
+import { JobVariableReader } from '../secrets/job-variable.reader';
 import { RunnerNotifier } from './runner-notifier';
 import {
-  ThreadAssignSource, FLEET_JOB_REPOSITORY, FleetJobRecord, FleetRepoRef, IFleetJobRepository, PlacementRunnerRow, QueuedCursor, QueuedScanFilter, ruleOverrideSummaryOf,
+  ThreadAssignSource, FLEET_JOB_REPOSITORY, FleetJobRecord, FleetRepoRef, IFleetJobRepository, PlacementRunnerRow, QueuedCandidate, QueuedCursor, QueuedScanFilter, ruleOverrideSummaryOf,
 } from './domain/fleet-job.domain';
 
 export interface PlacementOutcome {
@@ -38,6 +40,15 @@ export interface PlacementOutcome {
 
 /** C10 (branch review B3): one placement pass's vault availability answers, keyed by job scope. */
 type VaultMemo = Map<string, Promise<ReadonlySet<string>>>;
+
+/** One placement pass's read-once answers by job scope: the vault's providers, and which scopes hold job variables. */
+interface PassMemo {
+  vault: VaultMemo;
+  variablesRead: Set<string>;
+  variablesHeld: Set<string>;
+}
+
+const newPassMemo = (): PassMemo => ({ vault: new Map(), variablesRead: new Set(), variablesHeld: new Set() });
 
 export interface ThreadPressure {
   jobId: string;
@@ -82,6 +93,8 @@ export class PlacementService {
      * about the keys themselves.
      */
     private readonly credentials: ProviderCredentialsService,
+    /** Which scopes hold job variables: metadata only, so placement never calls a secret store. */
+    private readonly jobVariables: JobVariableReader,
   ) {}
 
   /**
@@ -96,7 +109,7 @@ export class PlacementService {
     if (!runner) return 'not_found';
     const loads = toLoads(await this.repo.findActiveLoads([runner.id]));
     const budgetPaused = (await this.budgets.snapshot(now)).runnerPaused(runner.id);
-    const judged = await this.judgedJob(job, [runner], new Map());
+    const judged = await this.judgedJob(job, [runner], newPassMemo());
     return firstMisfit(judged, { ...runner, budgetPaused }, loads.get(runner.id) ?? EMPTY_LOAD, now, this.fleetConfig.runnerOfflineSec);
   }
 
@@ -117,7 +130,7 @@ export class PlacementService {
     const threadAssign = isThreadKind(job.command) ? await this.repo.findThreadAssign(job.id) : null;
     if (isThreadKind(job.command) && !threadAssign) return null;
     const placementJob = toPlacementJob(job, repo, threadAssign ? placementThreadOf(threadAssign, this.fleetConfig.threadsEnabled) : undefined);
-    const judged = await this.judgedJob(placementJob, runners, new Map());
+    const judged = await this.judgedJob(placementJob, runners, newPassMemo());
     const judgement = judgeUnplaceable({
       job: judged, scopePaused: paused, pool: runners, loads,
       runnerPaused: (runnerId) => pauses.runnerPaused(runnerId), now, offlineSec: this.fleetConfig.runnerOfflineSec,
@@ -132,13 +145,37 @@ export class PlacementService {
     };
   }
 
+  /** The job as the pass must judge it against `candidates`: what its scope offers and what it needs. */
+  private async judgedJob(job: PlacementJob, candidates: readonly { capabilities: RunnerCapabilities }[], memo: PassMemo): Promise<PlacementJob> {
+    await this.readJobVariableScopes([job], candidates, memo);
+    return this.withVault(withJobVariables(job, memo.variablesHeld), candidates, memo.vault);
+  }
+
+  /**
+   * Asks once which of the jobs' scopes hold a job variable, skipping the scopes this pass already asked about.
+   * A pass whose candidates all deliver variables pays no read: the answer could not change a verdict.
+   * A failed read fails the pass, as a failed vault read does.
+   */
+  private async readJobVariableScopes(
+    jobs: readonly Pick<PlacementJob, 'command' | 'projectId' | 'repoId'>[],
+    candidates: readonly { capabilities: RunnerCapabilities }[],
+    memo: PassMemo,
+  ): Promise<void> {
+    if (candidates.every((candidate) => candidate.capabilities.jobVariables === true)) return;
+    const unread = new Map([...jobVariableScopesOf(jobs)].filter(([key]) => !memo.variablesRead.has(key)));
+    if (unread.size === 0) return;
+    const held = await this.jobVariables.hasAny([...unread.values()]);
+    for (const key of unread.keys()) memo.variablesRead.add(key);
+    for (const key of held) memo.variablesHeld.add(key);
+  }
+
   /**
    * C10 (branch review B3): the job with the provider ids the vault could hand a candidate runner, so a
    * `providerVault` runner skips a local credential refusal only for a provider koda can actually serve for
    * this job's project and repo. Read once per job scope per pass (`memo`), and only when some candidate
    * reports the helper — a fleet without the vault, and every run whose runners cannot use it, pays no read.
    */
-  private async judgedJob(job: PlacementJob, candidates: readonly { capabilities: RunnerCapabilities }[], memo: VaultMemo): Promise<PlacementJob> {
+  private async withVault(job: PlacementJob, candidates: readonly { capabilities: RunnerCapabilities }[], memo: VaultMemo): Promise<PlacementJob> {
     if (!candidates.some((candidate) => candidate.capabilities.providerVault === true)) return job;
     return withVaultProviders(job, await this.vaultProviders({ projectId: job.projectId, repoId: job.repoId }, memo));
   }
@@ -178,7 +215,7 @@ export class PlacementService {
       const loads = toLoads(await this.repo.findActiveLoads(ids));
       const threadAssign = isThreadKind(job.command) ? await this.repo.findThreadAssign(job.id) : null;
       const placementJob = toPlacementJob(job, repo, isThreadKind(job.command) && threadAssign ? placementThreadOf(threadAssign, this.fleetConfig.threadsEnabled) : undefined);
-      const evaluated = evaluateRunners(await this.judgedJob(placementJob, runners, new Map()), runners, loads, (id) => pauses.runnerPaused(id), now, this.fleetConfig.runnerOfflineSec);
+      const evaluated = evaluateRunners(await this.judgedJob(placementJob, runners, newPassMemo()), runners, loads, (id) => pauses.runnerPaused(id), now, this.fleetConfig.runnerOfflineSec);
       const misfits = evaluated
         .filter((e) => e.reason !== null)
         .map((e) => ({ runnerId: e.runner.id, name: e.runner.name, reason: e.reason as MisfitReason }));
@@ -207,7 +244,7 @@ export class PlacementService {
       let load = toLoads(await this.repo.findActiveLoads([runner.id])).get(runner.id) ?? EMPTY_LOAD;
       let slots = Math.min(freeSlots, runner.capacity - load.active);
       const events: LiveFleetJobEvent[] = [];
-      const vault: VaultMemo = new Map();
+      const memo = newPassMemo();
       let count = 0;
       // US-004: SQL decides which jobs this runner can take, and the scan pages past a full page of per-job misfits.
       await this.scanQueuedCandidates({ runnerId: runner.id, threads: false }, () => slots <= 0, async (id) => {
@@ -221,7 +258,7 @@ export class PlacementService {
           return;
         }
         const repo = await this.repo.findRepo(job.repoId);
-        if (!repo || firstMisfit(await this.judgedJob(toPlacementJob(job, repo), [runner], vault), runner, load, now, this.fleetConfig.runnerOfflineSec) !== null) return;
+        if (!repo || firstMisfit(await this.judgedJob(toPlacementJob(job, repo), [runner], memo), runner, load, now, this.fleetConfig.runnerOfflineSec) !== null) return;
         const done = await this.assign(job, repo, runner, now);
         if (!done) return;
         events.push(done.live);
@@ -230,7 +267,7 @@ export class PlacementService {
         // The next job in this same pass must see the load this assignment created: occupancy covers
         // capacity, the repository and the trust domain (US-004), not only the counter.
         load = addJobToLoad(load, { runnerId: runner.id, repoId: job.repoId, command: job.command, projectId: job.projectId, bashMode: job.bashMode });
-      });
+      }, { onPage: (rows) => this.readJobVariableScopes(rows, [runner], memo) });
       return { live: events, assigned: count };
     });
     this.live.publish(live);
@@ -291,7 +328,7 @@ export class PlacementService {
         // Carry the assigned job into the load the next candidate is judged on, so a later turn of
         // another project's thread (or another slot) sees it (US-004).
         load = addJobToLoad(load, { runnerId: runner.id, repoId: job.repoId, command: job.command, projectId: job.projectId, bashMode: job.bashMode });
-      }, pressureOnly ? 1 : MAX_QUEUED_SCAN_PAGES, cursor);
+      }, { maxPages: pressureOnly ? 1 : MAX_QUEUED_SCAN_PAGES, after: cursor });
       // Pressure polls wrap after a match. A free slot must revisit that page, including the
       // matching row, through the normal lock and eligibility checks. Never assign by hint alone.
       const assignment = pressureOnly ? (pressure ? cursor : progress?.assignment) : next;
@@ -322,12 +359,15 @@ export class PlacementService {
    * still free means the queue is starving this runner: `.nax/rules/api-data.md` wants that surfaced at warn level.
    */
   private async scanQueuedCandidates(
-    filter: QueuedScanFilter, noSlotsLeft: () => boolean, visit: (id: string) => Promise<void>, maxPages = MAX_QUEUED_SCAN_PAGES,
-    after: QueuedCursor | null = null,
+    filter: QueuedScanFilter, noSlotsLeft: () => boolean, visit: (id: string) => Promise<void>,
+    options: { maxPages?: number; after?: QueuedCursor | null; onPage?: (rows: readonly QueuedCandidate[]) => Promise<void> } = {},
   ): Promise<QueuedCursor | null> {
+    const { maxPages = MAX_QUEUED_SCAN_PAGES, onPage } = options;
+    let after = options.after ?? null;
     for (let page = 0; page < maxPages; page += 1) {
       if (noSlotsLeft()) return null;
       const rows = await this.repo.findQueuedPage(filter, QUEUED_SCAN_LIMIT, after);
+      await onPage?.(rows);
       for (const row of rows) {
         after = row;
         await visit(row.id);

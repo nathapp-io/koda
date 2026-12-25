@@ -11,7 +11,8 @@ import { FleetActivityService } from '../activity/fleet-activity.service';
 import { parseCapabilities } from '../common/capabilities';
 import { isSupportedProtocolVersion } from '../common/protocol';
 import type {
-  FleetCommandOut, GitToken, GitTokenError, JobAck, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest, SyncResponse,
+  FleetCommandOut, GitToken, GitTokenError, JobAck, JobVariableRequest, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest,
+  SyncResponse,
 } from '../common/protocol';
 import { responsibleUserOf } from '../common/responsible-user';
 import { GitTokenBroker } from '../git-broker/git-token.broker';
@@ -31,6 +32,7 @@ import { ProtocolVersionException } from '../runners/protocol-version.exception'
 import { FenceService } from './fence.service';
 import { CommandAckProcessor } from './command-ack.processor';
 import { JobReportProcessor } from './job-report.processor';
+import { JobVariableGranter, type JobVariableOutcome } from './job-variable.granter';
 import { PrAttributionService } from './pr-attribution.service';
 import { parseDoneWorktree, parseSyncRequest } from './sync-request.parser';
 import { ThreadJobEffects } from '../threads/thread-job-effects';
@@ -101,6 +103,7 @@ export class SyncService {
     private readonly providerCredentials: ProviderCredentialsService,
     private readonly activity: FleetActivityService,
     private readonly mcpOAuth: ProjectMcpOAuthTokens,
+    private readonly variableGranter: JobVariableGranter,
   ) {}
 
   /**
@@ -175,6 +178,7 @@ export class SyncService {
 
     const tokens = await this.grantTokens(runnerId, req.tokenRequests, now, seen.enabled);
     const provider = await this.grantProviderKeys(runnerId, req.providerRequests ?? [], now, seen.enabled);
+    const variables = await this.grantJobVariables(runnerId, req.variableRequests ?? [], seen.enabled);
     let commands = await this.deliver(runnerId, now);
     let reservation: { capacity: number } | { retryInMs: number } | undefined;
     // Review L1: only a runner that reports an idle session gets the release hint. An older runner sends no count and
@@ -195,7 +199,8 @@ export class SyncService {
       req.commandAcks.length === 0 &&
       tokens.gitTokens.length === 0 && tokens.gitTokenErrors.length === 0 && tokens.unknownJobIds.length === 0 &&
       // US-006: a grant or a refusal is an answer, so the runner must not wait out the long poll for it.
-      provider.providerKeys.length === 0 && provider.providerKeyErrors.length === 0 && provider.unknownJobIds.length === 0;
+      provider.providerKeys.length === 0 && provider.providerKeyErrors.length === 0 && provider.unknownJobIds.length === 0 &&
+      variables.jobVariables.length === 0 && variables.jobVariableErrors.length === 0 && variables.unknownJobIds.length === 0;
     if (idle && !(reservation && 'capacity' in reservation)) {
       const waitMs = reservation && 'retryInMs' in reservation
         ? Math.min(this.fleetConfig.syncWaitMs, reservation.retryInMs)
@@ -220,7 +225,9 @@ export class SyncService {
     return {
       jobAcks, commands, gitTokens: tokens.gitTokens, gitTokenErrors: tokens.gitTokenErrors,
       providerKeys: provider.providerKeys, providerKeyErrors: provider.providerKeyErrors,
-      unknownJobIds: [...new Set([...unknownJobIds, ...tokens.unknownJobIds, ...provider.unknownJobIds])],
+      // Both keys are always present: that is how a runner tells this API from one that hands out no variables.
+      jobVariables: variables.jobVariables, jobVariableErrors: variables.jobVariableErrors,
+      unknownJobIds: [...new Set([...unknownJobIds, ...tokens.unknownJobIds, ...provider.unknownJobIds, ...variables.unknownJobIds])],
       ...(threadCapacityPressure !== undefined ? { threadCapacityPressure } : {}),
       archivedThreadIds,
       ...(doneWorktrees !== undefined ? { doneWorktrees } : {}),
@@ -309,6 +316,22 @@ export class SyncService {
       else gitTokens.push({ ...result.token, ...named });
     }
     return { gitTokens, gitTokenErrors, unknownJobIds };
+  }
+
+  /** Job variables are one answer among many: a failure here is answered per job and never fails the sync. */
+  private async grantJobVariables(
+    runnerId: string,
+    requests: readonly JobVariableRequest[],
+    enabled: boolean,
+  ): Promise<JobVariableOutcome> {
+    if (requests.length === 0) return { jobVariables: [], jobVariableErrors: [], unknownJobIds: [] };
+    try {
+      return await this.variableGranter.grant(runnerId, requests, enabled);
+    } catch (error) {
+      this.logger.error(`Sync: job variables for runner ${runnerId} failed: ${error instanceof Error ? error.name : 'unknown'}`);
+      const jobIds = [...new Set(requests.map((req) => req.jobId))];
+      return { jobVariables: [], jobVariableErrors: jobIds.map((jobId) => ({ jobId, reason: 'store_unavailable' })), unknownJobIds: [] };
+    }
   }
 
   /**

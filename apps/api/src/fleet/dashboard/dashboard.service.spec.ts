@@ -5,6 +5,7 @@ import { PauseSnapshot } from '../budgets/budget-rules';
 import type { BudgetGate } from '../budgets/budget-gate';
 import { providerScopeLookupKey, type ProviderLookupScope } from '../provider-credentials/provider-credential.domain';
 import type { ProviderCredentialsService } from '../provider-credentials/provider-credentials.service';
+import type { JobVariableReader } from '../secrets/job-variable.reader';
 import { FleetDashboardService } from './dashboard.service';
 import type { IDashboardRepository, RawRunnerRow } from './domain/dashboard.domain';
 
@@ -31,10 +32,13 @@ const budgets = { snapshot: vi.fn().mockResolvedValue(PauseSnapshot.of([], DASH_
 /** C10 (branch review B3): the vault answers no provider unless a test says otherwise. */
 const credentials = { availableProviders: vi.fn(async (scopes: readonly ProviderLookupScope[]) => new Map(scopes.map((s) => [providerScopeLookupKey(s), new Set<string>()] as const))) } as unknown as ProviderCredentialsService;
 
+/** No scope holds a job variable unless a test says otherwise. */
+const variables = { hasAny: vi.fn(async () => new Set<string>()) } as unknown as JobVariableReader;
+
 describe('FleetDashboardService (S2b (c) §1)', () => {
   it('reads with the caps and windows of the spec and tolerates a corrupt runner', async () => {
     const repo = fakeRepo();
-    const service = new FleetDashboardService(repo, budgets, testFleetConfig(), credentials);
+    const service = new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables);
     const v = await service.snapshot({ kind: 'project', projectId: 'p1' }, DASH_NOW, 'u1');
     expect(repo.findActiveJobs).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 201, 'u1');
     expect(repo.findQueuedWindow).toHaveBeenCalledWith(50);
@@ -42,7 +46,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
     expect(repo.pendingSummaryByJob).toHaveBeenCalledWith(['j1']);
     expect(v.attention.map((a) => [a.kind, a.severity])).toEqual([['job_silent', 'error']]);
     // Global scope shows versions, so a wrong readCapabilities would show here (project scope nulls them anyway).
-    const g = await new FleetDashboardService(fakeRepo(), budgets, testFleetConfig(), credentials).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    const g = await new FleetDashboardService(fakeRepo(), budgets, testFleetConfig(), credentials, variables).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(g.runners.find((r) => r.id === 'r2')).toEqual(expect.objectContaining({ naxVersion: null, credentials: [], online: true }));
     expect(g.runners.find((r) => r.id === 'r1')?.naxVersion).toBe('0.83.3');
   });
@@ -54,7 +58,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
       findHeldRefs: vi.fn().mockResolvedValue([{ runnerId: 'r1', repoId: 'repo1', command: 'THREAD', projectId: 'p1', bashMode: 'raw' }]),
       findActiveJobs: vi.fn().mockResolvedValue([]),
     });
-    const view = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    const view = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(view.attention).toEqual([expect.objectContaining({
       kind: 'runner_unhealthy', severity: 'error', conditions: [{ type: 'offline', jobsHeld: 1 }],
     })]);
@@ -69,7 +73,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
       ]),
       findActiveJobs: vi.fn().mockResolvedValue([]),
     });
-    const view = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    const view = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(view.runners.find((runner) => runner.id === 'r1')?.activeJobs).toBe(1);
   });
 
@@ -77,16 +81,16 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
     const soon = new Date(DASH_NOW.getTime() + 10 * 86_400_000).toISOString();
     const caps = dashCaps({ credentials: [{ providerId: 'deepseek', available: true, stored: { kind: 'oauth', expires: soon, expired: false }, ambient: false }] });
     const repo = fakeRepo({ findRunners: vi.fn().mockResolvedValue([rawRunner({ capabilities: caps })]), findActiveJobs: vi.fn().mockResolvedValue([]) });
-    const v7 = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    const v7 = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(v7.attention).toEqual([]);
-    const v14 = await new FleetDashboardService(repo, budgets, testFleetConfig({ credentialExpiryWarnDays: 14 }), credentials).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    const v14 = await new FleetDashboardService(repo, budgets, testFleetConfig({ credentialExpiryWarnDays: 14 }), credentials, variables).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(v14.attention.map((a) => a.conditions)).toEqual([[{ type: 'credential', providerId: 'deepseek', why: 'expiring' }]]);
   });
 
   it('asks pending approvals only for the listed (capped) jobs', async () => {
     const many = Array.from({ length: 201 }, (_, i) => dashJob({ id: `j${i}` }));
     const repo = fakeRepo({ findActiveJobs: vi.fn().mockResolvedValue(many) });
-    await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(repo.pendingSummaryByJob.mock.calls[0][0]).toHaveLength(200);
   });
 
@@ -109,7 +113,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
       availableProviders: vi.fn(async (scopes: readonly ProviderLookupScope[]) => new Map(scopes.map((s) => [providerScopeLookupKey(s), new Set(providers)] as const))),
     } as unknown as ProviderCredentialsService);
     const unplaceable = async (service: ProviderCredentialsService) =>
-      (await new FleetDashboardService(repo, budgets, testFleetConfig(), service).snapshot({ kind: 'global' }, DASH_NOW, 'u1'))
+      (await new FleetDashboardService(repo, budgets, testFleetConfig(), service, variables).snapshot({ kind: 'global' }, DASH_NOW, 'u1'))
         .attention.filter((item) => item.kind === 'job_unplaceable');
 
     expect(await unplaceable(answer(['openrouter']))).toEqual([]);
@@ -127,7 +131,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
       findActiveJobs: vi.fn().mockResolvedValue([]),
     });
 
-    await new FleetDashboardService(repo, budgets, testFleetConfig(), vault).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    await new FleetDashboardService(repo, budgets, testFleetConfig(), vault, variables).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
 
     expect(vault.availableProviders).toHaveBeenCalledWith([{ projectId: 'p1', repoId: 'repo1' }]);
   });
@@ -139,8 +143,44 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
       findActiveJobs: vi.fn().mockResolvedValue([]),
     });
 
-    await new FleetDashboardService(repo, budgets, testFleetConfig(), vault).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    await new FleetDashboardService(repo, budgets, testFleetConfig(), vault, variables).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
 
     expect(vault.availableProviders).not.toHaveBeenCalled();
+  });
+
+  /** The job-variable answer is one read for the whole window, from each distinct scope that can receive them. */
+  it('reports job_variables for a queued job when no enabled runner can deliver them', async () => {
+    const queued = (id: string, over: Partial<ReturnType<typeof dashJob>> = {}) =>
+      dashJob({ id, state: 'QUEUED', runnerId: null, lastHeartbeatAt: null, queuedAt: secAgo(120), ...over });
+    const repo = fakeRepo({
+      findRunners: vi.fn().mockResolvedValue([rawRunner()]),
+      findHeldRefs: vi.fn().mockResolvedValue([]),
+      findActiveJobs: vi.fn().mockResolvedValue([]),
+      findQueuedWindow: vi.fn().mockResolvedValue([queued('a'), queued('b'), queued('c', { command: 'PLAN', repoId: 'repo2' })]),
+    });
+    const hasAny = vi.fn(async () => new Set([providerScopeLookupKey({ projectId: 'p1', repoId: 'repo1' })]));
+
+    const view = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, { hasAny } as unknown as JobVariableReader)
+      .snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+
+    expect(hasAny.mock.calls).toEqual([[[{ projectId: 'p1', repoId: 'repo1' }]]]);
+    const items = view.attention.filter((item) => item.kind === 'job_unplaceable');
+    expect(items.map((item) => item.reasons)).toEqual([
+      [{ runnerName: 'wk-mac', reason: 'job_variables' }], [{ runnerName: 'wk-mac', reason: 'job_variables' }],
+    ]);
+  });
+
+  it('pays no job-variable read when every runner can deliver them', async () => {
+    const hasAny = vi.fn();
+    const repo = fakeRepo({
+      findRunners: vi.fn().mockResolvedValue([rawRunner({ capabilities: dashCaps({ jobVariables: true }) })]),
+      findQueuedWindow: vi.fn().mockResolvedValue([dashJob({ state: 'QUEUED', runnerId: null, queuedAt: secAgo(120) })]),
+      findActiveJobs: vi.fn().mockResolvedValue([]),
+    });
+
+    await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, { hasAny } as unknown as JobVariableReader)
+      .snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+
+    expect(hasAny).not.toHaveBeenCalled();
   });
 });

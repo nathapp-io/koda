@@ -38,9 +38,12 @@ export function deliveriesAllowedFor(level: SecretLevel): readonly SecretDeliver
 
 /**
  * Job variables a secret may not take, compared in upper case. A job variable is set on a process outside
- * the sandbox, so a name that makes a loader, shell, git or runtime run code, or that redirects traffic,
- * is refused. The forge ones are the runner's credential variables
- * (`apps/runner/src/credentials/credential-env.ts`).
+ * the sandbox, so the well-known names that make a loader, shell, git or runtime run code, redirect traffic,
+ * change which certificates are trusted or replace a tool's configuration are refused. This is not a complete
+ * list of every variable some tool reads: a value is still only as trusted as the people allowed to create
+ * secrets. The forge ones are the runner's credential variables
+ * (`apps/runner/src/credentials/credential-env.ts`). The runner holds the same rule
+ * (`apps/runner/src/credentials/job-variable-names.ts`).
  */
 export const RESERVED_JOB_VARIABLE_NAMES: readonly string[] = [
   'PATH', 'HOME', 'SHELL', 'USER', 'TMPDIR', 'IFS',
@@ -49,22 +52,54 @@ export const RESERVED_JOB_VARIABLE_NAMES: readonly string[] = [
   'PERL5OPT', 'PERL5LIB', 'RUBYOPT', 'RUBYLIB', 'JAVA_TOOL_OPTIONS',
   'SSH_ASKPASS', 'SSH_AUTH_SOCK', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'XDG_CONFIG_HOME',
   'GH_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_TOKEN', 'GITLAB_TOKEN', 'GL_TOKEN',
+  'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
+  'GL_HOST', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'ZDOTDIR',
+  'LESS', 'LESSOPEN', 'LESSCLOSE', 'LESSKEY', 'LESSKEYIN', 'LESSSECURE', 'SSLKEYLOGFILE',
+  'EDITOR', 'VISUAL', 'PAGER', 'MANPAGER', 'BROWSER', 'CURL_HOME', 'WGETRC', 'NETRC', 'PERL5DB', 'PERLLIB',
+  'TMP', 'TEMP', 'LOGNAME', 'PWD', 'OLDPWD', 'CDPATH', 'HOSTALIASES', 'LOCALDOMAIN', 'RES_OPTIONS', 'TZDIR',
+  'NLSPATH', 'TERMINFO', 'TERMCAP', 'INPUTRC', 'MAIL', 'MAILPATH', 'HISTFILE', 'FPATH',
+  'DOCKER_HOST', 'DOCKER_CONFIG', 'KUBECONFIG', 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE',
+  'GOFLAGS', 'GOPATH', 'GOROOT', 'CARGO_HOME', 'RUSTUP_HOME', 'RUSTFLAGS', 'RUSTC_WRAPPER',
+  'MAVEN_OPTS', 'GRADLE_OPTS', 'GRADLE_USER_HOME', 'JAVA_HOME', 'CLASSPATH', 'COMPOSER_HOME', 'GEM_HOME', 'GEM_PATH',
+  'BUNDLE_GEMFILE', 'YARN_RC_FILENAME', 'COREPACK_HOME', 'PNPM_HOME', 'DENO_DIR',
 ];
 export const RESERVED_JOB_VARIABLE_PREFIXES: readonly string[] = [
-  'KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_',
+  'KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_', 'PIP_', 'GH_', 'GLAB_', 'GITLAB_',
+  'XDG_', 'OPENSSL_', 'CLAUDE_', 'CODEX_', 'NODE_',
 ];
-/** The one reserved-looking name a job is meant to receive from a secret; matched as written. */
-const ALLOWED_PREFIXED_NAME = 'KODA_API_KEY';
+/** A name ending in one of these points a client at another server. */
+export const RESERVED_JOB_VARIABLE_SUFFIXES: readonly string[] = ['_BASE_URL', '_API_BASE', '_API_URL'];
+/** The reserved-looking names a job is meant to receive from a secret; matched as written. */
+export const ALLOWED_JOB_VARIABLE_NAMES: readonly string[] = ['KODA_API_KEY', 'NODE_ENV', 'NODE_AUTH_TOKEN'];
 
 /** `shape` for a name no secret may have; `reserved` for one a job variable may not use. */
 export function jobVariableNameProblem(name: string): 'shape' | 'reserved' | null {
   if (name.length > SECRET_NAME_MAX_LENGTH || !SECRET_NAME_PATTERN.test(name)) return 'shape';
-  if (name === ALLOWED_PREFIXED_NAME) return null;
+  if (ALLOWED_JOB_VARIABLE_NAMES.includes(name)) return null;
   const upper = name.toUpperCase();
   const reserved =
     RESERVED_JOB_VARIABLE_NAMES.includes(upper) ||
-    RESERVED_JOB_VARIABLE_PREFIXES.some((prefix) => upper.startsWith(prefix));
+    RESERVED_JOB_VARIABLE_PREFIXES.some((prefix) => upper.startsWith(prefix)) ||
+    RESERVED_JOB_VARIABLE_SUFFIXES.some((suffix) => upper.endsWith(suffix));
   return reserved ? 'reserved' : null;
+}
+
+/** The most one job may receive: variables, and the bytes of all of them together. */
+export const JOB_VARIABLE_LIMITS = { perJob: 64, totalBytes: 262_144 } as const;
+
+/**
+ * The most rows one scope's read takes. A name is unique within each of the three scopes, so a read that
+ * reaches this holds more names than one job may receive.
+ */
+export const DELIVERABLE_ROWS_MAX = JOB_VARIABLE_LIMITS.perJob * 3 + 1;
+
+/** The most scopes one availability read takes. */
+export const JOB_VARIABLE_SCOPES_MAX = 200;
+
+/** What a job's variables are resolved for: its project, and its repo when it has one. */
+export interface JobVariableScope {
+  projectId: string;
+  repoId: string | null;
 }
 
 /** A new store key for one version of a value; the random part keeps two writers apart. */
@@ -145,6 +180,18 @@ export interface ISecretRepository {
   listGlobal(page: IPageOption): Promise<IPageResult<Secret>>;
   /** One bounded page of a project's own scopes: its PROJECT rows and the REPO rows of its repos. */
   listForProject(projectId: string, page: IPageOption): Promise<IPageResult<Secret>>;
+  /**
+   * The enabled LOW job-variable rows of the GLOBAL, project and repo scopes, by name then id, at most
+   * `DELIVERABLE_ROWS_MAX` of them. Empty when the project is deleted or unknown.
+   */
+  listDeliverable(scope: JobVariableScope): Promise<Secret[]>;
+  /**
+   * The names `listDeliverable` would answer for each scope, read at once for at most
+   * `JOB_VARIABLE_SCOPES_MAX` of them. A scope of a deleted or unknown project has no entry.
+   */
+  listDeliverableNames(
+    scopes: ReadonlyArray<JobVariableScope>,
+  ): Promise<Array<{ scope: JobVariableScope; names: string[] }>>;
   /** Throws P2002 on a duplicate (scopeKey, name). */
   insert(data: NewSecret): Promise<Secret>;
   /**

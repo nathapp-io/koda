@@ -1,5 +1,5 @@
 import type { BundleFile } from '../../src/bundle/build-bundle';
-import type { ConfigJobContext, ConfigJobRun, JobExecutor, JobWatcher, FinishPlanOptions, PlanPushOutcome, PrepareOptions, PrepareOutcome, PushProgressOptions, SpawnHandle, WatchOptions } from '../../src/executor/job-executor';
+import type { ConfigJobContext, ConfigJobRun, JobExecutor, JobWatcher, FinishPlanOptions, PlanPushOutcome, PrepareOptions, PrepareOutcome, PushProgressOptions, SpawnHandle, SpawnOptions, WatchOptions } from '../../src/executor/job-executor';
 import type { ProgressPushOutcome } from '../../src/executor/progress-push';
 import type { JobRow } from '../../src/journal/types';
 import type { JobLogSources } from '../../src/logs/types';
@@ -66,14 +66,14 @@ export class FakeExecutor implements JobExecutor {
     return this.prepareResult;
   }
 
-  async spawn(job: JobRow): Promise<SpawnHandle> {
+  async spawn(job: JobRow, _options?: SpawnOptions): Promise<SpawnHandle> {
     this.note('spawn', job);
     if (this.spawnError) throw this.spawnError;
     this.alive = this.aliveAfterSpawn;
     return this.handle;
   }
 
-  async spawnFixStep(job: JobRow): Promise<SpawnHandle> {
+  async spawnFixStep(job: JobRow, _options?: SpawnOptions): Promise<SpawnHandle> {
     this.note('spawnFixStep', job);
     if (this.spawnFixStepError) throw this.spawnFixStepError;
     this.fixStepStarted = true;

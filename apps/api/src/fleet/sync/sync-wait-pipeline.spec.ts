@@ -29,6 +29,7 @@ function harness(options: { pressure?: number; idleThreadSessions?: number; sync
     createMock(), notifier, { syncWaitMs: options.syncWaitMs ?? 25_000 }, createMock(), createMock(), createMock(), createMock(), createMock(),
     createMock(), createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }), createMock(), createMock(),
     createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
+    createMock(),
   );
   const sync = (overrides: Record<string, unknown> = {}) => service.sync('runner-1', {
     ...base, ...(options.idleThreadSessions !== undefined ? { idleThreadSessions: options.idleThreadSessions } : {}), ...overrides,

@@ -1,4 +1,4 @@
-import { jobScopePause, MisfitReason, PlacementRunner, PlacementThread, RunnerLoad, toPlacementJob, withVaultProviders } from '../jobs/placement-rules';
+import { jobScopePause, MisfitReason, PlacementRunner, PlacementThread, RunnerLoad, toPlacementJob, withJobVariables, withVaultProviders } from '../jobs/placement-rules';
 import { jobItem } from './attention-jobs';
 import { isThreadKind } from '../common/thread-jobs';
 import { judgeUnplaceable, UnplaceableVerdict } from '../jobs/unplaceable-verdict';
@@ -28,6 +28,8 @@ export interface DryRunInput {
    * same rule placement applies, so the dry-run cannot call a job unplaceable that dispatch would place.
    */
   vaultProviders?: (job: DashboardQueuedJobRow) => ReadonlySet<string>;
+  /** The queued scopes that hold a job variable (`providerScopeLookupKey` keys), as placement asks. Absent means none. */
+  jobVariableScopes?: ReadonlySet<string>;
 }
 
 export interface ScopedItem {
@@ -75,7 +77,8 @@ export function jobUnplaceableItems(input: DryRunInput, now: Date, t: AttentionT
       item: jobItem('job_unplaceable', job, severity, job.queuedAt, { verdict, reasons: reasons.slice(0, DASHBOARD_LIMITS.reasonsShown), reasonsTotal }),
     }];
     const judged = toPlacementJob(job, job, thread ? toPlacementThread(thread, input.threadsEnabled) : undefined);
-    const placement = input.vaultProviders ? withVaultProviders(judged, input.vaultProviders(job)) : judged;
+    const needing = input.jobVariableScopes ? withJobVariables(judged, input.jobVariableScopes) : judged;
+    const placement = input.vaultProviders ? withVaultProviders(needing, input.vaultProviders(job)) : needing;
     const pool = job.pinnedRunnerId ? candidates.filter((r) => r.id === job.pinnedRunnerId) : candidates;
     // The one judgement every queued job's verdict comes from (US-002): the dashboard and the thread detail read
     // the same answer, so they cannot drift from placement.

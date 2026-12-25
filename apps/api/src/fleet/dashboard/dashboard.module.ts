@@ -3,6 +3,7 @@ import { PrismaModule } from '@nathapp/nestjs-prisma';
 import { ProjectAccessModule } from '../../projects/project-access.module';
 import { BudgetStoreModule } from '../budgets/budget-store.module';
 import { ProviderCredentialsModule } from '../provider-credentials/provider-credentials.module';
+import { SecretsCoreModule } from '../secrets/secrets-core.module';
 import { CredentialBoardService } from './credential-board.service';
 import { FleetDashboardService } from './dashboard.service';
 import { DASHBOARD_REPOSITORY } from './domain/dashboard.domain';
@@ -17,9 +18,10 @@ import { ProjectModelProvidersController } from './project-model-providers.contr
  * Fleet S2b (c) dashboard (spec docs/superpowers/specs/2026-10-05-fleet-s2b-c-dashboard-design.md).
  * `ProviderCredentialsModule` is imported for the credential board's `kodaKeys` (C10 US-007): the
  * board reads the vault's public service, never its repository.
+ * `SecretsCoreModule` gives the dry-run the job-variable question placement asks.
  */
 @Module({
-  imports: [PrismaModule, ProjectAccessModule, BudgetStoreModule, ProviderCredentialsModule],
+  imports: [PrismaModule, ProjectAccessModule, BudgetStoreModule, ProviderCredentialsModule, SecretsCoreModule],
   controllers: [ProjectFleetDashboardController, FleetDashboardController, FleetCredentialBoardController, ProjectModelProvidersController],
   providers: [
     PrismaDashboardRepository, { provide: DASHBOARD_REPOSITORY, useExisting: PrismaDashboardRepository }, FleetDashboardService,

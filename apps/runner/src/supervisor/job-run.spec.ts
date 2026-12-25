@@ -412,6 +412,13 @@ describe('FIX step chaining (US-010)', () => {
     expect(states(b).at(-1)?.to).toBe('CANCELLED');
   });
 
+  test('a fix step refused with a pending cancel ends CANCELLED, not FAILED', async () => {
+    const b = fix();
+    b.ex.spawnFixStep = async () => { b.run.requestCancel(); throw new Error('job variables: job not active'); };
+    await b.run.start('prepare');
+    expect(states(b).at(-1)?.to).toBe('CANCELLED');
+  });
+
   test('REVIEW marker read errors retain the failSafe behavior', async () => {
     const b = build('REVIEW');
     b.ex.reviewPostedError = new Error('stdout unreadable');
@@ -673,6 +680,12 @@ describe('failures before the process runs', () => {
     expect(probeAfterCancel).toBe(true);
     expect(states(b)).toEqual([{ to: 'CANCELLED', reason: 'cancelled before start' }]);
     expect(b.ex.calls).not.toContain('spawn:j1');
+  });
+  test('a refusal that arrives with a pending cancel ends CANCELLED, not FAILED', async () => {
+    const b = build();
+    b.ex.spawn = async () => { b.run.requestCancel(); throw new Error('job variables: job not active'); };
+    await b.run.start('prepare');
+    expect(states(b)).toEqual([{ to: 'CANCELLED', reason: 'cancelled before start' }]);
   });
   test('reprepare reaps the registry before preparing again (a crash between spawn and RUNNING, D65)', async () => {
     const b = build();
@@ -1821,5 +1834,70 @@ describe('AGENT verdict (US-010)', () => {
     await b.run.start('finish');
     expect(states(b).at(-1)?.to).toBe('COMPLETED');
     expect(lastSnapshot(b)).toEqual({ costSpentUsd: '0.0123' });
+  });
+});
+
+describe('a spawn refused its job variables', () => {
+  const REFUSED = 'job variables: secret store unavailable';
+
+  test.each(['RUN', 'AGENT'] as const)('%s ends FAILED with the reason text', async (command) => {
+    const b = build(command);
+    b.ex.spawnError = new Error(REFUSED);
+    await b.run.start('prepare');
+    expect(states(b)).toEqual([{ to: 'FAILED', reason: `spawn failed: ${REFUSED}` }]);
+    expect(b.journal.getJob('j1', 1)?.doneAt).not.toBeNull();
+  });
+
+  test('a fix step ends the job FAILED with the reason text', async () => {
+    const b = build('FIX');
+    b.ex.reviewPosted = true;
+    b.ex.planCost = '0.0100';
+    b.ex.dieAfterTicks(1);
+    b.ex.spawnFixStepError = new Error(REFUSED);
+    await b.run.start('prepare');
+    expect(states(b).at(-1)).toEqual({ to: 'FAILED', reason: `fix spawn failed: ${REFUSED}` });
+  });
+
+  test('a cancel while the spawn waits ends CANCELLED, and the spawn was given a probe that saw it', async () => {
+    const b = build('RUN');
+    let seen: boolean[] = [];
+    b.ex.spawn = async (_row, options) => {
+      const before = options?.isCancelled?.() === true;
+      b.run.requestCancel();
+      seen = [before, options?.isCancelled?.() === true];
+      throw new Error('cancelled');
+    };
+    await b.run.start('prepare');
+    expect(seen).toEqual([false, true]);
+    expect(states(b)).toEqual([{ to: 'CANCELLED', reason: 'cancelled before start' }]);
+    expect(b.journal.getJob('j1', 1)?.doneAt).not.toBeNull();
+  });
+
+  test('a daemon stop while the spawn waits records nothing, so the next daemon prepares the job again', async () => {
+    const b = build('RUN');
+    b.ex.spawn = async (_row, options) => {
+      b.run.halt();
+      expect(options?.isCancelled?.()).toBe(true);
+      throw new Error('cancelled');
+    };
+    await b.run.start('prepare');
+    expect(states(b)).toEqual([]);
+    expect(b.journal.getJob('j1', 1)).toMatchObject({ state: 'ASSIGNED', doneAt: null });
+  });
+
+  test('a cancel while the fix step waits ends CANCELLED, and the fix spawn was given a probe that saw it', async () => {
+    const b = build('FIX');
+    b.ex.reviewPosted = true;
+    b.ex.planCost = '0.0100';
+    b.ex.dieAfterTicks(1);
+    let seen = false;
+    b.ex.spawnFixStep = async (_row, options) => {
+      b.run.requestCancel();
+      seen = options?.isCancelled?.() === true;
+      throw new Error('cancelled');
+    };
+    await b.run.start('prepare');
+    expect(seen).toBe(true);
+    expect(states(b).at(-1)?.to).toBe('CANCELLED');
   });
 });

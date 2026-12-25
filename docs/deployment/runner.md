@@ -80,6 +80,17 @@ This writes `~/.koda-runner/runner.json` and `identity.json` and reports what na
 `runner.json` without a `capabilities` block: the runner probes nax at start, every 10 minutes and on SIGHUP. A block
 there overrides the probe.
 
+## Job variables
+
+A runner reports the `jobVariables` capability when it can set a job's
+[secret variables](../guides/secret-store-openbao.md#what-koda-does-and-does-not-do) on the nax process it starts.
+There is nothing to configure on the runner. koda places a job that has variables in scope only on a runner that
+reports the capability (misfit `job_variables`), so upgrade an older runner to give it those jobs. This is checked when
+a job is placed: a secret added afterwards does not reach a job already placed on an older runner, which starts without
+it. The runner asks for the values at each start that needs them and keeps them in memory and in the child process's
+environment. The runner itself does not write them to its disk, but a job's own output, which is written to the job
+directory and shipped as logs, can contain whatever the job printed.
+
 ## Trust the workspace
 
 nax refuses to run in a folder it does not trust. Every clone lives under the runner's `workspaceRoot`

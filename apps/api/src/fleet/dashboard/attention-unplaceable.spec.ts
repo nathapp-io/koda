@@ -3,6 +3,7 @@ import type { RunnerLoad } from '../jobs/placement-rules';
 import { DryRunInput, jobUnplaceableItems } from './attention-unplaceable';
 import type { DashboardRunnerRow } from './dashboard.types';
 import type { RunnerCapabilities } from '../common/protocol';
+import { providerScopeLookupKey } from '../provider-credentials/provider-credential.domain';
 
 const QUEUED = dashJob({ state: 'QUEUED', runnerId: null, assignedAt: null, startedAt: null, lastHeartbeatAt: null, queuedAt: secAgo(120) });
 const NO_PAUSE = { runnerPaused: () => false, match: () => null };
@@ -112,6 +113,15 @@ describe('job_unplaceable (S2b (c) §2.3)', () => {
     });
     const capable = [dashRunner({ capabilities: dashCaps({ botReview: true, botFix: true, botRulings: true }) })];
     expect(run({ queued, runners: capable }).items).toEqual([]);
+  });
+
+  it('names job_variables for a queued job whose scope holds variables when no runner can deliver them', () => {
+    const jobVariableScopes = new Set([providerScopeLookupKey({ projectId: 'p1', repoId: 'repo1' })]);
+    expect(only({ jobVariableScopes }).item).toMatchObject({
+      verdict: 'no_fit', severity: 'warning', reasons: [{ runnerName: 'wk-mac', reason: 'job_variables' }], reasonsTotal: 1,
+    });
+    expect(run({ jobVariableScopes, runners: [dashRunner({ capabilities: dashCaps({ jobVariables: true }) })] }).items).toEqual([]);
+    expect(run({ jobVariableScopes: new Set([providerScopeLookupKey({ projectId: 'p1', repoId: 'other' })]) }).items).toEqual([]);
   });
 
   it('ignores a job younger than FLEET_JOB_QUEUED_WARN_SEC and a job of a soft-deleted project', () => {
