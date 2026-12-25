@@ -9,14 +9,17 @@ const isTool = (value: string | undefined): value is ShimTool => SHIM_TOOLS.some
 
 type Granted = Extract<CredentialReply, { ok: true }>;
 
-/** D87: the variable each CLI reads its token from; a host other than the public one must also be named. */
+/**
+ * D87: the variable each CLI reads its token from, and the host that token was issued for. The host is named even when
+ * it is the public one, so a host inherited from the surrounding environment is never paired with this token.
+ */
 export function tokenEnv(tool: ShimTool, reply: Granted): Readonly<Record<string, string>> {
   if (tool === 'gh') {
     return reply.host === 'github.com'
-      ? { GH_TOKEN: reply.token }
+      ? { GH_TOKEN: reply.token, GH_HOST: reply.host }
       : { GH_TOKEN: reply.token, GH_ENTERPRISE_TOKEN: reply.token, GH_HOST: reply.host };
   }
-  return reply.host === 'gitlab.com' ? { GITLAB_TOKEN: reply.token } : { GITLAB_TOKEN: reply.token, GITLAB_HOST: reply.host };
+  return { GITLAB_TOKEN: reply.token, GITLAB_HOST: reply.host };
 }
 
 /** The entry's real path, or its resolved spelling when it does not exist (a missing entry can hide nothing). */

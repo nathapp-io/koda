@@ -30,12 +30,12 @@ function fake(reply: CredentialReply, over: Partial<ShimDeps> = {}) {
 }
 
 describe('tokenEnv (D87)', () => {
-  test('gh on github.com gets GH_TOKEN only; another host also gets GH_HOST and GH_ENTERPRISE_TOKEN', () => {
-    expect(tokenEnv('gh', granted('github.com'))).toEqual({ GH_TOKEN: 'ghs_s' });
+  test('gh always gets the host its token was issued for; a host other than github.com also gets GH_ENTERPRISE_TOKEN', () => {
+    expect(tokenEnv('gh', granted('github.com'))).toEqual({ GH_TOKEN: 'ghs_s', GH_HOST: 'github.com' });
     expect(tokenEnv('gh', granted('ghe.corp:8443'))).toEqual({ GH_TOKEN: 'ghs_s', GH_ENTERPRISE_TOKEN: 'ghs_s', GH_HOST: 'ghe.corp:8443' });
   });
-  test('glab on gitlab.com gets GITLAB_TOKEN only; another host also gets GITLAB_HOST', () => {
-    expect(tokenEnv('glab', granted('gitlab.com'))).toEqual({ GITLAB_TOKEN: 'ghs_s' });
+  test('glab always gets the host its token was issued for', () => {
+    expect(tokenEnv('glab', granted('gitlab.com'))).toEqual({ GITLAB_TOKEN: 'ghs_s', GITLAB_HOST: 'gitlab.com' });
     expect(tokenEnv('glab', granted('git.corp'))).toEqual({ GITLAB_TOKEN: 'ghs_s', GITLAB_HOST: 'git.corp' });
   });
 });
@@ -63,6 +63,14 @@ describe('runShim (D87)', () => {
     expect(f.spawned[0].argv).toEqual(['/usr/local/bin/gh', 'pr', 'create', '--title', "it's $HOME"]);
     expect(f.spawned[0].env).toMatchObject({ GH_TOKEN: 'ghs_s', PATH: '/usr/local/bin:/usr/bin', HOME: '/h' });
     expect(f.asked).toEqual(['/s.sock']);
+  });
+  test.each([
+    ['gh', 'GH_HOST', 'github.com'],
+    ['glab', 'GITLAB_HOST', 'gitlab.com'],
+  ])('an inherited %s host is never paired with the injected token', async (tool, variable, host) => {
+    const f = fake(granted(host), { env: { PATH: '/job/bin:/usr/local/bin', [variable]: 'other.example' } });
+    await runShim([tool, '/s.sock', '/job/bin', '--', 'pr', 'view'], f.deps);
+    expect(f.spawned[0].env[variable]).toBe(host);
   });
   test('without a token the real binary still runs, with no token variable and one warning', async () => {
     const f = fake({ ok: false, reason: 'no token' });
