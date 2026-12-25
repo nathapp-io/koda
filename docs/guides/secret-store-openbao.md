@@ -28,6 +28,8 @@ gone, including those in every snapshot.
 
 ## What koda does and does not do
 
+- A secret has a name and a value. The name is made of letters, digits and underscores and does not start with a
+  digit. The value is kept as typed, including line breaks, so a key or certificate can be pasted whole.
 - koda's database holds a secret's name, level, scope, delivery choices and the key the value is filed under. It never
   holds the value, and **koda itself never displays a stored value** to any person, in any role. A value leaves the
   store only to be delivered to a job as a job variable (described below). A job can print one: see below.
@@ -40,7 +42,8 @@ gone, including those in every snapshot.
 - `koda secret list` lists the instance-wide secrets and `koda secret list --project <slug>` a project's. The CLI only
   lists: create and change secrets in the web app, because every write asks for a fresh proof of identity, which the
   CLI cannot give.
-- No screen shows a value, ever. A value is typed once and cannot be read back, only replaced (**Rotate**).
+- koda's secrets screens never show a stored value: it is typed once and cannot be read back, only replaced
+  (**Rotate**). A job's own logs can contain a value the job printed.
 - The add form offers the **Low** and **Standard** levels. **Deliver to jobs as an environment variable** is offered
   for **Low** only; a **Standard** secret has no delivery to choose yet.
 - A `low` secret with the `JOB_VARIABLE` delivery reaches RUN and AGENT jobs, and the fix step of a FIX job. PLAN and
