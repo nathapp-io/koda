@@ -36,6 +36,8 @@ gone, including those in every snapshot.
   `high` secret answers 503.
 - This version stores and manages secrets through the API only: there is no web page and no CLI command yet.
 - No job receives a value yet, so a `JOB_VARIABLE` secret is not delivered anywhere in this version.
+- A deleted project's secrets can no longer be reached through koda. Delete a project's secrets before deleting the
+  project.
 
 ## 1. Install and pin the version
 
@@ -270,15 +272,18 @@ chown root:1001 /etc/openbao/koda/token
 chmod 0640 /etc/openbao/koda/token
 ```
 
-Check it without putting it on a command line. It will look like `s.EXAMPLE-NOT-A-REAL-TOKEN`; never paste it into a
+Check it without putting it on a command line or on the screen: a plain `bao token lookup` prints the token in its
+`id` row, so read single fields. The token will look like `s.EXAMPLE-NOT-A-REAL-TOKEN`; never paste it into a
 chat, ticket or repository.
 
 ```bash
-BAO_TOKEN="$(cat /etc/openbao/koda/token)" bao token lookup    # policies [koda-everyday], period 72h, orphan true
+BAO_TOKEN="$(cat /etc/openbao/koda/token)" bao token lookup -field=policies    # [koda-everyday]
+BAO_TOKEN="$(cat /etc/openbao/koda/token)" bao token lookup -field=period      # 259200 (72 hours, in seconds)
+BAO_TOKEN="$(cat /etc/openbao/koda/token)" bao token lookup -field=orphan      # true
 ```
 
-The token expires only if the API is stopped for 72 hours; koda renews it at every start and every six hours. If it
-has expired, make a new root token (step 9) and issue another one.
+koda renews the token at every start and every six hours. It expires if koda cannot renew it for 72 hours: the API
+stopped, or the store down, sealed or unreachable for that long. If it has expired, make a new root token (step 9) and issue another one.
 
 If you will take snapshots (step 14), create that token now too.
 
@@ -350,7 +355,7 @@ KODA_SECRET_STORES_FILE=/run/openbao/secret-stores.json
 ```
 
 Then recreate the API container (`docker compose up -d api`). An invalid configuration, or a CA file that cannot be
-read or is empty, stops the API from starting and names the store and what is wrong. Outside Docker, set the same variable to the file's host path
+read, is empty or is not a certificate, stops the API from starting and names the store and what is wrong. Outside Docker, set the same variable to the file's host path
 and use `https://127.0.0.1:8200`. (`KODA_SECRET_STORES` takes the same JSON inline; set one of the two, not both.)
 
 **Bindings change only by configuration and a restart.** Rebinding moves nothing: a secret stays in the store that
@@ -417,6 +422,7 @@ koda never falls back to a remembered value.
 | Server down or unreachable | `GET /api/fleet/secret-stores`: `reachable: false` |
 | Server sealed ("locked") | `reachable: true`, `locked: true` |
 | Token expired or wrong | `reachable: true`, `locked: false`; writes answer 503 |
+| Wrong mount or namespace in koda's configuration | `reachable: true`, `locked: false`; writes answer 503, and the log line says `unreachable` (a refused or expired token says `denied`) |
 
 Listing secrets, disabling one and changing its delivery do not touch the store. Deleting a secret still succeeds; its
 value stays behind in the store and the API logs a warning with the key to remove. A failed token renewal is logged as
