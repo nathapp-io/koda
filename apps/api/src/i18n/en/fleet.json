@@ -87,6 +87,7 @@
     "retryCapSpent": { "409": "The flow's spending cap is used up." },
     "retryCreator": { "409": "The person who started this flow may no longer start jobs." },
     "retrySpecChanged": { "409": "The spec changed after it was approved. Start the flow again." },
+    "retryBranchMoved": { "409": "The branch has new commits since the hand-over, and this step would not build on them. Hand the work over again." },
     "retryPrClosed": { "409": "The pull request is no longer open." },
     "retryHeadUnreviewed": { "409": "The pull request has commits that were not reviewed." },
     "retryForgeUnavailable": { "503": "The forge is unavailable right now; nothing was retried." },

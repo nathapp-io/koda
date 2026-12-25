@@ -16,6 +16,8 @@ import { canRunDbTests } from '../../helpers/test-environment';
  * PRD_REVIEW is the step whose retry reads no forge. The rules themselves are in fleet-flow-retry.integration.spec.ts.
  * Run: cd apps/api && bun run test:scoped test/integration/fleet/fleet-flow-retry-route.integration.spec.ts
  */
+const STOPPED_AT = new Date('2026-12-25T05:24:01.123Z');
+const stoppedAt = STOPPED_AT.toISOString();
 const describeDb = canRunDbTests() ? describe : describe.skip;
 
 describeDb('POST /projects/:slug/flows/:flowId/retry (PG)', () => {
@@ -49,7 +51,7 @@ describeDb('POST /projects/:slug/flows/:flowId/retry (PG)', () => {
     const flow = await db.fleetFlow.create({ data: {
       ...at, branch: `feat/${name}`, specSha: 'a'.repeat(40), setSha: 'a'.repeat(40), entry: 'NAX', state: over.state ?? 'STOPPED',
       stopReason: over.stopReason === undefined ? 'step_failed' : over.stopReason, reviewerRole: 'r', supervisorRole: 's', costCapUsd: '5',
-      approvedAt: new Date(), createdByType: 'USER', createdById: world.ids.dev,
+      approvedAt: new Date(), endedAt: STOPPED_AT, createdByType: 'USER', createdById: world.ids.dev,
       features: { create: Array.from({ length: over.features ?? 1 }, (_, position) => ({ position, feature: `${name}-${position}`, specPath: 's.md', state: 'STOPPED', currentStep: 'PRD_REVIEW' })) },
     }, include: { features: { orderBy: { position: 'asc' } } } });
     const job = await db.fleetJob.create({ data: {
@@ -67,7 +69,7 @@ describeDb('POST /projects/:slug/flows/:flowId/retry (PG)', () => {
 
   it('answers the running flow', async () => {
     const { flow, job } = await seed();
-    const dto = data<FleetFlowDto>(await post(flow.id, { jobId: job.id }).expect(200));
+    const dto = data<FleetFlowDto>(await post(flow.id, { jobId: job.id, stoppedAt }).expect(200));
     expect(dto).toMatchObject({ id: flow.id, state: 'RUNNING', stopReason: null, stopDetail: null, endedAt: null, features: [{ state: 'RUNNING' }] });
   });
 
@@ -75,7 +77,7 @@ describeDb('POST /projects/:slug/flows/:flowId/retry (PG)', () => {
     const { flow, job } = await seed();
     const policy = await seedWaitPolicy(db, 'fleet.job.requeue', world.projectId);
     try {
-      const ask = data<{ id: string; permissionKey: string }>(await post(flow.id, { jobId: job.id }, agent.apiKey).expect(202));
+      const ask = data<{ id: string; permissionKey: string }>(await post(flow.id, { jobId: job.id, stoppedAt }, agent.apiKey).expect(202));
       expect(ask.permissionKey).toBe('fleet.job.requeue');
       expect(await stateOf(flow.id)).toBe('STOPPED');
       await request(app.getHttpServer()).post(`/api/approvals/${ask.id}/decisions`)
@@ -84,7 +86,7 @@ describeDb('POST /projects/:slug/flows/:flowId/retry (PG)', () => {
     } finally { await db.approvalPolicy.delete({ where: { id: policy.id } }); }
   });
 
-  it.each([[{}], [{ jobId: '' }], [{ jobId: 7 }], [{ jobId: 'x'.repeat(65) }]])('400 for the body %j', async (body) => {
+  it.each([[{}], [{ jobId: '', stoppedAt }], [{ jobId: 7, stoppedAt }], [{ jobId: 'x'.repeat(65), stoppedAt }], [{ jobId: 'j1' }], [{ jobId: 'j1', stoppedAt: 'yesterday' }]])('400 for the body %j', async (body) => {
     const { flow } = await seed();
     await post(flow.id, body).expect(400);
     expect(await stateOf(flow.id)).toBe('STOPPED');
@@ -92,22 +94,27 @@ describeDb('POST /projects/:slug/flows/:flowId/retry (PG)', () => {
 
   it('403 without the requeue key', async () => {
     const { flow, job } = await seed();
-    await post(flow.id, { jobId: job.id }, world.tokens.viewer).expect(403);
+    await post(flow.id, { jobId: job.id, stoppedAt }, world.tokens.viewer).expect(403);
     expect(await stateOf(flow.id)).toBe('STOPPED');
   });
 
   it('404 for a missing flow and for one of another project', async () => {
     const { flow, job } = await seed({ projectId: world.opsProjectId, repoId: world.foreignRepoId });
     for (const id of [flow.id, 'missing']) {
-      expect((await post(id, { jobId: job.id }).expect(404)).body.message).toBe(en.flows.notFound['404']);
+      expect((await post(id, { jobId: job.id, stoppedAt }).expect(404)).body.message).toBe(en.flows.notFound['404']);
     }
   });
 
   it('409 with a sentence a person can act on', async () => {
-    const running = await seed({ state: 'COMPLETED', stopReason: null });
-    expect((await post(running.flow.id, { jobId: running.job.id }).expect(409)).body.message).toBe(en.flows.notRetryable['409']);
+    const message = async (flowId: string, body: object) => (await post(flowId, body).expect(409)).body.message;
+    const human = await seed({ stopReason: 'human_stop' });
+    expect(await message(human.flow.id, { jobId: human.job.id, stoppedAt })).toBe(en.flows.notRetryable['409']);
+    // Someone else's press won: the flow runs, and a new one must not be advised.
+    const running = await seed({ state: 'RUNNING', stopReason: null });
+    expect(await message(running.flow.id, { jobId: running.job.id, stoppedAt })).toBe(en.flows.retryStale['409']);
     const other = await seed();
-    expect((await post(other.flow.id, { jobId: 'old-job' }).expect(409)).body.message).toBe(en.flows.retryStale['409']);
+    expect(await message(other.flow.id, { jobId: 'old-job', stoppedAt })).toBe(en.flows.retryStale['409']);
+    expect(await message(other.flow.id, { jobId: other.job.id, stoppedAt: '2026-12-25T05:00:00.000Z' })).toBe(en.flows.retryStale['409']);
   });
 
   it('the overview offers the job, says what blocks it, and says nothing otherwise', async () => {

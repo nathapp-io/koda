@@ -46,7 +46,7 @@ export class FlowRetryFactsService {
           if (flow.threadId !== null) return;
           return await this.assertSameSpec(flow, job.flowStep === 'PLAN' ? job.ref : flow.branch);
         case 'RUN':
-          return await this.assertSameSpec(flow, job.ref);
+          return flow.features[0].handoff === true ? await this.assertSameHead(flow, job.ref) : await this.assertSameSpec(flow, job.ref);
         case 'REVIEW':
         case 'RULE':
         case 'FIX':
@@ -71,6 +71,16 @@ export class FlowRetryFactsService {
     const [approved, current] = await Promise.all([forge.file(specPath, flow.specSha), forge.file(specPath, head)]);
     const same = approved === null || current === null ? approved === current : approved.content.equals(current.content);
     if (!same) throw new ConflictAppException({}, 'fleet.flows.retrySpecChanged');
+  }
+
+  /**
+   * A handed-over RUN is pinned to the commit it was approved with, not to the branch. Were the failed attempt's own
+   * work in progress on the branch, the retry would build without it and could not push over it.
+   */
+  private async assertSameHead(flow: FleetFlowRecord, sha: string): Promise<void> {
+    if (await (await this.forge(flow.repoId)).branchHead(flow.branch) !== sha) {
+      throw new ConflictAppException({}, 'fleet.flows.retryBranchMoved');
+    }
   }
 
   private async assertPullRequest(flow: FleetFlowRecord, needsReview: boolean): Promise<void> {

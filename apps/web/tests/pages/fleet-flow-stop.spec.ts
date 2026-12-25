@@ -239,7 +239,7 @@ describe('fleet flow Retry step', () => {
     const page = await mountPage({ get, keys: ['fleet.job.requeue'], overview: { retryJobId: 'j1', retryBlocked: null } })
     expect(page.polling.start).not.toHaveBeenCalled()
     await press(page.mounted)
-    expect(page.retry).toHaveBeenCalledWith('flow-1', 'j1')
+    expect(page.retry).toHaveBeenCalledWith('flow-1', 'j1', '2026-01-02T04:00:00.000Z')
     expect(page.confirm).not.toHaveBeenCalled()
     expect(page.polling.start).toHaveBeenCalledTimes(1)
     expect(page.mounted.text()).not.toContain('fleet.flows.retry.button')

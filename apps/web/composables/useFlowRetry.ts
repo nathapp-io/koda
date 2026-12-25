@@ -9,7 +9,7 @@ import { requestFingerprint, useHeldRequests } from '~/composables/useHeldReques
 import { useProjectPermissions } from '~/composables/usePermissions'
 
 /** The failed job of one stop. A retried job can fail again, and `stoppedAt` tells the two stops apart. */
-export interface FlowRetryTarget { flowId: string; jobId: string; stoppedAt: string | null }
+export interface FlowRetryTarget { flowId: string; jobId: string; stoppedAt: string }
 
 /** What the control shows. */
 export interface FlowRetryView {
@@ -54,7 +54,7 @@ export function useFlowRetry(slug: string, target: () => FlowRetryTarget | null,
     if (offer === null || !allowed.value || busy.value || held.value) return
     busy.value = true
     try {
-      const result = await flows.retry(offer.flowId, offer.jobId)
+      const result = await flows.retry(offer.flowId, offer.jobId, offer.stoppedAt)
       if (result.kind === 'pending') {
         requests.hold(keyOf(offer), { requestId: result.request.id, fingerprint: requestFingerprint(offer) })
         toast.success(t('fleet.flows.retry.pending'))

@@ -130,7 +130,8 @@ async function stopFlow(): Promise<void> {
 /** flow-retry-step: the failed step, run again in this flow. A stopped flow is not polled, so a restarted one is again. */
 const flowRetry = useFlowRetry(slug, () => {
   const jobId = overview.value?.retryJobId ?? null
-  return jobId === null || !flow.value ? null : { flowId, jobId, stoppedAt: flow.value.endedAt }
+  const stoppedAt = flow.value?.endedAt ?? null
+  return jobId === null || stoppedAt === null ? null : { flowId, jobId, stoppedAt }
 }, async () => {
   await refresh()
   if (pageMounted && flow.value && isLiveFlow(flow.value.state)) polling.start()

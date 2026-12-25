@@ -16,6 +16,7 @@ import type { FleetFlowRecord } from './domain/fleet-flow.domain';
 import { FleetFlowDto, FleetFlowPageDto } from './dto/fleet-flow.dto';
 import { ListFleetFlowsQuery } from './dto/list-fleet-flows.query';
 import { FleetFlowsService } from './fleet-flows.service';
+import type { SeenFailure } from './flow-retry.service';
 import { FLOW_ANSWER_VARIANT, FLOW_RETRY_VARIANT, FLOW_STOP_VARIANT } from './flow-route.commands';
 
 @ApiTags('fleet')
@@ -75,8 +76,9 @@ export class ProjectFlowsController {
   @Requires('fleet.job.requeue')
   @ApprovalGated()
   @ApiOperation({ summary: 'Run the failed step of a stopped flow again (fleet.job.requeue)' })
-  @ApiBody({ schema: { type: 'object', required: ['jobId'], properties: {
+  @ApiBody({ schema: { type: 'object', required: ['jobId', 'stoppedAt'], properties: {
     jobId: { type: 'string', maxLength: 64, description: 'The failed job, as `retryJobId` of the flow overview names it' },
+    stoppedAt: { type: 'string', format: 'date-time', description: 'The `endedAt` of the stop being retried' },
   } } })
   @ApiResponse({ status: 200, type: FleetFlowDto })
   @ApiResponse({ status: 202, description: 'Approval request for fleet.job.requeue' })
@@ -86,12 +88,12 @@ export class ProjectFlowsController {
   @ApiResponse({ status: 409, description: 'The flow cannot be retried, or its spec, pull request or cap no longer allows it' })
   @ApiResponse({ status: 503, description: 'fleet.flows.retryForgeUnavailable' })
   async retry(@Param('flowId') flowId: string, @Body() body: unknown, @CurrentProject() ctx: ProjectContext) {
-    const jobId = retryJobIdOf(body);
+    const failure = seenFailureOf(body);
     // Existence/project fence also applies when a policy asks instead of executing immediately.
     await this.flows.get(ctx.project.id, flowId);
     const outcome = await this.routeGate.run<FleetFlowRecord>({
       key: 'fleet.job.requeue', variant: FLOW_RETRY_VARIANT, projectId: ctx.project.id,
-      input: { projectId: ctx.project.id, flowId, jobId },
+      input: { projectId: ctx.project.id, flowId, ...failure },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(FleetFlowDto.from(outcome.result, ctx.project.slug));
@@ -143,10 +145,12 @@ function assertHuman(principal: KodaPrincipal): void {
 
 const JOB_ID_MAX = 64;
 
-function retryJobIdOf(body: unknown): string {
-  const jobId = typeof body === 'object' && body !== null && 'jobId' in body ? body.jobId : undefined;
+function seenFailureOf(body: unknown): SeenFailure {
+  const { jobId, stoppedAt } = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
   if (typeof jobId !== 'string' || jobId.length === 0 || jobId.length > JOB_ID_MAX) {
     throw new ValidationAppException({ reason: 'jobId' }, 'fleet.flowInput');
   }
-  return jobId;
+  const time = typeof stoppedAt === 'string' ? Date.parse(stoppedAt) : Number.NaN;
+  if (Number.isNaN(time)) throw new ValidationAppException({ reason: 'stoppedAt' }, 'fleet.flowInput');
+  return { jobId, stoppedAt: new Date(time).toISOString() };
 }

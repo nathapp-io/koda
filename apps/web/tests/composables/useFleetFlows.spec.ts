@@ -52,8 +52,8 @@ describe('useFleetFlows', () => {
     const post = jest.fn(async () => flow)
     withApi({ post })
     const { useFleetFlows } = await import(composablePath)
-    expect(await useFleetFlows('web').retry('f1', 'j1')).toEqual({ kind: 'done', flow })
-    expect(post).toHaveBeenCalledWith('/projects/web/flows/f1/retry', { jobId: 'j1' })
+    expect(await useFleetFlows('web').retry('f1', 'j1', '2026-01-01T00:00:00Z')).toEqual({ kind: 'done', flow })
+    expect(post).toHaveBeenCalledWith('/projects/web/flows/f1/retry', { jobId: 'j1', stoppedAt: '2026-01-01T00:00:00Z' })
   })
 
   test('createFromThread posts the exact body to the thread route', async () => {

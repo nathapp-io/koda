@@ -56,6 +56,16 @@ describe.each(['github', 'gitlab'] as const)('FlowRetryFactsService on %s', (pro
     expect(read.mock.calls[0].at(-1)).toBe('feat/from-plan');
   });
 
+  it('RUN of a handed-over feature: its job is pinned to a commit, so the branch must still be there', async () => {
+    const handoff = (specSha: string) => flow({ specSha, features: [{ id: 'f1', feature: 'x', specPath: 's.md', prNumber: null, handoff: true }] });
+    const still = build(provider);
+    await expect(still.service.assertUnchanged(handoff(HEAD), job('RUN', HEAD))).resolves.toBeUndefined();
+    const read = provider === 'github' ? still.github.getBranchHead : still.gitlab.getBranchHead;
+    expect(read.mock.calls[0].at(-1)).toBe('feat/x');
+    await expect(build(provider).service.assertUnchanged(handoff(SPEC_SHA), job('RUN', SPEC_SHA)))
+      .rejects.toMatchObject(code('fleet.flows.retryBranchMoved'));
+  });
+
   it.each(['REVIEW', 'RULE', 'FIX'])('%s: refuses a closed, merged or missing pull request', async (step) => {
     for (const pr of [null, { state: 'closed', merged: false, headSha: HEAD }, { state: 'open', merged: true, headSha: HEAD }]) {
       await expect(build(provider, { pr }).service.assertUnchanged(flow(), job(step)))

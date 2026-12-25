@@ -15,7 +15,7 @@ afterEach(() => { mounted.splice(0).forEach(app => app.unmount()) })
 /** One tab: its held requests outlive a remount. */
 function tab() {
   const held = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
-  const post = jest.fn(async (_flowId: string, _jobId: string): Promise<FlowWrite> => ({ kind: 'done', flow: {} as never }))
+  const post = jest.fn(async (_flowId: string, _jobId: string, _stoppedAt: string): Promise<FlowWrite> => ({ kind: 'done', flow: {} as never }))
   const toast = { success: jest.fn(), error: jest.fn() }
   const reload = jest.fn(async () => undefined)
   const target = ref<FlowRetryTarget | null>(TARGET)
@@ -40,7 +40,7 @@ describe('useFlowRetry', () => {
     const t = tab()
     const api = t.mount()
     await api.retry()
-    expect(t.post).toHaveBeenCalledWith('f1', 'j1')
+    expect(t.post).toHaveBeenCalledWith('f1', 'j1', '2026-01-01T00:00:00Z')
     expect(t.toast.success).toHaveBeenCalledWith('fleet.flows.retry.started')
     expect(t.reload).toHaveBeenCalledTimes(1)
     expect(api.busy.value).toBe(false)

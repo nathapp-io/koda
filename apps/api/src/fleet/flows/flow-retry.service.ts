@@ -18,9 +18,13 @@ import { FLEET_FLOW_REPOSITORY, type FleetFlowRecord, type IFleetFlowRepository 
 import type { FlowCreator } from './fleet-flows.service';
 import { FlowRetryFactsService } from './flow-retry-facts.service';
 import { flowRetryOffer } from './flow-retry-rules';
+import { FleetFlowState } from './flow-states';
 import { remainingCapUsd } from './flow-step-dispatch';
 import type { FlowStep } from './flow-steps';
 import { flowRetriedNote } from './flow-thread-notes';
+
+/** The failure the caller saw: a job keeps its id when it fails again, so the time of the stop tells two failures apart. */
+export interface SeenFailure { jobId: string; stoppedAt: string }
 
 /**
  * flow-retry-step: runs the failed step of a stopped flow again, in the same flow. The failed job is requeued and
@@ -42,19 +46,19 @@ export class FlowRetryService {
     private readonly outbox: OutboxService,
   ) {}
 
-  /** `jobId` is the failed job the caller saw, so a stale page never retries another step. */
-  async retry(projectId: string, flowId: string, jobId: string, actor: FlowCreator, now = new Date()): Promise<FleetFlowRecord> {
+  /** A stale page, or an approval that came late, never retries a failure its caller did not see. */
+  async retry(projectId: string, flowId: string, failure: SeenFailure, actor: FlowCreator, now = new Date()): Promise<FleetFlowRecord> {
     const seen = await this.flows.findById(flowId);
     if (!seen || seen.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.flows.notFound');
-    const seenJob = await this.offeredJob(seen, jobId);
+    const seenJob = await this.offeredJob(seen, failure);
     // The forge is read outside the transaction; the flow and its job are compared with what was read, under the locks.
     await this.facts.assertUnchanged(seen, seenJob);
 
     let result: { flow: FleetFlowRecord; requeued: RequeuedJob };
     try {
-      result = await this.txManager.run(() => this.restart(seen, seenJob, actor, now));
+      result = await this.txManager.run(() => this.restart(seen, failure, actor, now));
     } catch (error) {
-      throw await this.jobs.requeueError(error, jobId);
+      throw await this.jobs.requeueError(error, failure.jobId);
     }
     await this.jobs.finishRequeue(result.requeued);
     return result.flow;
@@ -62,14 +66,14 @@ export class FlowRetryService {
 
   /** The state change and the requeue commit together: between them the tick would cancel the job or stop the flow. */
   private async restart(
-    seen: FleetFlowRecord, seenJob: FleetJobRecord, actor: FlowCreator, now: Date,
+    seen: FleetFlowRecord, failure: SeenFailure, actor: FlowCreator, now: Date,
   ): Promise<{ flow: FleetFlowRecord; requeued: RequeuedJob }> {
     // Parent, then flow, then job: the lock order of every other flow change.
     const parent = await this.lockParent(seen);
     const flow = await this.flows.lockById(seen.id);
     if (!parent || !flow) throw new ConflictAppException({}, 'fleet.flows.notRetryable');
-    const job = await this.offeredJob(flow, seenJob.id);
-    if (flow.specSha !== seen.specSha || job.leaseEpoch !== seenJob.leaseEpoch) {
+    const job = await this.offeredJob(flow, failure);
+    if (flow.specSha !== seen.specSha) {
       throw new ConflictAppException({}, 'fleet.flows.retryStale');
     }
     if (flow.threadId !== null && (job.flowStep === 'SPEC_REVIEW' || job.flowStep === 'PLAN') && parent.publishedSha !== flow.specSha) {
@@ -87,13 +91,15 @@ export class FlowRetryService {
     return { flow: restarted, requeued };
   }
 
-  private async offeredJob(flow: FleetFlowRecord, jobId: string): Promise<FleetJobRecord> {
+  private async offeredJob(flow: FleetFlowRecord, failure: SeenFailure): Promise<FleetJobRecord> {
+    // Another press may have won: the flow runs again, and advising a new one would be wrong.
+    if (flow.state !== FleetFlowState.STOPPED) throw new ConflictAppException({}, 'fleet.flows.retryStale');
     const newest = await this.steps.latestJob(flow.id);
     const offer = flowRetryOffer(flow, newest);
     if (offer === null || ('blocked' in offer && offer.blocked === 'several_features')) {
       throw new ConflictAppException({}, 'fleet.flows.notRetryable');
     }
-    if (newest === null || 'blocked' in offer || offer.jobId !== jobId) throw new ConflictAppException({}, 'fleet.flows.retryStale');
+    if (newest === null || 'blocked' in offer || offer.jobId !== failure.jobId || flow.endedAt?.toISOString() !== failure.stoppedAt) throw new ConflictAppException({}, 'fleet.flows.retryStale');
     return newest;
   }
 

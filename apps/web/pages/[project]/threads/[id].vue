@@ -179,7 +179,7 @@ const flowStatus = flowStatusState.status
 /** flow-retry-step: the failed step of the flow on the strip, run again in that flow. */
 const flowRetry = useFlowRetry(slug, () => {
   const status = flowStatus.value
-  return status === null || status.retryJobId === null ? null : { flowId: status.flowId, jobId: status.retryJobId, stoppedAt: status.endedAt }
+  return !status?.retryJobId || !status.endedAt ? null : { flowId: status.flowId, jobId: status.retryJobId, stoppedAt: status.endedAt }
 }, () => flowStatusState.refresh())
 watch(flowStatus, async (status, previous) => {
   if (previous !== null || status === null) return

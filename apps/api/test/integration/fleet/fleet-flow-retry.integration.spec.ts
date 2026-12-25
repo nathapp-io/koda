@@ -88,8 +88,11 @@ describeDb('retry of a flow\'s failed step (PG)', () => {
     if (step === 'FIX') await db.fleetPrReview.create({ data: { repoId, prNumber: 7, headSha: PR_HEAD, outcome: 'dispatched' } });
     return { flow, job };
   }
-  const press = (flowId: string, jobId: string) =>
-    withTestActor({ type: 'USER', id: creatorId }, () => retry.retry(projectId, flowId, jobId, { type: 'USER', id: creatorId }));
+  /** Presses Retry on the stop that is there now, or on an older one a stale page still shows. */
+  const press = async (flowId: string, jobId: string, stoppedAt?: string) => {
+    const at = stoppedAt ?? (await flowRow(flowId)).endedAt?.toISOString() ?? '';
+    return withTestActor({ type: 'USER', id: creatorId }, () => retry.retry(projectId, flowId, { jobId, stoppedAt: at }, { type: 'USER', id: creatorId }));
+  };
   const tick = () => app.get(FleetFlowTicker, { strict: false }).tick(new Date());
   const flowRow = (id: string) => db.fleetFlow.findUniqueOrThrow({ where: { id }, include: { features: true } });
   const jobRow = (id: string) => db.fleetJob.findUniqueOrThrow({ where: { id } });
@@ -142,7 +145,8 @@ describeDb('retry of a flow\'s failed step (PG)', () => {
     const { flow, job } = await seed('RUN');
     const results = await Promise.allSettled([press(flow.id, job.id), press(flow.id, job.id)]);
     expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
-    expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { status: 409 } });
+    // Not "start it again": the other press did what this one asked for.
+    expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: refused('fleet.flows.retryStale') });
     expect(await jobRow(job.id)).toMatchObject({ state: 'QUEUED', leaseEpoch: 2 });
   });
 
@@ -187,6 +191,17 @@ describeDb('retry of a flow\'s failed step (PG)', () => {
     await expect(press(flow.id, job.id)).rejects.toMatchObject(refused('fleet.flows.retryStale'));
   });
 
+  it('a press on an earlier failure does not retry a later one nobody has seen', async () => {
+    const { flow, job } = await seed('RUN');
+    const first = (await flowRow(flow.id)).endedAt?.toISOString() ?? '';
+    await press(flow.id, job.id);
+    await fail(job.id, '0.1');
+    await tick();
+    await expect(press(flow.id, job.id, first)).rejects.toMatchObject(refused('fleet.flows.retryStale'));
+    expect(await flowRow(flow.id)).toMatchObject({ state: 'STOPPED' });
+    await expect(press(flow.id, job.id)).resolves.toMatchObject({ state: 'RUNNING' });
+  });
+
   it('a refused retry changes nothing', async () => {
     const { flow, job } = await seed('RUN');
     specAtHead = '# Other';
@@ -211,7 +226,7 @@ describeDb('retry of a flow\'s failed step (PG)', () => {
 
   it('answers 404 for a flow of another project', async () => {
     const { flow, job } = await seed('RUN');
-    await expect(withTestActor({ type: 'USER', id: creatorId }, () => retry.retry('other', flow.id, job.id, { type: 'USER', id: creatorId })))
+    await expect(withTestActor({ type: 'USER', id: creatorId }, () => retry.retry('other', flow.id, { jobId: job.id, stoppedAt: '' }, { type: 'USER', id: creatorId })))
       .rejects.toMatchObject({ status: 404 });
   });
 

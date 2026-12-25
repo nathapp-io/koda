@@ -87,6 +87,7 @@
     "retryCapSpent": { "409": "此流程的费用上限已用完。" },
     "retryCreator": { "409": "启动此流程的人已无权启动任务。" },
     "retrySpecChanged": { "409": "规格在批准后已更改，请重新开始流程。" },
+    "retryBranchMoved": { "409": "自交接以来分支上有新的提交，此步骤不会基于它们构建。请重新交接。" },
     "retryPrClosed": { "409": "拉取请求已不再处于打开状态。" },
     "retryHeadUnreviewed": { "409": "拉取请求中有未经审查的提交。" },
     "retryForgeUnavailable": { "503": "代码托管服务当前不可用；未重试任何步骤。" },

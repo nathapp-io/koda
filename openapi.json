@@ -21219,13 +21219,19 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "jobId"
+                  "jobId",
+                  "stoppedAt"
                 ],
                 "properties": {
                   "jobId": {
                     "type": "string",
                     "maxLength": 64,
                     "description": "The failed job, as `retryJobId` of the flow overview names it"
+                  },
+                  "stoppedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "The `endedAt` of the stop being retried"
                   }
                 }
               }

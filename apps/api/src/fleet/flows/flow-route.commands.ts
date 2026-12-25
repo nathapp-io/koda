@@ -58,10 +58,10 @@ export class FlowRouteCommands implements OnModuleInit {
         type: principal.actorType === 'user' ? 'USER' : 'AGENT', id: principal.id,
       }),
     }, this.loader));
-    this.registry.register(routeCommand<{ projectId: string; flowId: string; jobId: string }, Awaited<ReturnType<FlowRetryService['retry']>>>({
+    this.registry.register(routeCommand<{ projectId: string; flowId: string; jobId: string; stoppedAt: string }, Awaited<ReturnType<FlowRetryService['retry']>>>({
       key: 'fleet.job.requeue', variant: FLOW_RETRY_VARIANT,
-      parse: (input) => parseRouteInput(input, ['projectId', 'flowId', 'jobId']),
-      run: (principal, input) => this.retries.retry(input.projectId, input.flowId, input.jobId, {
+      parse: (input) => parseRouteInput(input, ['projectId', 'flowId', 'jobId', 'stoppedAt']),
+      run: (principal, input) => this.retries.retry(input.projectId, input.flowId, { jobId: input.jobId, stoppedAt: input.stoppedAt }, {
         type: principal.actorType === 'user' ? 'USER' : 'AGENT', id: principal.id,
       }),
     }, this.loader));

@@ -27,8 +27,8 @@ export function useFleetFlows(slug: string) {
   }
 
   const stop = (flowId: string): Promise<FlowWrite> => write($api.post<FleetFlowDto | ApprovalRequestSummary>(`${item(flowId)}/stop`))
-  const retry = (flowId: string, jobId: string): Promise<FlowWrite> =>
-    write($api.post<FleetFlowDto | ApprovalRequestSummary>(`${item(flowId)}/retry`, { jobId }))
+  const retry = (flowId: string, jobId: string, stoppedAt: string): Promise<FlowWrite> =>
+    write($api.post<FleetFlowDto | ApprovalRequestSummary>(`${item(flowId)}/retry`, { jobId, stoppedAt }))
   const answer = (flowId: string, jobId: string, answers: { id: string; answer: string }[]): Promise<FlowWrite> =>
     write($api.post<FleetFlowDto | ApprovalRequestSummary>(`${item(flowId)}/answers`, { jobId, answers }))
 
