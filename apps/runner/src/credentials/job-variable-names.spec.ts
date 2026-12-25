@@ -35,9 +35,20 @@ describe('jobVariableNameProblem', () => {
     expect(jobVariableNameProblem(name)).toBe('reserved');
   });
 
+  test.each(['GH_HOST', 'GH_CONFIG_DIR', 'GITLAB_HOST', 'GLAB_CONFIG_DIR', 'GL_HOST', 'gh_repo', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'ZDOTDIR'])(
+    'reserves %s, which redirects a forge CLI or makes a runtime or shell run code',
+    (name) => {
+      expect(jobVariableNameProblem(name)).toBe('reserved');
+    },
+  );
+
+  test.each(['GHOST_URL', 'GLOBAL_FLAG'])('accepts %s, which only starts like a forge variable', (name) => {
+    expect(jobVariableNameProblem(name)).toBeNull();
+  });
+
   test('reserves every prefix of the list', () => {
     expect(RESERVED_JOB_VARIABLE_PREFIXES).toEqual(
-      ['KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_', 'PIP_'],
+      ['KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_', 'PIP_', 'GH_', 'GLAB_', 'GITLAB_'],
     );
     expect(RESERVED_JOB_VARIABLE_PREFIXES.map((prefix) => jobVariableNameProblem(`${prefix}X`))).toEqual(
       RESERVED_JOB_VARIABLE_PREFIXES.map(() => 'reserved'),

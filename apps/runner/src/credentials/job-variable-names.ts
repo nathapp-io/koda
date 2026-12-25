@@ -12,9 +12,10 @@ export const RESERVED_JOB_VARIABLE_NAMES: readonly string[] = [
   'SSH_ASKPASS', 'SSH_AUTH_SOCK', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'XDG_CONFIG_HOME',
   'GH_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_TOKEN', 'GITLAB_TOKEN', 'GL_TOKEN',
   'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
+  'GL_HOST', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'ZDOTDIR',
 ];
 export const RESERVED_JOB_VARIABLE_PREFIXES: readonly string[] = [
-  'KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_', 'PIP_',
+  'KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_', 'PIP_', 'GH_', 'GLAB_', 'GITLAB_',
 ];
 /** A name ending in one of these points a client at another server. */
 export const RESERVED_JOB_VARIABLE_SUFFIXES: readonly string[] = ['_BASE_URL', '_API_BASE', '_API_URL'];
