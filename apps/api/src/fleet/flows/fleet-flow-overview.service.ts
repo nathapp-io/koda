@@ -3,6 +3,7 @@ import { FleetReposService } from '../repos/fleet-repos.service';
 import { TicketsService } from '../../tickets/tickets.service';
 import { FLEET_FLOW_STEP_REPOSITORY, type IFleetFlowStepRepository } from './domain/fleet-flow-step.domain';
 import { FleetFlowJobDto, FleetFlowOverviewDto, FleetFlowRepoDto } from './dto/fleet-flow-overview.dto';
+import { flowRetryOffer } from './flow-retry-rules';
 import { FleetFlowsService } from './fleet-flows.service';
 import { countUnknownCost, totalCostUsd } from './flow-overview';
 
@@ -35,6 +36,7 @@ export class FleetFlowOverviewService {
     ]);
     // A job names the flow feature it belongs to; the feature ids live in the flow itself, so the
     // name comes from the flow's own features and not from the job row.
+    const retry = flowRetryOffer(flow, jobPage.jobs.at(-1) ?? null);
     const featureNames = new Map(flow.features.map((feature) => [feature.id, feature.feature]));
     return Object.assign(new FleetFlowOverviewDto(), {
       repo: repo ? Object.assign(new FleetFlowRepoDto(), repo) : null,
@@ -51,6 +53,8 @@ export class FleetFlowOverviewService {
       })),
       truncated: jobPage.truncated,
       unknownCostCount: countUnknownCost(jobPage.jobs),
+      retryJobId: retry !== null && 'jobId' in retry ? retry.jobId : null,
+      retryBlocked: retry !== null && 'blocked' in retry ? retry.blocked : null,
     });
   }
 

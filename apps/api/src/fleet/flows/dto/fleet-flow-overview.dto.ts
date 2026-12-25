@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { FlowRetryBlock } from '../flow-retry-rules';
 
 /** The repo a flow runs against: enough to build a PR link, and nothing else. */
 export class FleetFlowRepoDto {
@@ -29,4 +30,8 @@ export class FleetFlowOverviewDto {
   @ApiProperty({ type: () => [FleetFlowJobDto] }) declare jobs: FleetFlowJobDto[];
   @ApiProperty() declare truncated: boolean;
   @ApiProperty() declare unknownCostCount: number;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'The failed job a retry runs again; null when none is offered' })
+  declare retryJobId: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, enum: ['several_features', 'job_gone'], description: 'Why a flow that stopped on a failed step offers no retry' })
+  declare retryBlocked: FlowRetryBlock | null;
 }

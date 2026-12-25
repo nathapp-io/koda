@@ -145,7 +145,7 @@ describe('fleet flow read and stop (no database)', () => {
     expect(gate.run).toHaveBeenCalledWith({ key: 'fleet.flow.stop', variant: 'rest:fleet-flow.stop', projectId: 'project', input: { projectId: 'project', flowId: 'flow' } });
     const registry = new ApprovalCommandRegistry();
     new FlowRouteCommands(registry, {} as never, { forContext: vi.fn().mockResolvedValue(principal) } as never, service,
-      { key: 'fleet.flow.start', variant: 'rest:fleet-thread-flow.bundle', parse: vi.fn(), execute: vi.fn() } as never).onModuleInit();
+      { key: 'fleet.flow.start', variant: 'rest:fleet-thread-flow.bundle', parse: vi.fn(), execute: vi.fn() } as never, {} as never).onModuleInit();
     const command = registry.get('fleet.flow.stop', 'rest:fleet-flow.stop');
     expect(command).toBeDefined();
     if (!command) throw new Error('stop command not registered');

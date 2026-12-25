@@ -21191,6 +21191,103 @@
         ]
       }
     },
+    "/api/projects/{slug}/flows/{flowId}/retry": {
+      "post": {
+        "operationId": "ProjectFlowsController_retry",
+        "parameters": [
+          {
+            "name": "flowId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "jobId"
+                ],
+                "properties": {
+                  "jobId": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "The failed job, as `retryJobId` of the flow overview names it"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetFlowDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Approval request for fleet.job.requeue\n\nThe write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "fleet.flowInput"
+          },
+          "403": {
+            "description": "fleet.job.requeue is missing"
+          },
+          "404": {
+            "description": "fleet.flows.notFound"
+          },
+          "409": {
+            "description": "The flow cannot be retried, or its spec, pull request or cap no longer allows it"
+          },
+          "503": {
+            "description": "fleet.flows.retryForgeUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run the failed step of a stopped flow again (fleet.job.requeue)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/flows/{flowId}/answers": {
       "post": {
         "operationId": "ProjectFlowsController_answer",
@@ -37410,6 +37507,20 @@
           },
           "unknownCostCount": {
             "type": "number"
+          },
+          "retryJobId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The failed job a retry runs again; null when none is offered"
+          },
+          "retryBlocked": {
+            "nullable": true,
+            "enum": [
+              "several_features",
+              "job_gone"
+            ],
+            "type": "string",
+            "description": "Why a flow that stopped on a failed step offers no retry"
           }
         },
         "required": [

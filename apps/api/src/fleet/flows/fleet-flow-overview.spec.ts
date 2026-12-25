@@ -109,6 +109,20 @@ describe('fleet flow overview (no database)', () => {
     expect((await service.overview('p1', 'flow-1')).unknownCostCount).toBe(2);
   });
 
+  it('offers a retry of the newest job of a flow that stopped on a failed step', async () => {
+    const { service, steps } = setup({ state: 'STOPPED', stopReason: 'step_failed' });
+    // The list is oldest first.
+    steps.listFlowJobs.mockResolvedValue({ jobs: [jobRow({ id: 'j1', state: 'COMPLETED' }), jobRow({ id: 'j2', state: 'FAILED' })], truncated: false });
+    expect(await service.overview('p1', 'flow-1')).toMatchObject({ retryJobId: 'j2', retryBlocked: null });
+    steps.listFlowJobs.mockResolvedValue({ jobs: [jobRow({ id: 'j1', state: 'COMPLETED' })], truncated: false });
+    expect(await service.overview('p1', 'flow-1')).toMatchObject({ retryJobId: null, retryBlocked: 'job_gone' });
+  });
+
+  it('a running flow has no retry and nothing that blocks one', async () => {
+    const { service } = setup();
+    expect(await service.overview('p1', 'flow-1')).toMatchObject({ retryJobId: null, retryBlocked: null });
+  });
+
   it('AC-9: the controller answers the envelope of the service result and declares the read key', async () => {
     const overview = { repo: null, ticketRef: null, jobs: [], truncated: false, unknownCostCount: 0 };
     const service = { overview: vi.fn().mockResolvedValue(overview) };

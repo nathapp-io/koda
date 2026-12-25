@@ -7,6 +7,7 @@ import { parseRouteInput } from '../../approvals/route/parse-route-input';
 import { routeCommand } from '../../approvals/route/route-command';
 import type { ThreadPreApproval } from '../threads/domain/chat-thread.domain';
 import { FleetFlowsService, type FlowCreator } from './fleet-flows.service';
+import { FlowRetryService } from './flow-retry.service';
 import { FleetFlowBundleCommand } from './fleet-flow-bundle.command';
 import { parseFlowAnswers, type FlowAnswersInput } from './flow-answers';
 import { parseFlowInput, type NormalizedFlowInput, type NormalizedNaxFlowInput } from './flow-input';
@@ -18,6 +19,7 @@ export const NAX_FLOW_CREATE_VARIANT = 'rest:fleet-nax-flow.create';
 export const NAX_HANDOFF_FLOW_CREATE_VARIANT = 'rest:fleet-nax-handoff-flow.create';
 export const FLOW_STOP_VARIANT = 'rest:fleet-flow.stop';
 export const FLOW_ANSWER_VARIANT = 'rest:fleet-flow.answer';
+export const FLOW_RETRY_VARIANT = 'rest:fleet-flow.retry';
 
 export const THREAD_PREAPPROVAL_ROUTE_VARIANTS = {
   set: 'rest:fleet-thread-preapproval.set',
@@ -44,6 +46,7 @@ export class FlowRouteCommands implements OnModuleInit {
      * as it is rather than wrapped here.
      */
     private readonly bundle: FleetFlowBundleCommand,
+    private readonly retries: FlowRetryService,
   ) {}
 
   onModuleInit(): void {
@@ -52,6 +55,13 @@ export class FlowRouteCommands implements OnModuleInit {
       key: 'fleet.flow.stop', variant: FLOW_STOP_VARIANT,
       parse: (input) => parseRouteInput(input, ['projectId', 'flowId']),
       run: (principal, input) => this.flows.stop(input.projectId, input.flowId, {
+        type: principal.actorType === 'user' ? 'USER' : 'AGENT', id: principal.id,
+      }),
+    }, this.loader));
+    this.registry.register(routeCommand<{ projectId: string; flowId: string; jobId: string }, Awaited<ReturnType<FlowRetryService['retry']>>>({
+      key: 'fleet.job.requeue', variant: FLOW_RETRY_VARIANT,
+      parse: (input) => parseRouteInput(input, ['projectId', 'flowId', 'jobId']),
+      run: (principal, input) => this.retries.retry(input.projectId, input.flowId, input.jobId, {
         type: principal.actorType === 'user' ? 'USER' : 'AGENT', id: principal.id,
       }),
     }, this.loader));
