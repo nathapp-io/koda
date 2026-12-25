@@ -421,8 +421,8 @@ koda never falls back to a remembered value.
 | Level bound to no store (including `high`) | 503 `fleet.secrets.levelUnbound` |
 | Server down or unreachable | `GET /api/fleet/secret-stores`: `reachable: false` |
 | Server sealed ("locked") | `reachable: true`, `locked: true` |
-| Token expired or wrong | `reachable: true`, `locked: false`; writes answer 503 |
-| Wrong mount or namespace in koda's configuration | `reachable: true`, `locked: false`; writes answer 503, and the log line says `unreachable` (a refused or expired token says `denied`) |
+| Wrong namespace in koda's configuration | `reachable: true`, `locked: false`; writes answer 503, and the log line says `unreachable` |
+| Wrong mount in koda's configuration, or a token that is refused or expired | `reachable: true`, `locked: false`; writes answer 503, and the log line says `denied`. Tell them apart with the token check of step 10: if the token's fields read back, the token is fine and the mount name is wrong |
 
 Listing secrets, disabling one and changing its delivery do not touch the store. Deleting a secret still succeeds; its
 value stays behind in the store and the API logs a warning with the key to remove. A failed token renewal is logged as
