@@ -343,7 +343,9 @@ type Mutable =
   | 'resultBranch' | 'resultSha' | 'resultPrUrl' | 'wipPush' | 'stories' | 'storiesTruncated' | 'postRun' | 'ackedRunnerSeq'
   // attention-resolved-failures US-001: the PR state the refresher writes, and the dismissal US-005/US-006 write and undo.
   | 'prState' | 'prRefreshedAt' | 'attentionDismissedAt' | 'attentionDismissedById' | 'attentionDismissedByType'
-  | 'configResult' | 'fixOutcome' | 'fixReady' | 'prRulings' | 'agentResult' | 'originThreadId';
+  | 'configResult' | 'fixOutcome' | 'fixReady' | 'prRulings' | 'agentResult' | 'originThreadId'
+  // A retried flow step gets what is left of its flow's cap.
+  | 'maxCostUsd';
 
 /** Columns a transition, snapshot or requeue may change. `bumpEpoch` adds one to leaseEpoch (plan D4). */
 export type FleetJobPatch = Partial<Pick<FleetJobRecord, Mutable>> & { bumpEpoch?: boolean };

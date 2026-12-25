@@ -74,6 +74,9 @@ export interface ProjectQuiesceResult {
   live: LiveFleetJobEvent[];
 }
 
+/** A job requeued in a transaction that may not have committed yet, with the event to publish once it has. */
+export interface RequeuedJob { job: FleetJobRecord; live: LiveFleetJobEvent }
+
 @Injectable()
 export class FleetJobsService {
   private readonly logger = new Logger(FleetJobsService.name);
@@ -570,65 +573,79 @@ export class FleetJobsService {
    */
   async requeue(actorId: string, projectId: string, jobId: string, opts: { originThreadId?: string } = {}): Promise<DispatchResultDto> {
     const now = new Date();
-    let queued: FleetJobRecord;
-    let feature = '';
-    let repoId = '';
-    let liveEvent: LiveFleetJobEvent;
+    let requeued: RequeuedJob;
     try {
-      const r = await this.txManager.run(async () => {
-        const current = await this.repo.lockById(jobId);
-        if (!current || current.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.jobs');
-        feature = current.feature;
-        repoId = current.repoId;
-        if (!canTransition(current.state, FleetJobState.QUEUED, 'server')) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
-        // S5a: a THREAD job is never requeued; a new session goes through the send route, which applies the cost cap and runner checks.
-        if (isThreadKind(current.command)) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
-        // US-003 R1: a config edit that ended in conflict or invalid repeats the same failure on requeue (its baseSha is pinned),
-        // so the job is refused before any transition. Only mode 'edit'; regenerate and drift stay requeueable.
-        if (isConfigKind(current.command)) await this.refuseUnrecoverableConfigEdit(jobId, current);
-        // S3 D495: a budget pause never holds a config job, so only nax jobs are gate-checked here.
-        if (!isConfigKind(current.command)) await this.budgets.assertNotPaused(jobGateKeys(current), now);
-        // Plan D4: a requeue is a fresh lease (the transition carries `bumpEpoch: true`).
-        // Withdraw pending non-ABANDON commands from the prior epoch so a late runner
-        // can no longer ack them, and so the next sync sees no orphan ASSIGN/CANCEL.
-        // ABANDON rows are deliberately preserved (they are server-issued).
-        await this.repo.withdrawPendingCommands(jobId, now);
-        // A person asked for this attempt after the flow stopped, so it is no longer the flow's: the flow tick cancels
-        // every live job a stopped flow still owns (#730). A stop that commits while this runs still ends the job.
-        await this.repo.detachFromStoppedFlow(jobId);
-        const result = await this.transitions.apply({
-          job: current, to: 'QUEUED', by: 'server', now, actor: { type: 'USER', id: actorId }, reason: 'requeued',
-          extra: {
-            runnerId: null, runnerBootId: null, assignedAt: null, startedAt: null, finishedAt: null, cancelRequestedAt: null, cancelRequestedById: null, cancelRequestedByType: null,
-            naxRunId: null, naxLogRunId: null, naxCostRunId: null, progress: null, currentStoryId: null, currentPhase: null,
-            // S1b §2.1: requeue keeps spend; the attempt's cost moves into costCarriedUsd.
-            costSpentUsd: '0', costCarriedUsd: addUsd(current.costCarriedUsd, current.costSpentUsd), cancelReason: null,
-            lastHeartbeatAt: null, finishResult: null, escalationReason: null, exitCode: null,
-            resultBranch: null, resultSha: null, resultPrUrl: null, wipPush: null, stories: null, storiesTruncated: false, postRun: null, workflow: null,
-            // US-006: a requeue starts a new attempt, so the old PR refresh and dismissal belong to the old one.
-            prState: null, prRefreshedAt: null, attentionDismissedAt: null, attentionDismissedById: null, attentionDismissedByType: null,
-            // D475, US-004: every attempt reports its own result — the config edit's, and the FIX outcome's.
-            configResult: null, fixOutcome: null, fixReady: null, ackedRunnerSeq: 0, bumpEpoch: true,
-            // US-003: the new attempt reports its own agent result; the AGENT input is dispatch-time and stays.
-            agentResult: null,
-            // US-003: a requeue from a thread re-points the origin at that thread — never clearing it, so the
-            // thread that started the job keeps hearing about later attempts. Absent keeps the value as it is.
-            ...(opts.originThreadId ? { originThreadId: opts.originThreadId } : {}),
-          },
-        });
-        await this.audit.record({ key: 'fleet.job.requeue', resourceType: 'fleet-job', resourceId: current.id, projectId: current.projectId, summary: `requeued from ${current.state}` });
-        return result;
-      });
-      queued = r.job;
-      liveEvent = r.live;
+      requeued = await this.txManager.run(() => this.requeueLocked(actorId, projectId, jobId, opts, now));
     } catch (error) {
-      if (!(error instanceof DuplicateActiveJobError)) throw error;
-      const activeJobId = await this.repo.findActiveJobId(repoId, feature);
-      throw new ConflictAppException({ activeJobId: activeJobId ?? 'unknown' }, 'fleet.jobs');
+      throw await this.requeueError(error, jobId);
     }
-    this.live.publish([liveEvent]);
-    const outcome = await this.placement.placeJob(queued.id);
-    const fresh = (await this.repo.findById(queued.id)) ?? queued;
+    return this.finishRequeue(requeued);
+  }
+
+  /**
+   * The database part of a requeue, for a caller that holds the transaction. The caller passes its error to
+   * `requeueError` and the result to `finishRequeue` once it has committed.
+   * `maxCostUsd` replaces the job's cap: a retried flow step may spend only what its flow has left.
+   */
+  async requeueLocked(
+    actorId: string, projectId: string, jobId: string, opts: { originThreadId?: string; maxCostUsd?: string }, now: Date,
+  ): Promise<RequeuedJob> {
+    const current = await this.repo.lockById(jobId);
+    if (!current || current.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.jobs');
+    if (!canTransition(current.state, FleetJobState.QUEUED, 'server')) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
+    // S5a: a THREAD job is never requeued; a new session goes through the send route, which applies the cost cap and runner checks.
+    if (isThreadKind(current.command)) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
+    // US-003 R1: a config edit that ended in conflict or invalid repeats the same failure on requeue (its baseSha is pinned),
+    // so the job is refused before any transition. Only mode 'edit'; regenerate and drift stay requeueable.
+    if (isConfigKind(current.command)) await this.refuseUnrecoverableConfigEdit(jobId, current);
+    // S3 D495: a budget pause never holds a config job, so only nax jobs are gate-checked here.
+    if (!isConfigKind(current.command)) await this.budgets.assertNotPaused(jobGateKeys(current), now);
+    // Plan D4: a requeue is a fresh lease (the transition carries `bumpEpoch: true`).
+    // Withdraw pending non-ABANDON commands from the prior epoch so a late runner
+    // can no longer ack them, and so the next sync sees no orphan ASSIGN/CANCEL.
+    // ABANDON rows are deliberately preserved (they are server-issued).
+    await this.repo.withdrawPendingCommands(jobId, now);
+    // A person asked for this attempt after the flow stopped, so it is no longer the flow's: the flow tick cancels
+    // every live job a stopped flow still owns (#730). A stop that commits while this runs still ends the job.
+    await this.repo.detachFromStoppedFlow(jobId);
+    const result = await this.transitions.apply({
+      job: current, to: 'QUEUED', by: 'server', now, actor: { type: 'USER', id: actorId }, reason: 'requeued',
+      extra: {
+        runnerId: null, runnerBootId: null, assignedAt: null, startedAt: null, finishedAt: null, cancelRequestedAt: null, cancelRequestedById: null, cancelRequestedByType: null,
+        naxRunId: null, naxLogRunId: null, naxCostRunId: null, progress: null, currentStoryId: null, currentPhase: null,
+        // S1b §2.1: requeue keeps spend; the attempt's cost moves into costCarriedUsd.
+        ...(opts.maxCostUsd === undefined ? {} : { maxCostUsd: opts.maxCostUsd }),
+        costSpentUsd: '0', costCarriedUsd: addUsd(current.costCarriedUsd, current.costSpentUsd), cancelReason: null,
+        lastHeartbeatAt: null, finishResult: null, escalationReason: null, exitCode: null,
+        resultBranch: null, resultSha: null, resultPrUrl: null, wipPush: null, stories: null, storiesTruncated: false, postRun: null, workflow: null,
+        // US-006: a requeue starts a new attempt, so the old PR refresh and dismissal belong to the old one.
+        prState: null, prRefreshedAt: null, attentionDismissedAt: null, attentionDismissedById: null, attentionDismissedByType: null,
+        // D475, US-004: every attempt reports its own result — the config edit's, and the FIX outcome's.
+        configResult: null, fixOutcome: null, fixReady: null, ackedRunnerSeq: 0, bumpEpoch: true,
+        // US-003: the new attempt reports its own agent result; the AGENT input is dispatch-time and stays.
+        agentResult: null,
+        // US-003: a requeue from a thread re-points the origin at that thread — never clearing it, so the
+        // thread that started the job keeps hearing about later attempts. Absent keeps the value as it is.
+        ...(opts.originThreadId ? { originThreadId: opts.originThreadId } : {}),
+      },
+    });
+    await this.audit.record({ key: 'fleet.job.requeue', resourceType: 'fleet-job', resourceId: current.id, projectId: current.projectId, summary: `requeued from ${current.state}` });
+    return result;
+  }
+
+  /** The answer for a requeue that failed: another active job of the repository and feature is named. */
+  async requeueError(error: unknown, jobId: string): Promise<unknown> {
+    if (!(error instanceof DuplicateActiveJobError)) return error;
+    const job = await this.repo.findById(jobId);
+    const activeJobId = job === null ? null : await this.repo.findActiveJobId(job.repoId, job.feature);
+    return new ConflictAppException({ activeJobId: activeJobId ?? 'unknown' }, 'fleet.jobs');
+  }
+
+  /** After the commit: publishes the requeued job and looks for a runner. */
+  async finishRequeue({ job, live }: RequeuedJob): Promise<DispatchResultDto> {
+    this.live.publish([live]);
+    const outcome = await this.placement.placeJob(job.id);
+    const fresh = (await this.repo.findById(job.id)) ?? job;
     return Object.assign(new DispatchResultDto(), {
       job: await this.withDetail(fresh),
       placement: { assigned: outcome.assigned, runnerId: outcome.runnerId, misfits: outcome.misfits },
