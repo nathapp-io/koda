@@ -1131,9 +1131,9 @@ describe('secret keys', () => {
     expect([...CREDENTIAL_KEYS].filter((key) => key.includes('.secret.'))).toEqual([]);
   });
 
-  it('waits for the routes to declare the keys', () => {
+  it('waits for no surface: the secret routes declare the keys', () => {
     for (const key of [...writes, 'fleet.secret.read', 'project.secret.read']) {
-      expect(PENDING_SURFACE_KEYS.has(key)).toBe(true);
+      expect(PENDING_SURFACE_KEYS.has(key)).toBe(false);
     }
   });
 });

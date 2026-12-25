@@ -1,6 +1,80 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiHideProperty, ApiProperty, ApiPropertyOptional, IntersectionType } from '@nestjs/swagger';
+import { Equals, IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IdentityProofDto } from '../../../auth/identity-proof/dto/identity-proof.dto';
+import { KodaPageQuery } from '../../../common/dto/koda-page.query';
 import { SECRET_LEVELS, type SecretLevel } from '../../../config/secret-stores.config';
 import { SECRET_DELIVERIES, SECRET_SCOPES, type Secret, type SecretDelivery, type SecretScope } from '../secret.domain';
+
+/** The create body of the GLOBAL route. The scope is the route's, never the body's. */
+export class CreateSecretFieldsDto {
+  @ApiProperty({ description: 'Name, unique at its scope' })
+  @IsString({ message: 'common.validation.isString' })
+  @IsNotEmpty({ message: 'common.validation.isNotEmpty' })
+  declare name: string;
+
+  @ApiProperty({ enum: SECRET_LEVELS, description: 'Fixed for the life of the secret' })
+  @IsIn(SECRET_LEVELS, { message: 'common.validation.isIn' })
+  declare level: SecretLevel;
+
+  @ApiProperty({ description: 'The value; written to the secret store and never returned' })
+  @IsString({ message: 'common.validation.isString' })
+  @IsNotEmpty({ message: 'common.validation.isNotEmpty' })
+  declare value: string;
+
+  @ApiPropertyOptional({ enum: SECRET_DELIVERIES, isArray: true })
+  @IsOptional()
+  @IsArray({ message: 'common.validation.isArray' })
+  @IsIn(SECRET_DELIVERIES, { each: true, message: 'common.validation.isIn' })
+  declare deliveries?: SecretDelivery[];
+}
+
+/** The project route's create body: `repoId` makes the secret a REPO secret. */
+export class CreateProjectSecretFieldsDto extends CreateSecretFieldsDto {
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'A fleet repo of this project' })
+  @IsOptional()
+  @IsString({ message: 'common.validation.isString' })
+  declare repoId?: string | null;
+}
+
+/** Rotation and metadata patch. */
+export class UpdateSecretFieldsDto {
+  @ApiPropertyOptional({ description: 'Replacement value; written to the secret store and never returned' })
+  @IsOptional()
+  @IsString({ message: 'common.validation.isString' })
+  @IsNotEmpty({ message: 'common.validation.isNotEmpty' })
+  declare value?: string;
+
+  @ApiPropertyOptional({ enum: SECRET_DELIVERIES, isArray: true })
+  @IsOptional()
+  @IsArray({ message: 'common.validation.isArray' })
+  @IsIn(SECRET_DELIVERIES, { each: true, message: 'common.validation.isIn' })
+  declare deliveries?: SecretDelivery[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean({ message: 'common.validation.isBoolean' })
+  declare disabled?: boolean;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Project route only: null moves the secret to the project' })
+  @IsOptional()
+  @IsString({ message: 'common.validation.isString' })
+  declare repoId?: string | null;
+
+  // The level never changes. The validation pipe would drop an unknown property silently, so it is
+  // declared here to be refused.
+  @ApiHideProperty()
+  @Equals(undefined, { message: 'common.validation.notAllowed' })
+  declare level?: never;
+}
+
+export class CreateSecretDto extends IntersectionType(CreateSecretFieldsDto, IdentityProofDto) {}
+
+export class CreateProjectSecretDto extends IntersectionType(CreateProjectSecretFieldsDto, IdentityProofDto) {}
+
+export class UpdateSecretDto extends IntersectionType(UpdateSecretFieldsDto, IdentityProofDto) {}
+
+/** The list query: the shared 1-based page. */
+export class ListSecretsQuery extends KodaPageQuery {}
 
 /** One secret as metadata. Neither the value nor its store key is a property here. */
 export class SecretDto {

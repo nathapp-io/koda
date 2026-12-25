@@ -44,7 +44,8 @@ import { FLEET_CFG, IFleetConfig } from '../../../src/config/fleet.config';
 import { SkillsService } from '../../../src/skills/skills.service';
 import { seedThreadJob } from '../../helpers/thread-fixtures';
 import { FleetHttpWorld, seedFleetHttpAgent, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
-import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
+import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
+import { bootSecretStoreApp, type SecretStoreApp } from '../../helpers/secret-store-fixture';
 import { buildThreadInstructions, renderBriefBlock } from '../../../src/fleet/threads/thread-instructions';
 import type { ThreadSkillSource } from '../../../src/skills/skill-catalog.domain';
 import { GitHubAppClient, type OpenPullRequest } from '../../../src/fleet/git-broker/github-app-client';
@@ -8877,5 +8878,82 @@ describeIntegration('two-factor account and admin endpoints (US-010)', () => {
       await request(server()).patch('/api/admin/security').set(auth(admin.accessToken))
         .send({ requireTwoFactor: false }).expect(200);
     }
+  });
+});
+
+/** secret-store-core: the people-only secret routes over the real HTTP stack, against an in-process OpenBao. */
+describeIntegration('GLOBAL and PROJECT secret endpoints', () => {
+  const GLOBAL = '/api/fleet/secrets';
+  const PROJECT = '/api/projects/web/secrets';
+  const proof = { password: TEST_PASSWORD };
+  let stores: SecretStoreApp;
+  let app: NathApplication;
+  let db: PrismaClient;
+  let world: FleetHttpWorld;
+  const server = () => app.getHttpServer();
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+  const root = () => auth(world.tokens.root);
+  const dev = () => auth(world.tokens.dev);
+  const secretBody = (name: string) => ({ name, level: 'LOW', value: 'e2e-secret-value', ...proof });
+  const createSecret = async (url: string, name: string) =>
+    body<{ id: string; scope: string }>(await request(server()).post(url).set(root()).send(secretBody(name)).expect(201));
+
+  beforeAll(async () => {
+    await resetDb();
+    stores = await bootSecretStoreApp();
+    app = stores.app;
+    db = fixtureDb(app);
+    world = await seedFleetHttpWorld(server(), db);
+  }, 90_000);
+
+  afterAll(async () => { await stores?.close(); });
+
+  beforeEach(() => { resetThrottle(app); });
+
+  it('creates, lists, rotates and deletes a GLOBAL secret, never answering its value (happy path)', async () => {
+    const created = await createSecret(GLOBAL, 'E2E_GLOBAL');
+    expect(created).toMatchObject({ scope: 'GLOBAL' });
+    expect(created).not.toHaveProperty('value');
+
+    const page = body<{ records: { id: string }[] }>(await request(server()).get(GLOBAL).set(root()).expect(200));
+    expect(page.records.map(({ id }) => id)).toEqual([created.id]);
+
+    const rotated = body<{ version: number }>(await request(server()).patch(`${GLOBAL}/${created.id}`)
+      .set(root()).send({ value: 'e2e-rotated-value', ...proof }).expect(200));
+    expect(rotated.version).toBe(2);
+
+    const removed = body(await request(server()).delete(`${GLOBAL}/${created.id}`).set(root()).send(proof).expect(200));
+    expect(removed).toEqual({ deleted: true });
+    expect(stores.fake.keys('everyday')).toEqual([]);
+  });
+
+  it('refuses each GLOBAL route (error case)', async () => {
+    refusal(await request(server()).get(GLOBAL).set(dev()).expect(403), 'permissions.40003');
+    refusal(await request(server()).post(GLOBAL).set(root())
+      .send({ name: 'E2E_NO_PROOF', level: 'LOW', value: 'e2e-secret-value' }).expect(403), 'auth.identityProofRequired.40003');
+    refusal(await request(server()).patch(`${GLOBAL}/missing`).set(root())
+      .send({ disabled: true, ...proof }).expect(404), 'fleet.secrets.notFound.404');
+    refusal(await request(server()).delete(`${GLOBAL}/missing`).set(root()).send(proof).expect(404), 'fleet.secrets.notFound.404');
+  });
+
+  it('creates, lists, rotates and deletes a PROJECT secret (happy path)', async () => {
+    const created = await createSecret(PROJECT, 'E2E_PROJECT');
+    expect(created).toMatchObject({ scope: 'PROJECT' });
+
+    const page = body<{ records: { id: string }[] }>(await request(server()).get(PROJECT).set(dev()).expect(200));
+    expect(page.records.map(({ id }) => id)).toEqual([created.id]);
+
+    await request(server()).patch(`${PROJECT}/${created.id}`)
+      .set(root()).send({ value: 'e2e-rotated-value', ...proof }).expect(200);
+    await request(server()).delete(`${PROJECT}/${created.id}`).set(root()).send(proof).expect(200);
+    expect(await db.secret.count({ where: { id: created.id } })).toBe(0);
+  });
+
+  it('refuses each PROJECT route (error case)', async () => {
+    refusal(await request(server()).get(PROJECT).set(auth(world.tokens.outsider)).expect(403), 'projects.40003');
+    refusal(await request(server()).post(PROJECT).set(dev()).send(secretBody('E2E_DEV')).expect(403), 'permissions.40003');
+    refusal(await request(server()).patch(`${PROJECT}/missing`).set(root())
+      .send({ disabled: true, ...proof }).expect(404), 'fleet.secrets.notFound.404');
+    refusal(await request(server()).delete(`${PROJECT}/missing`).set(root()).send(proof).expect(404), 'fleet.secrets.notFound.404');
   });
 });

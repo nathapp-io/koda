@@ -67,15 +67,6 @@ export const PUBLIC_KEYS: ReadonlySet<string> = new Set([
  * roles still hold it; it waits for P3 policy to decide whether it gates binding removal.
  */
 export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
-  // secret-store-core: the secret service records these now; the routes that declare them arrive next.
-  'fleet.secret.read',
-  'fleet.secret.create',
-  'fleet.secret.update',
-  'fleet.secret.delete',
-  'project.secret.read',
-  'project.secret.create',
-  'project.secret.update',
-  'project.secret.delete',
   'member.remove',
   'fleet.job.shell.escalate',
   'fleet.budget.override',

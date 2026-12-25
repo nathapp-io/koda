@@ -4,9 +4,6 @@
  *
  * Run: cd apps/api && bun run test:scoped test/integration/fleet/secrets/repo-delete-secret-values.integration.spec.ts
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
@@ -14,22 +11,21 @@ import { Prisma } from '../../../../src/generated/prisma/client';
 import { FleetReposService } from '../../../../src/fleet/repos/fleet-repos.service';
 import { AfterCommitService } from '../../../../src/permissions/after-commit.service';
 import { SecretsService } from '../../../../src/fleet/secrets/secrets.service';
-import { startFakeOpenBao, type FakeOpenBao } from '../../../../src/fleet/secrets/store/test-helpers/fake-openbao';
+import type { FakeOpenBao } from '../../../../src/fleet/secrets/store/test-helpers/fake-openbao';
 import { asTestActor, fixtureDb, withTestActor } from '../../../helpers/action-context';
 import { seedFleetHttpWorld, type FleetHttpWorld } from '../../../helpers/fleet-fixtures';
-import { bootHttpApp } from '../../../helpers/http-app';
 import { resetDb } from '../../../helpers/reset-db';
+import { bootSecretStoreApp, type SecretStoreApp } from '../../../helpers/secret-store-fixture';
 import { canRunDbTests } from '../../../helpers/test-environment';
 
 const describeDb = canRunDbTests() ? describe : describe.skip;
-const STORES_ENV = 'KODA_SECRET_STORES';
 
 describeDb('repo delete and secret values (PG)', () => {
   let app: NathApplication;
   let db: ReturnType<typeof fixtureDb>;
   let world: FleetHttpWorld;
   let bao: FakeOpenBao;
-  let tokenDir: string;
+  let stores: SecretStoreApp;
 
   const remove = (repoId: string) =>
     request(app.getHttpServer())
@@ -48,31 +44,14 @@ describeDb('repo delete and secret values (PG)', () => {
     secrets().createForProject(world.ids.root, world.projectId, { name, level: 'LOW', value: 'repo-value', repoId });
 
   beforeAll(async () => {
-    bao = await startFakeOpenBao();
-    tokenDir = mkdtempSync(join(tmpdir(), 'koda-bao-token-'));
-    const tokenFile = join(tokenDir, 'token');
-    writeFileSync(tokenFile, bao.token, { mode: 0o600 });
-    const previous = process.env[STORES_ENV];
-    process.env[STORES_ENV] = JSON.stringify({
-      stores: { bao: { kind: 'openbao', address: bao.address, mount: 'everyday', tokenFile } },
-      bindings: { low: 'bao', standard: 'bao' },
-    });
-    try {
-      await resetDb();
-      app = await bootHttpApp({ registrationEnabled: true, ownerEmail: null });
-    } finally {
-      if (previous === undefined) delete process.env[STORES_ENV];
-      else process.env[STORES_ENV] = previous;
-    }
+    await resetDb();
+    stores = await bootSecretStoreApp();
+    ({ app, fake: bao } = stores);
     db = fixtureDb(app);
     world = await seedFleetHttpWorld(app.getHttpServer(), db);
   }, 90_000);
 
-  afterAll(async () => {
-    await app?.close();
-    await bao?.close();
-    if (tokenDir) rmSync(tokenDir, { recursive: true, force: true });
-  });
+  afterAll(async () => { await stores?.close(); });
 
   it('removes the rows and the values of a deleted repo, and leaves other secrets alone', async () => {
     const repo = await createRepo('delete-me');
