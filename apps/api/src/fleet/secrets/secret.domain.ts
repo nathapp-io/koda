@@ -70,7 +70,7 @@ export const RESERVED_JOB_VARIABLE_PREFIXES: readonly string[] = [
 /** A name ending in one of these points a client at another server. */
 export const RESERVED_JOB_VARIABLE_SUFFIXES: readonly string[] = ['_BASE_URL', '_API_BASE', '_API_URL'];
 /** The reserved-looking names a job is meant to receive from a secret; matched as written. */
-export const ALLOWED_JOB_VARIABLE_NAMES: readonly string[] = ['KODA_API_KEY', 'NODE_ENV'];
+export const ALLOWED_JOB_VARIABLE_NAMES: readonly string[] = ['KODA_API_KEY', 'NODE_ENV', 'NODE_AUTH_TOKEN'];
 
 /** `shape` for a name no secret may have; `reserved` for one a job variable may not use. */
 export function jobVariableNameProblem(name: string): 'shape' | 'reserved' | null {

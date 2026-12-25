@@ -55,7 +55,7 @@ gone, including those in every snapshot.
   can read the job. koda does not scrub them.
 - `JOB_VARIABLE` refuses names koda sets itself, and the well-known names that make a loader, shell, git, forge CLI or
   runtime run code, redirect traffic, change which certificates are trusted or replace a tool's configuration
-  (`KODA_API_KEY` and `NODE_ENV` are allowed). This is not every variable some tool might read, so a value is only as
+  (`KODA_API_KEY`, `NODE_ENV` and `NODE_AUTH_TOKEN` are allowed). This is not every variable some tool might read, so a value is only as
   trusted as the people allowed to create secrets. Creating a secret with a refused name fails validation on
   `deliveries`.
 - The runner asks for the values at each start that needs them, and koda never uses a remembered value. If the store is

@@ -54,7 +54,7 @@ describe('jobVariableNameProblem', () => {
     expect(jobVariableNameProblem(name)).toBe('reserved');
   });
 
-  test.each(['NODE_ENV', 'DATABASE_URL', 'STRIPE_TEST_KEY', 'APP_EDITOR_MODE', 'LESSON_ID'])(
+  test.each(['NODE_ENV', 'NODE_AUTH_TOKEN', 'DATABASE_URL', 'STRIPE_TEST_KEY', 'APP_EDITOR_MODE', 'LESSON_ID'])(
     'accepts %s, which no family covers',
     (name) => {
       expect(jobVariableNameProblem(name)).toBeNull();
@@ -62,8 +62,8 @@ describe('jobVariableNameProblem', () => {
   );
 
   test('allows exactly the listed exceptions, as written', () => {
-    expect(ALLOWED_JOB_VARIABLE_NAMES).toEqual(['KODA_API_KEY', 'NODE_ENV']);
-    expect(ALLOWED_JOB_VARIABLE_NAMES.map((name) => jobVariableNameProblem(name.toLowerCase()))).toEqual(['reserved', 'reserved']);
+    expect(ALLOWED_JOB_VARIABLE_NAMES).toEqual(['KODA_API_KEY', 'NODE_ENV', 'NODE_AUTH_TOKEN']);
+    expect(ALLOWED_JOB_VARIABLE_NAMES.map((name) => jobVariableNameProblem(name.toLowerCase()))).toEqual(ALLOWED_JOB_VARIABLE_NAMES.map(() => 'reserved'));
   });
 
   test('reserves every prefix of the list', () => {
