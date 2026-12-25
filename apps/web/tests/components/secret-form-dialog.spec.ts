@@ -117,6 +117,20 @@ describe('SecretFormDialog', () => {
     app.unmount()
   })
 
+  test('removing the trailing line breaks moves focus to the value, caret at the end', async () => {
+    const app = await mountForm()
+    await paste(app, ' abc \n\n')
+    const field = byId(app, 'secret-form-value')
+    if (!field) throw new Error('no value field')
+    const focus = jest.fn()
+    const setSelectionRange = jest.fn()
+    Object.assign(field, { focus, setSelectionRange })
+    await click(app, 'secret-value-remove-break')
+    expect(focus).toHaveBeenCalledTimes(1)
+    expect(setSelectionRange).toHaveBeenCalledWith(5, 5)
+    app.unmount()
+  })
+
   test.each([
     ['add', { name: 'NPM_TOKEN', level: 'LOW', value: 'abc\n', deliveries: [] }],
     ['rotate', { value: 'abc\n' }],

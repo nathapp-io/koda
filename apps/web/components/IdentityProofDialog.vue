@@ -11,12 +11,13 @@ import type { PasskeyOptions } from '~/lib/passkey-browser'
  *
  * Mount it with `v-if` while it is open, so nothing typed here outlives it. On `confirm`, send the proof in
  * the same request as the change: `$api.patch(path, { ...change, ...proof })`. Keep it open and pass the
- * reason as `error` when the API refuses the proof.
+ * reason as `error` when the API refuses the proof. `closeAutoFocus` is the dialog's own: `preventDefault` it
+ * to place the focus yourself.
  */
 type Method = 'passkey' | 'code' | 'recovery' | 'password'
 
 const props = defineProps<{ title: string; body: string; confirmLabel: string; saving: boolean; error: string }>()
-const emit = defineEmits<{ close: []; confirm: [proof: Record<string, unknown>] }>()
+const emit = defineEmits<{ close: []; confirm: [proof: Record<string, unknown>]; closeAutoFocus: [event: Event] }>()
 
 const { t } = useI18n()
 const { $api } = useApi()
@@ -112,7 +113,7 @@ async function submitPasskey(): Promise<void> {
 
 <template>
   <Dialog :open="true" @update:open="(open: boolean) => { if (!open && !saving) emit('close') }">
-    <DialogContent data-testid="identity-proof-dialog">
+    <DialogContent data-testid="identity-proof-dialog" @close-auto-focus="(event: Event) => emit('closeAutoFocus', event)">
       <DialogHeader>
         <DialogTitle>{{ title }}</DialogTitle>
       </DialogHeader>

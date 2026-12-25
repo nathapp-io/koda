@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { OFFERED_LEVELS, nameProblem, offeredDeliveries } from '~/lib/secrets'
 import type { SecretLevel } from '~/lib/secrets'
 import type { SecretInput } from '~/composables/useSecrets'
@@ -76,8 +76,22 @@ function chooseLevel(next: SecretLevel): void {
   if (!offeredDeliveries(next).includes('JOB_VARIABLE')) deliver.value = false
 }
 
-function removeTrailingBreaks(): void {
+const valueField = ref<HTMLTextAreaElement | null>(null)
+
+/** Puts the person at the end of the value. */
+function focusValue(): void {
+  const field = valueField.value
+  if (!field || typeof field.focus !== 'function') return
+  field.focus()
+  field.setSelectionRange(field.value.length, field.value.length)
+}
+defineExpose({ focusValue })
+
+/** The pressed button goes with the breaks, so the focus moves to the value. */
+async function removeTrailingBreaks(): Promise<void> {
   value.value = value.value.replace(/(?<![\r\n])[\r\n]+$/, '')
+  await nextTick()
+  focusValue()
 }
 
 /** The only local rules: a name's presence and length, and that there is a value at all. */
@@ -168,6 +182,7 @@ onBeforeUnmount(() => { value.value = '' })
           <!-- A textarea keeps a key's or certificate's line breaks, which a single-line input drops; it is masked by style. -->
           <textarea
             id="secret-value"
+            ref="valueField"
             :value="value"
             rows="3"
             autocomplete="off"
