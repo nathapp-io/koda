@@ -1,6 +1,6 @@
 # Retry a flow's failed step: design
 
-Status: approved by the owner on 2026-12-25, with no new approval for a retry and the existing `fleet.job.requeue` permission. Asked for in #708 ("Retry step"), which shipped without it.
+Status: built on `feat/flow-retry-step`, not merged. Approved by the owner on 2026-12-25, with no new approval for a retry and the existing `fleet.job.requeue` permission. Asked for in #708 ("Retry step"), which shipped without it.
 
 ## 1. Intent
 
