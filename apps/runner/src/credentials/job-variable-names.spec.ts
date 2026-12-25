@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  ALLOWED_JOB_VARIABLE_NAMES,
   JOB_VARIABLE_LIMITS,
   jobVariableNameProblem,
   RESERVED_JOB_VARIABLE_NAMES,
@@ -46,9 +47,29 @@ describe('jobVariableNameProblem', () => {
     expect(jobVariableNameProblem(name)).toBeNull();
   });
 
+  test.each([
+    'OPENSSL_CONF', 'openssl_modules', 'SSLKEYLOGFILE', 'EDITOR', 'PAGER', 'LESSOPEN', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
+    'XDG_DATA_HOME', 'NODE_REPL_EXTERNAL_MODULE', 'NODE_V8_COVERAGE', 'TMP', 'DOCKER_HOST', 'KUBECONFIG', 'JAVA_HOME',
+  ])('reserves %s, which a tool reads to run code, redirect or replace its configuration', (name) => {
+    expect(jobVariableNameProblem(name)).toBe('reserved');
+  });
+
+  test.each(['NODE_ENV', 'DATABASE_URL', 'STRIPE_TEST_KEY', 'APP_EDITOR_MODE', 'LESSON_ID'])(
+    'accepts %s, which no family covers',
+    (name) => {
+      expect(jobVariableNameProblem(name)).toBeNull();
+    },
+  );
+
+  test('allows exactly the listed exceptions, as written', () => {
+    expect(ALLOWED_JOB_VARIABLE_NAMES).toEqual(['KODA_API_KEY', 'NODE_ENV']);
+    expect(ALLOWED_JOB_VARIABLE_NAMES.map((name) => jobVariableNameProblem(name.toLowerCase()))).toEqual(['reserved', 'reserved']);
+  });
+
   test('reserves every prefix of the list', () => {
     expect(RESERVED_JOB_VARIABLE_PREFIXES).toEqual(
-      ['KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_', 'PIP_', 'GH_', 'GLAB_', 'GITLAB_'],
+      ['KODA_', 'NAX_', 'LD_', 'DYLD_', 'GIT_', 'PYTHON', 'BASH_FUNC_', 'NPM_CONFIG_', 'BUN_', 'PIP_', 'GH_', 'GLAB_', 'GITLAB_',
+      'XDG_', 'OPENSSL_', 'CLAUDE_', 'CODEX_', 'NODE_'],
     );
     expect(RESERVED_JOB_VARIABLE_PREFIXES.map((prefix) => jobVariableNameProblem(`${prefix}X`))).toEqual(
       RESERVED_JOB_VARIABLE_PREFIXES.map(() => 'reserved'),
