@@ -1,8 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { REPO_VALUE_REFS_MAX, SECRET_REPOSITORY, type ISecretRepository, type SecretValueRef } from './secret.domain';
 import { SECRET_STORE_REGISTRY, type SecretStoreRegistry } from './store/secret-store-registry';
+import { describeStoreError, SecretStoreUnavailableError, type SecretStoreFailure } from './store/secret-value-store';
 
 export type { SecretValueRef } from './secret.domain';
+
+const describeRef = ({ secretId, storeId, storeKey }: SecretValueRef): string =>
+  `secretId=${secretId} storeId=${storeId} storeKey=${storeKey}`;
 
 /** Removes values no row points at any more. A value left behind is logged, never an error. */
 @Injectable()
@@ -14,9 +18,22 @@ export class SecretValueCleaner {
     @Inject(SECRET_REPOSITORY) private readonly repository: ISecretRepository,
   ) {}
 
-  /** Best effort, never throws: one warning per failure. Call it outside any transaction. */
+  /**
+   * Best effort, never throws: one warning per value left behind. A store found unreachable or locked is not
+   * called again for the rest of the refs, so each of them does not wait out its own deadline. Call it
+   * outside any transaction.
+   */
   async discard(refs: readonly SecretValueRef[]): Promise<void> {
-    for (const ref of refs) await this.discardOne(ref);
+    const down = new Map<string, SecretStoreFailure>();
+    for (const ref of refs) {
+      const known = down.get(ref.storeId);
+      if (known) {
+        this.logger.warn(`secret value left behind, its store is ${known}: ${describeRef(ref)}`);
+        continue;
+      }
+      const failure = await this.discardOne(ref);
+      if (failure) down.set(ref.storeId, failure);
+    }
   }
 
   /**
@@ -34,19 +51,20 @@ export class SecretValueCleaner {
     return refs;
   }
 
-  private async discardOne({ secretId, storeId, storeKey }: SecretValueRef): Promise<void> {
-    const where = `secretId=${secretId} storeId=${storeId} storeKey=${storeKey}`;
+  /** Answers the failure when the store cannot serve any call now, otherwise null. */
+  private async discardOne(ref: SecretValueRef): Promise<SecretStoreFailure | null> {
     try {
-      const store = this.registry.storeById(storeId);
+      const store = this.registry.storeById(ref.storeId);
       if (!store) {
-        this.logger.warn(`secret value left behind, its store is not configured: ${where}`);
-        return;
+        this.logger.warn(`secret value left behind, its store is not configured: ${describeRef(ref)}`);
+        return null;
       }
-      await store.delete(storeKey);
+      await store.delete(ref.storeKey);
+      return null;
     } catch (error) {
-      // The name only: a store's own message is not trusted to be free of the value.
-      const name = error instanceof Error ? error.name : 'unknown';
-      this.logger.warn(`secret value left behind, delete failed with ${name}: ${where}`);
+      this.logger.warn(`secret value left behind, delete failed with ${describeStoreError(error)}: ${describeRef(ref)}`);
+      const down = error instanceof SecretStoreUnavailableError && error.failure !== 'denied';
+      return down ? error.failure : null;
     }
   }
 }

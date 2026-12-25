@@ -22,11 +22,7 @@ describe('SecretsCoreModule', () => {
     expect(module.get(SecretValueCleaner)).toBeInstanceOf(SecretValueCleaner);
   });
 
-  it('exports the registry, the repository token and the cleaner', () => {
-    expect(Reflect.getMetadata('exports', SecretsCoreModule)).toEqual([
-      SECRET_STORE_REGISTRY,
-      SECRET_REPOSITORY,
-      SecretValueCleaner,
-    ]);
+  it('exports the registry and the cleaner, never the repository token', () => {
+    expect(Reflect.getMetadata('exports', SecretsCoreModule)).toEqual([SECRET_STORE_REGISTRY, SecretValueCleaner]);
   });
 });

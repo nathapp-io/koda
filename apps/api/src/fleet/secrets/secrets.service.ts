@@ -24,7 +24,7 @@ import {
   type SecretValueRef,
 } from './secret.domain';
 import { SECRET_STORE_REGISTRY, type SecretStoreRegistry } from './store/secret-store-registry';
-import type { SecretValueStore } from './store/secret-value-store';
+import { describeStoreError, type SecretValueStore } from './store/secret-value-store';
 
 export interface CreateSecretBody {
   name: string;
@@ -51,6 +51,11 @@ type SecretAction = 'created' | 'rotated' | 'updated' | 'deleted';
 interface Toggle {
   disabled: boolean;
   only: boolean;
+}
+
+/** No NUL and no lone surrogate: a store would hold an altered value. */
+function isStorable(value: string): boolean {
+  return !value.includes('\0') && (value as string & { isWellFormed(): boolean }).isWellFormed();
 }
 
 /** Undefined when the patch leaves the secret as enabled or disabled as it was. */
@@ -168,7 +173,7 @@ export class SecretsService {
     const id = randomUUID();
     const ref: SecretValueRef = { secretId: id, storeId: store.id, storeKey: newStoreKey(body.level, id, 1) };
     await this.putValue(store, ref, body.value);
-    const created = await this.commit(ref, async () => {
+    const work = async (): Promise<Secret> => {
       const row = await this.repository.insert({
         id,
         scope: projectId === null ? 'GLOBAL' : repoId === null ? 'PROJECT' : 'REPO',
@@ -183,7 +188,8 @@ export class SecretsService {
       });
       await this.record('created', actorId, projectId, row);
       return row;
-    });
+    };
+    const created = await this.commit(work, { written: ref, atRisk: () => [ref] });
     return SecretDto.from(created);
   }
 
@@ -232,7 +238,7 @@ export class SecretsService {
     id: string,
     patch: SecretPatch,
   ): Promise<Secret> {
-    return this.commit(null, async () => {
+    return this.commit(async () => {
       const locked = this.assertInScope(await this.repository.lockById(id), projectId);
       return this.patchAndRecord('updated', actorId, projectId, locked, patch);
     });
@@ -251,7 +257,7 @@ export class SecretsService {
     const version = current.version + 1;
     const next: SecretValueRef = { secretId: id, storeId: store.id, storeKey: newStoreKey(level, id, version) };
     await this.putValue(store, next, value);
-    const { row, previous } = await this.commit(next, async () => {
+    const work = async (): Promise<{ row: Secret; previous: SecretValueRef }> => {
       const locked = this.assertInScope(await this.repository.lockById(id), projectId);
       if (locked.version !== current.version) throw new ConflictAppException({}, 'fleet.secrets.conflict');
       return {
@@ -263,19 +269,24 @@ export class SecretsService {
         }),
         previous: { secretId: id, storeId: locked.storeId, storeKey: locked.storeKey },
       };
+    };
+    const { row, previous } = await this.commit(work, {
+      written: next,
+      atRisk: (done) => [next, done.previous],
     });
     await this.cleaner.discard([previous]);
     return row;
   }
 
   private async remove(actorId: string, projectId: string | null, id: string): Promise<void> {
-    const removed = await this.txManager.run(async () => {
+    const work = async (): Promise<SecretValueRef> => {
       const current = this.assertInScope(await this.repository.lockById(id), projectId);
       if (!(await this.repository.remove(id))) throw this.notFound();
       await this.record('deleted', actorId, projectId, current);
-      return current;
-    });
-    await this.cleaner.discard([{ secretId: id, storeId: removed.storeId, storeKey: removed.storeKey }]);
+      return { secretId: id, storeId: current.storeId, storeKey: current.storeKey };
+    };
+    const removed = await this.commit(work, { atRisk: (ref) => [ref] });
+    await this.cleaner.discard([removed]);
   }
 
   private async patchAndRecord(
@@ -291,33 +302,37 @@ export class SecretsService {
     return row;
   }
 
-  /** One transaction; when it fails, the value written for it (if any) is removed again if no row holds it. */
-  private async commit<T>(written: SecretValueRef | null, work: () => Promise<T>): Promise<T> {
+  /**
+   * One transaction. When the work itself threw, nothing can have committed and the value written for it is
+   * removed. When the work finished and the transaction still failed, the outcome of COMMIT is unknown (a
+   * connection dropped while the database was finishing it), so no value is removed: the ones that may now
+   * be unreferenced are logged.
+   */
+  private async commit<T>(
+    work: () => Promise<T>,
+    values: { written?: SecretValueRef; atRisk?: (result: T) => SecretValueRef[] } = {},
+  ): Promise<T> {
+    const outcome: { finished?: { result: T } } = {};
     try {
-      return await this.txManager.run(work);
+      return await this.txManager.run(async () => {
+        const result = await work();
+        outcome.finished = { result };
+        return result;
+      });
     } catch (error) {
-      if (written) await this.discardUncommitted(written);
+      if (outcome.finished) this.warnUnknownOutcome(values.atRisk?.(outcome.finished.result) ?? []);
+      else if (values.written) await this.cleaner.discard([values.written]);
       if (isUniqueViolation(error, 'scopeKey')) throw new ConflictAppException({}, 'fleet.secrets.duplicate');
       throw error;
     }
   }
 
-  /**
-   * A failed transaction may still have committed (the connection dropped during COMMIT), so the new value
-   * is removed only when the row, read again outside any transaction, does not point at it.
-   */
-  private async discardUncommitted(written: SecretValueRef): Promise<void> {
-    const { secretId, storeId, storeKey } = written;
-    let row: Secret | null;
-    try {
-      row = await this.repository.findById(secretId);
-    } catch {
-      this.logger.warn(
-        `secret value kept, the outcome of its write is unknown: secretId=${secretId} storeId=${storeId} storeKey=${storeKey}`,
-      );
-      return;
-    }
-    if (row?.storeKey !== storeKey) await this.cleaner.discard([written]);
+  private warnUnknownOutcome(refs: readonly SecretValueRef[]): void {
+    if (refs.length === 0) return;
+    const where = refs
+      .map(({ secretId, storeId, storeKey }) => `secretId=${secretId} storeId=${storeId} storeKey=${storeKey}`)
+      .join(', ');
+    this.logger.warn(`secret value may be unreferenced, the outcome of a commit is unknown: ${where}`);
   }
 
   /** The activity and audit entry of one write, inside the caller's transaction. No value reaches either. */
@@ -351,9 +366,9 @@ export class SecretsService {
     try {
       await store.put(ref.storeKey, value);
     } catch (error) {
-      // The name only: a store's own message is not trusted to be free of the value.
-      const name = error instanceof Error ? error.name : 'unknown';
-      this.logger.warn(`secret value write failed with ${name}: secretId=${ref.secretId} storeId=${ref.storeId}`);
+      this.logger.warn(
+        `secret value write failed with ${describeStoreError(error)}: secretId=${ref.secretId} storeId=${ref.storeId}`,
+      );
       // A write that failed here (a timeout) may still have been applied by the store.
       await this.cleaner.discard([ref]);
       throw this.unavailable('fleet.secrets.storeUnavailable');
@@ -384,7 +399,7 @@ export class SecretsService {
   }
 
   private assertValue(value: string): void {
-    if (typeof value !== 'string' || value.length < 1 || value.length > SECRET_VALUE_MAX_LENGTH || value.includes('\0')) {
+    if (typeof value !== 'string' || value.length < 1 || value.length > SECRET_VALUE_MAX_LENGTH || !isStorable(value)) {
       throw this.validationError('value');
     }
   }

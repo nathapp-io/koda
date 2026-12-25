@@ -19,6 +19,15 @@ export class SecretStoreUnavailableError extends Error {
   }
 }
 
+/**
+ * What a log line may say of a failed store call: the error's name and, for a store's own refusal, its fixed
+ * failure word. Never the message, which is not trusted to be free of the value.
+ */
+export function describeStoreError(error: unknown): string {
+  if (error instanceof SecretStoreUnavailableError) return `${error.name} (${error.failure})`;
+  return error instanceof Error ? error.name : 'unknown';
+}
+
 export interface SecretValueStore {
   readonly id: string;
   /** The adapter behind the store, e.g. `memory`. */

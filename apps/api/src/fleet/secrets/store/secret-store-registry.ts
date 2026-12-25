@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import {
@@ -68,6 +69,12 @@ function readCaCert(id: string, path: string): string {
   }
   // An empty `ca` would silently drop the pin.
   if (!pem.trim()) throw new Error(`secret stores: stores.${id}.caCertFile is empty`);
+  // Parses the first certificate of the file: a wrong file would otherwise fail only at the first call.
+  try {
+    new X509Certificate(pem);
+  } catch {
+    throw new Error(`secret stores: stores.${id}.caCertFile is not a certificate`);
+  }
   return pem;
 }
 

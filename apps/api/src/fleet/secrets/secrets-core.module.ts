@@ -18,6 +18,6 @@ import { ConfiguredSecretStoreRegistry, SECRET_STORE_REGISTRY } from './store/se
     { provide: SECRET_REPOSITORY, useExisting: PrismaSecretRepository },
     SecretValueCleaner,
   ],
-  exports: [SECRET_STORE_REGISTRY, SECRET_REPOSITORY, SecretValueCleaner],
+  exports: [SECRET_STORE_REGISTRY, SecretValueCleaner],
 })
 export class SecretsCoreModule {}

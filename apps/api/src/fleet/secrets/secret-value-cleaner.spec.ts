@@ -49,6 +49,58 @@ describe('SecretValueCleaner', () => {
     expect(message).toContain(ref('s1').storeKey);
   });
 
+  it.each(['unreachable', 'locked'] as const)('calls a store that is %s once and logs every ref as left behind', async (failure) => {
+    store.setFailure(failure);
+    const remove = vi.spyOn(store, 'delete');
+    const refs = ['s1', 's2', 's3', 's4', 's5'].map((id) => ref(id));
+
+    await cleaner.discard(refs);
+
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(5);
+    refs.forEach(({ secretId, storeKey }, index) => {
+      const [message] = warn.mock.calls[index] as [string];
+      expect(message).toContain(`secretId=${secretId} storeId=bao storeKey=${storeKey}`);
+      expect(message).toContain(failure);
+    });
+  });
+
+  it('keeps trying each ref of a store that denies the call', async () => {
+    store.setFailure('denied');
+    const remove = vi.spyOn(store, 'delete');
+
+    await cleaner.discard([ref('s1'), ref('s2')]);
+
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[1]?.[0]).toContain('SecretStoreUnavailableError (denied)');
+  });
+
+  it('keeps trying each ref after any other error', async () => {
+    const remove = vi.spyOn(store, 'delete').mockRejectedValue(new TypeError('hidden-detail'));
+
+    await cleaner.discard([ref('s1'), ref('s2')]);
+
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls.join()).not.toContain('hidden-detail');
+  });
+
+  it('still deletes the values of another store when one is down', async () => {
+    const other = new InMemorySecretValueStore('bao-two');
+    cleaner = new SecretValueCleaner(
+      new StaticSecretStoreRegistry([store, other], {}),
+      repository as unknown as ISecretRepository,
+    );
+    await other.put(ref('s2').storeKey, 'two');
+    await other.put(ref('s4').storeKey, 'four');
+    store.setFailure('unreachable');
+
+    await cleaner.discard([ref('s1'), ref('s2', 'bao-two'), ref('s3'), ref('s4', 'bao-two')]);
+
+    expect(other.keys()).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
   it('logs one warning for a store id the registry no longer knows, and deletes the rest', async () => {
     await store.put(ref('s2').storeKey, 'two');
 

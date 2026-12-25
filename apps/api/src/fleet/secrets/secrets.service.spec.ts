@@ -243,6 +243,14 @@ describe('SecretsService', () => {
       expect(repository.inserts).toBe(0);
     });
 
+    it.each(['locked', 'unreachable', 'denied'] as const)('logs that the failed write was %s', async (failure) => {
+      store.setFailure(failure);
+
+      await refusal(create());
+
+      expect(warn.mock.calls[0]?.[0]).toContain(`SecretStoreUnavailableError (${failure})`);
+    });
+
     it('answers 503 for any other store error and logs its name only', async () => {
       vi.spyOn(store, 'put').mockRejectedValue(new TypeError(`bad ${VALUE}`));
 
@@ -283,6 +291,7 @@ describe('SecretsService', () => {
       ['value', { value: '' }],
       ['value', { value: 'x'.repeat(16385) }],
       ['value', { value: 'a\0b' }],
+      ['value', { value: 'a\ud800b' }],
       ['value', { value: 7 as never }],
       ['deliveries', { level: 'STANDARD' as const, deliveries: ['JOB_VARIABLE' as const] }],
       ['deliveries', { level: 'STANDARD' as const, deliveries: ['CI_SECRET' as const] }],
@@ -420,41 +429,39 @@ describe('SecretsService', () => {
   });
 
   describe('a transaction whose outcome is unknown', () => {
-    it('keeps the value of a created row that holds the new key', async () => {
+    const unknown = (...refs: Array<[string, string, string]>): string =>
+      'secret value may be unreferenced, the outcome of a commit is unknown: ' +
+      refs.map(([id, storeId, storeKey]) => `secretId=${id} storeId=${storeId} storeKey=${storeKey}`).join(', ');
+
+    it('discards the new value when the work of a create throws', async () => {
+      activity.record.mockRejectedValue(new Error('database down'));
+
+      await expect(create()).rejects.toThrow('database down');
+
+      expect(store.keys()).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('keeps the value of a create whose work finished, with one warning naming its key', async () => {
       commitLost = true;
 
       await expect(create()).rejects.toThrow('connection lost');
 
       const [row] = [...repository.rows.values()];
       expect(store.keys()).toEqual([row?.storeKey]);
+      expect(warn.mock.calls).toEqual([[unknown([row?.id as string, 'bao', row?.storeKey as string])]]);
     });
 
-    it('keeps the value of a rotated row that holds the new key', async () => {
-      const dto = await create();
+    it('keeps the value even when the row does not show the commit yet', async () => {
       commitLost = true;
-
-      await expect(service.updateGlobal('user-1', dto.id, { value: 'second-value' }))
-        .rejects.toThrow('connection lost');
-
-      expect(await store.get(rowOf(dto.id).storeKey)).toBe('second-value');
-    });
-
-    it('keeps the value and logs one warning when the row cannot be read again', async () => {
-      commitLost = true;
-      repository.findById = async () => {
-        throw new Error('still down');
-      };
+      repository.findById = async () => null;
 
       await expect(create()).rejects.toThrow('connection lost');
 
-      const [row] = [...repository.rows.values()];
-      expect(store.keys()).toEqual([row?.storeKey]);
-      expect(warn).toHaveBeenCalledExactlyOnceWith(
-        `secret value kept, the outcome of its write is unknown: secretId=${row?.id} storeId=bao storeKey=${row?.storeKey}`,
-      );
+      expect(store.keys()).toHaveLength(1);
     });
 
-    it('removes the new key of a rotation whose row still holds the old one', async () => {
+    it('discards only the new key when the work of a rotation throws', async () => {
       const dto = await create();
       const { storeKey } = rowOf(dto.id);
       activity.record.mockRejectedValue(new Error('database down'));
@@ -463,6 +470,42 @@ describe('SecretsService', () => {
         .rejects.toThrow('database down');
 
       expect(store.keys()).toEqual([storeKey]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('keeps both values of a rotation whose work finished, with one warning naming both keys', async () => {
+      const dto = await create();
+      const previous = rowOf(dto.id).storeKey;
+      service = build({ LOW: 'bao-two' });
+      commitLost = true;
+
+      await expect(service.updateGlobal('user-1', dto.id, { value: 'second-value' }))
+        .rejects.toThrow('connection lost');
+
+      const next = rowOf(dto.id).storeKey;
+      expect(store.keys()).toEqual([previous]);
+      expect(other.keys()).toEqual([next]);
+      expect(warn.mock.calls).toEqual([[unknown([dto.id, 'bao-two', next], [dto.id, 'bao', previous])]]);
+    });
+
+    it('keeps the value of a delete whose work finished, with one warning naming its key', async () => {
+      const dto = await create();
+      const { storeKey } = rowOf(dto.id);
+      commitLost = true;
+
+      await expect(service.removeGlobal('user-1', dto.id)).rejects.toThrow('connection lost');
+
+      expect(store.keys()).toEqual([storeKey]);
+      expect(warn.mock.calls).toEqual([[unknown([dto.id, 'bao', storeKey])]]);
+    });
+
+    it('logs nothing for a patch without a value, which strands nothing', async () => {
+      const dto = await create();
+      commitLost = true;
+
+      await expect(service.updateGlobal('user-1', dto.id, { disabled: true })).rejects.toThrow('connection lost');
+
+      expect(warn).not.toHaveBeenCalled();
     });
   });
 
@@ -752,6 +795,11 @@ describe('SecretsService', () => {
       store.setFailure(null);
       vi.spyOn(store, 'delete').mockRejectedValue(new Error(`echo ${SENTINEL}`));
       await service.removeGlobal('user-1', dto.id);
+      commitLost = true;
+      thrown.push(await refusal(create({ name: 'E', value: SENTINEL })));
+      const [kept] = [...repository.rows.values()];
+      thrown.push(await refusal(service.updateGlobal('user-1', kept?.id as string, { value: SENTINEL })));
+      thrown.push(await refusal(service.removeGlobal('user-1', kept?.id as string)));
 
       const spoken = JSON.stringify([
         returned,
@@ -760,7 +808,7 @@ describe('SecretsService', () => {
         audit.record.mock.calls,
         log.flatMap((spy) => spy.mock.calls),
       ]);
-      expect(thrown).toHaveLength(5);
+      expect(thrown).toHaveLength(8);
       expect(warn).toHaveBeenCalled();
       expect(spoken).not.toContain(SENTINEL);
       expect(activity.record.mock.calls.length).toBeGreaterThanOrEqual(4);

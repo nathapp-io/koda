@@ -13,6 +13,26 @@ import { StaticSecretStoreRegistry } from './test-helpers/static-secret-store-re
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
+/** A self-signed public certificate; its private key was discarded when it was made. */
+const CA_CERTIFICATE = `-----BEGIN CERTIFICATE-----
+MIICoDCCAYgCCQC8lilBIvzOoDANBgkqhkiG9w0BAQsFADASMRAwDgYDVQQDDAd0
+ZXN0LWNhMB4XDTI2MTIyNTEwMjYyN1oXDTM2MTIyMjEwMjYyN1owEjEQMA4GA1UE
+AwwHdGVzdC1jYTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBALlwcTdp
+NHd7zLZG4Vs0uWz5d+8gv6hY+VQ3WS40IECE9VOMupil17kzUWiherlBEnssx2mv
+uPeSED23KZLq2X9+Z4m0q8si/g0jJsgGi/5mN2mdrbUDeCPoj4+n26B3bt8iLVRu
+XsHpZLxBH3n+Q2fvdmeIFBd7wnbxbRuW9L09YpgohctGkjESvJMIOGDAP9wiPTq9
+los6jG9OgSRsDEkcxjscKFqxA/GlcQYKww638xpAROKFLlG+Im44Avm1v1yP28sN
+WZ42ZpVMjCBQgBXwVm2Or/tyiMUxM7hXFYUoU3qRnAYQyIMYDmiW0Ky8BWnDo1ye
+fzoMckp7KuQdyucCAwEAATANBgkqhkiG9w0BAQsFAAOCAQEAG2HVGPEpRT/jhDIe
+mfk9jgM9hStPNwZs/jFYGroRrhy6WlNn0eMLV32agder1l44l7DRmMln/Qkh4zE0
+7KlPtStKjx8/u1caBY3gdrqa8aXkZH50rmeNVPCGbWJuMwda6OtsaWOLXitZHU5R
+OKkcDFOekKr2WDwkai4wU9dLGniae8EFMQoaEnLs2TLY3CY0icpcC0DFB5IPb02O
+7posbDzG731sEaZ95+Kgki54y1QsRdx7rA57ixaN9UUFzF3mxoFL4bglBfYY3KJo
+a7l3I14xuuMJM8ifU5+vEA90w5u4nJbWiZSdtbxCGG5dXpwgnjGfO0mM+Mq9Pl55
+ojrZZw==
+-----END CERTIFICATE-----
+`;
+
 const root = mkdtempSync(join(tmpdir(), 'koda-secret-store-registry-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -75,7 +95,7 @@ describe('ConfiguredSecretStoreRegistry', () => {
 
   it('builds one OpenBao store per definition and binds only what the bindings say', () => {
     const caCertFile = join(root, 'ca.pem');
-    writeFileSync(caCertFile, 'a certificate');
+    writeFileSync(caCertFile, CA_CERTIFICATE);
     const built = build({
       stores: { bao: definition(), spare: definition({ namespace: 'team', caCertFile }) },
       bindings: { LOW: 'bao' },
@@ -120,6 +140,14 @@ describe('ConfiguredSecretStoreRegistry', () => {
 
     expect(() => build({ stores: { bao: definition({ caCertFile }) }, bindings: {} }))
       .toThrow('secret stores: stores.bao.caCertFile is empty');
+  });
+
+  it('stops on a CA file that is not a certificate, naming the store and the field', () => {
+    const caCertFile = join(root, 'not-a-ca.pem');
+    writeFileSync(caCertFile, 'not a certificate');
+
+    expect(() => build({ stores: { bao: definition({ caCertFile }) }, bindings: {} }))
+      .toThrow('secret stores: stores.bao.caCertFile is not a certificate');
   });
 
   describe('token file', () => {

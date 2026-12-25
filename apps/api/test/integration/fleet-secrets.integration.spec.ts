@@ -118,13 +118,14 @@ describeIntegration('GLOBAL secrets API (PG)', () => {
     expect(await db.secret.count()).toBe(0);
   });
 
-  it('refuses a body the DTO does not accept, without echoing the value', async () => {
-    for (const over of [{ level: 'TOP' }, { name: 7 }, { deliveries: ['EMAIL'] }, { value: [SENTINEL] }]) {
+  it('refuses an invalid body, without echoing the value', async () => {
+    for (const over of [{ level: 'TOP' }, { name: 7 }, { deliveries: ['EMAIL'] }, { value: [SENTINEL] }, { value: 'a\ud800b' }]) {
       resetThrottle(app);
       const response = await create(body(over)).expect(400);
       expect(JSON.stringify(response.body)).not.toContain(SENTINEL);
     }
     expect(await db.secret.count()).toBe(0);
+    expect(stores.fake.keys('everyday')).toEqual([]);
   });
 
   it('refuses a duplicate name at the same scope and allows it in a project', async () => {

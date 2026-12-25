@@ -141,7 +141,7 @@ describe('secretStores namespace', () => {
   const root = mkdtempSync(join(tmpdir(), 'koda-secret-stores-config-'));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it('registers under the namespace named in the brief', () => {
+  it('registers under the secretStores namespace', () => {
     expect(SECRET_STORES_CFG).toBe('secretStores');
     expect(secretStoresConfig.KEY).toBe('CONFIGURATION(secretStores)');
   });
