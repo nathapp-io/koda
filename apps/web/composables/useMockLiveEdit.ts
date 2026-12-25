@@ -58,9 +58,37 @@ function memory(mockId: string) {
   }
 }
 
+/** The least time between two reads of the cost for thread changes: each is a read of the whole thread. */
+const COST_READ_GAP_MS = 5000
+
+/** Reads at once after a quiet time, else once at the end of the gap, so the last change is always covered. */
+function spacedReads(read: () => Promise<void>) {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let readAgain = false
+  const stop = (): void => {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+    readAgain = false
+  }
+  const now = (): void => {
+    stop()
+    timer = setTimeout(() => {
+      timer = null
+      if (readAgain) now()
+    }, COST_READ_GAP_MS)
+    void read()
+  }
+  const soon = (): void => {
+    if (timer === null) now()
+    else readAgain = true
+  }
+  return { now, soon, stop }
+}
+
 export function useMockLiveEdit(mockId: string, deps: MockLiveEditDeps): MockLiveEdit {
   const { t } = useI18n()
   const remembered = memory(mockId)
+  const cost = spacedReads(() => deps.readCost())
   const state = shallowRef<LiveState>(LIVE_OFF)
   const mounted = ref(false)
   const requestId = ref<string | null>(null)
@@ -142,6 +170,7 @@ export function useMockLiveEdit(mockId: string, deps: MockLiveEditDeps): MockLiv
   const turnOff = (): void => {
     generation += 1
     remembered.clear()
+    cost.stop()
     dispatch({ type: 'turnedOff' })
   }
 
@@ -154,7 +183,7 @@ export function useMockLiveEdit(mockId: string, deps: MockLiveEditDeps): MockLiv
   const turnOn = (): void => {
     turnedOff.value = false
     dispatch({ type: 'turnedOn', sendInFlight: inFlight })
-    void deps.readCost()
+    cost.now()
   }
 
   const toggle = (value: boolean): void => {
@@ -183,7 +212,7 @@ export function useMockLiveEdit(mockId: string, deps: MockLiveEditDeps): MockLiv
     // A read that takes the switch away must not send first.
     if (state.value.on && !available.value) lose()
     dispatch({ type: 'threadChanged', turnOpen: mock.threadTurnOpen ?? false, unsent: unsent() })
-    if (state.value.on) void deps.readCost()
+    if (state.value.on) cost.soon()
   }, { immediate: true })
 
   // The list changes only when a read of it succeeded.
@@ -193,7 +222,10 @@ export function useMockLiveEdit(mockId: string, deps: MockLiveEditDeps): MockLiv
   })
 
   onMounted(() => { mounted.value = true })
-  onBeforeUnmount(() => { disposed = true })
+  onBeforeUnmount(() => {
+    disposed = true
+    cost.stop()
+  })
 
   return {
     available,

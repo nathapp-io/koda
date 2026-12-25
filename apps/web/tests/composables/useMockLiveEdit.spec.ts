@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, test } from '@jest/globals'
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { nextTick, ref, shallowRef } from 'vue'
 import { loadSourceModule, mountSetup, webFile } from '../helpers/mount-sfc'
 import { enI18n } from '../helpers/fleet-harness'
@@ -471,13 +471,71 @@ describe('useMockLiveEdit', () => {
     expect(live.turnedOff.value).toBe(false)
   })
 
-  test('reads the cost after each thread change only while on', async () => {
-    const { live, readCost, reread } = await setup()
-    await reread()
-    expect(readCost).not.toHaveBeenCalled()
-    live.toggle(true)
-    await reread()
-    await reread()
-    expect(readCost).toHaveBeenCalledTimes(3)
+  describe('the cost', () => {
+    const GAP_MS = 5000
+    // `flush` runs on setImmediate.
+    beforeEach(() => { jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] }) })
+    afterEach(() => { jest.useRealTimers() })
+
+    test('is not read while off', async () => {
+      const { readCost, reread } = await setup()
+      await reread()
+      jest.advanceTimersByTime(GAP_MS)
+      expect(readCost).not.toHaveBeenCalled()
+    })
+
+    test('is read once for the thread changes that come close together, after the last of them', async () => {
+      const { live, readCost, reread } = await setup()
+      live.toggle(true)
+      expect(readCost).toHaveBeenCalledTimes(1)
+      await reread()
+      await reread()
+      await reread()
+      expect(readCost).toHaveBeenCalledTimes(1)
+      jest.advanceTimersByTime(GAP_MS)
+      expect(readCost).toHaveBeenCalledTimes(2)
+      jest.advanceTimersByTime(GAP_MS * 3)
+      expect(readCost).toHaveBeenCalledTimes(2)
+    })
+
+    test('keeps being read during a long run of thread changes', async () => {
+      const { live, readCost, reread } = await setup()
+      live.toggle(true)
+      for (let i = 0; i < 10; i += 1) {
+        await reread()
+        jest.advanceTimersByTime(GAP_MS / 5)
+      }
+      expect(readCost).toHaveBeenCalledTimes(3)
+    })
+
+    test('is read at once for a thread change after a quiet time', async () => {
+      const { live, readCost, reread } = await setup()
+      live.toggle(true)
+      jest.advanceTimersByTime(GAP_MS)
+      expect(readCost).toHaveBeenCalledTimes(1)
+      await reread()
+      expect(readCost).toHaveBeenCalledTimes(2)
+    })
+
+    test('is not read any more once turned off, and at once when turned on again', async () => {
+      const { live, readCost, reread } = await setup()
+      live.toggle(true)
+      await reread()
+      live.toggle(false)
+      jest.advanceTimersByTime(GAP_MS * 2)
+      expect(readCost).toHaveBeenCalledTimes(1)
+      live.toggle(true)
+      expect(readCost).toHaveBeenCalledTimes(2)
+    })
+
+    test('is not read after the page was left', async () => {
+      const { live, readCost, reread } = await setup()
+      live.toggle(true)
+      await reread()
+      app?.unmount()
+      app = null
+      jest.advanceTimersByTime(GAP_MS * 2)
+      expect(readCost).toHaveBeenCalledTimes(1)
+    })
   })
 })
