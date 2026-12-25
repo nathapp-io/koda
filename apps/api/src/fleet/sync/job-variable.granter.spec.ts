@@ -61,7 +61,7 @@ function harness(jobs: FleetJobRecord[] = [record()]) {
   });
   const granter = new JobVariableGranter(repo, fence, tx, reader, recorder, activity);
   const ask = (requests = [{ jobId: 'j1', leaseEpoch: lease }], enabled = true) =>
-    granter.grant('runner1', requests, now, enabled);
+    granter.grant('runner1', requests, enabled);
   return { calls, repo, runner, runners, fence, reader, recorder, activity, ask };
 }
 

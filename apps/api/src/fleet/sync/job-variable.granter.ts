@@ -18,7 +18,6 @@ export interface JobVariableOutcome {
   unknownJobIds: string[];
 }
 
-
 interface Admission {
   eligible: FleetJobRecord[];
   jobVariableErrors: JobVariableError[];
@@ -53,7 +52,6 @@ export class JobVariableGranter {
   async grant(
     runnerId: string,
     requests: readonly JobVariableRequest[],
-    _now: Date,
     runnerEnabled: boolean,
   ): Promise<JobVariableOutcome> {
     if (requests.length === 0) return { jobVariables: [], jobVariableErrors: [], unknownJobIds: [] };

@@ -35,6 +35,23 @@ type ValueRead =
 /** How many values are read from the stores at once. */
 const READ_CONCURRENCY = 8;
 
+/**
+ * The most one resolution may take, both passes together. It runs inside a runner's sync request, so a slow
+ * store must not hold up that runner's other answers.
+ */
+const RESOLVE_BUDGET_MS = 15_000;
+
+/** How far one resolution got: whether its time is spent, and how many values it still has to read. */
+interface Budget {
+  expired: boolean;
+  unread: number;
+}
+
+/** A listed row was gone or had changed when it was read, so another row may now apply to its name. */
+const OUTDATED = 'outdated';
+
+const UNAVAILABLE: JobVariableResolution = { ok: false, reason: 'store_unavailable' };
+
 /** Which of two rows of one name wins: the narrower scope. */
 const PRECEDENCE: Readonly<Record<SecretScope, number>> = { GLOBAL: 0, PROJECT: 1, REPO: 2 };
 
@@ -73,8 +90,44 @@ export class JobVariableReader {
     @Inject(SECRET_STORE_REGISTRY) private readonly registry: SecretStoreRegistry,
   ) {}
 
-  /** Every variable of the scope or none: one value that cannot be read fails the whole resolution. */
+  /**
+   * Every variable of the scope or none: one value that cannot be read fails the whole resolution, and so does
+   * running out of time. Reads in flight by then are left to finish and their results discarded.
+   */
   async resolve(scope: JobVariableScope): Promise<JobVariableResolution> {
+    const budget: Budget = { expired: false, unread: 0 };
+    let timer: NodeJS.Timeout | undefined;
+    const spent = new Promise<JobVariableResolution>((settle) => {
+      timer = setTimeout(() => {
+        budget.expired = true;
+        this.logger.warn(`job variables not resolved: out of time with ${budget.unread} variables not read`);
+        settle(UNAVAILABLE);
+      }, RESOLVE_BUDGET_MS);
+    });
+    try {
+      return await Promise.race([this.resolveWithin(scope, budget), spent]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Precedence is applied to the listed rows before any value is read, so a row that goes meanwhile may uncover
+   * another of its name: the scope is listed and read once more, and only once.
+   */
+  private async resolveWithin(scope: JobVariableScope, budget: Budget): Promise<JobVariableResolution> {
+    const first = await this.resolvePass(scope, budget);
+    if (first !== OUTDATED) return first;
+    const second = await this.resolvePass(scope, budget);
+    if (second !== OUTDATED) return second;
+    this.logger.warn('job variables not resolved: secrets changed during both reads');
+    return UNAVAILABLE;
+  }
+
+  private async resolvePass(
+    scope: JobVariableScope,
+    budget: Budget,
+  ): Promise<JobVariableResolution | typeof OUTDATED> {
     const listed = await this.repository.listDeliverable(scope);
     // A read cut off at its bound may miss rows, so it is never answered as a list.
     if (listed.length >= DELIVERABLE_ROWS_MAX) return { ok: false, reason: 'limit_exceeded' };
@@ -82,19 +135,30 @@ export class JobVariableReader {
     const rows = pickByName(listed.filter((row) => this.hasUsableName(row)));
     if (rows.length > JOB_VARIABLE_LIMITS.perJob) return { ok: false, reason: 'limit_exceeded' };
 
+    budget.unread = rows.length;
     const variables: ResolvedJobVariable[] = [];
     for (let start = 0; start < rows.length; start += READ_CONCURRENCY) {
+      // The answer has already been given: nothing more is read for it.
+      if (budget.expired) return UNAVAILABLE;
       const batch = rows.slice(start, start + READ_CONCURRENCY);
-      const reads = await Promise.all(batch.map((row) => this.readValue(row, scope)));
+      const reads = await Promise.all(
+        batch.map(async (row) => {
+          const read = await this.readValue(row, scope);
+          if (read.kind === 'value') budget.unread -= 1;
+          return read;
+        }),
+      );
+      if (budget.expired) return UNAVAILABLE;
       for (const read of reads) {
         if (read.kind === 'failed') {
           this.logger.warn(
             `job variables not resolved: secret ${read.secretId} on store ${read.storeId}: ${read.detail}`,
           );
-          return { ok: false, reason: 'store_unavailable' };
+          return UNAVAILABLE;
         }
         if (read.kind === 'value') variables.push(read.variable);
       }
+      if (reads.some((read) => read.kind === 'dropped')) return OUTDATED;
     }
 
     const bytes = variables.reduce((total, variable) => total + Buffer.byteLength(variable.value, 'utf8'), 0);

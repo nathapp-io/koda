@@ -178,7 +178,7 @@ export class SyncService {
 
     const tokens = await this.grantTokens(runnerId, req.tokenRequests, now, seen.enabled);
     const provider = await this.grantProviderKeys(runnerId, req.providerRequests ?? [], now, seen.enabled);
-    const variables = await this.grantJobVariables(runnerId, req.variableRequests ?? [], now, seen.enabled);
+    const variables = await this.grantJobVariables(runnerId, req.variableRequests ?? [], seen.enabled);
     let commands = await this.deliver(runnerId, now);
     let reservation: { capacity: number } | { retryInMs: number } | undefined;
     // Review L1: only a runner that reports an idle session gets the release hint. An older runner sends no count and
@@ -322,12 +322,11 @@ export class SyncService {
   private async grantJobVariables(
     runnerId: string,
     requests: readonly JobVariableRequest[],
-    now: Date,
     enabled: boolean,
   ): Promise<JobVariableOutcome> {
     if (requests.length === 0) return { jobVariables: [], jobVariableErrors: [], unknownJobIds: [] };
     try {
-      return await this.variableGranter.grant(runnerId, requests, now, enabled);
+      return await this.variableGranter.grant(runnerId, requests, enabled);
     } catch (error) {
       this.logger.error(`Sync: job variables for runner ${runnerId} failed: ${error instanceof Error ? error.name : 'unknown'}`);
       const jobIds = [...new Set(requests.map((req) => req.jobId))];

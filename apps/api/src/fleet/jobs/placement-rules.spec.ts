@@ -820,9 +820,29 @@ describe('job variables placement misfit', () => {
     expect(misfit(judged(command), incapable)).not.toBe('job_variables');
   });
 
-  it('is named after the command capability and before the profile rules', () => {
+  it('is named after the command capability', () => {
     expect(misfit(judged('AGENT'), runner())).toBe('agents_run');
-    expect(misfit(judged('RUN'), runner({ capabilities: caps({ credentials: [] }) }))).toBe('job_variables');
+  });
+
+  const oldRunner = (over: Partial<RunnerCapabilities>) => runner({ capabilities: caps(over) });
+
+  it.each<[string, Partial<RunnerCapabilities>, Partial<PlacementJob>]>([
+    ['approvals_relay', {}, { bashMode: 'gated' }],
+    ['protocol', { nax: { version: '0.83.0', protocols: [] } }, {}],
+    ['provider_missing', { credentials: [] }, {}],
+    ['sandbox', { sandbox: { available: false, probedAt: NOW.toISOString() } }, {}],
+    ['tools', { tools: { git: false, gh: true, glab: true } }, {}],
+  ])('yields to the permanent misfit %s of a runner without the capability', (reason, over, jobOver) => {
+    const needing = withJobVariables(job(jobOver), holding);
+
+    expect(misfit(needing, oldRunner(over))).toBe(reason);
+  });
+
+  it.each<[string, Partial<RunnerCapabilities>]>([
+    ['provider_unavailable', { credentials: [cred({ available: false })] }],
+    ['interaction', { profiles: brokenFast }],
+  ])('is named before the recoverable misfit %s', (_reason, over) => {
+    expect(misfit(judged('RUN'), oldRunner(over))).toBe('job_variables');
   });
 
   it('is recoverable and listed for the dashboard', () => {

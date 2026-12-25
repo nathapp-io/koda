@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { BudgetGate } from '../budgets/budget-gate';
-import { takesJobVariables } from '../common/job-variable-commands';
+import { jobVariableScopesOf } from '../common/job-variable-commands';
 import { JobVariableReader } from '../secrets/job-variable.reader';
 import { QUEUED_SCAN_LIMIT, toLoads } from '../jobs/placement-rules';
 import { ProviderCredentialsService } from '../provider-credentials/provider-credentials.service';
@@ -81,9 +81,7 @@ export class FleetDashboardService {
     runners: readonly DashboardRunnerRow[],
   ): Promise<{ jobVariableScopes?: ReadonlySet<string> }> {
     if (runners.every((runner) => runner.capabilities === null || runner.capabilities.jobVariables === true)) return {};
-    const scopes = new Map(queued
-      .filter((job) => takesJobVariables(job.command))
-      .map(({ projectId, repoId }) => [providerScopeLookupKey({ projectId, repoId }), { projectId, repoId }] as const));
+    const scopes = jobVariableScopesOf(queued);
     if (scopes.size === 0) return {};
     return { jobVariableScopes: await this.jobVariables.hasAny([...scopes.values()]) };
   }

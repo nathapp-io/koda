@@ -314,7 +314,7 @@ describe('sync job variable requests', () => {
     const response = await h.sync([], { variableRequests });
 
     expect(response).toMatchObject(outcome);
-    expect(h.granter.grant).toHaveBeenCalledExactlyOnceWith('runner1', variableRequests, expect.any(Date), true);
+    expect(h.granter.grant).toHaveBeenCalledExactlyOnceWith('runner1', variableRequests, true);
     expect(h.notifier.wait).not.toHaveBeenCalled();
   });
 

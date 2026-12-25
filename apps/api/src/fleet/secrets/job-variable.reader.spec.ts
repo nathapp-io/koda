@@ -177,13 +177,98 @@ describe('JobVariableReader', () => {
   ])('drops a variable whose value is absent because it was %s meanwhile', async (_change, changed) => {
     const gone = row({ id: 'changed', name: 'GONE' });
     const kept = row({ name: 'KEPT' });
-    const { reader, store, current } = setup([gone, kept]);
+    const { reader, store, current, repository } = setup([gone, kept]);
     await store.put(kept.storeKey, 'kept-value');
+    repository.listDeliverable.mockResolvedValueOnce([gone, kept]).mockResolvedValue([kept]);
     if (changed) current.set(gone.id, changed);
     else current.delete(gone.id);
 
     expect((await resolved(reader)).map((variable) => variable.name)).toEqual(['KEPT']);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('answers the PROJECT value when a REPO override of the name is removed during the read', async () => {
+    const override = row({ id: 'override', scope: 'REPO', name: 'API_KEY' });
+    const fallback = row({ id: 'fallback', scope: 'PROJECT', name: 'API_KEY' });
+    const { reader, store, current, repository } = setup([override, fallback]);
+    await store.put(fallback.storeKey, 'project-value');
+    current.delete(override.id);
+    repository.listDeliverable.mockResolvedValueOnce([override, fallback]).mockResolvedValue([fallback]);
+
+    expect((await resolved(reader)).map(({ secretId, value }) => [secretId, value])).toEqual([['fallback', 'project-value']]);
+    expect(repository.listDeliverable).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers store_unavailable when a second pass also has to drop a variable', async () => {
+    const first = row({ id: 'first', name: 'API_KEY' });
+    const second = row({ id: 'second', name: 'API_KEY' });
+    const { reader, current, repository } = setup([first]);
+    current.clear();
+    repository.listDeliverable.mockResolvedValueOnce([first]).mockResolvedValue([second]);
+
+    expect(await reader.resolve(SCOPE)).toEqual({ ok: false, reason: 'store_unavailable' });
+    expect(repository.listDeliverable).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  describe('time budget', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('answers store_unavailable after 15 seconds, with one warning that counts the unread variables', async () => {
+      const rows = Array.from({ length: 10 }, () => row());
+      const { reader, store } = setup(rows);
+      let reads = 0;
+      vi.spyOn(store, 'get').mockImplementation(() => {
+        reads += 1;
+        return reads <= 8 ? Promise.resolve(SENTINEL) : new Promise<string>(() => undefined);
+      });
+      let answer: unknown;
+      void reader.resolve(SCOPE).then((resolution) => {
+        answer = resolution;
+      });
+
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(answer).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(answer).toEqual({ ok: false, reason: 'store_unavailable' });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0])).toContain('2 variables not read');
+      expect(logLines()).not.toContain(SENTINEL);
+    });
+
+    it('starts no further read once the budget is spent, and discards what arrives late', async () => {
+      const rows = Array.from({ length: 20 }, () => row());
+      const { reader, store } = setup(rows);
+      const release: Array<() => void> = [];
+      const get = vi.spyOn(store, 'get').mockImplementation(
+        () => new Promise<string>((resolve) => release.push(() => resolve(SENTINEL))),
+      );
+      const pending = reader.resolve(SCOPE);
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      release.forEach((done) => done());
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await pending).toEqual({ ok: false, reason: 'store_unavailable' });
+      expect(get).toHaveBeenCalledTimes(8);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0])).toContain('20 variables not read');
+    });
+
+    it('leaves no timer behind a resolution that answers in time', async () => {
+      const { reader, fill } = setup([row()]);
+      await fill();
+
+      await resolved(reader);
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it.each(['locked', 'unreachable', 'denied'] as const)(

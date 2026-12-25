@@ -24,7 +24,7 @@ import { canAttachThreadMcp, withThreadMcp } from './thread-mcp-assign';
 import type { RunnerCapabilities } from '../common/protocol';
 import { ProviderCredentialsService } from '../provider-credentials/provider-credentials.service';
 import { providerScopeLookupKey, type ProviderLookupScope } from '../provider-credentials/provider-credential.domain';
-import { takesJobVariables } from '../common/job-variable-commands';
+import { jobVariableScopesOf } from '../common/job-variable-commands';
 import { JobVariableReader } from '../secrets/job-variable.reader';
 import { RunnerNotifier } from './runner-notifier';
 import {
@@ -162,10 +162,7 @@ export class PlacementService {
     memo: PassMemo,
   ): Promise<void> {
     if (candidates.every((candidate) => candidate.capabilities.jobVariables === true)) return;
-    const unread = new Map(jobs
-      .filter((job) => takesJobVariables(job.command))
-      .map(({ projectId, repoId }) => [providerScopeLookupKey({ projectId, repoId }), { projectId, repoId }] as const)
-      .filter(([key]) => !memo.variablesRead.has(key)));
+    const unread = new Map([...jobVariableScopesOf(jobs)].filter(([key]) => !memo.variablesRead.has(key)));
     if (unread.size === 0) return;
     const held = await this.jobVariables.hasAny([...unread.values()]);
     for (const key of unread.keys()) memo.variablesRead.add(key);

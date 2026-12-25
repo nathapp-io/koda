@@ -144,8 +144,17 @@ function capabilityMisfit(job: PlacementJob, caps: RunnerCapabilities): MisfitRe
     if (caps.agentsRun !== true) return 'agents_run';
     if (job.needsBuiltinExplore && caps.builtinExplore !== true) return 'builtin_explore';
   }
-  // Recoverable: a runner that predates job variables never asks for them; an upgrade clears it.
-  if (job.needsJobVariables && caps.jobVariables !== true) return 'job_variables';
+  const misfit = hostingMisfit(job, caps);
+  // Recoverable: a runner that predates job variables never asks for them; an upgrade clears it. It is not named
+  // over a permanent misfit, which would queue a pinned job on a runner that can never run it.
+  if (job.needsJobVariables && caps.jobVariables !== true) {
+    return misfit !== null && PERMANENT_MISFITS.has(misfit) ? misfit : 'job_variables';
+  }
+  return misfit;
+}
+
+/** What the runner's machine lacks to run the job at all: relay, profiles, interaction and tools. */
+function hostingMisfit(job: PlacementJob, caps: RunnerCapabilities): MisfitReason | null {
   // Fleet S3 D470: a config job runs no agent, so only the S3 capability and the forge tools matter.
   if (isConfigKind(job.command)) return caps.configJobs === true ? toolsMisfit(job, caps) : 'config_jobs';
   // Plan D270: a gated/escalate job on a runner without the relay would have every ask denied (A7), so never place it.
