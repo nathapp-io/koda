@@ -5139,6 +5139,7 @@
     "tableLabel": "Secrets",
     "add": "Add secret",
     "name": "Name",
+    "nameHint": "Letters, digits and underscores; cannot start with a digit.",
     "level": "Level",
     "levels": {
       "LOW": "Low",
@@ -5147,9 +5148,11 @@
     },
     "lowHint": "Agents and anyone who can read a job's logs may see this value.",
     "deliver": "Deliver to jobs as an environment variable",
-    "deliverHint": "Set on the job process for run, agent and fix jobs. Thread sessions do not receive it yet.",
+    "deliverHint": "Set on the job process for run, agent and fix jobs. Thread sessions do not receive it yet. Names that control tools, such as PATH or GITHUB_TOKEN, cannot be delivered.",
+    "deliveryReserved": "This usually means the name is reserved. Choose another name or untick delivery.",
     "value": "Value",
     "newValue": "New value",
+    "valueHint": "Line breaks are kept. The value is hidden as you type and cannot be read back later.",
     "repo": "Repository",
     "wholeProject": "Whole project",
     "delivery": "Delivery",
@@ -5172,6 +5175,16 @@
       "deliverOff": "Stop delivering to jobs",
       "move": "Move",
       "delete": "Delete"
+    },
+    "actionsColumn": "Actions",
+    "actionLabels": {
+      "rotate": "Rotate {name}",
+      "enable": "Enable {name}",
+      "disable": "Disable {name}",
+      "deliverOn": "Deliver {name} to jobs",
+      "deliverOff": "Stop delivering {name} to jobs",
+      "move": "Move {name}",
+      "delete": "Delete {name}"
     },
     "form": {
       "addTitle": "Add a secret",

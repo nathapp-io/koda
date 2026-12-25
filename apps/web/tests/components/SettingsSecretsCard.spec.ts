@@ -4,7 +4,7 @@ import { defineComponent, h } from 'vue'
 import { readFileSync } from 'node:fs'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
-import { i18nStub, toastRecorder } from '../helpers/fleet-harness'
+import { enI18n, i18nStub, toastRecorder } from '../helpers/fleet-harness'
 import { globalPermissionsStub, projectPermissionsStub } from '../helpers/permission-nav'
 import { byId, check, click, secretUiStubs, select, settle, submit, type, valueOf, textOfId } from '../helpers/secrets-harness'
 import * as apiModule from '../../composables/useApi'
@@ -198,6 +198,65 @@ describe('the list', () => {
     await click(app, 'secret-delete-s4')
     await prove(app)
     expect(byId(app, 'secret-row-s1')).toBeDefined()
+    app.unmount()
+  })
+})
+
+describe('the low warning', () => {
+  test('sits under a list that holds a Low secret', async () => {
+    const app = await mountCard()
+    expect(textOfId(app, 'secrets-low-warning')).toBe('secrets.lowHint')
+    app.unmount()
+  })
+
+  test('is absent from a list with none', async () => {
+    get.mockResolvedValue(page([row({ level: 'STANDARD' })]))
+    const app = await mountCard()
+    expect(byId(app, 'secrets-low-warning')).toBeUndefined()
+    app.unmount()
+  })
+
+  test.each([
+    ['secret-rotate-s1', true],
+    ['secret-rotate-s2', false],
+  ])('%s shows it in the form: %s', async (id, shown) => {
+    const app = await mountCard()
+    await click(app, id)
+    expect(textOfId(app, 'secret-form').includes('secrets.lowHint')).toBe(shown)
+    app.unmount()
+  })
+})
+
+describe('row controls are named after their secret', () => {
+  const mountTable = async () => {
+    const app = mountSfc(webFile('components', 'secrets', 'SecretTable.vue'), {
+      props: { rows, repos, movable: true, canUpdate: true, canDelete: true, now: new Date() },
+      components: secretUiStubs(),
+      globals: { useI18n: () => enI18n() },
+    })
+    await settle()
+    return app
+  }
+
+  test.each([
+    ['secret-rotate-s1', 'Rotate NPM_TOKEN'],
+    ['secret-toggle-s1', 'Disable NPM_TOKEN'],
+    ['secret-toggle-s2', 'Enable DEPLOY_KEY'],
+    ['secret-delivery-s1', 'Deliver NPM_TOKEN to jobs'],
+    ['secret-delivery-s3', 'Stop delivering OLD_KEY to jobs'],
+    ['secret-move-trigger-s1', 'Move NPM_TOKEN'],
+    ['secret-delete-s1', 'Delete NPM_TOKEN'],
+  ])('%s is labelled %s', async (id, label) => {
+    const app = await mountTable()
+    expect(byId(app, id)?.props['aria-label']).toBe(label)
+    app.unmount()
+  })
+
+  test('the actions column has a header only a screen reader sees', async () => {
+    const app = await mountTable()
+    const header = byId(app, 'secrets-actions-header')
+    expect(header?.props.class).toBe('sr-only')
+    expect(textOfId(app, 'secrets-actions-header')).toBe('Actions')
     app.unmount()
   })
 })

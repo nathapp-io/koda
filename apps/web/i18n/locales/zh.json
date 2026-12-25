@@ -5138,6 +5138,7 @@
     "tableLabel": "机密列表",
     "add": "添加机密",
     "name": "名称",
+    "nameHint": "只能包含字母、数字和下划线，且不能以数字开头。",
     "level": "级别",
     "levels": {
       "LOW": "低",
@@ -5146,9 +5147,11 @@
     },
     "lowHint": "代理以及任何能读取任务日志的人都可能看到此值。",
     "deliver": "作为环境变量提供给任务",
-    "deliverHint": "在运行、代理和修复任务的进程中设置。会话线程目前还不会收到。",
+    "deliverHint": "在运行、代理和修复任务的进程中设置。会话线程目前还不会收到。控制工具行为的名称（如 PATH 或 GITHUB_TOKEN）不能提供给任务。",
+    "deliveryReserved": "这通常表示该名称为保留名称。请换一个名称，或取消勾选提供给任务。",
     "value": "值",
     "newValue": "新值",
+    "valueHint": "换行会保留。输入时值会被隐藏，之后无法读回。",
     "repo": "仓库",
     "wholeProject": "整个项目",
     "delivery": "提供方式",
@@ -5171,6 +5174,16 @@
       "deliverOff": "不再提供给任务",
       "move": "移动",
       "delete": "删除"
+    },
+    "actionsColumn": "操作",
+    "actionLabels": {
+      "rotate": "轮换 {name}",
+      "enable": "启用 {name}",
+      "disable": "停用 {name}",
+      "deliverOn": "将 {name} 提供给任务",
+      "deliverOff": "不再将 {name} 提供给任务",
+      "move": "移动 {name}",
+      "delete": "删除 {name}"
     },
     "form": {
       "addTitle": "添加机密",

@@ -29,10 +29,110 @@ async function fill(app: Mounted, name = 'NPM_TOKEN'): Promise<void> {
 }
 
 describe('SecretFormDialog', () => {
-  test('the value field is a password field that is not autofilled', async () => {
+  test('the value field is a masked textarea that nothing autofills or corrects', async () => {
     const app = await mountForm()
-    expect(byId(app, 'secret-form-value')?.props.type).toBe('password')
-    expect(byId(app, 'secret-form-value')?.props.autocomplete).toBe('new-password')
+    const field = byId(app, 'secret-form-value')
+    expect(field?.tag).toBe('textarea')
+    expect(field?.props.style).toEqual({ '-webkit-text-security': 'disc', 'text-security': 'disc' })
+    expect(field?.props).toMatchObject({
+      rows: '3', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false',
+      'data-1p-ignore': '', 'data-lpignore': 'true',
+    })
+    expect(String(field?.props.class)).toContain('resize-y')
+    expect(String(field?.props.class)).toContain('font-mono')
+    expect(app.text()).toContain('secrets.valueHint')
+    app.unmount()
+  })
+
+  /** Writes to the element itself and fires its own input handler, as a paste would. */
+  async function paste(app: Mounted, value: string): Promise<void> {
+    const field = byId(app, 'secret-form-value')
+    if (!field) throw new Error('no value field')
+    field.value = value
+    ;(field.props.onInput as (event: unknown) => void)({ target: field })
+    await settle()
+  }
+  const PEM = '-----BEGIN-----\nabc\ndef\n-----END-----\n'
+
+  test('a multi-line value is submitted exactly as it is when adding', async () => {
+    const app = await mountForm()
+    await type(app, 'secret-form-name', 'SSH_KEY')
+    await paste(app, PEM)
+    await submit(app)
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'SSH_KEY', level: 'LOW', value: PEM, deliveries: [] })
+    app.unmount()
+  })
+
+  test('a multi-line value is submitted exactly as it is when rotating', async () => {
+    const app = await mountForm({ mode: 'rotate', name: 'SSH_KEY' })
+    await paste(app, PEM)
+    await submit(app)
+    expect(onSubmit).toHaveBeenCalledWith({ value: PEM })
+    app.unmount()
+  })
+
+  test('says the name rules under the name and which names cannot be delivered', async () => {
+    const app = await mountForm()
+    expect(app.text()).toContain('secrets.nameHint')
+    expect(app.text()).toContain('secrets.deliverHint')
+    app.unmount()
+  })
+
+  test.each([
+    ['a refused delivery with the box ticked', 'deliveries', true, true],
+    ['a refused delivery with the box not ticked', 'deliveries', false, false],
+    ['a refused name', 'name', true, false],
+  ])('%s: the reserved-name advice', async (_case, field, ticked, shown) => {
+    const app = await mountForm()
+    await check(app, 'secret-form-deliver', ticked)
+    app.setProps({ error: { field, message: 'bad thing' } })
+    await settle()
+    expect(byId(app, 'secret-form-delivery-reserved') !== undefined).toBe(shown)
+    if (shown) {
+      expect(textOfId(app, 'secret-form-delivery-reserved')).toBe('secrets.deliveryReserved')
+      expect(textOfId(app, 'secret-form-deliveries-error')).toBe('bad thing')
+    }
+    app.unmount()
+  })
+
+  test.each([
+    ['LOW', true],
+    ['STANDARD', false],
+  ])('rotating a %s secret shows the low warning: %s', async (rotatingLevel, shown) => {
+    const app = await mountForm({ mode: 'rotate', name: 'NPM_TOKEN', rotatingLevel })
+    expect(app.text().includes('secrets.lowHint')).toBe(shown)
+    expect(String(byId(app, 'secret-form-value')?.props['aria-describedby']).split(' ').includes('secret-level-hint')).toBe(shown)
+    app.unmount()
+  })
+
+  test('every hint is tied to its field, and nothing is marked invalid without an error', async () => {
+    const app = await mountForm({ repos: [{ id: 'r1', label: 'acme/app' }] })
+    const described = (id: string) => byId(app, id)?.props['aria-describedby']
+    expect(described('secret-form-name')).toBe('secret-name-hint')
+    expect(described('secret-form-value')).toBe('secret-value-hint')
+    expect(described('secret-form-level')).toBe('secret-level-hint')
+    expect(described('secret-form-deliver')).toBe('secret-deliver-hint')
+    for (const id of ['secret-form-name', 'secret-form-value', 'secret-form-level', 'secret-form-deliver']) {
+      expect([id, byId(app, id)?.props['aria-invalid']]).toEqual([id, undefined])
+    }
+    for (const id of ['secret-name-hint', 'secret-value-hint', 'secret-level-hint', 'secret-deliver-hint']) {
+      expect([id, app.one(`[id="${id}"]`) !== undefined]).toEqual([id, true])
+    }
+    app.unmount()
+  })
+
+  test.each([
+    ['name', 'secret-form-name', 'secret-name-hint secret-name-error'],
+    ['value', 'secret-form-value', 'secret-value-hint secret-value-error'],
+    ['level', 'secret-form-level', 'secret-level-hint secret-level-error'],
+    ['deliveries', 'secret-form-deliver', 'secret-deliver-hint secret-deliveries-error'],
+    ['repoId', 'secret-form-repo-trigger', 'secret-repo-error'],
+  ])('an error on %s is tied to its field', async (field, id, described) => {
+    const app = await mountForm({ repos: [{ id: 'r1', label: 'acme/app' }], error: { field, message: 'bad thing' } })
+    expect(byId(app, id)?.props['aria-invalid']).toBe('true')
+    expect(byId(app, id)?.props['aria-describedby']).toBe(described)
+    const errors = app.find(`[id="${described.split(' ').pop()}"]`)
+    expect(errors.map((node) => app.textOf(node))).toEqual(['bad thing'])
     app.unmount()
   })
 

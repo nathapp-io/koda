@@ -14,6 +14,8 @@ const props = defineProps<{
   mode: 'add' | 'rotate'
   /** The secret being rotated. */
   name?: string
+  /** Its level: a Low secret is warned about on rotation too. */
+  rotatingLevel?: SecretLevel
   /** A project's repo choices; none hides the choice. */
   repos: ReadonlyArray<{ id: string; label: string }>
   /** The API's refusal of the last write. */
@@ -58,6 +60,14 @@ function errorOf(field: SecretFormField): string {
   if (field === 'value' && valueError.value) return valueError.value
   return props.error?.field === field ? props.error.message : ''
 }
+
+const showsLowHint = computed(() => (adding.value ? level.value : props.rotatingLevel) === 'LOW')
+/** The name rules are the API's; this only points from a refused delivery back to the name. */
+const reservedAdvice = computed(() => deliver.value && props.error?.field === 'deliveries')
+
+const describedBy = (...ids: Array<string | false>): string | undefined => ids.filter(Boolean).join(' ') || undefined
+const invalid = (field: SecretFormField): 'true' | undefined => (errorOf(field) ? 'true' : undefined)
+const errorId = (field: SecretFormField, id: string): string | false => errorOf(field) !== '' && id
 
 function chooseLevel(next: SecretLevel): void {
   level.value = next
@@ -106,15 +116,30 @@ onBeforeUnmount(() => { value.value = '' })
         <div class="space-y-2">
           <template v-if="adding">
             <Label for="secret-name">{{ t('secrets.name') }}</Label>
-            <Input id="secret-name" :model-value="name" autocomplete="off" data-testid="secret-form-name" @update:model-value="(next: string) => { name = next; nameError = '' }" />
+            <Input
+              id="secret-name"
+              :model-value="name"
+              autocomplete="off"
+              :aria-invalid="invalid('name')"
+              :aria-describedby="describedBy('secret-name-hint', errorId('name', 'secret-name-error'))"
+              data-testid="secret-form-name"
+              @update:model-value="(next: string) => { name = next; nameError = '' }"
+            />
+            <p id="secret-name-hint" class="text-xs text-muted-foreground">{{ t('secrets.nameHint') }}</p>
           </template>
           <template v-else>
             <p class="text-sm font-medium">{{ t('secrets.name') }}</p>
             <p class="break-all font-mono text-sm" data-testid="secret-form-rotating">{{ props.name }}</p>
           </template>
-          <p v-if="errorOf('name') && shown.name" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-name-error">{{ errorOf('name') }}</p>
+          <p v-if="errorOf('name') && shown.name" id="secret-name-error" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-name-error">{{ errorOf('name') }}</p>
         </div>
-        <fieldset v-if="adding" class="space-y-2">
+        <fieldset
+          v-if="adding"
+          class="space-y-2"
+          :aria-invalid="invalid('level')"
+          :aria-describedby="describedBy(showsLowHint && 'secret-level-hint', errorId('level', 'secret-level-error'))"
+          data-testid="secret-form-level"
+        >
           <legend class="mb-2 text-sm font-medium">{{ t('secrets.level') }}</legend>
           <div class="flex flex-wrap gap-2">
             <Button
@@ -129,32 +154,66 @@ onBeforeUnmount(() => { value.value = '' })
               {{ t(`secrets.levels.${option}`) }}
             </Button>
           </div>
-          <p v-if="level === 'LOW'" class="text-xs text-muted-foreground">{{ t('secrets.lowHint') }}</p>
-          <p v-if="errorOf('level')" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-level-error">{{ errorOf('level') }}</p>
+          <p v-if="showsLowHint" id="secret-level-hint" class="text-xs text-muted-foreground">{{ t('secrets.lowHint') }}</p>
+          <p v-if="errorOf('level')" id="secret-level-error" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-level-error">{{ errorOf('level') }}</p>
         </fieldset>
         <div class="space-y-2">
           <Label for="secret-value">{{ adding ? t('secrets.value') : t('secrets.newValue') }}</Label>
-          <Input id="secret-value" :model-value="value" type="password" autocomplete="new-password" data-testid="secret-form-value" @update:model-value="(next: string) => { value = next; valueError = '' }" />
-          <p v-if="errorOf('value')" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-value-error">{{ errorOf('value') }}</p>
+          <!-- A textarea keeps a key's or certificate's line breaks, which a single-line input drops; it is masked by style. -->
+          <textarea
+            id="secret-value"
+            :value="value"
+            rows="3"
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            data-1p-ignore
+            data-lpignore="true"
+            style="-webkit-text-security: disc; text-security: disc"
+            class="flex w-full resize-y rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            :aria-invalid="invalid('value')"
+            :aria-describedby="describedBy('secret-value-hint', !adding && showsLowHint && 'secret-level-hint', errorId('value', 'secret-value-error'))"
+            data-testid="secret-form-value"
+            @input="value = ($event.target as HTMLTextAreaElement).value; valueError = ''"
+          />
+          <p id="secret-value-hint" class="text-xs text-muted-foreground">{{ t('secrets.valueHint') }}</p>
+          <p v-if="!adding && showsLowHint" id="secret-level-hint" class="text-xs text-muted-foreground">{{ t('secrets.lowHint') }}</p>
+          <p v-if="errorOf('value')" id="secret-value-error" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-value-error">{{ errorOf('value') }}</p>
         </div>
         <div v-if="adding && canDeliver" class="space-y-1">
           <label class="flex items-center gap-2 text-sm">
-            <input type="checkbox" :checked="deliver" data-testid="secret-form-deliver" @change="deliver = ($event.target as HTMLInputElement).checked">
+            <input
+              type="checkbox"
+              :checked="deliver"
+              :aria-invalid="invalid('deliveries')"
+              :aria-describedby="describedBy('secret-deliver-hint', errorId('deliveries', 'secret-deliveries-error'), reservedAdvice && 'secret-delivery-reserved')"
+              data-testid="secret-form-deliver"
+              @change="deliver = ($event.target as HTMLInputElement).checked"
+            >
             {{ t('secrets.deliver') }}
           </label>
-          <p class="text-xs text-muted-foreground">{{ t('secrets.deliverHint') }}</p>
-          <p v-if="errorOf('deliveries')" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-deliveries-error">{{ errorOf('deliveries') }}</p>
+          <p id="secret-deliver-hint" class="text-xs text-muted-foreground">{{ t('secrets.deliverHint') }}</p>
+          <p v-if="errorOf('deliveries')" id="secret-deliveries-error" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-deliveries-error">{{ errorOf('deliveries') }}</p>
+          <p v-if="reservedAdvice" id="secret-delivery-reserved" class="text-sm text-status-rejected" data-testid="secret-form-delivery-reserved">{{ t('secrets.deliveryReserved') }}</p>
         </div>
         <div v-if="adding && hasRepos" class="space-y-2">
           <Label id="secret-repo-label">{{ t('secrets.repo') }}</Label>
           <Select :model-value="repo" data-testid="secret-form-repo" @update:model-value="(next: string) => { repo = next }">
-            <SelectTrigger aria-labelledby="secret-repo-label"><SelectValue /></SelectTrigger>
+            <SelectTrigger
+              aria-labelledby="secret-repo-label"
+              :aria-invalid="invalid('repoId')"
+              :aria-describedby="describedBy(errorId('repoId', 'secret-repo-error'))"
+              data-testid="secret-form-repo-trigger"
+            >
+              <SelectValue />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem :value="PROJECT_CHOICE">{{ t('secrets.wholeProject') }}</SelectItem>
               <SelectItem v-for="option in repos" :key="option.id" :value="option.id">{{ option.label }}</SelectItem>
             </SelectContent>
           </Select>
-          <p v-if="errorOf('repoId')" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-repoId-error">{{ errorOf('repoId') }}</p>
+          <p v-if="errorOf('repoId')" id="secret-repo-error" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-repoId-error">{{ errorOf('repoId') }}</p>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" :disabled="locked" data-testid="secret-form-cancel" @click="close">{{ t('common.cancel') }}</Button>

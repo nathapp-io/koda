@@ -240,6 +240,7 @@ async function confirmDelete(row: SecretRow): Promise<void> {
       v-if="form"
       :mode="form.mode"
       :name="form.mode === 'rotate' ? form.row.name : undefined"
+      :rotating-level="form.mode === 'rotate' ? form.row.level : undefined"
       :repos="repos ?? []"
       :error="formError"
       :locked="asking !== null"
