@@ -15,6 +15,7 @@ import { notificationsConfig } from './notifications.config';
 import { emailConfig } from './email.config';
 import { providerCredentialsConfig } from './provider-credentials.config';
 import { twoFactorConfig } from './two-factor.config';
+import { secretStoresConfig } from './secret-stores.config';
 import { validate } from './env.validation';
 
 /**
@@ -39,6 +40,7 @@ export const APP_CONFIG_LOAD = [
   notificationsConfig,
   emailConfig,
   providerCredentialsConfig,
+  secretStoresConfig,
   twoFactorConfig,
   ServerSecurityConfig,
 ];
