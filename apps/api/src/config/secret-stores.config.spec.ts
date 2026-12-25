@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { restoreEnvAfterEach } from '../common/test-helpers/restore-env';
 import { parseSecretStoresConfig, SECRET_STORES_CFG, secretStoresConfig } from './secret-stores.config';
 
@@ -114,6 +114,14 @@ describe('parseSecretStoresConfig', () => {
 
     it('binding keys are lower case in JSON and upper case in the result', () => {
       expect(parseInline(DOCUMENT).bindings).toEqual({ LOW: 'bao', STANDARD: 'bao' });
+    });
+
+    it('the example file parses', () => {
+      const example = resolve(__dirname, '../../../../docs/deployment/openbao/secret-stores.example.json');
+      const config = parseSecretStoresConfig({ [FILE]: example }, (path) => readFileSync(path, 'utf8'));
+
+      expect(Object.keys(config.stores)).toEqual(['openbao']);
+      expect(config.bindings).toEqual({ LOW: 'openbao', STANDARD: 'openbao' });
     });
 
     it('keeps the optional fields only when given', () => {

@@ -1,0 +1,409 @@
+# Secret store on OpenBao
+
+koda keeps the values of its secrets in an external secret store. This guide sets up one [OpenBao](https://openbao.org/)
+server on the same host as koda, ready for the `low` and `standard` levels.
+
+Written for OpenBao **2.7.4**. Every path, address and token below is a placeholder; use your own.
+
+Files that go with this guide, in [`docs/deployment/openbao/`](../deployment/openbao/):
+
+| File | What it is |
+|---|---|
+| `openbao.hcl` | Server configuration |
+| `koda-everyday-policy.hcl` | The policy of koda's token |
+| `secret-stores.example.json` | koda's store configuration |
+
+## What protects what
+
+| Item | What it protects | Where it belongs |
+|---|---|---|
+| Seal key file | The everyday area: with it and a copy of the storage, anyone can read those values | On the server, mode 0600, service user only, plus one offline copy. **Never beside a snapshot** |
+| Recovery keys | The right to make a new root token | Offline, split between people or places, apart from every backup |
+| Production unseal keys | The production area, which stays sealed | Offline, apart from the seal key and every backup |
+| Break-glass password | The other half of making a new root token | A password manager, apart from the recovery keys |
+| koda's token | Reading and writing values in the everyday area | A file only the koda API can read |
+
+Recovery keys cannot replace the seal key. If the seal key file is lost and there is no copy, the stored values are
+gone, including those in every snapshot.
+
+## What koda does and does not do
+
+- koda's database holds a secret's name, level, scope, delivery choices and the key the value is filed under. It never
+  holds the value, and **koda never shows a value** to anyone, in any role. Values only go in.
+- Creating, rotating, changing and deleting a secret need a fresh proof of identity (passkey, two-factor or recovery
+  code, or password) from a signed-in person. These requests are limited like sign-in, to five a minute; more answer 429.
+- This version accepts values at the `low` and `standard` levels. The `high` level cannot be bound, so creating a
+  `high` secret answers 503.
+
+## 1. Install and pin the version
+
+Install OpenBao 2.7.4 from the [official downloads](https://openbao.org/downloads/) or your package manager, and hold
+the package at that version so an unrelated system update does not replace it (`apt-mark hold openbao`,
+`dnf versionlock`, or `brew pin openbao`).
+
+```bash
+bao version
+```
+
+The steps below assume a service user `openbao` and a systemd unit (or equivalent) that runs:
+
+```bash
+bao server -config=/etc/openbao/openbao.hcl
+```
+
+> Check against the OpenBao documentation for your version: the service user, unit name and default configuration
+> path that your package creates.
+
+The server keeps secrets in memory: disable swap for the service (`MemorySwapMax=0` in systemd) or encrypt it.
+
+## 2. Create the directories, certificate and seal key
+
+```bash
+sudo -s
+install -d -m 0755 /etc/openbao /etc/openbao/tls
+install -d -m 0700 -o openbao -g openbao /var/lib/openbao/data /var/log/openbao
+```
+
+The seal key is 32 random bytes:
+
+```bash
+( umask 077; openssl rand -out /etc/openbao/seal.key 32 )
+chown openbao:openbao /etc/openbao/seal.key
+chmod 0600 /etc/openbao/seal.key
+```
+
+Copy it once to offline storage that will never hold a snapshot.
+
+The certificate must name both `host.docker.internal` (how the koda API reaches the server) and `127.0.0.1` (how you
+do). A small private CA signs it:
+
+```bash
+cd /etc/openbao/tls
+
+openssl req -newkey rsa:4096 -nodes -subj "/CN=openbao-ca" -keyout ca.key -out ca.csr
+printf 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n' > ca.ext
+openssl x509 -req -in ca.csr -signkey ca.key -days 1825 -extfile ca.ext -out ca.crt
+
+openssl req -newkey rsa:4096 -nodes -subj "/CN=openbao" -keyout openbao.key -out openbao.csr
+printf 'subjectAltName=DNS:host.docker.internal,DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > openbao.ext
+openssl x509 -req -in openbao.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -extfile openbao.ext -out openbao.crt
+
+chmod 0600 ca.key openbao.key
+chown openbao:openbao openbao.key
+chmod 0644 ca.crt openbao.crt
+```
+
+Move `ca.key` off the server. Note the expiry dates: an expired certificate makes the store unreachable for koda.
+
+## 3. Configure and start
+
+Copy `openbao.hcl` to `/etc/openbao/openbao.hcl`. It sets one node with integrated storage, a TLS listener on
+`127.0.0.1:8200`, the `static` seal reading the key file, and a **file audit device** at
+`/var/log/openbao/audit.log`.
+
+On **Linux**, a container cannot reach the host's loopback address. Uncomment the second listener and set its address
+to the gateway of Docker's default bridge:
+
+```bash
+docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
+```
+
+That address exists only while Docker runs, so start OpenBao after Docker. Let only local containers reach the port
+(check your firewall). With Docker Desktop, keep the single loopback listener.
+
+```bash
+bao operator validate-config -config=/etc/openbao/openbao.hcl
+systemctl enable --now openbao
+
+export BAO_ADDR=https://127.0.0.1:8200
+export BAO_CACERT=/etc/openbao/tls/ca.crt
+bao status
+```
+
+## 4. Initialise and store the recovery keys
+
+```bash
+bao operator init -recovery-shares=5 -recovery-threshold=3
+```
+
+The output shows five recovery keys and the first root token, once. Write the recovery keys down offline, apart from
+any backup and from the seal key. Do not save the output to a file on the server.
+
+With the static seal the server unseals itself, now and after every restart.
+
+```bash
+bao status        # Sealed: false
+bao login         # paste the root token at the hidden prompt
+```
+
+## 5. Enable the everyday area
+
+A KV version 2 mount named `everyday`:
+
+```bash
+bao secrets enable -path=everyday -version=2 kv
+```
+
+## 6. Create the production area and leave it sealed
+
+A namespace with its own seal keeps production values under keys that the server's seal key does not open. It needs
+its own Shamir key shares; an automatic seal is not available for a namespace.
+
+```bash
+bao namespace create -key-shares=3 -key-threshold=2 production
+```
+
+Store the three printed keys offline. Then seal it and confirm:
+
+```bash
+bao namespace seal production
+bao namespace seal-status production      # Sealed: true
+```
+
+Leave it sealed and empty. koda does not use it in this version, and its token cannot reach it. A sealed namespace is
+also sealed again after every server restart.
+
+## 7. Confirm the audit file
+
+The audit device comes from the `audit` stanza in `openbao.hcl`; the server refuses `bao audit enable` by default.
+
+```bash
+bao audit list
+tail -n 1 /var/log/openbao/audit.log
+```
+
+Values and tokens in the file are hashed. Rotate it with your log rotation tool and send the server `SIGHUP`
+afterwards. **While the file cannot be written (a full disk, wrong ownership), the server answers no requests.**
+
+## 8. Write the policy
+
+Copy `koda-everyday-policy.hcl` to `/etc/openbao/`:
+
+```bash
+bao policy write koda-everyday /etc/openbao/koda-everyday-policy.hcl
+```
+
+## 9. Keep a way back in
+
+After the root token is revoked, making a new one needs **both** a login that may start the request and three recovery
+keys. Set that login up now; it can do nothing else.
+
+```bash
+bao auth enable userpass
+
+bao policy write koda-breakglass - <<'EOF'
+path "sys/generate-root-token/attempt" {
+  capabilities = ["read", "update", "delete"]
+}
+
+path "sys/generate-root-token/update" {
+  capabilities = ["update"]
+}
+EOF
+
+read -rs BREAKGLASS_PASSWORD      # type a long random password
+printf '%s' "$BREAKGLASS_PASSWORD" | bao write auth/userpass/users/breakglass \
+  password=- token_policies=koda-breakglass token_ttl=15m
+unset BREAKGLASS_PASSWORD
+```
+
+Prove it works before going on:
+
+```bash
+bao login -method=userpass username=breakglass
+bao operator generate-root -status        # must answer without "permission denied"
+bao login                                 # the root token again
+```
+
+To make a new root token later:
+
+```bash
+bao login -method=userpass username=breakglass
+bao operator generate-root -init          # prints a one-time password (OTP): note it
+bao operator generate-root                # repeat until complete, one recovery key each time
+bao operator generate-root -decode=<encoded token> -otp=<OTP>
+bao login                                 # paste the new root token
+# ... do the work, then:
+bao token revoke -self
+```
+
+## 10. Issue koda's token
+
+A periodic token lives as long as it is renewed within its period. koda renews it every six hours.
+
+`-orphan` matters: without it, revoking the root token in the next step would revoke this token too.
+
+```bash
+install -d -m 0750 -o 1001 -g 1001 /etc/openbao/koda     # 1001 is the user of the koda API image
+
+( umask 077
+  bao token create -orphan -no-default-policy -policy=koda-everyday \
+    -period=72h -display-name=koda -field=token > /etc/openbao/koda/token )
+chown 1001:1001 /etc/openbao/koda/token
+```
+
+Check it without putting it on a command line. It will look like `s.EXAMPLE-NOT-A-REAL-TOKEN`; never paste it into a
+chat, ticket or repository.
+
+```bash
+BAO_TOKEN="$(cat /etc/openbao/koda/token)" bao token lookup    # policies [koda-everyday], period 72h, orphan true
+```
+
+A token that goes unrenewed for 72 hours expires. That happens if the API is stopped that long, or is restarted more
+often than every six hours for three days. Make a new root token (step 9) and issue another one.
+
+If you will take snapshots (step 14), create that token now too.
+
+```bash
+bao policy write openbao-snapshot - <<'EOF'
+path "sys/storage/raft/snapshot" {
+  capabilities = ["read"]
+}
+
+path "auth/token/renew-self" {
+  capabilities = ["update"]
+}
+
+path "auth/token/lookup-self" {
+  capabilities = ["read"]
+}
+EOF
+
+( umask 077
+  bao token create -orphan -no-default-policy -policy=openbao-snapshot \
+    -period=72h -display-name=snapshot -field=token > /etc/openbao/snapshot-token )
+```
+
+## 11. Revoke the root token
+
+```bash
+bao token revoke -self
+```
+
+## 12. Point koda at the store
+
+From `docs/deployment/openbao/`:
+
+```bash
+cp secret-stores.example.json /etc/openbao/koda/secret-stores.json
+cp /etc/openbao/tls/ca.crt /etc/openbao/koda/ca.crt
+chmod 0644 /etc/openbao/koda/secret-stores.json /etc/openbao/koda/ca.crt
+```
+
+`/etc/openbao/koda` holds only these three files. Never put the seal key or a private key in it.
+
+The paths inside the JSON are the paths **the API sees**. The fields of a store:
+
+| Field | Meaning |
+|---|---|
+| `kind` | `openbao` |
+| `address` | `https://host:port`. Plain `http` is accepted only for a loopback address |
+| `mount` | The KV version 2 mount: `everyday` |
+| `tokenFile` | File holding the token; read on every call, so a replaced token needs no restart |
+| `caCertFile` | Optional CA certificate; read when the API starts |
+| `namespace` | Optional namespace |
+
+`bindings` says which store takes the `low` and `standard` levels. A store id is lower-case letters, digits and `-`;
+`local` is reserved.
+
+In the `api` service of your compose file, uncomment the volume and, on Linux, `extra_hosts`:
+
+```yaml
+    volumes:
+      - /etc/openbao/koda:/run/openbao:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+```
+
+and set in the `.env` beside it:
+
+```bash
+KODA_SECRET_STORES_FILE=/run/openbao/secret-stores.json
+```
+
+Then recreate the API container (`docker compose up -d api`). An invalid configuration, or a CA file that cannot be
+read, stops the API from starting and names the field. Outside Docker, set the same variable to the file's host path
+and use `https://127.0.0.1:8200`. (`KODA_SECRET_STORES` takes the same JSON inline; set one of the two, not both.)
+
+**Bindings change only by configuration and a restart.** Rebinding moves nothing: a secret stays in the store that
+holds it until it is rotated, so keep that store defined. `offBoundStore` below counts such secrets.
+
+## 13. Check the store from koda
+
+As a signed-in user with `fleet.secret.read`, call `GET /api/fleet/secret-stores`. The data lists each store and level:
+
+```json
+{
+  "stores": [{ "id": "openbao", "kind": "openbao", "reachable": true, "locked": false }],
+  "bindings": [
+    { "level": "LOW", "storeId": "openbao", "offBoundStore": 0 },
+    { "level": "STANDARD", "storeId": "openbao", "offBoundStore": 0 },
+    { "level": "HIGH", "storeId": null, "offBoundStore": 0 }
+  ]
+}
+```
+
+`reachable` and `locked` do not test the token. Create a throwaway `low` secret and delete it to prove that writes work.
+
+## 14. Take a nightly snapshot
+
+A script run by cron or a systemd timer, as root:
+
+```bash
+#!/bin/sh
+set -eu
+umask 077
+export BAO_ADDR=https://127.0.0.1:8200
+export BAO_CACERT=/etc/openbao/tls/ca.crt
+BAO_TOKEN="$(cat /etc/openbao/snapshot-token)"
+export BAO_TOKEN
+bao token renew > /dev/null
+mkdir -p /var/backups/openbao
+bao operator raft snapshot save "/var/backups/openbao/openbao-$(date +%F).snap"
+```
+
+Copy snapshots off the server and alert when the job fails. Keep them **apart from the unlock material**: never in the
+same place, bucket or disk image as the seal key, the recovery keys or the production keys. A backup of the whole
+host that includes `/etc/openbao/seal.key` and the storage holds both.
+
+To restore on a new server: set it up with the **same seal key**, run `bao operator init`, log in with that temporary
+root token, then:
+
+```bash
+bao operator raft snapshot restore -force openbao-YYYY-MM-DD.snap
+```
+
+The server then has the tokens, policies and recovery keys of the snapshot. Issue koda a new token if the old one has
+expired.
+
+> Check against the OpenBao documentation for your version: the restore procedure. Rehearse it before you need it.
+
+## When the store is down or locked
+
+koda never falls back to a remembered value.
+
+| Situation | What koda answers |
+|---|---|
+| Server down, unreachable, sealed, or the token refused | Creating or rotating a secret: 503 `fleet.secrets.storeUnavailable` |
+| Level bound to no store (including `high`) | 503 `fleet.secrets.levelUnbound` |
+| Server down or unreachable | `GET /api/fleet/secret-stores`: `reachable: false` |
+| Server sealed ("locked") | `reachable: true`, `locked: true` |
+| Token expired or wrong | `reachable: true`, `locked: false`; writes answer 503 |
+
+Listing secrets, disabling one and changing its delivery do not touch the store. Deleting a secret still succeeds; its
+value stays behind in the store and the API logs a warning with the key to remove. A failed token renewal is logged as
+`token renewal failed for secret store <id>`.
+
+With the static seal, "sealed" usually means someone ran `bao operator seal` or the seal key file is missing or
+unreadable: check the server log and restart the service.
+
+## Upgrading by hand
+
+1. Read the release notes of every version you are passing.
+2. Take a snapshot (step 14).
+3. Release the package hold, install the new version, and hold it again.
+4. `systemctl restart openbao`, then `bao status`: `Sealed: false`.
+5. `bao namespace seal-status production`: still `Sealed: true`.
+6. Check koda (step 13).
+
+A downgrade is not a supported path: go back by installing the old version and restoring the snapshot.

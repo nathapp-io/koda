@@ -25,8 +25,16 @@ services:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       LANCEDB_PATH: /data/lancedb
       FLEET_ARTIFACT_DIR: /data/fleet-artifacts
+      # Secret store (docs/guides/secret-store-openbao.md): the path, inside this container, of its JSON
+      # configuration. Empty: no store is configured.
+      KODA_SECRET_STORES_FILE: ${KODA_SECRET_STORES_FILE:-}
     volumes:
       - koda_data:/data
+      # Secret store: the directory holding its configuration, token and CA files (never the seal key).
+      # - /etc/openbao/koda:/run/openbao:ro
+    # Secret store on the Docker host, Linux only (Docker Desktop provides the name).
+    # extra_hosts:
+    #   - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
