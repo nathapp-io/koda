@@ -30,7 +30,7 @@ export function flowStoppedDraft(p: FleetFlowStoppedPayload, slug: string, userI
     userId, projectId: p.projectId, category: 'FLEET_NEEDS_YOU', kind: 'flow_stopped',
     title: truncate(`Flow stopped: ${p.feature}`, TITLE_MAX), body: truncate(p.detail, BODY_MAX),
     link: `/${slug}/flows/${p.flowId}`, params: { flowId: p.flowId, feature: p.feature, stopReason: p.stopReason },
-    sourceType: 'fleet_flow', sourceId: p.flowId, actorId: null,
+    sourceType: 'fleet_flow', sourceId: p.stopId ?? p.flowId, actorId: null,
   };
 }
 

@@ -429,7 +429,7 @@ describe('FleetFlowAdvanceService.advance, decide phase', () => {
     const h = build({
       flow: { state: 'RUNNING' },
       snapshot: {
-        job: job({ flowStep: 'PLAN', command: 'PLAN', state: 'FAILED', stateReason: 'checkout failed' }),
+        job: job({ flowStep: 'PLAN', command: 'PLAN', state: 'FAILED', stateReason: 'checkout failed', leaseEpoch: 3 }),
         ingestSettled: false,
       },
     });
@@ -440,8 +440,9 @@ describe('FleetFlowAdvanceService.advance, decide phase', () => {
     expect(h.outbox.record).toHaveBeenCalledExactlyOnceWith({
       type: 'fleet_flow_stopped',
       payload: { flowId: 'flow-1', projectId: 'p1', feature: 'f', stopReason: 'step_failed',
-        detail: 'PLAN job job-1 FAILED: checkout failed', approverId: 'u1', creatorType: 'USER', creatorId: 'u1' },
-      metadata: { projectId: 'p1', eventId: 'flow-1:stopped' },
+        detail: 'PLAN job job-1 FAILED: checkout failed', approverId: 'u1', creatorType: 'USER', creatorId: 'u1',
+        stopId: 'flow-1:stopped:job-1:3', stoppedAt: NOW.toISOString() },
+      metadata: { projectId: 'p1', eventId: 'flow-1:stopped:job-1:3' },
     });
     expect(h.activity.record).toHaveBeenCalledWith({
       actorType: 'SYSTEM', actorId: 'flow', action: 'flow.stopped', entityType: 'flow', entityId: 'flow-1',
@@ -1129,8 +1130,17 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
     expect(h.wrote()).toBe(false);
   });
 
+  it('leaves the job alone when its flow runs again by the time the flow is locked', async () => {
+    const h = build({ locked: { state: 'RUNNING' } });
+    await h.service.cancelOrphanedJob({ id: 'j1', flowId: 'flow-1', projectId: 'project-1' }, NOW);
+    expect(h.flows.lockById).toHaveBeenCalledWith('flow-1');
+    expect(h.jobs.cancelDispatchedForFlowStop).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+    expect(h.jobs.publishCancellation).not.toHaveBeenCalled();
+  });
+
   it('#730: cancels an orphaned job in a transaction and publishes after the commit', async () => {
-    const h = build();
+    const h = build({ locked: { state: 'STOPPED' } });
     await h.service.cancelOrphanedJob({ id: 'j1', flowId: 'flow-1', projectId: 'project-1' }, NOW);
     // The mocks assert the transaction themselves: cancel inside it, publish outside it.
     expect(h.jobs.cancelDispatchedForFlowStop).toHaveBeenCalledExactlyOnceWith('flow-1', 'j1', NOW);
@@ -1141,7 +1151,7 @@ describe('FleetFlowAdvanceService.advance, dispatch and record', () => {
   });
 
   it('#730: records nothing when the job ended before its lock was taken', async () => {
-    const h = build();
+    const h = build({ locked: { state: 'STOPPED' } });
     h.jobs.cancelDispatchedForFlowStop.mockResolvedValue({ cancelled: [], requested: [], live: [], wake: [] });
     await h.service.cancelOrphanedJob({ id: 'j1', flowId: 'flow-1', projectId: 'project-1' }, NOW);
     expect(h.audit.record).not.toHaveBeenCalled();
@@ -1472,6 +1482,19 @@ describe('FleetFlowAdvanceService thread outcomes (US-006)', () => {
       wake: true, requester: { type: 'USER', id: 'u1' },
     });
     expect(h.outbox.record).toHaveBeenCalledWith(expect.objectContaining({ type: 'fleet_flow_stopped' }));
+  });
+
+  it('names the failed attempt in both stop events, so a stop after a retry is delivered too', async () => {
+    const failed = job({ flowStep: 'PLAN', command: 'PLAN', state: 'FAILED', stateReason: 'x', leaseEpoch: 4 });
+    const h = build({ flow: { threadId: 't1', state: 'RUNNING' }, snapshot: { job: failed, ingestSettled: false } });
+
+    await h.service.advance('flow-1', NOW);
+
+    const ids = h.outbox.record.mock.calls.map(([event]) => [event.type, event.metadata.eventId]);
+    expect(ids).toEqual([
+      ['fleet_flow_stopped', 'flow-1:stopped:job-1:4'],
+      [FLEET_THREAD_OUTCOME, 'flow-1:stopped:job-1:4'],
+    ]);
   });
 
   it('AC-3: a wait_answer decision records the questions outcome for the flow thread', async () => {

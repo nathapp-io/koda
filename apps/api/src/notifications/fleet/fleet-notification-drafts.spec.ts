@@ -1,4 +1,4 @@
-import { budgetDrafts, healthDrafts, jobOutcomeDraft } from './fleet-notification-drafts';
+import { budgetDrafts, flowStoppedDraft, healthDrafts, jobOutcomeDraft } from './fleet-notification-drafts';
 
 describe('fleet notification drafts (S4a contract: kinds, links, params)', () => {
   const outcome = { jobId: 'j1', leaseEpoch: 2, projectId: 'p1', requestedById: 'u1', outcome: 'escalated' as const, repo: 'acme/app', feature: 'add', resultPrUrl: null };
@@ -9,6 +9,12 @@ describe('fleet notification drafts (S4a contract: kinds, links, params)', () =>
       title: 'Fleet job on acme/app escalated', body: null, link: '/web/fleet/jobs/j1',
       params: { repo: 'acme/app', feature: 'add', state: 'escalated' }, sourceType: 'fleet_job', sourceId: 'j1:2', actorId: null,
     });
+  });
+
+  it('flow stop -> keyed per stop, and per flow for an event from before stops had an id', () => {
+    const stop = { flowId: 'f1', projectId: 'p1', feature: 'add', stopReason: 'step_failed', detail: 'x', approverId: null, creatorType: 'USER' as const, creatorId: 'u1' };
+    expect(flowStoppedDraft({ ...stop, stopId: 'f1:stopped:j1:2' }, 'web', 'u1').sourceId).toBe('f1:stopped:j1:2');
+    expect(flowStoppedDraft(stop, 'web', 'u1').sourceId).toBe('f1');
   });
 
   it('job with a PR -> job_pr_opened with the PR url', () => {

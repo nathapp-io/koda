@@ -9,6 +9,14 @@ import type { FlowStep } from './flow-steps';
  */
 export const FLOW_NOTE_DETAIL_MAX = 300;
 
+/**
+ * The delivery id of a flow's stop. Each id is delivered once, and a flow can stop again after a retry, so it names
+ * the attempt that ended the flow; a stop no job caused has the flow alone.
+ */
+export function flowStopId(flowId: string, job: { id: string; leaseEpoch: number } | null): string {
+  return job === null ? `${flowId}:stopped` : `${flowId}:stopped:${job.id}:${job.leaseEpoch}`;
+}
+
 /** `Flow <flowId> (<feature>) started.` — `<feature>` is the flow's first feature by position. */
 export function flowStartedNote(flowId: string, feature: string): string {
   return `Flow ${flowId} (${feature}) started.`;

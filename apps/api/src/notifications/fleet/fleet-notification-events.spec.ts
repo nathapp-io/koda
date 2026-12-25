@@ -75,6 +75,16 @@ describe('payload parsers', () => {
     expect(parseFlowStoppedPayload({ ...stopped, approverId: null })).toEqual(stopped);
   });
 
+  it('keeps the stop id and time of a flow-stopped payload, and drops ones of the wrong type', () => {
+    const stopped = {
+      flowId: 'flow-1', projectId: 'p1', feature: 'f', stopReason: 'step_failed', detail: 'failed',
+      approverId: null, creatorType: 'USER', creatorId: 'u1',
+    } as const;
+    const named = { ...stopped, stopId: 'flow-1:stopped:j1:2', stoppedAt: '2026-12-25T05:24:01.000Z' };
+    expect(parseFlowStoppedPayload(named)).toEqual(named);
+    expect(parseFlowStoppedPayload({ ...stopped, stopId: 7, stoppedAt: null })).toEqual(stopped);
+  });
+
   it('AC-1: accepts RULE flow questions unchanged', () => {
     const payload = { flowId: 'flow-1', projectId: 'p1', feature: 'f', step: 'RULE', jobId: 'j1',
       questions: [{ id: '2', question: 'Q1' }], approverId: null, creatorType: 'USER', creatorId: 'u1' } as const;

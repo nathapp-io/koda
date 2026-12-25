@@ -268,7 +268,7 @@ describe('FleetFlowAdvanceService.advance, the active feature', () => {
         featureA({ state: 'READY' }),
         featureB({ state: 'RUNNING', branch: 'feat/b', currentStep: 'PLAN' }),
       ] }),
-      snapshot: { job: job({ id: 'job-b', flowStep: 'PLAN', command: 'PLAN', state: 'FAILED', stateReason: 'boom' }), ingestSettled: true },
+      snapshot: { job: job({ id: 'job-b', flowStep: 'PLAN', command: 'PLAN', state: 'FAILED', stateReason: 'boom', leaseEpoch: 2 }), ingestSettled: true },
     });
 
     await h.service.advance('flow-1', NOW);
@@ -277,7 +277,7 @@ describe('FleetFlowAdvanceService.advance, the active feature', () => {
     expect(h.outbox.record).toHaveBeenCalledExactlyOnceWith({
       type: 'fleet_flow_stopped',
       payload: expect.objectContaining({ flowId: 'flow-1', feature: 'b', stopReason: 'step_failed' }),
-      metadata: { projectId: 'p1', eventId: 'flow-1:stopped' },
+      metadata: { projectId: 'p1', eventId: 'flow-1:stopped:job-b:2' },
     });
   });
 
