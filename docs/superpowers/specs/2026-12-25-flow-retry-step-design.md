@@ -59,9 +59,9 @@ All of these, read under the locks in section 5:
 5. Something is left of the cap: cap minus the cost of all the flow's jobs, earlier attempts included.
 6. The creator of the flow may still dispatch.
 7. The work has not moved:
-   - SPEC_REVIEW and PLAN: the published spec is still the approved one.
-   - REVIEW and FIX: the pull request is still open. For FIX its head is also still the one the flow last reviewed.
-   - PRD_REVIEW, RUN, RULE: the branch head is still the one the flow last recorded.
+   - SPEC_REVIEW, PLAN and RUN: the spec file is still the approved one. The file is compared, not the branch head, because a failed RUN may have pushed its own work in progress to the branch.
+   - REVIEW, RULE and FIX: the pull request is still open. For FIX its head must also have been reviewed.
+   - PRD_REVIEW: nothing to check. Its job is pinned to the commit the plan pushed.
 8. A budget pause does not hold the project, repository or runner.
 
 Each refusal has its own `409` code and sentence. A forge that cannot be reached is a `503`, and nothing changes. Rules 1 to 3 also decide whether the button is offered; the others are answered at the press.
@@ -88,7 +88,7 @@ The state change and the requeue must commit together. Between them the tick wou
 
 ## 6. Traps found in the code
 
-1. **The second stop would be silent.** The stop event and the thread note use the id `<flow>:stopped`, which is delivered once. A retry that fails again would leave no note and wake nobody. The id must carry the job and its lease epoch. The ticket comment is also skipped when its text already exists, so it needs the attempt number.
+1. **The second stop would be silent.** The stop event and the thread note use the id `<flow>:stopped`, which is delivered once. A retry that fails again would leave no note and wake nobody. The id must carry the job and its lease epoch. The in-app notification is stored once per flow, so it needs the same id. The ticket comment is skipped when its text already exists, so it says when the flow stopped.
 2. **A stop overwrites the state of every feature.** In a flow with several features the ready, merged and pending ones all become `STOPPED`, and that cannot be undone. So the first version is for flows with one feature. All 7 flows in section 1 had one. Later: a stop that only marks the active feature.
 3. **A requeued job keeps its old cap**, the amount left when it was first sent. It must be set again, or tries could add up past the flow's cap.
 4. **Only one active job per repository and feature.** A thread or another flow may hold that place: the existing `409` with the active job's id is the answer.
@@ -103,6 +103,5 @@ The state change and the requeue must commit together. Between them the tick wou
 
 ## 8. Left to the builder
 
-- Where the flow records the head it last reviewed (rule 7, FIX). If no job field holds it, FIX is refused only when nax itself refuses, which it does for a head with no review.
 - Whether the assistant gets a tool for it. Not in the first version.
 - Names of the error codes and the exact wording.
