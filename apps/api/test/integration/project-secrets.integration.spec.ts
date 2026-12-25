@@ -6,9 +6,11 @@
  */
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
+import { grantKeys } from '../../src/approvals/test-helpers/approval-fixtures';
+import { PermissionCache } from '../../src/permissions/permission-cache';
 import { grantRole } from '../../src/permissions/test-helpers/permission-fixtures';
 import { fixtureDb } from '../helpers/action-context';
-import { seedFleetHttpWorld, type FleetHttpWorld } from '../helpers/fleet-fixtures';
+import { rosterFleetAgent, seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../helpers/fleet-fixtures';
 import { data, resetThrottle, TEST_PASSWORD } from '../helpers/http-app';
 import { resetDb } from '../helpers/reset-db';
 import { bootSecretStoreApp, type SecretStoreApp } from '../helpers/secret-store-fixture';
@@ -139,6 +141,54 @@ describeIntegration('PROJECT and REPO secrets API (PG)', () => {
     await remove(global.id, auth(world.tokens.root)).expect(404);
 
     expect(await db.secret.count({ where: { id: global.id, disabledAt: null } })).toBe(1);
+  });
+
+  it('answers 404 to a PATCH and a DELETE of another project secret, which is unchanged', async () => {
+    const foreign = data<SecretRow>(
+      await request(server()).post('/api/projects/ops/secrets').set(auth(world.tokens.root)).send(body()).expect(201),
+    );
+    const before = await db.secret.findUniqueOrThrow({ where: { id: foreign.id } });
+
+    for (const headers of [admin(), auth(world.tokens.root)]) {
+      resetThrottle(app);
+      await patch(foreign.id, { value: ROTATED, disabled: true, ...proof }, headers).expect(404);
+      await remove(foreign.id, headers).expect(404);
+    }
+
+    expect(await db.secret.findUniqueOrThrow({ where: { id: foreign.id } })).toEqual(before);
+    const keys = stores.fake.keys('everyday');
+    expect(keys).toHaveLength(1);
+    expect(stores.fake.valueOf('everyday', keys[0] as string)).toBe(SENTINEL);
+    // The shared clean-up deletes through the `web` routes, so this row goes through its own.
+    await request(server()).delete(`/api/projects/ops/secrets/${foreign.id}`)
+      .set(auth(world.tokens.root)).send(proof).expect(200);
+  });
+
+  it.each([
+    ['POST', (_id: string) => request(server()).post(ROUTE), { name: 'SECOND_VALUE', level: 'STANDARD', value: ROTATED }],
+    ['PATCH', (id: string) => request(server()).patch(`${ROUTE}/${id}`), { value: ROTATED }],
+    ['DELETE', (id: string) => request(server()).delete(`${ROUTE}/${id}`), {}],
+  ])('%s asks a person for a proof and answers 401 to an agent holding the key', async (_method, call, payload) => {
+    const row = await created();
+    const agent = await seedFleetHttpAgent(server(), world.tokens.root);
+    await rosterFleetAgent(db, agent.id, world.projectId);
+    await grantKeys(
+      db,
+      { type: 'AGENT', id: agent.id },
+      ['project.secret.read', 'project.secret.create', 'project.secret.update', 'project.secret.delete'],
+      world.projectId,
+    );
+    await app.get(PermissionCache).invalidate();
+    // The key works and the grant is live, so the 401 below comes from the proof rule.
+    await request(server()).get(ROUTE).set(auth(agent.apiKey)).expect(200);
+
+    resetThrottle(app);
+    await call(row.id).set(admin()).send(payload).expect(403);
+    resetThrottle(app);
+    await call(row.id).set(auth(agent.apiKey)).send({ ...payload, ...proof }).expect(401);
+
+    expect(await list()).toEqual([expect.objectContaining({ id: row.id, version: 1 })]);
+    expect(await db.secret.count()).toBe(1);
   });
 
   it('records one audit entry and one activity row per successful write, neither holding the value', async () => {

@@ -233,6 +233,75 @@ describeIntegration('GLOBAL secrets API (PG)', () => {
     expect(stored).not.toContain(ROTATED);
   });
 
+  it.each([
+    ['POST', (_id: string) => request(server()).post(ROUTE), { name: 'SECOND_VALUE', level: 'LOW', value: ROTATED }],
+    ['PATCH', (id: string) => request(server()).patch(`${ROUTE}/${id}`), { value: ROTATED }],
+    ['DELETE', (id: string) => request(server()).delete(`${ROUTE}/${id}`), {}],
+  ])('%s asks a person for a proof and answers 401 to an agent holding the key', async (_method, call, payload) => {
+    const row = await created();
+    const agent = await seedFleetHttpAgent(server(), world.tokens.root);
+    await grantKeys(
+      db,
+      { type: 'AGENT', id: agent.id },
+      ['fleet.secret.read', 'fleet.secret.create', 'fleet.secret.update', 'fleet.secret.delete'],
+      null,
+    );
+    await app.get(PermissionCache).invalidate();
+    // The key works and the grant is live, so the 401 below comes from the proof rule.
+    await request(server()).get(ROUTE).set(auth(agent.apiKey)).expect(200);
+
+    resetThrottle(app);
+    const without = await call(row.id).set(root()).send(payload).expect(403);
+    expect(without.body.message).toBe(apiSentence('auth', ['identityProofRequired', '40003']));
+    resetThrottle(app);
+    await call(row.id).set(auth(agent.apiKey)).send({ ...payload, ...proof }).expect(401);
+
+    expect(await list()).toEqual([expect.objectContaining({ id: row.id, version: 1 })]);
+    expect(await db.secret.count()).toBe(1);
+  });
+
+  describe('store status', () => {
+    const STORES = '/api/fleet/secret-stores';
+    const status = () => request(server()).get(STORES).set(root()).expect(200);
+    const bindings = [
+      { level: 'LOW', storeId: 'bao', offBoundStore: 0 },
+      { level: 'STANDARD', storeId: 'bao', offBoundStore: 0 },
+      { level: 'HIGH', storeId: null, offBoundStore: 0 },
+    ];
+
+    it('reports the stores and the level bindings, with no address, mount or path', async () => {
+      await created();
+
+      const response = await status();
+
+      expect(data(response)).toEqual({
+        stores: [{ id: 'bao', kind: 'openbao', reachable: true, locked: false }],
+        bindings,
+      });
+      const serialised = JSON.stringify(response.body);
+      expect(serialised).not.toContain(stores.fake.address);
+      expect(serialised).not.toContain('everyday');
+      expect(serialised).not.toContain(stores.tokenFile);
+      expect(serialised).not.toContain(stores.fake.token);
+    });
+
+    it('reports a locked store', async () => {
+      stores.fake.setMode('locked');
+
+      const response = await status();
+
+      expect(data<{ stores: unknown[] }>(response).stores).toEqual([
+        { id: 'bao', kind: 'openbao', reachable: true, locked: true },
+      ]);
+    });
+
+    it('refuses a user without fleet.secret.read', async () => {
+      const response = await request(server()).get(STORES).set(auth(world.tokens.dev)).expect(403);
+
+      expect(response.body.message).toBe(apiSentence('permissions', ['40003']));
+    });
+  });
+
   describe('with no store configured', () => {
     let bare: NathApplication;
 

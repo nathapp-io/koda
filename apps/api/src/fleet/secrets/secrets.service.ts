@@ -8,6 +8,7 @@ import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { SECRET_LEVELS, type SecretLevel } from '../../config/secret-stores.config';
 import { FleetActivityService } from '../activity/fleet-activity.service';
 import { SecretDto } from './dto/secret.dto';
+import type { SecretLevelBindingDto, SecretStoreHealthDto, SecretStoreStatusDto } from './dto/secret-store-status.dto';
 import { SecretValueCleaner } from './secret-value-cleaner';
 import {
   AVAILABLE_DELIVERIES,
@@ -109,6 +110,33 @@ export class SecretsService {
   async listProject(projectId: string, page: IPageOption): Promise<IPageResult<SecretDto>> {
     const result = await this.repository.listForProject(projectId, page);
     return { ...result, records: result.records.map(SecretDto.from) };
+  }
+
+  /** The configured stores and level bindings. Ids and states only: nothing says where a store is. */
+  async storeStatus(): Promise<SecretStoreStatusDto> {
+    const stores = [...this.registry.stores()].sort((a, b) => a.id.localeCompare(b.id));
+    const [health, bindings] = await Promise.all([
+      Promise.all(stores.map((store) => this.healthOf(store))),
+      Promise.all(this.registry.bindings().map((binding) => this.bindingStatus(binding))),
+    ]);
+    return { stores: health, bindings };
+  }
+
+  /** `health()` never throws by contract; a store that breaks it is reported as not reachable. */
+  private async healthOf(store: SecretValueStore): Promise<SecretStoreHealthDto> {
+    const { id, kind } = store;
+    try {
+      const { reachable, locked } = await store.health();
+      return { id, kind, reachable, locked };
+    } catch {
+      return { id, kind, reachable: false, locked: false };
+    }
+  }
+
+  private async bindingStatus(binding: { level: SecretLevel; storeId: string | null }): Promise<SecretLevelBindingDto> {
+    const { level, storeId } = binding;
+    const offBoundStore = storeId === null ? 0 : await this.repository.countOffBoundStore(level, storeId);
+    return { level, storeId, offBoundStore };
   }
 
   private async create(

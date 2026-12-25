@@ -5,6 +5,14 @@ import { KodaPageQuery } from '../../../common/dto/koda-page.query';
 import { SECRET_LEVELS, type SecretLevel } from '../../../config/secret-stores.config';
 import { SECRET_DELIVERIES, SECRET_SCOPES, type Secret, type SecretDelivery, type SecretScope } from '../secret.domain';
 
+/**
+ * The store reasons a create or an update answers 503. `@nestjs/swagger` joins this to the 503 text of
+ * `@RequiresIdentityProof()`, so the generated spec names all three reasons.
+ */
+export const SECRET_STORE_503_DESCRIPTION =
+  'The level is bound to no store (fleet.secrets.levelUnbound), or the store cannot take the value ' +
+  '(fleet.secrets.storeUnavailable)';
+
 /** The create body of the GLOBAL route. The scope is the route's, never the body's. */
 export class CreateSecretFieldsDto {
   @ApiProperty({ description: 'Name, unique at its scope' })

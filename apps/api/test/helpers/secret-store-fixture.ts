@@ -11,6 +11,8 @@ export const SECRET_STORES_ENV = 'KODA_SECRET_STORES';
 export interface SecretStoreApp {
   app: NathApplication;
   fake: FakeOpenBao;
+  /** The file the store reads its token from, for specs that assert it is never answered. */
+  tokenFile: string;
   close(): Promise<void>;
 }
 
@@ -25,9 +27,9 @@ export async function bootSecretStoreApp(): Promise<SecretStoreApp> {
     await fake.close();
     rmSync(tokenDir, { recursive: true, force: true });
   };
+  const tokenFile = join(tokenDir, 'token');
   const previous = process.env[SECRET_STORES_ENV];
   try {
-    const tokenFile = join(tokenDir, 'token');
     writeFileSync(tokenFile, fake.token, { mode: 0o600 });
     process.env[SECRET_STORES_ENV] = JSON.stringify({
       stores: { bao: { kind: 'openbao', address: fake.address, mount: 'everyday', tokenFile } },
@@ -37,6 +39,7 @@ export async function bootSecretStoreApp(): Promise<SecretStoreApp> {
     return {
       app,
       fake,
+      tokenFile,
       close: async () => {
         try {
           await app.close();

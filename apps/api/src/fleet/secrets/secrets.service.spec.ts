@@ -60,6 +60,8 @@ class FakeSecretRepository {
     return next;
   };
   remove = async (id: string): Promise<boolean> => this.rows.delete(id);
+  countOffBoundStore = async (level: string, boundStoreId: string): Promise<number> =>
+    [...this.rows.values()].filter((row) => row.level === level && row.storeId !== boundStoreId).length;
   listGlobal = async () => this.page([...this.rows.values()].filter((row) => row.scope === 'GLOBAL'));
   listForProject = async (projectId: string) =>
     this.page([...this.rows.values()].filter((row) => row.projectId === projectId));
@@ -548,6 +550,69 @@ describe('SecretsService', () => {
       expect(audit.record).toHaveBeenLastCalledWith(expect.objectContaining({
         key: 'project.secret.delete', projectId: 'project-1',
       }));
+    });
+  });
+
+  describe('store status', () => {
+    const healthy = { kind: 'memory', reachable: true, locked: false };
+
+    it('lists the stores by id and the bindings of all three levels, in order', async () => {
+      const registry = new StaticSecretStoreRegistry([other, store], { STANDARD: 'bao-two', LOW: 'bao' });
+      service = new SecretsService(
+        repository as unknown as ISecretRepository,
+        registry,
+        new SecretValueCleaner(registry, repository as unknown as ISecretRepository),
+        activity as unknown as FleetActivityService,
+        txManager,
+        audit as unknown as AuditRecorder,
+      );
+
+      await expect(service.storeStatus()).resolves.toEqual({
+        stores: [{ id: 'bao', ...healthy }, { id: 'bao-two', ...healthy }],
+        bindings: [
+          { level: 'LOW', storeId: 'bao', offBoundStore: 0 },
+          { level: 'STANDARD', storeId: 'bao-two', offBoundStore: 0 },
+          { level: 'HIGH', storeId: null, offBoundStore: 0 },
+        ],
+      });
+    });
+
+    it('does not count an unbound level', async () => {
+      const count = vi.spyOn(repository, 'countOffBoundStore');
+
+      await service.storeStatus();
+
+      expect(count.mock.calls).toEqual([['LOW', 'bao'], ['STANDARD', 'bao']]);
+    });
+
+    it('reports a locked store and still resolves', async () => {
+      store.setFailure('locked');
+
+      const status = await service.storeStatus();
+
+      expect(status.stores).toEqual([
+        { id: 'bao', kind: 'memory', reachable: true, locked: true },
+        { id: 'bao-two', ...healthy },
+      ]);
+    });
+
+    it('reports a store whose health call rejects as not reachable', async () => {
+      vi.spyOn(store, 'health').mockRejectedValue(new Error('boom'));
+
+      const status = await service.storeStatus();
+
+      expect(status.stores[0]).toEqual({ id: 'bao', kind: 'memory', reachable: false, locked: false });
+    });
+
+    it('counts the rows of a level left on a previous store', async () => {
+      await create();
+      await create({ name: 'SECOND' });
+      await create({ name: 'THIRD', level: 'STANDARD' });
+      service = build({ LOW: 'bao-two', STANDARD: 'bao' });
+
+      const status = await service.storeStatus();
+
+      expect(status.bindings.map(({ offBoundStore }) => offBoundStore)).toEqual([2, 0, 0]);
     });
   });
 

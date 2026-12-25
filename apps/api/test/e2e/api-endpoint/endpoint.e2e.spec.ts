@@ -8936,6 +8936,17 @@ describeIntegration('GLOBAL and PROJECT secret endpoints', () => {
     refusal(await request(server()).delete(`${GLOBAL}/missing`).set(root()).send(proof).expect(404), 'fleet.secrets.notFound.404');
   });
 
+  it('reports the stores and level bindings (happy path)', async () => {
+    const status = body<{ stores: unknown[]; bindings: { level: string }[] }>(
+      await request(server()).get('/api/fleet/secret-stores').set(root()).expect(200));
+    expect(status.stores).toEqual([{ id: 'bao', kind: 'openbao', reachable: true, locked: false }]);
+    expect(status.bindings.map(({ level }) => level)).toEqual(['LOW', 'STANDARD', 'HIGH']);
+  });
+
+  it('refuses the store status without fleet.secret.read (error case)', async () => {
+    refusal(await request(server()).get('/api/fleet/secret-stores').set(dev()).expect(403), 'permissions.40003');
+  });
+
   it('creates, lists, rotates and deletes a PROJECT secret (happy path)', async () => {
     const created = await createSecret(PROJECT, 'E2E_PROJECT');
     expect(created).toMatchObject({ scope: 'PROJECT' });

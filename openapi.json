@@ -21705,7 +21705,7 @@
             "description": "Too many attempts"
           },
           "503": {
-            "description": "That kind of proof is not available on this server"
+            "description": "That kind of proof is not available on this server\n\nThe level is bound to no store (fleet.secrets.levelUnbound), or the store cannot take the value (fleet.secrets.storeUnavailable)"
           }
         },
         "security": [
@@ -21772,7 +21772,7 @@
             "description": "Too many attempts"
           },
           "503": {
-            "description": "That kind of proof is not available on this server"
+            "description": "That kind of proof is not available on this server\n\nThe level is bound to no store (fleet.secrets.levelUnbound), or the store cannot take the value (fleet.secrets.storeUnavailable)"
           }
         },
         "security": [
@@ -21833,6 +21833,36 @@
           }
         ],
         "summary": "Delete a global secret; the proof of identity goes in a JSON body (fleet.secret.delete)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/secret-stores": {
+      "get": {
+        "operationId": "FleetSecretStoresController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretStoreStatusDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.secret.read is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Report the secret stores and level bindings (fleet.secret.read)",
         "tags": [
           "fleet"
         ]
@@ -21944,7 +21974,7 @@
             "description": "Too many attempts"
           },
           "503": {
-            "description": "That kind of proof is not available on this server"
+            "description": "That kind of proof is not available on this server\n\nThe level is bound to no store (fleet.secrets.levelUnbound), or the store cannot take the value (fleet.secrets.storeUnavailable)"
           }
         },
         "security": [
@@ -22019,7 +22049,7 @@
             "description": "Too many attempts"
           },
           "503": {
-            "description": "That kind of proof is not available on this server"
+            "description": "That kind of proof is not available on this server\n\nThe level is bound to no store (fleet.secrets.levelUnbound), or the store cannot take the value (fleet.secrets.storeUnavailable)"
           }
         },
         "security": [
@@ -38217,6 +38247,81 @@
             "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
           }
         }
+      },
+      "SecretStoreHealthDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id the configuration gives the store"
+          },
+          "kind": {
+            "type": "string",
+            "description": "The adapter behind the store"
+          },
+          "reachable": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "reachable",
+          "locked"
+        ]
+      },
+      "SecretLevelBindingDto": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "enum": [
+              "LOW",
+              "STANDARD",
+              "HIGH"
+            ],
+            "type": "string"
+          },
+          "storeId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null when the level is not bound"
+          },
+          "offBoundStore": {
+            "type": "number",
+            "description": "Secrets of this level not yet on its bound store; 0 when unbound"
+          }
+        },
+        "required": [
+          "level",
+          "storeId",
+          "offBoundStore"
+        ]
+      },
+      "SecretStoreStatusDto": {
+        "type": "object",
+        "properties": {
+          "stores": {
+            "description": "Ordered by id",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretStoreHealthDto"
+            }
+          },
+          "bindings": {
+            "description": "Every level, in the order LOW, STANDARD, HIGH",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretLevelBindingDto"
+            }
+          }
+        },
+        "required": [
+          "stores",
+          "bindings"
+        ]
       },
       "CreateProjectSecretDto": {
         "type": "object",

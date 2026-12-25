@@ -11,7 +11,7 @@ import { RequiresGuard } from '../../permissions/requires.guard';
 import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
-import { CreateProjectSecretDto, ListSecretsQuery, SecretDto, UpdateSecretDto } from './dto/secret.dto';
+import { CreateProjectSecretDto, ListSecretsQuery, SECRET_STORE_503_DESCRIPTION, SecretDto, UpdateSecretDto } from './dto/secret.dto';
 import { SecretsService } from './secrets.service';
 
 /**
@@ -39,6 +39,7 @@ export class ProjectSecretsController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @Requires('project.secret.create')
+  @ApiResponse({ status: 503, description: SECRET_STORE_503_DESCRIPTION })
   @RequiresIdentityProof()
   @ApiOperation({ summary: 'Create a PROJECT secret, or a REPO secret when repoId is set (project.secret.create)' })
   @ApiResponse({ status: 201, type: SecretDto })
@@ -57,6 +58,7 @@ export class ProjectSecretsController {
 
   @Patch(':id')
   @Requires('project.secret.update')
+  @ApiResponse({ status: 503, description: SECRET_STORE_503_DESCRIPTION })
   @RequiresIdentityProof()
   @ApiOperation({ summary: 'Rotate or update a project secret; the level cannot change (project.secret.update)' })
   @ApiResponse({ status: 200, type: SecretDto })

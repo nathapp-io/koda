@@ -8,7 +8,7 @@ import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { parseQuery, toPageResult } from '../../common/dto/koda-page.query';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
-import { CreateSecretDto, ListSecretsQuery, SecretDto, UpdateSecretDto } from './dto/secret.dto';
+import { CreateSecretDto, ListSecretsQuery, SECRET_STORE_503_DESCRIPTION, SecretDto, UpdateSecretDto } from './dto/secret.dto';
 import { SecretsService } from './secrets.service';
 
 /**
@@ -36,6 +36,7 @@ export class FleetSecretsController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @Requires('fleet.secret.create')
+  @ApiResponse({ status: 503, description: SECRET_STORE_503_DESCRIPTION })
   @RequiresIdentityProof()
   @ApiOperation({ summary: 'Create a global secret (fleet.secret.create)' })
   @ApiResponse({ status: 201, type: SecretDto })
@@ -48,6 +49,7 @@ export class FleetSecretsController {
 
   @Patch(':id')
   @Requires('fleet.secret.update')
+  @ApiResponse({ status: 503, description: SECRET_STORE_503_DESCRIPTION })
   @RequiresIdentityProof()
   @ApiOperation({ summary: 'Rotate or update a global secret; the level cannot change (fleet.secret.update)' })
   @ApiResponse({ status: 200, type: SecretDto })
