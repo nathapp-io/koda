@@ -1,4 +1,5 @@
 import { AppException } from '@nathapp/nestjs-common';
+import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { FleetFlowsController } from './fleet-flows.controller';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import type { RepoCheckReason } from '../git-broker/repo-check.exception';
@@ -16,10 +17,11 @@ function setup() {
   const forge = { mintReadOnlyToken: vi.fn().mockResolvedValue({ token: 'ephemeral-secret' }), getBranchHead: vi.fn().mockResolvedValue(sha),
     getFile: vi.fn().mockResolvedValue({ content: Buffer.from('spec') }) };
   const gate = { run: vi.fn().mockResolvedValue({ status: 'pending', request: { id: 'create-ask' } }) };
-  const controller = new FleetFlowsController(repos as never, projects as never, permissions as never, forge as never, gate as never, {} as never, {} as never, {} as never);
+  const readiness = { assertReady: vi.fn().mockResolvedValue(undefined) };
+  const controller = new FleetFlowsController(repos as never, projects as never, permissions as never, forge as never, gate as never, {} as never, {} as never, {} as never, readiness as never);
   const principal = { actorType: 'agent', id: 'agent-1' } as const;
   const send = (input: unknown = body) => controller.create(input, principal as never);
-  return { repo, repos, projects, permissions, forge, gate, principal, send };
+  return { repo, repos, projects, permissions, forge, gate, readiness, principal, send };
 }
 
 async function refusal(promise: Promise<unknown>, status: number, prefix: string, args?: Record<string, unknown>) {
@@ -43,6 +45,14 @@ describe('FleetFlowsController nax preflight (no database)', () => {
       repoId: 'repo-1', projectId: 'project-1', body: { ...body, costCapUsd: '25', features: body.features.map((feature) => ({ dependsOn: [], ...feature })) },
     } });
     expect(JSON.stringify(gate.run.mock.calls)).not.toContain('ephemeral-secret');
+  });
+
+  it('refuses a repository that is not ready, without opening the gate', async () => {
+    const { send, gate, readiness } = setup();
+    readiness.assertReady.mockRejectedValue(new ConflictAppException({ repos: 'org/repo (main)' }, 'fleet.flows.branchUnprotected'));
+    await refusal(send(), 409, 'fleet.flows.branchUnprotected', { repos: 'org/repo (main)' });
+    expect(readiness.assertReady).toHaveBeenCalledWith('project-1', ['repo-1']);
+    expect(gate.run).not.toHaveBeenCalled();
   });
 
   it.each(['unknown', 'inaccessible'])('AC-4/5: hides %s repos without forge calls or a gate request', async (which) => {

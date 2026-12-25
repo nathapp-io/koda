@@ -33,6 +33,7 @@ import {
   readHandoffPrd,
   type NormalizedHandoffFlowInput,
 } from './flow-handoff-input';
+import { FlowRepoReadiness } from './flow-repo-readiness.service';
 import { FEATURE_RE } from '../jobs/dispatch-input';
 import { NAX_FLOW_CREATE_VARIANT, NAX_HANDOFF_FLOW_CREATE_VARIANT } from './flow-route.commands';
 
@@ -93,6 +94,7 @@ export class FleetFlowsController {
     private readonly flows: FleetFlowsService,
     private readonly gitlabCredentials: GitLabRepoCredentials,
     private readonly gitlab: GitLabAccessChecker,
+    private readonly readiness: FlowRepoReadiness,
   ) {}
 
   @Get(':flowId')
@@ -133,7 +135,7 @@ export class FleetFlowsController {
   @ApiResponse({ status: 400, description: 'Invalid flow input, naming the property' })
   @ApiResponse({ status: 403, description: 'fleet.flow.create is missing in the repository project' })
   @ApiResponse({ status: 404, description: 'fleet.flows.repoNotFound' })
-  @ApiResponse({ status: 409, description: 'Repository not connected, branch missing, SHA not head, or duplicate live flow' })
+  @ApiResponse({ status: 409, description: 'Repository not connected, branch missing, SHA not head, duplicate live flow, or default branch not protected' })
   @ApiResponse({ status: 422, description: 'fleet.flows.specMissing, naming the path' })
   @ApiResponse({ status: 503, description: 'fleet.flows.forgeUnavailable' })
   async create(@Body() body: unknown, @Principal() principal: KodaPrincipal) {
@@ -142,6 +144,7 @@ export class FleetFlowsController {
       const handoff = parseFlowHandoffInput(body);
       const { repo, project } = await this.resolveRepo(handoff.remoteUrl, principal);
       await this.checkHandoff(handoff, repo);
+      await this.readiness.assertReady(project.id, [repo.id]);
       const outcome = await this.routeGate.run<CreatedFlow>({
         key: 'fleet.flow.create', variant: NAX_HANDOFF_FLOW_CREATE_VARIANT, projectId: project.id, keyCheck: false,
         input: { projectId: project.id, repoId: repo.id, body: handoff },
@@ -153,6 +156,7 @@ export class FleetFlowsController {
     const parsed = parseFlowInput(body, 'NAX');
     const { repo, project } = await this.resolveRepo(parsed.remoteUrl, principal);
     await this.checkSpecFiles(parsed, repo);
+    await this.readiness.assertReady(project.id, [repo.id]);
     const outcome = await this.routeGate.run<CreatedFlow>({
       key: 'fleet.flow.create', variant: NAX_FLOW_CREATE_VARIANT, projectId: project.id, keyCheck: false,
       input: { projectId: project.id, repoId: repo.id, body: parsed },

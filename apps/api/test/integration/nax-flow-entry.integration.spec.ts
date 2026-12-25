@@ -44,6 +44,7 @@ describeDb('nax flow entry endpoint', () => {
   let head: MockInstance<GitHubAppClient['getBranchHead']>;
   let file: MockInstance<GitHubAppClient['getFile']>;
   let mint: MockInstance<GitHubAppClient['mintReadOnlyToken']>;
+  let branchProtected: MockInstance<GitHubAppClient['isBranchProtected']>;
 
   beforeAll(async () => {
     await resetDb();
@@ -68,6 +69,7 @@ describeDb('nax flow entry endpoint', () => {
     mint = vi.spyOn(github, 'mintReadOnlyToken').mockImplementation(async () => { check(); return { token: 'ephemeral-secret', expiresAt: new Date() }; });
     head = vi.spyOn(github, 'getBranchHead').mockImplementation(async () => { check(); return sha; });
     file = vi.spyOn(github, 'getFile').mockImplementation(async () => { check(); return { sha, size: 4, content: Buffer.from('spec') }; });
+    branchProtected = vi.spyOn(github, 'isBranchProtected').mockImplementation(async () => { check(); return true; });
     await db.approvalDecision.deleteMany();
     await db.approvalRequest.deleteMany();
     await db.fleetFlowFeature.deleteMany();
@@ -93,7 +95,9 @@ describeDb('nax flow entry endpoint', () => {
     expect(mint).toHaveBeenCalledWith(77n, 'repo');
     expect(head).toHaveBeenCalledWith('ephemeral-secret', 'org', 'repo', input.branch);
     expect(file.mock.calls).toEqual(input.features.map(({ specPath }) => ['ephemeral-secret', 'org', 'repo', specPath, sha]));
-    expect(outsideTransaction).toEqual([true, true, true, true]);
+    expect(branchProtected).toHaveBeenCalledWith('ephemeral-secret', 'org', 'repo', 'trunk');
+    // The spec reads (a mint, the head, two files), then the default branch check (a mint, the protection).
+    expect(outsideTransaction).toEqual([true, true, true, true, true, true]);
     expect(await db.approvalRequest.count()).toBe(1);
     const persisted = [await db.fleetFlow.findMany(), await db.approvalRequest.findMany(), await db.auditEntry.findMany(), await db.fleetActivity.findMany()];
     expect(JSON.stringify(persisted)).not.toContain('ephemeral-secret');
@@ -155,6 +159,19 @@ describeDb('nax flow entry endpoint', () => {
     expect(mint).not.toHaveBeenCalled();
     await noWrites();
   });
+  it('refuses a repository whose default branch is not protected, and writes nothing', async () => {
+    branchProtected.mockResolvedValue(false);
+    refusal(await post().expect(409), 'fleet.flows.branchUnprotected.409', { repos: 'org/repo (trunk)' });
+    await noWrites();
+  });
+  it('starts on an unprotected default branch when the repository allows fixes there', async () => {
+    branchProtected.mockResolvedValue(false);
+    await db.fleetRepo.update({ where: { id: world.repoId }, data: { fixAllowUnprotected: true } });
+    try {
+      await post().expect(201);
+      expect(branchProtected).not.toHaveBeenCalled();
+    } finally { await db.fleetRepo.update({ where: { id: world.repoId }, data: { fixAllowUnprotected: false } }); }
+  });
   it('AC-13: duplicate send preserves the first flow and single start request', async () => {
     const first = data<FleetFlowDto>(await post().expect(201));
     const create = vi.spyOn(app.get(FleetFlowsService), 'create');
@@ -181,7 +198,8 @@ describeDb('nax flow entry endpoint', () => {
       expect(await db.fleetFlow.findMany()).toMatchObject([{ entry: 'NAX', createdByType: 'AGENT', createdById: agent.id, state: 'PENDING', repoId: world.repoId }]);
       expect(await db.fleetFlow.count()).toBe(1);
       expect(await db.approvalRequest.count()).toBe(2);
-      expect(mint).toHaveBeenCalledOnce();
+      expect(mint).toHaveBeenCalledTimes(2);
+      expect(branchProtected).toHaveBeenCalledOnce();
       expect(head).toHaveBeenCalledOnce();
       expect(file).toHaveBeenCalledTimes(2);
     } finally { await db.approvalPolicy.delete({ where: { id: policy.id } }); }

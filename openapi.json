@@ -20547,7 +20547,7 @@
             "description": "threads.notFound"
           },
           "409": {
-            "description": "Thread is not eligible for a flow"
+            "description": "Thread is not eligible for a flow, or the default branch of its repository is not protected"
           }
         },
         "security": [
@@ -20693,7 +20693,7 @@
             "description": "threads.notFound"
           },
           "409": {
-            "description": "Thread is not eligible, a repository already carries a live flow, or a pin is stale"
+            "description": "Thread is not eligible, a repository already carries a live flow, a pin is stale, or a default branch is not protected"
           }
         },
         "security": [
@@ -20979,7 +20979,7 @@
             "description": "fleet.flows.repoNotFound"
           },
           "409": {
-            "description": "Repository not connected, branch missing, SHA not head, or duplicate live flow"
+            "description": "Repository not connected, branch missing, SHA not head, duplicate live flow, or default branch not protected"
           },
           "422": {
             "description": "fleet.flows.specMissing, naming the path"

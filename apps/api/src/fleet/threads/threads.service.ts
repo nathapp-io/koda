@@ -175,6 +175,12 @@ export class ThreadsService {
     return { ...thread, publishedSha: worktree.publishedSha };
   }
 
+  /** flow-setup-check: the repository a single flow of this thread would run on; null when it has none (the start refuses it). */
+  async flowRepoId(projectId: string, threadId: string): Promise<string | null> {
+    const thread = await this.threads.get({ kind: 'project', projectId }, threadId);
+    return thread?.kind === 'REPO' ? thread.repoId : null;
+  }
+
   /** mock-flow-checks: the mocks a flow started on this worktree can name (`ChatThreadRepository`). */
   committedMockSlugs(threadId: string, repoId: string): Promise<string[]> {
     return this.threads.committedMockSlugs(threadId, repoId);

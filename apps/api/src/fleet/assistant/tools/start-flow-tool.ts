@@ -6,6 +6,7 @@ import type { FleetFlowBundleService } from '../../flows/fleet-flow-bundle.servi
 import { MOCK_UNNAMED_SENTENCE, UI_MOCK_GAP_SENTENCE, type UiMockGap } from '../../flows/flow-mock-gap';
 import { flowBundleDetails } from '../../flows/fleet-flow-bundle-details';
 import type { FleetReposService } from '../../repos/fleet-repos.service';
+import type { FlowRepoReadiness } from '../../flows/flow-repo-readiness.service';
 import type { FlowCreator } from '../../flows/fleet-flows.service';
 import type { ChatThreadDetail } from '../../threads/domain/chat-thread.domain';
 import type { ThreadWorktreeRecord } from '../../threads/domain/thread-worktree.domain';
@@ -70,6 +71,7 @@ export function startFlowTool(
   bundle: FleetFlowBundleService,
   approvals: ApprovalRequestQueries,
   repos: Pick<FleetReposService, 'findIdentity'>,
+  readiness: Pick<FlowRepoReadiness, 'findUnready'>,
 ): AssistantTool<StartFlowInput> {
   return {
     descriptor: KODA_START_FLOW,
@@ -98,6 +100,7 @@ export function startFlowTool(
       // Refuses an ACP thread that named no roles; the card shows the roles the flows will run with (A-M1).
       const roles = rolesOf(thread, input.roles);
       await assertNotBusy(bundle, thread.id, covered);
+      await assertBranchesProtected(readiness, ctx.projectId, covered);
       return { text: maskSecrets(cardText(covered, roles)), proposal: proposalOf(covered, roles) };
     },
     /**
@@ -271,6 +274,17 @@ async function assertNotBusy(bundle: FleetFlowBundleService, threadId: string, c
   if (busy < 0) return;
   const worktree = covered[busy]?.worktree;
   throw new ToolInputError('busy', worktree?.repo ?? worktree?.repoId);
+}
+
+/** flow-setup-check: refuses once, naming every covered repository whose FIX step would be refused, and what helps. */
+async function assertBranchesProtected(
+  readiness: Pick<FlowRepoReadiness, 'findUnready'>, projectId: string, covered: CoveredWorktree[],
+): Promise<void> {
+  const unready = await readiness.findUnready(projectId, covered.map(({ worktree }) => worktree.repoId));
+  if (unready.length === 0) return;
+  // What helps comes first: a long list of names is cut, the advice is not.
+  throw new ToolInputError('branch_unprotected',
+    `protect the default branch, or allow fixes on an unprotected branch in the repository settings: ${unready.join(', ')}`);
 }
 
 /** The missing-mock notice of one repository, as a line; none without a gap. */

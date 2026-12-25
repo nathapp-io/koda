@@ -6,6 +6,7 @@ import { GitHubAppClient } from './github-app-client';
 import { GitLabRepoCredentials } from './gitlab-repo-credentials';
 import { GitLabAccessChecker } from './gitlab-access-checker';
 import { RepoCheckException } from './repo-check.exception';
+import { fixNeedsProtectedBranch, githubBranchAllowsFix, gitlabBranchAllowsFix } from './fix-branch-rule';
 
 export type MintResult = { ok: true; token: GitToken } | { ok: false; error: GitTokenError };
 
@@ -157,11 +158,9 @@ export class GitTokenBroker {
         return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString() };
       }
       // A repo-level, audited override (fixAllowUnprotected) skips the protection check for FIX only.
-      if (purpose === 'fix' && repo.fixAllowUnprotected !== true) {
-        const { token } = await this.github.mintReadOnlyToken(repo.githubInstallationId, repo.name);
-        if (!await this.github.isBranchProtected(token, repo.owner, repo.name, repo.defaultBranch)) {
-          throw new RepoCheckException('default_branch_unprotected');
-        }
+      if (purpose === 'fix' && fixNeedsProtectedBranch(repo)) {
+        const allowed = await githubBranchAllowsFix(this.github, { ...repo, githubInstallationId: repo.githubInstallationId });
+        if (!allowed) throw new RepoCheckException('default_branch_unprotected');
       }
       const { token, expiresAt } = readOnly
         ? await this.github.mintReadOnlyToken(repo.githubInstallationId, repo.name)
@@ -169,7 +168,7 @@ export class GitTokenBroker {
       return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString(), ...(readOnly ? { repoId: repo.id } : {}) };
     }
     const write = purpose !== 'read' && !readOnly;
-    if (purpose === 'fix' && repo.fixAllowUnprotected !== true) {
+    if (purpose === 'fix' && fixNeedsProtectedBranch(repo)) {
       // GitLab reports whether this token's own user can push, incorporating inherited and wildcard rules.
       // The grant is bound to the credential the check ran with, so a rotation between the check and the
       // issuance repeats the check instead of handing out a credential that was never checked.
@@ -200,7 +199,7 @@ export class GitTokenBroker {
     for (let attempt = 0; attempt < GITLAB_FIX_GATE_ATTEMPTS; attempt += 1) {
       const checked = await this.gitlab.call(repo, 'write', async (access) => {
         const state = await this.gitlabChecker.getBranchPushState(access, repo.defaultBranch);
-        if (!state.protected || state.canPush) throw new RepoCheckException('default_branch_unprotected');
+        if (!gitlabBranchAllowsFix(state)) throw new RepoCheckException('default_branch_unprotected');
         return access.token;
       });
       // The stored credential is read again: it is the one that would be issued, so a rotation that

@@ -64,6 +64,10 @@ interface VerifiedRepo {
   summary: string;
 }
 
+/** The repository facts the check before a flow start reads (`findFlowRepo`). */
+export type FlowRepo = Pick<FleetRepoRecord,
+  'id' | 'projectId' | 'owner' | 'name' | 'githubInstallationId' | 'defaultBranch' | 'provider' | 'host' | 'fixAllowUnprotected'>;
+
 @Injectable()
 export class FleetReposService {
   constructor(
@@ -761,6 +765,14 @@ export class FleetReposService {
     if (!row) return null;
     const { projectId, owner, name, githubInstallationId, defaultBranch, provider, host } = row;
     return { id: row.id, projectId, owner, name, githubInstallationId, defaultBranch, provider, host };
+  }
+
+  /** flow-setup-check: what the check before a flow start needs to know about a repository. */
+  async findFlowRepo(id: string): Promise<FlowRepo | null> {
+    const row = await this.repo.findById(id);
+    if (!row) return null;
+    const { projectId, owner, name, githubInstallationId, defaultBranch, provider, host, fixAllowUnprotected } = row;
+    return { id: row.id, projectId, owner, name, githubInstallationId, defaultBranch, provider, host, fixAllowUnprotected };
   }
 
   /**

@@ -52,7 +52,7 @@ async function projectController(service: FleetFlowsService, gate = { run: vi.fn
 function globalController(service: FleetFlowsService) {
   const projects = { findReachableById: vi.fn().mockResolvedValue({ id: 'project', slug: 'web' }), findAllForPrincipal: vi.fn() };
   const permissions = { can: vi.fn().mockResolvedValue({ allowed: true }) };
-  const controller = new FleetFlowsController({} as never, projects as never, permissions as never, {} as never, {} as never, service, {} as never, {} as never);
+  const controller = new FleetFlowsController({} as never, projects as never, permissions as never, {} as never, {} as never, service, {} as never, {} as never, {} as never);
   return { controller, projects, permissions };
 }
 

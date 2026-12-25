@@ -7,6 +7,7 @@ import { grantKeys, seedWaitPolicy } from '../../src/approvals/test-helpers/appr
 import { FLEET_CFG, type IFleetConfig } from '../../src/config/fleet.config';
 import type { FleetFlowDto } from '../../src/fleet/flows/dto/fleet-flow.dto';
 import { FleetFlowsService, type CreatedFlow } from '../../src/fleet/flows/fleet-flows.service';
+import { GitHubAppClient } from '../../src/fleet/git-broker/github-app-client';
 import { PermissionCache } from '../../src/permissions/permission-cache';
 import { fixtureDb } from '../helpers/action-context';
 import { insertRunner, rosterFleetAgent, seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../helpers/fleet-fixtures';
@@ -178,6 +179,23 @@ describeDb('thread fleet flow entry endpoint', () => {
         { type: 'USER', id: world.ids.dev }, { projectId: world.projectId });
       await expectNoFlowWrites();
     } finally { create.mockRestore(); }
+  });
+
+  it('refuses a thread whose repository\'s default branch is not protected, and writes nothing', async () => {
+    const github = app.get(GitHubAppClient);
+    const mint = vi.spyOn(github, 'mintReadOnlyToken').mockResolvedValue({ token: 'read-secret', expiresAt: new Date() });
+    const isProtected = vi.spyOn(github, 'isBranchProtected').mockResolvedValue(false);
+    const repo = await db.fleetRepo.update({ where: { id: world.repoId }, data: { githubInstallationId: 77n } });
+    try {
+      refusal(await post().expect(409), 'fleet.flows.branchUnprotected.409', { repos: `${repo.owner}/${repo.name} (${repo.defaultBranch})` });
+      await expectNoFlowWrites();
+      isProtected.mockResolvedValue(true);
+      await post().expect(201);
+    } finally {
+      await db.fleetRepo.update({ where: { id: world.repoId }, data: { githubInstallationId: null } });
+      mint.mockRestore();
+      isProtected.mockRestore();
+    }
   });
 
   it.each([
