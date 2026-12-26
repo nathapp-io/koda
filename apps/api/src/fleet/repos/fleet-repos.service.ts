@@ -69,7 +69,9 @@ interface VerifiedRepo {
 
 /** The repository facts the check before a flow start reads (`findFlowRepo`). */
 export type FlowRepo = Pick<FleetRepoRecord,
-  'id' | 'projectId' | 'owner' | 'name' | 'githubInstallationId' | 'defaultBranch' | 'provider' | 'host' | 'fixAllowUnprotected'>;
+  'id' | 'projectId' | 'owner' | 'name' | 'githubInstallationId' | 'defaultBranch' | 'provider' | 'host' | 'fixAllowUnprotected'>
+  /** The repo rows of a soft-deleted project stay: a caller that writes to the forge checks this. */
+  & { projectDeleted: boolean };
 
 @Injectable()
 export class FleetReposService {
@@ -780,7 +782,11 @@ export class FleetReposService {
     const row = await this.repo.findById(id);
     if (!row) return null;
     const { projectId, owner, name, githubInstallationId, defaultBranch, provider, host, fixAllowUnprotected } = row;
-    return { id: row.id, projectId, owner, name, githubInstallationId, defaultBranch, provider, host, fixAllowUnprotected };
+    const projectDeleted = row.project?.deleted === true;
+    return {
+      id: row.id, projectId, owner, name, githubInstallationId, defaultBranch, provider, host, fixAllowUnprotected,
+      projectDeleted,
+    };
   }
 
   /**

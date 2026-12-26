@@ -253,6 +253,35 @@ describeDb('CI target notifications and dashboard attention (PG)', () => {
       }
     });
 
+    it('reports a deleted project for a global secret only, and does not count the rest against the limit', async () => {
+      const gone = await db.project.create({ data: { name: 'Gone', slug: 'gone', key: 'GONE' } });
+      const repo = await db.fleetRepo.create({
+        data: {
+          projectId: gone.id, provider: 'github', owner: 'acme', name: 'gone', defaultBranch: 'main',
+          createdById: world.ids.root,
+        },
+      });
+      const global = await createSecret(GLOBAL);
+      const own = await createSecret();
+      await db.secret.update({ where: { id: own.id }, data: { projectId: gone.id, scopeKey: gone.id } });
+      await db.project.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+      const rows = (secretId: string, prefix: string, count: number, globalSecret: boolean, failingSince: Date) =>
+        db.secretCiTarget.createMany({
+          data: Array.from({ length: count }, (_value, index) => ({
+            secretId, repoId: repo.id, kind: 'GITHUB_REPO', name: `${prefix}_${index}`,
+            nameLookup: `${prefix}_${index}`, createdById: world.ids.root, globalSecret,
+            lastError: 'project_deleted', lastErrorAt: new Date(), failingSince,
+          })),
+        });
+      await rows(own.id, 'UNREACHABLE', 205, false, LONG_AGO);
+      await rows(global.id, 'SHARED', 1, true, new Date('2026-02-01T00:00:00.000Z'));
+
+      expect(await everywhere()).toEqual([expect.objectContaining({
+        subjectId: global.id, failure: 'project_deleted', failedTargets: 1, repos: ['acme/gone'],
+      })]);
+      expect(await inProject()).toEqual([]);
+    });
+
     it('reads at most 200 failed targets, counted after the scope of the dashboard is applied', async () => {
       const global = await createSecret(GLOBAL);
       const own = await createSecret();

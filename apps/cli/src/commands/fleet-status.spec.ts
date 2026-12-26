@@ -121,6 +121,7 @@ describe('describeAttention on CI copies', () => {
     ['value_too_long', 'the value is too long'],
     ['value_refused', 'GitLab did not accept the variable'],
     ['name_reserved', 'the name can change how CI jobs run'],
+    ['project_deleted', 'the project of the repository was deleted'],
     ['hiding_unsupported', 'GitLab cannot hide variables'],
     ['token_scope_missing', 'the CI sync token does not have the api scope'],
     ['something_new', 'the reason is not known'],

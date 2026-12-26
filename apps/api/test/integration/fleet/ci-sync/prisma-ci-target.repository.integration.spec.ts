@@ -367,6 +367,7 @@ describeDb('CI target repository (PG)', () => {
     await row('NEVER_RECENT', {}, recent);
     await row('OLDER_RECENT', { ...synced, revision: 2 }, recent);
     await row('PERMANENT', { lastError: 'token_invalid', lastErrorAt: old, failedRevision: 1 });
+    await row('PROJECT_DELETED', { ...synced, revision: 2, lastError: 'project_deleted', lastErrorAt: old });
     await row('PERMANENT_OLDER', { ...synced, revision: 2, lastError: 'already_exists', lastErrorAt: old });
     await row('TEMPORARY_RECENT', { ...synced, ...temporaryError, lastErrorAt: recent }, recent);
     await row('REMOVING_RECENT', { removing: true }, recent);

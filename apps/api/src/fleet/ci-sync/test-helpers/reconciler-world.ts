@@ -158,7 +158,7 @@ export function reconcilerWorld(options: ReconcilerWorldOptions = {}) {
     id, projectId: 'project-1', owner: 'acme', name: id, defaultBranch: 'main', provider,
     githubInstallationId: provider === 'github' ? 7n : null,
     host: provider === 'github' ? 'https://github.com' : 'https://gitlab.example.com',
-    fixAllowUnprotected: false,
+    fixAllowUnprotected: false, projectDeleted: false,
   });
   repos.set('app', repo('app', 'github'));
   repos.set('lab', repo('lab', 'gitlab'));

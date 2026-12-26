@@ -288,6 +288,80 @@ describe('CiTargetReconciler', () => {
     });
   });
 
+  describe('a repo whose project is deleted', () => {
+    const deleteProjectOf = (id: string) => {
+      const repo = world.repos.get(id);
+      if (repo) world.repos.set(id, { ...repo, projectDeleted: true });
+    };
+
+    it('is a permanent failure before the store, the token or the forge is asked', async () => {
+      world.addTarget({ kind: 'GITLAB_PROJECT', replaceExisting: true });
+      deleteProjectOf('lab');
+      const get = vi.spyOn(world.store, 'get');
+
+      await run();
+      await run();
+
+      expect(get).not.toHaveBeenCalled();
+      expect(world.syncTokens.resolve).not.toHaveBeenCalled();
+      expect(world.gitlab.calls).toEqual([]);
+      expect(targetRow()).toMatchObject({
+        lastError: 'project_deleted', managed: false, replaceExisting: true, syncedRevision: null,
+      });
+      expect(actions()).toEqual(['secret.sync_failed']);
+    });
+
+    it('leaves what koda wrote earlier and the confirmed state as they are', async () => {
+      world.addTarget({ ...SYNCED, revision: 2 });
+      world.github.copies.set('DEPLOY_VALUE', 'an-earlier-value');
+      deleteProjectOf('app');
+
+      await run();
+
+      expect(world.github.calls).toEqual([]);
+      expect(targetRow()).toMatchObject({ lastError: 'project_deleted', ...SYNCED, revision: 2 });
+      expect(world.github.copies.get('DEPLOY_VALUE')).toBe('an-earlier-value');
+    });
+
+    it('does not flag a copy that is up to date', async () => {
+      world.addTarget({ ...SYNCED });
+      deleteProjectOf('app');
+
+      await run();
+
+      expect(world.github.calls).toEqual([]);
+      expect(targetRow()).toMatchObject({ lastError: null, ...SYNCED });
+    });
+
+    it('flags a copy that was still being retried when the project was deleted', async () => {
+      world.addTarget();
+      world.github.failNext('exists', new CiSyncError('provider_unreachable'));
+      await failureOf(run());
+      deleteProjectOf('app');
+      world.github.calls.length = 0;
+
+      await run();
+
+      expect(world.github.calls).toEqual([]);
+      expect(targetRow()).toMatchObject({ lastError: 'project_deleted' });
+    });
+
+    it.each([
+      ['a removal', { removing: true }, {}],
+      ['the withdrawal of a disabled secret', {}, { disabledAt: new Date() }],
+    ])('does not block %s', async (_case, row, secret) => {
+      await world.putSecret(VALUE, secret);
+      world.addTarget({ ...SYNCED, revision: 2, lastError: 'project_deleted', ...row });
+      world.github.copies.set('DEPLOY_VALUE', VALUE);
+      deleteProjectOf('app');
+
+      await run();
+
+      expect(world.github.ops()).toEqual(['remove']);
+      expect(world.github.copies.size).toBe(0);
+    });
+  });
+
   describe('consent to replace', () => {
     it('is spent by a GitHub put that was sent and timed out', async () => {
       world.addTarget({ replaceExisting: true });

@@ -40,6 +40,8 @@ export const CI_SYNC_FAILURES = [
   'value_refused',
   // the name can change how CI jobs run, so nothing is written under it
   'name_reserved',
+  // the repo's project was deleted, so nothing more is written there; removals go on
+  'project_deleted',
   // answered only when a GitLab sync token is saved, never by a sync
   'token_scope_missing',
 ] as const;

@@ -63,6 +63,7 @@ const CI_FAILURE_WORDS: Readonly<Record<NonNullable<AttentionItemDto['failure']>
   hiding_unsupported: 'GitLab cannot hide variables',
   value_refused: 'GitLab did not accept the variable',
   name_reserved: 'the name can change how CI jobs run',
+  project_deleted: 'the project of the repository was deleted',
   token_scope_missing: 'the CI sync token does not have the api scope',
 };
 

@@ -59,7 +59,7 @@ const REPO_WRITE_INCLUDE = {
   ruleOverride: { select: RULE_OVERRIDE_SUMMARY_SELECT },
   gitlabCredential: { select: GITLAB_CREDENTIAL_SELECT },
   // R3-36: the listing names each repo's project without a second read the caller may not be allowed.
-  project: { select: { slug: true, name: true } },
+  project: { select: { slug: true, name: true, deletedAt: true } },
 } as const;
 
 /**
@@ -102,7 +102,7 @@ interface RuleOverrideSummaryRow {
 type FleetRepoRow = Prisma.FleetRepoGetPayload<object> & {
   ruleOverride?: RuleOverrideSummaryRow | null;
   gitlabCredential?: GitLabCredentialRow | null;
-  project?: FleetRepoProjectView | null;
+  project?: { slug: string; name: string; deletedAt: Date | null } | null;
 };
 
 /**
@@ -193,7 +193,9 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
       commentCommandsEnabledAt: row.commentCommandsEnabledAt ?? null,
       ruleOverride: toSummary(row.ruleOverride),
       gitlabCredential: row.gitlabCredential === undefined || row.gitlabCredential === null ? null : toCredentialView(row.gitlabCredential),
-      project: row.project ?? null };
+      project: row.project
+        ? { slug: row.project.slug, name: row.project.name, deleted: row.project.deletedAt !== null }
+        : null };
   }
 
   async create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord> {

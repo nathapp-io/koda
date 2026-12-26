@@ -14,9 +14,13 @@ const isVisible = (target: CiFailedTarget, scope: DashboardScope): boolean => {
   return target.secretId === null ? !target.globalSecret : target.secretProjectId === scope.projectId;
 };
 
+/** A secret of a deleted project can no longer be opened; a GLOBAL one can, and its target removed. */
+const isReachable = ({ failure, globalSecret }: CiFailedTarget): boolean =>
+  failure !== 'project_deleted' || globalSecret;
+
 /** The repository's query selects by the same rule, so that its limit counts only these. */
 export const isReported = (target: CiFailedTarget, scope: DashboardScope, now: Date): boolean =>
-  isVisible(target, scope) && hasLasted(target, now);
+  isReachable(target) && isVisible(target, scope) && hasLasted(target, now);
 
 const time = (target: CiFailedTarget): number => target.failingSince?.getTime() ?? Number.MAX_SAFE_INTEGER;
 

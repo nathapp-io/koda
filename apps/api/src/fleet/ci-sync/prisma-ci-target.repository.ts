@@ -99,6 +99,9 @@ export class PrismaCiTargetRepository
         AND: [
           { lastError: { not: null } },
           { OR: [{ lastError: { notIn: [...TEMPORARY_FAILURES] } }, { failingSince: { lte: temporarySince } }] },
+          // In the query, so that rows nobody is shown do not use up the limit: a deleted project's own secrets
+          // cannot be opened.
+          { OR: [{ lastError: { not: 'project_deleted' } }, { globalSecret: true }] },
           // In the query, so that rows a project may not see do not use up its limit.
           ...(projectId === null ? [] : [{
             repo: { projectId },
