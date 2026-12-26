@@ -21802,7 +21802,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/IdentityProofDto"
+                "$ref": "#/components/schemas/DeleteSecretDto"
               }
             }
           }
@@ -22087,7 +22087,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/IdentityProofDto"
+                "$ref": "#/components/schemas/DeleteSecretDto"
               }
             }
           }
@@ -22118,6 +22118,652 @@
           }
         ],
         "summary": "Delete a project secret; the proof of identity goes in a JSON body (project.secret.delete)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/secrets/{id}/targets": {
+      "get": {
+        "operationId": "ProjectCiTargetsController_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CiTargetDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "project.secret.read is missing"
+          },
+          "404": {
+            "description": "No secret of this project has that id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the CI targets of a project secret and the state of each copy (project.secret.read)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "post": {
+        "operationId": "ProjectCiTargetsController_add",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCiTargetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiTargetDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The kind, environment or name does not fit"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "404": {
+            "description": "No secret of this project has that id, or the repo is not one it can reach (fleet.repos)"
+          },
+          "409": {
+            "description": "The secret is not delivered to CI (fleet.secrets.notDeliverable), the destination is taken (fleet.secrets.targetTaken), it still holds an earlier copy that is being removed (fleet.secrets.targetStillRemoving) or the secret has 50 targets (fleet.secrets.tooManyTargets)"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Copy a project secret to a CI target and keep the copy up to date (project.secret.update)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/secrets/{id}/targets/{targetId}": {
+      "delete": {
+        "operationId": "ProjectCiTargetsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteCiTargetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The target is removed, or its removal is queued"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "404": {
+            "description": "No secret of this project has that id, or it has no such target"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a CI target and, unless keepForgeCopy, its copy on the forge (project.secret.update)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/secrets/{id}/sync": {
+      "post": {
+        "operationId": "ProjectCiTargetsController_sync",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiSyncQueuedDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "project.secret.update is missing"
+          },
+          "404": {
+            "description": "No secret of this project has that id"
+          },
+          "429": {
+            "description": "One sync of a secret every 30 seconds (fleet.secrets.syncTooSoon)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Write every CI copy of a project secret again, also one that reads as synced (project.secret.update)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/secrets/{id}/targets": {
+      "get": {
+        "operationId": "FleetCiTargetsController_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CiTargetDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.secret.read is missing"
+          },
+          "404": {
+            "description": "No global secret has that id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the CI targets of a global secret and the state of each copy (fleet.secret.read)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "post": {
+        "operationId": "FleetCiTargetsController_add",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCiTargetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiTargetDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The kind, environment or name does not fit"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "404": {
+            "description": "No global secret has that id, or the repo is not one it can reach (fleet.repos)"
+          },
+          "409": {
+            "description": "The secret is not delivered to CI (fleet.secrets.notDeliverable), the destination is taken (fleet.secrets.targetTaken), it still holds an earlier copy that is being removed (fleet.secrets.targetStillRemoving) or the secret has 50 targets (fleet.secrets.tooManyTargets)"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Copy a global secret to a CI target and keep the copy up to date (fleet.secret.update)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/secrets/{id}/targets/{targetId}": {
+      "delete": {
+        "operationId": "FleetCiTargetsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteCiTargetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The target is removed, or its removal is queued"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "404": {
+            "description": "No global secret has that id, or it has no such target"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a CI target and, unless keepForgeCopy, its copy on the forge (fleet.secret.update)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/secrets/{id}/sync": {
+      "post": {
+        "operationId": "FleetCiTargetsController_sync",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiSyncQueuedDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.secret.update is missing"
+          },
+          "404": {
+            "description": "No global secret has that id"
+          },
+          "429": {
+            "description": "One sync of a secret every 30 seconds (fleet.secrets.syncTooSoon)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Write every CI copy of a global secret again, also one that reads as synced (fleet.secret.update)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/fleet/repos/{repoId}/ci-token": {
+      "get": {
+        "operationId": "ProjectCiTokenController_status",
+        "parameters": [
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiTokenDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "project.secret.read is missing in this project"
+          },
+          "404": {
+            "description": "The repo is not one of this project (fleet.repos)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What is known of a repo's GitLab sync token (project.secret.read)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "put": {
+        "operationId": "ProjectCiTokenController_save",
+        "parameters": [
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCiTokenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiTokenDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "404": {
+            "description": "The repo is not one of this project (fleet.repos)"
+          },
+          "422": {
+            "description": "GitLab refused the token or could not be asked (fleet.ciToken), also for lack of the api scope, or the repo is not a connected GitLab repo (fleet.repoCheck)"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server\n\nThe level is bound to no store (fleet.secrets.levelUnbound), or the store cannot take the value (fleet.secrets.storeUnavailable)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save a repo's GitLab sync token once GitLab accepts it (project.secret.update)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "delete": {
+        "operationId": "ProjectCiTokenController_remove",
+        "parameters": [
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteCiTokenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "No token is saved for the repo"
+          },
+          "401": {
+            "description": "The change needs a signed-in user"
+          },
+          "403": {
+            "description": "No permission, or no valid proof of identity"
+          },
+          "404": {
+            "description": "The repo is not one of this project (fleet.repos)"
+          },
+          "429": {
+            "description": "Too many attempts"
+          },
+          "503": {
+            "description": "That kind of proof is not available on this server"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a repo's GitLab sync token; the proof goes in a JSON body (project.secret.update)",
         "tags": [
           "fleet"
         ]
@@ -32480,7 +33126,8 @@
               "job_waiting_approval",
               "job_unplaceable",
               "runner_unhealthy",
-              "secret_store_unavailable"
+              "secret_store_unavailable",
+              "ci_sync_failed"
             ],
             "type": "string"
           },
@@ -32495,7 +33142,9 @@
             "enum": [
               "job",
               "runner",
-              "secret_store"
+              "secret_store",
+              "secret",
+              "ci_target"
             ],
             "type": "string"
           },
@@ -32504,12 +33153,12 @@
           },
           "subjectName": {
             "type": "string",
-            "description": "Job feature, runner name or secret store id"
+            "description": "Job feature, runner name, secret store id, secret name or CI target name"
           },
           "projectSlug": {
             "type": "string",
             "nullable": true,
-            "description": "null for runner and secret store items"
+            "description": "null for runner and secret store items and for a GLOBAL secret"
           },
           "since": {
             "type": "string",
@@ -32588,6 +33237,37 @@
               ]
             },
             "description": "secret_store_unavailable: the levels bound to the store"
+          },
+          "failure": {
+            "enum": [
+              "store_unavailable",
+              "provider_unreachable",
+              "provider_error",
+              "permission_missing",
+              "token_missing",
+              "token_invalid",
+              "destination_missing",
+              "already_exists",
+              "value_not_maskable",
+              "value_too_long",
+              "hiding_unsupported",
+              "value_refused",
+              "name_reserved",
+              "token_scope_missing"
+            ],
+            "type": "string",
+            "description": "ci_sync_failed: why the oldest failed copy failed"
+          },
+          "failedTargets": {
+            "type": "number",
+            "description": "ci_sync_failed: how many copies have failed"
+          },
+          "repos": {
+            "description": "ci_sync_failed: at most 3 repositories of the failed copies",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -38124,6 +38804,33 @@
           "value"
         ]
       },
+      "CiTargetCountsDto": {
+        "type": "object",
+        "properties": {
+          "synced": {
+            "type": "number"
+          },
+          "pending": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "off": {
+            "type": "number"
+          },
+          "removing": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "synced",
+          "pending",
+          "failed",
+          "off",
+          "removing"
+        ]
+      },
       "SecretDto": {
         "type": "object",
         "properties": {
@@ -38192,6 +38899,16 @@
           "updatedAt": {
             "type": "string",
             "description": "ISO 8601"
+          },
+          "ciTargets": {
+            "nullable": true,
+            "description": "Null when a change was applied and the counts could not be read; a list read has them",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CiTargetCountsDto"
+              }
+            ]
           }
         },
         "required": [
@@ -38208,7 +38925,8 @@
           "createdById",
           "updatedById",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "ciTargets"
         ]
       },
       "UpdateSecretDto": {
@@ -38256,9 +38974,14 @@
           }
         }
       },
-      "IdentityProofDto": {
+      "DeleteSecretDto": {
         "type": "object",
         "properties": {
+          "keepForgeCopies": {
+            "type": "boolean",
+            "default": false,
+            "description": "Leave the CI copies on the forges and only forget them; otherwise they are removed"
+          },
           "password": {
             "type": "string",
             "description": "Proof by password"
@@ -38412,6 +39135,307 @@
           "level",
           "value"
         ]
+      },
+      "CiTargetDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "repoId": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string",
+            "description": "owner/name"
+          },
+          "kind": {
+            "enum": [
+              "GITHUB_REPO",
+              "GITHUB_ENVIRONMENT",
+              "GITLAB_PROJECT"
+            ],
+            "type": "string"
+          },
+          "environment": {
+            "type": "string",
+            "description": "GitHub environment; `*` for GitLab; empty for a repository secret"
+          },
+          "name": {
+            "type": "string"
+          },
+          "protected": {
+            "type": "boolean",
+            "description": "GitLab only: the variable is for protected branches and tags"
+          },
+          "replaceExisting": {
+            "type": "boolean",
+            "description": "The next first push may overwrite a copy that is already there"
+          },
+          "state": {
+            "enum": [
+              "removing",
+              "failed",
+              "off",
+              "synced",
+              "pending"
+            ],
+            "type": "string",
+            "description": "removing: the copy is being taken off the forge. failed: see failure. off: the secret is disabled and there is no copy. synced: the forge holds the current value. pending: not written yet"
+          },
+          "version": {
+            "type": "number",
+            "nullable": true,
+            "description": "The version of the secret last written to the forge"
+          },
+          "syncedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When that write was confirmed, ISO 8601"
+          },
+          "failure": {
+            "nullable": true,
+            "enum": [
+              "store_unavailable",
+              "provider_unreachable",
+              "provider_error",
+              "permission_missing",
+              "token_missing",
+              "token_invalid",
+              "destination_missing",
+              "already_exists",
+              "value_not_maskable",
+              "value_too_long",
+              "hiding_unsupported",
+              "value_refused",
+              "name_reserved",
+              "token_scope_missing"
+            ],
+            "type": "string",
+            "description": "Why the last attempt failed, as a fixed word"
+          },
+          "failureTemporary": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "The failure is retried by koda; false waits for a person. Null without a failure"
+          },
+          "failedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601"
+          },
+          "changedOutside": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "GitHub only, for a synced copy: GitHub reports a later change than the one koda made, or no longer has the copy. Read at most once a minute; null when it was not read"
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "ISO 8601"
+          }
+        },
+        "required": [
+          "id",
+          "repoId",
+          "repo",
+          "kind",
+          "environment",
+          "name",
+          "protected",
+          "replaceExisting",
+          "state",
+          "version",
+          "syncedAt",
+          "failure",
+          "failureTemporary",
+          "failedAt",
+          "changedOutside",
+          "createdAt"
+        ]
+      },
+      "CreateCiTargetDto": {
+        "type": "object",
+        "properties": {
+          "repoId": {
+            "type": "string",
+            "description": "The fleet repo to copy the secret to; it must be inside the scope of the secret"
+          },
+          "kind": {
+            "enum": [
+              "GITHUB_REPO",
+              "GITHUB_ENVIRONMENT",
+              "GITLAB_PROJECT"
+            ],
+            "type": "string",
+            "description": "A GitHub repository secret, a GitHub environment secret or a GitLab project variable"
+          },
+          "environment": {
+            "type": "string",
+            "description": "The GitHub environment; required for GITHUB_ENVIRONMENT and refused for the other kinds"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the copy on the forge; the name of the secret when left out"
+          },
+          "protected": {
+            "type": "boolean",
+            "default": false,
+            "description": "GitLab only: give the variable to pipelines of protected branches and tags only"
+          },
+          "replaceExisting": {
+            "type": "boolean",
+            "default": false,
+            "description": "Overwrite a copy of this name that the forge already holds; otherwise the sync fails"
+          },
+          "password": {
+            "type": "string",
+            "description": "Proof by password"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "Proof by authenticator code"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "Proof by recovery code"
+          },
+          "passkey": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
+          }
+        },
+        "required": [
+          "repoId",
+          "kind"
+        ]
+      },
+      "DeleteCiTargetDto": {
+        "type": "object",
+        "properties": {
+          "keepForgeCopy": {
+            "type": "boolean",
+            "default": false,
+            "description": "Leave the copy on the forge and only forget it; otherwise it is removed from the forge"
+          },
+          "password": {
+            "type": "string",
+            "description": "Proof by password"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "Proof by authenticator code"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "Proof by recovery code"
+          },
+          "passkey": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
+          }
+        }
+      },
+      "CiSyncQueuedDto": {
+        "type": "object",
+        "properties": {
+          "queued": {
+            "type": "number",
+            "description": "How many targets of the secret were queued"
+          }
+        },
+        "required": [
+          "queued"
+        ]
+      },
+      "CiTokenDto": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "A token is saved for this repo"
+          },
+          "username": {
+            "type": "string",
+            "nullable": true,
+            "description": "The GitLab account the token belongs to"
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601; null when GitLab names no expiry"
+          },
+          "invalid": {
+            "type": "boolean",
+            "description": "GitLab has refused the token since it was saved"
+          },
+          "savedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601"
+          }
+        },
+        "required": [
+          "configured",
+          "username",
+          "expiresAt",
+          "invalid",
+          "savedAt"
+        ]
+      },
+      "SaveCiTokenDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[\\x21-\\x7e]+$",
+            "description": "A GitLab token that may write the CI variables of this project; written to the secret store and never returned"
+          },
+          "password": {
+            "type": "string",
+            "description": "Proof by password"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "Proof by authenticator code"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "Proof by recovery code"
+          },
+          "passkey": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "DeleteCiTokenDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "Proof by password"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "Proof by authenticator code"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "Proof by recovery code"
+          },
+          "passkey": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
+          }
+        }
       },
       "HomeActivityDto": {
         "type": "object",

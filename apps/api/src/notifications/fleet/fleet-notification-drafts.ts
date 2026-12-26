@@ -1,6 +1,6 @@
 import { BODY_MAX, NotificationDraft, TITLE_MAX, truncate } from '../notification.types';
 import type {
-  FleetBudgetIncidentPayload, FleetFlowQuestionsPayload, FleetFlowStoppedPayload, FleetHealthAlertPayload, FleetJobOutcomePayload,
+  FleetBudgetIncidentPayload, FleetCiTargetAddedPayload, FleetFlowQuestionsPayload, FleetFlowStoppedPayload, FleetHealthAlertPayload, FleetJobOutcomePayload,
 } from './fleet-notification-events';
 
 /** Fleet S4a contract "Kinds, links and params": pure builders, English fallback titles (D510: no command text). */
@@ -65,5 +65,18 @@ export function healthDrafts(adminIds: readonly string[], p: FleetHealthAlertPay
     link: offline ? '/admin/fleet/runners' : '/admin/fleet/credentials',
     params: offline ? { runner: p.runner } : { runner: p.runner, provider, expiresAt },
     sourceType: 'fleet_health_alert', sourceId: p.alertId,
+  }));
+}
+
+/** A security notice: every admin, the one who added the target included. `slug` is read for a project secret. */
+export function ciTargetAddedDrafts(
+  adminIds: readonly string[], p: FleetCiTargetAddedPayload, slug: string | null,
+): NotificationDraft[] {
+  return adminIds.map((userId) => fleetDraft({
+    userId, projectId: null, category: 'FLEET_HEALTH', kind: 'ci_target_added',
+    title: `CI secret ${p.secretName} is now copied to ${p.repo}`,
+    link: p.scope === 'GLOBAL' ? '/admin/fleet/secrets' : `/${slug}/settings?tab=secrets`,
+    params: { name: p.secretName, repo: p.repo, kind: p.kind, environment: p.environment, scope: p.scope },
+    sourceType: 'fleet_ci_target', sourceId: `${p.targetId}:${p.revision}`,
   }));
 }

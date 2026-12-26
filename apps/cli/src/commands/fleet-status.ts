@@ -48,6 +48,33 @@ function conditionText(c: RunnerConditionDto): string {
   }
 }
 
+/** A failed CI copy's reason word, in words; the API sends the word only. */
+const CI_FAILURE_WORDS: Readonly<Record<NonNullable<AttentionItemDto['failure']>, string>> = {
+  store_unavailable: 'the secret store could not be reached',
+  provider_unreachable: 'the forge could not be reached',
+  provider_error: 'the forge answered with an error',
+  permission_missing: 'koda may not write there',
+  token_missing: 'there is no CI sync token',
+  token_invalid: "koda's access was refused",
+  destination_missing: 'the destination does not exist',
+  already_exists: 'a value koda did not write is there',
+  value_not_maskable: 'GitLab cannot mask the value',
+  value_too_long: 'the value is too long',
+  hiding_unsupported: 'GitLab cannot hide variables',
+  value_refused: 'GitLab did not accept the variable',
+  name_reserved: 'the name can change how CI jobs run',
+  token_scope_missing: 'the CI sync token does not have the api scope',
+};
+
+function ciSyncText(a: AttentionItemDto): string {
+  const copies = `${a.failedTargets ?? 0} ${a.failedTargets === 1 ? 'copy' : 'copies'}`;
+  // A target on its own is one whose secret is gone.
+  const leftOver = a.subjectType === 'ci_target' ? ' left over from a deleted secret' : '';
+  // A newer API may send a word this CLI does not know.
+  const reason = (a.failure && CI_FAILURE_WORDS[a.failure]) ?? 'the reason is not known';
+  return `CI sync failed for ${copies}${leftOver} (${reason}): ${(a.repos ?? []).join(', ')}`;
+}
+
 /** English wording of an attention item, built from its structured fields (the API sends no prose, spec §2). */
 export function describeAttention(a: AttentionItemDto): string {
   switch (a.kind) {
@@ -57,6 +84,7 @@ export function describeAttention(a: AttentionItemDto): string {
         : `No heartbeat for ${secText(a.silentSec)} on ${a.runnerName ?? '?'}`;
     case 'job_waiting_approval': return `${a.pending ?? 0} approval(s) pending, oldest ${secText(a.oldestSec)}`;
     case 'job_unplaceable': return unplaceableText(a);
+    case 'ci_sync_failed': return ciSyncText(a);
     default: return (a.conditions ?? []).map(conditionText).join('; ');
   }
 }

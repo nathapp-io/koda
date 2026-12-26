@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import SecretRowMenu from '~/components/secrets/SecretRowMenu.vue'
-import { deliversToJobs, scopeOf } from '~/lib/secrets'
-import type { SecretRow } from '~/lib/secrets'
+import { countParts } from '~/lib/ci-targets'
+import { DELIVERY_KEYS, delivers, scopeOf } from '~/lib/secrets'
+import type { OfferedDelivery, SecretRow } from '~/lib/secrets'
 
 /** The secrets of one page, with the row actions the person's keys allow. It reports clicks and writes nothing. */
 const props = defineProps<{
@@ -20,6 +21,8 @@ const emit = defineEmits<{
   delivery: [row: SecretRow]
   move: [row: SecretRow, repoId: string | null]
   remove: [row: SecretRow]
+  targets: [row: SecretRow]
+  sync: [row: SecretRow]
 }>()
 
 const { t } = useI18n()
@@ -28,6 +31,17 @@ const { t } = useI18n()
 const hasLow = computed(() => props.rows.some((row) => row.level === 'LOW'))
 
 const repoLabel = (id: string | null): string => props.repos.find((repo) => repo.id === id)?.label ?? id ?? ''
+
+function deliveryText(row: SecretRow): string {
+  const labels = (Object.keys(DELIVERY_KEYS) as OfferedDelivery[])
+    .filter((delivery) => delivers(row, delivery))
+    .map((delivery) => t(DELIVERY_KEYS[delivery].label))
+  return labels.join(t('secrets.ci.countSeparator')) || '—'
+}
+
+const ciText = (row: SecretRow): string => countParts(row.ciTargets)
+  .map(([state, count]) => t(`secrets.ci.count.${state}`, { count }))
+  .join(t('secrets.ci.countSeparator')) || '—'
 
 function scopeText(row: SecretRow): string {
   const scope = scopeOf(row)
@@ -44,6 +58,7 @@ function scopeText(row: SecretRow): string {
           <TableHead>{{ t('secrets.name') }}</TableHead>
           <TableHead>{{ t('secrets.level') }}</TableHead>
           <TableHead>{{ t('secrets.delivery') }}</TableHead>
+          <TableHead>{{ t('secrets.ci.column') }}</TableHead>
           <TableHead>{{ t('secrets.scope') }}</TableHead>
           <TableHead>{{ t('secrets.version') }}</TableHead>
           <TableHead>{{ t('secrets.changed') }}</TableHead>
@@ -55,7 +70,8 @@ function scopeText(row: SecretRow): string {
         <TableRow v-for="row in rows" :key="row.id" :data-testid="`secret-row-${row.id}`">
           <TableCell class="font-mono text-xs"><div class="min-w-[10rem] break-all">{{ row.name }}</div></TableCell>
           <TableCell><Badge variant="outline">{{ t(`secrets.levels.${row.level}`) }}</Badge></TableCell>
-          <TableCell>{{ deliversToJobs(row) ? t('secrets.jobVariable') : '—' }}</TableCell>
+          <TableCell>{{ deliveryText(row) }}</TableCell>
+          <TableCell class="whitespace-nowrap"><span :data-testid="`secret-ci-${row.id}`">{{ ciText(row) }}</span></TableCell>
           <TableCell>{{ scopeText(row) }}</TableCell>
           <TableCell>{{ row.version }}</TableCell>
           <TableCell class="whitespace-nowrap"><FleetAge :iso="row.updatedAt" :now="now" mode="ago" /></TableCell>
@@ -75,6 +91,8 @@ function scopeText(row: SecretRow): string {
                 @delivery="(chosen: SecretRow) => emit('delivery', chosen)"
                 @move="(chosen: SecretRow, repoId: string | null) => emit('move', chosen, repoId)"
                 @remove="(chosen: SecretRow) => emit('remove', chosen)"
+                @targets="(chosen: SecretRow) => emit('targets', chosen)"
+                @sync="(chosen: SecretRow) => emit('sync', chosen)"
               />
             </div>
           </TableCell>

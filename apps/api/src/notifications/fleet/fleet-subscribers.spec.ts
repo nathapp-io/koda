@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { FanOutPublisher, OutboxFanOutError } from '../../outbox/fan-out-publisher';
 import { noopLastErrors, outboxRecord } from '../../../test/helpers/outbox-record';
 import { FleetBudgetIncidentSubscriber } from './fleet-budget-incident.subscriber';
+import { FleetCiTargetAddedSubscriber } from './fleet-ci-target-added.subscriber';
 import { FleetJobOutcomeSubscriber } from './fleet-job-outcome.subscriber';
 
 describe('fleet notification subscribers (S4a §2.4)', () => {
@@ -16,6 +17,7 @@ describe('fleet notification subscribers (S4a §2.4)', () => {
     registry = new FanOutPublisher(noopLastErrors);
     new FleetJobOutcomeSubscriber(registry, reader as never, writer as never).onModuleInit();
     new FleetBudgetIncidentSubscriber(registry, eligibility as never, writer as never).onModuleInit();
+    new FleetCiTargetAddedSubscriber(registry, eligibility as never, reader as never, writer as never).onModuleInit();
     warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   });
   afterEach(() => {
@@ -54,5 +56,35 @@ describe('fleet notification subscribers (S4a §2.4)', () => {
     expect(writer.deliver).toHaveBeenCalledWith([
       expect.objectContaining({ userId: 'a1', kind: 'budget_warn' }), expect.objectContaining({ userId: 'a2', kind: 'budget_warn' }),
     ]);
+  });
+
+  const added = {
+    targetId: 't1', revision: 3, secretName: 'DEPLOY_VALUE', scope: 'PROJECT', kind: 'GITHUB_REPO', repo: 'acme/app',
+    environment: '', projectId: 'p1', actorType: 'USER', actorId: 'a1',
+  };
+
+  it('a new CI target -> every global admin, the one who added it included', async () => {
+    await registry.publish(outboxRecord('fleet_ci_target_added', added));
+    expect(writer.deliver).toHaveBeenCalledWith([
+      expect.objectContaining({ userId: 'a1', kind: 'ci_target_added', link: '/web/settings?tab=secrets', actorId: null }),
+      expect.objectContaining({ userId: 'a2', sourceType: 'fleet_ci_target', sourceId: 't1:3' }),
+    ]);
+  });
+
+  it('a new CI target of a global secret is told even when the project is gone', async () => {
+    reader.projectSlug.mockResolvedValue(null);
+    await registry.publish(outboxRecord('fleet_ci_target_added', { ...added, scope: 'GLOBAL' }));
+    expect(writer.deliver).toHaveBeenCalledWith([
+      expect.objectContaining({ link: '/admin/fleet/secrets' }), expect.anything(),
+    ]);
+  });
+
+  it('a new CI target of a deleted project -> nothing; a malformed payload is skipped with a warning', async () => {
+    reader.projectSlug.mockResolvedValue(null);
+    await registry.publish(outboxRecord('fleet_ci_target_added', added));
+    await registry.publish(outboxRecord('fleet_ci_target_added', { targetId: 't1' }));
+    expect(writer.deliver).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    reader.projectSlug.mockResolvedValue('web');
   });
 });

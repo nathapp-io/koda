@@ -6,10 +6,11 @@ import { SecretIssueRecorder } from './secret-issue.recorder';
 import { PrismaSecretIssueRepository } from './secret-issue.repository';
 import { SecretValueCleaner } from './secret-value-cleaner';
 import { SECRET_REPOSITORY } from './secret.domain';
+import { StoredValueWriter } from './stored-value.writer';
 import { ConfiguredSecretStoreRegistry, SECRET_STORE_REGISTRY } from './store/secret-store-registry';
 
 /**
- * The stores, the metadata repository, the value clean-up, the job-variable reader and the hand-out record, with no controller:
+ * The stores, the metadata repository, the value write and clean-up, the job-variable reader and the hand-out record, with no controller:
  * a module that only deletes rows holding secrets (fleet repos), or only hands their values to jobs,
  * imports this without the management surface.
  */
@@ -24,7 +25,8 @@ import { ConfiguredSecretStoreRegistry, SECRET_STORE_REGISTRY } from './store/se
     JobVariableReader,
     PrismaSecretIssueRepository,
     SecretIssueRecorder,
+    StoredValueWriter,
   ],
-  exports: [SECRET_STORE_REGISTRY, SecretValueCleaner, JobVariableReader, SecretIssueRecorder],
+  exports: [SECRET_STORE_REGISTRY, SecretValueCleaner, JobVariableReader, SecretIssueRecorder, StoredValueWriter],
 })
 export class SecretsCoreModule {}

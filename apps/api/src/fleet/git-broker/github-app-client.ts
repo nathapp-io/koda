@@ -133,6 +133,19 @@ export class GitHubAppClient {
   }
 
   /**
+   * The grant that writes a repo's CI secrets: repository secrets or environment secrets, never both. Only CI
+   * sync mints it. `timeoutMs` bounds the mint by the caller's own deadline.
+   */
+  async mintCiSecretToken(
+    installationId: bigint,
+    repoName: string,
+    permission: 'secrets' | 'environments',
+    options?: { timeoutMs?: number },
+  ): Promise<{ token: string; expiresAt: Date }> {
+    return this.mintScopedToken(installationId, repoName, { [permission]: 'write', metadata: 'read' }, options);
+  }
+
+  /**
    * US-007: the PR, repository and comment authors of one review thread, read through GitHub's GraphQL API.
    * Null when the id is not a review-thread node (or the node is gone), which the caller reads as "unverified".
    */
@@ -297,13 +310,14 @@ export class GitHubAppClient {
     installationId: bigint,
     repoName: string,
     permissions: Record<string, 'read' | 'write'>,
+    options?: { timeoutMs?: number },
   ): Promise<{ token: string; expiresAt: Date }> {
     // Only discovery permits a missing install slug; keep scoped operations' configuration contract unchanged.
     if (!isGitHubAppConfigured(this.fleetConfig)) throw new RepoCheckException('github_app_not_configured');
     const minted = await this.http.request('POST', `${this.api}/app/installations/${installationId.toString()}/access_tokens`, this.headers(this.createAppJwt()), {
       repositories: [repoName],
       permissions,
-    });
+    }, ...(options ? [options] as const : []));
     if (minted.status === 404) throw new RepoCheckException('app_not_installed');
     if (minted.status === 422 || minted.status === 403) throw new RepoCheckException('app_permissions_insufficient');
     if (minted.status !== 201) throw new RepoCheckException('provider_error');

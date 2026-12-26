@@ -28,12 +28,12 @@ export interface SecretInput {
   repoId?: string
 }
 
-function listPath(scope: SecretsScope): string {
+export function listPath(scope: SecretsScope): string {
   return scope.kind === 'global' ? '/fleet/secrets' : apiPath`/projects/${scope.slug}/secrets`
 }
 
 /** One secret under the scope's list path; the id is one path segment, never a second segment. */
-function itemPath(scope: SecretsScope, id: string): string {
+export function itemPath(scope: SecretsScope, id: string): string {
   return `${listPath(scope)}/${encodeURIComponent(id)}`
 }
 
@@ -80,7 +80,10 @@ export function useSecrets(scope: SecretsScope) {
 
   async function update(id: string, fields: Record<string, unknown>, proof: IdentityProof): Promise<SecretRow> {
     const row = await $api.patch<SecretRow>(itemPath(scope, id), { ...proof, ...fields })
-    secrets.value = secrets.value.map((existing) => (existing.id === row.id ? row : existing))
+    // A change answered without counts keeps the last ones read, until the next list read.
+    secrets.value = secrets.value.map((existing) => (existing.id === row.id
+      ? { ...row, ciTargets: row.ciTargets ?? existing.ciTargets }
+      : existing))
     return row
   }
 
@@ -102,8 +105,9 @@ export function useSecrets(scope: SecretsScope) {
     return update(id, { repoId }, proof)
   }
 
-  async function remove(id: string, proof: IdentityProof): Promise<void> {
-    await $api.delete(itemPath(scope, id), { body: { ...proof } })
+  /** `keepForgeCopies` is sent only for a secret with CI copies: it leaves them on the forges. */
+  async function remove(id: string, proof: IdentityProof, keepForgeCopies?: boolean): Promise<void> {
+    await $api.delete(itemPath(scope, id), { body: { ...proof, ...(keepForgeCopies !== undefined ? { keepForgeCopies } : {}) } })
     secrets.value = secrets.value.filter((row) => row.id !== id)
   }
 

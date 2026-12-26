@@ -140,6 +140,16 @@ export class GitLabRepoCredentials {
   }
 
   /**
+   * Where a connected repo's GitLab project is, for a caller that brings its own token. No token is read, so
+   * no encryption key is needed. A repo without a record has no target.
+   */
+  async targetOf(repo: { id: string; host?: string }): Promise<GitLabAccess['target']> {
+    const row = await this.repository.findByRepoId(repo.id);
+    if (!row) throw new RepoCheckException('gitlab_credentials_missing');
+    return { apiBase: apiBaseFor(repo.host), projectId: row.gitlabProjectId };
+  }
+
+  /**
    * Runs a GitLab call with one of the repo's tokens. A call refused as `gitlab_token_invalid`
    * marks that token invalid before the refusal is rethrown; every other failure leaves the
    * tokens as they were.

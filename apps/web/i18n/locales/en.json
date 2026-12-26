@@ -4452,6 +4452,12 @@
             "expired": "API key for {provider} has expired",
             "expiring": "OAuth credential for {provider} expires soon"
           }
+        },
+        "ciSync": {
+          "failed": "CI copies that could not be updated: {n}, in {repos}. Reason: {reason}.",
+          "orphan": "A copy of a deleted secret could not be removed from {repos}: {reason}. Koda keeps trying: fix the cause, and delete {name} there by hand if it must not stay.",
+          "orphanTokenMissing": "A copy of a deleted secret could not be removed from {repos}: {reason}. Set the CI sync token in that repository's credentials on the fleet Repos page in the admin area, or by choosing the repository while adding a CI target to any secret. Koda then removes {name}.",
+          "orphanTokenInvalid": "A copy of a deleted secret could not be removed from {repos}: {reason}. On GitLab, set a new CI sync token in that repository's credentials on the fleet Repos page in the admin area, or by choosing the repository while adding a CI target to any secret. On GitHub, check the GitHub App installation. Koda then removes {name}."
         }
       },
       "active": {
@@ -4725,7 +4731,8 @@
       "runner_offline": "Runner {runner} is offline",
       "credential_expiring": "{provider} credential on {runner} expires {expiresAt}",
       "flow_stopped": "Flow {feature} stopped",
-      "flow_questions": "Flow {feature} needs {count} answer(s)"
+      "flow_questions": "Flow {feature} needs {count} answer(s)",
+      "ci_target_added": "Secret {name} is now copied to {repo} ({place})"
     },
     "categories": {
       "ASSIGNED": {
@@ -4764,6 +4771,12 @@
       "unwatch": "Unwatch",
       "count": "{count} watching",
       "failed": "Could not update watching"
+    },
+    "ciTargetPlaces": {
+      "GITHUB_REPO": "repository secret",
+      "GITHUB_ENVIRONMENT": "environment secret, {environment}",
+      "GITLAB_PROJECT": "project variable, all environments",
+      "unknown": "CI"
     }
   },
   "invite": {
@@ -5211,7 +5224,8 @@
       },
       "enable": {
         "title": "Enable this secret?",
-        "body": "{name} can be delivered again."
+        "body": "{name} can be delivered again.",
+        "bodyCi": "{name} can be delivered again, and its value is written to its CI targets again."
       },
       "deliverOn": {
         "title": "Deliver to jobs?",
@@ -5275,6 +5289,267 @@
       "prev": "Previous",
       "next": "Next",
       "info": "Page {current} · {total} total"
+    },
+    "ci": {
+      "column": "CI",
+      "delivery": {
+        "label": "CI secret",
+        "check": "Copy to CI as a secret",
+        "hint": "Lets you copy it to a GitHub secret or a GitLab CI/CD variable. Koda keeps each copy the same as the stored value.",
+        "actionOn": "Deliver to CI",
+        "actionOff": "Stop delivering to CI",
+        "menuLabelOn": "Deliver {name} to CI",
+        "menuLabelOff": "Stop delivering {name} to CI",
+        "proofOn": {
+          "title": "Deliver to CI?",
+          "body": "{name} can be copied to CI targets."
+        },
+        "proofOff": {
+          "title": "Stop delivering to CI?",
+          "body": "{name} can no longer be copied to CI."
+        },
+        "toastOn": "Delivery to CI is on",
+        "toastOff": "Delivery to CI is off"
+      },
+      "count": {
+        "failed": "{count} failed",
+        "pending": "{count} pending",
+        "synced": "{count} synced",
+        "off": "{count} off",
+        "removing": "{count} removing"
+      },
+      "countSeparator": ", ",
+      "menu": {
+        "targets": "CI targets",
+        "targetsLabel": "CI targets of {name}",
+        "sync": "Sync now",
+        "syncLabel": "Sync {name} now"
+      },
+      "dialog": {
+        "title": "CI targets of {name}",
+        "description": "Koda copies this secret to each target and keeps the copy up to date.",
+        "close": "Close",
+        "listLabel": "CI targets",
+        "empty": "No CI targets yet.",
+        "loadFailed": "The CI targets could not be loaded.",
+        "addTitle": "Add a target"
+      },
+      "state": {
+        "synced": "Synced",
+        "pending": "Pending",
+        "failed": "Failed",
+        "off": "Off",
+        "removing": "Removing"
+      },
+      "fields": {
+        "environment": "Environment",
+        "name": "Name",
+        "state": "State",
+        "version": "Version",
+        "when": "When"
+      },
+      "repositorySecret": "Repository secret",
+      "allEnvironments": "All environments",
+      "protectedOnly": "Protected branches only",
+      "changedOutside": "Changed outside koda. Sync now to restore it.",
+      "changedOutsideForReaders": "Changed outside koda. Someone who can change this secret must sync it to restore it.",
+      "failuresForReaders": {
+        "permission_missing": {
+          "GITHUB_REPO": "The GitHub App may not write here. Someone who can change this secret must have the App granted the Secrets permission (read and write), check it is installed on this repository, and sync.",
+          "GITHUB_ENVIRONMENT": "The GitHub App may not write here. Someone who can change this secret must have the App granted the Environments permission (read and write), check it is installed on this repository, and sync.",
+          "GITLAB_PROJECT": "The GitLab sync token may not change CI/CD variables. Someone who can change this secret must save one with more access, and sync."
+        },
+        "token_missing": "This repo has no GitLab sync token. Someone who can change this secret must save one, and sync.",
+        "token_invalid": {
+          "github": "GitHub refused koda's access. Someone who can change this secret must check the GitHub App installation, and sync.",
+          "gitlab": "The GitLab sync token was refused. Someone who can change this secret must save a new one, and sync."
+        },
+        "token_scope_missing": "The GitLab sync token does not have the api scope. Someone who can change this secret must save one that does, and sync.",
+        "destination_missing": "{forge} has no such repository, environment or project. Someone who can change this secret must check that it exists, or remove this target and add it again.",
+        "value_not_maskable": "GitLab cannot mask this value. It needs at least 8 characters and no spaces or line breaks. Any value copied there earlier is still there. Someone who can change this secret must rotate to a value that fits.",
+        "value_too_long": "The value is too long for {forge}. Any value copied there earlier is still there. Someone who can change this secret must rotate to a shorter one.",
+        "value_refused": "GitLab did not accept the variable. Its value may be one GitLab cannot take, or the project may have reached its limit of variables. Someone who can change this secret must check both, and sync.",
+        "name_reserved": "koda does not write a {forge} variable with this name, because it can change how CI jobs run. Any value copied there earlier is still there. Someone who can change this secret must remove this target and add it again with another name.",
+        "unknown": "The copy could not be updated. Someone who can change this secret must sync it again."
+      },
+      "keepsTrying": "Koda keeps trying.",
+      "failures": {
+        "store_unavailable": "The secret store could not be reached.",
+        "provider_unreachable": "{forge} could not be reached.",
+        "provider_error": "{forge} answered with an error.",
+        "permission_missing": {
+          "GITHUB_REPO": "The GitHub App may not write here. Grant it the Secrets permission (read and write), check it is installed on this repository, then Sync now.",
+          "GITHUB_ENVIRONMENT": "The GitHub App may not write here. Grant it the Environments permission (read and write), check it is installed on this repository, then Sync now.",
+          "GITLAB_PROJECT": "The GitLab sync token may not change CI/CD variables. Save one with more access with the CI sync token button here, then Sync now."
+        },
+        "token_missing": "This repo has no GitLab sync token. Save one with the CI sync token button here, then Sync now.",
+        "token_invalid": {
+          "github": "GitHub refused koda's access. Check the GitHub App installation, then Sync now.",
+          "gitlab": "The GitLab sync token was refused. Save a new one with the CI sync token button here, then Sync now."
+        },
+        "destination_missing": "{forge} has no such repository, environment or project. Check that it exists, or remove this target and add it again.",
+        "already_exists": "{forge} already has a value with this name that koda did not write.",
+        "value_not_maskable": "GitLab cannot mask this value. It needs at least 8 characters and no spaces or line breaks. Any value copied there earlier is still there. Rotate to a value that fits.",
+        "value_too_long": "The value is too long for {forge}. Any value copied there earlier is still there. Rotate to a shorter one.",
+        "value_refused": "GitLab did not accept the variable. Its value may be one GitLab cannot take, or the project may have reached its limit of variables. Check both, then Sync now.",
+        "name_reserved": "koda does not write a {forge} variable with this name, because it can change how CI jobs run. Any value copied there earlier is still there. Remove this target and add it again with another name.",
+        "hiding_unsupported": "This GitLab cannot hide variables. GitLab 17.4 or later is needed.",
+        "unknown": "The copy could not be updated. Try Sync now.",
+        "token_scope_missing": "The GitLab sync token does not have the api scope. Save one that does with the CI sync token button here, then Sync now."
+      },
+      "replace": {
+        "action": "Replace it",
+        "label": "Replace {name} on {repo}",
+        "hint": "Replacing overwrites the existing value on {forge}. It cannot be recovered.",
+        "queued": "Replacement queued"
+      },
+      "remove": {
+        "action": "Remove",
+        "label": "Remove {name} from {repo}",
+        "stop": "Stop tracking",
+        "stopLabel": "Stop tracking {name} on {repo}",
+        "stopHint": "Koda forgets this target and leaves the copy on {forge}."
+      },
+      "form": {
+        "repo": "Repository",
+        "choose": "Choose a repository",
+        "noRepos": "There is no repository this secret can be copied to.",
+        "kind": "Where on GitHub",
+        "kinds": {
+          "GITHUB_REPO": "Repository secret",
+          "GITHUB_ENVIRONMENT": "Environment secret"
+        },
+        "environment": "Environment name",
+        "name": "Name (optional)",
+        "nameHint": "Leave empty to use the secret's name.",
+        "protected": "Protected branches only",
+        "submit": "Add target",
+        "repoRequired": "Choose a repository",
+        "environmentRequired": "Enter the environment name",
+        "audience": {
+          "general": "Who can read a CI copy depends on where it goes. Code an agent wrote on a branch may be able to read it.",
+          "githubRepository": "Any workflow run from a branch of this repository can read it, including code an agent wrote. An environment limited to protected branches is safer.",
+          "githubEnvironment": "Safe only if this environment is limited to protected branches in GitHub's settings. Koda does not set or check that.",
+          "gitlabOpen": "Any pipeline can read it, including on branches with code an agent wrote.",
+          "gitlabProtected": "Only pipelines on protected branches and tags can read it."
+        },
+        "reposDenied": "You do not have permission to list repositories, so none can be chosen.",
+        "reposFailed": "The repositories could not be loaded."
+      },
+      "proof": {
+        "add": {
+          "title": "Copy this secret to CI?",
+          "body": "{name} will be copied to {repo}.",
+          "confirm": "Add target"
+        },
+        "replace": {
+          "title": "Replace the existing value?",
+          "body": "The value of {name} on {repo} will be overwritten. It cannot be recovered.",
+          "confirm": "Replace it"
+        },
+        "remove": {
+          "title": "Remove this target?",
+          "body": "{name} on {repo} will no longer be updated.",
+          "confirm": "Remove"
+        },
+        "stop": {
+          "title": "Stop tracking this copy?",
+          "body": "The copy {name} stays on {repo}. Koda forgets it.",
+          "confirm": "Stop tracking"
+        }
+      },
+      "removal": {
+        "title": "Remove {name} from {repo}?",
+        "body": "Koda stops updating this copy.",
+        "also": "Also delete it from {forge}",
+        "secretAlso": "Also delete its copies from GitHub/GitLab",
+        "leftAlone": "Koda stops updating this copy. Koda leaves a value it did not write alone on {forge}."
+      },
+      "disable": {
+        "title": "Disable {name}?",
+        "body": "Its CI copies are removed until it is enabled again."
+      },
+      "toast": {
+        "added": "Target added",
+        "replaced": "Replacement queued",
+        "removed": "Target removed",
+        "stopped": "Koda stopped tracking the copy",
+        "syncRequested": "Sync requested"
+      },
+      "syncTooSoon": "A sync was just requested. Wait half a minute, then try again.",
+      "announce": "{name} on {repo}: {state}",
+      "announceSeparator": ". ",
+      "retrying": "Trying again",
+      "where": "{repo} ({place})",
+      "place": {
+        "repository": "repository secret",
+        "protected": "protected branches only",
+        "all": "all environments"
+      },
+      "turnOff": {
+        "title": "Remove the CI targets first",
+        "body": "{name} still has CI targets. Remove them, then stop delivering to CI."
+      },
+      "token": {
+        "title": "CI sync token",
+        "description": "Only koda uses it, to write CI/CD variables. It is never given to a job.",
+        "hint": "A GitLab token with the api scope and at least the Maintainer role on this project. It is never shown again.",
+        "token": "Token",
+        "newToken": "New token",
+        "trailingBreak": "The token ends with a line break. A token has none.",
+        "required": "Enter a token",
+        "save": "Save token",
+        "replace": "Replace token",
+        "remove": "Remove token",
+        "hide": "Hide",
+        "action": "Set the CI sync token",
+        "actionLabel": "Set the CI sync token of {repo}",
+        "openLabel": "CI sync token of {repo}",
+        "notSet": "Not set",
+        "set": "A token is saved",
+        "username": "GitLab account: {username}",
+        "savedAt": "Saved {date}",
+        "expiresAt": "Expires {date}",
+        "expiring": "This token expires within 14 days. Save a new one.",
+        "expired": "This token has expired. Save a new one.",
+        "invalid": "GitLab refused this token. Save a new one.",
+        "loadFailed": "The CI sync token could not be checked.",
+        "removal": {
+          "title": "Remove the CI sync token?",
+          "body": "GitLab copies stop updating and stay as they are. Koda can then no longer remove them, so they stay readable even if the secret is disabled or deleted."
+        },
+        "proof": {
+          "save": {
+            "title": "Save this CI sync token?",
+            "body": "Koda will use it to write the CI/CD variables of this repository."
+          },
+          "remove": {
+            "title": "Remove the CI sync token?",
+            "body": "GitLab copies stop updating and stay as they are. Koda can then no longer remove them, so they stay readable even if the secret is disabled or deleted."
+          }
+        },
+        "toast": {
+          "saved": "Token saved. Failed copies are tried again.",
+          "removed": "Token removed"
+        }
+      },
+      "reasons": {
+        "store_unavailable": "the secret store could not be reached",
+        "provider_unreachable": "the forge could not be reached",
+        "provider_error": "the forge answered with an error",
+        "permission_missing": "koda may not write there",
+        "token_missing": "there is no CI sync token",
+        "token_invalid": "koda's access was refused",
+        "destination_missing": "the destination does not exist",
+        "already_exists": "a value koda did not write is there",
+        "value_not_maskable": "GitLab cannot mask the value",
+        "value_too_long": "the value is too long",
+        "value_refused": "GitLab did not accept the variable",
+        "name_reserved": "the name can change how CI jobs run",
+        "hiding_unsupported": "GitLab cannot hide variables",
+        "unknown": "the reason is not known",
+        "token_scope_missing": "the CI sync token does not have the api scope"
+      }
     }
   }
 }

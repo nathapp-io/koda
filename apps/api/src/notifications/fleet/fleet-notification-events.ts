@@ -1,6 +1,8 @@
 import { FleetJobState } from '../../common/enums';
 import type { BudgetScopeType } from '../../fleet/budgets/domain/budget.domain';
+import { CI_TARGET_KINDS, type CiTargetKind } from '../../fleet/ci-sync/ci-target.domain';
 import type { FlowQuestion } from '../../fleet/flows/flow-calls';
+import { SECRET_SCOPES, type SecretScope } from '../../fleet/secrets/secret.domain';
 
 /**
  * Fleet S4a §2.4: outbox event types the fleet enqueues for notifications, their payloads and the pure helpers
@@ -12,6 +14,7 @@ export const FLEET_BUDGET_INCIDENT = 'fleet_budget_incident';
 export const FLEET_HEALTH_ALERT = 'fleet_health_alert';
 export const FLEET_FLOW_STOPPED = 'fleet_flow_stopped';
 export const FLEET_FLOW_QUESTIONS = 'fleet_flow_questions';
+export const FLEET_CI_TARGET_ADDED = 'fleet_ci_target_added';
 
 export const JOB_OUTCOMES = ['escalated', 'failed', 'crashed', 'pr_opened'] as const;
 export type JobOutcome = (typeof JOB_OUTCOMES)[number];
@@ -36,6 +39,22 @@ export interface FleetFlowQuestionsPayload {
   approverId: string | null; creatorType: 'USER' | 'AGENT'; creatorId: string;
 }
 
+/** A secret is now copied to one more place. Names only: nothing of the value or of a token. */
+export interface FleetCiTargetAddedPayload {
+  targetId: string;
+  /** Tells two adds of one row apart: a row whose removal is pending is taken over. */
+  revision: number;
+  secretName: string;
+  scope: SecretScope;
+  kind: CiTargetKind;
+  /** `owner/name`. */
+  repo: string;
+  environment: string;
+  /** The project of the repo. */
+  projectId: string;
+  actorType: 'USER' | 'AGENT';
+  actorId: string;
+}
 const FAILURE_OUTCOME: Readonly<Record<string, JobOutcome>> = Object.freeze({
   [FleetJobState.ESCALATED]: 'escalated',
   [FleetJobState.FAILED]: 'failed',
@@ -128,4 +147,13 @@ export function parseHealthAlertPayload(raw: unknown): FleetHealthAlertPayload |
   const { alertId, kind, runner, provider, expiresAt } = raw;
   if (!isText(alertId) || !oneOf(HEALTH_ALERT_KINDS, kind) || !isText(runner)) return null;
   return { alertId, kind, runner, provider: textOrNull(provider), expiresAt: textOrNull(expiresAt) };
+}
+
+export function parseCiTargetAddedPayload(raw: unknown): FleetCiTargetAddedPayload | null {
+  if (!isObject(raw)) return null;
+  const { targetId, revision, secretName, scope, kind, repo, environment, projectId, actorType, actorId } = raw;
+  if (!isText(targetId) || typeof revision !== 'number' || !Number.isInteger(revision) || !isText(secretName)
+    || !oneOf(SECRET_SCOPES, scope) || !oneOf(CI_TARGET_KINDS, kind) || !isText(repo) || typeof environment !== 'string'
+    || !isText(projectId) || (actorType !== 'USER' && actorType !== 'AGENT') || !isText(actorId)) return null;
+  return { targetId, revision, secretName, scope, kind, repo, environment, projectId, actorType, actorId };
 }

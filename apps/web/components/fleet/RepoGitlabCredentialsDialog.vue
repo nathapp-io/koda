@@ -53,6 +53,9 @@
           </Button>
         </div>
       </form>
+
+      <!-- Apart from the job tokens above: this one only writes CI variables, under the project's secret permissions. -->
+      <CiSyncToken v-if="open && repo.project" :key="repo.id" :slug="repo.project.slug" :repo-id="repo.id" class="border-t border-border pt-4" />
     </DialogContent>
   </Dialog>
 </template>
@@ -62,6 +65,7 @@ import { computed, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import * as z from 'zod'
+import CiSyncToken from '~/components/secrets/CiSyncToken.vue'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetRepos } from '~/composables/useFleetRepos'
 import type { FleetRepo, FleetGitlabCredentialsBody } from '~/lib/fleet-types'

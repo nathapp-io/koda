@@ -28,12 +28,14 @@ describe('FleetReposService', () => {
   const activity = { record: vi.fn() };
   const tx = { run: vi.fn(<T>(fn: () => Promise<T>) => fn()), isInTransaction: () => false };
   const secretValues = { valueRefsOfRepo: vi.fn(), discard: vi.fn() };
+  const syncTokens = { lockTokenRefOfRepo: vi.fn() };
   const make = () => new FleetReposService(
     repo as never, github as never, gitlab as never, credentials as never, broker as never,
     { gitlabBotName: 'koda-fleet' } as never, activity as never, tx as never,
     mockAuditRecorder, { canHoldKey: vi.fn().mockResolvedValue(true) } as never, { webPublicUrl: null } as never,
     secretValues as never,
     mockAfterCommitService,
+    syncTokens as never,
   );
 
   const created = (over = {}) => ({
@@ -383,6 +385,30 @@ describe('FleetReposService', () => {
     expect(secretValues.valueRefsOfRepo).toHaveBeenCalledWith('fr1');
     expect(secretValues.discard).toHaveBeenCalledWith(refs);
     expect(order).toEqual(['begin', 'lock', 'read', 'delete', 'commit', 'discard']);
+  });
+
+  it('discards the sync token value with the secret values, once, after the commit', async () => {
+    const order: string[] = [];
+    const secretRef = { secretId: 's1', storeId: 'bao', storeKey: 'low/s1/1' };
+    const tokenRef = { secretId: 'fr1', storeId: 'bao', storeKey: 'standard/ci-sync/fr1/abc' };
+    repo.findById.mockResolvedValue(created());
+    repo.countUnfinishedJobs.mockResolvedValue(0);
+    tx.run.mockImplementationOnce(async <T>(fn: () => Promise<T>) => {
+      const result = await fn();
+      order.push('commit');
+      return result;
+    });
+    secretValues.valueRefsOfRepo.mockResolvedValueOnce([secretRef]);
+    syncTokens.lockTokenRefOfRepo.mockImplementationOnce(async () => { order.push('read'); return tokenRef; });
+    repo.delete.mockImplementationOnce(async () => { order.push('delete'); });
+    secretValues.discard.mockClear();
+    secretValues.discard.mockImplementationOnce(async () => { order.push('discard'); });
+
+    await make().remove('u9', 'fr1');
+
+    expect(syncTokens.lockTokenRefOfRepo).toHaveBeenCalledWith('fr1');
+    expect(secretValues.discard.mock.calls).toEqual([[[secretRef, tokenRef]]]);
+    expect(order).toEqual(['read', 'delete', 'commit', 'discard']);
   });
 
   it('leaves the discard to the owner of an enclosing transaction, after its commit', async () => {

@@ -1,3 +1,4 @@
+import { ciFailureReasonKey } from '~/lib/ci-targets'
 import { ageParts } from '~/lib/fleet-age'
 import type { AgeParts } from '~/lib/fleet-age'
 import { usd } from '~/lib/fleet-analytics-format'
@@ -111,6 +112,8 @@ export interface I18nText {
   labels?: Readonly<Record<string, string>>
   /** Keys translated one by one, then joined into one param. */
   lists?: Readonly<Record<string, readonly string[]>>
+  /** Names shown as they are (a dot in one is not a key path), joined into one param. */
+  names?: Readonly<Record<string, readonly string[]>>
 }
 
 export type Translate = (key: string, named?: Record<string, unknown>) => string
@@ -124,7 +127,11 @@ export function renderText(text: I18nText, t: Translate, te: HasKey): string {
   const labels = Object.entries(text.labels ?? {}).map(([name, key]) => [name, labelText(key, t, te)] as const)
   const lists = Object.entries(text.lists ?? {}).map(([name, keys]) =>
     [name, keys.map((key) => labelText(key, t, te)).join(t('fleet.dashboard.attention.listSeparator'))] as const)
-  return t(text.key, { ...(text.params ?? {}), ...Object.fromEntries(ages), ...Object.fromEntries(labels), ...Object.fromEntries(lists) })
+  const names = Object.entries(text.names ?? {}).map(([name, values]) => [name, values.join(t('fleet.dashboard.attention.listSeparator'))] as const)
+  return t(text.key, {
+    ...(text.params ?? {}), ...Object.fromEntries(ages), ...Object.fromEntries(labels), ...Object.fromEntries(lists),
+    ...Object.fromEntries(names),
+  })
 }
 
 export interface AttentionMessage {
@@ -186,6 +193,26 @@ function secretStore(item: AttentionItem): AttentionMessage {
   }
 }
 
+/** A left-over copy stuck on a token says where one is set: its secret's screen, the usual way in, has gone. */
+function ciSyncKey(item: AttentionItem): string {
+  if (item.subjectType !== 'ci_target') return 'failed'
+  if (item.failure === 'token_missing') return 'orphanTokenMissing'
+  return item.failure === 'token_invalid' ? 'orphanTokenInvalid' : 'orphan'
+}
+
+function ciSyncFailure(item: AttentionItem): AttentionMessage {
+  return {
+    summary: {
+      key: `${A}.ciSync.${ciSyncKey(item)}`,
+      params: { n: item.failedTargets ?? 1, name: item.subjectName },
+      labels: { reason: ciFailureReasonKey(item.failure) },
+      names: { repos: item.repos ?? [] },
+    },
+    details: [],
+    more: 0,
+  }
+}
+
 /** D418: the words for one attention item, from its structured fields only (the API sends no prose, spec §2). */
 export function attentionMessage(item: AttentionItem, generatedAt: string, now: Date): AttentionMessage {
   const one = (summary: I18nText): AttentionMessage => ({ summary, details: [], more: 0 })
@@ -202,6 +229,8 @@ export function attentionMessage(item: AttentionItem, generatedAt: string, now: 
       return unplaceable(item)
     case 'secret_store_unavailable':
       return secretStore(item)
+    case 'ci_sync_failed':
+      return ciSyncFailure(item)
     case 'runner_unhealthy': {
       // A runner item without conditions (a newer API) must still say something.
       const details = (item.conditions ?? []).map(conditionText)
@@ -235,11 +264,20 @@ export function visibleStateReason(state: string, reason: string | null | undefi
   return text.toLowerCase() === state.trim().toLowerCase() ? null : text
 }
 
+const projectSecretsPath = (slug: string): string => `/${slug}/settings?tab=secrets`
+
 /** D419: where an attention item leads; null renders the subject as plain text. */
 export function attentionLink(item: AttentionItem, scope: ScopeKind, canReadSecrets = false): string | null {
   if (item.subjectType === 'runner') return scope === 'global' ? '/admin/fleet/runners' : null
   // The secrets page needs its own permission; the dashboard's alone would lead to a no-access page.
   if (item.subjectType === 'secret_store') return scope === 'global' && canReadSecrets ? '/admin/fleet/secrets' : null
+  // The secrets screens: the secret's project, or the admin's for a global one. A left-over copy names its
+  // repo's project, which only that project's own dashboard is sure the viewer can open.
+  if (item.subjectType === 'ci_target') return scope === 'project' && item.projectSlug ? projectSecretsPath(item.projectSlug) : null
+  if (item.subjectType === 'secret') {
+    if (item.projectSlug !== null) return projectSecretsPath(item.projectSlug)
+    return scope === 'global' && canReadSecrets ? '/admin/fleet/secrets' : null
+  }
   if (item.projectSlug === null) return null
   // P3b US-007: a job waiting on approvals opens the project's engine inbox, not the fleet one.
   if (item.kind === 'job_waiting_approval') return `/${item.projectSlug}/approvals`

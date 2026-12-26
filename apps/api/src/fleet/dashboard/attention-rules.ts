@@ -1,3 +1,5 @@
+import type { CiFailedTarget } from '../ci-sync/ci-target.domain';
+import { ciSyncFailureItems } from './attention-ci-targets';
 import { jobApprovalItems, jobSilentItems } from './attention-jobs';
 import { runnerUnhealthyItems } from './attention-runners';
 import { SecretStoreAttentionInput, secretStoreItems } from './attention-secret-stores';
@@ -19,6 +21,8 @@ export interface AttentionInput {
   dryRun: Omit<DryRunInput, 'runners'>;
   /** Read for the global scope only; ignored in project scope. */
   secretStores: SecretStoreAttentionInput;
+  /** The failed CI copies read for this scope. */
+  ciFailures: readonly CiFailedTarget[];
 }
 
 const RANK: Record<Severity, number> = { error: 0, warning: 1 };
@@ -59,5 +63,6 @@ export function buildAttention(input: AttentionInput, now: Date, t: AttentionThr
     ...unplaceable,
     ...(projectId === null ? runnerItems : runnerItems.map(forProjectScope)),
     ...(projectId === null ? secretStoreItems(input.secretStores.health, input.secretStores.bindings) : []),
+    ...ciSyncFailureItems(input.ciFailures, input.scope, now),
   ]);
 }

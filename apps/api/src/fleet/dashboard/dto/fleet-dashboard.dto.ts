@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { SECRET_LEVELS, type SecretLevel } from '../../../config/secret-stores.config';
+import { CI_SYNC_FAILURES, type CiSyncFailure } from '../../ci-sync/ci-target.domain';
 import type { MisfitReason } from '../../jobs/placement-rules';
 import type {
   DashboardActiveJobView, DashboardCountsView, DashboardCredentialView, DashboardRecentJobView, DashboardRunnerView, DashboardView,
@@ -109,8 +110,8 @@ export class AttentionItemDto implements AttentionItem {
   @ApiProperty({ enum: SEVERITIES }) severity: Severity;
   @ApiProperty({ enum: SUBJECT_TYPES }) subjectType: SubjectType;
   @ApiProperty() subjectId: string;
-  @ApiProperty({ description: 'Job feature, runner name or secret store id' }) subjectName: string;
-  @ApiProperty({ ...NULLABLE_STRING, description: 'null for runner and secret store items' }) projectSlug: string | null;
+  @ApiProperty({ description: 'Job feature, runner name, secret store id, secret name or CI target name' }) subjectName: string;
+  @ApiProperty({ ...NULLABLE_STRING, description: 'null for runner and secret store items and for a GLOBAL secret' }) projectSlug: string | null;
   @ApiProperty({ ...NULLABLE_DATE, description: 'When the condition started; null when unknown' }) since: string | null;
   @ApiPropertyOptional({ enum: ['starting', 'running'] }) stage?: 'starting' | 'running';
   @ApiPropertyOptional() silentSec?: number;
@@ -124,6 +125,9 @@ export class AttentionItemDto implements AttentionItem {
   @ApiPropertyOptional({ description: 'secret_store_unavailable (global admin scope only)' }) storeId?: string;
   @ApiPropertyOptional({ enum: SECRET_STORE_STATES, description: 'secret_store_unavailable' }) state?: SecretStoreState;
   @ApiPropertyOptional({ enum: SECRET_LEVELS, isArray: true, description: 'secret_store_unavailable: the levels bound to the store' }) levels?: SecretLevel[];
+  @ApiPropertyOptional({ enum: CI_SYNC_FAILURES, description: 'ci_sync_failed: why the oldest failed copy failed' }) failure?: CiSyncFailure;
+  @ApiPropertyOptional({ description: 'ci_sync_failed: how many copies have failed' }) failedTargets?: number;
+  @ApiPropertyOptional({ type: [String], description: 'ci_sync_failed: at most 3 repositories of the failed copies' }) repos?: string[];
 }
 
 export class FleetDashboardDto implements DashboardView {

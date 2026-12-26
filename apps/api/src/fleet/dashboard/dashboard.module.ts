@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '@nathapp/nestjs-prisma';
 import { ProjectAccessModule } from '../../projects/project-access.module';
 import { BudgetStoreModule } from '../budgets/budget-store.module';
+import { CiSyncCoreModule } from '../ci-sync/ci-sync-core.module';
 import { ProviderCredentialsModule } from '../provider-credentials/provider-credentials.module';
 import { SecretsCoreModule } from '../secrets/secrets-core.module';
 import { CredentialBoardService } from './credential-board.service';
@@ -19,9 +20,10 @@ import { ProjectModelProvidersController } from './project-model-providers.contr
  * `ProviderCredentialsModule` is imported for the credential board's `kodaKeys` (C10 US-007): the
  * board reads the vault's public service, never its repository.
  * `SecretsCoreModule` gives the dry-run the job-variable question placement asks.
+ * `CiSyncCoreModule` gives the failed CI copies, read without a forge client.
  */
 @Module({
-  imports: [PrismaModule, ProjectAccessModule, BudgetStoreModule, ProviderCredentialsModule, SecretsCoreModule],
+  imports: [PrismaModule, ProjectAccessModule, BudgetStoreModule, ProviderCredentialsModule, SecretsCoreModule, CiSyncCoreModule],
   controllers: [ProjectFleetDashboardController, FleetDashboardController, FleetCredentialBoardController, ProjectModelProvidersController],
   providers: [
     PrismaDashboardRepository, { provide: DASHBOARD_REPOSITORY, useExisting: PrismaDashboardRepository }, FleetDashboardService,

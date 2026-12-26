@@ -20,6 +20,7 @@ const EXPECTED_REASON_IDS = [
   'runner.housekeeping',
   'runner.worktree-done-offer',
   'fleet.placement',
+  'fleet.ci-sync',
   'fleet.pr-link-job',
   'fleet.worktree-pr-refresh',
   'fleet.job-pr-refresh',

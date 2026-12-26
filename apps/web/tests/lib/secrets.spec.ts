@@ -2,7 +2,7 @@ import { describe, expect, test } from '@jest/globals'
 import {
   OFFERED_LEVELS,
   SECRET_NAME_MAX_LENGTH,
-  deliversToJobs,
+  delivers,
   nameProblem,
   offeredDeliveries,
   scopeOf,
@@ -20,9 +20,9 @@ describe('offered levels and deliveries', () => {
     expect(OFFERED_LEVELS).toEqual(['LOW', 'STANDARD'])
   })
 
-  test('only a LOW secret is offered the job-variable delivery', () => {
+  test('Low offers the job variable, Standard the CI secret, High nothing', () => {
     expect(offeredDeliveries('LOW')).toEqual(['JOB_VARIABLE'])
-    expect(offeredDeliveries('STANDARD')).toEqual([])
+    expect(offeredDeliveries('STANDARD')).toEqual(['CI_SECRET'])
     expect(offeredDeliveries('HIGH')).toEqual([])
   })
 })
@@ -35,12 +35,13 @@ describe('scopeOf', () => {
   })
 })
 
-describe('deliversToJobs', () => {
-  test('is true only when the deliveries include JOB_VARIABLE', () => {
-    expect(deliversToJobs(row())).toBe(true)
-    expect(deliversToJobs(row({ deliveries: ['CI_SECRET', 'JOB_VARIABLE'] }))).toBe(true)
-    expect(deliversToJobs(row({ deliveries: ['CI_SECRET'] }))).toBe(false)
-    expect(deliversToJobs(row({ deliveries: [] }))).toBe(false)
+describe('delivers', () => {
+  test('is true only when the deliveries include the one asked about', () => {
+    expect(delivers(row(), 'JOB_VARIABLE')).toBe(true)
+    expect(delivers(row({ deliveries: ['CI_SECRET', 'JOB_VARIABLE'] }), 'JOB_VARIABLE')).toBe(true)
+    expect(delivers(row({ deliveries: ['CI_SECRET'] }), 'JOB_VARIABLE')).toBe(false)
+    expect(delivers(row({ deliveries: ['CI_SECRET'] }), 'CI_SECRET')).toBe(true)
+    expect(delivers(row({ deliveries: [] }), 'CI_SECRET')).toBe(false)
   })
 })
 

@@ -1,8 +1,9 @@
 import { ApiHideProperty, ApiProperty, ApiPropertyOptional, IntersectionType } from '@nestjs/swagger';
-import { Equals, IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { Equals, IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, ValidateIf } from 'class-validator';
 import { IdentityProofDto } from '../../../auth/identity-proof/dto/identity-proof.dto';
 import { KodaPageQuery } from '../../../common/dto/koda-page.query';
 import { SECRET_LEVELS, type SecretLevel } from '../../../config/secret-stores.config';
+import { NO_CI_TARGETS, type CiTargetCounts } from '../../ci-sync/ci-target.domain';
 import { SECRET_DELIVERIES, SECRET_SCOPES, type Secret, type SecretDelivery, type SecretScope } from '../secret.domain';
 
 /**
@@ -75,6 +76,20 @@ export class UpdateSecretFieldsDto {
   declare level?: never;
 }
 
+/** The delete body's own field, beside the proof of identity. */
+export class DeleteSecretFieldsDto {
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Leave the CI copies on the forges and only forget them; otherwise they are removed',
+  })
+  // Not `IsOptional`, which would let null through.
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsBoolean({ message: 'common.validation.isBoolean' })
+  declare keepForgeCopies?: boolean;
+}
+
+export class DeleteSecretDto extends IntersectionType(DeleteSecretFieldsDto, IdentityProofDto) {}
+
 export class CreateSecretDto extends IntersectionType(CreateSecretFieldsDto, IdentityProofDto) {}
 
 export class CreateProjectSecretDto extends IntersectionType(CreateProjectSecretFieldsDto, IdentityProofDto) {}
@@ -83,6 +98,15 @@ export class UpdateSecretDto extends IntersectionType(UpdateSecretFieldsDto, Ide
 
 /** The list query: the shared 1-based page. */
 export class ListSecretsQuery extends KodaPageQuery {}
+
+/** How many CI targets of a secret are in each state, as `GET targets` names them. */
+export class CiTargetCountsDto implements CiTargetCounts {
+  @ApiProperty() declare synced: number;
+  @ApiProperty() declare pending: number;
+  @ApiProperty() declare failed: number;
+  @ApiProperty() declare off: number;
+  @ApiProperty() declare removing: number;
+}
 
 /** One secret as metadata. Neither the value nor its store key is a property here. */
 export class SecretDto {
@@ -100,8 +124,14 @@ export class SecretDto {
   @ApiProperty() declare updatedById: string;
   @ApiProperty({ description: 'ISO 8601' }) declare createdAt: string;
   @ApiProperty({ description: 'ISO 8601' }) declare updatedAt: string;
+  @ApiProperty({
+    type: CiTargetCountsDto,
+    nullable: true,
+    description: 'Null when a change was applied and the counts could not be read; a list read has them',
+  })
+  declare ciTargets: CiTargetCountsDto | null;
 
-  static from(secret: Secret): SecretDto {
+  static from(secret: Secret, ciTargets: CiTargetCounts | null = NO_CI_TARGETS): SecretDto {
     return Object.assign(new SecretDto(), {
       id: secret.id,
       scope: secret.scope,
@@ -117,6 +147,7 @@ export class SecretDto {
       updatedById: secret.updatedById,
       createdAt: secret.createdAt.toISOString(),
       updatedAt: secret.updatedAt.toISOString(),
+      ciTargets: ciTargets && { ...ciTargets },
     });
   }
 }

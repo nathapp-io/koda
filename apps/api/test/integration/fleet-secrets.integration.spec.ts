@@ -183,6 +183,22 @@ describeIntegration('GLOBAL secrets API (PG)', () => {
     expect(stores.fake.keys('everyday')).toEqual([]);
   });
 
+  it.each(['yes', 'false', 1, null])('refuses keepForgeCopies %j with 400 and keeps the secret', async (value) => {
+    const row = await created();
+
+    await remove(row.id, { ...proof, keepForgeCopies: value }).expect(400);
+
+    expect(await db.secret.count()).toBe(1);
+  });
+
+  it('accepts keepForgeCopies on the delete of a secret without targets', async () => {
+    const row = await created();
+
+    await remove(row.id, { ...proof, keepForgeCopies: true }).expect(200);
+
+    expect(await db.secret.count()).toBe(0);
+  });
+
   it('refuses a delete without a proof and keeps the secret', async () => {
     const row = await created();
 

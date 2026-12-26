@@ -1,3 +1,4 @@
+import { parseCiTargetAddedPayload } from './fleet-notification-events';
 import {
   budgetIncidentId, budgetScopeLabel, buildJobOutcomePayload, jobOutcomeOf,
   parseBudgetIncidentPayload, parseFlowQuestionsPayload, parseFlowStoppedPayload, parseHealthAlertPayload, parseJobOutcomePayload,
@@ -128,5 +129,29 @@ describe('payload parsers', () => {
     expect(parseHealthAlertPayload(offline)).toEqual(offline);
     expect(parseHealthAlertPayload(cred)).toEqual(cred);
     expect(parseHealthAlertPayload({ ...offline, kind: 'disk_full' })).toBeNull();
+  });
+});
+
+describe('parseCiTargetAddedPayload', () => {
+  const valid = {
+    targetId: 't1', revision: 1, secretName: 'DEPLOY_VALUE', scope: 'REPO', kind: 'GITHUB_ENVIRONMENT', repo: 'acme/app',
+    environment: 'production', projectId: 'p1', actorType: 'USER', actorId: 'u1',
+  };
+
+  it('reads a payload, an empty environment included, and drops unknown fields', () => {
+    expect(parseCiTargetAddedPayload(valid)).toEqual(valid);
+    expect(parseCiTargetAddedPayload({ ...valid, environment: '', extra: 'x' })).toEqual({ ...valid, environment: '' });
+  });
+
+  it.each([
+    ['targetId', ''], ['revision', '1'], ['revision', 1.5], ['secretName', ''], ['scope', 'ORG'], ['kind', 'OTHER'],
+    ['repo', ''], ['environment', null], ['projectId', ''], ['actorType', 'SYSTEM'], ['actorId', ''],
+  ])('refuses a payload whose %s is %j', (field, value) => {
+    expect(parseCiTargetAddedPayload({ ...valid, [field]: value })).toBeNull();
+  });
+
+  it('refuses what is not an object', () => {
+    expect(parseCiTargetAddedPayload(null)).toBeNull();
+    expect(parseCiTargetAddedPayload('t1')).toBeNull();
   });
 });

@@ -43,6 +43,7 @@ import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { AfterCommitService } from '../../permissions/after-commit.service';
 import { SecretValueCleaner } from '../secrets/secret-value-cleaner';
+import { CiSyncTokenRefReader } from '../ci-sync/ci-sync-token-ref.reader';
 import { fleetWebhookBaseUrl } from '../reviews/review-webhook-url';
 
 /** US-006: the delivery route of one repo's GitLab review webhook, under the public base URL. */
@@ -91,6 +92,8 @@ export class FleetReposService {
     /** secret-store-core: a deleted repo's secret rows cascade away, so their values are removed here. */
     private readonly secretValues: SecretValueCleaner,
     private readonly afterCommit: AfterCommitService,
+    /** The repo's GitLab sync token cascades away too; its value is removed with the secrets'. */
+    private readonly syncTokens: CiSyncTokenRefReader,
   ) {}
 
   async create(actorId: string, dto: CreateFleetRepoDto): Promise<FleetRepoDto> {
@@ -876,13 +879,14 @@ export class FleetReposService {
       await this.repo.captureCleanupTargets(id);
       // Read under the lock, before the delete cascades the rows away; discarded only once it committed.
       const refs = await this.secretValues.valueRefsOfRepo(id);
+      const syncToken = await this.syncTokens.lockTokenRefOfRepo(id);
       await this.repo.delete(id);
       await this.activity.record({
         actorType: 'USER', actorId, action: 'repo.deleted', entityType: 'repo', entityId: id,
         payload: { provider: row.provider, owner: row.owner, name: row.name },
       });
       await this.audit.record({ key: 'fleet.repo.delete', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId, summary: 'deleted' });
-      return refs;
+      return syncToken ? [...refs, syncToken] : refs;
     });
     // An approved delete runs inside the approval execution's transaction, so the run above only joined
     // it: the values go once the owner committed. A delete that owns its transaction has committed here.

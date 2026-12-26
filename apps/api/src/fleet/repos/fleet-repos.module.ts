@@ -3,6 +3,7 @@ import { PrismaModule } from '@nathapp/nestjs-prisma';
 import { ApprovalEngineModule } from '../../approvals/approval-engine.module';
 import { AuthRepositoryModule } from '../../auth/auth-repository.module';
 import { FleetRepoRouteCommands } from './fleet-repo-route.commands';
+import { CiSyncCoreModule } from '../ci-sync/ci-sync-core.module';
 import { ProjectAccessModule } from '../../projects/project-access.module';
 import { VcsModule } from '../../vcs/vcs.module';
 import { FleetActivityModule } from '../activity/fleet-activity.module';
@@ -21,7 +22,7 @@ import { FLEET_REPO_REPOSITORY } from './domain/fleet-repo.domain';
 import { FLEET_REVIEW_SETTING_REPOSITORY } from './domain/fleet-review-setting.domain';
 
 @Module({
-  imports: [ApprovalEngineModule, AuthRepositoryModule, PrismaModule, ProjectAccessModule, VcsModule, FleetActivityModule, GitBrokerModule, SecretsCoreModule],
+  imports: [ApprovalEngineModule, AuthRepositoryModule, PrismaModule, ProjectAccessModule, VcsModule, FleetActivityModule, GitBrokerModule, SecretsCoreModule, CiSyncCoreModule],
   controllers: [FleetReposController, ProjectFleetReposController, FleetReviewSettingsController, FleetAvailableReposController],
   providers: [
     FleetRepoRouteCommands, PrismaFleetRepoRepository, { provide: FLEET_REPO_REPOSITORY, useExisting: PrismaFleetRepoRepository }, FleetReposService,

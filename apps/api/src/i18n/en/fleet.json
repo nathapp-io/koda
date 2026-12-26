@@ -52,9 +52,26 @@
     "duplicate": { "409": "A secret with this name already exists at this scope" },
     "notFound": { "404": "Secret not found" },
     "validation": { "-2": "{property} is not valid for a secret" },
+    "targetNameReserved": { "-2": "This {property} can change how CI jobs run; give another name for the target" },
     "levelUnbound": { "503": "No secret store is bound to this level" },
     "storeUnavailable": { "503": "The secret store is unavailable" },
-    "conflict": { "409": "The secret changed while it was being updated" }
+    "conflict": { "409": "The secret changed while it was being updated" },
+    "hasTargets": { "409": "Remove the CI targets of this secret first" },
+    "targetOutOfScope": { "409": "A CI target of this secret would be outside the new scope" },
+    "notDeliverable": { "409": "Only a STANDARD secret with the CI secret delivery can have CI targets" },
+    "targetTaken": { "409": "Another CI target already writes to this destination" },
+    "targetStillRemoving": { "409": "Koda is still removing an earlier copy with this name. Try again when that is done." },
+    "tooManyTargets": { "409": "This secret already has the most CI targets it may have" },
+    "targetNotFound": { "404": "CI target not found" },
+    "syncTooSoon": { "429": "A sync of this secret was just requested; try again in a moment" }
+  },
+  "ciToken": {
+    "token_invalid": { "422": "The GitLab token could not be used: GitLab refused it" },
+    "permission_missing": { "422": "The GitLab token could not be used: it may not manage this project's CI/CD variables; it needs at least the Maintainer role" },
+    "destination_missing": { "422": "The GitLab token could not be used: it cannot see the GitLab project" },
+    "provider_unreachable": { "422": "The GitLab token could not be used: GitLab could not be reached" },
+    "provider_error": { "422": "The GitLab token could not be used: GitLab answered with an error" },
+    "token_scope_missing": { "422": "The GitLab token could not be used: it does not have the api scope" }
   },
   "providerCredentials": {
     "duplicate": { "409": "A key for this provider already exists at this scope" },

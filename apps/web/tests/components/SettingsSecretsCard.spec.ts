@@ -450,9 +450,14 @@ describe('writes', () => {
     app.unmount()
   })
 
-  test('delivery is not offered for a Standard secret', async () => {
+  test('a Standard secret is offered the CI delivery, not the job variable', async () => {
     const app = await mountCard()
-    expect(byId(app, 'secret-delivery-s2')).toBeUndefined()
+    expect(byId(app, 'secret-delivery-s2')?.props['aria-label']).toBe('secrets.ci.delivery.menuLabelOn')
+    await pick(app, 'secret-delivery-s2')
+    expect(proof(app)?.props['data-body']).toBe('secrets.ci.delivery.proofOn.body')
+    await prove(app)
+    expect(patch).toHaveBeenCalledWith(`${PATH}/s2`, { ...PROOF, deliveries: ['CI_SECRET'] })
+    expect(toast.successes).toEqual(['secrets.ci.delivery.toastOn'])
     app.unmount()
   })
 
@@ -632,9 +637,9 @@ describe('refusals', () => {
   test('a failed row action reads the list again', async () => {
     patch.mockRejectedValueOnce(failure(404, 'Secret not found'))
     const app = await mountCard()
+    await pick(app, 'secret-toggle-s1')
     const reads = listReads()
     get.mockResolvedValue(page(rows.slice(1)))
-    await pick(app, 'secret-toggle-s1')
     await prove(app)
     expect(toast.errors).toEqual(['Secret not found'])
     expect(listReads()).toBe(reads + 1)
@@ -802,11 +807,27 @@ describe('locales', () => {
     ['components', 'secrets', 'SecretFormDialog.vue'],
     ['components', 'secrets', 'SecretTable.vue'],
     ['components', 'secrets', 'SecretRowMenu.vue'],
+    ['components', 'secrets', 'SecretTargetsDialog.vue'],
+    ['components', 'secrets', 'SecretTargetList.vue'],
+    ['components', 'secrets', 'SecretTargetForm.vue'],
     ['pages', 'admin', 'fleet', 'secrets.vue'],
     ['pages', '[project]', 'settings.vue'],
   ]
   const used = files.flatMap(parts => [...readFileSync(webFile(...parts), 'utf8').matchAll(/['`](secrets\.[\w.]*\w(?:\.\$\{[^}]+\})?)['`]/g)].map(m => m[1] ?? ''))
-  const keys = [...new Set(used.flatMap(key => key.includes('${') ? ['LOW', 'STANDARD', 'HIGH'].map(level => key.replace(/\$\{[^}]+\}/, level)) : [key]))]
+  /** What each templated key is filled with. */
+  const filled: Record<string, string[]> = {
+    'secrets.levels': ['LOW', 'STANDARD', 'HIGH'],
+    'secrets.ci.state': ['synced', 'pending', 'failed', 'off', 'removing'],
+    'secrets.ci.count': ['synced', 'pending', 'failed', 'off', 'removing'],
+    'secrets.ci.form.kinds': ['GITHUB_REPO', 'GITHUB_ENVIRONMENT'],
+    'secrets.ci.form.audience': ['general', 'githubRepository', 'githubEnvironment', 'gitlabOpen', 'gitlabProtected'],
+    'secrets.ci.place': ['repository', 'protected', 'all'],
+  }
+  const expand = (key: string): string[] => {
+    const prefix = key.slice(0, key.indexOf('.${'))
+    return key.includes('${') ? (filled[prefix] ?? [key]).map(value => `${prefix}.${value}`) : [key]
+  }
+  const keys = [...new Set(used.flatMap(expand))]
   const block = (locale: string): unknown => JSON.parse(readFileSync(webFile('i18n', 'locales', `${locale}.json`), 'utf8')).secrets
   const leaves = (node: unknown, prefix: string): string[] => typeof node === 'string'
     ? [prefix]
@@ -820,5 +841,310 @@ describe('locales', () => {
 
   test('both locales have the same keys', () => {
     expect(leaves(block('zh'), 'secrets').sort()).toEqual(leaves(block('en'), 'secrets').sort())
+  })
+})
+
+describe('CI copies', () => {
+  const counts = (overrides: Record<string, number> = {}) => ({ synced: 0, pending: 0, failed: 0, off: 0, removing: 0, ...overrides })
+  const ci = (overrides: Record<string, unknown> = {}) => row({ id: 'c1', name: 'CI_TOKEN', level: 'STANDARD', deliveries: ['CI_SECRET'], ciTargets: counts(), ...overrides })
+  const withRows = (...records: unknown[]) => {
+    get.mockImplementation(async (path) => path.endsWith('/targets') ? [] : page(records))
+  }
+
+  test.each([
+    [counts({ synced: 2, failed: 1 }), 'secrets.ci.count.failedsecrets.ci.countSeparatorsecrets.ci.count.synced'],
+    [counts({ off: 1 }), 'secrets.ci.count.off'],
+    [counts(), '—'],
+  ])('the CI column for %o', async (ciTargets, text) => {
+    withRows(ci({ ciTargets }))
+    const app = await mountCard()
+    expect(textOfId(app, 'secret-ci-c1')).toBe(text)
+    app.unmount()
+  })
+
+  test('the delivery column names the CI secret', async () => {
+    withRows(ci())
+    const app = await mountCard()
+    expect(textOfId(app, 'secret-row-c1')).toContain('secrets.ci.delivery.label')
+    app.unmount()
+  })
+
+  test.each([
+    ['with targets and the update permission', ALL, counts({ synced: 1 }), true, true],
+    ['with no targets', ALL, counts(), true, false],
+    ['for a person who may only read', ['project.secret.read'], counts({ synced: 1 }), true, false],
+  ])('the menu %s', async (_name, keys, ciTargets, targets, sync) => {
+    withRows(ci({ ciTargets }))
+    const app = await mountCard(keys as string[])
+    expect(byId(app, 'secret-targets-c1') !== undefined).toBe(targets)
+    expect(byId(app, 'secret-sync-c1') !== undefined).toBe(sync)
+    app.unmount()
+  })
+
+  test.each([
+    ['who may update', ALL, true],
+    ['who may only read', ['project.secret.read'], false],
+  ])('a secret without the delivery but with a failed removal keeps CI targets for a person %s', async (_name, keys, sync) => {
+    withRows(ci({ deliveries: [], ciTargets: counts({ removing: 1 }) }))
+    const app = await mountCard(keys as string[])
+    expect(byId(app, 'secret-targets-c1')).toBeDefined()
+    expect(byId(app, 'secret-sync-c1') !== undefined).toBe(sync)
+    app.unmount()
+  })
+
+  test('a secret without the CI delivery has neither, and no menu for a reader', async () => {
+    withRows(ci({ deliveries: [] }))
+    const app = await mountCard(['project.secret.read'])
+    for (const id of ['secret-targets-c1', 'secret-sync-c1', 'secret-actions-c1']) expect([id, byId(app, id)]).toEqual([id, undefined])
+    app.unmount()
+  })
+
+  test('CI targets opens after the menu has closed, and closing it reads the list again', async () => {
+    withRows(ci())
+    const app = await mountCard()
+    ;(byId(app, 'secret-targets-c1')?.props.onSelect as () => void)()
+    await settle()
+    expect(byId(app, 'secret-targets-dialog')).toBeUndefined()
+    await closeMenu(app, 'secret-targets-c1')
+    expect(byId(app, 'secret-targets-dialog')).toBeDefined()
+    expect(get).toHaveBeenCalledWith(`${PATH}/c1/targets`)
+    const reads = listReads()
+    await click(app, 'ci-targets-close')
+    expect(byId(app, 'secret-targets-dialog')).toBeUndefined()
+    expect(listReads()).toBe(reads + 1)
+    app.unmount()
+  })
+
+  test('the admin page reads all fleet repos for the targets of a global secret', async () => {
+    get.mockImplementation(async (path, options) => {
+      if (path.endsWith('/targets')) return []
+      if (path !== '/fleet/repos') return page([ci({ scope: 'GLOBAL', projectId: null })])
+      return options?.query?.current === '2'
+        ? { records: [{ id: 'r9', owner: 'acme', name: 'two', provider: 'gitlab' }], hasNext: false }
+        : { records: [{ id: 'r8', owner: 'acme', name: 'one', provider: 'github' }], hasNext: true }
+    })
+    const app = await mountCard(['fleet.secret.read', 'fleet.secret.update', 'fleet.repo.read'], { scope: { kind: 'global' }, repos: undefined })
+    await pick(app, 'secret-targets-c1')
+    expect(app.find('[data-stub="select-item"]').map(node => app.textOf(node))).toEqual(['acme/one', 'acme/two'])
+    app.unmount()
+  })
+
+  test('Sync now posts without a proof and reads the list again', async () => {
+    withRows(ci({ ciTargets: counts({ synced: 1 }) }))
+    const app = await mountCard()
+    const reads = listReads()
+    await pick(app, 'secret-sync-c1')
+    expect(post).toHaveBeenCalledWith(`${PATH}/c1/sync`)
+    expect(proof(app)).toBeUndefined()
+    expect(toast.successes).toEqual(['secrets.ci.toast.syncRequested'])
+    // The targets as they stood, then the list.
+    expect(get.mock.calls.slice(reads).map(([path]) => path)).toEqual([`${PATH}/c1/targets`, PATH])
+    app.unmount()
+  })
+
+  test('a 429 on Sync now says to wait', async () => {
+    post.mockRejectedValueOnce(failure(429, 'just requested'))
+    withRows(ci({ ciTargets: counts({ synced: 1 }) }))
+    const app = await mountCard()
+    await pick(app, 'secret-sync-c1')
+    expect(toast.errors).toEqual(['secrets.ci.syncTooSoon'])
+    app.unmount()
+  })
+
+  test.each([
+    ['ticked', true, false],
+    ['unticked', false, true],
+  ])('deleting a secret with targets asks about the copies: %s', async (_name, ticked, keepForgeCopies) => {
+    withRows(ci({ ciTargets: counts({ synced: 1 }) }))
+    const app = await mountCard()
+    await pick(app, 'secret-delete-c1')
+    expect(confirm).not.toHaveBeenCalled()
+    expect(textOfId(app, 'ci-removal-dialog')).toContain('secrets.ci.removal.secretAlso')
+    expect(byId(app, 'ci-removal-also')?.props.checked).toBe(true)
+    if (!ticked) await check(app, 'ci-removal-also', false)
+    await click(app, 'ci-removal-confirm')
+    await prove(app)
+    expect(remove).toHaveBeenCalledWith(`${PATH}/c1`, { body: { ...PROOF, keepForgeCopies } })
+    app.unmount()
+  })
+
+  test.each([counts(), counts({ removing: 1 })])('deleting a secret with no live target %o is unchanged', async (ciTargets) => {
+    withRows(ci({ ciTargets }))
+    const app = await mountCard()
+    await pick(app, 'secret-delete-c1')
+    expect(byId(app, 'ci-removal-dialog')).toBeUndefined()
+    await prove(app)
+    expect(remove).toHaveBeenCalledWith(`${PATH}/c1`, { body: PROOF })
+    app.unmount()
+  })
+
+  test('a change answered without counts keeps the ones on screen until the list is read', async () => {
+    withRows(ci({ ciTargets: counts({ synced: 1 }) }))
+    patch.mockResolvedValue(ci({ version: 3, ciTargets: null }))
+    const app = await mountCard()
+    await pick(app, 'secret-rotate-c1')
+    await type(app, 'secret-form-value', SENTINEL)
+    await submit(app)
+    get.mockImplementation(() => new Promise(() => undefined))
+    await prove(app)
+    expect(patch).toHaveBeenCalled()
+    expect(textOfId(app, 'secret-ci-c1')).toBe('secrets.ci.count.synced')
+    app.unmount()
+  })
+
+  test.each([
+    ['a live target', counts({ off: 1 }), 'secrets.proof.enable.bodyCi'],
+    ['no target', counts(), 'secrets.proof.enable.body'],
+    ['only a removal', counts({ removing: 1 }), 'secrets.proof.enable.body'],
+  ])('enabling a secret with %s says what it does', async (_name, ciTargets, body) => {
+    withRows(ci({ disabled: true, ciTargets }))
+    const app = await mountCard()
+    await pick(app, 'secret-toggle-c1')
+    expect(confirm).not.toHaveBeenCalled()
+    expect(proof(app)?.props['data-body']).toBe(body)
+    app.unmount()
+  })
+
+  test('enabling reads the row again, so a target added meanwhile is said', async () => {
+    let listed = 0
+    get.mockImplementation(async () => {
+      listed += 1
+      return page([ci({ disabled: true, ciTargets: listed === 1 ? counts() : counts({ off: 1 }) })])
+    })
+    const app = await mountCard()
+    await pick(app, 'secret-toggle-c1')
+    expect(proof(app)?.props['data-body']).toBe('secrets.proof.enable.bodyCi')
+    app.unmount()
+  })
+
+  test.each([true, false])('disabling a secret with targets asks first: %s', async (answer) => {
+    confirm.mockResolvedValue(answer)
+    withRows(ci({ ciTargets: counts({ synced: 1 }) }))
+    const app = await mountCard()
+    await pick(app, 'secret-toggle-c1')
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'secrets.ci.disable.title', body: 'secrets.ci.disable.body' }))
+    expect(proof(app) !== undefined).toBe(answer)
+    app.unmount()
+  })
+
+  /** The list as first read, then as it stands once somebody else has added a target. */
+  const staleRows = () => {
+    let listed = 0
+    get.mockImplementation(async (path) => {
+      if (path.endsWith('/targets')) return []
+      listed += 1
+      return page([ci({ ciTargets: listed === 1 ? counts() : counts({ synced: 1 }) })])
+    })
+  }
+
+  test('deleting reads the row again, so a target added meanwhile is asked about', async () => {
+    staleRows()
+    const app = await mountCard()
+    await pick(app, 'secret-delete-c1')
+    expect(byId(app, 'ci-removal-dialog')).toBeDefined()
+    expect(proof(app)).toBeUndefined()
+    app.unmount()
+  })
+
+  test('disabling reads the row again, so a target added meanwhile is asked about', async () => {
+    staleRows()
+    const app = await mountCard()
+    await pick(app, 'secret-toggle-c1')
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'secrets.ci.disable.title' }))
+    app.unmount()
+  })
+
+  test.each(['secret-delete-c1', 'secret-toggle-c1'])('%s goes no further when the row cannot be read again', async (action) => {
+    withRows(ci())
+    const app = await mountCard()
+    get.mockRejectedValue(failure(500, 'down'))
+    await pick(app, action)
+    expect(toast.errors).toEqual(['down'])
+    expect(confirm).not.toHaveBeenCalled()
+    expect(proof(app)).toBeUndefined()
+    app.unmount()
+  })
+
+  test.each([
+    [counts({ synced: 1, removing: 2 }), 'secrets.ci.count.syncedsecrets.ci.countSeparatorsecrets.ci.count.removing'],
+    [counts({ failed: 1, removing: 1 }), 'secrets.ci.count.failedsecrets.ci.countSeparatorsecrets.ci.count.removing'],
+  ])('the CI column always shows what is being removed: %o', async (ciTargets, text) => {
+    withRows(ci({ ciTargets }))
+    const app = await mountCard()
+    expect(textOfId(app, 'secret-ci-c1')).toBe(text)
+    app.unmount()
+  })
+
+  test.each([true, false])('turning CI off with live targets says so before any proof, and opens them: %s', async (answer) => {
+    confirm.mockResolvedValue(answer)
+    withRows(ci({ ciTargets: counts({ failed: 1 }) }))
+    const app = await mountCard()
+    await pick(app, 'secret-delivery-c1')
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'secrets.ci.turnOff.title', body: 'secrets.ci.turnOff.body', confirmLabel: 'secrets.ci.menu.targets' }))
+    expect(proof(app)).toBeUndefined()
+    expect(byId(app, 'secret-targets-dialog') !== undefined).toBe(answer)
+    expect(patch).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('turning CI off with targets the counts missed shows the refusal of the API', async () => {
+    patch.mockRejectedValueOnce(failure(409, 'Remove the CI targets of this secret first'))
+    withRows(ci())
+    const app = await mountCard()
+    await pick(app, 'secret-delivery-c1')
+    await prove(app)
+    expect(patch).toHaveBeenCalledWith(`${PATH}/c1`, { ...PROOF, deliveries: [] })
+    expect(toast.errors).toEqual(['Remove the CI targets of this secret first'])
+    app.unmount()
+  })
+
+  test('CI targets opened after a row menu sync shows the failed row as trying again', async () => {
+    const failedRow = { id: 't1', repoId: 'r1', repo: 'acme/app', kind: 'GITHUB_REPO', environment: '', name: 'CI_TOKEN', state: 'failed', failure: 'provider_error', failedAt: '2026-01-01T00:00:00Z', version: null }
+    get.mockImplementation(async (path) => path.endsWith('/targets') ? [failedRow] : page([ci({ ciTargets: counts({ failed: 1 }) })]))
+    const app = await mountCard()
+    await pick(app, 'secret-sync-c1')
+    await pick(app, 'secret-targets-c1')
+    expect(byId(app, 'ci-target-retrying-t1')).toBeDefined()
+    app.unmount()
+  })
+
+  test.each([
+    ['a project reader without the repo permission', ALL, { repos: [] }, 'secrets.ci.form.reposDenied'],
+    ['a project whose repos failed to load', [...ALL, 'fleet.repo.read'], { repos: [], reposFailed: true }, 'secrets.ci.form.reposFailed'],
+    ['a project with no repo', [...ALL, 'fleet.repo.read'], { repos: [] }, 'secrets.ci.form.noRepos'],
+    ['the admin page without the repo permission', ['fleet.secret.read', 'fleet.secret.update'], { scope: { kind: 'global' }, repos: undefined }, 'secrets.ci.form.reposDenied'],
+  ])('%s is told why there is nothing to choose', async (_name, keys, props, message) => {
+    withRows(ci())
+    const app = await mountCard(keys as string[], props as Record<string, unknown>)
+    await pick(app, 'secret-targets-c1')
+    expect(textOfId(app, 'ci-target-no-repos')).toBe(message)
+    app.unmount()
+  })
+
+  test('a fleet repo list that fails to load says so', async () => {
+    get.mockImplementation(async (path) => {
+      if (path === '/fleet/repos') throw failure(500, 'down')
+      return path.endsWith('/targets') ? [] : page([ci({ scope: 'GLOBAL' })])
+    })
+    const app = await mountCard(['fleet.secret.read', 'fleet.secret.update', 'fleet.repo.read'], { scope: { kind: 'global' }, repos: undefined })
+    await pick(app, 'secret-targets-c1')
+    expect(textOfId(app, 'ci-target-no-repos')).toBe('secrets.ci.form.reposFailed')
+    app.unmount()
+  })
+
+  test('the add form offers CI for a Standard secret and drops a tick made for another level', async () => {
+    const app = await mountCard()
+    await click(app, 'secrets-add')
+    await check(app, 'secret-form-deliver', true)
+    await click(app, 'secret-form-level-STANDARD')
+    expect(textOfId(app, 'secret-form')).toContain('secrets.ci.delivery.check')
+    expect(byId(app, 'secret-form-deliver')?.props.checked).toBe(false)
+    await check(app, 'secret-form-deliver', true)
+    await type(app, 'secret-form-name', 'NEW_TOKEN')
+    await type(app, 'secret-form-value', SENTINEL)
+    await submit(app)
+    await prove(app)
+    expect(post).toHaveBeenCalledWith(PATH, expect.objectContaining({ level: 'STANDARD', deliveries: ['CI_SECRET'] }))
+    app.unmount()
   })
 })

@@ -174,3 +174,30 @@ export function useProjectPermissionsFor(slug: () => string | null): Permissions
     },
   }
 }
+
+/**
+ * The keys the caller holds in each of several projects, read once per project as its slug first appears. For a screen
+ * that gates rows of more than one project. Fail closed: a project not yet answered, or refused, holds nothing; a
+ * failed read is tried again when the list of slugs next changes.
+ */
+export function useProjectPermissionsOf(slugs: () => readonly string[]): (slug: string) => PermissionSet {
+  const { $api } = useApi()
+  const keys = ref<Readonly<Record<string, PermissionKeys>>>({})
+  const asked = new Set<string>()
+
+  async function load(slug: string): Promise<void> {
+    asked.add(slug)
+    try {
+      const response = await $api.get<MePermissionsResponse>('/me/permissions', { query: { project: slug } })
+      keys.value = { ...keys.value, [slug]: Array.isArray(response?.keys) ? [...response.keys] : [] }
+    } catch {
+      asked.delete(slug)
+    }
+  }
+
+  watch(slugs, (wanted) => {
+    for (const slug of wanted) if (!asked.has(slug)) void load(slug)
+  }, { immediate: true })
+
+  return (slug) => permissionSet(keys.value[slug] ?? [])
+}

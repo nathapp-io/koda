@@ -25,6 +25,7 @@ import { CommentsModule } from './comments/comments.module';
 import { LabelsModule } from './labels/labels.module';
 import { TicketLinksModule } from './ticket-links/ticket-links.module';
 import { HealthModule } from './health/health.module';
+import { CiSyncModule } from './fleet/ci-sync/ci-sync.module';
 import { RagModule } from './rag/rag.module';
 import { RetrievalModule } from './retrieval/retrieval.module';
 import { WebhookModule } from './webhook/webhook.module';
@@ -131,6 +132,8 @@ import { KodaI18nModule } from './common/koda-i18n.module';
     PolicyModule,
     MonitoringModule,
     FleetModule,
+    // CI copies of stored secrets: its outbox handler and sweep register from here.
+    CiSyncModule,
     HomeModule,
     ProjectInvitesModule,
     // thread-mcp US-003: the project's HTTP MCP servers.
