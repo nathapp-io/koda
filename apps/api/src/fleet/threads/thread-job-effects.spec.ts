@@ -355,6 +355,25 @@ describe('ThreadJobEffects.onJobEnded (#264)', () => {
     });
   });
 
+  it.each([
+    ['job variables: secret store unavailable', 'secret_store_unavailable'],
+    ['job variables: too many or too large', 'variables_limit'],
+    ['job variables: timeout', 'variables_timeout'],
+    ['worktree_conflict', 'failed'],
+  ])('a thread that failed with "%s" marks its message %s', async (stateReason, errorReason) => {
+    const { prisma, chatMessage } = endedPrisma({ open: [{ id: 'm1' }] });
+    await new ThreadJobEffects(prisma).onJobEnded(endedJob({ state: 'FAILED', stateReason }));
+    expect(chatMessage.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: 'errored', errorReason } }));
+  });
+
+  it('keeps the job state as the reason of a job that did not fail, whatever its reason says', async () => {
+    const { prisma, chatMessage } = endedPrisma({ open: [{ id: 'm1' }] });
+    await new ThreadJobEffects(prisma).onJobEnded(endedJob({ state: 'CANCELLED', stateReason: 'job variables: timeout' }));
+    expect(chatMessage.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: 'errored', errorReason: 'cancelled' } }));
+  });
+
   it('returns a message event per moved message and a thread event, all for the job thread', async () => {
     const { prisma } = endedPrisma({ open: [{ id: 'm1' }, { id: 'm2' }] });
     const events = await new ThreadJobEffects(prisma).onJobEnded(endedJob());

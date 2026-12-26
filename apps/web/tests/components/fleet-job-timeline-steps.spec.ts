@@ -45,6 +45,15 @@ describe('FleetJobTimeline steps and reasons (R3-30)', () => {
     expect(m.textOf(m.find('[data-testid="fleet-job-event-raw-reason"]')[0])).toBe('readopt rejected: thread session ended by a runner restart')
     m.unmount()
   })
+
+  test('a job that could not get its secrets shows the words, with the stored reason kept as secondary text', async () => {
+    const m = mount([ev(1, 'state', { from: 'ASSIGNED', to: 'FAILED', reason: 'spawn failed: job variables: timeout' })])
+    await nextTick()
+    const text = m.textOf(m.find('[data-testid="fleet-job-event"]')[0])
+    expect(text).toContain("This job's secrets did not arrive in time.")
+    expect(m.textOf(m.find('[data-testid="fleet-job-event-raw-reason"]')[0])).toBe('spawn failed: job variables: timeout')
+    m.unmount()
+  })
 })
 
 describe('FleetJobTimeline folded time span (R3-30 follow-up)', () => {

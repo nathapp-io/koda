@@ -18,6 +18,24 @@ describe('jobReasonKey (R3-30 internal runner reasons)', () => {
     expect(jobReasonKey('readopt rejected: something new')).toBe('fleet.jobs.reasons.readopt.other')
   })
 
+  test('words the three variable reasons and leaves others', () => {
+    expect(jobReasonKey('job variables: timeout')).toBe('fleet.jobs.reasons.variables.timeout')
+    expect(jobReasonKey('job variables: secret store unavailable')).toBe('fleet.jobs.reasons.variables.storeUnavailable')
+    expect(jobReasonKey('job variables: too many or too large')).toBe('fleet.jobs.reasons.variables.limit')
+    expect(jobReasonKey('job variables: something else')).toBeNull()
+  })
+
+  test.each(['spawn failed: ', 'fix spawn failed: '])('words the variable reasons of a job stored behind "%s"', (prefix) => {
+    expect(jobReasonKey(`${prefix}job variables: timeout`)).toBe('fleet.jobs.reasons.variables.timeout')
+    expect(jobReasonKey(`${prefix}job variables: secret store unavailable`)).toBe('fleet.jobs.reasons.variables.storeUnavailable')
+    expect(jobReasonKey(`${prefix}job variables: too many or too large`)).toBe('fleet.jobs.reasons.variables.limit')
+  })
+
+  test('a failed spawn for another cause stays as it is', () => {
+    expect(jobReasonKey('spawn failed: git token: none')).toBeNull()
+    expect(jobReasonKey('spawn failed: ')).toBeNull()
+  })
+
   test('reasons that are not internal stay as they are', () => {
     expect(jobReasonKey('budget exceeded')).toBeNull()
     expect(jobReasonKey('assign rejected: no capacity')).toBeNull()

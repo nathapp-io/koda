@@ -820,6 +820,32 @@ describe('job variables placement misfit', () => {
     expect(misfit(judged(command), incapable)).not.toBe('job_variables');
   });
 
+  const threadCaps: Partial<RunnerCapabilities> = { threadModes: true, threadBackends: { native: ['m1'], acp: [] } };
+  const thread = (over: Partial<PlacementThread> = {}): PlacementThread =>
+    ({ action: 'SESSION', kind: 'REPO', mode: 'ask', enabled: true, backend: { kind: 'native', model: 'm1' }, ...over });
+  const threadJob = (over: Partial<PlacementThread> = {}) => withJobVariables(job({ command: 'THREAD', thread: thread(over) }), holding);
+  const threadRunner = (over: Partial<RunnerCapabilities>) =>
+    runner({ protocolVersion: 4, threadCapacity: 2, capabilities: caps({ ...threadCaps, ...over }) });
+
+  it('a thread needs threadVariables; jobVariables does not do', () => {
+    expect(misfit(threadJob(), threadRunner({ jobVariables: true }))).toBe('job_variables');
+    expect(misfit(threadJob(), threadRunner({ threadVariables: true }))).toBeNull();
+  });
+
+  it('a run does not do with threadVariables', () => {
+    expect(misfit(judged('RUN'), runner({ capabilities: caps({ threadVariables: true }) }))).toBe('job_variables');
+  });
+
+  it('a read thread, and a project thread with only a repository secret, take any runner', () => {
+    expect(threadJob({ mode: 'read' })).not.toHaveProperty('needsJobVariables');
+    expect(threadJob({ kind: 'PROJECT' })).not.toHaveProperty('needsJobVariables');
+  });
+
+  it('names a thread wait for variables before another recoverable thread misfit, as a run does', () => {
+    expect(misfit(threadJob(), threadRunner({ threadModes: undefined }))).toBe('job_variables');
+    expect(misfit(threadJob(), threadRunner({ threadModes: undefined, threadVariables: true }))).toBe('thread_modes');
+  });
+
   it('is named after the command capability', () => {
     expect(misfit(judged('AGENT'), runner())).toBe('agents_run');
   });

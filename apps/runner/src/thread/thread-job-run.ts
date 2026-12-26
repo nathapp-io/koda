@@ -22,6 +22,7 @@ import type { JobRunDeps, RunStart } from '../supervisor/job-run';
 import type { RepoMutex } from '../supervisor/repo-mutex';
 import { publishThreadDocs, type PublishThreadDocsInput } from './thread-publish';
 import { publishThreadPullRequest, type ThreadPrRepo, type ThreadPullRequestInput, type ThreadPrCredentials } from './thread-publish-pr';
+import { threadVariablesFor } from './thread-variables';
 import { ThreadLivePublish, publishInputMutex, type ThreadPublishRequest, type ThreadPublishTarget, type ThreadTargetResolution } from './thread-live-publish';
 import { runThreadAction, threadActionTarget, type ThreadDiscardInput, type ThreadDiscardResult } from './thread-action-run';
 import { isTerminalState } from '../supervisor/transitions';
@@ -592,6 +593,8 @@ export class ThreadJobRun {
       this.endBeforeRunning('FAILED', skills.reason);
       return;
     }
+    const variables = await this.sessionVariables(row, thread);
+    if (variables === null) return;
 
     // Step 6: the session, on the prepared worktree. A cancel or halt that lands while it opens ends the run
     // as above, and the session `open` then resolved is closed rather than dropped.
@@ -621,6 +624,7 @@ export class ThreadJobRun {
         ...this.kodaToolProxies(thread),
       ],
       approvalTimeoutSec: row.assign.approvalTimeoutSec,
+      commandEnv: variables,
       ...(providerKeys === undefined ? {} : { providerKeys }),
       ...(web === undefined ? {} : { web }),
       ...(mcp === undefined ? {} : { mcp }),
@@ -773,6 +777,8 @@ export class ThreadJobRun {
       this.endBeforeRunning('FAILED', skills.reason);
       return;
     }
+    const variables = await this.sessionVariables(row, thread);
+    if (variables === null) return;
     // US-011: a PROJECT session's worktrees, each prepared over its own repository's clone. Their unavailability is
     // reported through `list_repos` rather than failing the session.
     const worktrees: PreparedProjectWorktrees = thread.kind === 'PROJECT'
@@ -829,6 +835,7 @@ export class ThreadJobRun {
         ...this.kodaToolProxies(thread),
       ],
       approvalTimeoutSec: row.assign.approvalTimeoutSec,
+      commandEnv: variables,
       ...(providerKeys === undefined ? {} : { providerKeys }),
       ...(web === undefined ? {} : { web }),
       ...(mcp === undefined ? {} : { mcp }),
@@ -1034,6 +1041,20 @@ export class ThreadJobRun {
     if (!this.cancelRequested()) return false;
     this.endBeforeRunning('CANCELLED', 'cancelled before start');
     return true;
+  }
+
+  /**
+   * The thread's variables, asked for afresh for the session about to open. `null` when the run is over: halted,
+   * cancelled, or refused them. The answer is secret, so it is handed to the caller and kept nowhere on the run.
+   */
+  private async sessionVariables(row: JobRow, thread: ThreadAssign): Promise<Readonly<Record<string, string>> | null> {
+    const answer = await threadVariablesFor(row, thread, this.deps.host.credentials, () => this.cancelRequested() || this.halted);
+    if (this.stopped()) return null;
+    if (answer.ok) return answer.variables;
+    // Cancelled with no cancel request and no halt. A closing runner halts its runs first, so its thread stays put.
+    if (answer.cancelled) this.endBeforeRunning('CANCELLED', 'cancelled before start');
+    else this.endBeforeRunning('FAILED', answer.reason);
+    return null;
   }
 
   /**

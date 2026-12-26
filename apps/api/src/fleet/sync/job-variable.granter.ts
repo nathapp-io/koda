@@ -5,6 +5,8 @@ import { FleetActivityService } from '../activity/fleet-activity.service';
 import { takesJobVariables } from '../common/job-variable-commands';
 import type { JobVariableError, JobVariableGrant, JobVariableRequest } from '../common/protocol';
 import { responsibleUserOf } from '../common/responsible-user';
+import { isThreadKind } from '../common/thread-jobs';
+import { threadTakesVariables } from '../common/thread-variables';
 import { FLEET_JOB_REPOSITORY, type FleetJobRecord, type IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import { RUNNER_HELD_STATES } from '../jobs/job-state';
 import { JobVariableReader, type ResolvedJobVariable } from '../secrets/job-variable.reader';
@@ -18,8 +20,13 @@ export interface JobVariableOutcome {
   unknownJobIds: string[];
 }
 
+/** Where a job's variables are read. */
+type VariableScope = Parameters<JobVariableReader['resolve']>[0];
+
+type Eligibility = { scope: VariableScope; reason?: never } | { scope?: never; reason: JobVariableError['reason'] };
+
 interface Admission {
-  eligible: FleetJobRecord[];
+  eligible: Array<{ job: FleetJobRecord; scope: VariableScope }>;
   jobVariableErrors: JobVariableError[];
   unknownJobIds: string[];
 }
@@ -56,7 +63,9 @@ export class JobVariableGranter {
   ): Promise<JobVariableOutcome> {
     if (requests.length === 0) return { jobVariables: [], jobVariableErrors: [], unknownJobIds: [] };
     const admission = await this.txManager.run(() => this.admit(runnerId, requests, runnerEnabled));
-    const resolved = await Promise.all(admission.eligible.map(async (job) => ({ job, ...(await this.resolve(job)) })));
+    const resolved = await Promise.all(
+      admission.eligible.map(async ({ job, scope }) => ({ job, ...(await this.resolve(job, scope)) })),
+    );
 
     const jobVariables: JobVariableGrant[] = [];
     const jobVariableErrors = [...admission.jobVariableErrors];
@@ -88,27 +97,42 @@ export class JobVariableGranter {
         else await this.fence.abandon(runnerId, job, req.leaseEpoch);
       }
       if (!held) continue;
-      const reason = this.refusalOf(job, runnerEnabled);
+      const { scope, reason } = await this.eligibilityOf(job, runnerEnabled);
       if (reason) admission.jobVariableErrors.push({ jobId: job.id, reason });
-      else admission.eligible.push(job);
+      else admission.eligible.push({ job, scope });
     }
     return admission;
   }
 
-  /** Why a job whose lease holds may not be given variables, or null when it may. */
-  private refusalOf(job: FleetJobRecord, runnerEnabled: boolean): JobVariableError['reason'] | null {
+  /**
+   * The scope a job whose lease holds is given variables from, or why it may not be. Called under the job's lock. A
+   * thread's mode and status change on its own row, which that lock does not cover, so it is asked again before every hand-out.
+   */
+  private async eligibilityOf(job: FleetJobRecord, runnerEnabled: boolean): Promise<Eligibility> {
     if (!(RUNNER_HELD_STATES as readonly string[]).includes(job.state) || job.cancelRequestedAt || !runnerEnabled) {
-      return 'job_not_active';
+      return { reason: 'job_not_active' };
     }
-    return takesJobVariables(job.command) ? null : 'not_eligible';
+    if (isThreadKind(job.command)) return this.threadEligibilityOf(job.id);
+    return takesJobVariables(job.command)
+      ? { scope: { projectId: job.projectId, repoId: job.repoId } }
+      : { reason: 'not_eligible' };
+  }
+
+  /** The scope is the thread's own: the job row of a project thread names a repository that is not its scope. */
+  private async threadEligibilityOf(jobId: string): Promise<Eligibility> {
+    const thread = await this.repo.findThreadVariableScope(jobId);
+    if (!thread || !threadTakesVariables(thread)) return { reason: 'not_eligible' };
+    // Refused rather than answered with nothing, so the runner does not open a session on an archived thread.
+    if (!thread.active) return { reason: 'job_not_active' };
+    return { scope: { projectId: thread.projectId, repoId: thread.repoId } };
   }
 
   /** Outside any transaction: the stores are remote. */
-  private async resolve(job: FleetJobRecord): Promise<
+  private async resolve(job: FleetJobRecord, scope: VariableScope): Promise<
     { variables: ResolvedJobVariable[]; reason?: never } | { variables?: never; reason: JobVariableError['reason'] }
   > {
     try {
-      const resolution = await this.reader.resolve({ projectId: job.projectId, repoId: job.repoId });
+      const resolution = await this.reader.resolve(scope);
       // strictNullChecks is off repo-wide, so `resolution.ok` does not narrow the union; `in` does.
       return 'variables' in resolution ? { variables: resolution.variables } : { reason: resolution.reason };
     } catch (error) {
@@ -147,7 +171,7 @@ export class JobVariableGranter {
       await this.fence.abandon(runnerId, job, admitted.leaseEpoch);
       return { none: true };
     }
-    const reason = this.refusalOf(job, await this.isRunnerEnabled(runnerId));
+    const { reason } = await this.eligibilityOf(job, await this.isRunnerEnabled(runnerId));
     if (reason) return { error: { jobId: job.id, reason } };
     await this.recordIssues(runnerId, job, variables);
     return { grant: { jobId: job.id, variables: variables.map(({ name, value }) => ({ name, value })) } };

@@ -6,6 +6,7 @@ import { canRunDbTests } from '../helpers/test-environment';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../src/generated/prisma/client';
+import type { ChatThreadKind, ThreadMode } from '../../src/fleet/common/thread-jobs';
 import type { SyncRequest, SyncResponse } from '../../src/fleet/common/protocol';
 import { scopeKeyFor, type ProviderCredentialScope } from '../../src/fleet/provider-credentials/provider-credential.domain';
 import { JobVariableReader } from '../../src/fleet/secrets/job-variable.reader';
@@ -16,6 +17,7 @@ import { data } from '../helpers/http-app';
 import { resetDb } from '../helpers/reset-db';
 import { createTestPrismaClient } from '../helpers/test-prisma';
 import { bootSecretStoreApp, type SecretStoreApp } from '../helpers/secret-store-fixture';
+import { seedThreadJobFor } from '../helpers/thread-fixtures';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -55,6 +57,15 @@ describeIntegration('job variable sync hand-out (PG)', () => {
       jobs: [{ jobId: job.id, leaseEpoch: job.leaseEpoch, events: [{ seq: 1, type: 'state', payload: { to: 'RUNNING' } }] }],
     });
     return job;
+  };
+
+  /** A RUNNING thread session held by this suite's runner, its thread in the mode asked for. */
+  const startThread = async (kind: ChatThreadKind, mode: ThreadMode) => {
+    // One active thread per repository and feature, and threads outlive their test.
+    sequence += 1;
+    const seed = await seedThreadJobFor(prisma, world, runner, { kind, feature: `variables-thread-${sequence}` });
+    await prisma.chatThread.update({ where: { id: seed.threadId }, data: { mode } });
+    return { id: seed.jobId, leaseEpoch: 1, threadId: seed.threadId };
   };
 
   /** A metadata row written straight into PG, and its value put in the store (management has its own specs). */
@@ -240,14 +251,59 @@ describeIntegration('job variable sync hand-out (PG)', () => {
     }
   });
 
+  it('hands an ask thread of a repository the repository value, and a project thread the project value', async () => {
+    await createSecret('SHARED', `project-${SENTINEL}`, 'PROJECT');
+    await createSecret('SHARED', `repo-${SENTINEL}`, 'REPO');
+    const repo = await startThread('REPO', 'ask');
+    const project = await startThread('PROJECT', 'full');
+
+    const { jobVariables } = await ask(repo, project);
+
+    const valueOf = (id: string) => jobVariables?.find((grant) => grant.jobId === id)?.variables;
+    expect(valueOf(repo.id)).toEqual([{ name: 'SHARED', value: `repo-${SENTINEL}` }]);
+    expect(valueOf(project.id)).toEqual([{ name: 'SHARED', value: `project-${SENTINEL}` }]);
+    expect(await issueCount(repo.id)).toBe(1);
+  });
+
+  it('hands a read thread nothing', async () => {
+    await createSecret('SHARED', `project-${SENTINEL}`, 'PROJECT');
+    const job = await startThread('REPO', 'read');
+
+    const response = await ask(job);
+
+    expect(response.jobVariableErrors).toEqual([{ jobId: job.id, reason: 'not_eligible' }]);
+    expect(JSON.stringify(response)).not.toContain(SENTINEL);
+  });
+
+  it('hands an archived thread nothing, though its job was not cancelled', async () => {
+    await createSecret('SHARED', `project-${SENTINEL}`, 'PROJECT');
+    const job = await startThread('REPO', 'ask');
+    await prisma.chatThread.update({ where: { id: job.threadId }, data: { status: 'ARCHIVED' } });
+
+    const response = await ask(job);
+
+    expect(response.jobVariableErrors).toEqual([{ jobId: job.id, reason: 'job_not_active' }]);
+    expect(JSON.stringify(response)).not.toContain(SENTINEL);
+  });
+
   it('leaves no value in the activity, issue, audit or command tables', async () => {
     const job = await startRunning('variables-sentinel');
     await createSecret('ALPHA', `alpha-${SENTINEL}`);
     await createSecret('BETA', `beta-${SENTINEL}`, 'PROJECT');
 
-    const response = await ask(job);
+    const thread = await startThread('REPO', 'ask');
 
-    expect(JSON.stringify(response.jobVariables)).toContain(SENTINEL);
+    const response = await ask(job, thread);
+
+    // Both kinds received the values, so the scan below covers what both of them write.
+    for (const { id } of [job, thread]) {
+      expect(response.jobVariables?.find((grant) => grant.jobId === id)?.variables).toEqual([
+        { name: 'ALPHA', value: `alpha-${SENTINEL}` },
+        { name: 'BETA', value: `beta-${SENTINEL}` },
+      ]);
+      expect(await issueCount(id)).toBe(2);
+      expect(await issuedRows(id)).toHaveLength(2);
+    }
     for (const table of ['FleetActivity', 'SecretIssue', 'AuditEntry', 'FleetCommand']) {
       const [{ total, leaked }] = await prisma.$queryRawUnsafe<{ total: number; leaked: number }[]>(
         `SELECT count(*)::int AS total, count(*) FILTER (WHERE t::text LIKE '%${SENTINEL}%')::int AS leaked FROM "${table}" t`,

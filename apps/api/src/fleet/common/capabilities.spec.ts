@@ -224,6 +224,16 @@ describe('parseCapabilitiesCore', () => {
     });
   });
 
+  describe('threadVariables', () => {
+    it('keeps threadVariables: true', () => {
+      expect(parseCapabilitiesCore({ ...valid, threadVariables: true }).threadVariables).toBe(true);
+    });
+
+    it.each([[false], ['yes'], [1], [{}], [null]])('drops threadVariables %p', (threadVariables) => {
+      expect(parseCapabilitiesCore({ ...valid, threadVariables })).toEqual(valid);
+    });
+  });
+
   /**
    * US-005: the AGENT job capability. Strict like `botFix` (a report the API accepts is what placement
    * trusts), so only the literal `true` is meaningful, a legacy runner omits the key, and `false` is a

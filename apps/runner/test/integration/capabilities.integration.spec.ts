@@ -26,6 +26,7 @@ describe.skipIf(!enabled)('runner 3b-2 against the real API: capabilities from n
       executors: ['host'],
       configJobs: true,
       jobVariables: true,
+      threadVariables: true,
     });
   });
 

@@ -92,7 +92,7 @@ describe('job variables through the daemon', () => {
           : { jobVariables: [{ jobId: 'j1', variables: [{ name: 'PATH', value: SENTINEL }] }], jobVariableErrors: [] };
       },
       async ({ broker, log }) => {
-        expect(await within(broker.jobVariables(jobRow()), 'refusal')).toEqual({ ok: false, reason: 'job variables: secret store unavailable' });
+        expect(await within(broker.jobVariables(jobRow()), 'refusal')).toEqual({ ok: false, reason: 'job variables: secret store unavailable', code: 'store_unavailable' });
         expect(await within(broker.jobVariables(jobRow()), 'invalid')).toEqual({ ok: false, reason: 'job variables: invalid answer' });
         expect(log.lines).toContainEqual({ level: 'warn', message: 'job variables refused', fields: { jobId: 'j1', reason: 'store_unavailable' } });
         expect(JSON.stringify(log.lines)).not.toContain(SENTINEL);

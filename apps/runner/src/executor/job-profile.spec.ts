@@ -10,6 +10,7 @@ const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
 const sha8 = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 8);
 const NAX_NAME = /^[a-z0-9_-]+$/;
+const QUALITY = { extraStripEnvVars: ['KODA_PROVIDER_CRED_SOCKET'] };
 
 describe('projectNameFor (design §2 step 5)', () => {
   test('lowercases, replaces other characters with -, appends the first 8 hex of SHA-256(owner/repo)', () => {
@@ -55,11 +56,11 @@ describe('relay overlay (spec §4.1, plan D275)', () => {
   const relay = { bashMode: 'escalate' as const, approvalTimeoutSec: 90, endpoint: { url: 'http://127.0.0.1:43210/ask', secret: 'f'.repeat(64) } };
 
   test('a raw job keeps the bare overlay', () => {
-    expect(jobProfileContent('/out', 'acme-app-1234abcd')).toEqual({ outputDir: '/out', name: 'acme-app-1234abcd' });
+    expect(jobProfileContent('/out', 'acme-app-1234abcd')).toEqual({ outputDir: '/out', name: 'acme-app-1234abcd', quality: QUALITY });
   });
 
   test('AC-1: includes the bot cost limit', () => {
-    expect(jobProfileContent('/out', 'p', undefined, 2.5)).toEqual({ outputDir: '/out', name: 'p', bot: { costLimit: 2.5 } });
+    expect(jobProfileContent('/out', 'p', undefined, 2.5)).toEqual({ outputDir: '/out', name: 'p', bot: { costLimit: 2.5 }, quality: QUALITY });
   });
 
   test('a cost limit preserves relay overlay keys', () => {
@@ -70,7 +71,7 @@ describe('relay overlay (spec §4.1, plan D275)', () => {
 
   test('a relayed job sets bash approval, the webhook plugin and silences every trigger', () => {
     expect(jobProfileContent('/out', 'p', relay)).toEqual({
-      outputDir: '/out', name: 'p',
+      outputDir: '/out', name: 'p', quality: QUALITY,
       execution: { bashApproval: 'escalate', approvalTimeout: 90_000 },
       interaction: {
         plugin: 'webhook',
@@ -84,6 +85,16 @@ describe('relay overlay (spec §4.1, plan D275)', () => {
     const path = await writeJobProfile(naxHome, 'j1', '/out', 'p', relay);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
     expect(JSON.parse(await readFile(path, 'utf8')).interaction.config.secret).toBe('f'.repeat(64));
+  });
+});
+
+describe('command environment overlay', () => {
+  const relay = { bashMode: 'gated', approvalTimeoutSec: 60, endpoint: { url: 'http://127.0.0.1:1', secret: 's' } } as const;
+
+  // toEqual also proves stripEnvVars is absent: nax replaces that list, so setting it would drop the repository's own.
+  test.each([['without a relay', undefined], ['with a relay', relay]] as const)('hides the provider key socket from commands %s', (_name, overlay) => {
+    const { quality } = jobProfileContent('/out', 'p', overlay) as { quality: Record<string, unknown> };
+    expect(quality).toEqual(QUALITY);
   });
 });
 
@@ -103,12 +114,12 @@ describe('agent model aliases overlay (fleet-agent-job US-008)', () => {
     for (const aliases of [undefined, {}]) {
       const profile = jobProfileContent('/out', 'p', undefined, undefined, aliases);
       expect('agent' in profile).toBe(false);
-      expect(profile).toEqual({ outputDir: '/out', name: 'p' });
+      expect(profile).toEqual({ outputDir: '/out', name: 'p', quality: QUALITY });
     }
   });
 
   test('AC-14: the bot cost limit keeps its exact shape when the aliases argument is omitted', () => {
-    expect(jobProfileContent('/out', 'repo', undefined, 5)).toEqual({ outputDir: '/out', name: 'repo', bot: { costLimit: 5 } });
+    expect(jobProfileContent('/out', 'repo', undefined, 5)).toEqual({ outputDir: '/out', name: 'repo', bot: { costLimit: 5 }, quality: QUALITY });
     expect('agent' in jobProfileContent('/out', 'repo', undefined, 5)).toBe(false);
   });
 
@@ -142,7 +153,7 @@ describe('rule override context overlay (fleet #370 US-009)', () => {
 
   test('AC-12: a job without an override keeps no context key', () => {
     expect('context' in jobProfileContent('/out', 'p')).toBe(false);
-    expect(jobProfileContent('/out', 'p')).toEqual({ outputDir: '/out', name: 'p' });
+    expect(jobProfileContent('/out', 'p')).toEqual({ outputDir: '/out', name: 'p', quality: QUALITY });
   });
 
   test('the context overlay keeps the relay, the cost limit and the model aliases', () => {
@@ -183,7 +194,7 @@ describe('publish overlay (flow-handoff US-007)', () => {
 
   test('a job without publishPr keeps no workflow key', () => {
     expect('workflow' in jobProfileContent('/out', 'p')).toBe(false);
-    expect(jobProfileContent('/out', 'p')).toEqual({ outputDir: '/out', name: 'p' });
+    expect(jobProfileContent('/out', 'p')).toEqual({ outputDir: '/out', name: 'p', quality: QUALITY });
   });
 
   test('publishPr false keeps no workflow key', () => {
@@ -204,10 +215,10 @@ describe('job profile file', () => {
     expect(jobProfilePath('/n', 'cabc123')).toBe(join('/n', 'profiles', 'koda-job-cabc123.json'));
     expect(() => jobProfileName('../x')).toThrow();
   });
-  test('writes {outputDir, name}, replaces atomically, deletes idempotently', async () => {
+  test('writes the bare profile, replaces atomically, deletes idempotently', async () => {
     const home = await tmp.make('nax');
     const path = await writeJobProfile(home, 'j1', '/out/j1/nax-out', 'acme-app-12345678');
-    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ outputDir: '/out/j1/nax-out', name: 'acme-app-12345678' });
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ outputDir: '/out/j1/nax-out', name: 'acme-app-12345678', quality: QUALITY });
     await writeJobProfile(home, 'j1', '/out/other', 'n');
     expect(JSON.parse(await readFile(path, 'utf8')).outputDir).toBe('/out/other');
     await deleteJobProfile(home, 'j1');

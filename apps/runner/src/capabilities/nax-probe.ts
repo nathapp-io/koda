@@ -279,6 +279,8 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         configJobs: true,
         // This runner sets a job's variables on the nax process it starts, so the API may place such a job here.
         jobVariables: true,
+        // And it opens an ask or full thread session with that thread's variables.
+        threadVariables: true,
         threadWrite: true,
         threadModes: true,
         projectThreads: true,

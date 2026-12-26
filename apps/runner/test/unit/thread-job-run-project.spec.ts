@@ -3,6 +3,7 @@ import { mkdir, readFile, stat, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ThreadAssign } from '@nathapp/fleet-protocol';
 import type { AgentSession } from '@nathapp/nax-agent';
+import { CANCELLED_REASON, type CredentialProvider } from '../../src/credentials/broker';
 import type { Git } from '../../src/executor/git';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
@@ -15,6 +16,7 @@ import { waitFor } from '../helpers/wait';
 const root = join(import.meta.dir, `.thread-job-run-project-${crypto.randomUUID()}`);
 const homeDir = join(root, 'runner-home');
 const workspaceRoot = join(root, 'workspace');
+const SENTINEL = 'sentinel-thread-value';
 const jobId = 'thread-job-p1';
 const threadId = 'thread-p1';
 const leaseEpoch = 1;
@@ -33,8 +35,14 @@ const idleSession: AgentSession = {
   answer: () => 'accepted', cancel: () => undefined, close: async () => undefined,
 };
 
-function setup(kind?: 'PROJECT' | 'REPO') {
+interface Variables {
+  readonly mode: ThreadAssign['mode'];
+  readonly jobVariables: NonNullable<CredentialProvider['jobVariables']>;
+}
+
+function setup(kind?: 'PROJECT' | 'REPO', variables?: Variables) {
   const thread: ThreadAssign = {
+    ...(variables === undefined ? {} : { mode: variables.mode }),
     threadId, action: 'SESSION', ...(kind === undefined ? {} : { kind }), feature: `thread-${threadId}`, resume: false,
     instructions: 'be helpful', backend: { kind: 'native', model: 'minimax/MiniMax-M3' },
     skills: [skill], initialMessage: { messageId: 'm1', text: 'hi' },
@@ -42,6 +50,7 @@ function setup(kind?: 'PROJECT' | 'REPO') {
   const journal = Journal.open(':memory:');
   journal.insertJob({ assign: assignFor('THREAD', { jobId, thread }), leaseEpoch, repoKey: 'acme/app', jobDir: join(workspaceRoot, '.jobs', jobId) });
   const calls: string[] = [];
+  const hooks: { onJobVariables?: () => void } = {};
   const state: { open?: Record<string, unknown>; scratchExistedAtOpen?: boolean; streamRegistered?: boolean } = {};
   const clock = manualClock(Date.parse('2026-01-01T00:00:00.000Z'));
   const host = {
@@ -53,6 +62,13 @@ function setup(kind?: 'PROJECT' | 'REPO') {
     credentials: {
       async acquire() { calls.push('credentials.acquire'); return { ok: true as const, credentials: { helper: '/job/git-cred', binDir: null } }; },
       async release() { calls.push('credentials.release'); },
+      ...(variables === undefined ? {} : {
+        jobVariables: ((job, isCancelled) => {
+          calls.push('credentials.jobVariables');
+          hooks.onJobVariables?.();
+          return variables.jobVariables(job, isCancelled);
+        }) satisfies CredentialProvider['jobVariables'],
+      }),
     },
     git: { async run() { return { code: 0, stdout: '', stderr: '' }; }, async ok() { return ''; } } as Git,
     homeDir, workspaceRoot,
@@ -60,8 +76,9 @@ function setup(kind?: 'PROJECT' | 'REPO') {
     async ensureSkills() { calls.push('ensureSkills'); return { ok: true as const }; },
   };
   const logs = { register() { state.streamRegistered = true; }, wake() {}, async drain() { return 'drained' as const; }, stopJob() {} };
-  const deps = { journal, log: createMemoryLogger(), now: () => new Date(clock.nowMs()), sleep: clock.sleep, mutex: { acquire: async () => () => undefined }, logs, host, tuning };
-  return { journal, calls, state, clock, run: new ThreadJobRun(deps, jobId, leaseEpoch) };
+  const log = createMemoryLogger();
+  const deps = { journal, log, now: () => new Date(clock.nowMs()), sleep: clock.sleep, mutex: { acquire: async () => () => undefined }, logs, host, tuning };
+  return { journal, calls, hooks, log, state, clock, run: new ThreadJobRun(deps, jobId, leaseEpoch) };
 }
 
 function stateEvents(journal: Journal): string[] {
@@ -154,6 +171,53 @@ describe('ThreadJobRun PROJECT stream startup and cancellation (US-004)', () => 
     await Bun.sleep(50);
     expect(context.journal.pendingEvents(jobId, leaseEpoch, 100).length).toBe(stamped);
     expect(stateEvents(context.journal)).toEqual(['RUNNING', 'UPLOADING', 'CANCELLED']);
+    context.journal.close();
+  });
+});
+
+describe('ThreadJobRun PROJECT variables', () => {
+  const granted = async () => ({ ok: true as const, variables: { API_URL: SENTINEL } });
+
+  test('asks once, after the skills and before the session, and passes the values on', async () => {
+    const context = setup('PROJECT', { mode: 'ask', jobVariables: granted });
+    await mkdir(join(workspaceRoot, '.jobs', jobId), { recursive: true });
+    const starting = context.run.start('prepare');
+    await waitFor(() => context.journal.getJob(jobId, leaseEpoch)?.state === 'RUNNING' && context.state.streamRegistered === true);
+    expect(context.calls).toEqual(['ensureSkills', 'credentials.jobVariables', 'sessions.open']);
+    expect(context.state.open?.['commandEnv']).toEqual({ API_URL: SENTINEL });
+    expect(Bun.inspect(context.run, { depth: 12 })).not.toContain(SENTINEL);
+    context.run.halt(); await starting;
+    expect(JSON.stringify(context.log.lines)).not.toContain(SENTINEL);
+    expect(JSON.stringify(context.journal.pendingEvents(jobId, leaseEpoch, 100))).not.toContain(SENTINEL);
+    context.journal.close();
+  });
+
+  test('a store that is down ends the job with the reason, and opens no session', async () => {
+    const reason = 'job variables: secret store unavailable';
+    const context = setup('PROJECT', { mode: 'ask', jobVariables: async () => ({ ok: false, reason, code: 'store_unavailable' }) });
+    await context.run.start('prepare');
+    expect(context.journal.getJob(jobId, leaseEpoch)?.state).toBe('FAILED');
+    expect(context.journal.pendingEvents(jobId, leaseEpoch, 100).filter((event) => event.type === 'state').map((event) => event.payload))
+      .toEqual([{ to: 'FAILED', reason }]);
+    expect(context.calls).not.toContain('sessions.open');
+    context.journal.close();
+  });
+
+  test('a cancel during the wait for variables ends as cancelled', async () => {
+    const context = setup('PROJECT', { mode: 'full', jobVariables: async () => ({ ok: false, reason: CANCELLED_REASON }) });
+    context.hooks.onJobVariables = () => { context.run.requestCancel(); };
+    await context.run.start('prepare');
+    expect(stateEvents(context.journal)).toEqual(['CANCELLED']);
+    expect(context.calls).not.toContain('sessions.open');
+    context.journal.close();
+  });
+
+  test('a halt during the wait for variables leaves no event', async () => {
+    const context = setup('PROJECT', { mode: 'full', jobVariables: granted });
+    context.hooks.onJobVariables = () => context.run.halt();
+    await context.run.start('prepare');
+    expect(stateEvents(context.journal)).toEqual([]);
+    expect(context.calls).not.toContain('sessions.open');
     context.journal.close();
   });
 });

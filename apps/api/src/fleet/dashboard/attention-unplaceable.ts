@@ -56,7 +56,7 @@ const toCandidate = (r: DashboardRunnerRow): PlacementRunner | null =>
     };
 
 /** #746: every fact `placementThreadOf` hands placement, from the dashboard's own turn row. */
-const toPlacementThread = ({ images, ...turn }: DashboardThreadTurn, enabled: boolean): PlacementThread =>
+export const toPlacementThread = ({ images, ...turn }: DashboardThreadTurn, enabled: boolean): PlacementThread =>
   ({ ...turn, enabled, ...(images ? { images: true as const } : {}) });
 
 /**

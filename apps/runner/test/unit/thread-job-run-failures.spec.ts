@@ -3,6 +3,7 @@ import { chmod, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AgentSession } from '@nathapp/nax-agent';
 import type { ThreadAssign } from '@nathapp/fleet-protocol';
+import { CANCELLED_REASON, type CredentialProvider } from '../../src/credentials/broker';
 import type { Git } from '../../src/executor/git';
 import { setDiagnosticLocalPaths } from '../../src/diagnostics';
 import { Journal } from '../../src/journal/journal';
@@ -16,6 +17,7 @@ import { waitFor } from '../helpers/wait';
 const root = join(import.meta.dir, `.thread-job-run-failures-${crypto.randomUUID()}`);
 const homeDir = join(root, 'runner-home');
 const workspaceRoot = join(root, 'workspace');
+const SENTINEL = 'sentinel-thread-value';
 const jobId = 'thread-job-fail-1';
 const leaseEpoch = 1;
 const jobDir = join(workspaceRoot, '.jobs', jobId);
@@ -48,15 +50,18 @@ interface Overrides {
   acquireResult?: { ok: true; credentials: { helper: string | null; binDir: string | null } } | { ok: false; reason: string; cancelled?: true };
   prepareResult?: { ok: true; worktree: string; tipSha: string } | { ok: false; reason: string };
   releaseThrows?: boolean;
+  thread?: Partial<ThreadAssign>;
+  jobVariables?: CredentialProvider['jobVariables'];
 }
 
 function setup(overrides: Overrides = {}) {
   const journal = Journal.open(':memory:');
-  const assign = assignFor('THREAD', { jobId, ref: 'refs/heads/base-for-thread', approvalTimeoutSec: 321, thread });
+  const assign = assignFor('THREAD', { jobId, ref: 'refs/heads/base-for-thread', approvalTimeoutSec: 321, thread: { ...thread, ...overrides.thread } });
   journal.insertJob({ assign, leaseEpoch, repoKey: 'acme/app', jobDir });
   const calls: string[] = [];
-  const hooks: { onAcquire?: () => void } = {};
+  const hooks: { onAcquire?: () => void; onJobVariables?: () => void } = {};
   let closes = 0;
+  const { jobVariables } = overrides;
   const credentials = {
     async acquire() {
       calls.push('credentials.acquire');
@@ -67,6 +72,13 @@ function setup(overrides: Overrides = {}) {
       calls.push('credentials.release');
       if (overrides.releaseThrows) throw new Error('release exploded');
     },
+    ...(jobVariables === undefined ? {} : {
+      jobVariables: ((job, isCancelled) => {
+        calls.push('credentials.jobVariables');
+        hooks.onJobVariables?.();
+        return jobVariables(job, isCancelled);
+      }) satisfies CredentialProvider['jobVariables'],
+    }),
   };
   const host = {
     sessions: {
@@ -137,6 +149,35 @@ describe('ThreadJobRun start failures (US-003)', () => {
     const context = setup({ acquireResult: { ok: false, reason: 'cancelled', cancelled: true } });
     await context.makeRun().start('prepare');
     expect(stateEvents(context.journal)).toEqual([{ to: 'CANCELLED', reason: 'cancelled before start' }]);
+    expect(context.calls).toContain('credentials.release');
+    context.journal.close();
+  });
+
+  test('a cancel during the wait for variables ends as cancelled', async () => {
+    const context = setup({ thread: { mode: 'ask' }, jobVariables: async () => ({ ok: false, reason: CANCELLED_REASON }) });
+    const run = context.makeRun();
+    context.hooks.onJobVariables = () => { run.requestCancel(); };
+    await run.start('prepare');
+    expect(stateEvents(context.journal)).toEqual([{ to: 'CANCELLED', reason: 'cancelled before start' }]);
+    expect(context.calls).not.toContain('sessions.open');
+    context.journal.close();
+  });
+
+  test('a cancelled answer with no cancel request and no halt ends CANCELLED, not FAILED', async () => {
+    const context = setup({ thread: { mode: 'ask' }, jobVariables: async () => ({ ok: false, reason: CANCELLED_REASON }) });
+    await context.makeRun().start('prepare');
+    expect(stateEvents(context.journal)).toEqual([{ to: 'CANCELLED', reason: 'cancelled before start' }]);
+    expect(context.calls).not.toContain('sessions.open');
+    context.journal.close();
+  });
+
+  test('a halt during the wait for variables leaves no event', async () => {
+    const context = setup({ thread: { mode: 'ask' }, jobVariables: async () => ({ ok: true, variables: { API_URL: SENTINEL } }) });
+    const run = context.makeRun();
+    context.hooks.onJobVariables = () => run.halt();
+    await run.start('prepare');
+    expect(stateEvents(context.journal)).toEqual([]);
+    expect(context.calls).not.toContain('sessions.open');
     expect(context.calls).toContain('credentials.release');
     context.journal.close();
   });

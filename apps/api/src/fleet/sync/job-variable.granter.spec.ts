@@ -163,6 +163,62 @@ describe('JobVariableGranter', () => {
     expect((await h.ask()).jobVariables).toHaveLength(1);
   });
 
+  describe('a thread job', () => {
+    const threadScope = { active: true, action: 'SESSION', kind: 'REPO', mode: 'ask', backendKind: 'native', projectId: 'p1', repoId: 'r1' } as const;
+    const threadJob = record({ command: FleetJobKind.THREAD, repoId: 'job-row-repo' });
+    const threadHarness = (...answers: unknown[]) => {
+      const h = harness([threadJob]);
+      for (const answer of answers) h.repo.findThreadVariableScope.mockResolvedValueOnce(answer as never);
+      return h;
+    };
+    const refused = { ...nothing, jobVariableErrors: [{ jobId: 'j1', reason: 'not_eligible' }] };
+
+    it('resolves a repository thread in the scope of the thread, not of the job row', async () => {
+      const h = threadHarness(threadScope, threadScope);
+
+      expect((await h.ask()).jobVariables).toHaveLength(1);
+      expect(h.reader.resolve).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', repoId: 'r1' });
+    });
+
+    it('resolves a project thread without a repository', async () => {
+      const project = { ...threadScope, kind: 'PROJECT', repoId: null };
+      const h = threadHarness(project, project);
+
+      await h.ask();
+
+      expect(h.reader.resolve).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', repoId: null });
+    });
+
+    // Not `not_eligible`: a runner reads that as "no variables" and would open the session.
+    it('refuses an archived thread as not active, before any value is read', async () => {
+      const h = threadHarness({ ...threadScope, active: false });
+      expect(await h.ask()).toEqual({ ...nothing, jobVariableErrors: [{ jobId: 'j1', reason: 'job_not_active' }] });
+      expect(h.reader.resolve).not.toHaveBeenCalled();
+    });
+
+    it('gives nothing to a thread archived while its values were read', async () => {
+      const h = threadHarness(threadScope, { ...threadScope, active: false });
+      expect(await h.ask()).toEqual({ ...nothing, jobVariableErrors: [{ jobId: 'j1', reason: 'job_not_active' }] });
+      expect(h.recorder.record).not.toHaveBeenCalled();
+    });
+
+    it.each([[{ ...threadScope, mode: 'read' }], [{ ...threadScope, backendKind: 'acp' }], [null]])(
+      'refuses %o before any value is read', async (scope) => {
+        const h = threadHarness(scope);
+
+        expect(await h.ask()).toEqual(refused);
+        expect(h.reader.resolve).not.toHaveBeenCalled();
+      },
+    );
+
+    it('gives nothing to a thread moved to read while its values were read', async () => {
+      const h = threadHarness(threadScope, { ...threadScope, mode: 'read' });
+
+      expect(await h.ask()).toEqual(refused);
+      expect(h.recorder.record).not.toHaveBeenCalled();
+    });
+  });
+
   it.each(['store_unavailable', 'limit_exceeded'] as const)('answers the reader reason %s', async (reason) => {
     const h = harness();
     h.reader.resolve.mockResolvedValue({ ok: false, reason });

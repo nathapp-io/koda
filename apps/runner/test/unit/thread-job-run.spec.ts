@@ -4,6 +4,7 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ThreadAssign } from '@nathapp/fleet-protocol';
 import type { AgentSession } from '@nathapp/nax-agent';
+import type { CredentialProvider } from '../../src/credentials/broker';
 import type { Git } from '../../src/executor/git';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
@@ -16,6 +17,7 @@ const threadRunModule = await import('../../src/thread/thread-job-run').catch(()
 const root = join(import.meta.dir, `.thread-job-run-${crypto.randomUUID()}`);
 const homeDir = join(root, 'runner-home');
 const workspaceRoot = join(root, 'workspace');
+const SENTINEL = 'sentinel-thread-value';
 const jobId = 'thread-job-1';
 const leaseEpoch = 1;
 const helper = '/job/git-cred';
@@ -50,6 +52,7 @@ function setup(overrides: {
   allowLocalCloneUrls?: boolean;
   /** review-1120 US-004: the fake clock the heartbeat and the idle timer run on. Without it they never fire. */
   clock?: ReturnType<typeof manualClock>;
+  jobVariables?: CredentialProvider['jobVariables'];
 } = {}) {
   const journal = Journal.open(':memory:');
   const assign = assignFor('THREAD', {
@@ -63,9 +66,16 @@ function setup(overrides: {
     open?: Record<string, unknown>;
     registered?: Record<string, unknown>;
   } = {};
+  const { jobVariables } = overrides;
   const credentials = {
     async acquire() { calls.push('credentials.acquire'); return { ok: true as const, credentials: { helper, binDir: null } }; },
     async release() { calls.push('credentials.release'); },
+    ...(jobVariables === undefined ? {} : {
+      jobVariables: ((job, isCancelled) => {
+        calls.push('credentials.jobVariables');
+        return jobVariables(job, isCancelled);
+      }) satisfies CredentialProvider['jobVariables'],
+    }),
   };
   const host = {
     sessions: { async open(input: Record<string, unknown>) {
@@ -91,8 +101,9 @@ function setup(overrides: {
     register(input: Record<string, unknown>) { observations.registered = input; },
     wake() {}, async drain() { return 'drained' as const; }, stopJob() {},
   };
+  const log = createMemoryLogger();
   const deps = {
-    journal, log: createMemoryLogger(),
+    journal, log,
     now: () => new Date(overrides.clock ? overrides.clock.nowMs() : Date.parse('2026-01-01T00:00:00.000Z')),
     sleep: overrides.clock ? overrides.clock.sleep : (async () => undefined),
     mutex: { acquire: async () => () => undefined }, logs,
@@ -103,7 +114,7 @@ function setup(overrides: {
     if (!threadRunModule) throw new Error('ThreadJobRun module is unavailable');
     return new threadRunModule.ThreadJobRun(deps, jobId, leaseEpoch);
   };
-  return { journal, calls, observations, makeRun };
+  return { journal, calls, observations, log, makeRun };
 }
 
 function stateEvents(journal: Journal): Array<{ to: string; reason?: string }> {
@@ -396,6 +407,57 @@ describe('ThreadJobRun stream startup and cancellation (US-004)', () => {
     clock.advance(tuning.threadHeartbeatMs * 2 + tuning.threadIdleMs);
     await Bun.sleep(50);
     expect(context.journal.pendingEvents(jobId, leaseEpoch, 100).length).toBe(stamped);
+    context.journal.close();
+  });
+});
+
+describe('ThreadJobRun variables', () => {
+  test('asks once, after the skills and before the session, and passes the values on', async () => {
+    const context = setup({ thread: { mode: 'ask' }, jobVariables: async () => ({ ok: true, variables: { API_URL: SENTINEL } }) });
+    await mkdir(join(workspaceRoot, '.jobs', jobId), { recursive: true });
+    const run = context.makeRun(); const starting = run.start('prepare');
+    await waitFor(() => context.journal.getJob(jobId, leaseEpoch)?.state === 'RUNNING');
+    expect(context.calls.slice(-3)).toEqual(['ensureSkills', 'credentials.jobVariables', 'sessions.open']);
+    expect(context.calls.filter((call) => call === 'credentials.jobVariables')).toHaveLength(1);
+    expect(context.observations.open?.['commandEnv']).toEqual({ API_URL: SENTINEL });
+    expect(Bun.inspect(run, { depth: 12 })).not.toContain(SENTINEL);
+    run.halt(); await starting;
+    expect(JSON.stringify(context.log.lines)).not.toContain(SENTINEL);
+    expect(JSON.stringify(context.journal.pendingEvents(jobId, leaseEpoch, 100))).not.toContain(SENTINEL);
+    expect(await readFile(join(workspaceRoot, '.jobs', jobId, 'thread-events.jsonl'), 'utf8')).not.toContain(SENTINEL);
+    context.journal.close();
+  });
+
+  test('a resumed session asks again', async () => {
+    const context = setup({ thread: { mode: 'full', resume: true }, jobVariables: async () => ({ ok: true, variables: { API_URL: SENTINEL } }) });
+    await mkdir(join(workspaceRoot, '.jobs', jobId), { recursive: true });
+    const run = context.makeRun(); const starting = run.start('prepare');
+    await waitFor(() => context.journal.getJob(jobId, leaseEpoch)?.state === 'RUNNING');
+    run.halt(); await starting;
+    expect(context.calls).toContain('credentials.jobVariables');
+    expect(context.observations.open?.['commandEnv']).toEqual({ API_URL: SENTINEL });
+    context.journal.close();
+  });
+
+  test('a read thread asks for none', async () => {
+    const context = setup({ thread: { mode: 'read' }, jobVariables: async () => ({ ok: true, variables: { API_URL: SENTINEL } }) });
+    await mkdir(join(workspaceRoot, '.jobs', jobId), { recursive: true });
+    const run = context.makeRun(); const starting = run.start('prepare');
+    await waitFor(() => context.journal.getJob(jobId, leaseEpoch)?.state === 'RUNNING');
+    run.halt(); await starting;
+    expect(context.calls).not.toContain('credentials.jobVariables');
+    expect(context.observations.open?.['commandEnv']).toEqual({});
+    context.journal.close();
+  });
+
+  test('a store that is down ends the job with the reason, and opens no session', async () => {
+    const reason = 'job variables: secret store unavailable';
+    const context = setup({ thread: { mode: 'ask' }, jobVariables: async () => ({ ok: false, reason, code: 'store_unavailable' }) });
+    await context.makeRun().start('prepare');
+    expect(stateEvents(context.journal)).toEqual([{ to: 'FAILED', reason }]);
+    expect(context.calls).not.toContain('sessions.open');
+    expect(context.calls).toContain('credentials.release');
+    expect(context.journal.getJob(jobId, leaseEpoch)?.doneAt).not.toBeNull();
     context.journal.close();
   });
 });

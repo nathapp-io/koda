@@ -20,6 +20,19 @@ const FAILED_END_STATES: readonly string[] = [FleetJobState.CRASHED, FleetJobSta
 
 const ERROR_REASON_MAX = 200;
 
+/** The runner's fixed job reasons for a thread that could not get its secrets, as the message codes the page words. */
+const VARIABLE_FAILURE_CODES: ReadonlyMap<string, string> = new Map([
+  ['job variables: secret store unavailable', 'secret_store_unavailable'],
+  ['job variables: too many or too large', 'variables_limit'],
+  ['job variables: timeout', 'variables_timeout'],
+]);
+
+/** The `errorReason` of the messages a job's end leaves unanswered: a known failure's code, else the job state. */
+function endErrorReason({ state, stateReason }: FleetJobRecord): string {
+  const code = state === FleetJobState.FAILED ? VARIABLE_FAILURE_CODES.get(stateReason ?? '') : undefined;
+  return code ?? state.toLowerCase();
+}
+
 /** review-deferred-lows US-005: the ack detail a publish refusal note prints, and the runs it collapses to one space. */
 const PUBLISH_ACK_DETAIL_MAX = 64;
 const CONTROL_OR_SEPARATOR_RUN = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
@@ -171,7 +184,7 @@ export class ThreadJobEffects {
     }
     const open = { threadId, status: { in: ['pending', 'streaming'] } };
     const errored = await this.prisma.client.chatMessage.findMany({ where: open, select: { id: true } });
-    await this.prisma.client.chatMessage.updateMany({ where: open, data: { status: 'errored', errorReason: job.state.toLowerCase() } });
+    await this.prisma.client.chatMessage.updateMany({ where: open, data: { status: 'errored', errorReason: endErrorReason(job) } });
     await this.undelivered?.run(threadId, errored.map(({ id }) => id));
     // A message already `waiting` is the queued batch the next turn starts with: it stays untouched.
     const steering = await this.prisma.client.chatMessage.findMany({ where: { threadId, status: 'steering' }, select: { id: true } });

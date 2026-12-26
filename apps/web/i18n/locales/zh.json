@@ -2505,6 +2505,11 @@
         "policyPending": "此决定正在等待审批（请求 {id}）。尚未发送给运行器。"
       },
       "message": {
+        "variables": {
+          "storeUnavailable": "无法连接密钥存储，因此线程未启动。请重新发送消息。",
+          "limit": "此线程的密钥数量过多或体积过大，超出了可接收的范围。需要由管理密钥的人员移除一部分。",
+          "timeout": "此线程的密钥未能及时送达，因此线程未启动。请重新发送消息。"
+        },
         "modelUnavailable": "提供商不支持此模型。请选择其他模型或更新运行器的模型适配器。",
         "required": "消息不能为空。",
         "tooLong": "消息长度不能超过 32768 字节。",
@@ -4027,6 +4032,11 @@
         "snapshotRepeated": "状态更新 x{count}"
       },
       "reasons": {
+        "variables": {
+          "storeUnavailable": "无法连接密钥存储，拿不到此任务的密钥。",
+          "limit": "此任务的密钥数量过多或体积过大，超出了可接收的范围。",
+          "timeout": "此任务的密钥未能及时送达。"
+        },
         "readopt": {
           "threadSessionEnded": "执行机重启时，此线程会话正在运行，会话已结束。",
           "configInterrupted": "执行机重启时，此配置任务正在运行，任务已中断。",
@@ -5158,9 +5168,9 @@
       "STANDARD": "标准",
       "HIGH": "高"
     },
-    "lowHint": "代理以及任何能读取任务日志的人都可能看到此值。",
+    "lowHint": "代理以及任何能读取任务日志或线程的人都可能看到此值。",
     "deliver": "作为环境变量提供给任务",
-    "deliverHint": "在运行、代理和修复任务的进程中设置。会话线程目前还不会收到。控制工具行为的名称（如 PATH 或 GITHUB_TOKEN）不能提供给任务。",
+    "deliverHint": "提供给运行、代理和修复任务，以及询问和完全模式线程中的命令。使用外部代理（如 Claude Code 或 Codex）的线程不会收到。控制工具行为的名称（如 PATH 或 GITHUB_TOKEN）不能提供给任务。",
     "deliveryReserved": "这通常表示该名称为保留名称。请换一个名称，或取消勾选提供给任务。",
     "value": "值",
     "newValue": "新值",

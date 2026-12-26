@@ -18,6 +18,7 @@ import { buildThreadMcp, type BuiltThreadMcp, type CollectedMcpCatalog, type Thr
 import type { ThreadAssign, ThreadBackend, ThreadFailReason } from '@nathapp/fleet-protocol';
 import type { ToolProvider } from '@nathapp/nax-agent';
 import type { AcpModelVariantStore } from '../capabilities/acp-model-variant-store';
+import { CREDENTIAL_ENV_VARS } from '../credentials/credential-env';
 import type { ProcessRecorder } from '../daemon/owned-processes';
 import type { ProviderOAuthKeyAnswer } from '../credentials/provider-key-cache';
 import { errorMessage } from '../errors';
@@ -121,6 +122,11 @@ export interface OpenThreadSessionOptions {
    * tools it already had; an ACP session ignores this, because its agent reads its own MCP configuration.
    */
   mcp?: ThreadMcpInput;
+  /**
+   * The thread's variables, asked for by the caller for this open. Secret: they reach the commands of a native
+   * `ask` or `full` session and nothing else, and no other session, agent or server is given them.
+   */
+  commandEnv?: Readonly<Record<string, string>>;
 }
 
 export type OpenThreadSessionResult =
@@ -166,6 +172,17 @@ function approvalTimeoutMsFor(approvalTimeoutSec: number): number {
   const requested = Math.round(approvalTimeoutSec * 1000);
   if (!Number.isFinite(requested)) return MIN_APPROVAL_TIMEOUT_MS;
   return Math.min(MAX_APPROVAL_TIMEOUT_MS, Math.max(MIN_APPROVAL_TIMEOUT_MS, requested));
+}
+
+/**
+ * The environment of an acting session's commands: the forge and identity variables the runner itself inherited are
+ * removed, and the thread's own are set. nax-agent refuses both options for a `read` session, so it gets neither.
+ */
+function commandEnvironment(commandEnv: OpenThreadSessionOptions['commandEnv']): Pick<NativeBackendOptions, 'commandEnv' | 'stripEnvVars'> {
+  return {
+    stripEnvVars: [...CREDENTIAL_ENV_VARS],
+    ...(commandEnv === undefined || Object.keys(commandEnv).length === 0 ? {} : { commandEnv }),
+  };
 }
 
 /**
@@ -285,6 +302,7 @@ export class ThreadSessionFactory {
         // `full` — the no-prompts mode — has to ask for `raw` explicitly or every Bash call would wait for a decision.
         // `ask` keeps gated, which its profile requires (a non-gated mode would run Bash without asking).
         ...(thread.mode === 'full' ? { bashApproval: 'raw' as const } : {}),
+        ...(thread.mode === 'ask' || thread.mode === 'full' ? commandEnvironment(input.commandEnv) : {}),
         model: effort === undefined ? model : `${model}[${effort}]`,
         ...(models.catalogOverrides === undefined || models.catalogOverrides.length === 0 ? {} : { catalogOverrides: models.catalogOverrides }),
         carryHistoryAcrossModels: true,

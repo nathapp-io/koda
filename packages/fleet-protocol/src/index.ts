@@ -144,6 +144,8 @@ export interface RunnerCapabilities {
   builtinExplore?: true;
   /** The runner sets job variables on the job process it starts. Absent on older runners. */
   jobVariables?: true;
+  /** The runner gives an ask or full thread session its variables. Absent on older runners, where such a thread waits. */
+  threadVariables?: true;
 }
 
 export interface EnrollRequest {

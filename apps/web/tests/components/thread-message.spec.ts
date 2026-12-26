@@ -75,6 +75,19 @@ describe('US-002 turn timing', () => {
   })
 })
 
+describe('a thread that could not get its secrets', () => {
+  test.each([
+    ['secret_store_unavailable', 'The secret store cannot be reached, so the thread did not start. Send the message again.'],
+    ['variables_limit', 'This thread has more secrets, or larger ones, than it can receive. Someone who manages the secrets must remove some.'],
+    ['variables_timeout', 'The secrets of this thread did not arrive in time, so it did not start. Send the message again.'],
+  ])('words %s', (errorReason, text) => {
+    const app = mountMessage(message({ role: 'user', status: 'errored', errorReason }), () => enI18n())
+    expect(app.text()).toContain(text)
+    expect(app.text()).not.toContain(errorReason)
+    app.unmount()
+  })
+})
+
 describe('US-020 expansion notes', () => {
   test('AC-4/5: user input expansion renders prompt and mention ref with note as text', () => {
     const app = mountMessage(message({ role: 'user', inputExpansion: { prompt: { serverId: 'docs', name: 'review' }, mentions: [{ ref: 'docs:docs://guide/intro', status: 'attached', note: '12 lines' }] } }))

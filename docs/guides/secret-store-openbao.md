@@ -30,10 +30,11 @@ gone, including those in every snapshot.
 
 - A secret has a name and a value. The name is made of letters, digits and underscores and does not start with a
   digit. The value is kept as typed, including line breaks, so a key or certificate can be pasted whole.
-- koda's database holds a secret's name, level, scope, delivery choices and the key the value is filed under. It never
-  holds the value, and **koda itself never displays a stored value** to any person, in any role. A value leaves the
-  store only to be delivered to a job as a job variable, or to be copied to a CI target that a person added
-  (see [Copy a secret to CI](#copy-a-secret-to-ci)). A job can print one: see below.
+- koda's database holds a secret's name, level, scope, delivery choices and the key the value is filed under. The
+  secret's record never holds the value (a value that a thread prints is kept with its messages, see below), and
+  **koda itself never displays a stored value** to any person, in any role. A value leaves the
+  store only to be delivered to a job or a thread as a job variable, or to be copied to a CI target that a person added
+  (see [Copy a secret to CI](#copy-a-secret-to-ci)). A job or a thread can print one: see below.
 - Creating, rotating, changing and deleting a secret need a fresh proof of identity (passkey, two-factor or recovery
   code, or password) from a signed-in person. These requests are limited like sign-in, to five a minute; more answer 429.
 - This version accepts values at the `low` and `standard` levels. The `high` level cannot be bound, so creating a
@@ -44,16 +45,37 @@ gone, including those in every snapshot.
   `koda secret sync` writes a secret's CI copies again. Create and change secrets in the web app, because those writes
   ask for a fresh proof of identity, which the CLI cannot give.
 - koda's secrets screens never show a stored value: it is typed once and cannot be read back, only replaced
-  (**Rotate**). A job's own logs can contain a value the job printed.
+  (**Rotate**). A job's own logs, or a thread, can contain a value that was printed.
 - The add form offers the **Low** and **Standard** levels. **Deliver to jobs as an environment variable** is offered
   for **Low** only; a **Standard** secret offers **Copy to CI as a secret**.
 - A `low` secret with the `JOB_VARIABLE` delivery reaches RUN and AGENT jobs, and the fix step of a FIX job. PLAN and
-  REVIEW jobs, the review step of a FIX job, and config jobs receive none. Thread sessions do not receive them yet.
+  REVIEW jobs, the review step of a FIX job, and config jobs receive none. Threads receive them as described below.
+- A repository thread or a project thread in **Ask** or **Full** mode, with koda's own (native) agent, receives them
+  too. They are set for the agent's shell (Bash) commands, including a name that a job's nax removes from its commands
+  (see below); MCP servers and koda's own tools do not get them. **Read** threads, workspace threads, **Publish**,
+  **Discard** and threads with an external agent (such as Claude Code or Codex) receive none.
+- A repository thread gets what a job of its repository gets. A project thread gets the enabled secrets of its project
+  and the global scope, the project's winning for one name. It gets no repository secret, because one session works on
+  several repositories.
+- A thread's values are asked for each time a session starts. A session stays open until it is idle, closed or changes
+  mode, so a secret that is added, rotated or disabled takes effect at the next session.
+- A value that a command prints is in the thread, for everyone who can read it, and goes to the model provider.
+- koda keeps the thread, including tool calls and the start of each command's output, and the runner's disk keeps the
+  session transcript. Only text shaped like a well-known key or token is masked, so do not count on it. Disabling or
+  deleting the secret removes neither copy.
+- A value that the agent writes into a file can leave with it: the thread's spec file is uploaded to koda as a draft
+  version, and **Publish** in an Ask or Full thread commits every new or changed file that git does not ignore, and
+  pushes that commit when it opens a pull request.
+- In an **Ask** thread, a command that names the variable as `$NAME` is refused. A program or script that reads it
+  works.
+- After a leak, disabling the secret does not reach an open session. Switch the thread to Read or archive it, and
+  replace the secret where it was issued. The switch is refused while a turn is running or a message is queued, so stop
+  the turn first. A process that a command left running keeps the value until it ends.
 - A job gets the enabled secrets of its repository, its project and the global scope. For one name, the repository's
   secret wins over the project's, and the project's over the global one. A job of a deleted project gets none.
 - A job gets every variable in its scope or none: at most 64 variables and 256 KiB (262,144 bytes) of values. Beyond
   either limit the job fails at start with `spawn failed: job variables: too many or too large` (for the fix step of a
-  FIX job, `fix spawn failed: ...`).
+  FIX job, `fix spawn failed: ...`). The same limits apply to a thread: it does not start, and the message says so.
 - Each variable is set in the environment of the nax process the runner starts. By default nax removes some names from
   the commands it runs (`quality.stripEnvVars`, which includes `NPM_TOKEN`, `ANTHROPIC_API_KEY` and
   `OPENAI_API_KEY`), so a secret with such a name is set but may not reach the agent's commands. This is nax
@@ -70,12 +92,15 @@ gone, including those in every snapshot.
   trusted as the people allowed to create secrets. Creating a secret with a refused name fails validation on
   `deliveries`.
 - The runner asks for the values at each start that needs them, and koda never uses a remembered value. If the store is
-  down or locked, the job fails at that start and shows the reason.
+  down or locked, the job fails at that start and shows the reason. A thread with variables in scope does not start:
+  the message is marked as not answered and says why, so send it again when the store is back.
 - Hand-outs are recorded in the activity feed as `secret.issued`, once for each job, secret and version, with the name
   and never the value.
-- A job with variables in scope is placed only on a runner that reports it can deliver them. An older runner is not
-  given such jobs until it is updated. This is checked when a job is placed: a secret added afterwards does not reach a
+- A job or an Ask or Full thread with variables in scope is placed only on a runner that reports it can deliver them.
+  An older runner is not given such work until it is updated. This is checked when a job is placed: a secret added afterwards does not reach a
   job already placed on an older runner, which starts without it.
+- A thread that waits for such an update cannot be switched to Read while its turn is queued: discard any message
+  queued behind the turn and press **Stop** to cancel it, then switch the thread to Read and send the message again.
 - A deleted project's secrets can no longer be reached through koda. Delete a project's secrets before deleting the
   project.
 
@@ -463,6 +488,7 @@ koda never falls back to a remembered value.
 |---|---|
 | Server down, unreachable, sealed, or the token refused | Creating or rotating a secret: 503 `fleet.secrets.storeUnavailable` |
 | Starting a job with variables in scope while their store is down, unreachable or locked, or refuses the token | The job fails: `spawn failed: job variables: secret store unavailable`. For the fix step of a FIX job, after the review step has run: `fix spawn failed: job variables: secret store unavailable` |
+| Starting an Ask or Full thread session with variables in scope while their store is down, unreachable or locked, or refuses the token | The thread does not start: "The secret store cannot be reached, so the thread did not start. Send the message again." |
 | Level bound to no store (including `high`) | 503 `fleet.secrets.levelUnbound` |
 | Server down or unreachable | `GET /api/fleet/secret-stores`: `reachable: false` |
 | Server sealed ("locked") | `reachable: true`, `locked: true` |
