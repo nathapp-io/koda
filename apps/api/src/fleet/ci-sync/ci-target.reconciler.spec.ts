@@ -257,6 +257,15 @@ describe('CiTargetReconciler', () => {
       expect(targetRow()).toMatchObject({ lastError: 'name_reserved', managed: false, syncedRevision: null });
     });
 
+    it('records the failure activity once over two runs', async () => {
+      named();
+
+      await run();
+      await run();
+
+      expect(actions()).toEqual(['secret.sync_failed']);
+    });
+
     it('leaves a copy koda already wrote as it is', async () => {
       named({ ...SYNCED, revision: 2 });
       world.gitlab.copies.set('NODE_OPTIONS', 'an-earlier-value');

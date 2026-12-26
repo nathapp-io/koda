@@ -46,7 +46,7 @@ describe('targetNameProblem', () => {
 describe('targetNameProblem on GitLab', () => {
   it.each([
     'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'BASH_FUNC_DEPLOY', 'CI_JOB_TOKEN', 'NPM_CONFIG_REGISTRY', 'PYTHONPATH',
-    'GIT_CONFIG_GLOBAL', 'OPENSSL_CONF',
+    'GIT_CONFIG_GLOBAL', 'OPENSSL_CONF', 'GIT_SSL_NO_VERIFY',
   ])('refuses %s by its prefix, in either case', (name) => {
     expect(targetNameProblem('GITLAB_PROJECT', name)).toBe('reserved');
     expect(targetNameProblem('GITLAB_PROJECT', name.toLowerCase())).toBe('reserved');
@@ -68,6 +68,9 @@ describe('targetNameProblem on GitLab', () => {
     'CURL_CA_BUNDLE', 'CURL_HOME', 'WGETRC', 'NETRC', 'DOCKER_HOST',
     // programs other tools start
     'PAGER', 'EDITOR', 'VISUAL', 'LESSOPEN', 'LESSCLOSE',
+    // flags, config and hooks that run code
+    'GIT_CLONE_EXTRA_FLAGS', 'GIT_FETCH_EXTRA_FLAGS', 'GIT_SUBMODULE_UPDATE_FLAGS', 'XDG_CONFIG_HOME', 'TAR_OPTIONS',
+    'MAKEFILES', 'CARGO_BUILD_RUSTC_WRAPPER', 'DOTNET_STARTUP_HOOKS', 'PHPRC',
   ])('refuses %s, in either case', (name) => {
     expect(targetNameProblem('GITLAB_PROJECT', name)).toBe('reserved');
     expect(targetNameProblem('GITLAB_PROJECT', name.toLowerCase())).toBe('reserved');

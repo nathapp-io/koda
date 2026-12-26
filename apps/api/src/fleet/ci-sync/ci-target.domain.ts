@@ -59,7 +59,7 @@ export function isTemporary(failure: CiSyncFailure): boolean {
 }
 
 const GITLAB_RESERVED_PREFIXES = [
-  'LD_', 'DYLD_', 'BASH_FUNC_', 'CI_', 'NPM_CONFIG_', 'PYTHON', 'GIT_CONFIG', 'OPENSSL_',
+  'LD_', 'DYLD_', 'BASH_FUNC_', 'CI_', 'NPM_CONFIG_', 'PYTHON', 'GIT_CONFIG', 'GIT_SSL_', 'OPENSSL_',
 ] as const;
 
 const GITLAB_RESERVED_NAMES: ReadonlySet<string> = new Set([
@@ -78,6 +78,9 @@ const GITLAB_RESERVED_NAMES: ReadonlySet<string> = new Set([
   'CURL_CA_BUNDLE', 'CURL_HOME', 'WGETRC', 'NETRC', 'DOCKER_HOST',
   // programs other tools start
   'PAGER', 'EDITOR', 'VISUAL', 'LESSOPEN', 'LESSCLOSE',
+  // flags, config and hooks that run code
+  'GIT_CLONE_EXTRA_FLAGS', 'GIT_FETCH_EXTRA_FLAGS', 'GIT_SUBMODULE_UPDATE_FLAGS', 'XDG_CONFIG_HOME', 'TAR_OPTIONS',
+  'MAKEFILES', 'CARGO_BUILD_RUSTC_WRAPPER', 'DOTNET_STARTUP_HOOKS', 'PHPRC',
 ]);
 
 /**
