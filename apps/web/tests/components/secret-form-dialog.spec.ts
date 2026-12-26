@@ -235,12 +235,14 @@ describe('SecretFormDialog', () => {
     app.unmount()
   })
 
-  test('Standard hides the delivery checkbox and submits no deliveries, even after it was checked', async () => {
+  test('Standard offers the CI delivery instead, unticked even after the job variable was checked', async () => {
     const app = await mountForm()
     await fill(app)
     await check(app, 'secret-form-deliver', true)
     await click(app, 'secret-form-level-STANDARD')
-    expect(byId(app, 'secret-form-deliver')).toBeUndefined()
+    expect(byId(app, 'secret-form-deliver')?.props.checked).toBe(false)
+    expect(app.text()).toContain('secrets.ci.delivery.check')
+    expect(app.text()).not.toContain('secrets.deliverHint')
     expect(app.text()).not.toContain('secrets.lowHint')
     await submit(app)
     expect(onSubmit).toHaveBeenCalledWith({ name: 'NPM_TOKEN', level: 'STANDARD', value: SENTINEL, deliveries: [] })

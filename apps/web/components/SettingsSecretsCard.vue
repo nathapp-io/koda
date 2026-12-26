@@ -1,14 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import CiRemovalDialog from '~/components/secrets/CiRemovalDialog.vue'
 import SecretFormDialog from '~/components/secrets/SecretFormDialog.vue'
 import SecretTable from '~/components/secrets/SecretTable.vue'
+import SecretTargetsDialog from '~/components/secrets/SecretTargetsDialog.vue'
 import { apiErrorText, extractErrorStatus } from '~/composables/useApi'
+import { useRepoChoices } from '~/composables/useProjectRepoChoices'
 import { useSecrets } from '~/composables/useSecrets'
+import { useSecretTargets } from '~/composables/useSecretTargets'
 import type { IdentityProof, SecretInput, SecretsScope } from '~/composables/useSecrets'
+import { failedRows, liveCount } from '~/lib/ci-targets'
+import type { CiRepoChoice, FailedRows } from '~/lib/ci-targets'
 import { focusById } from '~/lib/focus-target'
-import { isProofRefusal, limitReason, secretFormError } from '~/lib/secret-errors'
+import { isProofRefusal, limitReason, secretFormError, syncErrorText } from '~/lib/secret-errors'
 import type { SecretFormError } from '~/lib/secret-errors'
-import { deliversToJobs } from '~/lib/secrets'
+import { DELIVERY_KEYS, delivers, offeredDeliveries } from '~/lib/secrets'
 import type { SecretRow } from '~/lib/secrets'
 
 /**
@@ -16,7 +22,13 @@ import type { SecretRow } from '~/lib/secrets'
  * route's fields, asks for a proof of identity and only then calls the API. No value is ever read
  * back; one being written is held only until that write finishes, fails or is abandoned.
  */
-const props = defineProps<{ scope: SecretsScope; repos?: Array<{ id: string; label: string }> }>()
+const props = defineProps<{
+  scope: SecretsScope
+  /** A project's repos, as the page read them. */
+  repos?: CiRepoChoice[]
+  reposPending?: boolean
+  reposFailed?: boolean
+}>()
 
 const { t } = useI18n()
 const toast = useAppToast()
@@ -29,6 +41,16 @@ const prefix = isProject ? 'project' : 'fleet'
 const can = (action: 'read' | 'create' | 'update' | 'delete') => permissions.value.has(`${prefix}.secret.${action}`)
 const canRead = computed(() => can('read'))
 const { secrets, pending, current, total, hasNext, hasPrev, load, create, rotate, setDisabled, setDeliveries, moveToRepo, remove } = useSecrets(props.scope)
+
+const { targets: syncTargets, load: loadTargets, sync } = useSecretTargets(props.scope)
+/** The admin page holds no repo list of its own; the targets of a global secret may go to any fleet repo. */
+const fleetRepos = isProject ? null : useRepoChoices('/fleet/repos')
+const mayReadRepos = computed(() => permissions.value.has('fleet.repo.read'))
+const reposProblem = computed(() => {
+  if (!mayReadRepos.value) return 'denied' as const
+  return (fleetRepos ? fleetRepos.failed.value : props.reposFailed) ? 'failed' as const : null
+})
+const targetRepos = computed(() => (fleetRepos ? fleetRepos.choices.value : props.repos ?? []))
 
 const settled = ref(false)
 const refused = ref(false)
@@ -184,11 +206,46 @@ function submit(input: SecretInput | { value: string }): void {
 
 const actionsOf = (row: SecretRow): string => `secret-actions-${row.id}`
 
-function toggle(row: SecretRow): void {
-  const enable = row.disabled
+/** One read at a time: a second click while the row is being read asks nothing twice. */
+let reading = false
+
+/**
+ * The row as it stands now, for a change that asks about its CI copies: the counts on screen may be old. Null
+ * when it could not be read, which is said, or is gone, which the list then shows.
+ */
+async function freshRow(row: SecretRow): Promise<SecretRow | null> {
+  if (reading) return null
+  reading = true
+  try {
+    await load()
+  } catch (err: unknown) {
+    toast.error(apiErrorText(err, t))
+    return null
+  } finally {
+    reading = false
+  }
+  now.value = new Date()
+  const found = secrets.value.find((other) => other.id === row.id) ?? null
+  if (!found) await reloadKeepingFocus(actionsOf(row))
+  return found
+}
+
+async function toggle(shown: SecretRow): Promise<void> {
+  const enable = shown.disabled
+  const row = await freshRow(shown)
+  if (!row) return
+  // Disabling takes the CI copies off the forges, which is asked about before the proof.
+  if (!enable && liveCount(row.ciTargets) > 0 && !(await confirm({
+    title: t('secrets.ci.disable.title', { name: row.name }),
+    body: t('secrets.ci.disable.body'),
+    confirmLabel: t('secrets.actions.disable'),
+    destructive: true,
+  }))) return
+  // Enabling writes the value to the CI targets again, which the proof says when there are any.
+  const enableBody = liveCount(row.ciTargets) > 0 ? 'secrets.proof.enable.bodyCi' : 'secrets.proof.enable.body'
   ask({
     title: enable ? t('secrets.proof.enable.title') : t('secrets.proof.disable.title'),
-    body: enable ? t('secrets.proof.enable.body', { name: row.name }) : t('secrets.proof.disable.body', { name: row.name }),
+    body: t(enable ? enableBody : 'secrets.proof.disable.body', { name: row.name }),
     confirmLabel: enable ? t('secrets.actions.enable') : t('secrets.actions.disable'),
     done: enable ? t('secrets.toast.enabled') : t('secrets.toast.disabled'),
     returnTo: actionsOf(row),
@@ -197,13 +254,22 @@ function toggle(row: SecretRow): void {
 }
 
 function changeDelivery(row: SecretRow): void {
-  const off = deliversToJobs(row)
-  const next = off ? row.deliveries.filter((delivery) => delivery !== 'JOB_VARIABLE') : [...row.deliveries, 'JOB_VARIABLE' as const]
+  const delivery = offeredDeliveries(row.level)[0]
+  if (!delivery) return
+  const keys = DELIVERY_KEYS[delivery]
+  const off = delivers(row, delivery)
+  // The API refuses this while targets exist; said here before a proof is asked for.
+  if (off && delivery === 'CI_SECRET' && liveCount(row.ciTargets) > 0) {
+    void offerTargets(row)
+    return
+  }
+  const next = off ? row.deliveries.filter((other) => other !== delivery) : [...row.deliveries, delivery]
+  const proofKey = off ? keys.proofOff : keys.proofOn
   ask({
-    title: off ? t('secrets.proof.deliverOff.title') : t('secrets.proof.deliverOn.title'),
-    body: off ? t('secrets.proof.deliverOff.body', { name: row.name }) : t('secrets.proof.deliverOn.body', { name: row.name }),
-    confirmLabel: off ? t('secrets.actions.deliverOff') : t('secrets.actions.deliverOn'),
-    done: off ? t('secrets.toast.deliveryOff') : t('secrets.toast.deliveryOn'),
+    title: t(`${proofKey}.title`),
+    body: t(`${proofKey}.body`, { name: row.name }),
+    confirmLabel: t(off ? keys.actionOff : keys.actionOn),
+    done: t(off ? keys.toastOff : keys.toastOn),
     returnTo: actionsOf(row),
     run: (proof) => setDeliveries(row.id, next, proof),
   })
@@ -221,21 +287,82 @@ function move(row: SecretRow, repoId: string | null): void {
   })
 }
 
-async function confirmDelete(row: SecretRow): Promise<void> {
+/** A secret with CI copies, whose deletion also asks what happens to them. */
+const deleting = ref<SecretRow | null>(null)
+
+async function confirmDelete(shown: SecretRow): Promise<void> {
+  const row = await freshRow(shown)
+  if (!row) return
+  if (liveCount(row.ciTargets) > 0) {
+    deleting.value = row
+    return
+  }
   if (!(await confirm({
     title: t('secrets.delete.title', { name: row.name }),
     body: t('secrets.delete.body'),
     confirmLabel: t('secrets.actions.delete'),
     destructive: true,
   }))) return
+  askDelete(row)
+}
+
+function confirmDeleteWithCopies(alsoDelete: boolean): void {
+  const row = deleting.value
+  deleting.value = null
+  if (row) askDelete(row, !alsoDelete)
+}
+
+function askDelete(row: SecretRow, keepForgeCopies?: boolean): void {
   ask({
     title: t('secrets.proof.delete.title'),
     body: t('secrets.proof.delete.body', { name: row.name }),
     confirmLabel: t('secrets.actions.delete'),
     done: t('secrets.toast.deleted'),
     returnTo: actionsOf(row),
-    run: (proof) => remove(row.id, proof),
+    run: (proof) => remove(row.id, proof, keepForgeCopies),
   })
+}
+
+async function offerTargets(row: SecretRow): Promise<void> {
+  if (await confirm({
+    title: t('secrets.ci.turnOff.title'),
+    body: t('secrets.ci.turnOff.body', { name: row.name }),
+    confirmLabel: t('secrets.ci.menu.targets'),
+  })) await openTargets(row)
+}
+
+/** The secret whose CI targets are open. */
+const targetsFor = ref<SecretRow | null>(null)
+
+async function openTargets(row: SecretRow): Promise<void> {
+  targetsFor.value = row
+  if (!fleetRepos || !mayReadRepos.value) return
+  // A failure is said in the dialog, where the list is missed.
+  await fleetRepos.load().catch(() => undefined)
+}
+
+/** Its targets may have changed, and with them the counts of the table. */
+async function closeTargets(): Promise<void> {
+  const row = targetsFor.value
+  targetsFor.value = null
+  if (row) await reloadKeepingFocus(actionsOf(row))
+}
+
+/** The syncs asked for from the row menu, so the targets opened afterwards show what is being tried again. */
+const syncedRows = ref<Record<string, { at: number; rows: FailedRows }>>({})
+
+async function syncNow(row: SecretRow): Promise<void> {
+  // Without this read the sync still goes ahead; only the "trying again" mark is lost.
+  const rows = await loadTargets(row.id).then(() => failedRows(syncTargets.value ?? [])).catch(() => ({}))
+  try {
+    await sync(row.id)
+    syncedRows.value = { ...syncedRows.value, [row.id]: { at: Date.now(), rows } }
+  } catch (err: unknown) {
+    toast.error(syncErrorText(err, t))
+    return
+  }
+  toast.success(t('secrets.ci.toast.syncRequested'))
+  await reloadKeepingFocus(actionsOf(row))
 }
 </script>
 
@@ -270,6 +397,8 @@ async function confirmDelete(row: SecretRow): Promise<void> {
         @delivery="changeDelivery"
         @move="move"
         @remove="confirmDelete"
+        @targets="openTargets"
+        @sync="syncNow"
       />
       <div v-if="hasPrev || hasNext" class="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" :disabled="pending || !hasPrev" data-testid="secrets-prev" @click="reload(current - 1)">{{ t('secrets.pager.prev') }}</Button>
@@ -290,6 +419,27 @@ async function confirmDelete(row: SecretRow): Promise<void> {
       :reset-key="resetKey"
       @close="form = null"
       @submit="submit"
+    />
+    <SecretTargetsDialog
+      v-if="targetsFor"
+      :scope="scope"
+      :row="targetsFor"
+      :repos="targetRepos"
+      :repos-pending="fleetRepos ? fleetRepos.pending.value : reposPending"
+      :repos-problem="reposProblem"
+      :synced="syncedRows[targetsFor.id]"
+      :return-focus-id="actionsOf(targetsFor)"
+      :can-update="can('update')"
+      @close="closeTargets"
+    />
+    <CiRemovalDialog
+      v-if="deleting"
+      :title="t('secrets.delete.title', { name: deleting.name })"
+      :body="t('secrets.delete.body')"
+      :also-label="t('secrets.ci.removal.secretAlso')"
+      :confirm-label="t('secrets.actions.delete')"
+      @close="deleting = null"
+      @confirm="confirmDeleteWithCopies"
     />
     <IdentityProofDialog
       v-if="asking"

@@ -1,3 +1,4 @@
+import { ciTargetAddedDrafts } from './fleet-notification-drafts';
 import { budgetDrafts, flowStoppedDraft, healthDrafts, jobOutcomeDraft } from './fleet-notification-drafts';
 
 describe('fleet notification drafts (S4a contract: kinds, links, params)', () => {
@@ -50,5 +51,25 @@ describe('fleet notification drafts (S4a contract: kinds, links, params)', () =>
 
   it('no admins -> no drafts', () => {
     expect(budgetDrafts([], { incidentId: 'i', kind: 'warn', scope: 'global', spentUsd: '1', amountUsd: '2' })).toEqual([]);
+  });
+});
+
+describe('ciTargetAddedDrafts', () => {
+  const payload = {
+    targetId: 't1', revision: 2, secretName: 'DEPLOY_VALUE', scope: 'REPO' as const, kind: 'GITLAB_PROJECT' as const,
+    repo: 'group/lab', environment: '*', projectId: 'p1', actorType: 'USER' as const, actorId: 'a1',
+  };
+
+  it('tells each admin which secret is now copied where, with a link to the project settings', () => {
+    expect(ciTargetAddedDrafts(['a1'], payload, 'web')).toEqual([{
+      userId: 'a1', projectId: null, category: 'FLEET_HEALTH', kind: 'ci_target_added',
+      title: 'CI secret DEPLOY_VALUE is now copied to group/lab', body: null, link: '/web/settings?tab=secrets',
+      params: { name: 'DEPLOY_VALUE', repo: 'group/lab', kind: 'GITLAB_PROJECT', environment: '*', scope: 'REPO' },
+      sourceType: 'fleet_ci_target', sourceId: 't1:2', actorId: null,
+    }]);
+  });
+
+  it('links a global secret to the admin secrets page', () => {
+    expect(ciTargetAddedDrafts(['a1'], { ...payload, scope: 'GLOBAL' }, null)[0].link).toBe('/admin/fleet/secrets');
   });
 });

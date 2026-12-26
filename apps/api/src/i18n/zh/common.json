@@ -15,6 +15,7 @@
     "isIn": "必须是允许的值之一",
     "isArray": "必须是列表",
     "isObject": "必须是对象",
+    "tokenFormat": "最多 512 个可打印字符，且不能包含空格",
     "notAllowed": "此处不能设置该字段",
     "storableText": "不能包含空字符或无效的 Unicode",
     "keyFormat": "必须以小写字母开头，且只能包含小写字母、数字和连字符",

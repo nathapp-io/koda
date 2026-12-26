@@ -25,6 +25,12 @@ describe('FleetHttpClient', () => {
     expect(forge.requests.at(-1)).toMatchObject({ method: 'POST', path: '/post', body });
   });
 
+  it('sends DELETE with no body and accepts an empty 204', async () => {
+    forge.routes.set('DELETE /gone', () => ({ status: 204 }));
+    await expect(client.request('DELETE', `${forge.url}/gone`, {})).resolves.toEqual({ status: 204, body: undefined });
+    expect(forge.requests.at(-1)).toMatchObject({ method: 'DELETE', path: '/gone', body: undefined });
+  });
+
   it('returns status and parsed body', async () => {
     forge.routes.set('GET /ok', () => ({ status: 200, body: { a: 1 } }));
     await expect(client.request('GET', `${forge.url}/ok`, {})).resolves.toEqual({ status: 200, body: { a: 1 } });

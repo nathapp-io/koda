@@ -3,11 +3,15 @@ import type { ITransactionManager } from '@nathapp/nestjs-data';
 import { Prisma } from '../../generated/prisma/client';
 import type { AuditRecorder } from '../../audit/audit-recorder.service';
 import type { FleetActivityService } from '../activity/fleet-activity.service';
+import type { CiSyncTokenRefReader } from '../ci-sync/ci-sync-token-ref.reader';
+import type { SecretTargetsService } from '../ci-sync/secret-targets.service';
 import { SecretValueCleaner } from './secret-value-cleaner';
 import { SecretsService } from './secrets.service';
-import type { ISecretRepository, NewSecret, Secret, SecretPatch } from './secret.domain';
+import { StoredValueWriter } from './stored-value.writer';
+import type { ISecretRepository, Secret } from './secret.domain';
 import { InMemorySecretValueStore } from './store/test-helpers/in-memory-secret-value-store';
 import { StaticSecretStoreRegistry } from './store/test-helpers/static-secret-store-registry';
+import { FakeSecretRepository } from './test-helpers/fake-secret-repository';
 
 const SENTINEL = 'SENTINEL-7f3a9c';
 const VALUE = 'first-value';
@@ -19,57 +23,6 @@ const duplicateError = () =>
     meta: { target: ['scopeKey', 'name'] },
   });
 
-const scopeKeyOf = (row: { scope: string; projectId?: string | null; repoId?: string | null }): string =>
-  row.scope === 'GLOBAL' ? 'global' : row.scope === 'PROJECT' ? `project:${row.projectId}` : `repo:${row.repoId}`;
-
-/** The repository as the service sees it, holding its rows in a map. */
-class FakeSecretRepository {
-  readonly rows = new Map<string, Secret>();
-  readonly repoProjects = new Map([
-    ['repo-1', 'project-1'],
-    ['repo-2', 'project-2'],
-  ]);
-  inserts = 0;
-
-  insert = async (data: NewSecret): Promise<Secret> => {
-    this.inserts += 1;
-    const now = new Date('2026-01-02T03:04:05.000Z');
-    const row: Secret = {
-      ...data,
-      scopeKey: scopeKeyOf(data),
-      projectId: data.projectId ?? null,
-      repoId: data.repoId ?? null,
-      version: 1,
-      updatedById: data.createdById,
-      disabledAt: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    this.rows.set(row.id, row);
-    return row;
-  };
-  findById = async (id: string): Promise<Secret | null> => this.rows.get(id) ?? null;
-  lockById = async (id: string): Promise<Secret | null> => this.rows.get(id) ?? null;
-  findRepoProject = async (repoId: string): Promise<string | null> => this.repoProjects.get(repoId) ?? null;
-  patch = async (id: string, patch: SecretPatch): Promise<Secret | null> => {
-    const current = this.rows.get(id);
-    if (!current) return null;
-    const merged = { ...current, ...patch };
-    const next = { ...merged, scopeKey: scopeKeyOf(merged) };
-    this.rows.set(id, next);
-    return next;
-  };
-  remove = async (id: string): Promise<boolean> => this.rows.delete(id);
-  countOffBoundStore = async (level: string, boundStoreId: string): Promise<number> =>
-    [...this.rows.values()].filter((row) => row.level === level && row.storeId !== boundStoreId).length;
-  listGlobal = async () => this.page([...this.rows.values()].filter((row) => row.scope === 'GLOBAL'));
-  listForProject = async (projectId: string) =>
-    this.page([...this.rows.values()].filter((row) => row.projectId === projectId));
-  private page = (records: Secret[]) => ({
-    records, total: records.length, current: 1, size: 50, hasNext: false, hasPrev: false,
-  });
-}
-
 describe('SecretsService', () => {
   let store: InMemorySecretValueStore;
   let other: InMemorySecretValueStore;
@@ -79,6 +32,15 @@ describe('SecretsService', () => {
   let log: Array<ReturnType<typeof vi.spyOn>>;
   let warn: ReturnType<typeof vi.spyOn>;
   let service: SecretsService;
+  /** A secret with no CI target. */
+  const targets = {
+    hasTargets: async () => false,
+    hasTargetsOutside: async () => false,
+    touch: async () => undefined,
+    markForRemoval: async () => undefined,
+    drop: async () => 0,
+    counts: async () => new Map(),
+  };
 
   /** Puts the rows back when the work throws, as a rolled-back transaction would. */
   const rollingBack = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -100,16 +62,20 @@ describe('SecretsService', () => {
       throw new Error('connection lost');
     },
   } as unknown as ITransactionManager;
+  let syncTokens: { countOutsideStore: ReturnType<typeof vi.fn> };
   const build = (bindings: ConstructorParameters<typeof StaticSecretStoreRegistry>[1]): SecretsService => {
     const registry = new StaticSecretStoreRegistry([store, other], bindings);
     const secrets = repository as unknown as ISecretRepository;
+    const cleaner = new SecretValueCleaner(registry, secrets);
     return new SecretsService(
       secrets,
       registry,
-      new SecretValueCleaner(registry, secrets),
+      cleaner,
       activity as unknown as FleetActivityService,
-      txManager,
+      new StoredValueWriter(registry, cleaner, txManager),
       audit as unknown as AuditRecorder,
+      targets as unknown as SecretTargetsService,
+      syncTokens as unknown as CiSyncTokenRefReader,
     );
   };
   const create = (overrides: Partial<Parameters<SecretsService['createGlobal']>[1]> = {}) =>
@@ -143,6 +109,7 @@ describe('SecretsService', () => {
       vi.spyOn(Logger.prototype, level).mockImplementation(() => undefined),
     );
     warn = log[1];
+    syncTokens = { countOutsideStore: vi.fn().mockResolvedValue(0) };
     service = build({ LOW: 'bao', STANDARD: 'bao' });
   });
 
@@ -294,7 +261,8 @@ describe('SecretsService', () => {
       ['value', { value: 'a\ud800b' }],
       ['value', { value: 7 as never }],
       ['deliveries', { level: 'STANDARD' as const, deliveries: ['JOB_VARIABLE' as const] }],
-      ['deliveries', { level: 'STANDARD' as const, deliveries: ['CI_SECRET' as const] }],
+      ['deliveries', { level: 'STANDARD' as const, deliveries: ['MASKED_VARIABLE' as const] }],
+      ['deliveries', { deliveries: ['CI_SECRET' as const] }],
       ['deliveries', { deliveries: ['JOB_VARIABLE' as const, 'JOB_VARIABLE' as const] }],
       ['deliveries', { name: 'KODA_X', deliveries: ['JOB_VARIABLE' as const] }],
       ['deliveries', { deliveries: 'JOB_VARIABLE' as never }],
@@ -307,6 +275,15 @@ describe('SecretsService', () => {
 
     it('accepts a value of the maximum length and a reserved name without the delivery', async () => {
       await expect(create({ value: 'x'.repeat(16384), name: 'KODA_X' })).resolves.toMatchObject({ name: 'KODA_X' });
+    });
+
+    it('accepts CI_SECRET for a STANDARD secret, at creation and later', async () => {
+      await expect(create({ level: 'STANDARD', deliveries: ['CI_SECRET'] }))
+        .resolves.toMatchObject({ deliveries: ['CI_SECRET'] });
+      const dto = await create({ name: 'LATER_VALUE', level: 'STANDARD' });
+
+      await expect(service.updateGlobal('user-1', dto.id, { deliveries: ['CI_SECRET'] }))
+        .resolves.toMatchObject({ deliveries: ['CI_SECRET'] });
     });
 
     it('refuses adding JOB_VARIABLE to a reserved name later', async () => {
@@ -721,8 +698,10 @@ describe('SecretsService', () => {
         registry,
         new SecretValueCleaner(registry, repository as unknown as ISecretRepository),
         activity as unknown as FleetActivityService,
-        txManager,
+        new StoredValueWriter(registry, new SecretValueCleaner(registry, repository as unknown as ISecretRepository), txManager),
         audit as unknown as AuditRecorder,
+        targets as unknown as SecretTargetsService,
+        syncTokens as unknown as CiSyncTokenRefReader,
       );
 
       await expect(service.storeStatus()).resolves.toEqual({
@@ -772,6 +751,17 @@ describe('SecretsService', () => {
       const status = await service.storeStatus();
 
       expect(status.bindings.map(({ offBoundStore }) => offBoundStore)).toEqual([2, 0, 0]);
+    });
+
+    it('counts the GitLab sync tokens another store holds under the standard level', async () => {
+      await create({ name: 'THIRD', level: 'STANDARD' });
+      service = build({ LOW: 'bao', STANDARD: 'bao-two' });
+      syncTokens.countOutsideStore.mockResolvedValue(2);
+
+      const status = await service.storeStatus();
+
+      expect(status.bindings.map(({ offBoundStore }) => offBoundStore)).toEqual([0, 3, 0]);
+      expect(syncTokens.countOutsideStore.mock.calls).toEqual([['bao-two']]);
     });
   });
 

@@ -102,7 +102,7 @@ Important architecture note:
 
 Key responsibilities:
 - expose project/ticket/comment/agent/label/KB commands
-- list stored secrets, metadata only (`koda secret list`)
+- list stored secrets, metadata only (`koda secret list`), and ask for their CI copies to be written again (`koda secret sync`)
 - resolve auth and project context from flags, env, global config, and local `.koda/config.json`
 - format output for humans and machine consumers
 - call only API-backed operations
@@ -254,7 +254,19 @@ Request handling pattern:
 
 ## Secret Store
 
-Secret values live in an external secret store, never in koda's database, which holds no value and no ciphertext: only a secret's metadata (name, level, scope, delivery choices) and the store id and key its value is filed under. The API reaches a store through the `SecretValueStore` contract (`apps/api/src/fleet/secrets/store/`: `put`, `get`, `delete`, `health`), which a new store implements; OpenBao (KV version 2) is the adapter shipped. Stores and level bindings come from `KODA_SECRET_STORES_FILE` or `KODA_SECRET_STORES`, never from the database, so they change only with a restart. No route returns a value to a person or an API client, and koda never falls back to a cached one when a store is down or locked. The one path out is job variables: the runner that holds a job asks for them through the runner sync, gets the values in that sync response, never in a stored command, and sets them in the environment of the nax process. Set-up: [`guides/secret-store-openbao.md`](guides/secret-store-openbao.md).
+Secret values live in an external secret store, never in koda's database, which holds no value and no ciphertext: only a secret's metadata (name, level, scope, delivery choices) and the store id and key its value is filed under. The API reaches a store through the `SecretValueStore` contract (`apps/api/src/fleet/secrets/store/`: `put`, `get`, `delete`, `health`), which a new store implements; OpenBao (KV version 2) is the adapter shipped. Stores and level bindings come from `KODA_SECRET_STORES_FILE` or `KODA_SECRET_STORES`, never from the database, so they change only with a restart. No route returns a value to a person or an API client, and koda never falls back to a cached one when a store is down or locked. There are two paths out. Job variables: the runner that holds a job asks for them through the runner sync, gets the values in that sync response, never in a stored command, and sets them in the environment of the nax process. CI copies: the API writes a value to a forge, as described below. Set-up: [`guides/secret-store-openbao.md`](guides/secret-store-openbao.md).
+
+### CI copies
+
+A secret can be copied to GitHub repository or environment secrets and to GitLab project variables (`apps/api/src/fleet/ci-sync/`). The API keeps each copy equal to the stored value with a reconciler.
+
+- **Desired state**: a `SecretCiTarget` row says what a destination should hold: the secret's current version, or nothing (the target is being removed, or the secret is deleted or disabled). Every change raises the row's revision. The row holds no value and no token.
+- **Outbox event**: the change records a `secret_ci_sync` event, which names only the target, in the same transaction. The subscriber runs the reconciler for it.
+- **Lease**: one run at a time per target. Store and forge calls happen outside transactions. A run marks the copy unconfirmed before it writes, and records success only if the target and its secret did not change meanwhile.
+- **Retries**: a temporary failure goes back to the outbox only while the target has been failing for less than 2 minutes. After that it is recorded and left to the sweep, so that an unreachable forge does not hold the relay, which works one event at a time.
+- **Sweep**: every 10 minutes, up to 25 targets left behind (a temporary failure, an unfinished removal, a copy that is not up to date) are queued again. Permanent failures wait for a person, except those of removals.
+
+A failure is stored as one fixed word, never as text from a forge. GitHub values are sealed to the destination's public key and written with a token minted for that one repository and permission. GitLab values go to masked and hidden variables, written with the repository's CI sync token.
 
 ## Ticket Workflow Architecture
 

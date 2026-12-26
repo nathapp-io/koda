@@ -24,6 +24,7 @@ import { TicketWatchService } from './ticket-watch.service';
 import { TicketWatchersRepository } from './ticket-watchers.repository';
 import { BudgetStoreModule } from '../fleet/budgets/budget-store.module';
 import { FleetBudgetIncidentSubscriber } from './fleet/fleet-budget-incident.subscriber';
+import { FleetCiTargetAddedSubscriber } from './fleet/fleet-ci-target-added.subscriber';
 import { FleetHealthAlertSubscriber } from './fleet/fleet-health-alert.subscriber';
 import { FleetHealthAlertsRepository } from './fleet/fleet-health-alerts.repository';
 import { FleetHealthDetector } from './fleet/fleet-health.detector';
@@ -62,6 +63,7 @@ import { FleetNotificationReader } from './fleet/fleet-notification.reader';
     FleetJobOutcomeSubscriber,
     FleetFlowStoppedSubscriber,
     FleetBudgetIncidentSubscriber,
+    FleetCiTargetAddedSubscriber,
     FleetHealthDetector,
     FleetHealthAlertSubscriber,
   ],

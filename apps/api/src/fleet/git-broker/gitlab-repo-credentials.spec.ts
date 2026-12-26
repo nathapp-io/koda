@@ -105,6 +105,17 @@ describe('GitLabRepoCredentials', () => {
     store = build();
   });
 
+  it('answers the target of a connected repo without any token, needing no encryption key', async () => {
+    await store.save(REPO.id, fullInput());
+
+    await expect(build({ encryptionKey: undefined }).targetOf(REPO))
+      .resolves.toEqual({ apiBase: 'https://gitlab.example.com/api/v4', projectId: 4711 });
+  });
+
+  it('refuses the target of a repo with no connection', async () => {
+    await expect(store.targetOf(REPO)).rejects.toMatchObject({ reason: 'gitlab_credentials_missing' });
+  });
+
   it('AC-5: a saved write token resolves against the repo host, with the stored project id', async () => {
     await store.save(REPO.id, fullInput());
 

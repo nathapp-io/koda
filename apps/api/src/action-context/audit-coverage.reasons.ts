@@ -19,6 +19,7 @@ export const BOOKKEEPING_REASONS = {
   'runner.housekeeping': "The `removedAt`, `removedReason` and emptied `writtenPaths` a sync's housekeeping report stamps on the thread worktrees it says it removed.",
   'runner.worktree-done-offer': 'The last-offered stamp a sync puts on the done worktrees it listed, which rotates the list so the worktrees it could not fit reach the runner on a later sync.',
   'fleet.placement': 'A job or thread assigned to a runner: the lease, the ASSIGN command, the thread pin and the assigned row.',
+  'fleet.ci-sync': "A CI target's lease, the sync state cleared while a forge write is unconfirmed, the mark that koda owns a copy, a failure cleared with nothing to withdraw, the refreshed time of a repeated failure, a GitLab sync token marked refused and the outbox rows the sweep queues; a copy written, removed or newly failing records `system.secret.ci-sync`.",
   'fleet.pr-link-job': 'The job id refreshed on a PR link that already exists.',
   'fleet.worktree-pr-refresh': "The PR state and head commit a thread worktree's PR refresh stores on the worktree row.",
   'fleet.job-pr-refresh': "The PR state and refresh-attempt timestamp a failed fleet job's PR refresh stores on the job row.",

@@ -83,6 +83,7 @@ const ENUMS: Record<string, string[]> = {
   'fleet.credentials.profiles': ['profile', 'needs', 'needsValue', 'sandbox', 'differs', 'ready', 'absent', 'unknown'],
   'fleet.dashboard.attention.condition.interaction': ['base', 'profile'],
   'fleet.dashboard.attention.secretStore': ['locked', 'unreachable', 'body', 'levels'],
+  'fleet.dashboard.attention.ciSync': ['failed', 'orphan', 'orphanTokenMissing', 'orphanTokenInvalid'],
   'fleet.jobs.detail.pipeline.stage': ['stories', 'acceptance', 'regression', 'finish', 'review', 'gates', 'publish'],
   'fleet.jobs.detail.pipeline.state': ['pending', 'running', 'passed', 'failed', 'skipped', 'unknown'],
   'fleet.jobs.detail.pipeline.view': ['label', 'graph', 'list'],

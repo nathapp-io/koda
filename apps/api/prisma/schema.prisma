@@ -1136,6 +1136,8 @@ model FleetRepo {
   ruleOverride       FleetRepoRuleOverride?
   gitlabCredential   FleetRepoGitlabCredential?
   vcsConnection      VcsConnection?
+  ciTargets          SecretCiTarget[]
+  ciCredential       FleetRepoCiCredential?
 
   @@unique([provider, host, owner, name])
   @@index([projectId])
@@ -2673,10 +2675,64 @@ model Secret {
   project Project?   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   repo    FleetRepo? @relation(fields: [repoId], references: [id], onDelete: Cascade)
 
+  ciTargets SecretCiTarget[]
+
   @@unique([scopeKey, name])
   @@index([projectId])
   @@index([repoId])
   @@index([storeId, level])
+}
+
+/// One place a secret is copied to on a forge, and the state of that copy. `kind` is GITHUB_REPO |
+/// GITHUB_ENVIRONMENT | GITLAB_PROJECT: Prisma enums are not used.
+model SecretCiTarget {
+  id                String    @id @default(cuid())
+  secretId          String?   // null once the secret is deleted and the forge copy is still to be removed
+  repoId            String
+  kind              String    // GITHUB_REPO | GITHUB_ENVIRONMENT | GITLAB_PROJECT
+  environment       String    @default("") // GitHub environment name; "*" for GitLab; "" for a repository secret
+  environmentLookup String    @default("") // lower case for a GitHub environment, as written for GitLab
+  name              String    // as sent to the forge
+  nameLookup        String    // upper case for GitHub, as written for GitLab
+  protected         Boolean   @default(false) // GitLab only
+  replaceExisting   Boolean   @default(false) // cleared after the first successful push
+  managed           Boolean   @default(false) // koda owns this copy; set just before its first push
+  revision          Int       @default(1) // raised by every change to what the forge should hold
+  removing          Boolean   @default(false)
+  syncedVersion     Int?
+  syncedRevision    Int?      // the revision the confirmed copy was written for
+  syncedAt          DateTime?
+  forgeUpdatedAt    DateTime? // GitHub only
+  lastError         String?   // a CiSyncFailure word, never text from a forge
+  lastErrorAt       DateTime?
+  failedRevision    Int?      // the revision lastError was recorded for
+  failingSince      DateTime? // when the copy went from no error to an error; a retry keeps it
+  globalSecret      Boolean   @default(false) // the secret is, or was when deleted, a GLOBAL one
+  leaseUntil        DateTime? // one reconciler at a time per target
+  createdById       String
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  secret Secret?   @relation(fields: [secretId], references: [id], onDelete: SetNull)
+  repo   FleetRepo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@unique([repoId, kind, environmentLookup, nameLookup])
+  @@index([secretId])
+  @@index([lastErrorAt])
+}
+
+/// A repo's GitLab sync token: metadata only, the token is in the standard store.
+model FleetRepoCiCredential {
+  repoId      String    @id
+  storeId     String
+  storeKey    String
+  username    String
+  expiresAt   DateTime?
+  invalidAt   DateTime?
+  savedAt     DateTime  // when a person last saved the token; a refusal does not move it
+  updatedById String
+
+  repo FleetRepo @relation(fields: [repoId], references: [id], onDelete: Cascade)
 }
 
 // account-passkeys US-001: a registered WebAuthn credential. credentialId and publicKey are base64url text.

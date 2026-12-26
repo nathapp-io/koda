@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import { AppException, NotFoundAppException, ValidationAppException, type IPageOption } from '@nathapp/nestjs-common';
-import { TRANSACTION_MANAGER, type IPageResult, type ITransactionManager } from '@nathapp/nestjs-data';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { NotFoundAppException, ValidationAppException, type IPageOption } from '@nathapp/nestjs-common';
+import type { IPageResult } from '@nathapp/nestjs-data';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { SECRET_LEVELS, type SecretLevel } from '../../config/secret-stores.config';
 import { FleetActivityService } from '../activity/fleet-activity.service';
+import { CiSyncTokenRefReader } from '../ci-sync/ci-sync-token-ref.reader';
+import { SecretTargetsService } from '../ci-sync/secret-targets.service';
 import { SecretDto } from './dto/secret.dto';
 import type { SecretLevelBindingDto, SecretStoreHealthDto, SecretStoreStatusDto } from './dto/secret-store-status.dto';
 import { SecretValueCleaner } from './secret-value-cleaner';
@@ -24,7 +26,8 @@ import {
   type SecretValueRef,
 } from './secret.domain';
 import { SECRET_STORE_REGISTRY, type SecretStoreRegistry } from './store/secret-store-registry';
-import { describeStoreError, type SecretValueStore } from './store/secret-value-store';
+import type { SecretValueStore } from './store/secret-value-store';
+import { StoredValueWriter, type CommitOptions, type ValueLog } from './stored-value.writer';
 
 export interface CreateSecretBody {
   name: string;
@@ -75,22 +78,25 @@ const PERMISSION_VERBS: Readonly<Record<SecretAction, 'create' | 'update' | 'del
 };
 
 /**
- * Secret management. The store is written before the row, never inside a transaction, so a row never
- * points at a value that was not stored; a value no row points at is removed on a best-effort basis.
+ * Secret management. The order of store and row, and when a value may be removed, is `StoredValueWriter`'s;
+ * a value no row points at is removed on a best-effort basis.
  *
  * Methods take `projectId: null` for the GLOBAL routes, which also decides the permission key recorded.
  */
 @Injectable()
 export class SecretsService {
   private readonly logger = new Logger(SecretsService.name);
+  private readonly valueLog: ValueLog = { logger: this.logger, label: 'secret value' };
 
   constructor(
     @Inject(SECRET_REPOSITORY) private readonly repository: ISecretRepository,
     @Inject(SECRET_STORE_REGISTRY) private readonly registry: SecretStoreRegistry,
     private readonly cleaner: SecretValueCleaner,
     private readonly activity: FleetActivityService,
-    @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+    private readonly values: StoredValueWriter,
     private readonly audit: AuditRecorder,
+    private readonly targets: SecretTargetsService,
+    private readonly syncTokens: CiSyncTokenRefReader,
   ) {}
 
   async createGlobal(actorId: string, body: CreateSecretBody): Promise<SecretDto> {
@@ -114,22 +120,38 @@ export class SecretsService {
     return this.update(actorId, projectId, id, patch);
   }
 
-  async removeGlobal(actorId: string, id: string): Promise<void> {
-    return this.remove(actorId, null, id);
+  /** `keepForgeCopies` leaves the CI copies on the forges and only forgets them. */
+  async removeGlobal(actorId: string, id: string, keepForgeCopies = false): Promise<void> {
+    return this.remove(actorId, null, id, keepForgeCopies);
   }
 
-  async removeForProject(actorId: string, projectId: string, id: string): Promise<void> {
-    return this.remove(actorId, projectId, id);
+  async removeForProject(actorId: string, projectId: string, id: string, keepForgeCopies = false): Promise<void> {
+    return this.remove(actorId, projectId, id, keepForgeCopies);
   }
 
   async listGlobal(page: IPageOption): Promise<IPageResult<SecretDto>> {
-    const result = await this.repository.listGlobal(page);
-    return { ...result, records: result.records.map(SecretDto.from) };
+    return this.pageOf(await this.repository.listGlobal(page));
   }
 
   async listProject(projectId: string, page: IPageOption): Promise<IPageResult<SecretDto>> {
-    const result = await this.repository.listForProject(projectId, page);
-    return { ...result, records: result.records.map(SecretDto.from) };
+    return this.pageOf(await this.repository.listForProject(projectId, page));
+  }
+
+  /** A page with each secret's CI state, read once for all of them. */
+  private async pageOf(page: IPageResult<Secret>): Promise<IPageResult<SecretDto>> {
+    const counts = await this.targets.counts(page.records);
+    return { ...page, records: page.records.map((secret) => SecretDto.from(secret, counts.get(secret.id))) };
+  }
+
+  /** The answer to a change that committed: counts that cannot be read must not make it read as failed. */
+  private async dtoOf(secret: Secret): Promise<SecretDto> {
+    try {
+      return SecretDto.from(secret, (await this.targets.counts([secret])).get(secret.id));
+    } catch (error) {
+      const name = error instanceof Error ? error.name : 'unknown';
+      this.logger.warn(`ci target counts could not be read with ${name}: secretId=${secret.id}`);
+      return SecretDto.from(secret, null);
+    }
   }
 
   /** The configured stores and level bindings. Ids and states only: nothing says where a store is. */
@@ -156,8 +178,13 @@ export class SecretsService {
 
   private async bindingStatus(binding: { level: SecretLevel; storeId: string | null }): Promise<SecretLevelBindingDto> {
     const { level, storeId } = binding;
-    const offBoundStore = storeId === null ? 0 : await this.repository.countOffBoundStore(level, storeId);
-    return { level, storeId, offBoundStore };
+    if (storeId === null) return { level, storeId, offBoundStore: 0 };
+    const [secrets, syncTokens] = await Promise.all([
+      this.repository.countOffBoundStore(level, storeId),
+      // GitLab sync tokens are held under the standard level's binding.
+      level === 'STANDARD' ? this.syncTokens.countOutsideStore(storeId) : 0,
+    ]);
+    return { level, storeId, offBoundStore: secrets + syncTokens };
   }
 
   private async create(
@@ -169,10 +196,10 @@ export class SecretsService {
     const deliveries = body.deliveries ?? [];
     this.assertNewSecret(body, deliveries);
     if (projectId !== null && repoId !== null) await this.assertRepoInProject(projectId, repoId);
-    const store = this.boundStore(body.level);
+    const store = this.values.boundStore(body.level);
     const id = randomUUID();
     const ref: SecretValueRef = { secretId: id, storeId: store.id, storeKey: newStoreKey(body.level, id, 1) };
-    await this.putValue(store, ref, body.value);
+    await this.values.put(store, ref, body.value, this.valueLog);
     const work = async (): Promise<Secret> => {
       const row = await this.repository.insert({
         id,
@@ -205,7 +232,7 @@ export class SecretsService {
     const updated = body.value === undefined
       ? await this.applyPatch(actorId, projectId, id, patch)
       : await this.rotate(actorId, projectId, current, patch, body.value);
-    return SecretDto.from(updated);
+    return this.dtoOf(updated);
   }
 
   /** Validates a patch and answers the column changes it asks for, the value aside. */
@@ -253,10 +280,10 @@ export class SecretsService {
     value: string,
   ): Promise<Secret> {
     const { id, level } = current;
-    const store = this.boundStore(level);
+    const store = this.values.boundStore(level);
     const version = current.version + 1;
     const next: SecretValueRef = { secretId: id, storeId: store.id, storeKey: newStoreKey(level, id, version) };
-    await this.putValue(store, next, value);
+    await this.values.put(store, next, value, this.valueLog);
     const work = async (): Promise<{ row: Secret; previous: SecretValueRef }> => {
       const locked = this.assertInScope(await this.repository.lockById(id), projectId);
       if (locked.version !== current.version) throw new ConflictAppException({}, 'fleet.secrets.conflict');
@@ -278,11 +305,19 @@ export class SecretsService {
     return row;
   }
 
-  private async remove(actorId: string, projectId: string | null, id: string): Promise<void> {
+  private async remove(
+    actorId: string,
+    projectId: string | null,
+    id: string,
+    keepForgeCopies: boolean,
+  ): Promise<void> {
     const work = async (): Promise<SecretValueRef> => {
       const current = this.assertInScope(await this.repository.lockById(id), projectId);
+      // Before the row goes: its targets stop naming it then.
+      const kept = keepForgeCopies ? await this.targets.drop(id) : 0;
+      if (!keepForgeCopies) await this.targets.markForRemoval(id);
       if (!(await this.repository.remove(id))) throw this.notFound();
-      await this.record('deleted', actorId, projectId, current);
+      await this.record('deleted', actorId, projectId, current, { copiesKept: kept > 0 });
       return { secretId: id, storeId: current.storeId, storeKey: current.storeKey };
     };
     const removed = await this.commit(work, { atRisk: (ref) => [ref] });
@@ -296,43 +331,36 @@ export class SecretsService {
     locked: Secret,
     patch: SecretPatch,
   ): Promise<Secret> {
+    await this.assertTargetsAllow(locked, patch);
     const row = await this.repository.patch(locked.id, patch);
     if (!row) throw this.notFound();
-    await this.record(action, actorId, projectId, row, toggleOf(locked, patch));
+    const toggle = toggleOf(locked, patch);
+    if (action === 'rotated' || toggle) await this.targets.touch(row.id);
+    await this.record(action, actorId, projectId, row, { toggle });
     return row;
   }
 
-  /**
-   * One transaction. When the work itself threw, nothing can have committed and the value written for it is
-   * removed. When the work finished and the transaction still failed, the outcome of COMMIT is unknown (a
-   * connection dropped while the database was finishing it), so no value is removed: the ones that may now
-   * be unreferenced are logged.
-   */
-  private async commit<T>(
-    work: () => Promise<T>,
-    values: { written?: SecretValueRef; atRisk?: (result: T) => SecretValueRef[] } = {},
-  ): Promise<T> {
-    const outcome: { finished?: { result: T } } = {};
-    try {
-      return await this.txManager.run(async () => {
-        const result = await work();
-        outcome.finished = { result };
-        return result;
-      });
-    } catch (error) {
-      if (outcome.finished) this.warnUnknownOutcome(values.atRisk?.(outcome.finished.result) ?? []);
-      else if (values.written) await this.cleaner.discard([values.written]);
-      if (isUniqueViolation(error, 'scopeKey')) throw new ConflictAppException({}, 'fleet.secrets.duplicate');
-      throw error;
+  /** A secret's CI targets hold it to its CI delivery, and to a scope that covers each of their repos. */
+  private async assertTargetsAllow(locked: Secret, patch: SecretPatch): Promise<void> {
+    const { deliveries, scope, projectId = null, repoId = null } = patch;
+    const dropsCi = locked.deliveries.includes('CI_SECRET') && deliveries?.includes('CI_SECRET') === false;
+    if (dropsCi && (await this.targets.hasTargets(locked.id))) {
+      throw new ConflictAppException({}, 'fleet.secrets.hasTargets');
+    }
+    if (scope && (await this.targets.hasTargetsOutside(locked.id, { scope, projectId, repoId }))) {
+      throw new ConflictAppException({}, 'fleet.secrets.targetOutOfScope');
     }
   }
 
-  private warnUnknownOutcome(refs: readonly SecretValueRef[]): void {
-    if (refs.length === 0) return;
-    const where = refs
-      .map(({ secretId, storeId, storeKey }) => `secretId=${secretId} storeId=${storeId} storeKey=${storeKey}`)
-      .join(', ');
-    this.logger.warn(`secret value may be unreferenced, the outcome of a commit is unknown: ${where}`);
+  /** One transaction under the value rules; a taken name is the 409 of this service. */
+  private commit<T>(work: () => Promise<T>, values: Pick<CommitOptions<T>, 'written' | 'atRisk'> = {}): Promise<T> {
+    return this.values.commit(work, {
+      ...values,
+      log: this.valueLog,
+      translate: (error) => (isUniqueViolation(error, 'scopeKey')
+        ? new ConflictAppException({}, 'fleet.secrets.duplicate')
+        : error),
+    });
   }
 
   /** The activity and audit entry of one write, inside the caller's transaction. No value reaches either. */
@@ -341,7 +369,7 @@ export class SecretsService {
     actorId: string,
     projectId: string | null,
     row: Secret,
-    toggle?: Toggle,
+    { toggle, copiesKept = false }: { toggle?: Toggle; copiesKept?: boolean } = {},
   ): Promise<void> {
     const { id, name, level, deliveries, scope } = row;
     await this.activity.record({
@@ -352,27 +380,9 @@ export class SecretsService {
     await this.audit.record({
       key: `${projectId === null ? 'fleet' : 'project'}.secret.${PERMISSION_VERBS[action]}`,
       resourceType: 'secret', resourceId: id, projectId: row.projectId,
-      summary: `${toggle?.only ? (toggle.disabled ? 'disabled' : 'enabled') : action} ${name} (${level}, ${scope})`,
+      summary: `${toggle?.only ? (toggle.disabled ? 'disabled' : 'enabled') : action} ${name} (${level}, ${scope})`
+        + (copiesKept ? ', CI copies kept' : ''),
     });
-  }
-
-  private boundStore(level: SecretLevel): SecretValueStore {
-    const store = this.registry.storeFor(level);
-    if (!store) throw this.unavailable('fleet.secrets.levelUnbound');
-    return store;
-  }
-
-  private async putValue(store: SecretValueStore, ref: SecretValueRef, value: string): Promise<void> {
-    try {
-      await store.put(ref.storeKey, value);
-    } catch (error) {
-      this.logger.warn(
-        `secret value write failed with ${describeStoreError(error)}: secretId=${ref.secretId} storeId=${ref.storeId}`,
-      );
-      // A write that failed here (a timeout) may still have been applied by the store.
-      await this.cleaner.discard([ref]);
-      throw this.unavailable('fleet.secrets.storeUnavailable');
-    }
   }
 
   /** A GLOBAL route sees GLOBAL rows, a project route its own; anything else is the missing-id 404. */
@@ -419,9 +429,5 @@ export class SecretsService {
 
   private notFound(): NotFoundAppException {
     return new NotFoundAppException({}, 'fleet.secrets.notFound');
-  }
-
-  private unavailable(key: string): AppException {
-    return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {}, key, HttpStatus.SERVICE_UNAVAILABLE);
   }
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaService, PrismaTransactionManager } from '@nathapp/nestjs-prisma';
+import { resetDb } from '../../helpers/reset-db';
 import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import type { PrismaClient, Prisma } from '../../../src/generated/prisma/client';
 import { PrismaVcsRepository } from '../../../src/vcs/prisma-vcs.repository';
@@ -48,7 +49,9 @@ describeDb('VCS repo binding', () => {
     return { r, c: await db.vcsConnection.findUniqueOrThrow({ where: { id: c.id } }) };
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    // The binding statement covers every connection in the database, the ones other specs left included.
+    await resetDb();
     db = createTestPrismaClient();
     tx = new PrismaTransactionManager(db);
   });

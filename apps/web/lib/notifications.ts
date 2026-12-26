@@ -15,7 +15,14 @@ export function notificationText(n: NotificationDto, i18n: NotificationI18n): st
   if (n.kind === 'approval_request' && typeof params.key === 'string') {
     params.key = requestKeyLabel(i18n.t, i18n.te, params.key)
   }
+  if (n.kind === 'ci_target_added') params.place = ciTargetPlace(n.params, i18n)
   return i18n.t(key, params)
+}
+
+/** Where on the forge a new CI copy went: its kind and, for an environment secret, the environment. */
+function ciTargetPlace(params: NotificationDto['params'], i18n: NotificationI18n): string {
+  const key = `notifications.ciTargetPlaces.${String(params.kind)}`
+  return i18n.t(i18n.te(key) ? key : 'notifications.ciTargetPlaces.unknown', { environment: params.environment })
 }
 
 /** A localized detail for flow stops; other notification kinds keep their API-provided body. */

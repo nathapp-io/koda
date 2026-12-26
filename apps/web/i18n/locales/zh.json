@@ -4452,6 +4452,12 @@
             "expired": "{provider} 的 API 密钥已过期",
             "expiring": "{provider} 的 OAuth 凭据即将到期"
           }
+        },
+        "ciSync": {
+          "failed": "{n} 个 CI 副本无法更新（{repos}）。原因：{reason}。",
+          "orphan": "无法从 {repos} 移除一个已删除机密的副本：{reason}。Koda 会继续重试：请排除原因；如果 {name} 不应保留，请在该处手动删除。",
+          "orphanTokenMissing": "无法从 {repos} 移除一个已删除机密的副本：{reason}。请在集群管理的“仓库”页面中，于该仓库的凭据里设置 CI 同步令牌；也可以在为任一机密添加 CI 目标时选择该仓库来设置。之后 Koda 会移除 {name}。",
+          "orphanTokenInvalid": "无法从 {repos} 移除一个已删除机密的副本：{reason}。GitLab 仓库：请在集群管理的“仓库”页面中，于该仓库的凭据里设置新的 CI 同步令牌；也可以在为任一机密添加 CI 目标时选择该仓库来设置。GitHub 仓库：请检查 GitHub App 的安装。之后 Koda 会移除 {name}。"
         }
       },
       "active": {
@@ -4725,7 +4731,8 @@
       "runner_offline": "Runner {runner} 已离线",
       "credential_expiring": "{runner} 上的 {provider} 凭据将于 {expiresAt} 过期",
       "flow_stopped": "流程 {feature} 已停止",
-      "flow_questions": "流程 {feature} 需要 {count} 个回答"
+      "flow_questions": "流程 {feature} 需要 {count} 个回答",
+      "ci_target_added": "机密 {name} 现在会复制到 {repo}（{place}）"
     },
     "categories": {
       "ASSIGNED": {
@@ -4764,6 +4771,12 @@
       "unwatch": "取消关注",
       "count": "{count} 人关注",
       "failed": "无法更新关注状态"
+    },
+    "ciTargetPlaces": {
+      "GITHUB_REPO": "仓库机密",
+      "GITHUB_ENVIRONMENT": "环境机密，{environment}",
+      "GITLAB_PROJECT": "项目变量，所有环境",
+      "unknown": "CI"
     }
   },
   "invite": {
@@ -5210,7 +5223,8 @@
       },
       "enable": {
         "title": "启用此机密？",
-        "body": "{name} 将可以再次被使用。"
+        "body": "{name} 将可以再次被使用。",
+        "bodyCi": "{name} 将可以再次被使用，其值会再次写入其 CI 目标。"
       },
       "deliverOn": {
         "title": "提供给任务？",
@@ -5274,6 +5288,264 @@
       "prev": "上一页",
       "next": "下一页",
       "info": "第 {current} 页 · 共 {total} 条"
+    },
+    "ci": {
+      "column": "CI",
+      "delivery": {
+        "label": "CI 机密",
+        "check": "作为机密复制到 CI",
+        "hint": "可将它复制为 GitHub 机密或 GitLab CI/CD 变量。Koda 会让每个副本与已保存的值保持一致。",
+        "actionOn": "提供给 CI",
+        "actionOff": "不再提供给 CI",
+        "menuLabelOn": "将 {name} 提供给 CI",
+        "menuLabelOff": "不再将 {name} 提供给 CI",
+        "proofOn": {
+          "title": "提供给 CI？",
+          "body": "{name} 将可以复制到 CI 目标。"
+        },
+        "proofOff": {
+          "title": "不再提供给 CI？",
+          "body": "{name} 将不能再复制到 CI。"
+        },
+        "toastOn": "已开启提供给 CI",
+        "toastOff": "已关闭提供给 CI"
+      },
+      "count": {
+        "failed": "{count} 个失败",
+        "pending": "{count} 个待同步",
+        "synced": "{count} 个已同步",
+        "off": "{count} 个已关闭",
+        "removing": "{count} 个移除中"
+      },
+      "countSeparator": "，",
+      "menu": {
+        "targets": "CI 目标",
+        "targetsLabel": "{name} 的 CI 目标",
+        "sync": "立即同步",
+        "syncLabel": "立即同步 {name}"
+      },
+      "dialog": {
+        "title": "{name} 的 CI 目标",
+        "description": "Koda 会将此机密复制到每个目标，并保持副本为最新。",
+        "close": "关闭",
+        "listLabel": "CI 目标",
+        "empty": "暂无 CI 目标。",
+        "loadFailed": "无法加载 CI 目标。",
+        "addTitle": "添加目标"
+      },
+      "state": {
+        "synced": "已同步",
+        "pending": "待同步",
+        "failed": "失败",
+        "off": "已关闭",
+        "removing": "移除中"
+      },
+      "fields": {
+        "environment": "环境",
+        "name": "名称",
+        "state": "状态",
+        "version": "版本",
+        "when": "时间"
+      },
+      "repositorySecret": "仓库机密",
+      "allEnvironments": "所有环境",
+      "protectedOnly": "仅受保护分支",
+      "changedOutside": "已在 koda 之外被修改。点击“立即同步”恢复。",
+      "changedOutsideForReaders": "已在 koda 之外被修改。需由可更改此机密的人员同步以恢复。",
+      "failuresForReaders": {
+        "permission_missing": {
+          "GITHUB_REPO": "GitHub App 无权在此写入。需由可更改此机密的人员确保为 App 授予 Secrets 权限（读写）、确认它已安装到此仓库，然后同步。",
+          "GITHUB_ENVIRONMENT": "GitHub App 无权在此写入。需由可更改此机密的人员确保为 App 授予 Environments 权限（读写）、确认它已安装到此仓库，然后同步。",
+          "GITLAB_PROJECT": "GitLab 同步令牌无权修改 CI/CD 变量。需由可更改此机密的人员保存权限更高的令牌，然后同步。"
+        },
+        "token_missing": "此仓库没有 GitLab 同步令牌。需由可更改此机密的人员保存令牌，然后同步。",
+        "token_invalid": {
+          "github": "GitHub 拒绝了 koda 的访问。需由可更改此机密的人员检查 GitHub App 的安装，然后同步。",
+          "gitlab": "GitLab 同步令牌被拒绝。需由可更改此机密的人员保存新的令牌，然后同步。"
+        },
+        "token_scope_missing": "GitLab 同步令牌没有 api 范围。需由可更改此机密的人员保存具有该范围的令牌，然后同步。",
+        "destination_missing": "{forge} 上没有该仓库、环境或项目。需由可更改此机密的人员确认它存在，或移除此目标后重新添加。",
+        "value_not_maskable": "GitLab 无法屏蔽此值。它至少需要 8 个字符，且不能含空格或换行。此前复制到那里的值仍然保留。需由可更改此机密的人员轮换为符合要求的值。",
+        "value_too_long": "此值对 {forge} 来说过长。此前复制到那里的值仍然保留。需由可更改此机密的人员轮换为更短的值。",
+        "value_refused": "GitLab 未接受此变量。可能是 GitLab 无法接受其值，也可能是项目的变量数量已达上限。需由可更改此机密的人员检查这两项并同步。",
+        "unknown": "无法更新副本。需由可更改此机密的人员重新同步。"
+      },
+      "keepsTrying": "Koda 会继续重试。",
+      "failures": {
+        "store_unavailable": "无法访问机密存储。",
+        "provider_unreachable": "无法访问 {forge}。",
+        "provider_error": "{forge} 返回了错误。",
+        "permission_missing": {
+          "GITHUB_REPO": "GitHub App 无权在此写入。请授予它 Secrets 权限（读写），确认它已安装到此仓库，然后点击“立即同步”。",
+          "GITHUB_ENVIRONMENT": "GitHub App 无权在此写入。请授予它 Environments 权限（读写），确认它已安装到此仓库，然后点击“立即同步”。",
+          "GITLAB_PROJECT": "GitLab 同步令牌无权修改 CI/CD 变量。请用此处的 CI 同步令牌按钮保存权限更高的令牌，然后点击“立即同步”。"
+        },
+        "token_missing": "此仓库没有 GitLab 同步令牌。请用此处的 CI 同步令牌按钮保存令牌，然后点击“立即同步”。",
+        "token_invalid": {
+          "github": "GitHub 拒绝了 koda 的访问。请检查 GitHub App 的安装，然后点击“立即同步”。",
+          "gitlab": "GitLab 同步令牌被拒绝。请用此处的 CI 同步令牌按钮保存新的令牌，然后点击“立即同步”。"
+        },
+        "destination_missing": "{forge} 上没有该仓库、环境或项目。请确认它存在，或移除此目标后重新添加。",
+        "already_exists": "{forge} 上已有同名的值，且不是由 koda 写入的。",
+        "value_not_maskable": "GitLab 无法屏蔽此值。它至少需要 8 个字符，且不能含空格或换行。此前复制到那里的值仍然保留。请轮换为符合要求的值。",
+        "value_too_long": "此值对 {forge} 来说过长。此前复制到那里的值仍然保留。请轮换为更短的值。",
+        "value_refused": "GitLab 未接受此变量。可能是 GitLab 无法接受其值，也可能是项目的变量数量已达上限。请检查这两项，然后立即同步。",
+        "hiding_unsupported": "此 GitLab 无法隐藏变量。需要 GitLab 17.4 或更高版本。",
+        "unknown": "无法更新副本。请点击“立即同步”重试。",
+        "token_scope_missing": "GitLab 同步令牌没有 api 范围。请用此处的 CI 同步令牌按钮保存具有该范围的令牌，然后点击“立即同步”。"
+      },
+      "replace": {
+        "action": "替换",
+        "label": "替换 {repo} 上的 {name}",
+        "hint": "替换会覆盖 {forge} 上的现有值，且无法恢复。",
+        "queued": "已排队等待替换"
+      },
+      "remove": {
+        "action": "移除",
+        "label": "从 {repo} 移除 {name}",
+        "stop": "停止跟踪",
+        "stopLabel": "停止跟踪 {repo} 上的 {name}",
+        "stopHint": "Koda 将忘记此目标，并保留 {forge} 上的副本。"
+      },
+      "form": {
+        "repo": "仓库",
+        "choose": "选择仓库",
+        "noRepos": "没有可以复制此机密的仓库。",
+        "kind": "GitHub 上的位置",
+        "kinds": {
+          "GITHUB_REPO": "仓库机密",
+          "GITHUB_ENVIRONMENT": "环境机密"
+        },
+        "environment": "环境名称",
+        "name": "名称（可选）",
+        "nameHint": "留空则使用机密的名称。",
+        "protected": "仅受保护分支",
+        "submit": "添加目标",
+        "repoRequired": "请选择仓库",
+        "environmentRequired": "请输入环境名称",
+        "audience": {
+          "general": "谁能读取 CI 副本取决于复制到哪里。代理在分支上编写的代码可能能够读取它。",
+          "githubRepository": "此仓库任意分支上运行的工作流都能读取它，包括代理编写的代码。使用仅限受保护分支的环境更安全。",
+          "githubEnvironment": "仅当此环境在 GitHub 设置中限定为受保护分支时才安全。Koda 不会设置或检查这一项。",
+          "gitlabOpen": "任意流水线都能读取它，包括运行在含有代理所编写代码的分支上的流水线。",
+          "gitlabProtected": "只有受保护分支和标签上的流水线能读取它。"
+        },
+        "reposDenied": "你没有查看仓库列表的权限，因此无法选择仓库。",
+        "reposFailed": "无法加载仓库列表。"
+      },
+      "proof": {
+        "add": {
+          "title": "将此机密复制到 CI？",
+          "body": "{name} 将复制到 {repo}。",
+          "confirm": "添加目标"
+        },
+        "replace": {
+          "title": "替换现有值？",
+          "body": "{repo} 上 {name} 的值将被覆盖，且无法恢复。",
+          "confirm": "替换"
+        },
+        "remove": {
+          "title": "移除此目标？",
+          "body": "{repo} 上的 {name} 将不再更新。",
+          "confirm": "移除"
+        },
+        "stop": {
+          "title": "停止跟踪此副本？",
+          "body": "副本 {name} 将保留在 {repo} 上，koda 不再记录它。",
+          "confirm": "停止跟踪"
+        }
+      },
+      "removal": {
+        "title": "从 {repo} 移除 {name}？",
+        "body": "Koda 将停止更新此副本。",
+        "also": "同时从 {forge} 删除",
+        "secretAlso": "同时从 GitHub/GitLab 删除其副本",
+        "leftAlone": "Koda 将停止更新此副本。{forge} 上并非由 koda 写入的值会保留不动。"
+      },
+      "disable": {
+        "title": "停用 {name}？",
+        "body": "重新启用之前，它的 CI 副本将被移除。"
+      },
+      "toast": {
+        "added": "目标已添加",
+        "replaced": "已排队等待替换",
+        "removed": "目标已移除",
+        "stopped": "Koda 已停止跟踪该副本",
+        "syncRequested": "已请求同步"
+      },
+      "syncTooSoon": "刚刚已请求同步。请等待半分钟后再试。",
+      "announce": "{repo} 上的 {name}：{state}",
+      "announceSeparator": "。",
+      "retrying": "正在重试",
+      "where": "{repo}（{place}）",
+      "place": {
+        "repository": "仓库机密",
+        "protected": "仅受保护分支",
+        "all": "所有环境"
+      },
+      "turnOff": {
+        "title": "请先移除 CI 目标",
+        "body": "{name} 仍有 CI 目标。请先移除它们，再停止提供给 CI。"
+      },
+      "token": {
+        "title": "CI 同步令牌",
+        "description": "仅供 koda 写入 CI/CD 变量，绝不会交给任务。",
+        "hint": "需要具有 api 范围、且在此项目中至少为 Maintainer 角色的 GitLab 令牌。令牌不会再显示。",
+        "token": "令牌",
+        "newToken": "新令牌",
+        "trailingBreak": "令牌以换行结尾，令牌本身不应包含换行。",
+        "required": "请输入令牌",
+        "save": "保存令牌",
+        "replace": "替换令牌",
+        "remove": "移除令牌",
+        "hide": "收起",
+        "action": "设置 CI 同步令牌",
+        "actionLabel": "设置 {repo} 的 CI 同步令牌",
+        "openLabel": "{repo} 的 CI 同步令牌",
+        "notSet": "未设置",
+        "set": "已保存令牌",
+        "username": "GitLab 账号：{username}",
+        "savedAt": "保存于 {date}",
+        "expiresAt": "到期日 {date}",
+        "expiring": "此令牌将在 14 天内到期，请保存新的令牌。",
+        "expired": "此令牌已过期，请保存新的令牌。",
+        "invalid": "GitLab 拒绝了此令牌，请保存新的令牌。",
+        "loadFailed": "无法查询 CI 同步令牌。",
+        "removal": {
+          "title": "移除 CI 同步令牌？",
+          "body": "GitLab 上的副本将停止更新，并保持现状。此后 Koda 也无法移除它们，因此即使机密被停用或删除，它们仍然可读。"
+        },
+        "proof": {
+          "save": {
+            "title": "保存此 CI 同步令牌？",
+            "body": "Koda 将用它写入此仓库的 CI/CD 变量。"
+          },
+          "remove": {
+            "title": "移除 CI 同步令牌？",
+            "body": "GitLab 上的副本将停止更新，并保持现状。此后 Koda 也无法移除它们，因此即使机密被停用或删除，它们仍然可读。"
+          }
+        },
+        "toast": {
+          "saved": "令牌已保存。失败的副本将重新尝试。",
+          "removed": "令牌已移除"
+        }
+      },
+      "reasons": {
+        "store_unavailable": "无法访问机密存储",
+        "provider_unreachable": "无法访问代码托管平台",
+        "provider_error": "代码托管平台返回了错误",
+        "permission_missing": "koda 无权在该处写入",
+        "token_missing": "没有 CI 同步令牌",
+        "token_invalid": "koda 的访问被拒绝",
+        "destination_missing": "目标不存在",
+        "already_exists": "该处已有不是由 koda 写入的值",
+        "value_not_maskable": "GitLab 无法屏蔽此值",
+        "value_too_long": "值过长",
+        "value_refused": "GitLab 未接受此变量",
+        "hiding_unsupported": "GitLab 无法隐藏变量",
+        "unknown": "原因未知",
+        "token_scope_missing": "CI 同步令牌没有 api 范围"
+      }
     }
   }
 }

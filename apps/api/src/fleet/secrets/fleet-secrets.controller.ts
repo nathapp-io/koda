@@ -3,12 +3,11 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse } from '@nathapp/nestjs-common';
 import { RequiresIdentityProof } from '../../auth/identity-proof/identity-proof.decorator';
-import { IdentityProofDto } from '../../auth/identity-proof/dto/identity-proof.dto';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { parseQuery, toPageResult } from '../../common/dto/koda-page.query';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
-import { CreateSecretDto, ListSecretsQuery, SECRET_STORE_503_DESCRIPTION, SecretDto, UpdateSecretDto } from './dto/secret.dto';
+import { CreateSecretDto, DeleteSecretDto, ListSecretsQuery, SECRET_STORE_503_DESCRIPTION, SecretDto, UpdateSecretDto } from './dto/secret.dto';
 import { SecretsService } from './secrets.service';
 
 /**
@@ -68,8 +67,8 @@ export class FleetSecretsController {
   @ApiOperation({ summary: 'Delete a global secret; the proof of identity goes in a JSON body (fleet.secret.delete)' })
   @ApiResponse({ status: 200, description: 'Secret deleted' })
   @ApiResponse({ status: 404, description: 'No global secret has that id' })
-  async remove(@Param('id') id: string, @Body() _proof: IdentityProofDto, @Principal() principal: KodaPrincipal) {
-    await this.secrets.removeGlobal(principal.id, id);
+  async remove(@Param('id') id: string, @Body() dto: DeleteSecretDto, @Principal() principal: KodaPrincipal) {
+    await this.secrets.removeGlobal(principal.id, id, dto.keepForgeCopies);
     return JsonResponse.Ok({ deleted: true });
   }
 }

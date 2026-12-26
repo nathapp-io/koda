@@ -50,7 +50,8 @@ const savedRepo = (over: Partial<FleetRepo> = {}): FleetRepo => repo({
   ...over,
 })
 
-function mount(options: { permitted?: boolean; saved?: FleetRepo; pending?: boolean; reject?: unknown } = {}) {
+function mount(options: { permitted?: boolean; saved?: FleetRepo; pending?: boolean; reject?: unknown; repo?: FleetRepo; keys?: string[] } = {}) {
+  const asked: string[] = []
   const rotate = jest.fn(async () => {
     if (options.reject) throw options.reject
     if (options.pending) return { id: 'ap1', permissionKey: 'fleet.repo.credentials.update' }
@@ -68,12 +69,14 @@ function mount(options: { permitted?: boolean; saved?: FleetRepo; pending?: bool
       return { t, te: (key: string) => lookup(key) !== undefined }
     },
     useGlobalPermissions: () => ({ permissions: Vue.computed(() => ({ has: () => options.permitted ?? true })) }),
-    useApi: () => ({}),
+    useApi: () => ({ $api: { get: async (path: string) => { asked.push(path); return { configured: false, username: null, expiresAt: null, invalid: false, savedAt: null } } } }),
+    useAppToast: () => ({ success: () => undefined, error: () => undefined }),
+    useProjectPermissionsFor: () => ({ permissions: Vue.computed(() => ({ has: (key: string) => (options.keys ?? []).includes(key) })) }),
   }, { '~/composables/useFleetRepos': { useFleetRepos: () => ({ rotateGitlabCredentials: rotate }) } })
   const h = Vue.h
   // The dialog is self-triggering (like RepoRuleOverrideDialog): its Rotate tokens button opens it.
   const app = Vue.createApp(component, {
-    repo: repo(),
+    repo: options.repo ?? repo(),
     'onSaved': (updated: FleetRepo) => emits.push(['saved', updated]),
   })
   // The real form components; FormItem/FormControl/FormLabel are template-only, so inline stubs.
@@ -86,10 +89,11 @@ function mount(options: { permitted?: boolean; saved?: FleetRepo; pending?: bool
   app.component('Button', { inheritAttrs: false, props: ['disabled'], setup(props: { disabled?: boolean }, { attrs, slots }) { return () => h('button', { disabled: props.disabled, type: 'button', ...attrs }, slots.default?.()) } })
   app.component('Dialog', { inheritAttrs: false, props: ['open'], setup(_p: unknown, { slots, attrs }: { slots: Record<string, (() => unknown) | undefined>; attrs: Record<string, unknown> }) { return () => h('div', { ...attrs, 'data-stub': 'dialog' }, slots.default?.()) } })
   for (const name of ['DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription']) app.component(name, { inheritAttrs: false, setup(_p: unknown, { slots, attrs }: { slots: Record<string, (() => unknown) | undefined>; attrs: Record<string, unknown> }) { return () => h('div', attrs, slots.default?.()) } })
+  for (const name of ['IdentityProofDialog', 'ErrorState', 'Label']) app.component(name, { render: () => null })
   const container = dom.window.document.createElement('div')
   dom.window.document.body.appendChild(container)
   app.mount(container)
-  return { app, container, rotate, emits }
+  return { app, container, rotate, emits, asked }
 }
 
 async function settle(): Promise<void> {
@@ -223,5 +227,35 @@ describe('RepoGitlabCredentialsDialog', () => {
       }
       expect(String((locale as { fleet: { repos: { gitlab: { rotate: string } } } }).fleet.repos.gitlab.rotate).trim()).not.toBe('')
     }
+  })
+})
+
+describe('the CI sync token section', () => {
+  const inProject = repo({ project: { slug: 'web', name: 'Web' } })
+  const keys = ['project.secret.read', 'project.secret.update']
+  const section = (container: HTMLElement) => container.querySelector('[data-testid="ci-sync-token"]')
+
+  test('shows once the dialog is open, outside the form of the job tokens', async () => {
+    const { container, asked } = mount({ repo: inProject, keys })
+    await settle()
+    expect(section(container)).toBeNull()
+    expect(asked).toEqual([])
+    openDialog(container)
+    await settle()
+    expect(section(container)?.textContent).toContain('never given to a job')
+    expect(formEl(container).contains(section(container))).toBe(false)
+    expect(asked).toEqual(['/projects/web/fleet/repos/r1/ci-token'])
+  })
+
+  test.each([
+    ['no permission in the project', { repo: inProject, keys: [] }],
+    ['no project on the row', { keys }],
+  ])('is absent with %s', async (_name, options) => {
+    const { container, asked } = mount(options)
+    await settle()
+    openDialog(container)
+    await settle()
+    expect(section(container)).toBeNull()
+    expect(asked).toEqual([])
   })
 })

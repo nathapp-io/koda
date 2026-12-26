@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { BudgetGate } from '../budgets/budget-gate';
+import { CiSyncFailureReader } from '../ci-sync/ci-sync-failure.reader';
 import { jobVariableScopesOf } from '../common/job-variable-commands';
 import { JobVariableReader } from '../secrets/job-variable.reader';
 import { SECRET_STORE_REGISTRY, type SecretStoreRegistry } from '../secrets/store/secret-store-registry';
@@ -36,10 +37,11 @@ export class FleetDashboardService {
     private readonly credentials: ProviderCredentialsService,
     private readonly jobVariables: JobVariableReader,
     @Inject(SECRET_STORE_REGISTRY) private readonly secretStores: SecretStoreRegistry,
+    private readonly ciFailureReader: CiSyncFailureReader,
   ) {}
 
   async snapshot(scope: DashboardScope, now: Date, viewerId: string): Promise<DashboardView> {
-    const [rawRunners, held, active, queued, recent, counts, pauses, secretStores] = await Promise.all([
+    const [rawRunners, held, active, queued, recent, counts, pauses, secretStores, ciFailures] = await Promise.all([
       this.repo.findRunners(),
       this.repo.findHeldRefs(),
       this.repo.findActiveJobs(scope, DASHBOARD_LIMITS.activeJobs + 1, viewerId),
@@ -48,6 +50,7 @@ export class FleetDashboardService {
       this.repo.countActiveByState(scope),
       this.budgets.snapshot(now),
       this.secretStoreHealth(scope, now),
+      this.ciFailureReader.failing(scope.kind === 'project' ? scope.projectId : null, now),
     ]);
     const listed = active.slice(0, DASHBOARD_LIMITS.activeJobs);
     const pending = new Map((await this.repo.pendingSummaryByJob(listed.map((j) => j.id))).map((p) => [p.jobId, p] as const));
@@ -60,7 +63,7 @@ export class FleetDashboardService {
       runnerOfflineSec: this.cfg.runnerOfflineSec, jobSilentSec: this.cfg.jobSilentSec, jobSilentErrorSec: this.cfg.jobSilentErrorSec,
       jobStartSec: this.cfg.jobStartSec, jobQueuedWarnSec: this.cfg.jobQueuedWarnSec, credentialExpiryWarnDays: this.cfg.credentialExpiryWarnDays,
     };
-    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, secretStores, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
+    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, secretStores, ciFailures, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
     const runLoads = new Map([...loads].map(([id, load]) => [id, load.active] as const));
     return buildDashboardView({ scope, now, offlineSec: this.cfg.runnerOfflineSec, runners, heldByRunner: runLoads, active, recent, counts, pending, attention });
   }

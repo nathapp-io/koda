@@ -15,6 +15,7 @@
     "isIn": "Must be one of the allowed values",
     "isArray": "Must be a list",
     "isObject": "Must be an object",
+    "tokenFormat": "Must be at most 512 printable characters, with no spaces",
     "notAllowed": "This field cannot be set here",
     "storableText": "Must not contain null characters or invalid Unicode",
     "keyFormat": "Must start with a lowercase letter and use only lowercase letters, digits and hyphens",

@@ -3,7 +3,8 @@ import { MoreHorizontal } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import DropdownMenuRadioGroup from '~/components/ui/dropdown-menu/DropdownMenuRadioGroup.vue'
 import DropdownMenuRadioItem from '~/components/ui/dropdown-menu/DropdownMenuRadioItem.vue'
-import { deliversToJobs, offeredDeliveries } from '~/lib/secrets'
+import { totalCount } from '~/lib/ci-targets'
+import { DELIVERY_KEYS, delivers, offeredDeliveries } from '~/lib/secrets'
 import type { SecretRow } from '~/lib/secrets'
 
 /** The actions of one secret, as far as the person's keys allow. It reports choices and writes nothing. */
@@ -21,12 +22,32 @@ const emit = defineEmits<{
   delivery: [row: SecretRow]
   move: [row: SecretRow, repoId: string | null]
   remove: [row: SecretRow]
+  targets: [row: SecretRow]
+  sync: [row: SecretRow]
 }>()
 
 const { t } = useI18n()
 
 /** The radio value for "no repo": radix forbids an empty item value. */
 const PROJECT_CHOICE = 'project'
+
+/**
+ * Reading targets needs only the read permission, which anyone who sees the row holds. Targets outlive the
+ * delivery while their removal is pending or failed, and a sync tries those again.
+ */
+const hasTargets = computed(() => totalCount(props.row.ciTargets) > 0)
+const hasCi = computed(() => delivers(props.row, 'CI_SECRET') || hasTargets.value)
+const canSync = computed(() => props.canUpdate && hasTargets.value)
+
+/** The one delivery this level may switch, with its words for the way the switch goes. */
+const delivery = computed(() => {
+  const offered = offeredDeliveries(props.row.level)[0]
+  if (!offered) return null
+  const keys = DELIVERY_KEYS[offered]
+  return delivers(props.row, offered)
+    ? { label: keys.menuLabelOff, action: keys.actionOff }
+    : { label: keys.menuLabelOn, action: keys.actionOn }
+})
 
 const triggerId = computed(() => `secret-actions-${props.row.id}`)
 const place = computed(() => props.row.repoId ?? PROJECT_CHOICE)
@@ -64,7 +85,7 @@ function move(choice: string): void {
 </script>
 
 <template>
-  <DropdownMenu v-if="canUpdate || canDelete">
+  <DropdownMenu v-if="canUpdate || canDelete || hasCi">
     <DropdownMenuTrigger as-child>
       <Button
         :id="triggerId"
@@ -86,6 +107,15 @@ function move(choice: string): void {
       :aria-labelledby="triggerId"
       @close-auto-focus="onMenuClosed"
     >
+      <template v-if="hasCi">
+        <DropdownMenuItem :aria-label="t('secrets.ci.menu.targetsLabel', { name: row.name })" :data-testid="`secret-targets-${row.id}`" @select="choose(() => emit('targets', row))">
+          {{ t('secrets.ci.menu.targets') }}
+        </DropdownMenuItem>
+        <DropdownMenuItem v-if="canSync" :aria-label="t('secrets.ci.menu.syncLabel', { name: row.name })" :data-testid="`secret-sync-${row.id}`" @select="choose(() => emit('sync', row))">
+          {{ t('secrets.ci.menu.sync') }}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator v-if="canUpdate || canDelete" />
+      </template>
       <template v-if="canUpdate">
         <DropdownMenuItem :aria-label="t('secrets.actionLabels.rotate', { name: row.name })" :data-testid="`secret-rotate-${row.id}`" @select="choose(() => emit('rotate', row))">
           {{ t('secrets.actions.rotate') }}
@@ -93,8 +123,8 @@ function move(choice: string): void {
         <DropdownMenuItem :aria-label="row.disabled ? t('secrets.actionLabels.enable', { name: row.name }) : t('secrets.actionLabels.disable', { name: row.name })" :data-testid="`secret-toggle-${row.id}`" @select="choose(() => emit('toggle', row))">
           {{ row.disabled ? t('secrets.actions.enable') : t('secrets.actions.disable') }}
         </DropdownMenuItem>
-        <DropdownMenuItem v-if="offeredDeliveries(row.level).includes('JOB_VARIABLE')" :aria-label="deliversToJobs(row) ? t('secrets.actionLabels.deliverOff', { name: row.name }) : t('secrets.actionLabels.deliverOn', { name: row.name })" :data-testid="`secret-delivery-${row.id}`" @select="choose(() => emit('delivery', row))">
-          {{ deliversToJobs(row) ? t('secrets.actions.deliverOff') : t('secrets.actions.deliverOn') }}
+        <DropdownMenuItem v-if="delivery" :aria-label="t(delivery.label, { name: row.name })" :data-testid="`secret-delivery-${row.id}`" @select="choose(() => emit('delivery', row))">
+          {{ t(delivery.action) }}
         </DropdownMenuItem>
         <template v-if="movable">
           <DropdownMenuSeparator />

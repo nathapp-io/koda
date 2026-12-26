@@ -24,7 +24,7 @@ export const SECRET_VALUE_MAX_LENGTH = 16384;
 const SECRET_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** The deliveries that can be chosen now. */
-export const AVAILABLE_DELIVERIES: readonly SecretDelivery[] = ['JOB_VARIABLE'];
+export const AVAILABLE_DELIVERIES: readonly SecretDelivery[] = ['JOB_VARIABLE', 'CI_SECRET'];
 
 const DELIVERIES_BY_LEVEL: Readonly<Record<SecretLevel, readonly SecretDelivery[]>> = {
   LOW: ['JOB_VARIABLE'],

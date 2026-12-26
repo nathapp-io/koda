@@ -13,6 +13,7 @@ const FLEET_KINDS: Record<string, string[]> = {
   action_requested: ['tool'],
   budget_warn: ['scope', 'spentUsd', 'amountUsd'], budget_hard_stop: ['scope', 'spentUsd', 'amountUsd'],
   runner_offline: ['runner'], credential_expiring: ['provider', 'runner', 'expiresAt'],
+  ci_target_added: ['name', 'repo', 'place'],
 }
 
 describe('notifications.kinds fleet strings (S4a Part D)', () => {

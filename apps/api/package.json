@@ -82,6 +82,7 @@
     "cron-parser": "^5.10.1",
     "joi": "^18.3.2",
     "keyv": "^5.0.0",
+    "libsodium-wrappers": "^0.9.0",
     "nodemailer": "^10.5.0",
     "otplib": "^12.0.1",
     "qrcode": "^1.5.4",

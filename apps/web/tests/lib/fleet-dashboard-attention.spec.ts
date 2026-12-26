@@ -219,3 +219,58 @@ describe('digestChips (D424)', () => {
     ]).map((c) => c.id)).toEqual(['credential:a', 'credential:b'])
   })
 })
+
+describe('ci_sync_failed', () => {
+  const failed = (over: Partial<AttentionItem> = {}) => item({
+    kind: 'ci_sync_failed', key: 'ci_sync_failed:s1', severity: 'error', subjectType: 'secret', subjectId: 's1',
+    subjectName: 'NPM_TOKEN', projectSlug: 'web', failure: 'token_missing', failedTargets: 2,
+    repos: ['acme/app.web', 'acme/site'], ...over,
+  })
+  const orphan = (over: Partial<AttentionItem> = {}) => failed({
+    subjectType: 'ci_target', subjectId: 't1', failedTargets: 1, repos: ['acme/site'], failure: 'permission_missing', ...over,
+  })
+
+  test('says how many copies, which repos as they are named, and why', () => {
+    expect(words(attentionMessage(failed(), GEN, NOW)))
+      .toEqual(['CI copies that could not be updated: 2, in acme/app.web, acme/site. Reason: there is no CI sync token.'])
+  })
+
+  test('a reason this web does not know says so', () => {
+    expect(words(attentionMessage(failed({ failure: 'gremlins' }), GEN, NOW))[0]).toContain('Reason: the reason is not known.')
+  })
+
+  test('the orphan form says the secret is deleted and what to do', () => {
+    const [line] = words(attentionMessage(orphan(), GEN, NOW))
+    expect(line).toContain('A copy of a deleted secret could not be removed from acme/site: koda may not write there.')
+    expect(line).toContain('delete NPM_TOKEN there by hand')
+  })
+
+  test.each([
+    ['token_missing', 'Set the CI sync token'],
+    ['token_invalid', 'set a new CI sync token'],
+  ])('a left-over copy stuck on %s says where to set the token', (failure, instruction) => {
+    const [line] = words(attentionMessage(orphan({ failure }), GEN, NOW))
+    expect(line).toContain(instruction)
+    expect(line).toContain('CI target to any secret')
+  })
+
+  test('another reason does not mention the token', () => {
+    expect(words(attentionMessage(orphan(), GEN, NOW))[0]).not.toContain('CI sync token')
+  })
+
+  test('a project item leads to that project\'s secrets, in both scopes', () => {
+    expect(attentionLink(failed(), 'project')).toBe('/web/settings?tab=secrets')
+    expect(attentionLink(failed(), 'global')).toBe('/web/settings?tab=secrets')
+  })
+
+  test('a global one leads to the admin secrets page only for who may open it', () => {
+    expect(attentionLink(failed({ projectSlug: null }), 'global', true)).toBe('/admin/fleet/secrets')
+    expect(attentionLink(failed({ projectSlug: null }), 'global', false)).toBeNull()
+  })
+
+  test('a left-over copy links only from its own project\'s dashboard', () => {
+    expect(attentionLink(orphan(), 'project')).toBe('/web/settings?tab=secrets')
+    expect(attentionLink(orphan(), 'global', true)).toBeNull()
+    expect(attentionLink(orphan({ projectSlug: null }), 'global', true)).toBeNull()
+  })
+})

@@ -82,7 +82,7 @@ const menuPart = async (name: string): Promise<{ default: Component }> => ({
 })
 
 const row = (id: string, name: string) => ({
-  id, name, level: 'LOW', repoId: null, deliveries: [], disabled: false, version: 1, updatedAt: '2026-01-01T00:00:00Z',
+  id, name, level: 'LOW', repoId: null, deliveries: [] as string[], disabled: false, version: 1, updatedAt: '2026-01-01T00:00:00Z',
 })
 const secrets = Vue.ref([row('s1', 'NPM_TOKEN'), row('s2', 'DEPLOY_KEY')])
 const nothing = async (): Promise<void> => undefined
@@ -95,9 +95,11 @@ const readAfterRemove = async (): Promise<void> => {
   if (removed) secrets.value = secrets.value.filter(secret => secret.id !== removed)
 }
 
+const ciTargets = await lib('ci-targets')
 const menu = await load('secrets/SecretRowMenu.vue', {
   ...shared,
   'lucide-vue-next': icons,
+  '~/lib/ci-targets': ciTargets,
   '~/lib/secrets': await lib('secrets'),
   '~/components/ui/dropdown-menu/DropdownMenuRadioGroup.vue': await menuPart('DropdownMenuRadioGroup'),
   '~/components/ui/dropdown-menu/DropdownMenuRadioItem.vue': await menuPart('DropdownMenuRadioItem'),
@@ -105,13 +107,59 @@ const menu = await load('secrets/SecretRowMenu.vue', {
 const table = await load('secrets/SecretTable.vue', {
   ...shared,
   '~/components/secrets/SecretRowMenu.vue': { default: menu },
+  '~/lib/ci-targets': ciTargets,
   '~/lib/secrets': await lib('secrets'),
+})
+
+/** One synced target, which a removal turns into one being removed: its Remove button goes. */
+const targetState = Vue.ref('synced')
+const targets = Vue.ref<unknown[] | null>(null)
+const removalDialog = await load('secrets/CiRemovalDialog.vue', shared)
+const targetsApi = {
+  targets,
+  load: async (): Promise<void> => {
+    targets.value = [{
+      id: 't1', repoId: 'r1', repo: 'acme/app', kind: 'GITHUB_REPO', environment: '', name: 'CI_TOKEN', protected: false,
+      replaceExisting: false, state: targetState.value, version: 1, syncedAt: null, failure: null, changedOutside: null,
+    }]
+  },
+  add: nothing,
+  remove: async (): Promise<void> => { targetState.value = 'removing' },
+  sync: nothing,
+}
+const targetsDialog = await load('secrets/SecretTargetsDialog.vue', {
+  ...shared,
+  '~/components/secrets/CiRemovalDialog.vue': { default: removalDialog },
+  '~/components/secrets/SecretTargetForm.vue': { default: Vue.defineComponent({ setup: () => () => Vue.h('form') }) },
+  '~/components/secrets/CiSyncToken.vue': { default: Vue.defineComponent({ setup: () => () => null }) },
+  '~/components/secrets/CiSyncTokenAction.vue': { default: Vue.defineComponent({ setup: () => () => null }) },
+  '~/lib/ci-sync-token': await lib('ci-sync-token'),
+  '~/composables/usePermissions': { useProjectPermissionsOf: () => () => ({ has: () => false }) },
+  '~/components/secrets/SecretTargetList.vue': { default: await load('secrets/SecretTargetList.vue', { ...shared, '~/lib/ci-targets': ciTargets }) },
+  '~/composables/useApi': { apiErrorText: () => 'error', extractErrorStatus: () => undefined },
+  '~/composables/useSecretTargets': { useSecretTargets: () => targetsApi },
+  '~/composables/useTargetPolling': { useTargetPolling: () => ({ restart: () => undefined, stop: () => undefined }) },
+  '~/lib/ci-targets': ciTargets,
+  '~/lib/focus-target': await lib('focus-target'),
+  '~/lib/secrets': await lib('secrets'),
+  '~/lib/secret-errors': { ciTargetFormError: () => null, isProofRefusal: () => false, limitReason: () => null, syncErrorText: () => 'error' },
 })
 
 const card = await load('SettingsSecretsCard.vue', {
   ...shared,
   '~/components/secrets/SecretTable.vue': { default: table },
-  '~/components/secrets/SecretFormDialog.vue': { default: await load('secrets/SecretFormDialog.vue', { ...shared, '~/lib/secrets': await lib('secrets') }) },
+  '~/components/secrets/CiRemovalDialog.vue': { default: removalDialog },
+  '~/components/secrets/SecretTargetsDialog.vue': { default: targetsDialog },
+  '~/composables/useProjectRepoChoices': { useRepoChoices: () => ({ choices: Vue.ref([]), load: nothing }) },
+  '~/composables/useSecretTargets': { useSecretTargets: () => targetsApi },
+  '~/lib/ci-targets': ciTargets,
+  '~/components/secrets/SecretFormDialog.vue': {
+    default: await load('secrets/SecretFormDialog.vue', {
+      ...shared,
+      '~/lib/secrets': await lib('secrets'),
+      '~/components/secrets/SecretValueField.vue': { default: await load('secrets/SecretValueField.vue', shared) },
+    }),
+  },
   '~/composables/useApi': { apiErrorText: () => 'error', extractErrorStatus: () => undefined },
   '~/composables/useSecrets': {
     useSecrets: () => ({
@@ -252,11 +300,49 @@ await choose('secret-move-s1-project')
 assert.equal(maybe('identity-proof-dialog'), null, 'choosing the current place asked for a proof')
 assertFocusOn(trigger, 'after choosing the current place')
 
+// The targets dialog gives the focus back to the row's button, and keeps it inside itself around each write.
+secrets.value = [...secrets.value, { ...row('c1', 'CI_TOKEN'), level: 'STANDARD', deliveries: ['CI_SECRET'] }]
+await settle()
+const ciTrigger = 'secret-actions-c1'
+await keyOn(ciTrigger, 'Enter')
+element('secret-targets-c1').click()
+await settle()
+element('secret-targets-dialog')
+await press('ci-target-remove-t1')
+await press('ci-removal-cancel')
+assertFocusOn('ci-target-remove-t1', 'after cancelling a removal')
+await press('ci-target-remove-t1')
+await press('ci-removal-confirm')
+await press('identity-proof-cancel')
+assertFocusOn('ci-target-remove-t1', 'after cancelling the proof of a removal')
+await press('ci-target-remove-t1')
+await press('ci-removal-confirm')
+await type('identity-proof-value', 'pw')
+await press('identity-proof-confirm')
+assert.equal(maybe('ci-target-remove-t1'), null, 'the target is not shown as being removed')
+assertFocusOn('ci-targets-list', 'after a removal took the button away')
+await press('ci-targets-close')
+assert.equal(maybe('secret-targets-dialog'), null, 'the targets dialog stayed open')
+assertFocusOn(ciTrigger, 'after closing the targets dialog')
+
+// Turning CI off with a live target opens the targets first; closing them returns to the same row.
+secrets.value = secrets.value.map(secret => (secret.id === 'c1' ? { ...secret, ciTargets: { synced: 1, pending: 0, failed: 0, off: 0, removing: 0 } } : secret))
+await settle()
+await keyOn(ciTrigger, 'Enter')
+element('secret-delivery-c1').click()
+await settle()
+element('secret-targets-dialog')
+assert.equal(maybe('identity-proof-dialog'), null, 'a proof was asked for')
+await press('ci-targets-close')
+assertFocusOn(ciTrigger, 'after closing the targets opened from "Stop delivering to CI"')
+
 /** Deletes a row, then lets the list be read again. */
 async function deleteRow(id: string, delay: number): Promise<void> {
   readDelay = delay
   await keyOn(`secret-actions-${id}`, 'Enter')
   element(`secret-delete-${id}`).click()
+  // The row is read again before anything is asked.
+  await new Promise(resolve => setTimeout(resolve, delay + 20))
   await settle()
   await type('identity-proof-value', 'pw')
   await press('identity-proof-confirm')

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { OFFERED_LEVELS, nameProblem, offeredDeliveries } from '~/lib/secrets'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import SecretValueField from '~/components/secrets/SecretValueField.vue'
+import { DELIVERY_KEYS, OFFERED_LEVELS, nameProblem, offeredDeliveries } from '~/lib/secrets'
 import type { SecretLevel } from '~/lib/secrets'
 import type { SecretInput } from '~/composables/useSecrets'
 import type { SecretFormError, SecretFormField } from '~/lib/secret-errors'
@@ -40,9 +41,8 @@ const nameError = ref('')
 const valueError = ref('')
 
 const adding = computed(() => props.mode === 'add')
-/** Kept in a key or certificate file, but usually a paste slip in a token, which the mask hides. */
-const endsWithBreak = computed(() => /[\r\n]$/.test(value.value))
-const canDeliver = computed(() => offeredDeliveries(level.value).includes('JOB_VARIABLE'))
+/** The delivery this level may be given; the tick is for that one. */
+const offered = computed(() => offeredDeliveries(level.value)[0])
 const hasRepos = computed(() => props.repos.length > 0)
 
 /** The fields on screen; an error about any other one shows at the top. */
@@ -50,7 +50,7 @@ const shown = computed<Record<SecretFormField, boolean>>(() => ({
   name: adding.value,
   value: true,
   level: adding.value,
-  deliveries: adding.value && canDeliver.value,
+  deliveries: adding.value && offered.value !== undefined,
   repoId: adding.value && hasRepos.value,
 }))
 const topError = computed(() => {
@@ -65,34 +65,25 @@ function errorOf(field: SecretFormField): string {
 
 const showsLowHint = computed(() => (adding.value ? level.value : props.rotatingLevel) === 'LOW')
 /** The name rules are the API's; this only points from a refused delivery back to the name. */
-const reservedAdvice = computed(() => deliver.value && props.error?.field === 'deliveries')
+const reservedAdvice = computed(() => deliver.value && offered.value === 'JOB_VARIABLE' && props.error?.field === 'deliveries')
 
 const describedBy = (...ids: Array<string | false>): string | undefined => ids.filter(Boolean).join(' ') || undefined
 const invalid = (field: SecretFormField): 'true' | undefined => (errorOf(field) ? 'true' : undefined)
 const errorId = (field: SecretFormField, id: string): string | false => errorOf(field) !== '' && id
 
 function chooseLevel(next: SecretLevel): void {
+  // A tick made for one kind of delivery is no consent to another.
+  if (next !== level.value) deliver.value = false
   level.value = next
-  if (!offeredDeliveries(next).includes('JOB_VARIABLE')) deliver.value = false
 }
 
-const valueField = ref<HTMLTextAreaElement | null>(null)
+const valueField = ref<InstanceType<typeof SecretValueField> | null>(null)
 
 /** Puts the person at the end of the value. */
 function focusValue(): void {
-  const field = valueField.value
-  if (!field || typeof field.focus !== 'function') return
-  field.focus()
-  field.setSelectionRange(field.value.length, field.value.length)
+  valueField.value?.focus()
 }
 defineExpose({ focusValue })
-
-/** The pressed button goes with the breaks, so the focus moves to the value. */
-async function removeTrailingBreaks(): Promise<void> {
-  value.value = value.value.replace(/(?<![\r\n])[\r\n]+$/, '')
-  await nextTick()
-  focusValue()
-}
 
 /** The only local rules: a name's presence and length, and that there is a value at all. */
 function accepted(): boolean {
@@ -109,7 +100,7 @@ function submit(): void {
     name: name.value,
     level: level.value,
     value: value.value,
-    deliveries: deliver.value ? ['JOB_VARIABLE'] : [],
+    deliveries: deliver.value && offered.value ? [offered.value] : [],
     ...(hasRepos.value && repo.value !== PROJECT_CHOICE ? { repoId: repo.value } : {}),
   })
 }
@@ -179,38 +170,21 @@ onBeforeUnmount(() => { value.value = '' })
         </fieldset>
         <div class="space-y-2">
           <Label for="secret-value">{{ adding ? t('secrets.value') : t('secrets.newValue') }}</Label>
-          <!-- A textarea keeps a key's or certificate's line breaks, which a single-line input drops; it is masked by style. -->
-          <textarea
+          <SecretValueField
             id="secret-value"
             ref="valueField"
-            :value="value"
-            rows="3"
-            autocomplete="off"
-            autocapitalize="off"
-            autocorrect="off"
-            spellcheck="false"
-            data-1p-ignore
-            data-lpignore="true"
-            style="-webkit-text-security: disc; text-security: disc"
-            class="flex w-full resize-y rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            :aria-invalid="invalid('value')"
-            :aria-describedby="describedBy('secret-value-hint', endsWithBreak && 'secret-value-trailing-break', !adding && showsLowHint && 'secret-level-hint', errorId('value', 'secret-value-error'))"
-            data-testid="secret-form-value"
-            @input="value = ($event.target as HTMLTextAreaElement).value; valueError = ''"
+            test-id="secret-form-value"
+            :model-value="value"
+            :hint="t('secrets.valueHint')"
+            :break-warning="t('secrets.trailingBreak')"
+            :invalid="errorOf('value') !== ''"
+            :described-by="[!adding && showsLowHint && 'secret-level-hint', errorId('value', 'secret-value-error')]"
+            @update:model-value="(next: string) => { value = next; valueError = '' }"
           />
-          <p id="secret-value-hint" class="text-xs text-muted-foreground">{{ t('secrets.valueHint') }}</p>
-          <!-- Always in the page: a screen reader announces a change to a status, not one that arrives with its text. -->
-          <p
-            id="secret-value-trailing-break"
-            role="status"
-            :class="endsWithBreak ? 'text-sm text-priority-high' : 'sr-only'"
-            :data-testid="endsWithBreak ? 'secret-value-trailing-break' : undefined"
-          >{{ endsWithBreak ? t('secrets.trailingBreak') : '' }}</p>
-          <Button v-if="endsWithBreak" type="button" variant="outline" size="sm" data-testid="secret-value-remove-break" @click="removeTrailingBreaks">{{ t('secrets.removeBreak') }}</Button>
           <p v-if="!adding && showsLowHint" id="secret-level-hint" class="text-xs text-muted-foreground">{{ t('secrets.lowHint') }}</p>
           <p v-if="errorOf('value')" id="secret-value-error" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-value-error">{{ errorOf('value') }}</p>
         </div>
-        <div v-if="adding && canDeliver" class="space-y-1">
+        <div v-if="adding && offered" class="space-y-1">
           <label class="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -220,9 +194,9 @@ onBeforeUnmount(() => { value.value = '' })
               data-testid="secret-form-deliver"
               @change="deliver = ($event.target as HTMLInputElement).checked"
             >
-            {{ t('secrets.deliver') }}
+            {{ t(DELIVERY_KEYS[offered].check) }}
           </label>
-          <p id="secret-deliver-hint" class="text-xs text-muted-foreground">{{ t('secrets.deliverHint') }}</p>
+          <p id="secret-deliver-hint" class="text-xs text-muted-foreground">{{ t(DELIVERY_KEYS[offered].hint) }}</p>
           <p v-if="errorOf('deliveries')" id="secret-deliveries-error" role="alert" class="text-sm text-status-rejected" data-testid="secret-form-deliveries-error">{{ errorOf('deliveries') }}</p>
           <p v-if="reservedAdvice" id="secret-delivery-reserved" class="text-sm text-status-rejected" data-testid="secret-form-delivery-reserved">{{ t('secrets.deliveryReserved') }}</p>
         </div>

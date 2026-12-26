@@ -377,6 +377,29 @@ describe('fleet OpenAPI contract', () => {
     expect(spec.components.schemas['AttentionReasonDto']).toBeDefined();
   });
 
+  it('documents the CI target and sync token routes, and no token in an answer', () => {
+    const routes: Array<[string, string, string]> = [
+      ['/api/fleet/secrets/{id}/targets', 'get', 'fleet.secret.read'],
+      ['/api/fleet/secrets/{id}/targets', 'post', 'fleet.secret.update'],
+      ['/api/fleet/secrets/{id}/targets/{targetId}', 'delete', 'fleet.secret.update'],
+      ['/api/fleet/secrets/{id}/sync', 'post', 'fleet.secret.update'],
+      ['/api/projects/{slug}/secrets/{id}/targets', 'get', 'project.secret.read'],
+      ['/api/projects/{slug}/secrets/{id}/targets', 'post', 'project.secret.update'],
+      ['/api/projects/{slug}/secrets/{id}/targets/{targetId}', 'delete', 'project.secret.update'],
+      ['/api/projects/{slug}/secrets/{id}/sync', 'post', 'project.secret.update'],
+      ['/api/projects/{slug}/fleet/repos/{repoId}/ci-token', 'get', 'project.secret.read'],
+      ['/api/projects/{slug}/fleet/repos/{repoId}/ci-token', 'put', 'project.secret.update'],
+      ['/api/projects/{slug}/fleet/repos/{repoId}/ci-token', 'delete', 'project.secret.update'],
+    ];
+    for (const [path, method, key] of routes) {
+      const operation = spec.paths[path]?.[method] as { summary?: string; responses?: Record<string, unknown> } | undefined;
+      expect([path, method, operation?.summary]).toEqual([path, method, expect.stringContaining(`(${key})`)]);
+      expect(operation?.responses).toHaveProperty('403');
+    }
+    expect(Object.keys(spec.components.schemas['CiTokenDto']?.properties ?? {})).not.toContain('token');
+    expect(Object.keys(spec.components.schemas['CiTargetDto']?.properties ?? {})).not.toContain('leaseUntil');
+  });
+
   it('secret-store-core: documents the key and the 403 of every secret route, and no value in an answer', () => {
     const routes: Array<[string, string, string]> = [
       ['/api/fleet/secrets', 'get', 'fleet.secret.read'],

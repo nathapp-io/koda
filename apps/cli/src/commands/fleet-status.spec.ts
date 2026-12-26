@@ -55,6 +55,16 @@ describe('koda fleet status', () => {
     expect(exitSpy).toHaveBeenLastCalledWith(0);
   });
 
+  it('words a failed CI copy from its count, repos and failure', async () => {
+    const attention = [item({
+      key: 'ci_sync_failed:s1', kind: 'ci_sync_failed', subjectType: 'secret', subjectId: 's1', subjectName: 'DEPLOY_VALUE',
+      failure: 'permission_missing', failedTargets: 4, repos: ['acme/a', 'acme/b', 'acme/c'],
+    })];
+    (projectFleetDashboardControllerGet as jest.Mock).mockResolvedValue(ok(snapshot(attention)));
+    await run();
+    expect(out()).toContain('CI sync failed for 4 copies (koda may not write there): acme/a, acme/b, acme/c');
+  });
+
   it('uses the admin route with --all-projects and lists attention items', async () => {
     (fleetDashboardControllerGet as jest.Mock).mockResolvedValue(ok(snapshot([item({ stage: 'running', silentSec: 200, runnerName: 'wk-mac' })])));
     await run('--all-projects');
@@ -90,6 +100,37 @@ describe('koda fleet status', () => {
     expect(out()).not.toContain('\u001b');
     expect(out()).not.toContain('\u0007');
     expect(out()).toContain('evil\\x1b[2J');
+  });
+});
+
+describe('describeAttention on CI copies', () => {
+  const failedCopy = (over: Partial<AttentionItemDto>) => item({
+    kind: 'ci_sync_failed', subjectType: 'secret', failedTargets: 1, repos: ['acme/a'], ...over,
+  });
+
+  it.each([
+    ['store_unavailable', 'the secret store could not be reached'],
+    ['provider_unreachable', 'the forge could not be reached'],
+    ['provider_error', 'the forge answered with an error'],
+    ['permission_missing', 'koda may not write there'],
+    ['token_missing', 'there is no CI sync token'],
+    ['token_invalid', "koda's access was refused"],
+    ['destination_missing', 'the destination does not exist'],
+    ['already_exists', 'a value koda did not write is there'],
+    ['value_not_maskable', 'GitLab cannot mask the value'],
+    ['value_too_long', 'the value is too long'],
+    ['value_refused', 'GitLab did not accept the variable'],
+    ['hiding_unsupported', 'GitLab cannot hide variables'],
+    ['token_scope_missing', 'the CI sync token does not have the api scope'],
+    ['something_new', 'the reason is not known'],
+    [undefined, 'the reason is not known'],
+  ])('words %s', (failure, words) => {
+    expect(describeAttention(failedCopy({ failure: failure as AttentionItemDto['failure'] }))).toBe(`CI sync failed for 1 copy (${words}): acme/a`);
+  });
+
+  it('says of a left-over copy that its secret was deleted', () => {
+    expect(describeAttention(failedCopy({ subjectType: 'ci_target', failure: 'destination_missing' })))
+      .toBe('CI sync failed for 1 copy left over from a deleted secret (the destination does not exist): acme/a');
   });
 });
 

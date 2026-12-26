@@ -27,6 +27,7 @@ const input = (scope: AttentionInput['scope']): AttentionInput => ({
     health: [{ storeId: 'bao', reachable: true, locked: true, checkedAt: DASH_NOW, since: DASH_NOW }],
     bindings: [{ level: 'LOW', storeId: 'bao' }],
   },
+  ciFailures: [],
 });
 
 describe('buildAttention (S2b (c) §2)', () => {
@@ -39,6 +40,20 @@ describe('buildAttention (S2b (c) §2)', () => {
       { type: 'credential', providerId: 'deepseek', why: 'unavailable' },
       { type: 'stale_nax', version: '0.82.0', latest: '0.83.3' },
     ]);
+  });
+
+  it('lists a failed CI copy among the other items, in the scope that may see it', () => {
+    const ciFailures = [{
+      id: 't1', secretId: 's1', targetName: 'A', secretName: 'A', secretProjectId: 'p1', secretProjectSlug: 'web',
+      globalSecret: false, repo: 'acme/app', repoProjectId: 'p1', repoProjectSlug: 'web',
+      failure: 'token_invalid' as const, failingSince: DASH_NOW,
+    }];
+    const keys = (scope: AttentionInput['scope']) =>
+      buildAttention({ ...input(scope), ciFailures }, DASH_NOW, DASH_THRESHOLDS).map((i) => i.key);
+
+    expect(keys({ kind: 'global' })).toContain('ci_sync_failed:s1');
+    expect(keys({ kind: 'project', projectId: 'p1' })).toContain('ci_sync_failed:s1');
+    expect(keys({ kind: 'project', projectId: 'p2' })).not.toContain('ci_sync_failed:s1');
   });
 
   it('project scope: drops other projects\' queued jobs and collapses runner detail to configuration', () => {

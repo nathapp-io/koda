@@ -32,20 +32,21 @@ gone, including those in every snapshot.
   digit. The value is kept as typed, including line breaks, so a key or certificate can be pasted whole.
 - koda's database holds a secret's name, level, scope, delivery choices and the key the value is filed under. It never
   holds the value, and **koda itself never displays a stored value** to any person, in any role. A value leaves the
-  store only to be delivered to a job as a job variable (described below). A job can print one: see below.
+  store only to be delivered to a job as a job variable, or to be copied to a CI target that a person added
+  (see [Copy a secret to CI](#copy-a-secret-to-ci)). A job can print one: see below.
 - Creating, rotating, changing and deleting a secret need a fresh proof of identity (passkey, two-factor or recovery
   code, or password) from a signed-in person. These requests are limited like sign-in, to five a minute; more answer 429.
 - This version accepts values at the `low` and `standard` levels. The `high` level cannot be bound, so creating a
   `high` secret answers 503.
 - In the web app, a project's secrets (and its repositories') are under the project's **Settings**, **Secrets** tab.
   Instance-wide secrets and the **Secret stores** panel are under **Admin**, **Secrets** (`/admin/fleet/secrets`).
-- `koda secret list` lists the instance-wide secrets and `koda secret list --project <slug>` a project's. The CLI only
-  lists: create and change secrets in the web app, because every write asks for a fresh proof of identity, which the
-  CLI cannot give.
+- `koda secret list` lists the instance-wide secrets and `koda secret list --project <slug>` a project's.
+  `koda secret sync` writes a secret's CI copies again. Create and change secrets in the web app, because those writes
+  ask for a fresh proof of identity, which the CLI cannot give.
 - koda's secrets screens never show a stored value: it is typed once and cannot be read back, only replaced
   (**Rotate**). A job's own logs can contain a value the job printed.
 - The add form offers the **Low** and **Standard** levels. **Deliver to jobs as an environment variable** is offered
-  for **Low** only; a **Standard** secret has no delivery to choose yet.
+  for **Low** only; a **Standard** secret offers **Copy to CI as a secret**.
 - A `low` secret with the `JOB_VARIABLE` delivery reaches RUN and AGENT jobs, and the fix step of a FIX job. PLAN and
   REVIEW jobs, the review step of a FIX job, and config jobs receive none. Thread sessions do not receive them yet.
 - A job gets the enabled secrets of its repository, its project and the global scope. For one name, the repository's
@@ -489,3 +490,181 @@ unreadable: check the server log and restart the service.
 6. Check koda (step 13).
 
 A downgrade is not a supported path: go back by installing the old version and restoring the snapshot.
+
+## Copy a secret to CI
+
+koda can copy a stored secret to a place your CI reads, and keeps each copy equal to the stored value. Each such place
+is a **target**. Only a `standard` secret can have targets, after **Copy to CI as a secret** is turned on for it. That
+delivery cannot be turned off while the secret has targets.
+
+### Targets
+
+| Target | Where the copy goes | koda writes it with |
+|---|---|---|
+| GitHub repository secret | The repository's Actions secrets | The GitHub App |
+| GitHub environment secret | The secrets of one environment, which must already exist | The GitHub App |
+| GitLab project variable | The project's CI/CD variables, environment scope `*` | The repository's CI sync token |
+
+Add targets in the web app: **CI targets** in the secret's menu. A repository secret can be copied to its own repository
+only, a project secret to that project's repositories, and an instance-wide secret to any connected repository. A secret
+cannot be moved to a narrower scope that leaves a target outside it. A secret has at most 50 targets, and one
+destination belongs to one secret. The name on the forge is the secret's name unless you give another. GitHub refuses a
+name that starts with `GITHUB_`.
+
+### Access for GitHub
+
+Add these repository permissions to the GitHub App. Both are optional: add only what you use.
+
+| Permission | Access | Needed for |
+|---|---|---|
+| Secrets | Read and write | Repository secrets |
+| Environments | Read and write | Environment secrets |
+
+The owner of each installation must then accept the new permissions on GitHub. Until then, only CI sync to that
+installation fails. The other things koda does with the App do not ask for these permissions.
+
+### Access for GitLab
+
+koda needs a **CI sync token** for each GitLab repository. You reach it from a secret's **CI targets**: each GitLab
+target has a button for it, and so does the add form once a GitLab repository is chosen. The button reads **Set the CI
+sync token** while there is none, and **CI sync token** otherwise. Whoever may change that project's secrets can use
+it. Instance administrators also find it in the repository's credentials on the fleet **Repos** page. The token needs:
+
+- the `api` scope;
+- the Maintainer role or higher on the project.
+
+GitLab must be **17.4 or later**. koda writes variables as masked and hidden, so that the value cannot be read back in
+GitLab's settings or API. An older GitLab ignores the request to hide a variable. So koda first creates the variable
+with a placeholder, and writes the value only after GitLab confirms that the variable is hidden. If GitLab does not,
+koda removes the variable and the target fails.
+
+koda checks a token before it saves it. The token is kept in the `standard` store, is never shown again and is never
+given to a job. koda uses it for every copy in that repository, also the copies of instance-wide secrets. Anyone who
+may change that project's secrets can replace or remove it. Without the token koda can neither update nor remove the
+GitLab copies. They stay as they are and remain readable, also after the secret is disabled or deleted.
+
+GitLab cannot take every value. koda refuses a value with several lines, with spaces or other white space, with fewer
+than 8 characters or with more than 10,000. koda checks this before it writes, so GitLab keeps what it had. GitLab
+may also refuse to write a variable for a reason it does not name, such as a value it cannot take or the project's
+limit of variables. The target then fails. In both cases, after a rotation an existing variable still holds the older
+value. Only when GitLab, not koda, refused can a variable that koda was creating or replacing be left with only a
+placeholder.
+
+GitHub takes values of at most 48 KB. koda checks this before it writes.
+
+A variable can be limited to protected branches and tags. You choose that when you add the target, and koda sends its
+own setting on every write. A change made in GitLab is undone at the next write, such as a sync or a rotation: a
+variable that someone marked protected there can then be read by every pipeline again. To change the setting, remove
+the target and add it again with the other choice.
+
+### Values that already exist
+
+koda does not overwrite a value that it did not write. The target fails and says that the value is already there.
+On GitLab, koda's own variables are always hidden. So a variable that is not hidden is never treated as koda's, also
+under a name koda wrote before: koda neither changes nor deletes it, and removing the target leaves it where it is.
+**Replace it** overwrites that value with the stored one. This cannot be undone: the old value is gone.
+On GitLab before 17.4 do not use it: koda deletes the old value first and then cannot write its own.
+
+Your consent covers one attempt. When the forge refuses the write, the consent is used up: check what is at the
+destination and choose **Replace it** again. When the outcome is not known, for example because the forge did not
+answer in time, koda tries again by itself and overwrites what is there. The consent is kept while koda has sent
+nothing, for example while the store cannot be reached.
+
+### Changes to the secret
+
+| Change | What happens to the copies |
+|---|---|
+| Rotate | Every copy is written again with the new value |
+| Disable | The copies koda wrote are removed. The targets stay |
+| Enable | The copies are written again |
+| Delete the secret | The copies koda wrote are removed. To keep them, clear **Also delete its copies from GitHub/GitLab** |
+| Remove a target | Its copy is removed if koda wrote it. To keep it, clear **Also delete it from GitHub** (or GitLab) |
+
+Both boxes are ticked by default. **Stop tracking** appears only on a target whose removal has not finished. It gives up
+on the removal: koda forgets the target and the copy may stay on the forge.
+
+These changes reach the forge after koda has answered, not at once.
+
+A removal that has not finished still owns its name. Do not create your own value at that destination until the target
+has left the list: koda may delete it while it finishes the removal. For the same reason koda refuses a target for
+another secret at that destination while the earlier copy may still be there.
+
+On GitLab, a removal counts as done only if koda can see that the variable is gone. When the token cannot see the
+project, the target stays and reports that the destination does not exist.
+
+**Removing a repository from koda, or deleting a project, leaves the copies on the forge.** To remove them, remove the
+targets first and wait until they have left the list. Only then remove the repository. A deleted project's secrets and targets can no longer be reached through koda, but
+an instance-wide secret's copies in that project's repositories are still kept up to date.
+
+### Failures and retries
+
+The secret's list of targets shows the state of each copy, and `koda secret list` shows the counts in its **CI** column.
+A failed copy also appears on the fleet dashboard. Instance administrators are notified of each new target.
+
+- **Temporary failures** (the store or the forge cannot be reached, or the forge answers with a server error or an
+  unexpected answer) are retried with growing delays while the copy has been failing for less than 2 minutes. After
+  that, a sweep that runs every 10 minutes makes one attempt for each copy that has not been tried for 10 minutes, for
+  as long as it takes. A temporary failure appears on the dashboard after 15 minutes.
+- **Other failures** (missing permission or token, a destination that does not exist, a value that is already there or
+  that the forge cannot take) wait for a person. Fix the cause, then choose **Sync now** or run
+  `koda secret sync <name>`. Rotating, disabling or enabling the secret also tries again. Saving a new GitLab token
+  retries the copies that failed for lack of access.
+- The sweep keeps trying to remove the copies of removed targets and deleted secrets, whatever the failure was.
+
+**Sync now** writes every copy of the secret again, also one that reads as synced. It can be asked for once every 30
+seconds for one secret.
+
+```bash
+koda secret sync <name>                                    # an instance-wide secret
+koda secret sync <name> --project <slug>                   # a project's secret
+koda secret sync <name> --project <slug> --repo <repoId>   # a repository's secret
+koda secret sync <name> --project <slug> --project-only    # the project's own, when a repository has the same name
+```
+
+**Changed outside koda** means that GitHub no longer has the copy, or reports a change after koda's last write. koda
+looks when the list of targets is opened. It does not restore the copy by itself: choose **Sync now**. This check exists
+for GitHub only, because GitLab keeps no time of change for a variable.
+
+### Who can read a CI copy
+
+A copy leaves koda's control. Whoever can change what a pipeline runs can read it, including code that an agent wrote on
+a branch or in a pull request.
+
+- A GitHub **repository secret** can be read by any workflow run from a branch of the repository.
+- A GitHub **environment secret** is safe only if the environment is limited to protected branches. This is the safer
+  choice. koda neither sets nor checks that limit: set it in GitHub.
+- A **GitLab variable** can be read by any pipeline, unless it is limited to protected branches and tags.
+
+### Who may do what
+
+| Action | What it needs |
+|---|---|
+| See secrets, targets and their states | `project.secret.read` or `fleet.secret.read` |
+| Add or remove a target, save or remove a CI sync token, turn CI delivery on or off, rotate, disable, enable | The secret update permission and a fresh proof of identity |
+| Delete a secret | The secret delete permission and a fresh proof of identity |
+| Sync now | The secret update permission |
+
+The `project.*` permissions cover a project's own secrets, and the `fleet.*` permissions cover instance-wide secrets.
+By default every project role can read, **Project Admin** can change a project's secrets, and **Owner** and **Admin**
+can change instance-wide secrets.
+
+An agent cannot give a proof of identity, so it can do none of the changes that need one. An agent that holds the read
+permission can see secrets and targets. One that holds the update permission can ask for a sync, which only writes
+stored values to targets that already exist.
+
+### Known limits
+
+- After a write with no clear outcome (no answer in time, or a server error), koda leaves that target alone for up to
+  15 seconds, so that a late write does not land after a newer one. In two cases a late write can still land: the forge
+  applies it later than that, or a koda process stalls for longer than 15 seconds during a sync. The copy then stays
+  out of step with the stored value until the secret changes or someone runs a sync.
+- If the copy was removed in the meantime, or the secret disabled or deleted, such a late write leaves the value on the
+  forge, and koda does not know about it. No sync removes it. When you withdraw a secret because it leaked, replace it
+  where it was issued, and check on the forge that the copy is gone.
+- While koda creates a GitLab variable, for the first time or on **Replace it**, the variable briefly holds a
+  placeholder. If the second write fails, the placeholder stays until a retry succeeds.
+- A first write that the forge refused outright, or that koda never sent, leaves the name free. When the outcome of a
+  write is not known (no answer in time, a server error, an answer koda cannot read, or a GitLab placeholder that koda
+  created and could not finish or remove), koda treats that name as its own from then on. A value that someone else
+  creates there afterwards can then be overwritten or removed. On GitLab this applies to hidden variables only. On
+  GitLab a write counts from the placeholder, which is sent before the value.

@@ -75,7 +75,7 @@ onMounted(() => {
 })
 
 // The Secrets tab labels and offers this project's repos; they are read when that tab opens.
-const { choices: secretRepos, load: loadSecretRepos } = useProjectRepoChoices(slug)
+const { choices: secretRepos, pending: secretReposPending, failed: secretReposFailed, load: loadSecretRepos } = useProjectRepoChoices(slug)
 // The repo list needs `fleet.repo.read`; without it a repo secret shows its repo id.
 const canReadRepos = computed(() => permissions.value.has('fleet.repo.read'))
 function loadSecretReposWhenOpen(): void {
@@ -289,7 +289,7 @@ async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
       </TabsContent>
 
       <TabsContent value="secrets" class="space-y-4">
-        <SettingsSecretsCard :scope="{ kind: 'project', slug }" :repos="secretRepos" />
+        <SettingsSecretsCard :scope="{ kind: 'project', slug }" :repos="secretRepos" :repos-pending="secretReposPending" :repos-failed="secretReposFailed" />
       </TabsContent>
 
       <TabsContent value="memory" class="space-y-4">

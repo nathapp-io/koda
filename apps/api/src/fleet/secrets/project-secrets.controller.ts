@@ -3,7 +3,6 @@ import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@ne
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse } from '@nathapp/nestjs-common';
 import { RequiresIdentityProof } from '../../auth/identity-proof/identity-proof.decorator';
-import { IdentityProofDto } from '../../auth/identity-proof/dto/identity-proof.dto';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { parseQuery, toPageResult } from '../../common/dto/koda-page.query';
 import { Requires } from '../../permissions/requires.decorator';
@@ -11,7 +10,7 @@ import { RequiresGuard } from '../../permissions/requires.guard';
 import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
-import { CreateProjectSecretDto, ListSecretsQuery, SECRET_STORE_503_DESCRIPTION, SecretDto, UpdateSecretDto } from './dto/secret.dto';
+import { CreateProjectSecretDto, DeleteSecretDto, ListSecretsQuery, SECRET_STORE_503_DESCRIPTION, SecretDto, UpdateSecretDto } from './dto/secret.dto';
 import { SecretsService } from './secrets.service';
 
 /**
@@ -85,11 +84,11 @@ export class ProjectSecretsController {
   @ApiResponse({ status: 404, description: 'No secret of this project has that id' })
   async remove(
     @Param('id') id: string,
-    @Body() _proof: IdentityProofDto,
+    @Body() dto: DeleteSecretDto,
     @Principal() principal: KodaPrincipal,
     @CurrentProject() project: ProjectContext,
   ) {
-    await this.secrets.removeForProject(principal.id, project.project.id, id);
+    await this.secrets.removeForProject(principal.id, project.project.id, id, dto.keepForgeCopies);
     return JsonResponse.Ok({ deleted: true });
   }
 }

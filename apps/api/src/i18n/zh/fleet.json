@@ -54,7 +54,23 @@
     "validation": { "-2": "机密的 {property} 无效" },
     "levelUnbound": { "503": "该级别未绑定任何机密存储" },
     "storeUnavailable": { "503": "机密存储不可用" },
-    "conflict": { "409": "更新期间机密已被更改" }
+    "conflict": { "409": "更新期间机密已被更改" },
+    "hasTargets": { "409": "请先移除此机密的 CI 目标" },
+    "targetOutOfScope": { "409": "此机密的某个 CI 目标将超出新的范围" },
+    "notDeliverable": { "409": "只有提供方式为 CI 机密的标准级别机密可以设置 CI 目标" },
+    "targetTaken": { "409": "已有其他 CI 目标写入该位置" },
+    "targetStillRemoving": { "409": "Koda 仍在移除此名称的早先副本。请在移除完成后重试。" },
+    "tooManyTargets": { "409": "该机密的 CI 目标数量已达上限" },
+    "targetNotFound": { "404": "未找到 CI 目标" },
+    "syncTooSoon": { "429": "刚刚已请求同步该机密，请稍后再试" }
+  },
+  "ciToken": {
+    "token_invalid": { "422": "无法使用该 GitLab 令牌：GitLab 拒绝了它" },
+    "permission_missing": { "422": "无法使用该 GitLab 令牌：它无权管理此项目的 CI/CD 变量，至少需要 Maintainer 角色" },
+    "destination_missing": { "422": "无法使用该 GitLab 令牌：它看不到该 GitLab 项目" },
+    "provider_unreachable": { "422": "无法使用该 GitLab 令牌：无法访问 GitLab" },
+    "provider_error": { "422": "无法使用该 GitLab 令牌：GitLab 返回了错误" },
+    "token_scope_missing": { "422": "无法使用该 GitLab 令牌：它没有 api 范围" }
   },
   "providerCredentials": {
     "duplicate": { "409": "该范围内已存在此提供商的密钥" },

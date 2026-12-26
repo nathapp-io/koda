@@ -127,6 +127,34 @@ describeIntegration('PROJECT and REPO secrets API (PG)', () => {
     expect(stores.fake.valueOf('everyday', keys[0] as string)).toBe(ROTATED);
   });
 
+  it('holds a secret with a CI target to its delivery and scope, and drops the row on a delete that keeps the copy', async () => {
+    const row = await created({ deliveries: ['CI_SECRET'] });
+    const other = await db.fleetRepo.create({
+      data: {
+        projectId: world.projectId, provider: 'github', owner: 'acme', name: 'ci-only', defaultBranch: 'main',
+        createdById: world.ids.root,
+      },
+    });
+    await db.secretCiTarget.create({
+      data: {
+        secretId: row.id, repoId: other.id, kind: 'GITHUB_REPO', name: 'BUILD_VALUE', nameLookup: 'BUILD_VALUE',
+        createdById: world.ids.root,
+      },
+    });
+
+    const delivery = await patch(row.id, { deliveries: [], ...proof }).expect(409);
+    const scope = await patch(row.id, { repoId: world.repoId, ...proof }).expect(409);
+    await request(server()).delete(`${ROUTE}/${row.id}`).set(admin())
+      .send({ ...proof, keepForgeCopies: 'no' }).expect(400);
+    await request(server()).delete(`${ROUTE}/${row.id}`).set(admin())
+      .send({ ...proof, keepForgeCopies: true }).expect(200);
+
+    expect(delivery.body.message).toBe(apiSentence('fleet', ['secrets', 'hasTargets', '409']));
+    expect(scope.body.message).toBe(apiSentence('fleet', ['secrets', 'targetOutOfScope', '409']));
+    expect(await db.secretCiTarget.count()).toBe(0);
+    expect(await db.outboxEvent.count({ where: { type: 'secret_ci_sync' } })).toBe(0);
+  });
+
   it('refuses a patch that names the level', async () => {
     const row = await created();
 

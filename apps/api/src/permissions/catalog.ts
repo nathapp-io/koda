@@ -248,6 +248,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.approval.retention': 'any',
   // thread-images US-010: the nightly thread-image purge, whose actor id is `thread-image`.
   'system.thread-image.retention': 'any',
+  // The reconciler and sweep that keep the CI copies of stored secrets up to date; actor id `secret`.
+  'system.secret.ci-sync': 'any',
   // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,
   // `update` the gated write an approval policy may hold back.
   'instance.security.read': 'global',

@@ -5,7 +5,7 @@
  * are the lists below, pinned against the locale files by tests/i18n/fleet-locale-parity.spec.ts.
  */
 
-export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable'] as const
+export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed'] as const
 export const SECRET_STORE_STATES = ['locked', 'unreachable'] as const
 export const SEVERITIES = ['error', 'warning'] as const
 export const UNPLACEABLE_VERDICTS = [
@@ -124,11 +124,12 @@ export interface AttentionItem {
   key: string
   kind: string
   severity: string
-  subjectType: 'job' | 'runner' | 'secret_store'
+  /** `ci_target` is a copy whose secret is gone. */
+  subjectType: 'job' | 'runner' | 'secret_store' | 'secret' | 'ci_target'
   subjectId: string
-  /** Job feature, runner name or secret store id. */
+  /** Job feature, runner name, secret store id, secret name or a left-over copy's name. */
   subjectName: string
-  /** null for runner and secret store items. */
+  /** null for runner, secret store and global secret items. */
   projectSlug: string | null
   since: string | null
   stage?: string
@@ -144,6 +145,10 @@ export interface AttentionItem {
   state?: string
   /** The levels bound to the store. */
   levels?: string[]
+  /** ci_sync_failed: why the oldest failed copy failed, how many failed, and at most three of their repos. */
+  failure?: string
+  failedTargets?: number
+  repos?: string[]
 }
 
 export interface FleetDashboard {
