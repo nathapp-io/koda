@@ -347,18 +347,21 @@ describe('CiTargetReconciler', () => {
     });
 
     it.each([
-      ['a removal', { removing: true }, {}],
-      ['the withdrawal of a disabled secret', {}, { disabledAt: new Date() }],
-    ])('does not block %s', async (_case, row, secret) => {
+      ['a removal', 'GITHUB_REPO', { removing: true }, {}],
+      ['the withdrawal of a disabled secret', 'GITHUB_REPO', {}, { disabledAt: new Date() }],
+      ['a removal on GitLab', 'GITLAB_PROJECT', { removing: true }, {}],
+    ] as const)('does not block %s', async (_case, kind, row, secret) => {
+      const gitlab = kind === 'GITLAB_PROJECT';
+      const forge = gitlab ? world.gitlab : world.github;
       await world.putSecret(VALUE, secret);
-      world.addTarget({ ...SYNCED, revision: 2, lastError: 'project_deleted', ...row });
-      world.github.copies.set('DEPLOY_VALUE', VALUE);
-      deleteProjectOf('app');
+      world.addTarget({ ...SYNCED, kind, revision: 2, lastError: 'project_deleted', ...row });
+      forge.copies.set('DEPLOY_VALUE', VALUE);
+      deleteProjectOf(gitlab ? 'lab' : 'app');
 
       await run();
 
-      expect(world.github.ops()).toEqual(['remove']);
-      expect(world.github.copies.size).toBe(0);
+      expect(forge.ops()).toEqual(['remove']);
+      expect(forge.copies.size).toBe(0);
     });
   });
 

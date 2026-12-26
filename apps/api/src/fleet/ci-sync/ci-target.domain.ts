@@ -51,6 +51,16 @@ export const TEMPORARY_FAILURES: readonly CiSyncFailure[] = [
   'store_unavailable', 'provider_unreachable', 'provider_error',
 ];
 
+/**
+ * Permanent words that only a write ends in, never a removal. One on a row says nothing about whether its copy
+ * can be taken back, so the sweep still does that. A word a removal can end in does not belong here: the sweep
+ * would then try a refused removal for ever.
+ */
+export const WRITE_ONLY_FAILURES: readonly CiSyncFailure[] = [
+  'already_exists', 'value_not_maskable', 'value_too_long', 'hiding_unsupported', 'value_refused',
+  'name_reserved', 'project_deleted',
+];
+
 /** A temporary failure is told to people once it has lasted this long. */
 export const CI_SYNC_TEMPORARY_GRACE_MS = 15 * 60_000;
 /** The most failed targets one dashboard load reads. */
@@ -342,8 +352,9 @@ export interface ICiTargetRepository {
   findRepoProject(repoId: string): Promise<string | null>;
   /**
    * The targets left behind since `before`, the longest untouched first: a temporary failure that old, a
-   * removal not finished, and without a permanent failure: a target of a secret still delivered to CI that is
-   * not up to date, and a copy of a secret no longer delivered that is still koda's.
+   * removal not finished, a target of a secret still delivered to CI that is not up to date and has no permanent
+   * failure, and a copy of a secret no longer delivered that is still koda's, unless its failure is one a
+   * removal can end in.
    */
   listSweepable(before: Date, limit: number): Promise<Array<Pick<CiTarget, 'id' | 'repoId'>>>;
   /** Takes the lease until `until`; false when the row is gone or another lease has not passed at `now`. */
