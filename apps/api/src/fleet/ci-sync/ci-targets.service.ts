@@ -155,7 +155,7 @@ export class CiTargetsService {
 
   private async repoInScope(secret: Secret, projectId: string | null, repoId: string): Promise<FlowRepo> {
     const repo = await this.repos.findFlowRepo(repoId);
-    if (!repo || (projectId !== null && repo.projectId !== projectId)) throw repoNotFound();
+    if (!repo || repo.projectDeleted || (projectId !== null && repo.projectId !== projectId)) throw repoNotFound();
     if (secret.scope === 'PROJECT' && repo.projectId !== secret.projectId) throw repoNotFound();
     if (secret.scope === 'REPO' && repo.id !== secret.repoId) throw repoNotFound();
     return repo;

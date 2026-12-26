@@ -8,6 +8,7 @@ import {
   environmentLookupFor,
   nameLookupFor,
   TEMPORARY_FAILURES,
+  WRITE_ONLY_FAILURES,
   type CiCredential,
   type CiFailedTarget,
   type CiFailedTargetQuery,
@@ -99,6 +100,9 @@ export class PrismaCiTargetRepository
         AND: [
           { lastError: { not: null } },
           { OR: [{ lastError: { notIn: [...TEMPORARY_FAILURES] } }, { failingSince: { lte: temporarySince } }] },
+          // In the query, so that rows nobody is shown do not use up the limit: a deleted project's own secrets
+          // cannot be opened.
+          { OR: [{ lastError: { not: 'project_deleted' } }, { globalSecret: true }] },
           // In the query, so that rows a project may not see do not use up its limit.
           ...(projectId === null ? [] : [{
             repo: { projectId },
@@ -237,6 +241,7 @@ export class PrismaCiTargetRepository
 
   async listSweepable(before: Date, limit: number): Promise<Array<Pick<CiTarget, 'id' | 'repoId'>>> {
     const temporary = Prisma.join([...TEMPORARY_FAILURES]);
+    const writeOnly = Prisma.join([...WRITE_ONLY_FAILURES]);
     const delivered = Prisma.sql`
       (s."disabledAt" IS NULL AND s."level" = 'STANDARD' AND s."deliveries" @> '["CI_SECRET"]'::jsonb)`;
     // Raw: "up to date" compares a target's columns with each other and with its secret's.
@@ -250,15 +255,16 @@ export class PrismaCiTargetRepository
           OR t."secretId" IS NULL
           OR (
             (t."lastError" IS NULL OR t."lastError" IN (${temporary}))
-            AND (
-              (${delivered} AND (
-                t."lastError" IS NOT NULL
-                OR t."syncedRevision" IS DISTINCT FROM t."revision"
-                OR t."syncedVersion" IS DISTINCT FROM s."version"
-              ))
-              -- A copy still to be taken back. A withdrawn row is no longer marked as koda's.
-              OR (t."managed" AND NOT ${delivered})
+            AND ${delivered} AND (
+              t."lastError" IS NOT NULL
+              OR t."syncedRevision" IS DISTINCT FROM t."revision"
+              OR t."syncedVersion" IS DISTINCT FROM s."version"
             )
+          )
+          -- A copy still to be taken back. A withdrawn row is no longer marked as koda's.
+          OR (
+            t."managed" AND NOT ${delivered}
+            AND (t."lastError" IS NULL OR t."lastError" IN (${temporary}) OR t."lastError" IN (${writeOnly}))
           )
         ))
       ORDER BY t."updatedAt", t."id"

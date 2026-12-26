@@ -51,6 +51,7 @@ describe('failureKey', () => {
     expect(failureKey(target({ failure: 'token_missing', kind: 'GITLAB_PROJECT' }), false)).toBe('secrets.ci.failuresForReaders.token_missing')
     expect(failureKey(target({ failure: 'permission_missing' }), false)).toBe('secrets.ci.failuresForReaders.permission_missing.GITHUB_REPO')
     expect(failureKey(target({ failure: null }), false)).toBe('secrets.ci.failuresForReaders.unknown')
+    expect(failureKey(target({ failure: 'project_deleted' }), false)).toBe('secrets.ci.failuresForReaders.project_deleted')
     // These ask nothing of anybody.
     expect(failureKey(target({ failure: 'provider_error' }), false)).toBe('secrets.ci.failures.provider_error')
     expect(failureKey(target({ failure: 'already_exists' }), false)).toBe('secrets.ci.failures.already_exists')

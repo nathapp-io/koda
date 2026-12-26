@@ -556,6 +556,58 @@ describeDb('CI target and sync token routes (PG)', () => {
     });
   });
 
+  describe('a repo of a deleted project', () => {
+    let projectId: string;
+    let repoId: string;
+
+    beforeEach(async () => {
+      await db.secretCiTarget.deleteMany();
+      sequence += 1;
+      projectId = (await db.project.create({
+        data: { name: `Gone ${sequence}`, slug: `gone-${sequence}`, key: `G${sequence}` },
+      })).id;
+      repoId = (await db.fleetRepo.create({
+        data: {
+          projectId, provider: 'github', owner: 'acme', name: `gone-${sequence}`, defaultBranch: 'main',
+          githubInstallationId: BigInt(77), createdById: world.ids.root,
+        },
+      })).id;
+    });
+
+    const softDelete = () => db.project.update({ where: { id: projectId }, data: { deletedAt: new Date() } });
+    const rows = () => db.secretCiTarget.findMany();
+
+    it.each([
+      ['adding a target', null, {}],
+      ['taking over a row being removed', { removing: true }, {}],
+      ['replacing a copy', { lastError: 'already_exists' }, { replaceExisting: true }],
+    ])('answers the 404 of an unknown repo to %s', async (_case, row, over) => {
+      const secret = await createSecret({}, GLOBAL);
+      if (row) {
+        const target = await added(secret.id, { repoId }, GLOBAL);
+        await db.secretCiTarget.update({ where: { id: target.id }, data: row });
+      }
+      await softDelete();
+      const before = await rows();
+
+      const unknown = await add(secret.id, { repoId: 'no-such-repo', ...over }, GLOBAL);
+      const response = await add(secret.id, { repoId, ...over }, GLOBAL);
+
+      expect(unknown.status).toBe(404);
+      expect([response.status, response.body]).toEqual([404, unknown.body]);
+      expect(await rows()).toEqual(before);
+    });
+
+    it('still lists and removes a target there', async () => {
+      const secret = await createSecret({}, GLOBAL);
+      const target = await added(secret.id, { repoId }, GLOBAL);
+      await softDelete();
+
+      expect((await targetsOf(secret.id, GLOBAL)).map(({ id }) => id)).toEqual([target.id]);
+      expect((await removeTarget(secret.id, target.id, {}, GLOBAL)).status).toBe(200);
+    });
+  });
+
   describe('replacing a copy the forge already holds', () => {
     beforeEach(async () => { await db.secretCiTarget.deleteMany(); });
 

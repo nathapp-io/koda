@@ -111,6 +111,7 @@ describe('the list', () => {
     ['hiding_unsupported', 'GITLAB_PROJECT', 'GitLab 17.4 or later'],
     ['value_refused', 'GITLAB_PROJECT', 'limit of variables'],
     ['name_reserved', 'GITLAB_PROJECT', 'another name'],
+    ['project_deleted', 'GITHUB_REPO', 'no longer updates this copy. Remove this target'],
     ['something_new', 'GITHUB_REPO', 'The copy could not be updated.'],
   ])('%s on %s says what to do', async (word, kind, sentence) => {
     get.mockResolvedValue([target({ kind, state: 'failed', failure: word, failureTemporary: false, failedAt: '2026-01-04T00:00:00Z' })])

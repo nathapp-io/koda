@@ -357,16 +357,34 @@ describeDb('CI target repository (PG)', () => {
       silent.push(await row(`SILENT_${name}`, { ...synced, syncedVersion: null, secretId: id, managed: true }, at(9)));
     }
 
+    // A disable or a change of delivery whose event was lost, on a row that last failed a write for good.
+    const writeOnly = [
+      'already_exists', 'value_not_maskable', 'value_too_long', 'hiding_unsupported', 'value_refused',
+      'name_reserved', 'project_deleted',
+    ];
+    const refused = (lastError: string, id: string) => ({
+      ...synced, secretId: id, managed: true, lastError, lastErrorAt: old, failedRevision: 1,
+    });
+    for (const lastError of writeOnly) {
+      silent.push(await row(`REFUSED_${lastError}`, refused(lastError, disabled), at(9)));
+    }
+    silent.push(await row('REFUSED_NOT_DELIVERED', refused('project_deleted', notDelivered), at(9)));
+
     // Left alone.
+    // A removal can fail with these too, so they wait for a person.
+    for (const lastError of ['permission_missing', 'token_missing', 'token_invalid', 'destination_missing']) {
+      await row(`STUCK_${lastError}`, refused(lastError, disabled));
+    }
+    await row('REFUSED_RECENT', refused('name_reserved', disabled), recent);
+    await row('REFUSED_WITHDRAWN', { ...refused('name_reserved', disabled), managed: false });
+    await row('REFUSED_DELIVERED', { ...refused('value_too_long', secretId), revision: 2 });
     await row('WITHDRAWN', { secretId: disabled, managed: false });
     await row('SILENT_RECENT', { secretId: disabled, managed: true }, recent);
-    await row('SILENT_PERMANENT', {
-      secretId: disabled, managed: true, lastError: 'permission_missing', lastErrorAt: old, failedRevision: 1,
-    });
     await row('UP_TO_DATE', synced);
     await row('NEVER_RECENT', {}, recent);
     await row('OLDER_RECENT', { ...synced, revision: 2 }, recent);
     await row('PERMANENT', { lastError: 'token_invalid', lastErrorAt: old, failedRevision: 1 });
+    await row('PROJECT_DELETED', { ...synced, revision: 2, lastError: 'project_deleted', lastErrorAt: old });
     await row('PERMANENT_OLDER', { ...synced, revision: 2, lastError: 'already_exists', lastErrorAt: old });
     await row('TEMPORARY_RECENT', { ...synced, ...temporaryError, lastErrorAt: recent }, recent);
     await row('REMOVING_RECENT', { removing: true }, recent);

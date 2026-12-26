@@ -260,6 +260,8 @@ export class CiTargetReconciler {
 
   private async push(state: TargetState, secret: Secret, deadline: number): Promise<boolean> {
     const { target, repo } = state;
+    // Nothing is written for a deleted project; removals take the other path and go on.
+    if (repo.projectDeleted) throw new CiSyncError('project_deleted');
     // Checked again here: a row may hold a name that is refused when a target is added.
     if (targetNameProblem(target.kind, target.name)) throw new CiSyncError('name_reserved');
     const { value, version } = await this.readValue(target, secret, deadline);

@@ -128,6 +128,8 @@ export interface FleetRepoRecord {
 export interface FleetRepoProjectView {
   slug: string;
   name: string;
+  /** The project is soft-deleted. Absent means unknown. */
+  deleted?: boolean;
 }
 
 /**

@@ -71,6 +71,16 @@ describe('ciSyncFailureItems', () => {
     expect(ciSyncFailureItems([failed({ repoProjectId: 'p2' })], project('p2'), NOW)).toEqual([]);
   });
 
+  it.each([
+    ['a global secret', ofGlobal({ failure: 'project_deleted' }), GLOBAL, 1],
+    ['the orphan of a global secret', orphan({ globalSecret: true, failure: 'project_deleted' }), GLOBAL, 1],
+    ['a secret of the deleted project', failed({ failure: 'project_deleted' }), GLOBAL, 0],
+    ['a secret of the deleted project, in its project', failed({ failure: 'project_deleted' }), project('p1'), 0],
+    ['the orphan of such a secret', orphan({ failure: 'project_deleted' }), GLOBAL, 0],
+  ])('reports project_deleted of %s %#', (_case, row, scope, items) => {
+    expect(ciSyncFailureItems([row], scope, NOW)).toHaveLength(items);
+  });
+
   it('never shows a project a global secret, nor the orphan of one', () => {
     for (const row of [ofGlobal(), orphan({ globalSecret: true })]) {
       expect(ciSyncFailureItems([row], project('p1'), NOW)).toEqual([]);

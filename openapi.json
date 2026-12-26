@@ -33253,6 +33253,7 @@
               "hiding_unsupported",
               "value_refused",
               "name_reserved",
+              "project_deleted",
               "token_scope_missing"
             ],
             "type": "string",
@@ -39209,6 +39210,7 @@
               "hiding_unsupported",
               "value_refused",
               "name_reserved",
+              "project_deleted",
               "token_scope_missing"
             ],
             "type": "string",

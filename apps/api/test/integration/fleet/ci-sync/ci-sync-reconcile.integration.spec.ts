@@ -381,6 +381,130 @@ describeDb('CI sync reconcile (PG)', () => {
     expect(await second).toMatchObject({ revision: 2 });
   });
 
+  describe('a repo whose project is deleted', () => {
+    const secrets = () => asTestActor(app.get(SecretsService), { type: 'USER', id: world.ids.root });
+
+    const repoOf = async (name: string) => {
+      sequence += 1;
+      const project = await db.project.create({
+        data: { name: `Gone ${sequence}`, slug: `gone-${sequence}`, key: `G${sequence}` },
+      });
+      const repo = await db.fleetRepo.create({
+        data: {
+          projectId: project.id, provider: 'github', owner: 'acme', name: `${name}-${sequence}`,
+          defaultBranch: 'main', githubInstallationId: BigInt(7), createdById: world.ids.root,
+        },
+      });
+      return { id: repo.id, projectId: project.id, path: `/repos/acme/${repo.name}/actions/secrets` };
+    };
+    const softDelete = (projectId: string) =>
+      db.project.update({ where: { id: projectId }, data: { deletedAt: new Date() } });
+    const forgeAt = (path: string, name: string) => {
+      const url = `${path}/${name}`;
+      forge.routes.set(`GET ${path}/public-key`, () => ({
+        status: 200,
+        body: { key_id: 'key-1', key: sodium.to_base64(keys.publicKey, sodium.base64_variants.ORIGINAL) },
+      }));
+      forge.routes.set(`PUT ${url}`, () => { copies.add(url); return { status: 201 }; });
+      forge.routes.set(`GET ${url}`, () => (copies.has(url)
+        ? { status: 200, body: { name, updated_at: '2027-01-02T03:04:05Z' } }
+        : { status: 404 }));
+      forge.routes.set(`DELETE ${url}`, () => { copies.delete(url); return { status: 204 }; });
+    };
+    const requestsAt = (url: string) => forge.requests.filter((r) => r.path === url).map((r) => r.method);
+
+    /** A GLOBAL secret with one target in a live project's repo and one in another, both written. */
+    const twoCopies = async () => {
+      sequence += 1;
+      const name = `SPREAD_VALUE_${sequence}`;
+      const live = await repoOf('live');
+      const gone = await repoOf('gone');
+      const secret = await secrets().createGlobal(world.ids.root, {
+        name, level: 'STANDARD', value: VALUE, deliveries: ['CI_SECRET'],
+      });
+      const add = async (repo: typeof live) => {
+        forgeAt(repo.path, name);
+        const { id } = await db.secretCiTarget.create({
+          data: {
+            secretId: secret.id, repoId: repo.id, kind: 'GITHUB_REPO', name, nameLookup: name,
+            createdById: world.ids.root, globalSecret: true,
+          },
+        });
+        await system(() => tx().run(() => app.get(CiTargetQueue).enqueue([{ id, repoId: repo.id }])));
+        return { id, url: `${repo.path}/${name}`, projectId: repo.projectId };
+      };
+      const targets = { secretId: secret.id, live: await add(live), gone: await add(gone) };
+      await relay();
+      await relay();
+      expect([copies.has(targets.live.url), copies.has(targets.gone.url)]).toEqual([true, true]);
+      return targets;
+    };
+    const change = (secretId: string, patch: { value?: string; disabled?: boolean }) =>
+      secrets().updateGlobal(world.ids.root, secretId, patch);
+
+    it('writes a rotation to the live project only, flags the other once and never queues it again', async () => {
+      const { secretId, live, gone } = await twoCopies();
+      await softDelete(gone.projectId);
+      const before = requestsAt(gone.url);
+
+      await change(secretId, { value: ROTATED });
+      await relay();
+      await relay();
+
+      expect(requestsAt(live.url).filter((method) => method === 'PUT')).toHaveLength(2);
+      expect(requestsAt(gone.url)).toEqual(before);
+      expect(await targetRow(live.id)).toMatchObject({ syncedVersion: 2, lastError: null });
+      expect(await targetRow(gone.id)).toMatchObject({
+        lastError: 'project_deleted', managed: true, syncedVersion: 1, syncedRevision: 1, leaseUntil: null,
+      });
+      expect((await activityOf(secretId)).filter((row) => row.action === 'secret.sync_failed')).toHaveLength(1);
+      const queued = (await eventsOf(gone.id)).length;
+      await app.get(CiSyncSweeper).sweep(new Date(Date.now() + ELEVEN_MINUTES));
+      expect(await eventsOf(gone.id)).toHaveLength(queued);
+    });
+
+    it('leaves a copy that is up to date as it is', async () => {
+      const { gone } = await twoCopies();
+      await softDelete(gone.projectId);
+      const before = requestsAt(gone.url);
+
+      await system(() => app.get(CiTargetReconciler).reconcile(gone.id));
+
+      expect(requestsAt(gone.url)).toEqual(before);
+      expect(await targetRow(gone.id)).toMatchObject({ lastError: null, syncedVersion: 1 });
+    });
+
+    it.each([
+      ['disabling', (id: string) => change(id, { disabled: true })],
+      ['deleting', (id: string) => secrets().removeGlobal(world.ids.root, id)],
+    ])('removes the copy there on %s the global secret', async (_case, withdraw) => {
+      const { secretId, gone } = await twoCopies();
+      await softDelete(gone.projectId);
+
+      await withdraw(secretId);
+      await relay();
+      await relay();
+
+      expect(copies.has(gone.url)).toBe(false);
+    });
+
+    it('stops retrying once the project is deleted between two attempts', async () => {
+      const { secretId, gone } = await twoCopies();
+      await change(secretId, { value: ROTATED });
+      bao.setMode('locked');
+      const reconcile = () => system(() => app.get(CiTargetReconciler).reconcile(gone.id));
+      await expect(reconcile()).rejects.toThrow('store_unavailable');
+      await softDelete(gone.projectId);
+      bao.setMode('ok');
+      const before = requestsAt(gone.url);
+
+      await reconcile();
+
+      expect(requestsAt(gone.url)).toEqual(before);
+      expect(await targetRow(gone.id)).toMatchObject({ lastError: 'project_deleted' });
+    });
+  });
+
   it('keeps no value and no token in logs, outbox, targets, activity or audit', async () => {
     const [events, targets, activity, audit] = await Promise.all([
       db.outboxEvent.findMany(), db.secretCiTarget.findMany(), db.fleetActivity.findMany(), db.auditEntry.findMany(),

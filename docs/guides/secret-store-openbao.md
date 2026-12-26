@@ -602,8 +602,18 @@ On GitLab, a removal counts as done only if koda can see that the variable is go
 project, the target stays and reports that the destination does not exist.
 
 **Removing a repository from koda, or deleting a project, leaves the copies on the forge.** To remove them, remove the
-targets first and wait until they have left the list. Only then remove the repository. A deleted project's secrets and targets can no longer be reached through koda, but
-an instance-wide secret's copies in that project's repositories are still kept up to date.
+targets first and wait until they have left the list. Only then remove the repository. A deleted project's own secrets,
+and their targets, can no longer be reached through koda, and koda no longer writes any copy into its repositories,
+also not an instance-wide secret's: after a rotation the copy there still holds the older value. No target can be added
+for such a repository.
+
+An instance-wide secret's target there then fails with the reason that the repository's project was deleted, the next
+time koda would have written it. A copy that was already up to date is not flagged until then. Remove the target; koda
+can delete its copy while doing so. Disabling or deleting the secret still removes the copies there too.
+
+A GitLab copy can be removed only with the repository's CI sync token, which can no longer be replaced once the project
+is deleted. If the token no longer works, delete the variable in GitLab, then remove the target and choose **Stop
+tracking**.
 
 ### Failures and retries
 
