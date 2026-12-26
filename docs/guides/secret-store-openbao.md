@@ -511,6 +511,15 @@ cannot be moved to a narrower scope that leaves a target outside it. A secret ha
 destination belongs to one secret. The name on the forge is the secret's name unless you give another. GitHub refuses a
 name that starts with `GITHUB_`.
 
+GitLab puts every project variable into the environment of each CI job that may read it, so a name alone can change
+how a job runs. koda therefore refuses some names for a GitLab target, in any case of letters: names that steer the
+loader or the shell (`PATH`, `LD_*`, `BASH_ENV`), GitLab's own (`CI`, `CI_*`), names that make a language runtime or
+build tool load code or change its settings (`NODE_OPTIONS`, `PYTHON*`, `NPM_CONFIG_*`), names that redirect git, SSH,
+network traffic or certificate trust (`GIT_SSH_COMMAND`, `HTTPS_PROXY`, `SSL_CERT_FILE`), and names of programs that
+other tools start (`PAGER`, `EDITOR`). Give the target another name. This is not every variable that some tool reads: a
+value is only as trusted as the people who may change the project's secrets. GitHub gives a workflow a secret only when
+the workflow asks for it by name, so these names are not refused there.
+
 ### Access for GitHub
 
 Add these repository permissions to the GitHub App. Both are optional: add only what you use.

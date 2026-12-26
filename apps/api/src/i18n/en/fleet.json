@@ -52,6 +52,7 @@
     "duplicate": { "409": "A secret with this name already exists at this scope" },
     "notFound": { "404": "Secret not found" },
     "validation": { "-2": "{property} is not valid for a secret" },
+    "targetNameReserved": { "-2": "This {property} can change how CI jobs run; give another name for the target" },
     "levelUnbound": { "503": "No secret store is bound to this level" },
     "storeUnavailable": { "503": "The secret store is unavailable" },
     "conflict": { "409": "The secret changed while it was being updated" },

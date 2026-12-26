@@ -5,7 +5,8 @@ import { webFile } from '../helpers/mount-sfc'
 import { CI_SYNC_FAILURES, ciFailureReasonKey, failureKey } from '../../lib/ci-targets'
 import type { CiTargetKind } from '../../lib/ci-targets'
 import { DELIVERY_KEYS } from '../../lib/secrets'
-import { DESTINATION_TAKEN, REPO_NOT_FOUND } from '../../lib/secret-errors'
+import { ciTargetFormError, DESTINATION_TAKEN, REPO_NOT_FOUND } from '../../lib/secret-errors'
+import { ApiError } from '../../composables/useApi'
 
 const locale = (name: string) => JSON.parse(readFileSync(webFile('i18n', 'locales', `${name}.json`), 'utf8'))
 
@@ -26,6 +27,12 @@ describe('the API answers the web places beside a field', () => {
   test('are the API\'s own words, in both languages', () => {
     expect(DESTINATION_TAKEN).toEqual([api('en').secrets.targetTaken['409'], api('zh').secrets.targetTaken['409']])
     expect(REPO_NOT_FOUND).toEqual([api('en').repos['404'], api('zh').repos['404']])
+  })
+
+  test.each(['en', 'zh'])('%s refusal of a name that changes how CI jobs run belongs to the name', (name) => {
+    const message = api(name).secrets.targetNameReserved['-2'].replace('{property}', 'name')
+    const refusal = new ApiError(-2, message, undefined, 400)
+    expect(ciTargetFormError(refusal, (key) => key)).toEqual({ field: 'name', message })
   })
 })
 

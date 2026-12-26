@@ -5368,6 +5368,7 @@
         "value_not_maskable": "GitLab 无法屏蔽此值。它至少需要 8 个字符，且不能含空格或换行。此前复制到那里的值仍然保留。需由可更改此机密的人员轮换为符合要求的值。",
         "value_too_long": "此值对 {forge} 来说过长。此前复制到那里的值仍然保留。需由可更改此机密的人员轮换为更短的值。",
         "value_refused": "GitLab 未接受此变量。可能是 GitLab 无法接受其值，也可能是项目的变量数量已达上限。需由可更改此机密的人员检查这两项并同步。",
+        "name_reserved": "此名称可能改变 CI 作业的运行方式，因此 koda 不会以此名称写入 {forge} 变量。此前复制到该处的值仍然保留。需由可更改此机密的人员移除此目标，并使用其他名称重新添加。",
         "unknown": "无法更新副本。需由可更改此机密的人员重新同步。"
       },
       "keepsTrying": "Koda 会继续重试。",
@@ -5390,6 +5391,7 @@
         "value_not_maskable": "GitLab 无法屏蔽此值。它至少需要 8 个字符，且不能含空格或换行。此前复制到那里的值仍然保留。请轮换为符合要求的值。",
         "value_too_long": "此值对 {forge} 来说过长。此前复制到那里的值仍然保留。请轮换为更短的值。",
         "value_refused": "GitLab 未接受此变量。可能是 GitLab 无法接受其值，也可能是项目的变量数量已达上限。请检查这两项，然后立即同步。",
+        "name_reserved": "此名称可能改变 CI 作业的运行方式，因此 koda 不会以此名称写入 {forge} 变量。此前复制到该处的值仍然保留。请移除此目标，并使用其他名称重新添加。",
         "hiding_unsupported": "此 GitLab 无法隐藏变量。需要 GitLab 17.4 或更高版本。",
         "unknown": "无法更新副本。请点击“立即同步”重试。",
         "token_scope_missing": "GitLab 同步令牌没有 api 范围。请用此处的 CI 同步令牌按钮保存具有该范围的令牌，然后点击“立即同步”。"
@@ -5542,6 +5544,7 @@
         "value_not_maskable": "GitLab 无法屏蔽此值",
         "value_too_long": "值过长",
         "value_refused": "GitLab 未接受此变量",
+        "name_reserved": "该名称可能改变 CI 作业的运行方式",
         "hiding_unsupported": "GitLab 无法隐藏变量",
         "unknown": "原因未知",
         "token_scope_missing": "CI 同步令牌没有 api 范围"

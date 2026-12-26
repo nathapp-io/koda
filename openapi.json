@@ -33252,6 +33252,7 @@
               "value_too_long",
               "hiding_unsupported",
               "value_refused",
+              "name_reserved",
               "token_scope_missing"
             ],
             "type": "string",
@@ -39207,6 +39208,7 @@
               "value_too_long",
               "hiding_unsupported",
               "value_refused",
+              "name_reserved",
               "token_scope_missing"
             ],
             "type": "string",

@@ -165,8 +165,9 @@ export class CiTargetsService {
   private wantedOf(secret: Secret, repo: FlowRepo, body: CreateCiTargetFieldsDto): WantedTarget {
     const { kind, environment, name = secret.name, replaceExisting = false } = body;
     if ((kind === 'GITLAB_PROJECT') !== (repo.provider === 'gitlab')) throw this.validationError('kind');
-    if (jobVariableNameProblem(name) === 'shape' || targetNameProblem(kind, name) !== null) {
-      throw this.validationError('name');
+    if (jobVariableNameProblem(name) === 'shape') throw this.validationError('name');
+    if (targetNameProblem(kind, name) !== null) {
+      throw this.validationError('name', kind === 'GITLAB_PROJECT' ? 'targetNameReserved' : 'validation');
     }
     return {
       repoId: repo.id, kind, name, replaceExisting,
@@ -277,7 +278,10 @@ export class CiTargetsService {
     return new NotFoundAppException({}, 'fleet.secrets.targetNotFound');
   }
 
-  private validationError(field: string): ValidationAppException {
-    return new ValidationAppException({ [field]: 'invalid', property: field }, 'fleet.secrets.validation');
+  private validationError(
+    field: string,
+    message: 'validation' | 'targetNameReserved' = 'validation',
+  ): ValidationAppException {
+    return new ValidationAppException({ [field]: 'invalid', property: field }, `fleet.secrets.${message}`);
   }
 }

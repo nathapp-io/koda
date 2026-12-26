@@ -376,6 +376,19 @@ describeDb('CI target and sync token routes (PG)', () => {
       expect(await db.secretCiTarget.count()).toBe(0);
     });
 
+    it.each([
+      ['a given name', {}, { name: 'node_options' }],
+      ['the secret\'s own name', { name: 'NODE_OPTIONS' }, {}],
+    ])('refuses on GitLab a name that changes how CI jobs run: %s', async (_label, own, over) => {
+      const secret = await createSecret(own);
+
+      const response = await add(secret.id, { repoId: gitlabRepoId, kind: 'GITLAB_PROJECT', ...over });
+
+      expect([response.status, response.body.message])
+        .toEqual([400, message(['secrets', 'targetNameReserved', '-2']).replace('{property}', 'name')]);
+      expect(await db.secretCiTarget.count()).toBe(0);
+    });
+
     it('refuses a GitHub kind on a GitLab repo', async () => {
       const secret = await createSecret();
 

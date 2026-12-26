@@ -38,6 +38,8 @@ export const CI_SYNC_FAILURES = [
   'already_exists', 'value_not_maskable', 'value_too_long', 'hiding_unsupported',
   // GitLab refused a write and did not say why
   'value_refused',
+  // the name can change how CI jobs run, so nothing is written under it
+  'name_reserved',
   // answered only when a GitLab sync token is saved, never by a sync
   'token_scope_missing',
 ] as const;
@@ -56,10 +58,40 @@ export function isTemporary(failure: CiSyncFailure): boolean {
   return TEMPORARY_FAILURES.includes(failure);
 }
 
-/** GitHub refuses a secret whose name starts with `GITHUB_`, in any case. */
+const GITLAB_RESERVED_PREFIXES = [
+  'LD_', 'DYLD_', 'BASH_FUNC_', 'CI_', 'NPM_CONFIG_', 'PYTHON', 'GIT_CONFIG', 'OPENSSL_',
+] as const;
+
+const GITLAB_RESERVED_NAMES: ReadonlySet<string> = new Set([
+  // loader and shell
+  'CI', 'PATH', 'HOME', 'SHELL', 'IFS', 'ENV', 'BASH_ENV', 'SHELLOPTS', 'BASHOPTS', 'PS4', 'PROMPT_COMMAND',
+  'ZDOTDIR', 'GCONV_PATH', 'HOSTALIASES',
+  // runtimes and build tools
+  'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED', 'PERL5OPT', 'PERL5LIB',
+  'PERLLIB', 'PERL5DB', 'RUBYOPT', 'RUBYLIB', 'BUNDLE_GEMFILE', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS',
+  '_JAVA_OPTIONS', 'CLASSPATH', 'MAVEN_OPTS', 'GRADLE_OPTS', 'GOFLAGS', 'RUSTFLAGS', 'RUSTC_WRAPPER',
+  // git and ssh
+  'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'GIT_EXEC_PATH', 'GIT_PROXY_COMMAND', 'GIT_EXTERNAL_DIFF',
+  'GIT_EDITOR', 'GIT_PAGER', 'GIT_TEMPLATE_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'SSH_ASKPASS', 'SSH_AUTH_SOCK',
+  // network and trust
+  'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE',
+  'CURL_CA_BUNDLE', 'CURL_HOME', 'WGETRC', 'NETRC', 'DOCKER_HOST',
+  // programs other tools start
+  'PAGER', 'EDITOR', 'VISUAL', 'LESSOPEN', 'LESSCLOSE',
+]);
+
+/**
+ * Names koda does not write, compared in upper case. GitHub refuses a secret whose name starts with `GITHUB_`.
+ * GitLab puts every variable into the environment of each job that may read it, so some names change how the job
+ * runs. That list is not every variable some tool reads: a value is only as trusted as the people who may change
+ * the project's secrets.
+ */
 export function targetNameProblem(kind: CiTargetKind, name: string): 'reserved' | null {
-  if (kind === 'GITLAB_PROJECT') return null;
-  return name.toUpperCase().startsWith('GITHUB_') ? 'reserved' : null;
+  const upper = name.toUpperCase();
+  if (kind !== 'GITLAB_PROJECT') return upper.startsWith('GITHUB_') ? 'reserved' : null;
+  const reserved = GITLAB_RESERVED_NAMES.has(upper)
+    || GITLAB_RESERVED_PREFIXES.some((prefix) => upper.startsWith(prefix));
+  return reserved ? 'reserved' : null;
 }
 
 /** GitHub secret names are case-insensitive; GitLab variable keys are not. */

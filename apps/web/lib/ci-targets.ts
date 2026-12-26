@@ -12,6 +12,7 @@ export const CI_SYNC_FAILURES = [
   'store_unavailable', 'provider_unreachable', 'provider_error',
   'permission_missing', 'token_missing', 'token_invalid', 'destination_missing',
   'already_exists', 'value_not_maskable', 'value_too_long', 'hiding_unsupported', 'value_refused',
+  'name_reserved',
   // Answered only when a sync token is saved; no copy carries it.
   'token_scope_missing',
 ] as const
@@ -66,6 +67,7 @@ export function forgeOf(kind: CiTargetKind): 'GitHub' | 'GitLab' {
 const ASKS_FOR_ACTION: readonly CiSyncFailure[] = [
   'permission_missing', 'token_missing', 'token_invalid', 'token_scope_missing', 'destination_missing',
   'value_not_maskable', 'value_too_long', 'value_refused',
+  'name_reserved',
 ]
 
 /**

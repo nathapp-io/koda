@@ -15,6 +15,7 @@ import {
   isTemporary,
   isUpToDate,
   recordProjectOf,
+  targetNameProblem,
   type CiDestination,
   type CiSyncFailure,
   type CiTarget,
@@ -259,6 +260,8 @@ export class CiTargetReconciler {
 
   private async push(state: TargetState, secret: Secret, deadline: number): Promise<boolean> {
     const { target, repo } = state;
+    // Checked again here: a row may hold a name that is refused when a target is added.
+    if (targetNameProblem(target.kind, target.name)) throw new CiSyncError('name_reserved');
     const { value, version } = await this.readValue(target, secret, deadline);
     // Checked before the copy is marked as koda's: a value the forge cannot take must not claim a name.
     const problem = forgeValueProblem(target.kind, value);

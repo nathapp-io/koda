@@ -244,6 +244,41 @@ describe('CiTargetReconciler', () => {
     });
   });
 
+  describe('a name that changes how CI jobs run', () => {
+    const named = (patch: Partial<CiTarget> = {}) =>
+      world.addTarget({ kind: 'GITLAB_PROJECT', name: 'NODE_OPTIONS', ...patch });
+
+    it('is a permanent failure with no forge call and nothing written', async () => {
+      named();
+
+      await run();
+
+      expect(world.gitlab.calls).toEqual([]);
+      expect(targetRow()).toMatchObject({ lastError: 'name_reserved', managed: false, syncedRevision: null });
+    });
+
+    it('leaves a copy koda already wrote as it is', async () => {
+      named({ ...SYNCED, revision: 2 });
+      world.gitlab.copies.set('NODE_OPTIONS', 'an-earlier-value');
+
+      await run();
+
+      expect(world.gitlab.calls).toEqual([]);
+      expect(targetRow()).toMatchObject({ lastError: 'name_reserved', ...SYNCED, revision: 2 });
+      expect(world.gitlab.copies.get('NODE_OPTIONS')).toBe('an-earlier-value');
+    });
+
+    it('does not block a removal', async () => {
+      named({ ...SYNCED, revision: 2, removing: true });
+      world.gitlab.copies.set('NODE_OPTIONS', 'an-earlier-value');
+
+      await run();
+
+      expect(world.gitlab.ops()).toEqual(['remove']);
+      expect(world.target()).toBeNull();
+    });
+  });
+
   describe('consent to replace', () => {
     it('is spent by a GitHub put that was sent and timed out', async () => {
       world.addTarget({ replaceExisting: true });

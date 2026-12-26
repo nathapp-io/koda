@@ -5369,6 +5369,7 @@
         "value_not_maskable": "GitLab cannot mask this value. It needs at least 8 characters and no spaces or line breaks. Any value copied there earlier is still there. Someone who can change this secret must rotate to a value that fits.",
         "value_too_long": "The value is too long for {forge}. Any value copied there earlier is still there. Someone who can change this secret must rotate to a shorter one.",
         "value_refused": "GitLab did not accept the variable. Its value may be one GitLab cannot take, or the project may have reached its limit of variables. Someone who can change this secret must check both, and sync.",
+        "name_reserved": "koda does not write a {forge} variable with this name, because it can change how CI jobs run. Any value copied there earlier is still there. Someone who can change this secret must remove this target and add it again with another name.",
         "unknown": "The copy could not be updated. Someone who can change this secret must sync it again."
       },
       "keepsTrying": "Koda keeps trying.",
@@ -5391,6 +5392,7 @@
         "value_not_maskable": "GitLab cannot mask this value. It needs at least 8 characters and no spaces or line breaks. Any value copied there earlier is still there. Rotate to a value that fits.",
         "value_too_long": "The value is too long for {forge}. Any value copied there earlier is still there. Rotate to a shorter one.",
         "value_refused": "GitLab did not accept the variable. Its value may be one GitLab cannot take, or the project may have reached its limit of variables. Check both, then Sync now.",
+        "name_reserved": "koda does not write a {forge} variable with this name, because it can change how CI jobs run. Any value copied there earlier is still there. Remove this target and add it again with another name.",
         "hiding_unsupported": "This GitLab cannot hide variables. GitLab 17.4 or later is needed.",
         "unknown": "The copy could not be updated. Try Sync now.",
         "token_scope_missing": "The GitLab sync token does not have the api scope. Save one that does with the CI sync token button here, then Sync now."
@@ -5543,6 +5545,7 @@
         "value_not_maskable": "GitLab cannot mask the value",
         "value_too_long": "the value is too long",
         "value_refused": "GitLab did not accept the variable",
+        "name_reserved": "the name can change how CI jobs run",
         "hiding_unsupported": "GitLab cannot hide variables",
         "unknown": "the reason is not known",
         "token_scope_missing": "the CI sync token does not have the api scope"

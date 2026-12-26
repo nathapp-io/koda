@@ -52,6 +52,7 @@
     "duplicate": { "409": "该范围内已存在同名机密" },
     "notFound": { "404": "未找到机密" },
     "validation": { "-2": "机密的 {property} 无效" },
+    "targetNameReserved": { "-2": "字段 {property} 填写的名称可能改变 CI 作业的运行方式，请为该目标另设名称" },
     "levelUnbound": { "503": "该级别未绑定任何机密存储" },
     "storeUnavailable": { "503": "机密存储不可用" },
     "conflict": { "409": "更新期间机密已被更改" },

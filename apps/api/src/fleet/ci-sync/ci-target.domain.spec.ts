@@ -22,6 +22,7 @@ describe('isTemporary', () => {
     ['value_not_maskable', false],
     ['value_too_long', false],
     ['value_refused', false],
+    ['name_reserved', false],
     ['hiding_unsupported', false],
   ] satisfies Array<[CiSyncFailure, boolean]>)('%s -> %s', (failure, expected) => {
     expect(isTemporary(failure)).toBe(expected);
@@ -39,6 +40,48 @@ describe('targetNameProblem', () => {
     ['GITLAB_PROJECT', 'GITHUB_TOKEN', null],
   ] satisfies Array<[CiTargetKind, string, 'reserved' | null]>)('%s %s -> %s', (kind, name, expected) => {
     expect(targetNameProblem(kind, name)).toBe(expected);
+  });
+});
+
+describe('targetNameProblem on GitLab', () => {
+  it.each([
+    'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'BASH_FUNC_DEPLOY', 'CI_JOB_TOKEN', 'NPM_CONFIG_REGISTRY', 'PYTHONPATH',
+    'GIT_CONFIG_GLOBAL', 'OPENSSL_CONF',
+  ])('refuses %s by its prefix, in either case', (name) => {
+    expect(targetNameProblem('GITLAB_PROJECT', name)).toBe('reserved');
+    expect(targetNameProblem('GITLAB_PROJECT', name.toLowerCase())).toBe('reserved');
+  });
+
+  it.each([
+    // loader and shell
+    'CI', 'PATH', 'HOME', 'SHELL', 'IFS', 'ENV', 'BASH_ENV', 'SHELLOPTS', 'BASHOPTS', 'PS4', 'PROMPT_COMMAND',
+    'ZDOTDIR', 'GCONV_PATH', 'HOSTALIASES',
+    // runtimes and build tools
+    'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED', 'PERL5OPT', 'PERL5LIB',
+    'PERLLIB', 'PERL5DB', 'RUBYOPT', 'RUBYLIB', 'BUNDLE_GEMFILE', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS',
+    '_JAVA_OPTIONS', 'CLASSPATH', 'MAVEN_OPTS', 'GRADLE_OPTS', 'GOFLAGS', 'RUSTFLAGS', 'RUSTC_WRAPPER',
+    // git and ssh
+    'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'GIT_EXEC_PATH', 'GIT_PROXY_COMMAND', 'GIT_EXTERNAL_DIFF',
+    'GIT_EDITOR', 'GIT_PAGER', 'GIT_TEMPLATE_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'SSH_ASKPASS', 'SSH_AUTH_SOCK',
+    // network and trust
+    'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE',
+    'CURL_CA_BUNDLE', 'CURL_HOME', 'WGETRC', 'NETRC', 'DOCKER_HOST',
+    // programs other tools start
+    'PAGER', 'EDITOR', 'VISUAL', 'LESSOPEN', 'LESSCLOSE',
+  ])('refuses %s, in either case', (name) => {
+    expect(targetNameProblem('GITLAB_PROJECT', name)).toBe('reserved');
+    expect(targetNameProblem('GITLAB_PROJECT', name.toLowerCase())).toBe('reserved');
+  });
+
+  it.each([
+    'KUBECONFIG', 'GITLAB_TOKEN', 'DOCKER_AUTH_CONFIG', 'PIP_INDEX_URL', 'GIT_TOKEN', 'DEPLOY_VALUE', 'CIRCLE_VALUE',
+    'MY_PATH', 'PATH_TO_APP', 'NODE_AUTH_TOKEN',
+  ])('allows %s', (name) => {
+    expect(targetNameProblem('GITLAB_PROJECT', name)).toBeNull();
+  });
+
+  it.each(['GITHUB_REPO', 'GITHUB_ENVIRONMENT'] satisfies CiTargetKind[])('%s accepts NODE_OPTIONS', (kind) => {
+    expect(targetNameProblem(kind, 'NODE_OPTIONS')).toBeNull();
   });
 });
 

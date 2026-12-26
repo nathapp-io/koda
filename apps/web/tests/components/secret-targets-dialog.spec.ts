@@ -110,6 +110,7 @@ describe('the list', () => {
     ['value_too_long', 'GITLAB_PROJECT', 'too long for GitLab'],
     ['hiding_unsupported', 'GITLAB_PROJECT', 'GitLab 17.4 or later'],
     ['value_refused', 'GITLAB_PROJECT', 'limit of variables'],
+    ['name_reserved', 'GITLAB_PROJECT', 'another name'],
     ['something_new', 'GITHUB_REPO', 'The copy could not be updated.'],
   ])('%s on %s says what to do', async (word, kind, sentence) => {
     get.mockResolvedValue([target({ kind, state: 'failed', failure: word, failureTemporary: false, failedAt: '2026-01-04T00:00:00Z' })])
@@ -318,6 +319,7 @@ describe('the add form', () => {
     ['a secret not deliverable', failure(409, 'Only a STANDARD secret with the CI secret delivery can have CI targets'), 'ci-target-form-error'],
     ['a secret that is gone', failure(404, 'Secret not found'), 'ci-target-form-error'],
     ['a field named by the message', failure(400, 'environment is not valid for a secret', -2), 'ci-target-error-environment'],
+    ['a name that changes how CI jobs run', failure(400, 'This name can change how CI jobs run; give the target another name', -2), 'ci-target-error-name'],
     ['a field refused by the pipe', failure(422, 'bad', -2, { name: ['name must be a string'] }), 'ci-target-error-name'],
     ['anything else', failure(422, 'The GitLab token could not be used'), 'ci-target-form-error'],
   ])('%s is shown where it belongs and keeps what was typed', async (_name, err, id) => {

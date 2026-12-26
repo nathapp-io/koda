@@ -62,6 +62,7 @@ const CI_FAILURE_WORDS: Readonly<Record<NonNullable<AttentionItemDto['failure']>
   value_too_long: 'the value is too long',
   hiding_unsupported: 'GitLab cannot hide variables',
   value_refused: 'GitLab did not accept the variable',
+  name_reserved: 'the name can change how CI jobs run',
   token_scope_missing: 'the CI sync token does not have the api scope',
 };
 
