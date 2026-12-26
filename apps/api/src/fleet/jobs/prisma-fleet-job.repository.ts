@@ -13,7 +13,7 @@ import { FLEET_ASK_KEYS } from '../approvals/domain/approval.domain';
 import { ACTIVE_STATES, RUNNER_HELD_STATES } from './job-state';
 import { findAttentionFailureIds } from './attention-failures.query';
 import type { ThreadAssign, ThreadBackend, ThreadMode } from '../common/thread-jobs';
-import type { ThreadVariableFacts } from '../common/thread-variables';
+import type { ThreadVariableScope } from '../common/thread-variables';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
 import { readPublishMockSource } from '../mocks/publish-mock-source.query';
 import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
@@ -671,15 +671,16 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     return { projectId, repoId: kind === 'REPO' ? repoId : null };
   }
 
-  async findThreadVariableScope(jobId: string): Promise<(ThreadVariableFacts & { projectId: string; repoId: string | null }) | null> {
+  async findThreadVariableScope(jobId: string): Promise<ThreadVariableScope | null> {
     const turn = await this.db.fleetThreadTurn.findUnique({
       where: { jobId },
-      select: { action: true, thread: { select: { projectId: true, kind: true, repoId: true, mode: true, backend: true } } },
+      select: { action: true, thread: { select: { status: true, projectId: true, kind: true, repoId: true, mode: true, backend: true } } },
     });
     if (!turn) return null;
-    const { projectId, kind, repoId, mode, backend } = turn.thread;
+    const { status, projectId, kind, repoId, mode, backend } = turn.thread;
     // Kind and mode are passed as stored: an unknown one is not eligible.
     return {
+      active: status === 'ACTIVE',
       action: turn.action,
       kind: kind as ChatThreadKind,
       mode: mode as ThreadMode,

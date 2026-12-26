@@ -164,7 +164,7 @@ describe('JobVariableGranter', () => {
   });
 
   describe('a thread job', () => {
-    const threadScope = { action: 'SESSION', kind: 'REPO', mode: 'ask', backendKind: 'native', projectId: 'p1', repoId: 'r1' } as const;
+    const threadScope = { active: true, action: 'SESSION', kind: 'REPO', mode: 'ask', backendKind: 'native', projectId: 'p1', repoId: 'r1' } as const;
     const threadJob = record({ command: FleetJobKind.THREAD, repoId: 'job-row-repo' });
     const threadHarness = (...answers: unknown[]) => {
       const h = harness([threadJob]);
@@ -187,6 +187,19 @@ describe('JobVariableGranter', () => {
       await h.ask();
 
       expect(h.reader.resolve).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', repoId: null });
+    });
+
+    // Not `not_eligible`: a runner reads that as "no variables" and would open the session.
+    it('refuses an archived thread as not active, before any value is read', async () => {
+      const h = threadHarness({ ...threadScope, active: false });
+      expect(await h.ask()).toEqual({ ...nothing, jobVariableErrors: [{ jobId: 'j1', reason: 'job_not_active' }] });
+      expect(h.reader.resolve).not.toHaveBeenCalled();
+    });
+
+    it('gives nothing to a thread archived while its values were read', async () => {
+      const h = threadHarness(threadScope, { ...threadScope, active: false });
+      expect(await h.ask()).toEqual({ ...nothing, jobVariableErrors: [{ jobId: 'j1', reason: 'job_not_active' }] });
+      expect(h.recorder.record).not.toHaveBeenCalled();
     });
 
     it.each([[{ ...threadScope, mode: 'read' }], [{ ...threadScope, backendKind: 'acp' }], [null]])(

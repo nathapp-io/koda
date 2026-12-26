@@ -106,7 +106,7 @@ export class JobVariableGranter {
 
   /**
    * The scope a job whose lease holds is given variables from, or why it may not be. Called under the job's lock. A
-   * thread's mode changes on its own row, which that lock does not cover, so it is asked again before every hand-out.
+   * thread's mode and status change on its own row, which that lock does not cover, so it is asked again before every hand-out.
    */
   private async eligibilityOf(job: FleetJobRecord, runnerEnabled: boolean): Promise<Eligibility> {
     if (!(RUNNER_HELD_STATES as readonly string[]).includes(job.state) || job.cancelRequestedAt || !runnerEnabled) {
@@ -122,6 +122,8 @@ export class JobVariableGranter {
   private async threadEligibilityOf(jobId: string): Promise<Eligibility> {
     const thread = await this.repo.findThreadVariableScope(jobId);
     if (!thread || !threadTakesVariables(thread)) return { reason: 'not_eligible' };
+    // Refused rather than answered with nothing, so the runner does not open a session on an archived thread.
+    if (!thread.active) return { reason: 'job_not_active' };
     return { scope: { projectId: thread.projectId, repoId: thread.repoId } };
   }
 

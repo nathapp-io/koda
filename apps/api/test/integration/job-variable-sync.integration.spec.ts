@@ -65,7 +65,7 @@ describeIntegration('job variable sync hand-out (PG)', () => {
     sequence += 1;
     const seed = await seedThreadJobFor(prisma, world, runner, { kind, feature: `variables-thread-${sequence}` });
     await prisma.chatThread.update({ where: { id: seed.threadId }, data: { mode } });
-    return { id: seed.jobId, leaseEpoch: 1 };
+    return { id: seed.jobId, leaseEpoch: 1, threadId: seed.threadId };
   };
 
   /** A metadata row written straight into PG, and its value put in the store (management has its own specs). */
@@ -272,6 +272,17 @@ describeIntegration('job variable sync hand-out (PG)', () => {
     const response = await ask(job);
 
     expect(response.jobVariableErrors).toEqual([{ jobId: job.id, reason: 'not_eligible' }]);
+    expect(JSON.stringify(response)).not.toContain(SENTINEL);
+  });
+
+  it('hands an archived thread nothing, though its job was not cancelled', async () => {
+    await createSecret('SHARED', `project-${SENTINEL}`, 'PROJECT');
+    const job = await startThread('REPO', 'ask');
+    await prisma.chatThread.update({ where: { id: job.threadId }, data: { status: 'ARCHIVED' } });
+
+    const response = await ask(job);
+
+    expect(response.jobVariableErrors).toEqual([{ jobId: job.id, reason: 'job_not_active' }]);
     expect(JSON.stringify(response)).not.toContain(SENTINEL);
   });
 
