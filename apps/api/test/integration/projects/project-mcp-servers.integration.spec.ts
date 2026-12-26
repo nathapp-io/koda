@@ -515,6 +515,17 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     expect(data<ServerBody>(res).readOnlyTools).toEqual(['search']);
   }, TEST_TIMEOUT_MS);
 
+  it('approve keeps a changed tool pending when its old pin is sent back unchanged', async () => {
+    const project = await createProject('mcp-approve-changed', 'MAPC');
+    await givenServer(project.id);
+    await initializedToolState(project.id);
+    // `fetch` is pending with a new pin; the approval screen resends its old one because nobody ticked it.
+    const res = await approveServer('mcp-approve-changed', 'docs', {
+      tools: [{ name: 'search', schemaHash: '0123456789abcdef' }, { name: 'fetch', schemaHash: 'aaaaaaaaaaaaaaaa' }], readOnly: [],
+    }).expect(200);
+    expect(data<ServerBody>(res).pendingTools.map(({ name }) => name)).toEqual(['fetch']);
+  }, TEST_TIMEOUT_MS);
+
   it('US-005 AC-3: approve removes approved names but preserves other pending tools', async () => {
     const project = await createProject('mcp-approve-pending', 'MAP');
     await givenServer(project.id);

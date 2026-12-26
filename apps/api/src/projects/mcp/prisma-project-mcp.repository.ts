@@ -256,7 +256,7 @@ export class PrismaProjectMcpRepository
             SELECT COALESCE(jsonb_agg(item.entry ORDER BY item.ordinality), '[]'::jsonb)
             FROM jsonb_array_elements(COALESCE(server."pendingTools", '[]'::jsonb))
               WITH ORDINALITY AS item(entry, ordinality)
-            WHERE NOT (${approvedJson}::jsonb ? (item.entry ->> 'name'))
+            WHERE (${approvedJson}::jsonb ->> (item.entry ->> 'name')) IS DISTINCT FROM (item.entry ->> 'schemaHash')
           ),
           "updatedAt" = CURRENT_TIMESTAMP
       WHERE server."projectId" = ${projectId} AND server."serverId" = ${serverId}

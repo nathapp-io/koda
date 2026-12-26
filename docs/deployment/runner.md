@@ -313,6 +313,8 @@ again. Upgrade in this order:
 3. Open a thread in each project that uses MCP servers, then approve the listed tools in the project's MCP
    settings. The approval applies from the next session.
 
+Rolling the API back after step 3 has a cost: an older API refuses to save approvals that contain a new pin.
+
 A repository that pins its own servers in `.nax/mcp-lock.json` needs that file refreshed with `nax mcp lock`.
 Until then its tools are withheld, its command servers do not start, and the job log names the old version.
 
