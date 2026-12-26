@@ -1,6 +1,7 @@
 import { MODEL_ID_RE, THREAD_INPUT_EXPANDED_LIMITS, THREAD_MCP_CATALOG_LIMITS, THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
 import type { ThreadMode, ThreadPrError, ThreadPublishedPr } from '../../common/thread-jobs';
 import type { ThreadMockSkipReason } from '@nathapp/fleet-protocol';
+import { MCP_TOOL_PIN_RE } from '../../../projects/mcp/project-mcp.domain';
 import { PENDING_APPROVAL_LIMITS } from '../domain/pending-approvals';
 import { decodeWebReview } from '../domain/web-review';
 import type { ThreadWebReview } from '../domain/web-review';
@@ -498,7 +499,6 @@ const MCP_WITHHELD_MAX = 200;
 const MCP_NAME_MAX = 128;
 const MCP_DESCRIPTION_MAX = 500;
 const MCP_REASON_MAX = 300;
-const MCP_SCHEMA_HASH_RE = /^[0-9a-f]{16}$/;
 const MCP_SOURCES: ReadonlySet<unknown> = new Set(['repo', 'project']);
 const MCP_TRANSPORTS: ReadonlySet<unknown> = new Set(['stdio', 'http', 'sse']);
 const MCP_STATES: ReadonlySet<unknown> = new Set(['attached', 'dropped']);
@@ -593,7 +593,7 @@ function parseMcpServerEntry(value: unknown): McpStatusThreadServerEntry | null 
 function parseMcpWithheldEntry(value: unknown): McpStatusThreadWithheldEntry | null {
   if (!isRecord(value) || !isString(value.serverId) || !isString(value.name) || !isString(value.description)) return null;
   if (!MCP_SOURCES.has(value.source) || !MCP_LOCK_REASONS.has(value.reason)) return null;
-  if (!isString(value.schemaHash) || !MCP_SCHEMA_HASH_RE.test(value.schemaHash)) return null;
+  if (!isString(value.schemaHash) || !MCP_TOOL_PIN_RE.test(value.schemaHash)) return null;
   return {
     serverId: cutTo(value.serverId, MCP_NAME_MAX),
     source: value.source as McpStatusThreadWithheldEntry['source'],

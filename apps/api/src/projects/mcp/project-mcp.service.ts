@@ -11,6 +11,7 @@ import {
   PROJECT_MCP_OAUTH_REPOSITORY,
   PROJECT_MCP_SERVERS_MAX,
   hasProjectMcpToolSeparator,
+  MCP_TOOL_PIN_RE,
   isProjectMcpTransport,
   isReservedProjectMcpServerId,
   matchesProjectMcpServerIdPattern,
@@ -199,7 +200,7 @@ export class ProjectMcpService {
 
   /** Validates the approval invariants shared by HTTP and replay-safe route-command parsing. */
   assertApproval(body: ApproveProjectMcpToolsDto): void {
-    if (body.tools.length > 200 || body.tools.some(({ schemaHash }) => !/^[0-9a-f]{16}$/.test(schemaHash))) {
+    if (body.tools.length > 200 || body.tools.some(({ schemaHash }) => !MCP_TOOL_PIN_RE.test(schemaHash))) {
       throw new ValidationAppException({ field: 'tools', property: 'tools' }, 'projects.mcpApprovalInvalid');
     }
     const names = new Set(body.tools.map(({ name }) => name));
@@ -219,7 +220,7 @@ export class ProjectMcpService {
   }
 
   /**
-   * Replaces approvals and read-only flags, removing approved tool names from pending discoveries.
+   * Replaces approvals and read-only flags, removing a pending discovery only when its own pin was approved.
    *
    * Pre-release review R6: `endpointMarker` is the marker captured when the approval was asked for. An
    * approval gated for review can run long after; if the endpoint changed meanwhile, the hashes were judged

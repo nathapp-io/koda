@@ -20,6 +20,7 @@ import {
 } from 'class-validator';
 import {
   PROJECT_MCP_TOKEN_SCHEMES,
+  MCP_TOOL_PIN_RE,
   PROJECT_MCP_TRANSPORTS,
   PROJECT_MCP_AUTH_KINDS,
   PROJECT_MCP_OAUTH_GRANTS,
@@ -212,9 +213,9 @@ export class ApproveProjectMcpToolDto {
   @IsNotEmpty({ message: 'common.validation.required' })
   declare name: string;
 
-  @ApiProperty({ description: '16-character lowercase hexadecimal input-schema hash', pattern: '^[0-9a-f]{16}$' })
+  @ApiProperty({ description: 'Tool pin: 64 lowercase hexadecimal characters, or 16 for an approval made before nax 0.96.16', pattern: MCP_TOOL_PIN_RE.source })
   @IsString({ message: 'common.validation.isString' })
-  @Matches(/^[0-9a-f]{16}$/, { message: 'projects.mcpApprovalInvalid' })
+  @Matches(MCP_TOOL_PIN_RE, { message: 'projects.mcpApprovalInvalid' })
   declare schemaHash: string;
 }
 

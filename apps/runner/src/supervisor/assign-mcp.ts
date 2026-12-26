@@ -3,6 +3,8 @@ import type { ThreadMcpAssign, ThreadMcpServerAssign, ThreadMcpTokenScheme } fro
 type Obj = Record<string, unknown>;
 const isObj = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+/** A tool pin: nax's 64 character form, or the 16 character form of an approval made before nax 0.96.16. */
+const MCP_TOOL_PIN_RE = /^(?:[0-9a-f]{16}|[0-9a-f]{64})$/;
 const PROJECT_ID = /^[a-z0-9][a-z0-9_-]{0,43}$/;
 
 function httpUrl(value: unknown): value is string {
@@ -31,7 +33,7 @@ function cleanServer(value: unknown): ThreadMcpServerAssign | null {
   if (allowedTools !== null && !strings(allowedTools)) return null;
   if (typeof timeoutMs !== 'number' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1) return null;
   if (instructions !== null && typeof instructions !== 'string') return null;
-  if (!stringRecord(approvedTools) || Object.values(approvedTools).some((hash) => !/^[a-f0-9]{16}$/.test(hash))) return null;
+  if (!stringRecord(approvedTools) || Object.values(approvedTools).some((hash) => !MCP_TOOL_PIN_RE.test(hash))) return null;
   if (!strings(readOnlyTools)) return null;
   if (transport !== undefined && transport !== 'http' && transport !== 'sse') return null;
   return {

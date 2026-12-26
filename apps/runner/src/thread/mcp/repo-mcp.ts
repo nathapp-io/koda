@@ -1,4 +1,4 @@
-import { parseMcpConfig, parseMcpLock, type McpConfig, type McpLockFile, type McpServerConfig } from '@nathapp/nax-agent/mcp';
+import { MCP_LOCK_VERSION, parseMcpConfig, parseMcpLock, type McpConfig, type McpLockFile, type McpServerConfig } from '@nathapp/nax-agent/mcp';
 import { errorMessage } from '../../errors';
 import { type Git, GitError, reasonFromError } from '../../executor/git';
 import { GIT_REF_RE } from '../../executor/refs';
@@ -27,6 +27,15 @@ async function showFile(git: Git, repoDir: string, sha: string, path: string): P
     if (noSuchFile(error)) return undefined;
     throw error;
   }
+}
+
+/** A warning for a lock file of another version, which nax reads as no lock. Malformed files get none. */
+function lockVersionWarning(raw: unknown): string | undefined {
+  if (typeof raw !== 'object' || raw === null || !('version' in raw)) return undefined;
+  const { version } = raw;
+  if (typeof version !== 'number' || version === MCP_LOCK_VERSION) return undefined;
+  return `MCP: the repository's .nax/mcp-lock.json is version ${version}, and this runner reads version ${MCP_LOCK_VERSION},`
+    + ' so its tools are withheld; refresh it with nax mcp lock';
 }
 
 export async function readRepoMcp({ git, repoDir, baseRef }: ReadRepoMcpInput): Promise<RepoMcp> {
@@ -60,12 +69,16 @@ export async function readRepoMcp({ git, repoDir, baseRef }: ReadRepoMcpInput): 
   const parsed = parseMcpConfig((raw as Record<string, unknown>).mcp);
   if (!parsed.ok) return empty([`MCP: the repository's .nax/config.json mcp block is invalid: ${parsed.error}`]);
 
+  const warnings: string[] = [];
   let lock: McpLockFile | undefined;
   try {
     const lockText = await showFile(git, repoDir, sha, '.nax/mcp-lock.json');
     if (lockText !== undefined) {
       try {
-        lock = parseMcpLock(JSON.parse(lockText) as unknown);
+        const rawLock = JSON.parse(lockText) as unknown;
+        lock = parseMcpLock(rawLock);
+        const warning = lockVersionWarning(rawLock);
+        if (warning !== undefined) warnings.push(warning);
       } catch {
         lock = undefined;
       }
@@ -76,7 +89,6 @@ export async function readRepoMcp({ git, repoDir, baseRef }: ReadRepoMcpInput): 
 
   const servers: Record<string, McpServerConfig> = {};
   const unlocked: string[] = [];
-  const warnings: string[] = [];
   for (const [id, server] of Object.entries((parsed.config as McpConfig).servers)) {
     if (id === 'web' || id === 'koda') {
       warnings.push(`MCP: repository server ${id} uses a reserved id; skipped`);

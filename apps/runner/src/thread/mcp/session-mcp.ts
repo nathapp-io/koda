@@ -1,4 +1,5 @@
 import {
+  MCP_LOCK_VERSION,
   createMcpPool as packageCreateMcpPool,
   createMcpPromptAccess as packageCreateMcpPromptAccess,
   createMcpProviders as packageCreateMcpProviders,
@@ -607,6 +608,8 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
   const sources = new Map<string, ServerSource>();
   const lockedServers: Record<string, Record<string, string>> = {};
   const readOnlyNames: Record<string, string[]> = {};
+  // Only a repository can pin its servers' own instructions; a project server's stay withheld.
+  const instructionPins: Record<string, string> = {};
   // US-019: one OAuth hook per kept project server that signs in with koda, and only for those: a repo server
   // and a static project server keep the headers they were configured with, and no hook answers for them.
   const authHooks = new Map<string, McpAuthHook>();
@@ -623,6 +626,8 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
     if (repoLock !== undefined && Object.hasOwn(repoLock.servers, id)) lockedServers[id] = { ...repoLock.servers[id] };
     const readOnly = repoLock?.readOnly;
     if (readOnly !== undefined && Object.hasOwn(readOnly, id)) readOnlyNames[id] = [...readOnly[id]];
+    const pins = repoLock?.instructions;
+    if (pins !== undefined && Object.hasOwn(pins, id)) instructionPins[id] = pins[id];
   }
 
   for (const server of input.project?.servers ?? []) {
@@ -647,9 +652,12 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
   // The one lock this session's tools are admitted by: a kept repo server pins what the repository's lock
   // pins (nothing, for an HTTP server the repository never locked), and a kept project server pins what the
   // project approved. A dropped server contributes nothing, so it can admit nothing.
-  const mergedLock: McpLockFile = Object.keys(readOnlyNames).length === 0
-    ? { version: 1, servers: lockedServers }
-    : { version: 1, servers: lockedServers, readOnly: readOnlyNames };
+  const mergedLock: McpLockFile = {
+    version: MCP_LOCK_VERSION,
+    servers: lockedServers,
+    ...(Object.keys(readOnlyNames).length === 0 ? {} : { readOnly: readOnlyNames }),
+    ...(Object.keys(instructionPins).length === 0 ? {} : { instructions: instructionPins }),
+  };
 
   // A repo command server the repository's own lock does not pin is never started, and never entered the
   // pool: `repo-mcp.ts` reports it separately, so it is carried to the status from there.

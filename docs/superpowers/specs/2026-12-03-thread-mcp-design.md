@@ -47,6 +47,8 @@ Anti-goals (a failure even if it works)
   schema), per server: `{ version: 1, servers: { <id>: { <tool>: <hash> } }, readOnly?: {...} }`. A tool absent from
   the lock, or with a changed hash, is withheld (`absent-from-lock`, `schema-changed`). A malformed project lock
   withholds everything. `readOnly` hints are trusted only when the lock lists the tool under `readOnly`.
+  **Changed in nax 0.96.16:** the lock is version 2, a pin is the full sha256 (64 hex) of the tool's description and
+  input schema, and `instructions?: { <id>: <hash> }` pins a server's own instructions. Version 1 reads as no lock.
 - `createMcpPool` (`packages/nax/src/mcp/pool.ts`) keys connections by `(serverId, workdir)`, 15 s connect
   timeout, 3 retries, up to 3 reconnects; calls are at-most-once unless vouched read-only.
   `createMcpProviders` (`packages/nax/src/mcp/provider.ts`) makes one `ToolProvider` per server, tool names
@@ -148,7 +150,10 @@ on the source; the repo-only proposal was accepted, then widened to add project 
 ### 5.4 Lock for project servers (koda's equivalent of `nax mcp lock`)
 
 - koda stores, per project server, the approved tools: `{ <tool>: <schemaHash> }` plus an optional `readOnly`
-  list, the same shape as one server's entry in `.nax/mcp-lock.json`.
+  list, the same shape as one server's entry in `.nax/mcp-lock.json`. The API and the runner accept 64 hex pins and
+  the older 16 hex ones; an old pin no longer admits a tool, so it shows as `schema-changed` until approved again.
+- koda has no approval for a project server's own instructions, so nax withholds them. The `instructions` a person
+  writes in the project settings are trusted and still reach the agent. A repository's instruction pins are passed on.
 - The runner discovers tools, not the API: the API never connects to a configured URL (no outbound calls from the
   API to user-supplied hosts). At session open the runner connects, applies the koda lock, and reports each
   withheld tool (`absent-from-lock`, `schema-changed`) with its name, description and schema hash in a thread event.

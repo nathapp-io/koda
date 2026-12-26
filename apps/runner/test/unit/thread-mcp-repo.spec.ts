@@ -6,7 +6,7 @@ const repoDir = '/repo';
 const sha = 'base-sha';
 const commandServer = { command: 'npx', args: ['graph-mcp'], env: {}, stages: ['*'], timeoutMs: 1000, enabled: true };
 const httpServer = { url: 'https://docs.example', args: [], env: {}, stages: ['*'], timeoutMs: 1000, enabled: true };
-const pinnedLock = { version: 1, servers: { graph: { search: '0123456789abcdef' } } } as const;
+const pinnedLock = { version: 2, servers: { graph: { search: '0123456789abcdef' } } } as const;
 
 type Fake = Git & { calls: string[][]; files: Map<string, string>; refs: Map<string, string>; operationalFailure: boolean };
 function fakeGit(): Fake {
@@ -49,6 +49,22 @@ describe('readRepoMcp', () => {
     const result = await readRepoMcp(input(git));
     expect(result.servers).toHaveProperty('graph');
     expect(result.lock).toEqual(pinnedLock);
+  });
+
+  test('names an old lock version, keeps HTTP servers and leaves command servers unstarted', async () => {
+    const servers = { graph: commandServer, docs: httpServer };
+    const result = await readRepoMcp(input(setup({ mcp: { servers } }, { version: 1, servers: { graph: { search: '0123456789abcdef' } } })));
+    expect(result.warnings).toEqual([
+      "MCP: the repository's .nax/mcp-lock.json is version 1, and this runner reads version 2, so its tools are withheld; refresh it with nax mcp lock",
+    ]);
+    expect(result.lock).toBeUndefined();
+    expect(result.unlocked).toEqual(['graph']);
+    expect(Object.keys(result.servers)).toEqual(['docs']);
+  });
+
+  test.each([{ servers: {} }, [], 'text', { version: 2 }].map((lock) => [lock]))('gives no version warning for the malformed lock %j', async (lock) => {
+    const result = await readRepoMcp(input(setup({ mcp: { servers: { docs: httpServer } } }, lock)));
+    expect(result.warnings).toEqual([]);
   });
 
   test('AC-2: reads config and lock at the origin base commit sha', async () => {
@@ -130,7 +146,7 @@ describe('readRepoMcp', () => {
   });
 
   test('unlocked command server named constructor is not inherited from the lock object', async () => {
-    const result = await readRepoMcp(input(setup({ mcp: { servers: { constructor: commandServer } } }, { version: 1, servers: {} })));
+    const result = await readRepoMcp(input(setup({ mcp: { servers: { constructor: commandServer } } }, { version: 2, servers: {} })));
     expect(result.unlocked).toEqual(['constructor']);
     expect(Object.hasOwn(result.servers, 'constructor')).toBe(false);
   });

@@ -52,7 +52,7 @@ const PROJECT_SERVER = (over: Partial<ThreadMcpServerAssign> = {}): ThreadMcpSer
 const REPO = (over: Partial<RepoMcp> = {}): RepoMcp => ({ servers: {}, lock: undefined, unlocked: [], warnings: [], ...over });
 
 const REPO_LOCK = {
-  version: 1 as const,
+  version: 2 as const,
   servers: { graph: { search: '0123456789abcdef' } },
   readOnly: { graph: ['search'] },
 };
@@ -175,7 +175,7 @@ describe('buildThreadMcp', () => {
       mode: 'read',
       repo: REPO({
         servers: { graph: REPO_SERVER() },
-        lock: { version: 1, servers: { graph: { search: '0123456789abcdef' } } },
+        lock: { version: 2, servers: { graph: { search: '0123456789abcdef' } } },
       }),
       createMcpProviders: () => [{
         id: 'graph', kind: 'discovered', stages: ['*'],
@@ -197,7 +197,7 @@ describe('buildThreadMcp', () => {
     const built = await buildThreadMcp(h.input({
       mode: 'read',
       repo: REPO({ servers: { graph: REPO_SERVER() }, lock: {
-        version: 1, servers: { graph: { docs__search: '0123456789abcdef' } }, readOnly: { graph: ['docs__search'] },
+        version: 2, servers: { graph: { docs__search: '0123456789abcdef' } }, readOnly: { graph: ['docs__search'] },
       } }),
       createMcpProviders: () => [{
         id: 'graph', kind: 'discovered', stages: ['*'],
@@ -353,11 +353,22 @@ describe('buildThreadMcp', () => {
     }));
 
     const lock = await h.providerCalls[0].readLock('/work');
-    expect(lock?.version).toBe(1);
+    expect(lock?.version).toBe(2);
     expect(lock?.servers).toEqual({
       graph: { search: '0123456789abcdef' },
       docs: { search: 'fedcba9876543210', fetch: '0011223344556677' },
     });
+  });
+
+  test('passes the repository instruction pins of kept servers only', async () => {
+    const h = harness();
+    await buildThreadMcp(h.input({
+      repo: REPO({
+        servers: { graph: REPO_SERVER() },
+        lock: { version: 2, servers: { graph: {} }, instructions: { graph: 'c'.repeat(64), gone: 'd'.repeat(64) } },
+      }),
+    }));
+    expect((await h.providerCalls[0].readLock('/work'))?.instructions).toEqual({ graph: 'c'.repeat(64) });
   });
 
   test('AC-10 ruling D-2: a shadowed project server contributes no lock entry of its own', async () => {
@@ -365,7 +376,7 @@ describe('buildThreadMcp', () => {
     await buildThreadMcp(h.input({
       repo: REPO({
         servers: { docs: REPO_SERVER() },
-        lock: { version: 1, servers: { graph: { search: 'aabbccdd00112233' }, docs: { search: '0123456789abcdef' } } },
+        lock: { version: 2, servers: { graph: { search: 'aabbccdd00112233' }, docs: { search: '0123456789abcdef' } } },
       }),
       // A different hash under the same id: the repository's entry must win whole, unmerged.
       project: { servers: [PROJECT_SERVER({ approvedTools: { search: 'fedcba9876543210' } })], privateHosts: [] },

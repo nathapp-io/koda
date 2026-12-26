@@ -484,6 +484,16 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     expect(data<ServerBody>(res).approvedTools).toEqual({ search: '0123456789abcdef' });
   }, TEST_TIMEOUT_MS);
 
+  it('approve keeps old and new pins as sent, and refuses another length', async () => {
+    const project = await createProject('mcp-approve-pins', 'MAPI');
+    await givenServer(project.id);
+    const pins = { search: '0123456789abcdef', fetch: 'b'.repeat(64) };
+    const tools = Object.entries(pins).map(([name, schemaHash]) => ({ name, schemaHash }));
+    const res = await approveServer('mcp-approve-pins', 'docs', { tools, readOnly: [] }).expect(200);
+    expect(data<ServerBody>(res).approvedTools).toEqual(pins);
+    await approveServer('mcp-approve-pins', 'docs', { tools: [{ name: 'search', schemaHash: 'b'.repeat(32) }], readOnly: [] }).expect(400);
+  }, TEST_TIMEOUT_MS);
+
   it('US-005 AC-1: approving __proto__ survives the JSONB round trip', async () => {
     const project = await createProject('mcp-approve-proto', 'MAPR');
     await givenServer(project.id);
@@ -503,6 +513,17 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     await givenServer(project.id);
     const res = await approveServer('mcp-approve-readonly', 'docs', { tools: [{ name: 'search', schemaHash: '0123456789abcdef' }], readOnly: ['search'] }).expect(200);
     expect(data<ServerBody>(res).readOnlyTools).toEqual(['search']);
+  }, TEST_TIMEOUT_MS);
+
+  it('approve keeps a changed tool pending when its old pin is sent back unchanged', async () => {
+    const project = await createProject('mcp-approve-changed', 'MAPC');
+    await givenServer(project.id);
+    await initializedToolState(project.id);
+    // `fetch` is pending with a new pin; the approval screen resends its old one because nobody ticked it.
+    const res = await approveServer('mcp-approve-changed', 'docs', {
+      tools: [{ name: 'search', schemaHash: '0123456789abcdef' }, { name: 'fetch', schemaHash: 'aaaaaaaaaaaaaaaa' }], readOnly: [],
+    }).expect(200);
+    expect(data<ServerBody>(res).pendingTools.map(({ name }) => name)).toEqual(['fetch']);
   }, TEST_TIMEOUT_MS);
 
   it('US-005 AC-3: approve removes approved names but preserves other pending tools', async () => {

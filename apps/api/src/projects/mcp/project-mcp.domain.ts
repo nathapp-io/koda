@@ -92,6 +92,13 @@ export type ProjectMcpOAuthGrantOutcome =
 export const PROJECT_MCP_SERVERS_MAX = 200;
 
 /**
+ * A tool pin as nax reports it: a full sha256 of the tool's description and input schema. The 16 character
+ * form is an approval made before nax 0.96.16. It stays valid here because stored rows keep it and the
+ * approval screen sends it back unchanged; it no longer admits a tool.
+ */
+export const MCP_TOOL_PIN_RE = /^(?:[0-9a-f]{16}|[0-9a-f]{64})$/;
+
+/**
  * One tool a thread's session could not offer, as the ingest records it into `pendingTools`
  * (spec §"API: mcp_status ingest"). The shape is stored verbatim as a JSON array, one entry per tool
  * name with the last one winning, so a reader needs no separate table.

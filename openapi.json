@@ -30626,8 +30626,8 @@
           },
           "schemaHash": {
             "type": "string",
-            "pattern": "^[0-9a-f]{16}$",
-            "description": "16-character lowercase hexadecimal input-schema hash"
+            "description": "Tool pin: 64 lowercase hexadecimal characters, or 16 for an approval made before nax 0.96.16",
+            "pattern": "^(?:[0-9a-f]{16}|[0-9a-f]{64})$"
           }
         },
         "required": [
