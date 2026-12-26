@@ -1,5 +1,6 @@
 import type { ReviewDecision, HandoffRecordFile, ThreadMockRef } from '@nathapp/fleet-protocol';
 import type { ChatThreadKind } from '../../common/thread-jobs';
+import type { ThreadVariableFacts } from '../../common/thread-variables';
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import type { FleetCommandType, FleetJobKind, FleetJobState } from '../../../common/enums';
@@ -608,6 +609,11 @@ export interface IFleetJobRepository {
    * WORKSPACE thread has no repo scope (null), so its project key answers; null when the job has no turn.
    */
   findThreadCredentialScope(jobId: string): Promise<{ projectId: string; repoId: string | null } | null>;
+  /**
+   * What decides whether a thread session is given job variables, and the scope they are read in: the turn's action
+   * and its thread as it is now. `repoId` is null unless the thread is a REPO thread. Null when the job has no turn.
+   */
+  findThreadVariableScope(jobId: string): Promise<(ThreadVariableFacts & { projectId: string; repoId: string | null }) | null>;
   pinThreadRunner(threadId: string, runnerId: string): Promise<void>;
 
   /** Takes the next server seq from FleetJob.eventSeq (row-locked by the increment). */

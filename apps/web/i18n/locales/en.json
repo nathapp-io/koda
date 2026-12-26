@@ -2505,6 +2505,11 @@
         "policyPending": "This decision is waiting for approval (request {id}). Nothing was sent to the runner."
       },
       "message": {
+        "variables": {
+          "storeUnavailable": "The secret store cannot be reached, so the thread did not start. Send the message again.",
+          "limit": "This thread has more secrets, or larger ones, than it can receive. Someone who manages the secrets must remove some.",
+          "timeout": "The secrets of this thread did not arrive in time, so it did not start. Send the message again."
+        },
         "modelUnavailable": "The provider rejected this model. Choose another model or update the runner’s model adapter.",
         "required": "Message cannot be empty.",
         "tooLong": "Message must be 32768 bytes or fewer.",
@@ -4027,6 +4032,11 @@
         "snapshotRepeated": "Status update x{count}"
       },
       "reasons": {
+        "variables": {
+          "storeUnavailable": "The secret store could not be reached for this job's secrets.",
+          "limit": "This job has more secrets, or larger ones, than it can receive.",
+          "timeout": "This job's secrets did not arrive in time."
+        },
         "readopt": {
           "threadSessionEnded": "The runner restarted while this thread session was running.",
           "configInterrupted": "The runner restarted while this config job was running.",
@@ -5159,9 +5169,9 @@
       "STANDARD": "Standard",
       "HIGH": "High"
     },
-    "lowHint": "Agents and anyone who can read a job's logs may see this value.",
+    "lowHint": "Agents and anyone who can read a job's logs or a thread may see this value.",
     "deliver": "Deliver to jobs as an environment variable",
-    "deliverHint": "Set on the job process for run, agent and fix jobs. Thread sessions do not receive it yet. Names that control tools, such as PATH or GITHUB_TOKEN, cannot be delivered.",
+    "deliverHint": "Set for run, agent and fix jobs, and for commands in Ask and Full threads. Threads with an external agent, such as Claude Code or Codex, do not receive it. Names that control tools, such as PATH or GITHUB_TOKEN, cannot be delivered.",
     "deliveryReserved": "This usually means the name is reserved. Choose another name or untick delivery.",
     "value": "Value",
     "newValue": "New value",

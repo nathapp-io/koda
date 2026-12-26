@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { ThreadAssign } from '@nathapp/fleet-protocol';
 import { createFileTranscriptStore, createMemoryTranscriptStore, nativeBackend, type AgentSession, type CreateAgentSessionOptions, type NativeBackendOptions, type SessionBackend } from '@nathapp/nax-agent';
 import type { AcpBackendOptions } from '@nathapp/nax-agent-acp/client';
+import { CREDENTIAL_ENV_VARS } from '../../src/credentials/credential-env';
+import { jobVariableNameProblem } from '../../src/credentials/job-variable-names';
 import type { ProcessRecorder } from '../../src/daemon/owned-processes';
 import { cursorModelVariants } from '../../src/capabilities/acp-model-variants';
 import { createAcpModelVariantStore, type AcpModelVariantStore } from '../../src/capabilities/acp-model-variant-store';
@@ -105,10 +107,10 @@ function setup(overrides: {
     resume: overrides.resume ?? false,
     backend: overrides.backend ?? { kind: 'native', model: 'm/x' },
   });
-  return { calls, acpSentinel, open: (jobId = 'job-1', value = assigned, transcriptSignal?: AbortSignal) => {
+  return { calls, acpSentinel, open: (jobId = 'job-1', value = assigned, transcriptSignal?: AbortSignal, commandEnv?: Readonly<Record<string, string>>) => {
     expect(factoryModule).toBeDefined();
     if (factory === undefined) throw new Error('ThreadSessionFactory is unavailable');
-    return factory.open({ jobId, thread: value, worktree: '/work/tree', transcriptSignal, tools: overrides.tools ?? [], approvalTimeoutSec: 60 });
+    return factory.open({ jobId, thread: value, worktree: '/work/tree', transcriptSignal, tools: overrides.tools ?? [], approvalTimeoutSec: 60, commandEnv });
   } };
 }
 
@@ -522,4 +524,49 @@ describe('ThreadSessionFactory, exact ACP model variants (US-006)', () => {
     expect(result).toEqual({ ok: false, reason: 'session_error' });
     expect(h.calls.acp).toHaveLength(0);
   });
+});
+
+describe('the variables of a session', () => {
+  const SENTINEL = 'sentinel-thread-value';
+  const env = { DATABASE_URL: SENTINEL, KODA_API_KEY: 'k', NODE_ENV: 'test', NODE_AUTH_TOKEN: 't' };
+
+  test.each(['ask', 'full'] as const)('a %s session gets the variables and none of the forge ones', async (mode) => {
+    const h = setup();
+    expect(await h.open('job-1', thread({ mode }), undefined, env)).toMatchObject({ ok: true });
+    expect(h.calls.native[0]).toMatchObject({ commandEnv: env, stripEnvVars: [...CREDENTIAL_ENV_VARS] });
+  });
+
+  test('without variables only the forge ones are removed', async () => {
+    const h = setup();
+    await h.open('job-1', thread({ mode: 'ask' }), undefined, {});
+    expect(h.calls.native[0]).not.toHaveProperty('commandEnv');
+    expect(h.calls.native[0]?.stripEnvVars).toEqual([...CREDENTIAL_ENV_VARS]);
+  });
+
+  test('a read session gets neither option', async () => {
+    const h = setup();
+    await h.open('job-1', thread({ mode: 'read' }), undefined, env);
+    expect(h.calls.native[0]).not.toHaveProperty('commandEnv');
+    expect(h.calls.native[0]).not.toHaveProperty('stripEnvVars');
+  });
+
+  test('an external agent never sees a value', async () => {
+    const h = setup();
+    await h.open('job-1', thread({ mode: 'full', backend: { kind: 'acp', agent: 'claude' } }), undefined, env);
+    expect(h.calls.acp).toHaveLength(1);
+    expect(JSON.stringify(h.calls.acp)).not.toContain(SENTINEL);
+  });
+
+  test('an open that fails answers with a code only, whatever the error says', async () => {
+    const h = setup({ createError: new Error(`refused ${SENTINEL}`) });
+    const result = await h.open('job-1', thread({ mode: 'full' }), undefined, env);
+    expect(result).toEqual({ ok: false, reason: 'session_error' });
+  });
+
+  test.each(['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'NODE_OPTIONS', 'NAX_ANYTHING', ...CREDENTIAL_ENV_VARS])(
+    'koda never grants %s, which nax-agent would refuse',
+    (name) => {
+      expect(jobVariableNameProblem(name)).toBe('reserved');
+    },
+  );
 });

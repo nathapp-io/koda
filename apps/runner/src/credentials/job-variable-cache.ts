@@ -6,7 +6,7 @@ import { JOB_VARIABLE_LIMITS, jobVariableNameProblem } from './job-variable-name
 /** What one want is answered with. `variables` is secret: handed to the waiter, never logged or stored. */
 export type JobVariablesAnswer =
   | { readonly ok: true; readonly variables: Readonly<Record<string, string>> }
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: string; readonly code?: JobVariableErrorReason };
 
 /** The server accepts at most this many job variable requests per sync. */
 export const MAX_JOB_VARIABLE_REQUESTS = SYNC_LIMITS.variableRequests;
@@ -19,6 +19,12 @@ const REASON_TEXT: Readonly<Record<JobVariableErrorReason, string>> = {
 };
 
 const failed = (text: string): JobVariablesAnswer => ({ ok: false, reason: `job variables: ${text}` });
+
+/** An API refusal keeps its `code`; a reason this runner does not know is an invalid answer and has none. */
+function refused(code: JobVariableErrorReason): JobVariablesAnswer {
+  const text = REASON_TEXT[code];
+  return text === undefined ? failed('invalid answer') : { ok: false, reason: `job variables: ${text}`, code };
+}
 
 interface Waiter {
   readonly answered: Promise<JobVariablesAnswer>;
@@ -153,7 +159,7 @@ export class JobVariableCache {
   ): JobVariablesAnswer | null {
     if (unknownJobIds.includes(jobId)) return failed('job unknown');
     const error = errors.find((candidate) => candidate.jobId === jobId);
-    if (error) return failed(REASON_TEXT[error.reason] ?? 'invalid answer');
+    if (error) return refused(error.reason);
     const grant = grants.find((candidate) => candidate.jobId === jobId);
     if (grant) return answerOf(grant.variables);
     return keysPresent ? null : { ok: true, variables: {} };

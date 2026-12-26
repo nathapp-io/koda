@@ -212,6 +212,40 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
     expect(hasAny).not.toHaveBeenCalled();
   });
 
+  const threadCaps: Parameters<typeof dashCaps>[0] = { threadModes: true, threadBackends: { native: ['m1'], acp: [] } };
+  const waitingThread = (kind: 'REPO' | 'PROJECT') => dashJob({
+    state: 'QUEUED', command: 'THREAD', runnerId: null, lastHeartbeatAt: null, queuedAt: secAgo(120),
+    threadTurn: { backend: { kind: 'native', model: 'm1' }, action: 'SESSION', kind, mode: 'ask', images: false, worktreeCount: 0 },
+  });
+  const threadFleet = (kind: 'REPO' | 'PROJECT', over: Record<string, true>) => fakeRepo({
+    findRunners: vi.fn().mockResolvedValue([rawRunner({ protocolVersion: 4, capabilities: dashCaps({ ...threadCaps, projectThreads: true, ...over }) })]),
+    findHeldRefs: vi.fn().mockResolvedValue([]),
+    findActiveJobs: vi.fn().mockResolvedValue([]),
+    findQueuedWindow: vi.fn().mockResolvedValue([waitingThread(kind)]),
+  });
+
+  it.each([['REPO', 'repo1'], ['PROJECT', null]] as const)('says why a queued %s ask thread waits for thread variables', async (kind, repoId) => {
+    const hasAny = vi.fn(async () => new Set([providerScopeLookupKey({ projectId: 'p1', repoId })]));
+    const repo = threadFleet(kind, { jobVariables: true });
+
+    const view = await new FleetDashboardService(repo, budgets, testFleetConfig({ threadsEnabled: true }), credentials, { hasAny } as unknown as JobVariableReader, stores, ciFailures)
+      .snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+
+    expect(hasAny.mock.calls).toEqual([[[{ projectId: 'p1', repoId }]]]);
+    expect(view.attention.filter((item) => item.kind === 'job_unplaceable').map((item) => item.reasons))
+      .toEqual([[{ runnerName: 'wk-mac', reason: 'job_variables' }]]);
+  });
+
+  it('pays no job-variable read for a thread when every runner delivers thread variables', async () => {
+    const hasAny = vi.fn();
+    const repo = threadFleet('REPO', { threadVariables: true });
+
+    await new FleetDashboardService(repo, budgets, testFleetConfig({ threadsEnabled: true }), credentials, { hasAny } as unknown as JobVariableReader, stores, ciFailures)
+      .snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+
+    expect(hasAny).not.toHaveBeenCalled();
+  });
+
   const lockedStores = (healthSnapshot: SecretStoreRegistry['healthSnapshot']) =>
     ({ healthSnapshot, bindings: () => [{ level: 'LOW', storeId: 'bao' }] } as unknown as SecretStoreRegistry);
   const quiet = () => fakeRepo({ findActiveJobs: vi.fn().mockResolvedValue([]) });

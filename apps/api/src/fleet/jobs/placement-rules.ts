@@ -2,7 +2,7 @@ import type { ProfileNeeds, RunnerCapabilities, BashMode } from '../common/proto
 import { isRunnerOnline } from '../common/runner-online';
 import { isConfigKind } from '../common/config-jobs';
 import { jobGateKeys } from '../budgets/budget-rules';
-import { takesJobVariables } from '../common/job-variable-commands';
+import { variableCapabilityOf, variableScopeOf } from '../common/job-variable-commands';
 import { providerScopeLookupKey } from '../provider-credentials/provider-credential.domain';
 import { isThreadKind } from '../common/thread-jobs';
 import type { ThreadAction, ThreadAssign, ThreadBackend, ThreadMode, ChatThreadKind, ThreadAcpModelEfforts } from '../common/thread-jobs';
@@ -54,7 +54,7 @@ export interface PlacementJob {
   /** Only explicit FIX jobs with a non-empty ruling snapshot need this capability. */
   needsBotRulings?: true;
   needsBuiltinExplore?: true;
-  /** The job's command receives job variables and its scope holds at least one, so the runner must deliver them. */
+  /** The job receives job variables and its scope holds at least one, so the runner must deliver them. */
   needsJobVariables?: true;
   /**
    * C10 (branch review B3): the provider ids koda can hand this job through a runner's provider-key
@@ -144,13 +144,17 @@ function capabilityMisfit(job: PlacementJob, caps: RunnerCapabilities): MisfitRe
     if (caps.agentsRun !== true) return 'agents_run';
     if (job.needsBuiltinExplore && caps.builtinExplore !== true) return 'builtin_explore';
   }
-  const misfit = hostingMisfit(job, caps);
-  // Recoverable: a runner that predates job variables never asks for them; an upgrade clears it. It is not named
-  // over a permanent misfit, which would queue a pinned job on a runner that can never run it.
-  if (job.needsJobVariables && caps.jobVariables !== true) {
-    return misfit !== null && PERMANENT_MISFITS.has(misfit) ? misfit : 'job_variables';
-  }
-  return misfit;
+  return variableMisfit(job, caps, hostingMisfit(job, caps));
+}
+
+/**
+ * `misfit`, unless the runner cannot deliver the variables this job needs. Recoverable: a runner that predates them
+ * never asks for them; an upgrade clears it. It is not named over a permanent misfit, which would queue a pinned job
+ * on a runner that can never run it.
+ */
+function variableMisfit(job: PlacementJob, caps: RunnerCapabilities, misfit: MisfitReason | null): MisfitReason | null {
+  if (!job.needsJobVariables || caps[variableCapabilityOf(job.command)] === true) return misfit;
+  return misfit !== null && PERMANENT_MISFITS.has(misfit) ? misfit : 'job_variables';
 }
 
 /** What the runner's machine lacks to run the job at all: relay, profiles, interaction and tools. */
@@ -310,7 +314,7 @@ export function firstMisfit(job: PlacementJob, runner: PlacementRunner, load: Ru
     // US-001 (#424): the thread rules live in one pure function, so a create refusal and a placement misfit agree.
     // project_threads and workspace_threads are recoverable (a daemon upgrade clears them), so an unfit runner
     // leaves the job QUEUED, never cancels it.
-    const threadMisfit = threadCapabilityMisfit(job.thread, runner.capabilities);
+    const threadMisfit = variableMisfit(job, runner.capabilities, threadCapabilityMisfit(job.thread, runner.capabilities));
     if (threadMisfit) return threadMisfit;
     if (hasTrustDomainMisfit(job, load)) return 'trust_domain';
     if ((load.threads ?? 0) >= (runner.threadCapacity ?? 0)) return 'thread_capacity';
@@ -406,10 +410,12 @@ export const withVaultProviders = <J extends PlacementJob>(job: J, providers: Re
 
 /**
  * The job as placement must judge it when its scope holds job variables. `holding` is the scopes that do, as
- * `providerScopeLookupKey` keys (`JobVariableReader.hasAny`); only a command that receives variables is marked.
+ * `providerScopeLookupKey` keys (`JobVariableReader.hasAny`); only a job that receives variables is marked.
  */
-export const withJobVariables = <J extends PlacementJob>(job: J, holding: ReadonlySet<string>): J =>
-  takesJobVariables(job.command) && holding.has(providerScopeLookupKey(job)) ? ({ ...job, needsJobVariables: true } as J) : job;
+export const withJobVariables = <J extends PlacementJob>(job: J, holding: ReadonlySet<string>): J => {
+  const scope = variableScopeOf(job);
+  return scope && holding.has(providerScopeLookupKey(scope)) ? ({ ...job, needsJobVariables: true } as J) : job;
+};
 
 /** S1b §2.3 pre-assign pause check; config jobs spend nothing, so a pause never holds or cancels them (fleet S3 D470). */
 export function jobScopePause<T>(

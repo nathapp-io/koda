@@ -3,6 +3,7 @@ import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { RelayEndpoint } from '../approvals/approval-relay';
 import { NAX_TRIGGER_NAMES } from '../approvals/nax-triggers';
+import { PROVIDER_CRED_SOCKET_ENV } from '../credentials/provider-cred';
 import { assertSegment } from '../paths/safe-segment';
 
 /**
@@ -51,7 +52,12 @@ const contextOverlay = (context?: JobProfileContext): Record<string, unknown> =>
  */
 const publishOverlay = (publishPr?: boolean): Record<string, unknown> => publishPr === true ? { workflow: { publish: 'pr' } } : {};
 
-/** Spec §4.1 / plan D275. Profiles deep-merge after the repo config, so these keys win; callbackPort 0 overrides a pinned one. */
+/**
+ * Spec §4.1 / plan D275. Profiles deep-merge after the repo config, so these keys win; callbackPort 0 overrides a
+ * pinned one. `quality.extraStripEnvVars` keeps the provider-key socket variable out of the repository and agent
+ * commands nax runs (nax and its `provider-cred` helper still get it); it adds to the repo's `stripEnvVars` rather
+ * than replacing it, and an older nax ignores it.
+ */
 export function jobProfileContent(outputDir: string, projectName: string, relay?: RelayOverlay, botCostLimitUsd?: number, modelAliases?: Readonly<Record<string, string>>, context?: JobProfileContext, publishPr?: boolean, sandbox?: boolean): Record<string, unknown> {
   const bot = botCostLimitUsd === undefined ? {} : { bot: { costLimit: botCostLimitUsd } };
   // fleet-agent-job US-008: a flow passes `model: 'reviewer'` with `modelAliases: { reviewer: 'acp:claude' }`; nax
@@ -63,10 +69,11 @@ export function jobProfileContent(outputDir: string, projectName: string, relay?
     ...(sandbox === true ? { sandbox: { enabled: true } } : {}),
     ...(relay === undefined ? {} : { bashApproval: relay.bashMode, approvalTimeout: relay.approvalTimeoutSec * 1000 }),
   };
+  const quality = { extraStripEnvVars: [PROVIDER_CRED_SOCKET_ENV] };
   const executionOverlay = Object.keys(execution).length === 0 ? {} : { execution };
-  if (!relay) return { outputDir, name: projectName, ...bot, ...agent, ...ctx, ...publish, ...executionOverlay };
+  if (!relay) return { outputDir, name: projectName, quality, ...bot, ...agent, ...ctx, ...publish, ...executionOverlay };
   return {
-    outputDir, name: projectName, ...bot, ...agent, ...ctx, ...publish,
+    outputDir, name: projectName, quality, ...bot, ...agent, ...ctx, ...publish,
     execution,
     interaction: {
       plugin: 'webhook',

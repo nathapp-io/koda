@@ -12,7 +12,8 @@ import type { RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign 
 import { FLEET_ASK_KEYS } from '../approvals/domain/approval.domain';
 import { ACTIVE_STATES, RUNNER_HELD_STATES } from './job-state';
 import { findAttentionFailureIds } from './attention-failures.query';
-import type { ThreadAssign } from '../common/thread-jobs';
+import type { ThreadAssign, ThreadBackend, ThreadMode } from '../common/thread-jobs';
+import type { ThreadVariableFacts } from '../common/thread-variables';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
 import { readPublishMockSource } from '../mocks/publish-mock-source.query';
 import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
@@ -668,6 +669,24 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     if (!turn) return null;
     const { projectId, kind, repoId } = turn.thread;
     return { projectId, repoId: kind === 'REPO' ? repoId : null };
+  }
+
+  async findThreadVariableScope(jobId: string): Promise<(ThreadVariableFacts & { projectId: string; repoId: string | null }) | null> {
+    const turn = await this.db.fleetThreadTurn.findUnique({
+      where: { jobId },
+      select: { action: true, thread: { select: { projectId: true, kind: true, repoId: true, mode: true, backend: true } } },
+    });
+    if (!turn) return null;
+    const { projectId, kind, repoId, mode, backend } = turn.thread;
+    // Kind and mode are passed as stored: an unknown one is not eligible.
+    return {
+      action: turn.action,
+      kind: kind as ChatThreadKind,
+      mode: mode as ThreadMode,
+      backendKind: (backend as unknown as ThreadBackend).kind,
+      projectId,
+      repoId: kind === 'REPO' ? repoId : null,
+    };
   }
 
   async hasThreadWorktree(threadId: string, repoId: string): Promise<boolean> {

@@ -51,8 +51,19 @@ function credentials(keys: Record<string, string[]>) {
 
 const scope = { projectId: 'p1', repoId: 'repo1' };
 
-function fixture(runners: PlacementRunnerRow[], keys: Record<string, string[]> = {}) {
-  const record = job();
+/** The turn of a queued ask thread on the job's repository. */
+const threadTurn = {
+  threadId: 'th1', mode: 'ask', action: 'SESSION', kind: 'REPO', feature: 'f1', resume: false, instructions: 'go',
+  backend: { kind: 'native', model: 'm1' }, skills: [], initialMessage: null,
+};
+
+/** A vault runner that also hosts threads. */
+const threadVaultRunner = () => vaultRunner({
+  protocolVersion: 4, threadCapacity: 2,
+  capabilities: caps({ providerVault: true, threadModes: true, threadBackends: { native: ['m1'], acp: [] } }),
+});
+
+function fixture(runners: PlacementRunnerRow[], keys: Record<string, string[]> = {}, record = job()) {
   const repo = {
     lockById: vi.fn(async () => record),
     findRepo: vi.fn(async () => ({ id: 'repo1', projectId: 'p1', provider: 'github' as const, owner: 'acme', name: 'app', defaultBranch: 'trunk', githubInstallationId: null })),
@@ -60,7 +71,7 @@ function fixture(runners: PlacementRunnerRow[], keys: Record<string, string[]> =
     lockRunners: vi.fn(async () => runners.map((r) => r.id)),
     findActiveLoads: vi.fn(async () => []),
     findQueuedPage: vi.fn(async () => [{ id: record.id, queuedAt: NOW }]),
-    findThreadAssign: vi.fn(async () => null),
+    findThreadAssign: vi.fn(async () => (record.command === 'THREAD' ? threadTurn : null)),
     // US-008: a RUN job is a nax command, so placement reads the repo's rule override for it.
     findRuleOverride: vi.fn(async () => null),
     setRuleOverrideSummary: vi.fn(async () => undefined),
@@ -154,5 +165,25 @@ describe('C10 B3: fillRunner (a runner sync) applies the same rule', () => {
     await service.fillRunner('r-vault', 1, NOW);
 
     expect(vault.availableProviders).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the vault read and the kind of job', () => {
+  const thread = () => job({ command: 'THREAD', profiles: [] });
+
+  it('is not made for a thread on a vault runner', async () => {
+    const { service, vault } = fixture([threadVaultRunner()], {}, thread());
+
+    expect(await service.placeJob('j1', NOW)).toMatchObject({ assigned: true, runnerId: 'r-vault' });
+    expect(await service.fillRunnerThreads('r-vault', NOW)).toBeUndefined();
+    expect(vault.availableProviders).not.toHaveBeenCalled();
+  });
+
+  it('is still made for a run on a vault runner', async () => {
+    const { service, vault } = fixture([vaultRunner()]);
+
+    await service.placeJob('j1', NOW);
+
+    expect(vault.availableProviders).toHaveBeenCalledWith([scope]);
   });
 });

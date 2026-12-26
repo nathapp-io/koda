@@ -2,13 +2,14 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { BudgetGate } from '../budgets/budget-gate';
 import { CiSyncFailureReader } from '../ci-sync/ci-sync-failure.reader';
-import { jobVariableScopesOf } from '../common/job-variable-commands';
+import { everyRunnerDelivers, jobVariableScopesOf } from '../common/job-variable-commands';
 import { JobVariableReader } from '../secrets/job-variable.reader';
 import { SECRET_STORE_REGISTRY, type SecretStoreRegistry } from '../secrets/store/secret-store-registry';
 import { QUEUED_SCAN_LIMIT, toLoads } from '../jobs/placement-rules';
 import { ProviderCredentialsService } from '../provider-credentials/provider-credentials.service';
 import { providerScopeLookupKey, type ProviderLookupScope } from '../provider-credentials/provider-credential.domain';
 import { buildAttention } from './attention-rules';
+import { toPlacementThread } from './attention-unplaceable';
 import type { SecretStoreAttentionInput } from './attention-secret-stores';
 import { buildDashboardView, DashboardView, readCapabilities } from './dashboard-view';
 import { AttentionThresholds, DASHBOARD_LIMITS, DashboardQueuedJobRow, DashboardRunnerRow, DashboardScope } from './dashboard.types';
@@ -96,14 +97,18 @@ export class FleetDashboardService {
 
   /**
    * The queued scopes that hold a job variable, read once for the whole window: its `QUEUED_SCAN_LIMIT` rows are
-   * well under what one `hasAny` takes. A fleet whose runners all deliver variables pays no read.
+   * well under what one `hasAny` takes. A fleet whose runners all deliver what the window needs pays no read.
    */
   private async jobVariableAvailability(
     queued: readonly DashboardQueuedJobRow[],
     runners: readonly DashboardRunnerRow[],
   ): Promise<{ jobVariableScopes?: ReadonlySet<string> }> {
-    if (runners.every((runner) => runner.capabilities === null || runner.capabilities.jobVariables === true)) return {};
-    const scopes = jobVariableScopesOf(queued);
+    const jobs = queued.map(({ command, projectId, repoId, threadTurn }) => ({
+      command, projectId, repoId,
+      ...(threadTurn ? { thread: toPlacementThread(threadTurn, this.cfg.threadsEnabled) } : {}),
+    }));
+    if (everyRunnerDelivers(jobs, runners)) return {};
+    const scopes = jobVariableScopesOf(jobs);
     if (scopes.size === 0) return {};
     return { jobVariableScopes: await this.jobVariables.hasAny([...scopes.values()]) };
   }

@@ -24,7 +24,7 @@ import { canAttachThreadMcp, withThreadMcp } from './thread-mcp-assign';
 import type { RunnerCapabilities } from '../common/protocol';
 import { ProviderCredentialsService } from '../provider-credentials/provider-credentials.service';
 import { providerScopeLookupKey, type ProviderLookupScope } from '../provider-credentials/provider-credential.domain';
-import { jobVariableScopesOf } from '../common/job-variable-commands';
+import { everyRunnerDelivers, jobVariableScopesOf, type VariableJob } from '../common/job-variable-commands';
 import { JobVariableReader } from '../secrets/job-variable.reader';
 import { RunnerNotifier } from './runner-notifier';
 import {
@@ -157,11 +157,11 @@ export class PlacementService {
    * A failed read fails the pass, as a failed vault read does.
    */
   private async readJobVariableScopes(
-    jobs: readonly Pick<PlacementJob, 'command' | 'projectId' | 'repoId'>[],
+    jobs: readonly VariableJob[],
     candidates: readonly { capabilities: RunnerCapabilities }[],
     memo: PassMemo,
   ): Promise<void> {
-    if (candidates.every((candidate) => candidate.capabilities.jobVariables === true)) return;
+    if (everyRunnerDelivers(jobs, candidates)) return;
     const unread = new Map([...jobVariableScopesOf(jobs)].filter(([key]) => !memo.variablesRead.has(key)));
     if (unread.size === 0) return;
     const held = await this.jobVariables.hasAny([...unread.values()]);
@@ -174,9 +174,10 @@ export class PlacementService {
    * `providerVault` runner skips a local credential refusal only for a provider koda can actually serve for
    * this job's project and repo. Read once per job scope per pass (`memo`), and only when some candidate
    * reports the helper — a fleet without the vault, and every run whose runners cannot use it, pays no read.
+   * A thread job reads nothing: no thread rule looks at the vault's providers.
    */
   private async withVault(job: PlacementJob, candidates: readonly { capabilities: RunnerCapabilities }[], memo: VaultMemo): Promise<PlacementJob> {
-    if (!candidates.some((candidate) => candidate.capabilities.providerVault === true)) return job;
+    if (isThreadKind(job.command) || !candidates.some((candidate) => candidate.capabilities.providerVault === true)) return job;
     return withVaultProviders(job, await this.vaultProviders({ projectId: job.projectId, repoId: job.repoId }, memo));
   }
 
@@ -296,6 +297,7 @@ export class PlacementService {
       let pressure: ThreadPressure | undefined;
       const capacity = runner.threadCapacity;
       const events: LiveFleetJobEvent[] = [];
+      const memo = newPassMemo();
       let count = 0;
       // US-004: the thread scan pages the same way, filtered to THREAD jobs this runner may host.
       const pressureOnly = slots <= 0;
@@ -316,7 +318,7 @@ export class PlacementService {
         // logged and skipped, never allowed to fail the request).
         if (!repo || !thread) return;
         const placementJob = toPlacementJob(job, repo, placementThreadOf(thread, this.fleetConfig.threadsEnabled));
-        const reason = firstMisfit(placementJob, candidate, load, now, this.fleetConfig.runnerOfflineSec);
+        const reason = firstMisfit(await this.judgedJob(placementJob, [candidate], memo), candidate, load, now, this.fleetConfig.runnerOfflineSec);
         // Capacity is checked after compatibility and trust. Never overbook while a close is in flight.
         if (reason === 'thread_capacity') pressure = { jobId: job.id, capacity };
         if (reason !== null) return;

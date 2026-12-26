@@ -91,6 +91,30 @@ it. The runner asks for the values at each start that needs them and keeps them 
 environment. The runner itself does not write them to its disk, but a job's own output, which is written to the job
 directory and shipped as logs, can contain whatever the job printed.
 
+A runner also reports `threadVariables` when it can set them for the commands of a repository or project thread in Ask
+or Full mode, with the native agent. Upgrade the **API first**, then the runners. Until its runner is upgraded, such a
+thread with a variable in scope waits (misfit `job_variables`).
+
+**Check before upgrading:** with the native agent, commands in Ask and Full threads no longer inherit these variables
+from the runner's own environment: `GH_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, `GL_TOKEN`,
+`NAX_FORGE_TOKEN`, `NAX_FORGE_TOKEN_FILE`, `NAX_FORGE_IDENTITY`, `NAX_FORGE_LOGIN`, `NAX_FORGE_USER_ID` and `KODA_PROVIDER_CRED_SOCKET`.
+Read threads are unchanged. A thread with an external agent (such as Claude Code or Codex) still inherits the runner's
+whole environment, tokens included. Removing these variables does not take away other forge logins that the runner's
+user has on that machine.
+
+For a thread command that needs a forge token, save it as a `low` job-variable secret under another name (koda refuses
+the names above) and read it from a script in the repository. An Ask thread refuses a command that expands a variable,
+and `gh` stops when the sandbox refuses its configuration folder, even with a token set, so the script does both:
+
+```sh
+#!/bin/sh
+GH_TOKEN="$MY_GH_TOKEN" GH_CONFIG_DIR="${TMPDIR:-/tmp}/gh-thread" exec gh "$@"
+```
+
+Whether `gh` can reach GitHub still depends on the sandbox's network rules.
+
+With nax 0.96.22 or newer, the commands of nax jobs no longer receive `KODA_PROVIDER_CRED_SOCKET` either.
+
 ## Trust the workspace
 
 nax refuses to run in a folder it does not trust. Every clone lives under the runner's `workspaceRoot`

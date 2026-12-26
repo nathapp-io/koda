@@ -369,5 +369,6 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
     ...(providerVault === true ? { providerVault: true as const } : {}),
     // Job variables: absent on older runners; dropped (never fatal) unless the literal `true`, like `threadModes`.
     ...(raw.jobVariables === true ? { jobVariables: true as const } : {}),
+    ...(raw.threadVariables === true ? { threadVariables: true as const } : {}),
   };
 }

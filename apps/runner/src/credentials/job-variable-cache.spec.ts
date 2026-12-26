@@ -117,9 +117,16 @@ describe('JobVariableCache answers', () => {
       const cache = new JobVariableCache();
       const answer = cache.want('j1', 1);
       sync(cache, { errors: [{ jobId: 'j1', reason }] });
-      expect(await answer).toEqual(failed(`job variables: ${text}`));
+      expect(await answer).toStrictEqual({ ok: false, reason: `job variables: ${text}`, code: reason });
     });
   }
+
+  test('a reason this runner does not know is an invalid answer with no code', async () => {
+    const cache = new JobVariableCache();
+    const answer = cache.want('j1', 1);
+    sync(cache, { errors: [{ jobId: 'j1', reason: 'newer_reason' as JobVariableErrorReason }] });
+    expect(await answer).toStrictEqual(failed('job variables: invalid answer'));
+  });
 
   test('a job the server does not know', async () => {
     const cache = new JobVariableCache();

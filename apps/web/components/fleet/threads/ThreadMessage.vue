@@ -46,6 +46,13 @@ const REFUSAL_KEYS: Record<string, string> = {
   turnRunning: 'turnRunning', inputQueueFull: 'inputQueueFull', permissions: 'permissions',
 }
 const GENERIC_SEND_ERROR = 'fleet.threads.refusal.couldNotSend'
+/** The `errorReason` codes of a turn that never ran, each with a sentence of its own. */
+const FAILURE_KEYS: Readonly<Record<string, string>> = {
+  model_not_found: 'fleet.threads.message.modelUnavailable',
+  secret_store_unavailable: 'fleet.threads.message.variables.storeUnavailable',
+  variables_limit: 'fleet.threads.message.variables.limit',
+  variables_timeout: 'fleet.threads.message.variables.timeout',
+}
 
 const props = withDefaults(defineProps<{
   message: ChatMessageDto
@@ -85,7 +92,7 @@ const stateKey = computed(() => STATE_KEYS[props.message.status] ?? null)
 const canDiscard = computed(() => props.message.status === WAITING && props.canDiscard)
 const errorReasonKey = computed(() => {
   const reason = props.message.errorReason?.replace(/^threads\./, '')
-  if (reason === 'model_not_found') return 'fleet.threads.message.modelUnavailable'
+  if (reason && Object.prototype.hasOwnProperty.call(FAILURE_KEYS, reason)) return FAILURE_KEYS[reason]
   const refusal = reason && Object.prototype.hasOwnProperty.call(REFUSAL_KEYS, reason) ? REFUSAL_KEYS[reason] : undefined
   return refusal ? `fleet.threads.refusal.${refusal}` : GENERIC_SEND_ERROR
 })
