@@ -51,6 +51,22 @@ describe('readRepoMcp', () => {
     expect(result.lock).toEqual(pinnedLock);
   });
 
+  test('names an old lock version, keeps HTTP servers and leaves command servers unstarted', async () => {
+    const servers = { graph: commandServer, docs: httpServer };
+    const result = await readRepoMcp(input(setup({ mcp: { servers } }, { version: 1, servers: { graph: { search: '0123456789abcdef' } } })));
+    expect(result.warnings).toEqual([
+      "MCP: the repository's .nax/mcp-lock.json is version 1, and this runner reads version 2, so its tools are withheld; refresh it with nax mcp lock",
+    ]);
+    expect(result.lock).toBeUndefined();
+    expect(result.unlocked).toEqual(['graph']);
+    expect(Object.keys(result.servers)).toEqual(['docs']);
+  });
+
+  test.each([{ servers: {} }, [], 'text', { version: 2 }].map((lock) => [lock]))('gives no version warning for the malformed lock %j', async (lock) => {
+    const result = await readRepoMcp(input(setup({ mcp: { servers: { docs: httpServer } } }, lock)));
+    expect(result.warnings).toEqual([]);
+  });
+
   test('AC-2: reads config and lock at the origin base commit sha', async () => {
     const git = setup({ mcp: { servers: { graph: httpServer } } }, pinnedLock);
     await readRepoMcp(input(git));
