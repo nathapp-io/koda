@@ -201,7 +201,7 @@ export function toastRecorder(): ToastRecorder {
 export const enLocale: Record<string, unknown> = enJson
 
 /**
- * An i18n stub that resolves against one locale tree, interpolating `{name}` placeholders — so an
+ * An i18n stub that resolves against one locale tree, interpolating `{name}` placeholders and `{'x'}` literals — so an
  * assertion sees the same string the browser would, not a raw `{n}`. US-009 mounts a page in
  * Chinese with `localeI18n(zhLocale)` to prove the rendered copy, not only the JSON file.
  */
@@ -211,8 +211,10 @@ export function localeI18n(locale: Record<string, unknown>): { t: (key: string, 
   const t = (key: string, named: Record<string, unknown> = {}): string => {
     const value = lookup(key)
     if (typeof value !== 'string') return key
-    return value.replace(/\{(\w+)\}/g, (match, name: string) =>
-      name in named ? String(named[name]) : match)
+    return value.replace(/\{'([^']*)'\}|\{(\w+)\}/g, (match, literal: string | undefined, name: string) => {
+      if (literal !== undefined) return literal
+      return name in named ? String(named[name]) : match
+    })
   }
   return { t, te: (key) => lookup(key) !== undefined }
 }
