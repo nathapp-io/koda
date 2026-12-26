@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from 'bun:test';
 import {
   createMcpProviders as packageCreateMcpProviders,
-  schemaHash,
+  toolHash,
   type McpServerConfig,
   type McpServerEvent,
   type McpToolDescriptor,
@@ -59,9 +59,7 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 50; i += 1) await Promise.resolve();
 }
 
-/** Every discovered tool of this spec shares one schema, so one schema hash pins them all. */
 const INPUT_SCHEMA = { type: 'object', properties: {} };
-const HASH = schemaHash(INPUT_SCHEMA);
 
 const TOOL = (name: string, over: Partial<McpToolDescriptor> = {}): McpToolDescriptor => ({
   name,
@@ -69,6 +67,9 @@ const TOOL = (name: string, over: Partial<McpToolDescriptor> = {}): McpToolDescr
   inputSchema: INPUT_SCHEMA,
   ...over,
 });
+
+/** The pin nax computes for this spec's tool of that name: its description and its schema. */
+const pinOf = (name: string): string => toolHash(TOOL(name));
 
 const REPO_HTTP = (over: Partial<McpServerConfig> = {}): McpServerConfig => ({
   url: 'https://graph.example/mcp',
@@ -505,7 +506,7 @@ describe('buildThreadMcp status', () => {
         source: 'repo',
         name: 'search',
         reason: 'absent-from-lock',
-        schemaHash: HASH,
+        schemaHash: pinOf('search'),
         description: 'search on this server',
       },
       {
@@ -513,7 +514,7 @@ describe('buildThreadMcp status', () => {
         source: 'repo',
         name: 'fetch',
         reason: 'absent-from-lock',
-        schemaHash: HASH,
+        schemaHash: pinOf('fetch'),
         description: 'fetch on this server',
       },
       {
@@ -521,16 +522,36 @@ describe('buildThreadMcp status', () => {
         source: 'repo',
         name: 'search',
         reason: 'absent-from-lock',
-        schemaHash: HASH,
+        schemaHash: pinOf('search'),
         description: 'search on this server',
       },
+    ]);
+  });
+
+  test('offers a project tool approved at its full pin', async () => {
+    const h = harness({ docs: async () => [TOOL('search')] });
+    const built = await buildThreadMcp(h.input({
+      project: { servers: [PROJECT_SERVER({ approvedTools: { search: pinOf('search') } })], privateHosts: [] },
+    }));
+    expect((await providerOf(built, 'docs').tools('/work')).map((tool) => tool.localName)).toEqual(['search']);
+    expect(built.status.withheld).toEqual([]);
+  });
+
+  test('withholds a tool approved before the upgrade and reports its new pin', async () => {
+    const h = harness({ docs: async () => [TOOL('search')] });
+    const built = await buildThreadMcp(h.input({
+      project: { servers: [PROJECT_SERVER({ approvedTools: { search: '0123456789abcdef' } })], privateHosts: [] },
+    }));
+    expect(await providerOf(built, 'docs').tools('/work')).toEqual([]);
+    expect(built.status.withheld).toMatchObject([
+      { serverId: 'docs', source: 'project', name: 'search', reason: 'schema-changed', schemaHash: pinOf('search') },
     ]);
   });
 
   test('AC-14: a repo HTTP server without a valid lock is attached with every tool withheld', async () => {
     // An absent lock and an empty (invalid) one both pin nothing: the server connects, and nothing it
     // discovered may be advertised for this session.
-    for (const lock of [undefined, { version: 1 as const, servers: {} }]) {
+    for (const lock of [undefined, { version: 2 as const, servers: {} }]) {
       const h = harness({ graph: async () => [TOOL('search'), TOOL('fetch')] });
 
       const built = await buildThreadMcp(h.input({ repo: REPO({ servers: { graph: REPO_HTTP() }, lock }) }));
@@ -564,7 +585,7 @@ describe('buildThreadMcp status', () => {
           down: REPO_HTTP({ url: 'https://down.example/mcp' }),
           graph: REPO_HTTP(),
         },
-        lock: { version: 1, servers: { graph: { search: HASH } } },
+        lock: { version: 2, servers: { graph: { search: pinOf('search') } } },
       }),
     }));
 
@@ -650,8 +671,8 @@ describe('buildThreadMcp status', () => {
  * an operator made rather than a claim a server made about itself.
  */
 const READ_ONLY_LOCK = {
-  version: 1 as const,
-  servers: { graph: { search: HASH, fetch: HASH } },
+  version: 2 as const,
+  servers: { graph: { search: pinOf('search'), fetch: pinOf('fetch') } },
   readOnly: { graph: ['search'] },
 };
 
@@ -729,7 +750,7 @@ describe('buildThreadMcp read mode', () => {
     const built = await buildThreadMcp(h.input({
       mode: 'read',
       project: {
-        servers: [PROJECT_SERVER({ approvedTools: { search: HASH, write: HASH }, readOnlyTools: ['search'] })],
+        servers: [PROJECT_SERVER({ approvedTools: { search: pinOf('search'), write: pinOf('write') }, readOnlyTools: ['search'] })],
         privateHosts: [],
       },
     }));
@@ -746,7 +767,7 @@ describe('buildThreadMcp read mode: the vouching decides (pre-release review R4-
     const built = await buildThreadMcp(h.input({
       mode: 'read',
       project: {
-        servers: [PROJECT_SERVER({ approvedTools: { search: HASH, write: HASH }, readOnlyTools: ['search'] })],
+        servers: [PROJECT_SERVER({ approvedTools: { search: pinOf('search'), write: pinOf('write') }, readOnlyTools: ['search'] })],
         privateHosts: [],
       },
     }));
@@ -774,7 +795,7 @@ describe('buildThreadMcp failures', () => {
     const built = await buildThreadMcp(h.input({
       repo: REPO({
         servers: { broken: REPO_STDIO({ command: 'broken-mcp' }), graph: REPO_HTTP() },
-        lock: { version: 1, servers: { graph: { search: HASH } } },
+        lock: { version: 2, servers: { graph: { search: pinOf('search') } } },
       }),
     }));
 

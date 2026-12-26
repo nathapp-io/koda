@@ -31,7 +31,7 @@
         "@lancedb/lancedb": "0.17.0",
         "@modelcontextprotocol/node": "^2.1.2",
         "@modelcontextprotocol/server": "^2.4.0",
-        "@nathapp/nax-agent": "0.96.9",
+        "@nathapp/nax-agent": "0.96.22",
         "@nathapp/nestjs-app": "~4.19.0",
         "@nathapp/nestjs-audit": "~4.19.0",
         "@nathapp/nestjs-auth": "~4.19.0",
@@ -126,9 +126,9 @@
         "koda-runner": "./dist/main.js",
       },
       "dependencies": {
-        "@nathapp/nax-agent": "0.96.9",
-        "@nathapp/nax-agent-acp": "0.96.9",
-        "@nathapp/nax-ai": "0.96.9",
+        "@nathapp/nax-agent": "0.96.22",
+        "@nathapp/nax-agent-acp": "0.96.22",
+        "@nathapp/nax-ai": "0.96.22",
         "commander": "^12.0.0",
       },
       "devDependencies": {
@@ -496,11 +496,11 @@
 
     "@dxup/unimport": ["@dxup/unimport@0.1.2", "", {}, "sha512-/B8YJGPzaYq1NbsQmwgP8EZqg40NpTw4ZB3suuI0TplbxKHeK94jeaawLmVhCv+YwUnOpiWEz9U6SeThku/8JQ=="],
 
-    "@earendil-works/pi-ai": ["@earendil-works/pi-ai@1.10.0", "", { "dependencies": { "@anthropic-ai/sdk": "0.129.0", "@aws-sdk/client-bedrock-runtime": "3.1127.0", "@aws-sdk/credential-provider-node": "3.972.82", "@earendil-works/pi-schema": "1.10.0", "@earendil-works/pi-telemetry": "1.10.0", "@google/genai": "3.6.1", "@smithy/node-http-handler": "4.12.1", "http-proxy-agent": "9.1.0", "https-proxy-agent": "9.1.0", "openai": "7.59.0", "partial-json": "0.1.7" }, "bin": { "pi-ai": "dist/cli.js" } }, "sha512-hLqgzg3X5kNHgNAHo38LX/er0U3nDpsoO/bWRpGu79LcHzXv95oN1kuGx3xJBBIOu4TdEWhbZ0os2Bz7DEon8g=="],
+    "@earendil-works/pi-ai": ["@earendil-works/pi-ai@1.11.0", "", { "dependencies": { "@anthropic-ai/sdk": "0.129.0", "@aws-sdk/client-bedrock-runtime": "3.1127.0", "@aws-sdk/credential-provider-node": "3.972.82", "@earendil-works/pi-schema": "1.11.0", "@earendil-works/pi-telemetry": "1.11.0", "@google/genai": "3.6.1", "@smithy/node-http-handler": "4.12.1", "http-proxy-agent": "9.1.0", "https-proxy-agent": "9.1.0", "openai": "7.59.0", "partial-json": "0.1.7" }, "bin": { "pi-ai": "dist/cli.js" } }, "sha512-6quCF6jSNXafeD/zgE7rZR8dahTE31w+UQ4WRCzCxqi3Yuzv3dZrtDbmuwV/QfgCWxUJktvwAGWCRYfvbClyjQ=="],
 
-    "@earendil-works/pi-schema": ["@earendil-works/pi-schema@1.10.0", "", {}, "sha512-G3moKAoiX9rrv6OXdT4JFyOuzJB7rqbqWE2iYFS+gu0brg+vttdL3iitEoTqztcmPBVMHwtmCSt0fDE1f7WCBQ=="],
+    "@earendil-works/pi-schema": ["@earendil-works/pi-schema@1.11.0", "", {}, "sha512-x2wQrUxVFrieosCDYMOIgZ7OABBbVVTjnpA4nl68yqAiiYE8vY6MwHEzP4kDwBBirbui1EijceexZCqbrit6XA=="],
 
-    "@earendil-works/pi-telemetry": ["@earendil-works/pi-telemetry@1.10.0", "", {}, "sha512-70R8gy/oSRns1e58w1JJQiQjOtWcUdd7+uw5JJmtwRXkPZRsQGsJsmrZVs2qzlzadUKv8eNS9H7E4odUTXIqHw=="],
+    "@earendil-works/pi-telemetry": ["@earendil-works/pi-telemetry@1.11.0", "", {}, "sha512-vMX/Y+T+M55ei6l8P5VSteFDLsUHCiAV9CuBob3+H9vTXfDNbABao8qZxTtc+hPMqT+i90A/BuwH5B/DEfqDfg=="],
 
     "@electric-sql/pglite": ["@electric-sql/pglite@0.4.3", "", {}, "sha512-ichuWTgtd4mOM1G4SpyGJa5trT03lWbMypDV0fUXUCXg5hiHqVAz/bZyV68NqmkLB7WcYmj1RMJVSp8HV/v/ZQ=="],
 
@@ -864,11 +864,11 @@
 
     "@nathapp/koda-web": ["@nathapp/koda-web@workspace:apps/web"],
 
-    "@nathapp/nax-agent": ["@nathapp/nax-agent@0.96.9", "", { "dependencies": { "@anthropic-ai/sandbox-runtime": "0.0.77", "@modelcontextprotocol/client": "^2.4.0", "@modelcontextprotocol/core": "^2.4.0", "@nathapp/nax-ai": "0.96.9", "zod": "^4.6.6" } }, "sha512-dgOZ2CvXxk9+DX1BBShuOKhJjK02Q+9pWOEHZ9y8HS8LfN6ErWhKJ4nqf6Xk941uN8JRHq7mISBkIrza6O+q3w=="],
+    "@nathapp/nax-agent": ["@nathapp/nax-agent@0.96.22", "", { "dependencies": { "@anthropic-ai/sandbox-runtime": "0.0.77", "@modelcontextprotocol/client": "^2.4.0", "@modelcontextprotocol/core": "^2.4.0", "@nathapp/nax-ai": "0.96.22", "zod": "^4.6.6" } }, "sha512-1ZofzHaOlWHuBNC0ujZZllkRHXxq2x+zBtNAgezOQrIZMi9Xp9IifXXDoOF1sa3gHjxhTq0YhEdU+Fv2ALaVMw=="],
 
-    "@nathapp/nax-agent-acp": ["@nathapp/nax-agent-acp@0.96.9", "", { "dependencies": { "@agentclientprotocol/sdk": "~1.7.0", "@modelcontextprotocol/server": "^2.4.0", "zod": "^4.6.6" }, "peerDependencies": { "@nathapp/nax-agent": "^0.96.9" }, "bin": { "nax-agent": "bin/nax-agent.js" } }, "sha512-mPRDxqi+rA8pEEDecqMj7piCIJYS6KgGcpNivDyXDTQDqnrby4oZzfk6AxrCnN4VEL5yc3deSCs/VZLCfOHJ0g=="],
+    "@nathapp/nax-agent-acp": ["@nathapp/nax-agent-acp@0.96.22", "", { "dependencies": { "@agentclientprotocol/sdk": "~1.7.0", "@modelcontextprotocol/server": "^2.4.0", "zod": "^4.6.6" }, "peerDependencies": { "@nathapp/nax-agent": "^0.96.22" }, "bin": { "nax-agent": "bin/nax-agent.js" } }, "sha512-H8Ieeo5PXRg/tPADJTQWPcm1hU5you15IVgKrDXCJXkbkrIcFPo7Xnt0Gq6P8R/yHyiam8l1lbpgWpyUltSX7w=="],
 
-    "@nathapp/nax-ai": ["@nathapp/nax-ai@0.96.9", "", { "dependencies": { "@earendil-works/pi-ai": "1.10.0", "proper-lockfile": "4.1.2" } }, "sha512-Yrw9db42OoAaSOFzSi6q7nmSyLJ0DO82/gP4WU7VlCXaBSbQVVHLCv1ItiKLzXt1IXW+SfzmwjpTk5C7zVvUlw=="],
+    "@nathapp/nax-ai": ["@nathapp/nax-ai@0.96.22", "", { "dependencies": { "@earendil-works/pi-ai": "1.11.0", "proper-lockfile": "4.1.2" } }, "sha512-w3WNhz69zg94Uhmh0NWB6rsNQmOpujzyMAxDNf5uBZ5+cq97+EjNgJSyIy9wrOqFpY5HC8itvo0BHyhg42ewNg=="],
 
     "@nathapp/nestjs-app": ["@nathapp/nestjs-app@4.19.0", "", { "dependencies": { "@nathapp/nestjs-auth": "^4.19.0", "@nathapp/nestjs-common": "^4.19.0", "nestjs-i18n": "^10.5.1" }, "peerDependencies": { "@fastify/helmet": "*", "@nathapp/nestjs-cache": "^4.19.0-rc.0", "@nathapp/nestjs-microservices": "^4.19.0-rc.0", "@nathapp/nestjs-platform-bun": ">=0.1.0 <1.0.0", "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/config": "^3.0.0 || ^4.0.0 || ^12.0.0", "@nestjs/core": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/microservices": "*", "@nestjs/passport": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/platform-express": "*", "@nestjs/platform-fastify": "*", "@nestjs/swagger": "^7.1.1 || ^8.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/websockets": "*", "cache-manager": ">=6", "class-transformer": "*", "class-validator": "*", "helmet": "*", "rxjs": "*" }, "optionalPeers": ["@fastify/helmet", "@nathapp/nestjs-cache", "@nathapp/nestjs-microservices", "@nathapp/nestjs-platform-bun", "@nestjs/microservices", "@nestjs/platform-express", "@nestjs/platform-fastify", "@nestjs/websockets", "cache-manager", "helmet"] }, "sha512-l+SLJJVbvRe1LuZrVo9wsmf7FIba5aUR+QcaZ1lqoZE/oLKIFvtBCjflL5UF2EGd2eE5lD4FyuiWvQRcdtMOMQ=="],
 

@@ -6,7 +6,7 @@ const repoDir = '/repo';
 const sha = 'base-sha';
 const commandServer = { command: 'npx', args: ['graph-mcp'], env: {}, stages: ['*'], timeoutMs: 1000, enabled: true };
 const httpServer = { url: 'https://docs.example', args: [], env: {}, stages: ['*'], timeoutMs: 1000, enabled: true };
-const pinnedLock = { version: 1, servers: { graph: { search: '0123456789abcdef' } } } as const;
+const pinnedLock = { version: 2, servers: { graph: { search: '0123456789abcdef' } } } as const;
 
 type Fake = Git & { calls: string[][]; files: Map<string, string>; refs: Map<string, string>; operationalFailure: boolean };
 function fakeGit(): Fake {
@@ -130,7 +130,7 @@ describe('readRepoMcp', () => {
   });
 
   test('unlocked command server named constructor is not inherited from the lock object', async () => {
-    const result = await readRepoMcp(input(setup({ mcp: { servers: { constructor: commandServer } } }, { version: 1, servers: {} })));
+    const result = await readRepoMcp(input(setup({ mcp: { servers: { constructor: commandServer } } }, { version: 2, servers: {} })));
     expect(result.unlocked).toEqual(['constructor']);
     expect(Object.hasOwn(result.servers, 'constructor')).toBe(false);
   });
