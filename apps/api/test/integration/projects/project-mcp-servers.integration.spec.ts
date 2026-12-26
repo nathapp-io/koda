@@ -484,6 +484,16 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     expect(data<ServerBody>(res).approvedTools).toEqual({ search: '0123456789abcdef' });
   }, TEST_TIMEOUT_MS);
 
+  it('approve keeps old and new pins as sent, and refuses another length', async () => {
+    const project = await createProject('mcp-approve-pins', 'MAPI');
+    await givenServer(project.id);
+    const pins = { search: '0123456789abcdef', fetch: 'b'.repeat(64) };
+    const tools = Object.entries(pins).map(([name, schemaHash]) => ({ name, schemaHash }));
+    const res = await approveServer('mcp-approve-pins', 'docs', { tools, readOnly: [] }).expect(200);
+    expect(data<ServerBody>(res).approvedTools).toEqual(pins);
+    await approveServer('mcp-approve-pins', 'docs', { tools: [{ name: 'search', schemaHash: 'b'.repeat(32) }], readOnly: [] }).expect(400);
+  }, TEST_TIMEOUT_MS);
+
   it('US-005 AC-1: approving __proto__ survives the JSONB round trip', async () => {
     const project = await createProject('mcp-approve-proto', 'MAPR');
     await givenServer(project.id);

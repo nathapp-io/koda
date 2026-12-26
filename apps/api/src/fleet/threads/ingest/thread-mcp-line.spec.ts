@@ -94,6 +94,13 @@ describe('parseThreadLine mcp_status lines (US-008)', () => {
     expect(parsed.withheld[0]?.description).toBe(description.slice(0, 500));
   });
 
+  it('keeps a withheld entry with a 64 character pin and drops one with 32', () => {
+    const line = { type: 'mcp_status', servers: [], withheld: [
+      withheldEntry({ name: 'new', schemaHash: 'b'.repeat(64) }), withheldEntry({ name: 'bad', schemaHash: 'b'.repeat(32) }),
+    ] };
+    expect(asMcpStatus(parseThreadLine(JSON.stringify(line))).withheld.map(({ name }) => name)).toEqual(['new']);
+  });
+
   it('US-008 AC-4: keeps at most 200 withheld entries', () => {
     const withheld = Array.from({ length: 250 }, (_, index) => withheldEntry({ name: `tool${index}` }));
     const parsed = asMcpStatus(parseThreadLine(JSON.stringify({ type: 'mcp_status', at: AT, servers: [], withheld })));

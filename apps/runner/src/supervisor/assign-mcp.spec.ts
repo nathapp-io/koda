@@ -60,6 +60,15 @@ describe('cleanThreadMcp (US-009)', () => {
   test('AC-5: replaces malformed privateHosts with an empty list', () => {
     expect(cleanThreadMcp({ ...VALID, privateHosts: ['ok', 1] })?.privateHosts).toEqual([]);
   });
+  const withPins = (approvedTools: Record<string, string>) =>
+    cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], approvedTools }] })?.servers;
+  test('keeps a server whose approvals mix 16 and 64 character pins', () => {
+    const pins = { search: 'a'.repeat(16), fetch: 'b'.repeat(64) };
+    expect(withPins(pins)?.[0]?.approvedTools).toEqual(pins);
+  });
+  test.each(['a'.repeat(15), 'a'.repeat(32), 'a'.repeat(65), 'A'.repeat(64)])('drops a server with the pin %s', (pin) => {
+    expect(withPins({ search: pin })).toEqual([]);
+  });
   // Review B6: a REPO thread's own HTTP servers are checked against this allowlist, so the block arrives with no
   // project server at all — an empty server list must not drop the hosts with it.
   test('B6: keeps an allowlist-only block whose server list is empty', () => {

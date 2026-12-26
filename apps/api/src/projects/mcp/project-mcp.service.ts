@@ -11,6 +11,7 @@ import {
   PROJECT_MCP_OAUTH_REPOSITORY,
   PROJECT_MCP_SERVERS_MAX,
   hasProjectMcpToolSeparator,
+  MCP_TOOL_PIN_RE,
   isProjectMcpTransport,
   isReservedProjectMcpServerId,
   matchesProjectMcpServerIdPattern,
@@ -199,7 +200,7 @@ export class ProjectMcpService {
 
   /** Validates the approval invariants shared by HTTP and replay-safe route-command parsing. */
   assertApproval(body: ApproveProjectMcpToolsDto): void {
-    if (body.tools.length > 200 || body.tools.some(({ schemaHash }) => !/^[0-9a-f]{16}$/.test(schemaHash))) {
+    if (body.tools.length > 200 || body.tools.some(({ schemaHash }) => !MCP_TOOL_PIN_RE.test(schemaHash))) {
       throw new ValidationAppException({ field: 'tools', property: 'tools' }, 'projects.mcpApprovalInvalid');
     }
     const names = new Set(body.tools.map(({ name }) => name));

@@ -92,6 +92,17 @@ function fixture(current: ProjectMcpServer | null) {
   return { service, repository, audit, oauth };
 }
 
+describe('ProjectMcpService.assertApproval — tool pins', () => {
+  const approval = (...pins: string[]) => ({ tools: pins.map((schemaHash, i) => ({ name: `tool${i}`, schemaHash })), readOnly: [] });
+
+  it('accepts old 16 and new 64 character pins in one approval', () => {
+    expect(() => fixture(server()).service.assertApproval(approval('0123456789abcdef', 'b'.repeat(64)))).not.toThrow();
+  });
+  it.each(['b'.repeat(32), 'b'.repeat(65), 'B'.repeat(64)])('refuses the pin %s', (pin) => {
+    expect(() => fixture(server()).service.assertApproval(approval(pin))).toThrow(expect.objectContaining({ prefix: 'projects.mcpApprovalInvalid' }));
+  });
+});
+
 describe('ProjectMcpService.update — the endpoint decision is taken on the locked row (review B2)', () => {
   it('clears the tool state when the locked row already carries another endpoint', async () => {
     // The client saw https://docs.example/mcp; another request committed https://other.example/mcp and an
