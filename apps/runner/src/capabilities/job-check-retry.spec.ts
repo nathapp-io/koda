@@ -1,13 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { AssignPayload } from '@nathapp/fleet-protocol';
 import type { JobRow } from '../journal/types';
-import type { JobCheck } from './job-check';
+import type { JobCheck, JobVerdict } from './job-check';
 import { RetryingJobCheck, isTransientJobCheckReason } from './job-check-retry';
 
 const REPO = '/w/acme/app';
 const JOB = { jobId: 'job-1', leaseEpoch: 1, assign: { profiles: [] } as unknown as AssignPayload } as unknown as JobRow;
 const TRUST_TIMEOUT = 'trust check failed: NAX_TIMEOUT';
 const CONFIG_TIMEOUT = 'capability mismatch: profile resolve failed (NAX_TIMEOUT)';
+const PASSED: JobVerdict = { ok: true, denyRead: [] };
+const reasonOf = (verdict: JobVerdict): string | null => (verdict.ok ? null : verdict.reason);
 
 /** A check that answers each call from `answers` in order, repeating the last one. */
 function scripted(answers: readonly (string | null)[]): JobCheck & { calls: number } {
@@ -16,7 +18,7 @@ function scripted(answers: readonly (string | null)[]): JobCheck & { calls: numb
     check: async () => {
       const answer = answers[Math.min(inner.calls, answers.length - 1)] ?? null;
       inner.calls += 1;
-      return answer;
+      return answer === null ? PASSED : { ok: false as const, reason: answer };
     },
   };
   return inner;
@@ -25,7 +27,7 @@ function scripted(answers: readonly (string | null)[]): JobCheck & { calls: numb
 function retrying(inner: JobCheck, isCancelled?: () => boolean) {
   const slept: number[] = [];
   const check = new RetryingJobCheck({ inner, retries: 2, backoffMs: 2_000, sleep: async (ms) => { slept.push(ms); } });
-  return { slept, run: () => check.check(JOB, REPO, isCancelled ? { isCancelled } : undefined) };
+  return { slept, run: async () => reasonOf(await check.check(JOB, REPO, isCancelled ? { isCancelled } : undefined)) };
 }
 
 describe('isTransientJobCheckReason (#406)', () => {
@@ -95,14 +97,14 @@ describe('RetryingJobCheck (#406)', () => {
     const inner = scripted([TRUST_TIMEOUT, null]);
     let cancelled = false;
     const check = new RetryingJobCheck({ inner, retries: 2, backoffMs: 2_000, sleep: async () => { cancelled = true; } });
-    expect(await check.check(JOB, REPO, { isCancelled: () => cancelled })).toBe(TRUST_TIMEOUT);
+    expect(reasonOf(await check.check(JOB, REPO, { isCancelled: () => cancelled }))).toBe(TRUST_TIMEOUT);
     expect(inner.calls).toBe(1);
   });
 
   test('retries: 0 behaves like the inner check', async () => {
     const inner = scripted([TRUST_TIMEOUT, null]);
     const check = new RetryingJobCheck({ inner, retries: 0, backoffMs: 2_000, sleep: async () => undefined });
-    expect(await check.check(JOB, REPO)).toBe(TRUST_TIMEOUT);
+    expect(reasonOf(await check.check(JOB, REPO))).toBe(TRUST_TIMEOUT);
     expect(inner.calls).toBe(1);
   });
 });

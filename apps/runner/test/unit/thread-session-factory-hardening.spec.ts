@@ -47,7 +47,7 @@ function harness(overrides: {
 } = {}) {
   const created: CreateAgentSessionOptions[] = [];
   const native: NativeBackendOptions[] = [];
-  const factory = new ThreadSessionFactory({
+  const factory = new ThreadSessionFactory({ privatePaths: async () => [],
     homeDir: '/runner-home',
     naxHome: '/nax-home',
     nativeModels: overrides.nativeModels ?? (async () => ({ models: ['m/x'], defaultModel: 'm/x' })),

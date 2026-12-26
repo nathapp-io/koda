@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { threadMetaPath } from '../../src/thread/thread-paths';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ThreadAssign } from '@nathapp/fleet-protocol';
@@ -194,7 +195,7 @@ describe('ThreadJobRun turns, idle, caps and failure (US-004)', () => {
       repoId: entry.repoId, repoDir: join(context.homeDir, entry.name), dir: join(context.homeDir, entry.name, 'wt'), lastUsedAt: 1,
     })) });
     const { started } = await running(context);
-    const metaPath = join(context.homeDir, 'threads', 'thread-1', 'thread.json');
+    const metaPath = threadMetaPath(context.homeDir, 'thread-1');
     expect(await eventually(async () => {
       const meta = JSON.parse(await readFile(metaPath, 'utf8')) as { worktrees: { lastUsedAt?: number }[] };
       return meta.worktrees.length === 2 && meta.worktrees.every((entry) => entry.lastUsedAt === lastUsedAt);

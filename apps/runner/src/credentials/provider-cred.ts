@@ -1,6 +1,7 @@
 // apps/runner/src/credentials/provider-cred.ts
 import { createConnection } from 'node:net';
 import { PROVIDER_ID_PATTERN } from './cred-server';
+import { requestWithToken, type TokenOutcomes } from './socket-token';
 
 /**
  * US-009: the environment entry that points nax's exec helper at the job's provider-key socket. Only the socket path
@@ -56,8 +57,14 @@ export function parseProviderReply(text: string): ProviderCredReply {
   return { ok: false, reason: 'bad reply' };
 }
 
-/** `provider <providerId>\n`, the same line `CredentialServer.listenProviderKeys` answers (US-008). */
-export function requestProviderKey(path: string, providerId: string, timeoutMs: number = PROVIDER_CRED_TIMEOUT_MS): Promise<ProviderCredReply> {
+const OUTCOMES: TokenOutcomes<ProviderCredReply> = {
+  unavailable: { ok: false, reason: 'unavailable' },
+  timeout: { ok: false, reason: 'timeout' },
+  refused: (reply) => !reply.ok && reply.reason === 'bad request',
+};
+
+/** One connection, one request line, one JSON reply. */
+function exchange(path: string, line: string, signal: AbortSignal): Promise<ProviderCredReply> {
   return new Promise((resolve) => {
     const socket = createConnection(path);
     let out = '';
@@ -65,21 +72,27 @@ export function requestProviderKey(path: string, providerId: string, timeoutMs: 
     const finish = (value: ProviderCredReply): void => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
+      signal.removeEventListener('abort', expire);
       socket.destroy();
       resolve(value);
     };
-    const timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), timeoutMs);
+    const expire = (): void => finish(OUTCOMES.timeout);
+    signal.addEventListener('abort', expire, { once: true });
     socket.setEncoding('utf8');
-    socket.on('connect', () => socket.write(`provider ${providerId}\n`));
+    socket.on('connect', () => socket.write(line));
     socket.on('data', (chunk: string) => {
       out += chunk;
       if (replyTooLarge(out)) finish({ ok: false, reason: 'reply too large' });
     });
     socket.on('end', () => finish(parseProviderReply(out)));
     socket.on('close', () => finish(parseProviderReply(out)));   // a close without FIN must not wait for the timeout
-    socket.on('error', () => finish({ ok: false, reason: 'unavailable' }));
+    socket.on('error', () => finish(OUTCOMES.unavailable));
   });
+}
+
+/** `<token> provider <providerId>\n`, the line `CredentialServer.listenProviderKeys` answers (US-008). */
+export function requestProviderKey(path: string, providerId: string, timeoutMs: number = PROVIDER_CRED_TIMEOUT_MS): Promise<ProviderCredReply> {
+  return requestWithToken(path, timeoutMs, (token, signal) => exchange(path, `${token} provider ${providerId}\n`, signal), OUTCOMES);
 }
 
 export type ParsedProviderRequest = { readonly ok: true; readonly providerId: string } | { readonly ok: false };

@@ -81,7 +81,7 @@ function setup(options: SetupOptions = {}) {
   };
   const sentinel = { kind: 'native' as const, open: async () => { throw new Error('not opened'); } };
   const close = async () => { closes.count += 1; };
-  const factory = new ThreadSessionFactory({
+  const factory = new ThreadSessionFactory({ privatePaths: async () => [],
     homeDir: '/runner-home', naxHome: '/nax-home',
     nativeModels: async () => ({ models: [model], defaultModel: model }),
     agent: {

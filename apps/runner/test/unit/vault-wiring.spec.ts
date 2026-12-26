@@ -35,7 +35,7 @@ function daemonFetch(syncs: SyncRequest[]): FetchFn {
 }
 
 /** A nax-mode runner (no capabilities block, so the probe asks nax) whose nax home holds `config`. */
-async function runDaemon(socketName: string, config: unknown | null) {
+async function runDaemon(socketName: string, config: unknown | null, options: { self?: readonly string[]; capabilities?: unknown } = {}) {
   const base = await tmp.make('vault-wiring');
   const naxHome = join(base, 'naxhome');
   const configPath = join(naxHome, 'config.json');
@@ -46,17 +46,21 @@ async function runDaemon(socketName: string, config: unknown | null) {
   const socketDir = join(tmpdir(), socketName);
   const runnerConfig = parseRunnerConfig({
     serverUrl: 'http://127.0.0.1:9', workspaceRoot: join(base, 'ws'), naxHome, jobRetentionDays: 1, socketDir,
+    ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }),
   }, {});
+  const log = createMemoryLogger();
   const identity = { runnerId: 'r1', apiKey: 'kr_test', serverUrl: runnerConfig.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' };
   const syncs: SyncRequest[] = [];
   const daemon = await startDaemon({
-    home: resolveHome({}, join(base, 'home')), config: runnerConfig, identity, selfCommand: SELF, log: createMemoryLogger(),
+    home: resolveHome({}, join(base, 'home')), config: runnerConfig, identity, selfCommand: options.self ?? SELF, log,
     fetchFn: daemonFetch(syncs), nax: new FakeNaxCli({ version: '0.83.1' }),
     tuning: { syncMinGapMs: 5, statusPollMs: 5, syncTimeoutMs: 2_000, ackPollMs: 5 }, executorFactory: () => new FakeExecutor(),
   });
   try {
     await waitFor(() => syncs.length >= 1);
+    await daemon.reprobe();
     return {
+      warnings: log.lines.filter((line) => line.message.includes('vault enable')).map((line) => line.message),
       capabilities: syncs[0]?.capabilities,
       /** the probe reads this file; a daemon start must never write it. */
       before,
@@ -82,5 +86,43 @@ describe('provider vault capability wiring (C10 US-010)', () => {
     expect(other === undefined ? null : 'providerVault' in other).toBe(false);
     const koda = (await runDaemon('kvw3', { auth: { source: 'exec', exec: { command: HELPER, timeoutMs: 60_000 }, onChange: 'warn' } })).capabilities;
     expect(koda?.providerVault).toBe(true);
+  });
+
+  describe('a helper block an older runner wrote', () => {
+    const SOURCE_SELF = ['/opt/bun/bin/bun', '--config=/dev/null', '--no-env-file', '/opt/koda/main.js'];
+    const OLDER = ['/opt/bun/bin/bun', '/opt/koda/main.js', 'provider-cred'];
+    const WARNING = 'nax\'s credential helper was set up by an older runner: run "koda-runner vault enable" again';
+    const block = (command: readonly string[]) => ({ auth: { source: 'exec', exec: { command, timeoutMs: 60_000 }, onChange: 'warn' } });
+
+    test('still counts as enabled, is reported once, and the file is not written', async () => {
+      const { capabilities, warnings, before, after } = await runDaemon('kvw4', block(OLDER), { self: SOURCE_SELF });
+      expect(capabilities?.providerVault).toBe(true);
+      expect(warnings).toEqual([WARNING]);
+      expect(after).toBe(before);
+    });
+
+    test('is reported also by a runner that does not probe nax', async () => {
+      const capabilities = {
+        nax: { version: '0.83.1', protocols: ['native'] }, sandbox: { available: true }, profiles: {}, credentials: [],
+        tools: { git: true, gh: true, glab: false }, executors: ['host'],
+      };
+      const { warnings } = await runDaemon('kvw5', block(OLDER), { self: SOURCE_SELF, capabilities });
+      expect(warnings).toEqual([WARNING]);
+    });
+
+    test('the current block is not reported', async () => {
+      const { capabilities, warnings } = await runDaemon('kvw6', block([...SOURCE_SELF, 'provider-cred']), { self: SOURCE_SELF });
+      expect(capabilities?.providerVault).toBe(true);
+      expect(warnings).toEqual([]);
+    });
+
+    test.each([
+      ['another entry file', ['/opt/bun/bin/bun', '/elsewhere/main.js', 'provider-cred']],
+      ['one of the two flags', ['/opt/bun/bin/bun', '--no-env-file', '/opt/koda/main.js', 'provider-cred']],
+    ])('a command with %s is not enabled and not reported', async (_name, command) => {
+      const { capabilities, warnings } = await runDaemon('kvw7', block(command), { self: SOURCE_SELF });
+      expect(capabilities?.providerVault).toBeUndefined();
+      expect(warnings).toEqual([]);
+    });
   });
 });

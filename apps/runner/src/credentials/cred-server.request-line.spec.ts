@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { serveRequest, type RequestSocket } from './cred-server';
+import { MAX_REQUEST_BYTES, serveProviderRequests, serveRequest, type RequestSocket } from './cred-server';
 
 type Reply = { ok: boolean; reason?: string; token?: string };
 
@@ -77,13 +77,27 @@ describe('serveRequest takes one request line per connection (US-006)', () => {
     expect(socket.written).toHaveLength(1);
   });
 
-  test('AC-12: 65 bytes without a newline answers badRequest and never calls request', async () => {
+  test('AC-12: one byte over the limit without a newline answers badRequest and never calls request', async () => {
     const socket = new FakeSocket();
     const calls: string[] = [];
     serveRequest(socket, (line) => { calls.push(line); return Promise.resolve({ ok: true } as Reply); }, REPLIES);
-    socket.send('x'.repeat(65));
+    socket.send('x'.repeat(MAX_REQUEST_BYTES + 1));
     await settle();
     expect(socket.written).toEqual(['{"ok":false,"reason":"bad request"}\n']);
     expect(calls, `request was called ${calls.length} time(s) for a request that is not ours`).toEqual([]);
+  });
+
+  test('accepts the longest provider id with its token', async () => {
+    expect(MAX_REQUEST_BYTES).toBe(160);
+    const socket = new FakeSocket();
+    const token = 'ab'.repeat(32);
+    const id = `a${'b'.repeat(47)}`;
+    const asked: string[] = [];
+    serveProviderRequests(socket, token, async (providerId) => { asked.push(providerId); return { ok: false, reason: 'none' }; });
+    socket.send(`${token} provider ${id}`);   // the whole line before its newline: the limit applies to it
+    socket.send('\n');
+    await settle();
+    expect(asked).toEqual([id]);
+    expect(socket.written).toEqual(['{"ok":false,"reason":"none"}\n']);
   });
 });

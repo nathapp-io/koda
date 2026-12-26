@@ -189,7 +189,7 @@ function harness(
     threadId: 'thread-mcp-http', action: 'SESSION', mode: 'ask', feature: 'feature', resume: false,
     instructions: 'instructions', backend: { kind: 'native', model: 'test/echo' }, skills: [], initialMessage: null,
   };
-  const factory = new ThreadSessionFactory({
+  const factory = new ThreadSessionFactory({ privatePaths: async () => [],
     homeDir: workdir, naxHome: workdir,
     nativeModels: async () => ({ models: ['test/echo'], defaultModel: 'test/echo' }),
     agent: {

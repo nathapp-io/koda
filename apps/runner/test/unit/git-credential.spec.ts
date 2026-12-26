@@ -1,9 +1,13 @@
-import { isNaxSandboxed } from '../helpers/test-environment';
+
 // apps/runner/test/unit/git-credential.spec.ts
 import { afterAll, describe, expect, test } from 'bun:test';
+import { writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { CredentialServer, type CredentialReply } from '../../src/credentials/cred-server';
 import { parseCredentialInput, parseReply, requestCredential, runGitCred, type GitCredIo } from '../../src/credentials/git-credential';
+import { tokenPathFor } from '../../src/credentials/socket-token';
+import { isNaxSandboxed } from '../helpers/test-environment';
 import { makeTempDirs } from '../helpers/tmp';
 
 const tmp = makeTempDirs();
@@ -122,5 +126,81 @@ describe('requestCredential', () => {
     expect(parseReply('not json')).toEqual({ ok: false, reason: 'bad reply' });
     expect(parseReply('{"ok":true,"token":"t"}')).toEqual({ ok: false, reason: 'bad reply' });
     expect(parseReply('{"ok":false,"reason":"job ended"}\n')).toEqual({ ok: false, reason: 'job ended' });
+  });
+});
+
+// The nax sandbox withholds real TCP/Unix socket binding or ps.
+describe.skipIf(isNaxSandboxed())('git-cred and the socket token', () => {
+  const FIRST = 'ab'.repeat(32);
+  const SECOND = 'cd'.repeat(32);
+  const BAD = { ok: false, reason: 'bad request' } as const;
+  const ASKED = input({ protocol: 'https', host: 'github.com' });
+
+  /** A stand-in server that records each request line and answers what the test says. */
+  async function scripted(answer: (nth: number, path: string) => Promise<CredentialReply>) {
+    const path = join(await tmp.make('gct'), 'c.sock');
+    const lines: string[] = [];
+    const server = createServer((socket) => {
+      socket.setEncoding('utf8');
+      socket.on('data', (chunk: string) => {
+        lines.push(chunk);
+        void answer(lines.length, path).then((reply) => socket.end(`${JSON.stringify(reply)}\n`));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(path, resolve));
+    return { path, lines, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  }
+  const helper = async (path: string) => {
+    const x = io(ASKED, REPLY);
+    const code = await runGitCred([path, 'get'], { ...x, request: requestCredential });
+    return { code, out: x.out.join('') };
+  };
+
+  test('`git-cred <sock> get` sends the token from the file', async () => {
+    const server = await scripted(async () => REPLY);
+    try {
+      await writeFile(tokenPathFor(server.path), FIRST);
+      expect(await helper(server.path)).toEqual({ code: 0, out: 'username=x-access-token\npassword=ghs_t\n' });
+      expect(server.lines).toEqual([`${FIRST} get\n`]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test('without a readable token it prints nothing, exits 0 and sends nothing', async () => {
+    const server = await scripted(async () => REPLY);
+    try {
+      expect(await helper(server.path)).toEqual({ code: 0, out: '' });
+      expect(await requestCredential(server.path)).toEqual({ ok: false, reason: 'unavailable' });
+      expect(server.lines).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test('a token replaced after it was read is read again, once', async () => {
+    const server = await scripted(async (nth, path) => {
+      if (nth > 1) return REPLY;
+      await writeFile(tokenPathFor(path), SECOND);
+      return BAD;
+    });
+    try {
+      await writeFile(tokenPathFor(server.path), FIRST);
+      expect(await requestCredential(server.path)).toEqual(REPLY);
+      expect(server.lines).toEqual([`${FIRST} get\n`, `${SECOND} get\n`]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test('a request refused twice is not sent a third time', async () => {
+    const server = await scripted(async () => BAD);
+    try {
+      await writeFile(tokenPathFor(server.path), FIRST);
+      expect(await requestCredential(server.path)).toEqual(BAD);
+      expect(server.lines).toHaveLength(2);
+    } finally {
+      await server.close();
+    }
   });
 });

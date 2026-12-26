@@ -16,6 +16,7 @@ import { createMemoryLogger } from '../../src/logger';
 import { jobDirFor } from '../../src/paths/safe-segment';
 import { isolateGit, makeOrigin } from '../helpers/git-fixture';
 import { NO_APPROVALS } from '../helpers/no-approvals';
+import { forgeTokensIn } from '../helpers/forge-tokens';
 import { makeTempDirs } from '../helpers/tmp';
 
 const tmp = makeTempDirs();
@@ -57,12 +58,13 @@ async function world(command: Command, answer: JobVariablesAnswer = granted()) {
     acquire: async () => ({ ok: true, credentials: { helper: null, binDir: null } }),
     release: async () => undefined,
     freshToken: async () => ({ ok: true, token: 'tok-x' }),
+    forgeTokens: forgeTokensIn(join(await tmp.make('f'), 's')),
     serveProviderKeys: async (job) => join(job.jobDir, 'provider.sock'),
     releaseProviderKeys: async () => undefined,
     jobVariables: async (job, isCancelled) => { asked.push({ jobId: job.jobId, isCancelled }); return state.answer; },
   };
   const log = createMemoryLogger();
-  const ex = new HostExecutor({
+  const ex = new HostExecutor({ privatePaths: async () => [],
     config: { workspaceRoot, naxCommand: ['nax'], naxHome }, git: createGit(), log, nowMs: () => Date.now(), credentials,
     approvals: NO_APPROVALS, allowLocalCloneUrls: true,
     spawnNax: (argv, options) => { calls.push({ argv, options }); return HANDLE; },

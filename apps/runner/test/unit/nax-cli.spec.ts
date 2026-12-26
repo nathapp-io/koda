@@ -62,6 +62,10 @@ describe('createNaxCli (D96)', () => {
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(parseNaxJson(result)).toEqual({ ok: false, code: 'NAX_TIMEOUT' });
   });
+  test('a command that cannot be started is named by the name the client was given', async () => {
+    const result = await createNaxCli(['/nonexistent/bun', 'nax.js'], '/tmp', 1_000, 'nax').run(['--version'], { cwd: await tmp.make('cwd') });
+    expect(result.stderr).toBe('nax: not found');
+  });
   test('a naxCommand that does not exist is exit 127 and NAX_NOT_FOUND, not a throw', async () => {
     const result = await createNaxCli(['/nonexistent/nax-binary'], '/tmp').run(['--version'], { cwd: await tmp.make('cwd') });
     expect(result.code).toBe(127);

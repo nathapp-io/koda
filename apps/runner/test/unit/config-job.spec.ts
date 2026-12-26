@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, readFile, stat, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import type { AssignPayload, ConfigEditPayload } from '@nathapp/fleet-protocol';
 import type { CredentialProvider } from '../../src/credentials/broker';
+import { shellQuote } from '../../src/credentials/job-files';
 import { CLEANUP_TIMEOUT_MS, restoreConfigClone } from '../../src/executor/config-job/cleanup';
 import type { ConfigJobContext } from '../../src/executor/job-executor';
 import { HostExecutor } from '../../src/executor/host-executor';
@@ -48,7 +49,7 @@ async function world(command: 'CONFIG_EDIT' | 'CONFIG_DRIFT', files: Record<stri
   const assign: AssignPayload = assignFor(command, { jobId: 'cjob1', repo: { provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main', cloneUrl: origin.url } });
   const journal = Journal.open(':memory:');
   const row: JobRow = journal.insertJob({ assign, leaseEpoch: 1, repoKey: 'acme/app', jobDir: jobDirFor(workspaceRoot, 'cjob1') }).row;
-  const ex = new HostExecutor({
+  const ex = new HostExecutor({ privatePaths: async () => [],
     config: { workspaceRoot, naxCommand: ['bun', FAKE], naxHome: join(base, 'naxhome') }, git: git ?? createGit(), log: createMemoryLogger(),
     nowMs: () => Date.now(), sleep: async () => undefined, credentials: NO_CREDENTIALS, approvals: NO_APPROVALS,
     ...(processInfo ? { processInfo: processInfo(join(workspaceRoot, 'acme', 'app')) } : {}),
@@ -402,34 +403,35 @@ describe('HostExecutor config jobs (S3 §5)', () => {
   });
 });
 
-describe('config job provider-key socket (US-009)', () => {
+describe('config jobs and the provider-key socket', () => {
   const SOCKET_ENV = 'KODA_PROVIDER_CRED_SOCKET';
   const SOCKET_PATH = '/run/koda/provider-keys/cjob1.sock';
 
-  /** A provider that serves and releases the job's provider-key socket, and records every call it gets. */
+  /** A provider that offers the provider-key socket, and records every call it gets. */
   function provider() {
     const served: JobRow[] = [];
     const released: JobRow[] = [];
     const credentials: CredentialProvider = {
       acquire: async () => ({ ok: true, credentials: { helper: null, binDir: null } }),
-      release: async () => undefined,
+      release: async (job) => { released.push(job); },
       serveProviderKeys: async (job) => { served.push(job); return SOCKET_PATH; },
-      releaseProviderKeys: async (job) => { released.push(job); },
+      releaseProviderKeys: async () => undefined,
     };
     return { credentials, served, released };
   }
 
   /** A config world whose `nax` is the fake, dumping the environment it was started with to `dump`. */
-  async function providerWorld(credentials: CredentialProvider) {
+  async function providerWorld(credentials: CredentialProvider, shownNaxCommand?: readonly string[], forge: 'github' | 'gitlab' = 'github') {
     const base = await tmp.make('cfg-pk');
     const origin = await makeOrigin(base, 'origin', { files: SEED });
     const workspaceRoot = join(base, 'ws');
-    const assign: AssignPayload = assignFor('CONFIG_EDIT', { jobId: 'cjob1', repo: { provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main', cloneUrl: origin.url } });
+    const assign: AssignPayload = assignFor('CONFIG_EDIT', { jobId: 'cjob1', repo: { provider: forge, owner: 'acme', name: 'app', defaultBranch: 'main', cloneUrl: origin.url } });
     const journal = Journal.open(':memory:');
     const row: JobRow = journal.insertJob({ assign, leaseEpoch: 1, repoKey: 'acme/app', jobDir: jobDirFor(workspaceRoot, 'cjob1') }).row;
-    const ex = new HostExecutor({
+    const ex = new HostExecutor({ privatePaths: async () => [],
       config: { workspaceRoot, naxCommand: ['bun', FAKE], naxHome: join(base, 'naxhome') }, git: createGit(), log: createMemoryLogger(),
       nowMs: () => Date.now(), sleep: async () => undefined, credentials, approvals: NO_APPROVALS,
+      ...(shownNaxCommand === undefined ? {} : { shownNaxCommand }),
       allowLocalCloneUrls: true,   // review-1118 US-001: the fixture origin is a `file://` path
     });
     const dump = join(base, 'nax-env.json');
@@ -454,60 +456,56 @@ describe('config job provider-key socket (US-009)', () => {
     }
   }
 
-  test('AC-12: the config job\'s nax environment carries the path serveProviderKeys returned', async () => {
-    const p = provider();
-    const w = await providerWorld(p.credentials);
-    const { run, env } = await runAndDump(w);
-    expect(run).toMatchObject({ kind: 'result', result: { outcome: 'ok' } });
-    expect(env[SOCKET_ENV]).toBe(SOCKET_PATH);
-    expect(p.served).toEqual([w.row]);
+  test('the job log heads each nax call with the command as configured, not the one that starts it', async () => {
+    const w = await providerWorld(provider().credentials, ['nax']);
+    await runAndDump(w);
+    const log = await readFile(join(w.row.jobDir, 'nax.stdout'), 'utf8');
+    expect(log).toContain('$ nax ');
+    expect(log).not.toContain(FAKE);
   });
 
-  test('AC-12: the config job releases its provider-key socket after the run', async () => {
+  /** An executable `name` that writes the environment it was started with to `dump` and answers with a PR URL. */
+  async function installForgeCli(dir: string, name: 'gh' | 'glab', dump: string): Promise<void> {
+    const path = join(dir, name);
+    await writeFile(path, `#!/bin/sh\nenv > ${shellQuote(dump)}\necho https://example.test/koda/pull/7\n`);
+    await chmod(path, 0o755);
+  }
+
+  /** Run with the variable already in the runner's own environment, and `dir` first on PATH. */
+  async function withInherited<T>(dir: string, run: () => Promise<T>): Promise<T> {
+    const saved = { path: process.env['PATH'], socket: process.env[SOCKET_ENV] };
+    process.env['PATH'] = `${dir}${delimiter}${saved.path ?? ''}`;
+    process.env[SOCKET_ENV] = '/run/koda/provider-keys/inherited.sock';
+    try {
+      return await run();
+    } finally {
+      process.env['PATH'] = saved.path;
+      if (saved.socket === undefined) delete process.env[SOCKET_ENV];
+      else process.env[SOCKET_ENV] = saved.socket;
+    }
+  }
+
+  test.each([['github', 'gh'], ['gitlab', 'glab']] as const)(
+    'a %s config job opens no provider-key socket, and neither nax nor %s is given one', async (forge, cli) => {
+      const p = provider();
+      const w = await providerWorld(p.credentials, undefined, forge);
+      const forgeDump = join(w.base, `${cli}-env.txt`);
+      await installForgeCli(w.base, cli, forgeDump);
+      const { run, env } = await withInherited(w.base, () => runAndDump(w));
+      expect(run).toMatchObject({ kind: 'result', result: { outcome: 'ok' } });
+      expect(p.served).toEqual([]);
+      expect(SOCKET_ENV in env).toBe(false);
+      const forgeEnv = await readFile(forgeDump, 'utf8');
+      expect(forgeEnv).toContain('NAX_GLOBAL_CONFIG_DIR=');
+      expect(forgeEnv).not.toContain(SOCKET_ENV);
+    });
+
+  test('cleaning up a config job releases its git credential', async () => {
     const p = provider();
     const w = await providerWorld(p.credentials);
     const { run } = await runAndDump(w);
     expect(run).toMatchObject({ kind: 'result', result: { outcome: 'ok' } });
+    await w.ex.cleanup(w.row);
     expect(p.released).toEqual([w.row]);
-  });
-
-  test('AC-12: a config job that fails still releases its provider-key socket', async () => {
-    const p = provider();
-    const w = await providerWorld(p.credentials);
-    const saved = process.env['FAKE_NAX_ENV_DUMP'];
-    process.env['FAKE_NAX_ENV_DUMP'] = w.dump;
-    try {
-      await w.ex.prepareConfigJob(w.row);
-      const run = await w.ex.runConfigJob(w.row, w.ctx({
-        mode: 'edit', baseSha: await w.head(), prTitle: 'T', prBody: null,
-        edits: [{ path: '.nax/rules/bad.md', op: 'put', content: 'FAKE_LINT_FAIL', baseSha: null }],
-      }));
-      expect(run).toMatchObject({ kind: 'result', result: { outcome: 'invalid' } });
-    } finally {
-      if (saved === undefined) delete process.env['FAKE_NAX_ENV_DUMP'];
-      else process.env['FAKE_NAX_ENV_DUMP'] = saved;
-    }
-    expect(p.released).toEqual([w.row]);
-  });
-
-  test('AC-15: an acquire/release-only provider keeps today\'s config-job nax environment', async () => {
-    const w = await providerWorld(NO_CREDENTIALS);
-    const { run, env } = await runAndDump(w);
-    expect(run).toMatchObject({ kind: 'result', result: { outcome: 'ok' } });
-    expect(SOCKET_ENV in env).toBe(false);
-  });
-
-  test('a provider-key socket that cannot be served does not fail the config job, and is logged', async () => {
-    const served: JobRow[] = [];
-    const credentials: CredentialProvider = {
-      acquire: async () => ({ ok: true, credentials: { helper: null, binDir: null } }),
-      release: async () => undefined,
-      serveProviderKeys: async (job) => { served.push(job); throw new Error('socket dir unsafe'); },
-    };
-    const w = await providerWorld(credentials);
-    const { run, env } = await runAndDump(w);
-    expect(run).toMatchObject({ kind: 'result', result: { outcome: 'ok' } });
-    expect(SOCKET_ENV in env).toBe(false);
-    expect(served).toEqual([w.row]);
   });
 });

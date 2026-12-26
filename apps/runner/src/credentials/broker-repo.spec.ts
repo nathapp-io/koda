@@ -1,6 +1,7 @@
 import { afterAll, expect, spyOn, test } from 'bun:test';
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { waitFor } from '../../test/helpers/wait';
 import { assignFor } from '../../test/helpers/assign';
 import { makeTempDirs } from '../../test/helpers/tmp';
 import { Journal } from '../journal/journal';
@@ -127,6 +128,69 @@ test('project code broker transport seam: token errors, timeout, cancellation an
     expect(await broker.acquireRepo(row, repo('shutdown'), { wait: true })).toEqual({ ok: false, reason: 'cancelled', cancelled: true });
     await broker.release(row);
     expect(tokens.requests(now)).toEqual([]);
+  } finally {
+    await broker.closeAll();
+    listen.mockRestore();
+    journal.close();
+  }
+});
+
+test('concurrent acquires for one job listen once, and a failed start is tried again', async () => {
+  const base = await tmp.make('br');
+  const socketDir = join(base, 's');
+  await mkdir(socketDir, { mode: 0o700 });
+  let failures = 1;
+  const listen = spyOn(CredentialServer, 'listen').mockImplementation(async (path) => {
+    if (failures > 0) {
+      failures -= 1;
+      throw new Error('listen refused');
+    }
+    return { path, close: async () => undefined } as CredentialServer;
+  });
+  const journal = Journal.open(':memory:');
+  const row = journal.insertJob({ assign: assignFor('THREAD'), leaseEpoch: 1, repoKey: 'o/n', jobDir: join(base, 'job') }).row;
+  const broker = new CredentialBroker({ tokens: new TokenCache({ refreshMarginMs: 100, cooldownMs: 10 }), socketDir,
+    runnerId: 'run', selfCommand: ['runner'], nowMs: Date.now, sleep: Bun.sleep, timing: { waitMs: 100, serveWaitMs: 100, pollMs: 1 } });
+  const acquire = () => broker.acquire(row, { wait: false });
+  try {
+    const refused = await Promise.allSettled([acquire(), acquire()]);
+    expect(refused.map((result) => result.status)).toEqual(['rejected', 'rejected']);
+    expect(listen).toHaveBeenCalledTimes(1);
+    const granted = await Promise.all([acquire(), acquire()]);
+    expect(granted.map((result) => result.ok)).toEqual([true, true]);
+    expect(listen).toHaveBeenCalledTimes(2);
+  } finally {
+    await broker.closeAll();
+    listen.mockRestore();
+    journal.close();
+  }
+});
+
+test('a provider-key socket that fails to open after its job released it leaves the newer one in place', async () => {
+  const base = await tmp.make('bp');
+  const socketDir = join(base, 's');
+  await mkdir(socketDir, { mode: 0o700 });
+  let fail!: (error: Error) => void;
+  const first = new Promise<CredentialServer>((_resolve, reject) => { fail = reject; });
+  let calls = 0;
+  const listen = spyOn(CredentialServer, 'listenProviderKeys').mockImplementation((path) => {
+    calls += 1;
+    return calls === 1 ? first : Promise.resolve({ path, close: async () => undefined } as CredentialServer);
+  });
+  const journal = Journal.open(':memory:');
+  const row = journal.insertJob({ assign: assignFor('THREAD'), leaseEpoch: 1, repoKey: 'o/n', jobDir: join(base, 'job') }).row;
+  const broker = new CredentialBroker({ tokens: new TokenCache({ refreshMarginMs: 100, cooldownMs: 10 }), socketDir,
+    runnerId: 'run', selfCommand: ['runner'], nowMs: Date.now, sleep: Bun.sleep, timing: { waitMs: 100, serveWaitMs: 100, pollMs: 1 } });
+  try {
+    const stale = broker.serveProviderKeys(row).catch((error: Error) => error.message);
+    await waitFor(() => calls === 1);
+    const released = broker.releaseProviderKeys(row);
+    await broker.serveProviderKeys(row);
+    fail(new Error('listen refused'));
+    expect(await stale).toBe('listen refused');
+    await released;
+    await broker.serveProviderKeys(row);
+    expect(calls).toBe(2);
   } finally {
     await broker.closeAll();
     listen.mockRestore();

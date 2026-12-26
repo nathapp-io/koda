@@ -41,7 +41,7 @@ function factoryHarness() {
     acpBackend: (options: AcpBackendOptions) => { acp.push(options); return sentinel; },
     createFileTranscriptStore,
   };
-  const factory = new ThreadSessionFactory({ homeDir: home, naxHome: join(home, 'nax'), nativeModels: async () => ({ models: ['m/x'], defaultModel: 'm/x' }), agent });
+  const factory = new ThreadSessionFactory({ privatePaths: async () => [], homeDir: home, naxHome: join(home, 'nax'), nativeModels: async () => ({ models: ['m/x'], defaultModel: 'm/x' }), agent });
   const input = (backend: ThreadAssign['backend']) => factory.open({ jobId, thread: assignThread({ backend }), worktree: root, tools: [], approvalTimeoutSec: 60 });
   return { native, acp, input };
 }

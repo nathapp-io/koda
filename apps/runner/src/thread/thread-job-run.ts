@@ -45,6 +45,7 @@ import { threadMockSource, type ThreadMockFetcher } from './mocks/thread-mock-sy
 import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies';
 import { buildProjectThreadTools, buildThreadTools } from './tools';
 import type { OpenWorktreeToolContext, OpenThreadWorktreeFn } from './tools/open-worktree';
+import { moveThreadRecord, recordsFailure, ThreadRecordsError } from './thread-records';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
 import { prepareThreadWeb, trackThreadWeb, type TrackedThreadWeb, type ThreadWebOpened } from './web/thread-web-run';
 import { WebReviewBindings, enrichApproval, readWebTrust, refuseGrant } from './web/web-review';
@@ -159,7 +160,7 @@ export interface ThreadHostDeps {
   readonly publishPullRequest?: (input: ThreadPullRequestInput) => Promise<ThreadPublishedPr>;
   readonly discard?: (input: ThreadDiscardInput) => Promise<ThreadDiscardResult>;
   /**
-   * US-011: the thread's exposure store. Production creates the one over `<homeDir>/threads/<threadId>/transcript`;
+   * US-011: the thread's exposure store. Production creates the one over `<homeDir>/thread-records/<threadId>/transcript`;
    * a spec supplies its own so it can hold a write open and see whether the run really awaits the flush.
    */
   readonly exposureStore?: (homeDir: string, now: () => Date, warn: (message: string) => void) => ThreadExposureStore;
@@ -529,6 +530,7 @@ export class ThreadJobRun {
       this.worktreeLease = await this.deps.host.worktrees.acquire(thread.threadId, this.toolLifetime.signal);
       if (this.stopped()) return;
     }
+    if (!(await this.recordsInPlace(thread.threadId))) return;
 
     if (thread.action === 'PUBLISH' || thread.action === 'DISCARD') {
       this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
@@ -689,6 +691,19 @@ export class ThreadJobRun {
     this.startHeartbeat();
     this.startInitialTurn(thread);
     await this.waitForEnd();
+  }
+
+  /** The thread's record is where this run reads it, or the run has ended. */
+  private async recordsInPlace(threadId: string): Promise<boolean> {
+    try {
+      await moveThreadRecord(this.deps.host.homeDir, threadId);
+    } catch (error) {
+      if (!(error instanceof ThreadRecordsError)) throw error;
+      this.warnOperator(`${error.message}: ${recordsFailure(error)}`);
+      if (!this.stopped()) this.endBeforeRunning('FAILED', error.message);
+      return false;
+    }
+    return !this.stopped();
   }
 
   /**

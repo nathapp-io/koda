@@ -2,10 +2,18 @@ import { describe, expect, test } from 'bun:test';
 import type { AssignPayload, RunnerCapabilities } from '@nathapp/fleet-protocol';
 import type { JobRow } from '../journal/types';
 import type { NaxCli } from '../nax/nax-cli';
-import { FakeNaxCli, json, naxError, type NaxAnswers } from '../../test/helpers/fake-nax-cli';
-import { NaxJobCheck, StaticJobCheck, firstMismatch } from './job-check';
+import { FakeNaxCli, TIMED_OUT, json, naxError, type NaxAnswers } from '../../test/helpers/fake-nax-cli';
+import { NaxJobCheck, StaticJobCheck, firstMismatch, type JobCheck } from './job-check';
 
 const REPO = '/w/acme/app';
+
+/** The refusal alone, null for a job the check passes: what most of these specs are about. */
+const reasons = (check: JobCheck) => ({
+  check: async (job: JobRow, repoDir: string) => {
+    const verdict = await check.check(job, repoDir);
+    return verdict.ok ? null : verdict.reason;
+  },
+});
 const CAPS: RunnerCapabilities = {
   nax: { version: '0.83.1', protocols: ['native'] }, sandbox: { available: true, probedAt: '2026-10-01T00:00:00.000Z' },
   profiles: {}, credentials: [], tools: { git: true, gh: true, glab: false }, executors: ['host'],
@@ -23,7 +31,7 @@ const row = (profiles: readonly string[] = [], command: JobRow['command'] = 'RUN
 
 function checker(answers: NaxAnswers, capabilities: RunnerCapabilities | null = CAPS) {
   const nax = new FakeNaxCli(answers);
-  return { nax, check: (profiles: string[] = [], command: JobRow['command'] = 'RUN') => new NaxJobCheck({ nax, capabilities: () => capabilities }).check(row(profiles, command), REPO) };
+  return { nax, check: (profiles: string[] = [], command: JobRow['command'] = 'RUN') => reasons(new NaxJobCheck({ nax, capabilities: () => capabilities })).check(row(profiles, command), REPO) };
 }
 
 describe('NaxJobCheck (D104)', () => {
@@ -101,7 +109,7 @@ describe('NaxJobCheck (D104)', () => {
         return inner.run(args, options);
       },
     };
-    const check = new NaxJobCheck({ nax, capabilities: () => CAPS }).check(row(), REPO);
+    const check = reasons(new NaxJobCheck({ nax, capabilities: () => CAPS })).check(row(), REPO);
     const settled = await Promise.race([
       check,
       new Promise<never>((_resolve, reject) => { setTimeout(() => reject(new Error('the chain resolve never started while the trust check was pending')), 500); }),
@@ -130,12 +138,12 @@ describe('NaxJobCheck (D104)', () => {
   });
   test('every call carries the job check timeout, not the probe 30s one', async () => {
     const nax = new FakeNaxCli({ config: { fast: { transport: 'native', providers: ['deepseek'], sandbox: false } }, auth: [DEEPSEEK] });
-    await new NaxJobCheck({ nax, capabilities: () => CAPS, timeoutMs: 1_234 }).check(row(['fast']), REPO);
+    await reasons(new NaxJobCheck({ nax, capabilities: () => CAPS, timeoutMs: 1_234 })).check(row(['fast']), REPO);
     expect(nax.calls.map((call) => call.timeoutMs)).toEqual([1_234, 1_234, 1_234]);
   });
   test('the concurrent chain resolve still overlaps when the job is a full row (D111 path unchanged)', async () => {
     const inner = new FakeNaxCli({ config: { fast: { transport: 'native', providers: ['deepseek'], sandbox: false } }, auth: [DEEPSEEK] });
-    expect(await new NaxJobCheck({ nax: inner, capabilities: () => ({ ...CAPS, providerVault: true }) }).check(row(['fast']), REPO)).toBeNull();
+    expect(await reasons(new NaxJobCheck({ nax: inner, capabilities: () => ({ ...CAPS, providerVault: true }) })).check(row(['fast']), REPO)).toBeNull();
   });
 
   /**
@@ -145,11 +153,11 @@ describe('NaxJobCheck (D104)', () => {
   describe('C10: vault-backed providers', () => {
     const needs = (providers: string[]) => ({ config: { fast: { transport: 'native' as const, providers, sandbox: false } }, auth: json({ source: 'file', providers: [] }) });
     const vault = (caps: Partial<RunnerCapabilities>, granted: readonly string[]) =>
-      new NaxJobCheck({
+      reasons(new NaxJobCheck({
         nax: new FakeNaxCli(needs(['openrouter'])),
         capabilities: () => ({ ...CAPS, ...caps }),
         providerKey: async (_job, providerId) => granted.includes(providerId),
-      });
+      }));
 
     test('a grant satisfies the profile instead of `provider openrouter unavailable`', async () => {
       expect(await vault({ providerVault: true }, ['openrouter']).check(row(['fast']), REPO)).toBeNull();
@@ -159,43 +167,43 @@ describe('NaxJobCheck (D104)', () => {
     });
     test('without the capability the socket is never asked', async () => {
       const asked: string[] = [];
-      const check = new NaxJobCheck({
+      const check = reasons(new NaxJobCheck({
         nax: new FakeNaxCli(needs(['openrouter'])), capabilities: () => CAPS,
         providerKey: async (_job, providerId) => { asked.push(providerId); return true; },
-      });
+      }));
       expect(await check.check(row(['fast']), REPO)).toBe('capability mismatch: provider openrouter unavailable');
       expect(asked).toEqual([]);
     });
     test('a locally available provider is not asked of the socket at all', async () => {
       const asked: string[] = [];
-      const check = new NaxJobCheck({
+      const check = reasons(new NaxJobCheck({
         nax: new FakeNaxCli({ config: { fast: { transport: 'native', providers: ['deepseek'], sandbox: false } }, auth: [DEEPSEEK] }),
         capabilities: () => ({ ...CAPS, providerVault: true }),
         providerKey: async (_job, providerId) => { asked.push(providerId); return false; },
-      });
+      }));
       expect(await check.check(row(['fast']), REPO)).toBeNull();
       expect(asked).toEqual([]);
     });
     test('each lookup is one provider, in requirement order', async () => {
       const asked: Array<[string, string]> = [];
-      const check = new NaxJobCheck({
+      const check = reasons(new NaxJobCheck({
         nax: new FakeNaxCli({ config: { fast: { transport: 'native', providers: ['openrouter', 'deepseek'], sandbox: false } }, auth: [DEEPSEEK] }),
         capabilities: () => ({ ...CAPS, providerVault: true }),
         providerKey: async (job, providerId) => { asked.push([job.jobId, providerId]); return true; },
-      });
+      }));
       expect(await check.check(row(['fast']), REPO)).toBeNull();
       expect(asked).toEqual([['job-1', 'openrouter']]);
     });
     test('a lookup that throws is no grant, bounded by the job check timeout', async () => {
-      const throwing = new NaxJobCheck({
+      const throwing = reasons(new NaxJobCheck({
         nax: new FakeNaxCli(needs(['openrouter'])), capabilities: () => ({ ...CAPS, providerVault: true }),
         providerKey: async () => { throw new Error('socket gone'); },
-      });
+      }));
       expect(await throwing.check(row(['fast']), REPO)).toBe('capability mismatch: provider openrouter unavailable');
-      const hanging = new NaxJobCheck({
+      const hanging = reasons(new NaxJobCheck({
         nax: new FakeNaxCli(needs(['openrouter'])), capabilities: () => ({ ...CAPS, providerVault: true }), timeoutMs: 20,
         providerKey: async () => new Promise<boolean>(() => undefined),
-      });
+      }));
       expect(await hanging.check(row(['fast']), REPO)).toBe('capability mismatch: provider openrouter unavailable');
     });
   });
@@ -204,7 +212,7 @@ describe('NaxJobCheck (D104)', () => {
 describe('StaticJobCheck (D95 static capabilities, review B2)', () => {
   const UNAVAILABLE: RunnerCapabilities = { ...CAPS, sandbox: { available: false, error: 'bwrap', probedAt: '2026-10-01T00:00:00.000Z' } };
   const check = (command: JobRow['command'], capabilities: RunnerCapabilities | null) =>
-    new StaticJobCheck({ capabilities: () => capabilities }).check(row([], command), REPO);
+    reasons(new StaticJobCheck({ nax: new FakeNaxCli(), capabilities: () => capabilities })).check(row([], command), REPO);
 
   test.each(['RUN', 'REVIEW', 'FIX', 'AGENT'] as const)(
     'a static report with sandbox.available: false refuses %s with the sandbox mismatch',
@@ -231,7 +239,45 @@ describe('StaticJobCheck (D95 static capabilities, review B2)', () => {
   });
 
   test('it needs no nax: the static report alone decides, so static mode never probes', async () => {
-    expect(await new StaticJobCheck({ capabilities: () => UNAVAILABLE }).check(row([], 'RUN'), REPO)).toBe('capability mismatch: sandbox');
+    expect(await reasons(new StaticJobCheck({ nax: new FakeNaxCli(), capabilities: () => UNAVAILABLE })).check(row([], 'RUN'), REPO)).toBe('capability mismatch: sandbox');
+  });
+});
+
+describe('the sandbox read denies a verdict carries', () => {
+  const own = { ...NONE, denyRead: ['secrets/local', '~/notes'] };
+
+  test('the resolved config\'s entries, as written, with or without a capability report', async () => {
+    for (const capabilities of [CAPS, null]) {
+      const check = new NaxJobCheck({ nax: new FakeNaxCli({ config: { default: own } }), capabilities: () => capabilities });
+      expect(await check.check(row(), REPO)).toEqual({ ok: true, denyRead: ['secrets/local', '~/notes'] });
+    }
+  });
+
+  test('static mode resolves the job\'s chain in the clone for the list alone, checking no capability', async () => {
+    const nax = new FakeNaxCli({ config: { 'fast,review': { transport: 'acp', providers: ['zai'], sandbox: true, denyRead: ['secrets/local'] } } });
+    const check = new StaticJobCheck({ nax, capabilities: () => CAPS, timeoutMs: 1_234 });
+    expect(await check.check(row(['fast', 'review']), REPO)).toEqual({ ok: true, denyRead: ['secrets/local'] });
+    expect(nax.calls).toEqual([{ args: ['config', '-d', REPO, '--profile', 'fast,review', '--json'], cwd: REPO, timeoutMs: 1_234 }]);
+  });
+
+  test('static mode refuses a job whose config cannot be resolved or read', async () => {
+    for (const answer of [naxError('CONFIG_PARSE_ERROR'), TIMED_OUT, json({ config: {} })]) {
+      const check = new StaticJobCheck({ nax: new FakeNaxCli({ config: { default: answer } }), capabilities: () => CAPS });
+      expect(await check.check(row(), REPO)).toMatchObject({ ok: false, reason: 'sandbox rules not readable' });
+    }
+  });
+
+  test('static mode marks a config call that timed out, and nothing else, as worth asking again', async () => {
+    const verdict = (answer: ReturnType<typeof naxError>) =>
+      new StaticJobCheck({ nax: new FakeNaxCli({ config: { default: answer } }), capabilities: () => CAPS }).check(row(), REPO);
+    expect(await verdict(TIMED_OUT)).toEqual({ ok: false, reason: 'sandbox rules not readable', timedOut: true });
+    expect(await verdict(naxError('CONFIG_PARSE_ERROR'))).toEqual({ ok: false, reason: 'sandbox rules not readable' });
+  });
+
+  test('a report whose config cannot be read refuses the job', async () => {
+    const report = json({ requirements: { transport: 'native', providers: [], sandbox: false }, config: {} });
+    const check = new NaxJobCheck({ nax: new FakeNaxCli({ config: { default: report } }), capabilities: () => CAPS });
+    expect(await check.check(row(), REPO)).toEqual({ ok: false, reason: 'sandbox rules not readable' });
   });
 });
 

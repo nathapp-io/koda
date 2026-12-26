@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWebExposure, WEB_READ_CAP, type WebExposureRestore } from '@nathapp/nax-agent/web';
-import { threadDirFor, threadTranscriptDir } from '../thread-paths';
+import { threadRecordDir, threadTranscriptDir } from '../thread-paths';
 import { createThreadExposureStore } from './exposure-store';
 
 /** A fixed clock: every fail-closed snapshot names the same instant. */
@@ -136,7 +136,7 @@ test('AC-10: after stop, a further change leaves the stored file unchanged', asy
 });
 
 test('AC-11: a transcript path taken by a regular file warns once and flush still resolves', async () => {
-  await mkdir(threadDirFor(home, 't1'), { recursive: true });
+  await mkdir(threadRecordDir(home, 't1'), { recursive: true });
   await writeFile(threadTranscriptDir(home, 't1'), 'not a directory');
 
   const warns: string[] = [];

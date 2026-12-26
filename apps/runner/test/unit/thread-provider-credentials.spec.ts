@@ -75,7 +75,7 @@ function factorySetup(overrides: {
     create: [] as CreateAgentSessionOptions[],
   };
   const acpSentinel = { kind: 'acp:codex', open: async () => { throw new Error('this spec never opens an ACP backend'); } };
-  const factory = new ThreadSessionFactory({
+  const factory = new ThreadSessionFactory({ privatePaths: async () => [],
     homeDir: '/runner-home',
     naxHome: '/nax-home',
     ...(selfCommand === 'default' ? {} : { selfCommand }),
@@ -186,8 +186,8 @@ describe('ThreadSessionFactory provider credentials (US-011)', () => {
     const credentials = h.calls.native[0]?.credentials;
     if (credentials?.kind !== 'exec') throw new Error(`expected an exec credential source, got ${JSON.stringify(credentials)}`);
     expect(credentials.command.slice(-3)).toEqual(['provider-cred', '--socket', SOCKET]);
-    // The argv before the flag is this runner's own (the compiled binary's entry is dropped under /$bunfs).
-    expect(credentials.command.length).toBeGreaterThanOrEqual(4);
+    // Before those: this runner's own argv, with bun told to read no settings of the folder.
+    expect(credentials.command.slice(1, 3)).toEqual(['--config=/dev/null', '--no-env-file']);
   });
 });
 
@@ -358,7 +358,7 @@ describe('ThreadJobRun provider keys (US-011)', () => {
     });
     journal.insertJob({ assign: assignFor('THREAD', { jobId, thread: assigned }), leaseEpoch, repoKey: 'acme/app', jobDir: join(root, 'f1', jobId) });
     const host = {
-      sessions: new ThreadSessionFactory({
+      sessions: new ThreadSessionFactory({ privatePaths: async () => [],
         homeDir, naxHome: join(root, 'nax-home'), selfCommand: SELF,
         nativeModels: async () => { seen.push('nativeModels'); await blocked; return { models: ['openrouter/qwen3'], defaultModel: 'openrouter/qwen3' }; },
         agent: {
@@ -540,7 +540,7 @@ async function seam(overrides: {
     leaseEpoch, repoKey: 'acme/app', jobDir: join(root, 'seam-jobs', jobId),
   });
   const host = {
-    sessions: new ThreadSessionFactory({
+    sessions: new ThreadSessionFactory({ privatePaths: async () => [],
       homeDir, naxHome: join(root, 'nax-home'), selfCommand: SELF,
       nativeModels: overrides.nativeModels ?? (async () => ({ models: ['openrouter/qwen3'], defaultModel: 'openrouter/qwen3' })),
       agent: {

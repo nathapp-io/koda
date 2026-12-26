@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ConfigError, loadRunnerConfig, resolveHome } from '../config/runner-config';
 import { errorMessage } from '../errors';
+import type { Logger } from '../logger';
+import { NEUTRAL_BUN_FLAGS } from '../self-command';
 
 /** nax reads `auth` from its global config only (`<NAX_GLOBAL_CONFIG_DIR>/config.json`). */
 export const VAULT_CONFIG_FILE = 'config.json';
@@ -46,7 +48,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * D84: how git, the shims and nax run this runner again — the same argv `selfCommand()` builds. nax executes an exec
+ * D84: how git, the shims and nax run this runner again — the same argv `helperCommand()` builds. nax executes an exec
  * helper as argv, never through a shell, so this list is the whole command.
  */
 export function vaultHelperCommand(self: readonly string[]): string[] {
@@ -121,19 +123,42 @@ export async function disableVault(naxHome: string, fs?: VaultFs): Promise<void>
   await replaceConfig(naxHome, rest, io);
 }
 
+/** `older`: this runner's helper as an earlier version wrote it, without the flags that keep Bun from reading settings. */
+export type VaultHelperState = 'current' | 'older' | 'off';
+
+const sameArgv = (a: readonly unknown[], b: readonly string[]): boolean => a.length === b.length && a.every((arg, i) => arg === b[i]);
+
 /**
- * US-010: true exactly when `<naxHome>/config.json` names this runner's helper, which is what the capability probe
- * reports as `providerVault`. This only reads: no daemon, config-job or executor path ever edits nax's config.
+ * US-010: what `<naxHome>/config.json` says about this runner's helper. This only reads: no daemon, config-job or
+ * executor path ever edits nax's config.
  */
-export async function vaultHelperEnabled(naxHome: string, self: readonly string[], fs?: VaultFs): Promise<boolean> {
+export async function vaultHelperState(naxHome: string, self: readonly string[], fs?: VaultFs): Promise<VaultHelperState> {
   const config = await readConfig(naxHome, resolveFs(fs));
-  if (config === null) return false;
-  const auth = config['auth'];
-  if (!isObject(auth) || !isObject(auth['exec'])) return false;
+  const auth = config?.['auth'];
+  if (!isObject(auth) || !isObject(auth['exec'])) return 'off';
   const command = auth['exec']['command'];
-  if (!Array.isArray(command)) return false;
-  const expected = vaultHelperCommand(self);
-  return command.length === expected.length && command.every((arg: unknown, i) => arg === expected[i]);
+  if (!Array.isArray(command)) return 'off';
+  if (sameArgv(command, vaultHelperCommand(self))) return 'current';
+  const older = self.filter((arg) => !NEUTRAL_BUN_FLAGS.includes(arg));
+  return sameArgv(command, vaultHelperCommand(older)) ? 'older' : 'off';
+}
+
+/** True when the config names this runner's helper, which is what the capability probe reports as `providerVault`. */
+export async function vaultHelperEnabled(naxHome: string, self: readonly string[], fs?: VaultFs): Promise<boolean> {
+  return (await vaultHelperState(naxHome, self, fs)) !== 'off';
+}
+
+/** The daemon's `vaultHelperEnabled`, which reports a helper written by an older runner once. */
+export function vaultHelperProbe(naxHome: string, self: readonly string[], log: Logger): () => Promise<boolean> {
+  let reported = false;
+  return async () => {
+    const state = await vaultHelperState(naxHome, self);
+    if (state === 'older' && !reported) {
+      reported = true;
+      log.warn('nax\'s credential helper was set up by an older runner: run "koda-runner vault enable" again');
+    }
+    return state !== 'off';
+  };
 }
 
 export interface VaultCommandDeps {

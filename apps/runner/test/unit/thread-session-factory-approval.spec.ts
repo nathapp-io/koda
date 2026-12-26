@@ -67,7 +67,7 @@ function thread(overrides: Partial<ThreadAssign> = {}): ThreadAssign {
 async function openNative(mode: 'read' | 'ask' | 'full' | undefined): Promise<NativeBackendOptions> {
   const native: NativeBackendOptions[] = [];
   const sentinel: SessionBackend = { kind: 'native', open: async () => { throw new Error('this spec never opens the backend'); } };
-  const factory = new ThreadSessionFactory({
+  const factory = new ThreadSessionFactory({ privatePaths: async () => [],
     homeDir: '/runner-home',
     naxHome: '/nax-home',
     nativeModels: async () => ({ models: ['m/x'], defaultModel: 'm/x' }),

@@ -9,6 +9,7 @@ import { helperValue, writeShims } from './job-files';
 import type { JobVariableCache, JobVariablesAnswer } from './job-variable-cache';
 import type { CachedProviderKey, ProviderKeyCache, ProviderOAuthKeyAnswer } from './provider-key-cache';
 import { TUNING } from '../daemon/tuning';
+import { ForgeTokenFiles } from './forge-token-files';
 import { SocketDirError, ensureSocketDir, socketPathFor } from './socket-dir';
 import type { TokenCache } from './token-cache';
 
@@ -43,6 +44,8 @@ export interface CredentialProvider {
    */
   currentToken?(job: JobRow): string | null;
   freshToken?(job: JobRow, minRemainingMs: number, isCancelled?: () => boolean): Promise<{ ok: true; token: string } | { ok: false; reason: string }>;
+  /** Where a job's forge token file is written for nax; absent, a REVIEW or FIX job cannot start. */
+  readonly forgeTokens?: Pick<ForgeTokenFiles, 'path' | 'write' | 'remove' | 'removeAttempts'>;
   /**
    * US-008: the path of this job epoch's provider-key socket, opened on the first call. Provider keys are needed for
    * every model call, so the socket outlives the git credential socket (released after checkout).
@@ -149,7 +152,11 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
   private closing = false;
   private readonly repositories = new Map<string, Set<string>>();
 
-  constructor(private readonly deps: BrokerDeps) {}
+  readonly forgeTokens: ForgeTokenFiles;
+
+  constructor(private readonly deps: BrokerDeps) {
+    this.forgeTokens = new ForgeTokenFiles({ socketDir: deps.socketDir, runnerId: deps.runnerId, uid: deps.uid ?? process.getuid?.() ?? 0 });
+  }
 
   async acquire(job: JobRow, options: AcquireOptions): Promise<AcquireResult> {
     const target = credentialTarget(job.assign.repo.cloneUrl);
@@ -284,7 +291,10 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     try {
       await pending;
     } catch (error) {
-      this.providerServers = new Map([...this.providerServers].filter(([other]) => other !== key));
+      // A release and a later call may have put another listen under this key: only this one's entry goes.
+      if (this.providerServers.get(key) === pending) {
+        this.providerServers = new Map([...this.providerServers].filter(([other]) => other !== key));
+      }
       throw error;
     }
     return sock;
@@ -429,6 +439,7 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     return CredentialServer.listenProviderKeys(sock, (providerId) => this.providerKeyReply(job, providerId));
   }
 
+  /** The map holds the pending listen before anything is awaited, so two concurrent calls share one socket. */
   private async serve(job: JobRow, sock: string, target: URL, repoId?: string): Promise<void> {
     const key = keyOf(job, repoId);
     const existing = this.servers.get(key);
@@ -436,15 +447,19 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
       await existing;
       return;
     }
-    await ensureSocketDir(this.deps.socketDir, this.deps.uid ?? process.getuid?.() ?? 0);   // D109: not only at daemon start
-    const pending = CredentialServer.listen(sock, () => this.reply(job, target, repoId));
+    const pending = this.listen(job, sock, target, repoId);
     this.servers = new Map([...this.servers, [key, pending]]);
     try {
       await pending;
     } catch (error) {
-      this.servers = new Map([...this.servers].filter(([other]) => other !== key));
+      if (this.servers.get(key) === pending) this.servers = new Map([...this.servers].filter(([other]) => other !== key));
       throw error;
     }
+  }
+
+  private async listen(job: JobRow, sock: string, target: URL, repoId?: string): Promise<CredentialServer> {
+    await ensureSocketDir(this.deps.socketDir, this.deps.uid ?? process.getuid?.() ?? 0);   // D109: not only at daemon start
+    return CredentialServer.listen(sock, () => this.reply(job, target, repoId));
   }
 
   /** D79: the socket's answer; waits up to serveWaitMs for a token that has not arrived yet. */

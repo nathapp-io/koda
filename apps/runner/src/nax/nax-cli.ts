@@ -76,13 +76,16 @@ export async function readCapped(stream: ReadableStream<Uint8Array>, cap: number
   return { text: new TextDecoder().decode(bytes), capped: false };
 }
 
-/** D96: `[...naxCommand, ...args]`, stdin closed, the credential-free environment plus NAX_GLOBAL_CONFIG_DIR, SIGKILL at the timeout. */
-export function createNaxCli(naxCommand: readonly string[], naxHome: string, timeoutMs: number = NAX_CALL_TIMEOUT_MS): NaxCli {
+/**
+ * D96: `[...naxCommand, ...args]`, stdin closed, the credential-free environment plus NAX_GLOBAL_CONFIG_DIR, SIGKILL at
+ * the timeout. `name` is what a failed start calls the command, where its first element is not nax.
+ */
+export function createNaxCli(naxCommand: readonly string[], naxHome: string, timeoutMs: number = NAX_CALL_TIMEOUT_MS, name: string = naxCommand[0] ?? 'nax'): NaxCli {
   return {
     async run(args, options) {
       const env = { ...withoutCredentialVars(process.env), NAX_GLOBAL_CONFIG_DIR: naxHome, ...options.env };
       const spawned = spawnCall([...naxCommand, ...args], options.cwd, env, options.timeoutMs ?? timeoutMs);
-      if (!('proc' in spawned)) return spawnFailure(spawned.errno, naxCommand[0] ?? 'nax');
+      if (!('proc' in spawned)) return spawnFailure(spawned.errno, name);
       const { proc } = spawned;
       const [stdout, stderr, code] = await Promise.all([readCapped(proc.stdout, MAX_NAX_OUTPUT_BYTES), readCapped(proc.stderr, MAX_STDERR_BYTES), proc.exited]);
       return { code, stdout: stdout.text, stderr: stderr.text, timedOut: proc.signalCode === 'SIGKILL', tooLarge: stdout.capped || undefined };

@@ -1,8 +1,7 @@
 // apps/runner/src/credentials/cred-server.ts
-import { randomBytes } from 'node:crypto';
 import { chmod, lstat, rename, rm } from 'node:fs/promises';
 import { createServer, type Server, type Socket } from 'node:net';
-import { dirname, join } from 'node:path';
+import { newSocketToken, removeSocketToken, stagingPathFor, tokenMatches, writeSocketToken } from './socket-token';
 
 export type CredentialReply =
   | { ok: true; username: string; token: string; expiresAt: string; protocol: string; host: string }
@@ -16,8 +15,11 @@ export type ProviderReply =
   | { ok: true; key: string; expiresAt: number; account: string }
   | { ok: false; reason: 'none' | 'revoked' | 'error' | 'bad request' };
 
-/** D79: `get\n` is 4 bytes and `provider <id>\n` at most 58; anything this long without a newline is not a client of ours. */
-export const MAX_REQUEST_BYTES = 64;
+/**
+ * D79: a request is the socket's token (64 bytes), a space, then `get\n` (4) or `provider <id>\n` (at most 58); anything
+ * this long without a newline is not a client of ours.
+ */
+export const MAX_REQUEST_BYTES = 160;
 
 /** A nax provider id (spec US-006): the same rule the API validates a request with. */
 export const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/;
@@ -86,18 +88,38 @@ type ProviderReplies = Replies<ProviderReply>;
 const CREDENTIAL_REPLIES: CredentialReplies = { badRequest: { ok: false, reason: 'bad request' }, error: { ok: false, reason: 'error' } };
 const PROVIDER_REPLIES: ProviderReplies = { badRequest: { ok: false, reason: 'bad request' }, error: { ok: false, reason: 'error' } };
 
-/** The git-only protocol (D79): `get\n` and nothing else. */
-export function serveCredentialRequests(socket: RequestSocket, reply: () => Promise<CredentialReply>): void {
-  serveRequest(socket, (line) => (line === 'get' ? reply() : null), CREDENTIAL_REPLIES);
+/** What follows the socket's token on a request line, or null when the line does not start with that token. */
+function afterToken(line: string, token: string): string | null {
+  const space = line.indexOf(' ');
+  return space > 0 && tokenMatches(token, line.slice(0, space)) ? line.slice(space + 1) : null;
 }
 
-/** US-008: `provider <providerId>\n` and nothing else; an id that does not match is a bad request, never a lookup. */
-export function serveProviderRequests(socket: RequestSocket, providerReply: (providerId: string) => Promise<ProviderReply>): void {
+/** The git-only protocol (D79): `<token> get\n` and nothing else. */
+export function serveCredentialRequests(socket: RequestSocket, token: string, reply: () => Promise<CredentialReply>): void {
+  serveRequest(socket, (line) => (afterToken(line, token) === 'get' ? reply() : null), CREDENTIAL_REPLIES);
+}
+
+/** US-008: `<token> provider <providerId>\n` and nothing else; anything else is a bad request, never a lookup. */
+export function serveProviderRequests(socket: RequestSocket, token: string, providerReply: (providerId: string) => Promise<ProviderReply>): void {
   serveRequest(socket, (line) => {
-    if (!line.startsWith(PROVIDER_PREFIX)) return null;
-    const providerId = line.slice(PROVIDER_PREFIX.length);
+    const request = afterToken(line, token);
+    if (request === null || !request.startsWith(PROVIDER_PREFIX)) return null;
+    const providerId = request.slice(PROVIDER_PREFIX.length);
     return PROVIDER_ID_PATTERN.test(providerId) ? providerReply(providerId) : null;
   }, PROVIDER_REPLIES);
+}
+
+/** For each path with a server being published or removed, a promise that resolves once the last one queued for it has ended. */
+const publishing = new Map<string, Promise<void>>();
+
+/** Runs `task` after every task queued for `path` before it has ended, however each of them ended. */
+function oneAtATime<T>(path: string, task: () => Promise<T>): Promise<T> {
+  const run = (publishing.get(path) ?? Promise.resolve()).then(task);
+  const ended: Promise<void> = run.then(() => undefined, () => undefined).then(() => {
+    if (publishing.get(path) === ended) publishing.delete(path);
+  });
+  publishing.set(path, ended);
+  return run;
 }
 
 /** One job's credential socket (design §3.1, D79). */
@@ -107,31 +129,35 @@ export class CredentialServer {
     private readonly open: Set<Socket>,
     readonly path: string,
     private readonly inode: number,
+    private readonly token: string,
+    private readonly tokenInode: number,
   ) {}
 
   /**
    * Listens on a private staging name in the same directory, makes it 0600, then renames it onto `path`. Closing a
    * node:net unix server unlinks the name it was bound to, so a server bound to `path` itself would delete a newer
    * server's socket when it closes late (a crashed daemon's servers close while the restarted one listens, D90).
-   * The rename also replaces a stale file a dead daemon left at `path`.
+   * The rename also replaces a stale file a dead daemon left at `path`. The server's own token is in place beside
+   * `path` before the socket is, and no other server of this process publishes on `path` in between.
    */
   static async listen(path: string, reply: () => Promise<CredentialReply>): Promise<CredentialServer> {
-    return CredentialServer.bind(path, (socket) => serveCredentialRequests(socket, reply));
+    return CredentialServer.bind(path, (socket, token) => serveCredentialRequests(socket, token, reply));
   }
 
   /** US-008: a job's provider-key socket, separate from its git credential socket and open for the whole job. */
   static async listenProviderKeys(path: string, providerReply: (providerId: string) => Promise<ProviderReply>): Promise<CredentialServer> {
-    return CredentialServer.bind(path, (socket) => serveProviderRequests(socket, providerReply));
+    return CredentialServer.bind(path, (socket, token) => serveProviderRequests(socket, token, providerReply));
   }
 
-  private static async bind(path: string, accept: (socket: Socket) => void): Promise<CredentialServer> {
+  private static async bind(path: string, accept: (socket: Socket, token: string) => void): Promise<CredentialServer> {
+    const token = newSocketToken();
     const open = new Set<Socket>();
     const server = createServer((socket) => {
       open.add(socket);
       socket.on('close', () => open.delete(socket));
-      accept(socket);
+      accept(socket, token);
     });
-    const staging = join(dirname(path), `.${randomBytes(3).toString('hex')}`);
+    const staging = stagingPathFor(path);
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(staging, () => {
@@ -139,25 +165,34 @@ export class CredentialServer {
         resolve();
       });
     });
-    try {
-      await chmod(staging, 0o600);
-      await rename(staging, path);
-    } catch (error) {
-      server.close();
-      throw error;
-    }
-    return new CredentialServer(server, open, path, (await lstat(path)).ino);
+    return oneAtATime(path, async () => {
+      let tokenInode: number | null = null;
+      try {
+        await chmod(staging, 0o600);
+        tokenInode = await writeSocketToken(path, token);
+        await rename(staging, path);
+        return new CredentialServer(server, open, path, (await lstat(path)).ino, token, tokenInode);
+      } catch (error) {
+        server.close();
+        if (tokenInode !== null) await removeSocketToken(path, token, tokenInode);
+        throw error;
+      }
+    });
   }
 
   /**
    * Ends every open connection (a reply still waiting for a token is dropped) and stops listening (which unlinks only
    * the staging name, long renamed away). The public file is removed only while its inode is still this server's, so a
-   * newer server on the same path keeps its socket (D90).
+   * newer server on the same path keeps its socket (D90), and its token likewise. No server of this process publishes
+   * on the path between that check and the removal.
    */
   async close(): Promise<void> {
     for (const socket of this.open) socket.destroy();
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
-    const current = await lstat(this.path).catch(() => null);
-    if (current?.ino === this.inode) await rm(this.path, { force: true });
+    await oneAtATime(this.path, async () => {
+      const current = await lstat(this.path).catch(() => null);
+      if (current?.ino === this.inode) await rm(this.path, { force: true });
+      await removeSocketToken(this.path, this.token, this.tokenInode);
+    });
   }
 }

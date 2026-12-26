@@ -67,7 +67,7 @@ async function setup(options: { repos?: ProjectRepoAssign[]; absent?: boolean; n
 test('AC-1: all repository acquisitions start before either resolves', async () => {
   const c = await setup(); const gate = deferred<Awaited<ReturnType<RepoCredentialProvider['acquireRepo']>>>();
   c.provider.acquireRepo = async (...args) => { c.acquired.push(args); return gate.promise; };
-  c.start(); await Bun.sleep(30);
+  c.start(); await waitFor(() => c.acquired.length === repos.length);
   const observed = c.acquired.map((a) => a[1]);
   gate.resolve({ ok: true, credentials: { helper: null, binDir: null } });
   expect(observed).toEqual(repos.map(({ repoId, cloneUrl }) => ({ repoId, cloneUrl })));

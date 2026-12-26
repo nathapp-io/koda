@@ -181,7 +181,7 @@ describe('a job variable reaches the nax the daemon starts', () => {
     const start = () => startDaemon({
       home: resolveHome({}, join(base, 'home')), config, identity, fetchFn, log, allowLocalCloneUrls: true,
       tuning: { syncMinGapMs: 5, syncTimeoutMs: 2_000, tokenPollMs: 5, statusPollMs: 5 },
-      executorFactory: (broker) => new HostExecutor({
+      executorFactory: (broker) => new HostExecutor({ privatePaths: async () => [],
         config, git: createGit(), log, nowMs: () => Date.now(), sleep: async () => undefined, credentials: broker,
         approvals: NO_APPROVALS, allowLocalCloneUrls: true,
         processInfo: { start: async () => null, command: async () => null },

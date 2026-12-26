@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { interactionReason, parseAuthList, parseInteraction, parseRequirements, parseSandboxProbe, parseTrustCheck, toProfileNeeds, unavailableCredential } from './nax-json';
+import { interactionReason, parseAuthList, parseDenyRead, parseInteraction, parseRequirements, parseSandboxProbe, parseTrustCheck, toProfileNeeds, unavailableCredential } from './nax-json';
 
 // nax 0.83.1 `config --profile native-ds --json`, this machine, 2026-09-30 (`config` block elided).
 const CONFIG_NATIVE = {
@@ -144,5 +144,27 @@ describe('parseTrustCheck (D103)', () => {
     expect(parseTrustCheck({ root: '/w/acme/app', trusted: true, coveredBy: '/w' })).toEqual({ trusted: true, root: '/w/acme/app' });
     expect(parseTrustCheck({ root: '/w', trusted: false, coveredBy: null })).toEqual({ trusted: false, root: '/w' });
     expect(parseTrustCheck({ root: '/w' })).toBeNull();
+  });
+});
+
+describe('parseDenyRead (`config.execution.sandbox.filesystem.denyRead`)', () => {
+  const report = (execution: unknown): unknown => ({ ...CONFIG_NATIVE, config: { execution } });
+  const listed = (denyRead: unknown): unknown => report({ sandbox: { filesystem: { denyRead } } });
+
+  test('answers the entries as written', () => {
+    expect(parseDenyRead(listed(['secrets/local', '~/notes']))).toEqual(['secrets/local', '~/notes']);
+  });
+  test('a config that sets none answers an empty list', () => {
+    expect(parseDenyRead(report({}))).toEqual([]);
+    expect(parseDenyRead(report({ sandbox: { enabled: true } }))).toEqual([]);
+    expect(parseDenyRead(report({ sandbox: { filesystem: {} } }))).toEqual([]);
+  });
+  test('a report that cannot be read answers null', () => {
+    for (const value of [undefined, {}, { config: {} }, report('x'), report({ sandbox: 'x' }), report({ sandbox: { filesystem: [] } }), listed('a'), listed([1])]) {
+      expect(parseDenyRead(value)).toBeNull();
+    }
+  });
+  test('an entry nax masked in its report cannot be kept, so it answers null', () => {
+    expect(parseDenyRead(listed(['***']))).toBeNull();
   });
 });
