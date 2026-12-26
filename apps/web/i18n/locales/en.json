@@ -773,7 +773,7 @@
           "sse": "SSE"
         },
         "tokenSchemeValues": {
-          "bearer": "Bearer (the header carries 'Bearer <token>')",
+          "bearer": "Bearer (the header carries 'Bearer {'<'}token{'>'}')",
           "raw": "Raw (the header carries the token)"
         },
         "allowedTools": "Allowed tools",
@@ -2285,7 +2285,7 @@
         "repoPlaceholder": "Select a repository",
         "baseRef": "Base ref",
         "feature": "Feature",
-        "featureHint": "Names the branch and the nax feature, for example fix-login-redirect. The thread works on the branch feat/<feature>.",
+        "featureHint": "Names the branch and the nax feature, for example fix-login-redirect. The thread works on the branch feat/{'<'}feature{'>'}.",
         "baseRefHint": "Leave empty to start from {branch}",
         "agentUnavailable": "The chosen agent is not available on an online runner. Choose another agent or try again later.",
         "threadTitle": "Title",

@@ -2285,7 +2285,7 @@
         "repoPlaceholder": "选择代码库",
         "baseRef": "基础分支",
         "feature": "功能标识",
-        "featureHint": "用于分支名和 nax 功能名，例如 fix-login-redirect。线程在分支 feat/<feature> 上工作。",
+        "featureHint": "用于分支名和 nax 功能名，例如 fix-login-redirect。线程在分支 feat/{'<'}feature{'>'} 上工作。",
         "baseRefHint": "留空则从 {branch} 开始",
         "agentUnavailable": "所选智能体在在线运行器上不可用。请选择其他智能体或稍后再试。",
         "threadTitle": "标题",
