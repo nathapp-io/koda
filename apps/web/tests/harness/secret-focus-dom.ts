@@ -1,6 +1,7 @@
 /**
- * Where the keyboard focus lands on the secrets card, with the real dialog primitives in a real DOM: their
- * focus trap and their own focus return decide it, and neither exists in the component specs' renderer.
+ * Where the keyboard focus lands on the secrets card, with the real table, row menu and dialog primitives in a
+ * real DOM: their focus traps and their own focus returns decide it, and neither exists in the component specs'
+ * renderer.
  */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -23,6 +24,13 @@ for (const key of [
   const bound = typeof value === 'function' && /^[a-z]/.test(key) ? value.bind(dom.window) : value
   Object.defineProperty(globalThis, key, { configurable: true, value: bound })
 }
+/** The menu is positioned by measuring its button; nothing here has a size. */
+class NoResize {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: NoResize })
 
 const Vue = await import('vue')
 const radix = await import('radix-vue')
@@ -64,13 +72,41 @@ for (const name of ['Dialog', 'DialogContent', 'DialogHeader', 'DialogTitle', 'D
   ui[name] = await load(`ui/dialog/${name}.vue`, shared)
 }
 
-const row = { id: 's1', name: 'NPM_TOKEN', level: 'LOW', repoId: null, deliveries: [], disabled: false }
-/** The table has its own specs; one row action stands for the rest. */
-const table = Vue.defineComponent({
-  emits: ['toggle'],
-  setup: (_props, { emit }) => () => Vue.h('button', { id: 'secret-toggle-s1', type: 'button', onClick: () => emit('toggle', row) }),
+for (const name of ['DropdownMenu', 'DropdownMenuTrigger', 'DropdownMenuContent', 'DropdownMenuItem', 'DropdownMenuLabel', 'DropdownMenuSeparator']) {
+  ui[name] = await load(`ui/dropdown-menu/${name}.vue`, shared)
+}
+const icon = Vue.defineComponent({ setup: () => () => Vue.h('i') })
+const icons = { MoreHorizontal: icon, Check: icon }
+const menuPart = async (name: string): Promise<{ default: Component }> => ({
+  default: await load(`ui/dropdown-menu/${name}.vue`, { ...shared, 'lucide-vue-next': icons }),
 })
+
+const row = (id: string, name: string) => ({
+  id, name, level: 'LOW', repoId: null, deliveries: [], disabled: false, version: 1, updatedAt: '2026-01-01T00:00:00Z',
+})
+const secrets = Vue.ref([row('s1', 'NPM_TOKEN'), row('s2', 'DEPLOY_KEY')])
 const nothing = async (): Promise<void> => undefined
+/** How long the next reads of the list take: a removed row can outlast its proof dialog, or go before it. */
+let readDelay = 0
+const read = async (): Promise<void> => { await new Promise(resolve => setTimeout(resolve, readDelay)) }
+let removed: string | null = null
+const readAfterRemove = async (): Promise<void> => {
+  await read()
+  if (removed) secrets.value = secrets.value.filter(secret => secret.id !== removed)
+}
+
+const menu = await load('secrets/SecretRowMenu.vue', {
+  ...shared,
+  'lucide-vue-next': icons,
+  '~/lib/secrets': await lib('secrets'),
+  '~/components/ui/dropdown-menu/DropdownMenuRadioGroup.vue': await menuPart('DropdownMenuRadioGroup'),
+  '~/components/ui/dropdown-menu/DropdownMenuRadioItem.vue': await menuPart('DropdownMenuRadioItem'),
+})
+const table = await load('secrets/SecretTable.vue', {
+  ...shared,
+  '~/components/secrets/SecretRowMenu.vue': { default: menu },
+  '~/lib/secrets': await lib('secrets'),
+})
 
 const card = await load('SettingsSecretsCard.vue', {
   ...shared,
@@ -79,9 +115,10 @@ const card = await load('SettingsSecretsCard.vue', {
   '~/composables/useApi': { apiErrorText: () => 'error', extractErrorStatus: () => undefined },
   '~/composables/useSecrets': {
     useSecrets: () => ({
-      secrets: Vue.ref([row]), pending: Vue.ref(false), current: Vue.ref(1), total: Vue.ref(1),
+      secrets, pending: Vue.ref(false), current: Vue.ref(1), total: Vue.ref(1),
       hasNext: Vue.ref(false), hasPrev: Vue.ref(false),
-      load: nothing, create: nothing, rotate: nothing, setDisabled: nothing, setDeliveries: nothing, moveToRepo: nothing, remove: nothing,
+      load: readAfterRemove, create: nothing, rotate: nothing, setDisabled: nothing, setDeliveries: nothing, moveToRepo: nothing,
+      remove: async (id: string) => { removed = id },
     }),
   },
   '~/lib/focus-target': await lib('focus-target'),
@@ -95,10 +132,13 @@ const proofDialog = await load('IdentityProofDialog.vue', {
 })
 
 const passThrough = Vue.defineComponent({ setup: (_props, { slots }) => () => Vue.h('div', slots.default?.()) })
-const app = Vue.createApp(card, { scope: { kind: 'project', slug: 'web' } })
+const app = Vue.createApp(card, { scope: { kind: 'project', slug: 'web' }, repos: [{ id: 'r1', label: 'acme/app' }] })
 for (const [name, component] of Object.entries(ui)) app.component(name, component)
 app.component('IdentityProofDialog', proofDialog)
-for (const name of ['Label', 'LoadingState', 'ErrorState', 'Select', 'SelectTrigger', 'SelectValue', 'SelectContent', 'SelectItem']) {
+for (const name of [
+  'Label', 'LoadingState', 'ErrorState', 'Select', 'SelectTrigger', 'SelectValue', 'SelectContent', 'SelectItem',
+  'Table', 'TableHeader', 'TableBody', 'TableRow', 'TableHead', 'TableCell', 'Badge', 'FleetAge',
+]) {
   app.component(name, passThrough)
 }
 app.mount('#app')
@@ -154,10 +194,78 @@ for (const [how, cancel] of [['the Cancel button', () => press('identity-proof-c
 }
 
 await press('secret-form-cancel')
-// Clicked without taking the focus first, as some browsers do with a button.
+
+const maybe = (testId: string): Element | null => page.querySelector(`[data-testid="${testId}"]`)
+const focusedNow = (): string => page.activeElement?.outerHTML.slice(0, 80) ?? 'nothing'
+function assertFocusOn(testId: string, when: string): void {
+  assert.equal(page.activeElement, element(testId), `${when}: the focus is on ${focusedNow()}`)
+}
+async function keyOn(testId: string, key: string): Promise<void> {
+  element(testId).focus()
+  element(testId).dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  await settle()
+}
+
+const trigger = 'secret-actions-s1'
+for (const key of ['Enter', ' ']) {
+  await keyOn(trigger, key)
+  element('secret-rotate-s1')
+  const content = page.querySelector('[role="menu"]')
+  assert.equal(content?.getAttribute('aria-labelledby'), trigger, 'the menu is not labelled by its button')
+  await escape()
+  assert.equal(maybe('secret-rotate-s1'), null, 'Escape left the menu open')
+  assertFocusOn(trigger, 'after closing the menu with Escape')
+}
+
+/** Opens the first row's menu from the keyboard and chooses an item of it. */
+async function choose(testId: string): Promise<void> {
+  await keyOn(trigger, 'Enter')
+  element(testId).click()
+  await settle()
+}
+for (const item of ['secret-toggle-s1', 'secret-delivery-s1', 'secret-move-s1-r1', 'secret-delete-s1']) {
+  await choose(item)
+  element('identity-proof-dialog')
+  await press('identity-proof-cancel')
+  assert.equal(maybe('identity-proof-dialog'), null, `${item}: the proof dialog stayed open`)
+  assertFocusOn(trigger, `after cancelling the proof of ${item}`)
+}
+
+// A form opened from the menu has no focus return of its own: it goes back to what was focused when it opened.
+await choose('secret-rotate-s1')
+element('secret-form')
+await press('secret-form-cancel')
+assert.equal(maybe('secret-form'), null, 'the rotate form stayed open')
+assertFocusOn(trigger, 'after closing the rotate form')
+
+// With the button refusing the focus once, the proof dialog opens with nothing to go back to by itself.
+await keyOn(trigger, 'Enter')
+const button = element(trigger)
+button.focus = () => { Reflect.deleteProperty(button, 'focus') }
 element('secret-toggle-s1').click()
 await settle()
+assert.notEqual(page.activeElement, button)
 await press('identity-proof-cancel')
-assert.equal(page.activeElement, element('secret-toggle-s1'), 'a cancelled row action did not return to its button')
+assertFocusOn(trigger, 'after cancelling a proof opened with the focus elsewhere')
+
+await choose('secret-move-s1-project')
+assert.equal(maybe('identity-proof-dialog'), null, 'choosing the current place asked for a proof')
+assertFocusOn(trigger, 'after choosing the current place')
+
+/** Deletes a row, then lets the list be read again. */
+async function deleteRow(id: string, delay: number): Promise<void> {
+  readDelay = delay
+  await keyOn(`secret-actions-${id}`, 'Enter')
+  element(`secret-delete-${id}`).click()
+  await settle()
+  await type('identity-proof-value', 'pw')
+  await press('identity-proof-confirm')
+  await new Promise(resolve => setTimeout(resolve, delay + 20))
+  await settle()
+  assert.equal(maybe(`secret-actions-${id}`), null, 'the deleted row is still there')
+  assertFocusOn('secrets-add', `after deleting a row whose list took ${delay} ms to read`)
+}
+await deleteRow('s1', 30)
+await deleteRow('s2', 0)
 app.unmount()
-console.log('PASS SettingsSecretsCard DOM: focus returns to the value field or the row button')
+console.log('PASS SettingsSecretsCard DOM: focus returns to the value field, the row menu button or the Add button')

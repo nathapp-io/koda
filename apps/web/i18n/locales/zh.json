@@ -5179,6 +5179,7 @@
     },
     "actionsColumn": "操作",
     "actionLabels": {
+      "menu": "{name} 的操作",
       "rotate": "轮换 {name}",
       "enable": "启用 {name}",
       "disable": "停用 {name}",

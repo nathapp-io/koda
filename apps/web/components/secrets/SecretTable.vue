@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { deliversToJobs, offeredDeliveries, scopeOf } from '~/lib/secrets'
+import SecretRowMenu from '~/components/secrets/SecretRowMenu.vue'
+import { deliversToJobs, scopeOf } from '~/lib/secrets'
 import type { SecretRow } from '~/lib/secrets'
 
 /** The secrets of one page, with the row actions the person's keys allow. It reports clicks and writes nothing. */
@@ -26,24 +27,12 @@ const { t } = useI18n()
 /** The warning of the add form, repeated wherever a Low secret is on show. */
 const hasLow = computed(() => props.rows.some((row) => row.level === 'LOW'))
 
-/** The select item for "no repo": radix forbids an empty item value. */
-const PROJECT_CHOICE = 'project'
-
 const repoLabel = (id: string | null): string => props.repos.find((repo) => repo.id === id)?.label ?? id ?? ''
 
 function scopeText(row: SecretRow): string {
   const scope = scopeOf(row)
   if (scope === 'repo') return repoLabel(row.repoId)
   return scope === 'global' ? t('secrets.scopes.global') : t('secrets.scopes.project')
-}
-
-/** The row's own repo when the choices do not include it, so the select can still show its current value. */
-const unlistedRepos = (row: SecretRow): string[] =>
-  row.repoId !== null && !props.repos.some((repo) => repo.id === row.repoId) ? [row.repoId] : []
-
-function move(row: SecretRow, choice: string): void {
-  const repoId = choice === PROJECT_CHOICE ? null : choice
-  if (repoId !== row.repoId) emit('move', row, repoId)
 }
 </script>
 
@@ -74,23 +63,19 @@ function move(row: SecretRow, choice: string): void {
             <Badge :variant="row.disabled ? 'outline' : 'secondary'">{{ row.disabled ? t('secrets.disabled') : t('secrets.enabled') }}</Badge>
           </TableCell>
           <TableCell>
-            <div class="flex flex-wrap items-center justify-end gap-2">
-              <template v-if="canUpdate">
-                <Button size="sm" variant="outline" :aria-label="t('secrets.actionLabels.rotate', { name: row.name })" :data-testid="`secret-rotate-${row.id}`" @click="emit('rotate', row)">{{ t('secrets.actions.rotate') }}</Button>
-                <Button size="sm" variant="outline" :aria-label="row.disabled ? t('secrets.actionLabels.enable', { name: row.name }) : t('secrets.actionLabels.disable', { name: row.name })" :id="`secret-toggle-${row.id}`" :data-testid="`secret-toggle-${row.id}`" @click="emit('toggle', row)">{{ row.disabled ? t('secrets.actions.enable') : t('secrets.actions.disable') }}</Button>
-                <Button v-if="offeredDeliveries(row.level).includes('JOB_VARIABLE')" size="sm" variant="outline" :aria-label="deliversToJobs(row) ? t('secrets.actionLabels.deliverOff', { name: row.name }) : t('secrets.actionLabels.deliverOn', { name: row.name })" :id="`secret-delivery-${row.id}`" :data-testid="`secret-delivery-${row.id}`" @click="emit('delivery', row)">
-                  {{ deliversToJobs(row) ? t('secrets.actions.deliverOff') : t('secrets.actions.deliverOn') }}
-                </Button>
-                <Select v-if="movable" :model-value="row.repoId ?? PROJECT_CHOICE" :data-testid="`secret-move-${row.id}`" @update:model-value="(choice: string) => move(row, choice)">
-                  <SelectTrigger class="h-9 w-44" :aria-label="t('secrets.actionLabels.move', { name: row.name })" :id="`secret-move-trigger-${row.id}`" :data-testid="`secret-move-trigger-${row.id}`"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem :value="PROJECT_CHOICE">{{ t('secrets.scopes.project') }}</SelectItem>
-                    <SelectItem v-for="repo in repos" :key="repo.id" :value="repo.id">{{ repo.label }}</SelectItem>
-                    <SelectItem v-for="id in unlistedRepos(row)" :key="id" :value="id">{{ id }}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </template>
-              <Button v-if="canDelete" size="sm" variant="destructive" :aria-label="t('secrets.actionLabels.delete', { name: row.name })" :id="`secret-delete-${row.id}`" :data-testid="`secret-delete-${row.id}`" @click="emit('remove', row)">{{ t('secrets.actions.delete') }}</Button>
+            <div class="flex justify-end">
+              <SecretRowMenu
+                :row="row"
+                :repos="repos"
+                :movable="movable"
+                :can-update="canUpdate"
+                :can-delete="canDelete"
+                @rotate="(chosen: SecretRow) => emit('rotate', chosen)"
+                @toggle="(chosen: SecretRow) => emit('toggle', chosen)"
+                @delivery="(chosen: SecretRow) => emit('delivery', chosen)"
+                @move="(chosen: SecretRow, repoId: string | null) => emit('move', chosen, repoId)"
+                @remove="(chosen: SecretRow) => emit('remove', chosen)"
+              />
             </div>
           </TableCell>
         </TableRow>
