@@ -54,7 +54,7 @@ async function world(command: 'RUN' | 'PLAN' = 'RUN') {
     gitIdentity: { name: 'koda-fleet[bot]', email: 'bot@x' },
   };
   const row = Journal.open(':memory:').insertJob({ assign, leaseEpoch: 1, repoKey: 'acme/app', jobDir: jobDirFor(workspaceRoot, assign.jobId) }).row;
-  const ex = new HostExecutor({
+  const ex = new HostExecutor({ privatePaths: async () => [],
     config: { workspaceRoot, naxCommand: ['bun', FAKE], naxHome: join(base, 'naxhome') }, git: createGit(), log: createMemoryLogger(),
     nowMs: () => Date.now(), sleep: async () => undefined, credentials: broker, approvals: NO_APPROVALS,
     allowLocalCloneUrls: true,   // review-1118 US-001: the fixture origin is a loopback HTTP git front
@@ -135,7 +135,7 @@ describe('HostExecutor.pushProgress (S1b 1a)', () => {
     return row;
   };
   const executorWith = (acquire: CredentialProvider['acquire']): HostExecutor =>
-    new HostExecutor({
+    new HostExecutor({ privatePaths: async () => [],
       config: { workspaceRoot: '/w', naxCommand: ['nax'], naxHome: '/naxhome' }, git: createGit(), log: createMemoryLogger(),
       nowMs: () => Date.now(), credentials: { acquire, release: async () => undefined }, approvals: NO_APPROVALS,
     });

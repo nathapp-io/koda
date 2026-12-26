@@ -85,7 +85,7 @@ async function world(profiles: string[], vault?: VaultOptions, wrap: (check: Job
   });
   /** Every nax start, recorded instead of spawned: the environment is what US-009 is about. */
   const calls: Array<{ readonly argv: readonly string[]; readonly options: SpawnNaxOptions }> = [];
-  const ex = new HostExecutor({
+  const ex = new HostExecutor({ privatePaths: async () => [],
     config: { workspaceRoot, naxCommand: ['bun', FAKE], naxHome }, git: createGit(), log: createMemoryLogger(), nowMs: () => Date.now(),
     sleep: async () => undefined, credentials: vault === undefined ? NO_CREDENTIALS : provider.credentials, approvals: NO_APPROVALS, jobCheck: wrap(jobCheck),
     spawnNax: (argv, options) => { calls.push({ argv, options }); return HANDLE; },
@@ -126,7 +126,7 @@ function timesOutOnce(inner: JobCheck): JobCheck & { calls: number } {
     calls: 0,
     check: async (...args: Parameters<JobCheck['check']>) => {
       check.calls += 1;
-      return check.calls === 1 ? 'trust check failed: NAX_TIMEOUT' : inner.check(...args);
+      return check.calls === 1 ? { ok: false as const, reason: 'trust check failed: NAX_TIMEOUT' } : inner.check(...args);
     },
   };
   return check;

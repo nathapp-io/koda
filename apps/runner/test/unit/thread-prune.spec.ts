@@ -6,7 +6,7 @@ import type { Git, GitOptions, GitResult } from '../../src/executor/git';
 import { createGit } from '../../src/executor/git';
 import { createMemoryLogger } from '../../src/logger';
 import { RepoMutex } from '../../src/supervisor/repo-mutex';
-import { threadDirFor, threadProjectWorktreeDir, threadWorktreeDir } from '../../src/thread/thread-paths';
+import { threadDirFor, threadMetaPath, threadProjectWorktreeDir, threadRecordDir, threadWorktreeDir } from '../../src/thread/thread-paths';
 import { pruneThreads, type PruneThreadsInput } from '../../src/thread/thread-prune';
 import { pruneArchivedThreads, updateThreadWorktrees } from '../../src/thread/thread-worktree';
 import * as threadWorktreePrune from '../../src/thread/thread-worktree-prune';
@@ -61,7 +61,8 @@ async function fixture() {
   const seed = async (threadId: string, meta: boolean) => {
     const dir = threadDirFor(homeDir, threadId);
     await mkdir(dir, { recursive: true });
-    if (meta) await writeFile(join(dir, 'thread.json'), JSON.stringify({ repoDir }));
+    await mkdir(threadRecordDir(homeDir, threadId), { recursive: true });
+    if (meta) await writeFile(threadMetaPath(homeDir, threadId), JSON.stringify({ repoDir }));
     return { dir, worktree: threadWorktreeDir(homeDir, threadId) };
   };
   return { homeDir, workspaceRoot: join(base, 'workspace'), seed };

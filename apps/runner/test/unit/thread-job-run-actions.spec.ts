@@ -227,12 +227,15 @@ describe('Thread action jobs (US-007)', () => {
   });
 
   test('thread commands to action jobs reject with no_session', async () => {
-    const ctx = setup('PUBLISH', { publish: async () => ({ ok: false, reason: 'repo_busy' }) });
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => { finish = resolve; });
+    const ctx = setup('PUBLISH', { publish: async () => { await held; return { ok: false, reason: 'repo_busy' }; } });
     await mkdir(join(workspaceRoot, '.jobs', jobId), { recursive: true });
     const run = await ctx.run();
     const starting = run.start('prepare');
     await waitFor(() => ctx.journal.getJob(jobId, leaseEpoch)?.state === 'RUNNING');
     expect(run.command('THREAD_INPUT', { messageId: 'm2', text: 'x' })).toEqual({ result: 'rejected', detail: 'no_session' });
+    finish();
     await starting;
     ctx.journal.close();
   });

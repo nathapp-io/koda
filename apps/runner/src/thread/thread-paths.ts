@@ -1,8 +1,36 @@
 import { join, resolve } from 'node:path';
 import { assertSegment } from '../paths/safe-segment';
 
+/** The folder of the runner home that holds one folder of checkouts and working folders per thread. */
+export const THREADS_DIR = 'threads';
+/** The folder of the runner home that holds every thread's record, which no sandboxed command may read. */
+export const THREAD_RECORDS_DIR = 'thread-records';
+export const TRANSCRIPT_DIR = 'transcript';
+export const META_FILE = 'thread.json';
+
+export const threadsRoot = (homeDir: string): string => join(resolve(homeDir), THREADS_DIR);
+export const threadRecordsRoot = (homeDir: string): string => join(resolve(homeDir), THREAD_RECORDS_DIR);
+
+/** A name that belongs to a thread's record: its transcript, `thread.json`, or a temporary copy of that. */
+export const isThreadRecordName = (name: string): boolean =>
+  name === TRANSCRIPT_DIR || name === META_FILE || (name.startsWith(`${META_FILE}.`) && name.endsWith('.tmp'));
+
+/** What is left of a record name in a thread folder once its copy is in the record folder; it is removed. */
+export const movedName = (name: string): string => `.${name}.moved`;
+
+const MOVED = /^\.(.+)\.moved(\.old(-\d+)?)?$/;
+
+/** Such a leftover, still there because it could not be removed. It holds what the record holds. */
+export const isMovedRecordName = (name: string): boolean => isThreadRecordName(MOVED.exec(name)?.[1] ?? '');
+
+/** What a thread's commands work in. */
 export function threadDirFor(homeDir: string, threadId: string): string {
-  return join(resolve(homeDir), 'threads', assertSegment('threadId', threadId));
+  return join(threadsRoot(homeDir), assertSegment('threadId', threadId));
+}
+
+/** What the runner keeps about a thread: its transcript and `thread.json`. */
+export function threadRecordDir(homeDir: string, threadId: string): string {
+  return join(threadRecordsRoot(homeDir), assertSegment('threadId', threadId));
 }
 
 export function threadWorktreeDir(homeDir: string, threadId: string): string {
@@ -15,9 +43,8 @@ export function threadScratchDir(homeDir: string, threadId: string): string {
 }
 
 /**
- * US-011: a PROJECT thread's session working directory. A subdirectory of the thread directory on purpose:
- * `thread.json` and `transcript/` stay outside what an `ask` or `full` agent can write, and the session's worktrees
- * sit under it, so the agent sees them as `worktrees/<owner>/<name>`.
+ * US-011: a PROJECT thread's session working directory. A subdirectory of the thread directory on purpose: the
+ * session's worktrees sit under it, so the agent sees them as `worktrees/<owner>/<name>`.
  */
 export function threadProjectDir(homeDir: string, threadId: string): string {
   return join(threadDirFor(homeDir, threadId), 'project');
@@ -37,11 +64,11 @@ export function threadProjectWorktreeDir(homeDir: string, threadId: string, owne
 }
 
 export function threadTranscriptDir(homeDir: string, threadId: string): string {
-  return join(threadDirFor(homeDir, threadId), 'transcript');
+  return join(threadRecordDir(homeDir, threadId), TRANSCRIPT_DIR);
 }
 
 export function threadMetaPath(homeDir: string, threadId: string): string {
-  return join(threadDirFor(homeDir, threadId), 'thread.json');
+  return join(threadRecordDir(homeDir, threadId), META_FILE);
 }
 
 export function skillCacheDirFor(skillsRoot: string, sourceId: string, sha: string): string {

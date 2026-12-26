@@ -2,24 +2,43 @@ import type { RunnerCapabilities, RunnerCredential } from '@nathapp/fleet-protoc
 import type { JobRow } from '../journal/types';
 import { parseNaxJson, type NaxCli } from '../nax/nax-cli';
 import { checkTrust } from '../nax/trust';
-import { interactionReason, parseAuthList, parseInteraction, parseRequirements, unavailableCredential, type Requirements } from './nax-json';
+import { interactionReason, parseAuthList, parseDenyRead, parseInteraction, parseRequirements, unavailableCredential, type Requirements } from './nax-json';
 
 /** #406: lets a retrying check stop asking once the job is cancelled. */
 export interface JobCheckOptions {
   readonly isCancelled?: () => boolean;
 }
 
+/**
+ * ok: the machine meets the job's needs, and `denyRead` holds the sandbox's read denies of the job's resolved config,
+ * null only from a runner with no job check configured. Otherwise `reason` is the job's stateReason.
+ */
+export type JobVerdict =
+  /** `timedOut`: nax gave no answer in time and `reason` does not say so; worth asking again. */
+  | { readonly ok: false; readonly reason: string; readonly timedOut?: true }
+  | { readonly ok: true; readonly denyRead: readonly string[] | null };
+
+const UNRESOLVED: JobVerdict = { ok: true, denyRead: null };
+const refused = (reason: string): JobVerdict => ({ ok: false, reason });
+const RULES_UNREADABLE = 'sandbox rules not readable';
+
+/** The job's chain as nax resolves it in the clone. */
+function resolveConfig(nax: NaxCli, job: JobRow, repoDir: string, timeoutMs: number | undefined): Promise<ReturnType<typeof parseNaxJson>> {
+  const { profiles } = job.assign;
+  const chain = profiles.length > 0 ? ['--profile', profiles.join(',')] : [];
+  return nax.run(['config', '-d', repoDir, ...chain, '--json'], { cwd: repoDir, timeoutMs }).then(parseNaxJson);
+}
+
 /** D104: can this machine run the job? Asked in the clone, after checkout, before nax spawns. */
 export interface JobCheck {
   /**
-   * null: the machine meets the job's needs; otherwise the job's stateReason. The whole row, not just `assign`: C10
-   * resolves a provider through this job epoch's provider-key socket, which is keyed by the job and its lease epoch.
+   * The whole row, not just `assign`: C10 resolves a provider through this job epoch's provider-key socket, which is keyed by the job and its lease epoch.
    */
-  check(job: JobRow, repoDir: string, options?: JobCheckOptions): Promise<string | null>;
+  check(job: JobRow, repoDir: string, options?: JobCheckOptions): Promise<JobVerdict>;
 }
 
 /** Static capabilities (D95) and unit specs: no post-checkout check. */
-export const NO_JOB_CHECK: JobCheck = { check: async () => null };
+export const NO_JOB_CHECK: JobCheck = { check: async () => UNRESOLVED };
 
 /**
  * The kinds whose job profile forces nax's OS sandbox on (spec ruling 3, US-001). `jobProfileContent` writes
@@ -72,29 +91,32 @@ const VAULT_LOOKUP_TIMEOUT_MS = 10_000;
 export class NaxJobCheck implements JobCheck {
   constructor(private readonly deps: NaxJobCheckDeps) {}
 
-  async check(job: JobRow, repoDir: string): Promise<string | null> {
+  async check(job: JobRow, repoDir: string): Promise<JobVerdict> {
     const { nax, timeoutMs } = this.deps;
     const { assign } = job;
-    const chain = assign.profiles.length > 0 ? ['--profile', assign.profiles.join(',')] : [];
     // Both are local reads nax answers from its own config, so they go together rather than one timeout apart (D111).
     const [trust, json] = await Promise.all([
       checkTrust(nax, repoDir, timeoutMs),
-      nax.run(['config', '-d', repoDir, ...chain, '--json'], { cwd: repoDir, timeoutMs }).then(parseNaxJson),
+      resolveConfig(nax, job, repoDir, timeoutMs),
     ]);
-    if (!trust.trusted) return trust.reason;
-    if (!json.ok) return `capability mismatch: profile resolve failed (${json.code})`;
+    if (!trust.trusted) return refused(trust.reason);
+    if (!json.ok) return refused(`capability mismatch: profile resolve failed (${json.code})`);
     const parsedRequirements = parseRequirements(json.value);
-    if (!parsedRequirements) return 'capability mismatch: profile resolve failed (NAX_OUTPUT_UNPARSEABLE)';
+    if (!parsedRequirements) return refused('capability mismatch: profile resolve failed (NAX_OUTPUT_UNPARSEABLE)');
+    const denyRead = parseDenyRead(json.value);
+    if (!denyRead) return refused(RULES_UNREADABLE);
+    const met: JobVerdict = { ok: true, denyRead };
     const forceSandbox = requiresSandbox(assign.command);
     const requirements = forceSandbox ? { ...parsedRequirements, sandbox: true } : parsedRequirements;
     // #207 spec §3.3: nax merged the job's real chain (repo config included), so this is the exact check; placement's
     // per-profile check is an approximation. An absent or unknown result (older nax) passes.
     const interaction = parseInteraction(json.value);
-    if (interaction && !interaction.check.ok) return `capability mismatch: ${interactionReason(interaction.check)}`;
+    if (interaction && !interaction.check.ok) return refused(`capability mismatch: ${interactionReason(interaction.check)}`);
     const caps = this.deps.capabilities();
-    if (!caps) return null;   // the daemon does not start in nax mode without a first report
+    if (!caps) return met;   // the daemon does not start in nax mode without a first report
     const credentials = await this.credentials(job, repoDir, requirements.providers, caps.providerVault === true);
-    return typeof credentials === 'string' ? credentials : firstMismatch(requirements, caps, credentials);
+    const mismatch = typeof credentials === 'string' ? credentials : firstMismatch(requirements, caps, credentials);
+    return mismatch === null ? met : refused(mismatch);
   }
 
   /**
@@ -142,19 +164,30 @@ export class NaxJobCheck implements JobCheck {
   }
 }
 
+export interface StaticJobCheckDeps {
+  /** Asked for the job's config alone: its sandbox read denies, never a capability. */
+  readonly nax: NaxCli;
+  readonly capabilities: () => RunnerCapabilities | null;
+  readonly timeoutMs?: number;
+}
+
 /**
- * D95 static mode (`runner.json` carries the capabilities): nax is never probed, so trust and the job's profile chain
- * cannot be resolved here. The one requirement this mode can still honour is the sandbox the job profile itself forces
- * on (review B2): placement does not require a sandbox for RUN, REVIEW, FIX and AGENT, so without this check an
- * otherwise compatible job reaches a nax run on a host whose own report says there is no sandbox.
+ * D95 static mode (`runner.json` carries the capabilities): nax is never probed, so trust and the job's needs are not
+ * checked here. The one requirement this mode can still honour is the sandbox the job profile itself forces on
+ * (review B2): placement does not require a sandbox for RUN, REVIEW, FIX and AGENT, so without this check an otherwise
+ * compatible job reaches a nax run on a host whose own report says there is no sandbox. The job's config is still
+ * resolved, because the job profile must hold the repository's own read denies.
  */
 export class StaticJobCheck implements JobCheck {
-  constructor(private readonly deps: { capabilities: () => RunnerCapabilities | null }) {}
+  constructor(private readonly deps: StaticJobCheckDeps) {}
 
-  async check(job: JobRow, _repoDir?: string): Promise<string | null> {
-    if (!requiresSandbox(job.assign.command)) return null;
-    const caps = this.deps.capabilities();
+  async check(job: JobRow, repoDir: string): Promise<JobVerdict> {
+    const caps = requiresSandbox(job.assign.command) ? this.deps.capabilities() : null;
     // No report yet: the check passes, as it does in nax mode.
-    return caps !== null && !caps.sandbox.available ? 'capability mismatch: sandbox' : null;
+    if (caps !== null && !caps.sandbox.available) return refused('capability mismatch: sandbox');
+    const json = await resolveConfig(this.deps.nax, job, repoDir, this.deps.timeoutMs);
+    if (!json.ok && json.code === 'NAX_TIMEOUT') return { ok: false, reason: RULES_UNREADABLE, timedOut: true };
+    const denyRead = json.ok ? parseDenyRead(json.value) : null;
+    return denyRead ? { ok: true, denyRead } : refused(RULES_UNREADABLE);
   }
 }

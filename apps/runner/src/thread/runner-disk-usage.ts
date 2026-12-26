@@ -3,6 +3,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { RunnerDiskUsage } from '@nathapp/fleet-protocol';
 import { systemNow, type Now } from '../time';
+import { threadRecordsRoot, threadsRoot } from './thread-paths';
 
 /** Lets the daemon's timers and sync run between directories of a large walk. */
 const yieldToEventLoop = (): Promise<void> => new Promise<void>((resolve) => { setImmediate(resolve); });
@@ -44,14 +45,14 @@ async function directoryBytes(root: string, signal?: AbortSignal): Promise<numbe
 }
 
 /**
- * US-008: one measurement of the two trees a runner's housekeeping owns: `<homeDir>/threads` and the shared
- * clones under `workspaceRoot`. Reported to the server with the pending removals so the web can show the disk
+ * US-008: one measurement of the trees a runner's housekeeping owns: the thread folders with their record folders, and
+ * the shared clones under `workspaceRoot`. Reported to the server with the pending removals so the web can show the disk
  * this runner holds; the walk is asynchronous and skips anything it cannot read rather than failing.
  */
 export async function measureDiskUsage(
   homeDir: string, workspaceRoot: string, now: Now = systemNow, signal?: AbortSignal,
 ): Promise<RunnerDiskUsage> {
-  const threadsBytes = await directoryBytes(join(homeDir, 'threads'), signal);
+  const threadsBytes = (await directoryBytes(threadsRoot(homeDir), signal)) + (await directoryBytes(threadRecordsRoot(homeDir), signal));
   const workspaceBytes = await directoryBytes(workspaceRoot, signal);
   return { threadsBytes, workspaceBytes, measuredAt: now().toISOString() };
 }

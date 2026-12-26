@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { copyFile, mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { AssignPayload, RunnerCapabilities } from '@nathapp/fleet-protocol';
 import type { SnapshotEventPayload, StateEventPayload } from '@nathapp/fleet-protocol';
 import type { ApprovalRelay } from '../../src/approvals/approval-relay';
@@ -10,11 +10,10 @@ import type { CredentialProvider } from '../../src/credentials/broker';
 import { FORGE_TOKEN_MIN_REMAINING_MS, HostExecutor } from '../../src/executor/host-executor';
 import { createGit } from '../../src/executor/git';
 import { configBranchName } from '../../src/executor/config-job/commit-push';
-import { jobProfileName, jobProfilePath } from '../../src/executor/job-profile';
+import { jobProfileName, jobProfilePath, writeJobProfile } from '../../src/executor/job-profile';
 import type { SpawnHandle } from '../../src/executor/job-executor';
 import { buildFixArgv, buildNaxArgv, isProcessAlive, type SpawnNaxOptions } from '../../src/executor/nax-process';
 import type { ProcessInfo } from '../../src/executor/pid-registry';
-import { REVIEW_TOKEN_FILE, writeReviewToken } from '../../src/executor/review-token';
 import { REVIEW_DECISIONS_FILE } from '../../src/executor/review-decisions-file';
 import { Journal } from '../../src/journal/journal';
 import type { JobRow } from '../../src/journal/types';
@@ -25,6 +24,7 @@ import { RepoMutex } from '../../src/supervisor/repo-mutex';
 import { runVerdict } from '../../src/verdict/run-verdict';
 import { FakeLogShipping } from '../helpers/fake-log-shipping';
 import { FakeNaxCli } from '../helpers/fake-nax-cli';
+import { forgeTokensIn } from '../helpers/forge-tokens';
 import { git as sh, isolateGit, makeOrigin } from '../helpers/git-fixture';
 import { NO_APPROVALS } from '../helpers/no-approvals';
 import { NO_CREDENTIALS } from '../helpers/no-credentials';
@@ -54,9 +54,13 @@ async function world(command: 'RUN' | 'PLAN' | 'REVIEW' | 'FIX' | 'AGENT' = 'RUN
   const row: JobRow = journal.insertJob({ assign, leaseEpoch: 1, repoKey: 'acme/app', jobDir: jobDirFor(workspaceRoot, assign.jobId) }).row;
   const log = createMemoryLogger();
   // review-1118 US-001: the fixture's origin is a `file://` path, so this world needs the test-only clone policy.
-  const ex = new HostExecutor({ config: { workspaceRoot, naxCommand: ['bun', FAKE], naxHome }, git: createGit(), log, nowMs: () => Date.now(), sleep: async () => undefined, credentials: NO_CREDENTIALS, approvals, processInfo, ...(jobCheck === undefined ? {} : { jobCheck }), allowLocalCloneUrls: true });
+  const ex = new HostExecutor({ privatePaths: async () => [], config: { workspaceRoot, naxCommand: ['bun', FAKE], naxHome }, git: createGit(), log, nowMs: () => Date.now(), sleep: async () => undefined, credentials: NO_CREDENTIALS, approvals, processInfo, ...(jobCheck === undefined ? {} : { jobCheck }), allowLocalCloneUrls: true });
   return { base, origin, workspaceRoot, naxHome, assign, row, ex, journal, log };
 }
+
+/** The profile the review step's prepare leaves behind, which a FIX step reads before it starts. */
+const reviewProfile = (naxHome: string, row: JobRow): Promise<string> =>
+  writeJobProfile(naxHome, row.jobId, join(row.jobDir, 'nax-out'), 'p', { denyRead: [], sandbox: true });
 
 describe('HostExecutor AGENT spawn (fleet-agent-job US-008)', () => {
   const BOT = 'koda-fleet[bot]';
@@ -81,10 +85,12 @@ describe('HostExecutor AGENT spawn (fleet-agent-job US-008)', () => {
       release: async () => undefined,
       currentToken: () => 'tok-agent',
       freshToken: async () => ({ ok: true, token: 'tok-agent' }),
+      forgeTokens: forgeTokensIn(join(w.base, 's')),
       serveProviderKeys: async (job) => socketFor(job),
       releaseProviderKeys: async () => undefined,
     };
     const deps = {
+      privatePaths: async () => [],
       config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: createGit(), log: w.log,
       nowMs: () => Date.now(), credentials, approvals: NO_APPROVALS,
       spawnNax: (argv: readonly string[], options: SpawnNaxOptions): SpawnHandle => { calls.push({ argv, options }); return HANDLE; },
@@ -194,6 +200,14 @@ describe('HostExecutor AGENT spawn (fleet-agent-job US-008)', () => {
 describe('HostExecutor process identity (US-003)', () => {
   test('AC-10: identifies the job profile in argv as ours', async () => {
     const processInfo: ProcessInfo = { start: async () => null, command: async () => '/usr/bin/nax --profile koda-job-cjob1' };
+    const w = await world('RUN', {}, {}, NO_APPROVALS, processInfo);
+    expect(await w.ex.processIdentity({ ...w.row, pid: 4242 })).toBe('ours');
+  });
+  test.each([
+    ['nax started by name', '/usr/bin/env bun /opt/bin/nax run --profile koda-job-cjob1'],
+    ['nax started through bun with its flags', '/opt/bin/bun --config=/dev/null --no-env-file /opt/lib/nax.js run --profile koda-job-cjob1'],
+  ])('a job process is ours whether it was %s', async (_name, commandLine) => {
+    const processInfo: ProcessInfo = { start: async () => null, command: async () => commandLine };
     const w = await world('RUN', {}, {}, NO_APPROVALS, processInfo);
     expect(await w.ex.processIdentity({ ...w.row, pid: 4242 })).toBe('ours');
   });
@@ -459,8 +473,9 @@ describe('HostExecutor rule override (fleet #370 US-009)', () => {
       release: async () => undefined,
       currentToken: () => 'tok-fix',
       freshToken: async () => ({ ok: true, token: 'tok-fix' }),
+      forgeTokens: forgeTokensIn(join(w.base, 's')),
     };
-    const ex = new HostExecutor({
+    const ex = new HostExecutor({ privatePaths: async () => [],
       config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: createGit(), log: w.log,
       nowMs: () => Date.now(), credentials, approvals: NO_APPROVALS, spawnNax: () => ({ pid: 4242, pgid: 4242 }),
       allowLocalCloneUrls: true,   // review-1118 US-001: the world's origin is a `file://` path
@@ -490,10 +505,10 @@ describe('HostExecutor RUN', () => {
     expect(JSON.parse(await readFile(jobProfilePath(w.naxHome, 'cjob1'), 'utf8')).execution.sandbox.enabled).toBe(true);
   });
 
-  test('US-001 AC-11: prepare leaves PLAN profiles without an execution.sandbox key', async () => {
+  test('US-001 AC-11: prepare does not force a sandbox on for PLAN', async () => {
     const w = await world('PLAN');
     expect((await w.ex.prepare(w.row)).ok).toBe(true);
-    expect(JSON.parse(await readFile(jobProfilePath(w.naxHome, 'cjob1'), 'utf8')).execution).toBeUndefined();
+    expect(JSON.parse(await readFile(jobProfilePath(w.naxHome, 'cjob1'), 'utf8')).execution).toEqual({ sandbox: { filesystem: { denyRead: [] } } });
   });
 
   test('US-001 AC-13: a sandbox capability mismatch fails prepare before a profile or nax start', async () => {
@@ -513,7 +528,7 @@ describe('HostExecutor RUN', () => {
       profiles: {}, credentials: [], tools: { git: true, gh: true, glab: false }, executors: ['host'],
     };
     // The check the daemon builds in static-capabilities mode: no nax is asked, the configured report decides.
-    const jobCheck = new StaticJobCheck({ capabilities: () => capabilities });
+    const jobCheck = new StaticJobCheck({ nax: new FakeNaxCli(), capabilities: () => capabilities });
     const w = await world('RUN', {}, {}, NO_APPROVALS, NO_PROCESSES, jobCheck);
     expect(await w.ex.prepare(w.row)).toEqual({ ok: false, reason: 'capability mismatch: sandbox' });
     await expect(stat(jobProfilePath(w.naxHome, 'cjob1'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -752,7 +767,7 @@ describe('HostExecutor PLAN', () => {
     };
     const journal = Journal.open(':memory:');
     const row = journal.insertJob({ assign, leaseEpoch: 1, repoKey: 'acme/bare', jobDir: jobDirFor(workspaceRoot, 'cjob2') }).row;
-    const ex = new HostExecutor({ config: { workspaceRoot, naxCommand: ['bun', FAKE], naxHome: join(base, 'nh') }, git: createGit(), log: createMemoryLogger(), nowMs: () => Date.now(), credentials: NO_CREDENTIALS, approvals: NO_APPROVALS, allowLocalCloneUrls: true });
+    const ex = new HostExecutor({ privatePaths: async () => [], config: { workspaceRoot, naxCommand: ['bun', FAKE], naxHome: join(base, 'nh') }, git: createGit(), log: createMemoryLogger(), nowMs: () => Date.now(), credentials: NO_CREDENTIALS, approvals: NO_APPROVALS, allowLocalCloneUrls: true });
     expect(await ex.prepare(row)).toEqual({ ok: false, reason: 'no .nax dir' });
   });
 });
@@ -772,7 +787,7 @@ describe('HostExecutor clone URL policy (US-001)', () => {
   test('AC-12: a local origin with the option unset is refused before any git call', async () => {
     const w = await world('RUN');
     const calls: string[][] = [];
-    const ex = new HostExecutor({
+    const ex = new HostExecutor({ privatePaths: async () => [],
       config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: recordingOver(createGit(), calls),
       log: w.log, nowMs: () => Date.now(), sleep: async () => undefined, credentials: NO_CREDENTIALS, approvals: NO_APPROVALS,
     });
@@ -783,7 +798,7 @@ describe('HostExecutor clone URL policy (US-001)', () => {
 
   test('AC-13: the same RUN job with allowLocalCloneUrls clones from its local origin', async () => {
     const w = await world('RUN');
-    const ex = new HostExecutor({
+    const ex = new HostExecutor({ privatePaths: async () => [],
       config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: createGit(),
       log: w.log, nowMs: () => Date.now(), sleep: async () => undefined, credentials: NO_CREDENTIALS, approvals: NO_APPROVALS,
       allowLocalCloneUrls: true,
@@ -817,7 +832,7 @@ describe('HostExecutor PLAN expectBranch (US-005)', () => {
       run: (args: readonly string[], options: Parameters<typeof real.run>[1]) => { calls.push([...args]); return real.run(args, options); },
       ok: (args: readonly string[], options: Parameters<typeof real.ok>[1]) => { calls.push([...args]); return real.ok(args, options); },
     };
-    const ex = new HostExecutor({ config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: recording, log: createMemoryLogger(), nowMs: () => Date.now(), sleep: async () => undefined, credentials: NO_CREDENTIALS, approvals: NO_APPROVALS });
+    const ex = new HostExecutor({ privatePaths: async () => [], config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: recording, log: createMemoryLogger(), nowMs: () => Date.now(), sleep: async () => undefined, credentials: NO_CREDENTIALS, approvals: NO_APPROVALS });
     expect(await ex.finishPlan(w.row)).toEqual({ ok: false, reason: 'plan output missing' });
     expect(calls.filter((args) => args.includes('push'))).toEqual([]);
     expect(calls.filter((args) => args[0] === 'commit')).toEqual([]);
@@ -857,7 +872,7 @@ describe('HostExecutor credentials wiring (review minors 2, 7)', () => {
       },
       release: async () => undefined,
     };
-    const ex = new HostExecutor({ config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: createGit(), log: createMemoryLogger(), nowMs: () => Date.now(), sleep: async () => undefined, credentials, approvals: NO_APPROVALS });
+    const ex = new HostExecutor({ privatePaths: async () => [], config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: createGit(), log: createMemoryLogger(), nowMs: () => Date.now(), sleep: async () => undefined, credentials, approvals: NO_APPROVALS });
     expect(await ex.finishPlan(w.row, { isCancelled: () => true })).toEqual({ ok: false, reason: 'cancelled', cancelled: true });
     expect(seen.cancelled).toBe(true);
   });
@@ -890,7 +905,7 @@ describe('HostExecutor approval relay (plan D273, D285)', () => {
     expect(await w.ex.prepare(w.row)).toEqual({ ok: true, branch: 'feat/feat' });
     expect(approvals.open).toHaveBeenCalledTimes(1);
     const profile = JSON.parse(await readFile(jobProfilePath(w.naxHome, 'cjob1'), 'utf8'));
-    expect(profile.execution).toEqual({ sandbox: { enabled: true }, bashApproval: 'gated', approvalTimeout: 60_000 });
+    expect(profile.execution).toEqual({ sandbox: { enabled: true, filesystem: { denyRead: [] } }, bashApproval: 'gated', approvalTimeout: 60_000 });
   });
   test('a raw RUN never opens the relay', async () => {
     const approvals = spy();
@@ -977,7 +992,7 @@ describe('HostExecutor handoff RUN (flow-handoff US-007)', () => {
     const calls: { readonly argv: readonly string[]; readonly options: SpawnNaxOptions }[] = [];
     const atSpawn: { readonly result: string | null; readonly ledger: string | null }[] = [];
     const read = (path: string): string | null => { try { return readFileSync(path, 'utf8'); } catch { return null; } };
-    const ex = new HostExecutor({
+    const ex = new HostExecutor({ privatePaths: async () => [],
       config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: createGit(), log: w.log,
       nowMs: () => Date.now(), credentials: NO_CREDENTIALS, approvals: NO_APPROVALS,
       allowLocalCloneUrls: true,   // review-1118 US-001: the world's origin is a `file://` path
@@ -1029,7 +1044,7 @@ describe('HostExecutor handoff RUN (flow-handoff US-007)', () => {
   test('a RUN without a handoff keeps no workflow key in its profile and no --publish-only in its argv', async () => {
     const w = await world('RUN');
     const calls: { readonly argv: readonly string[] }[] = [];
-    const ex = new HostExecutor({
+    const ex = new HostExecutor({ privatePaths: async () => [],
       config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: createGit(), log: w.log,
       nowMs: () => Date.now(), credentials: NO_CREDENTIALS, approvals: NO_APPROVALS,
       allowLocalCloneUrls: true,   // review-1118 US-001: the world's origin is a `file://` path
@@ -1076,12 +1091,14 @@ describe('HostExecutor REVIEW token file (US-006)', () => {
       : w.row;
     const calls: SpawnCall[] = [];
     const freshCalls: { job: JobRow; minRemainingMs: number }[] = [];
-    const tokenPath = join(w.row.jobDir, REVIEW_TOKEN_FILE);
+    const forgeTokens = forgeTokensIn(join(w.base, 's'));
+    const tokenPath = forgeTokens.path(row);
     const credentials: CredentialProvider = {
       acquire: async () => over.acquireFailureReason === undefined
         ? { ok: true, credentials: { helper: null, binDir: over.binDir ?? null } }
         : { ok: false, reason: over.acquireFailureReason },
       release: async () => undefined,
+      forgeTokens,
       ...(over.omitCurrentToken === true ? {} : { currentToken: () => (over.currentToken === undefined ? TOKEN : over.currentToken) }),
       ...(over.omitCurrentToken === true ? {} : { freshToken: async (job: JobRow, minRemainingMs: number) => {
         freshCalls.push({ job, minRemainingMs });
@@ -1098,13 +1115,14 @@ describe('HostExecutor REVIEW token file (US-006)', () => {
       if (over.spawnError) throw over.spawnError;
       return HANDLE;
     };
-    const ex = new HostExecutor({
+    const ex = new HostExecutor({ privatePaths: async () => [],
       config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: createGit(), log: w.log,
       nowMs: () => Date.now(), credentials, approvals: NO_APPROVALS, spawnNax,
       allowLocalCloneUrls: true,   // review-1118 US-001: the world's origin is a `file://` path
     });
     await mkdir(w.row.jobDir, { recursive: true });
-    return { ...w, row, calls, freshCalls, ex, tokenPath };
+    if (command === 'FIX') await reviewProfile(w.naxHome, row);
+    return { ...w, row, calls, freshCalls, ex, tokenPath, forgeTokens };
   }
 
   test('US-008 AC-1/2/3: GitHub RUN uses shim-backed login-only identity without token calls or files', async () => {
@@ -1300,9 +1318,9 @@ describe('HostExecutor REVIEW token file (US-006)', () => {
     await mkdir(costDir, { recursive: true });
     await writeFile(join(costDir, 'plan.jsonl'), JSON.stringify({ callId: 'review-call', costUsd: 0.3 }) + '\n');
     let profileAtStart: Record<string, unknown> | undefined;
-    const observing = new HostExecutor({
+    const observing = new HostExecutor({ privatePaths: async () => [],
       config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: createGit(), log: w.log,
-      nowMs: () => Date.now(), credentials: { acquire: async () => ({ ok: true, credentials: { helper: null, binDir: null } }), release: async () => undefined, currentToken: () => TOKEN, freshToken: async () => ({ ok: true, token: TOKEN }) },
+      nowMs: () => Date.now(), credentials: { acquire: async () => ({ ok: true, credentials: { helper: null, binDir: null } }), release: async () => undefined, currentToken: () => TOKEN, freshToken: async () => ({ ok: true, token: TOKEN }), forgeTokens: w.forgeTokens },
       approvals: NO_APPROVALS,
       spawnNax: (argv, options) => { profileAtStart = JSON.parse(readFileSync(jobProfilePath(w.naxHome, 'rjob1'), 'utf8')) as Record<string, unknown>; w.calls.push({ argv, options }); return HANDLE; },
     });
@@ -1318,7 +1336,7 @@ describe('HostExecutor REVIEW token file (US-006)', () => {
     await expect(w.ex.spawnFixStep(w.row)).rejects.toThrow('budget spent');
     expect(w.calls).toEqual([]);
     await expect(stat(w.tokenPath)).rejects.toThrow();
-    await expect(stat(jobProfilePath(w.naxHome, 'rjob1'))).rejects.toThrow();
+    expect(JSON.parse(await readFile(jobProfilePath(w.naxHome, 'rjob1'), 'utf8'))).not.toHaveProperty('bot');   // not rewritten
     await expect(stat(join(w.row.jobDir, 'fix.stdout'))).rejects.toThrow();
   });
 
@@ -1327,7 +1345,7 @@ describe('HostExecutor REVIEW token file (US-006)', () => {
     await expect(w.ex.spawnFixStep(w.row)).rejects.toThrow('broker unavailable');
     expect(w.calls).toEqual([]);
     await expect(stat(w.tokenPath)).rejects.toThrow();
-    await expect(stat(jobProfilePath(w.naxHome, 'rjob1'))).rejects.toThrow();
+    expect(JSON.parse(await readFile(jobProfilePath(w.naxHome, 'rjob1'), 'utf8'))).not.toHaveProperty('bot');   // not rewritten
   });
 
   test('US-009 AC-6: missing current token does not write or start', async () => {
@@ -1335,7 +1353,7 @@ describe('HostExecutor REVIEW token file (US-006)', () => {
     await expect(w.ex.spawnFixStep(w.row)).rejects.toThrow('git token: none');
     expect(w.calls).toEqual([]);
     await expect(stat(w.tokenPath)).rejects.toThrow();
-    await expect(stat(jobProfilePath(w.naxHome, 'rjob1'))).rejects.toThrow();
+    expect(JSON.parse(await readFile(jobProfilePath(w.naxHome, 'rjob1'), 'utf8'))).not.toHaveProperty('bot');   // not rewritten
   });
 
   test('US-009 AC-7: failed fix start removes token before propagating', async () => {
@@ -1344,13 +1362,13 @@ describe('HostExecutor REVIEW token file (US-006)', () => {
     await expect(stat(w.tokenPath)).rejects.toThrow();
   });
 
-  test('AC-6: spawn calls spawnNax with NAX_FORGE_TOKEN_FILE at <jobDir>/forge-token for a REVIEW job', async () => {
+  test('AC-6: spawn calls spawnNax with NAX_FORGE_TOKEN_FILE in the socket folder for a REVIEW job', async () => {
     const w = await injectedWorld('REVIEW');
     const handle = await w.ex.spawn(w.row);
     expect(handle).toEqual({ pid: 4242, pgid: 4242 });
     expect(w.calls).toHaveLength(1);
     expect([...(w.calls[0]?.argv ?? [])]).toEqual(expect.arrayContaining(['bot', 'review', '42']));
-    expect(w.calls[0]?.options.env['NAX_FORGE_TOKEN_FILE']).toBe(join(w.row.jobDir, 'forge-token'));
+    expect(dirname(w.tokenPath)).toBe(join(w.base, 's'));
     expect(w.calls[0]?.options.env['NAX_FORGE_TOKEN_FILE']).toBe(w.tokenPath);
     expect(w.calls[0]?.options.env['NAX_FORGE_IDENTITY']).toBeUndefined();
     expect(await readFile(w.tokenPath, 'utf8')).toBe(TOKEN);                       // nax reads this, then deletes it
@@ -1436,7 +1454,7 @@ describe('HostExecutor REVIEW token file (US-006)', () => {
 
   test('AC-12: cleanup removes a token file that is still there', async () => {
     const w = await injectedWorld('REVIEW');
-    const path = await writeReviewToken(w.row.jobDir, TOKEN);
+    const path = await w.forgeTokens.write(w.row, TOKEN);
     expect(await readFile(path, 'utf8')).toBe(TOKEN);
     await w.ex.cleanup(w.row);
     await expect(stat(w.tokenPath)).rejects.toThrow();
@@ -1444,7 +1462,7 @@ describe('HostExecutor REVIEW token file (US-006)', () => {
 
   test('cleanup warns, and still ends, when the token file cannot be removed', async () => {
     const w = await injectedWorld('REVIEW');
-    const path = await writeReviewToken(w.row.jobDir, TOKEN);
+    const path = await w.forgeTokens.write(w.row, TOKEN);
     rmSync(path);
     mkdirSync(join(path, 'leftover'), { recursive: true });
     await expect(w.ex.cleanup(w.row)).resolves.toBeUndefined();
@@ -1504,7 +1522,7 @@ describe('HostExecutor REVIEW token file (US-006)', () => {
 
   test('the attempt wipe removes a token file an earlier attempt left, before the retry runs', async () => {
     const w = await injectedWorld('REVIEW');
-    await writeReviewToken(w.row.jobDir, 'tok-from-the-previous-attempt');
+    await w.forgeTokens.write(w.row, 'tok-from-the-previous-attempt');
     expect(await w.ex.prepare(w.row)).toEqual({ ok: true, branch: null });
     await expect(stat(w.tokenPath)).rejects.toThrow();
     await w.ex.spawn(w.row);
@@ -1513,6 +1531,8 @@ describe('HostExecutor REVIEW token file (US-006)', () => {
 });
 
 describe('HostExecutor provider-key socket (US-009)', () => {
+  let providerForge: ReturnType<typeof forgeTokensIn>;
+  beforeAll(async () => { providerForge = forgeTokensIn(join(await tmp.make('forge'), 's')); });
   const BOT_LOGIN = 'koda-fleet[bot]';
   const HANDLE: SpawnHandle = { pid: 5150, pgid: 5150 };
   const SOCKET_ENV = 'KODA_PROVIDER_CRED_SOCKET';
@@ -1529,6 +1549,7 @@ describe('HostExecutor provider-key socket (US-009)', () => {
       release: async () => undefined,
       currentToken: () => 'tok-provider',
       freshToken: async () => ({ ok: true, token: 'tok-provider' }),
+      forgeTokens: providerForge,
       serveProviderKeys: async (job) => {
         const path = await (over.serve ?? (async (row: JobRow) => socketFor(row)))(job);
         served.push({ job, path });
@@ -1549,13 +1570,14 @@ describe('HostExecutor provider-key socket (US-009)', () => {
       : { jobId: 'pjob1', ...overrides };
     const w = await world(command, over);
     const calls: SpawnCall[] = [];
-    const ex = new HostExecutor({
+    const ex = new HostExecutor({ privatePaths: async () => [],
       config: { workspaceRoot: w.workspaceRoot, naxCommand: ['bun', FAKE], naxHome: w.naxHome }, git: createGit(), log: w.log,
       nowMs: () => Date.now(), credentials: credentials ?? provider().credentials, approvals: NO_APPROVALS,
       allowLocalCloneUrls: true,   // review-1118 US-001: the world's origin is a `file://` path
       spawnNax: (argv, options) => { calls.push({ argv, options }); return HANDLE; },
     });
     await mkdir(w.row.jobDir, { recursive: true });
+    if (command === 'FIX') await reviewProfile(w.naxHome, w.row);
     return { ...w, ex, calls };
   }
 

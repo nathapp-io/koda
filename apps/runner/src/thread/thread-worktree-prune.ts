@@ -1,12 +1,13 @@
 import { readdir, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { DoneWorktree, RemovedWorktree, WorktreeRemovalReason } from '@nathapp/fleet-protocol';
 import { errorMessage } from '../errors';
 import { GitError, type Git } from '../executor/git';
 import type { Logger } from '../logger';
 import { assertFeature, assertSegment, PathError } from '../paths/safe-segment';
 import type { RepoMutex } from '../supervisor/repo-mutex';
-import { threadProjectWorktreesDir } from './thread-paths';
+import { threadProjectWorktreesDir, threadRecordsRoot } from './thread-paths';
+import { recordsFailure } from './thread-records';
 import { worktreeIsSafe } from './thread-worktree-cleanup';
 import {
   readThreadMeta, refSha, updateThreadWorktrees, withdrawThreadWorktree, worktreeRegistered, type ThreadMetaWorktree,
@@ -75,9 +76,9 @@ function metaWorktree(entry: unknown): ThreadMetaWorktree | null {
   return { repoId, repoDir, dir, ...(typeof lastUsedAt === 'number' ? { lastUsedAt } : {}) };
 }
 
-/** The thread directories under `<homeDir>/threads` this runner could have written; a foreign name is not one. */
+/** The threads with a record folder this runner could have written; a foreign name is not one. */
 async function threadIds(homeDir: string): Promise<string[]> {
-  const entries = await readdir(join(resolve(homeDir), 'threads'), { withFileTypes: true })
+  const entries = await readdir(threadRecordsRoot(homeDir), { withFileTypes: true })
     .catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return [];
       throw error;
@@ -238,7 +239,15 @@ export async function pruneThreadWorktrees(input: PruneThreadWorktreesInput): Pr
 
   for (const threadId of await threadIds(input.homeDir)) {
     if (archived.has(threadId)) continue;
-    const meta = await readThreadMeta(input.homeDir, threadId);
+    let meta: Record<string, unknown> | null;
+    try {
+      meta = await readThreadMeta(input.homeDir, threadId);
+    } catch (error) {
+      input.log.warn('thread worktree prune: skipped a thread whose records could not be moved', {
+        threadId, error: recordsFailure(error),
+      });
+      continue;
+    }
     const raw = meta?.['worktrees'];
     if (!Array.isArray(raw)) continue;
     for (const candidate of raw as readonly unknown[]) {

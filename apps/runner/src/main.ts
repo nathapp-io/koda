@@ -10,7 +10,7 @@ import { runVaultCommand } from './commands/vault';
 import { resolveHome } from './config/runner-config';
 import { dispatchInternal } from './internal-commands';
 import { createConsoleLogger } from './logger';
-import { selfCommand } from './self-command';
+import { helperCommand } from './self-command';
 import { ServiceError } from './service/units';
 import { systemServiceDeps } from './service/system-deps';
 import { ServerClient } from './sync/http';
@@ -79,7 +79,7 @@ program
   });
 
 const vaultAction = (action: 'enable' | 'disable') => async (): Promise<void> => {
-  process.exitCode = await runVaultCommand(action, home(), { env: process.env, self: selfCommand(), say, warn: fail });
+  process.exitCode = await runVaultCommand(action, home(), { env: process.env, self: helperCommand(), say, warn: fail });
 };
 
 // C10 US-010: the one place koda edits nax's global config. No daemon path writes it — this command does, atomically.

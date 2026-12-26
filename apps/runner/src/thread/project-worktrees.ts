@@ -13,6 +13,7 @@ import {
   prepareThreadWorktree, updateThreadWorktrees, withdrawThreadWorktree, worktreeRegistered,
   type PrepareThreadWorktreeInput, type ThreadMetaWorktree, type ThreadWorktreeIdentity, type ThreadWorktreeResult,
 } from './thread-worktree';
+import { moveThreadRecord } from './thread-records';
 
 /** What a PROJECT session needs from the repository credentials: one per worktree, released when it is prepared. */
 export type ProjectWorktreeCredentials = Pick<RepoCredentialProvider, 'acquireRepo' | 'releaseRepo'>;
@@ -267,6 +268,8 @@ export async function prepareProjectWorktrees(input: PrepareProjectWorktreesInpu
   const worktrees: ProjectWorktreeEntry[] = [];
   const unavailable: ProjectWorktreeFailure[] = [];
   const staleRepoIds: string[] = [];
+  // Before anything is registered in a clone: what cannot be recorded is not prepared.
+  await moveThreadRecord(input.homeDir, input.threadId);
   for (const worktree of input.worktrees) {
     if (cancellationOf(input)()) break;
     const release = await preparationLocks.acquire(preparationKey(input.homeDir, input.threadId, worktree.repoId));

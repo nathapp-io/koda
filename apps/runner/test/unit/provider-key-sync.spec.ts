@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createConnection } from 'node:net';
+import { readSocketToken } from '../../src/credentials/socket-token';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProviderKeyGrant, SyncRequest, SyncResponse } from '@nathapp/fleet-protocol';
@@ -252,12 +253,13 @@ describe.skipIf(isNaxSandboxed())('US-008 SyncLoop to a real provider-key socket
   });
 });
 
-function askProvider(path: string, line: string): Promise<string> {
+async function askProvider(path: string, line: string): Promise<string> {
+  const token = await readSocketToken(path);
   const answer = new Promise<string>((resolve, reject) => {
     const socket = createConnection(path);
     let out = '';
     socket.setEncoding('utf8');
-    socket.on('connect', () => socket.write(line));
+    socket.on('connect', () => socket.write(`${token} ${line}`));
     socket.on('data', (chunk: string) => { out += chunk; });
     socket.on('end', () => resolve(out));
     socket.on('error', (error: Error) => reject(new Error(`the provider-key socket at ${path} failed: ${error.message}`)));

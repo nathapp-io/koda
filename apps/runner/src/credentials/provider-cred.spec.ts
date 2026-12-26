@@ -1,10 +1,15 @@
 // apps/runner/src/credentials/provider-cred.spec.ts
 import { afterAll, describe, expect, test } from 'bun:test';
+import { rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import {
   MAX_PROVIDER_REPLY_BYTES, PROVIDER_CRED_SOCKET_ENV, PROVIDER_CRED_TIMEOUT_MS, parseProviderReply, parseProviderRequest, replyTooLarge,
   requestProviderKey, runProviderCred, type ProviderCredIo, type ProviderCredReply,
 } from './provider-cred';
+import { CredentialServer } from './cred-server';
+import { tokenPathFor } from './socket-token';
+import { isNaxSandboxed } from '../../test/helpers/test-environment';
 import { makeTempDirs } from '../../test/helpers/tmp';
 
 const tmp = makeTempDirs();
@@ -168,6 +173,57 @@ describe('koda-runner provider-cred through the real binary (US-009)', () => {
     expect(out.code).toBe(1);
     expect(out.stdout).toBe('');
     expect(out.stderr.trim().split('\n')).toHaveLength(1);
+  });
+});
+
+// The nax sandbox withholds real Unix socket binding.
+describe.skipIf(isNaxSandboxed())('provider-cred and the socket token', () => {
+  const MAIN = join(import.meta.dir, '..', 'main.ts');
+  const TOKEN = 'ab'.repeat(32);
+  const run = async (argv: string[], env: Record<string, string> = {}) => {
+    const proc = Bun.spawn([process.execPath, MAIN, ...argv], {
+      stdin: new TextEncoder().encode(JSON.stringify(ASK)), stdout: 'pipe', stderr: 'pipe',
+      env: { ...process.env, KODA_PROVIDER_CRED_SOCKET: '', ...env },
+    });
+    const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    return { stdout, stderr, code };
+  };
+
+  test.each(['--socket', 'the environment'])('`get` sends the token from the file, with the socket named by %s', async (how) => {
+    const path = join(await tmp.make('pct'), 'p.sock');
+    const lines: string[] = [];
+    const server = createServer((socket) => {
+      socket.setEncoding('utf8');
+      socket.on('data', (chunk: string) => {
+        lines.push(chunk);
+        socket.end('{"ok":false,"reason":"none"}\n');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(path, resolve));
+    try {
+      await writeFile(tokenPathFor(path), TOKEN);
+      const out = how === '--socket'
+        ? await run(['provider-cred', '--socket', path, 'get'])
+        : await run(['provider-cred', 'get'], { KODA_PROVIDER_CRED_SOCKET: path });
+      expect(out).toEqual({ code: 0, stdout: '{"version":1,"decline":true}\n', stderr: '' });
+      expect(lines).toEqual([`${TOKEN} provider openrouter\n`]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  test('without the token file it exits 1 with the unreachable line, naming neither the token nor its file', async () => {
+    const path = join(await tmp.make('pct'), 'p.sock');
+    let calls = 0;
+    const server = await CredentialServer.listenProviderKeys(path, async () => { calls += 1; return { ok: false, reason: 'none' }; });
+    try {
+      await rm(tokenPathFor(path));
+      const out = await run(['provider-cred', '--socket', path, 'get']);
+      expect(out).toEqual({ code: 1, stdout: '', stderr: 'koda provider key unavailable: the job\'s provider-key socket is not reachable\n' });
+      expect(calls).toBe(0);
+    } finally {
+      await server.close();
+    }
   });
 });
 

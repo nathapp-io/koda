@@ -51,7 +51,7 @@ describe('koda-runner CLI', () => {
     expect(enable.code).toBe(0);
     const written = JSON.parse(await readFile(configPath, 'utf8')) as { auth: { source: string; exec: { command: string[]; timeoutMs: number }; onChange: string } };
     expect(written.auth).toMatchObject({ source: 'exec', exec: { timeoutMs: 60_000 }, onChange: 'warn' });
-    expect(written.auth.exec.command).toEqual([process.execPath, MAIN, 'provider-cred']);   // D84: how this runner runs again
+    expect(written.auth.exec.command).toEqual([process.execPath, '--config=/dev/null', '--no-env-file', MAIN, 'provider-cred']);   // D84: how this runner runs again
     const disable = await cli(['--home', home, 'vault', 'disable']);
     expect(disable.code).toBe(0);
     expect(JSON.parse(await readFile(configPath, 'utf8'))).toEqual({});

@@ -1,9 +1,10 @@
 import { isNaxSandboxed } from '../helpers/test-environment';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { CredentialServer, type CredentialReply } from '../../src/credentials/cred-server';
 import { helperValue, writeShims } from '../../src/credentials/job-files';
+import { tokenPathFor } from '../../src/credentials/socket-token';
 import { installFakeGh } from '../helpers/fake-gh';
 import { isolateGit } from '../helpers/git-fixture';
 import { makeTempDirs } from '../helpers/tmp';
@@ -34,6 +35,17 @@ describe.skipIf(isNaxSandboxed())('koda-runner git-cred through real git (design
       expect(out.code).toBe(0);
       expect(out.stdout).toContain('username=x-access-token\n');
       expect(out.stdout).toContain('password=ghs_cli\n');
+    } finally {
+      await server.close();
+    }
+  });
+  test('`git-cred <sock> get` without the token file prints nothing and exits 0', async () => {
+    const sock = join(await tmp.make('cli'), 'c.sock');
+    const server = await CredentialServer.listen(sock, async () => REPLY);
+    try {
+      await rm(tokenPathFor(sock));
+      const out = await run([...SELF, 'git-cred', sock, 'get'], { stdin: 'protocol=https\nhost=github.com\n\n' });
+      expect(out).toEqual({ code: 0, stdout: '', stderr: '' });
     } finally {
       await server.close();
     }

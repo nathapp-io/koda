@@ -1,6 +1,7 @@
 // apps/runner/src/credentials/git-credential.ts
 import { createConnection } from 'node:net';
 import type { CredentialReply } from './cred-server';
+import { requestWithToken, type TokenOutcomes } from './socket-token';
 
 /** Longer than the server's own wait for a token (D79, 30 s), so the server's answer wins. */
 export const CLIENT_TIMEOUT_MS = 40_000;
@@ -21,8 +22,14 @@ export function parseReply(text: string): CredentialReply {
   return { ok: false, reason: 'bad reply' };
 }
 
-/** D79: one `get` line, one JSON reply. Every failure is a reply, never a throw. */
-export function requestCredential(path: string, timeoutMs: number = CLIENT_TIMEOUT_MS): Promise<CredentialReply> {
+const OUTCOMES: TokenOutcomes<CredentialReply> = {
+  unavailable: { ok: false, reason: 'unavailable' },
+  timeout: { ok: false, reason: 'timeout' },
+  refused: (reply) => !reply.ok && reply.reason === 'bad request',
+};
+
+/** One connection, one request line, one JSON reply. */
+function exchange(path: string, token: string, signal: AbortSignal): Promise<CredentialReply> {
   return new Promise((resolve) => {
     const socket = createConnection(path);
     let out = '';
@@ -30,21 +37,27 @@ export function requestCredential(path: string, timeoutMs: number = CLIENT_TIMEO
     const finish = (value: CredentialReply): void => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
+      signal.removeEventListener('abort', expire);
       socket.destroy();
       resolve(value);
     };
-    const timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), timeoutMs);
+    const expire = (): void => finish(OUTCOMES.timeout);
+    signal.addEventListener('abort', expire, { once: true });
     socket.setEncoding('utf8');
-    socket.on('connect', () => socket.write('get\n'));
+    socket.on('connect', () => socket.write(`${token} get\n`));
     socket.on('data', (chunk: string) => {
       out += chunk;
       if (Buffer.byteLength(out, 'utf8') > MAX_REPLY_BYTES) finish({ ok: false, reason: 'reply too large' });
     });
     socket.on('end', () => finish(parseReply(out)));
     socket.on('close', () => finish(parseReply(out)));   // a close without FIN must not wait for the timeout
-    socket.on('error', () => finish({ ok: false, reason: 'unavailable' }));
+    socket.on('error', () => finish(OUTCOMES.unavailable));
   });
+}
+
+/** D79: `<token> get`, the token read from beside the socket, one JSON reply. Every failure is a reply, never a throw. */
+export function requestCredential(path: string, timeoutMs: number = CLIENT_TIMEOUT_MS): Promise<CredentialReply> {
+  return requestWithToken(path, timeoutMs, (token, signal) => exchange(path, token, signal), OUTCOMES);
 }
 
 /** git-credential(1) input: `key=value` lines up to a blank line. */

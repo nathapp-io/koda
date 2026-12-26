@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import type { NaxProtocol, ProfileNeeds, RunnerCredential, RunnerExecutor } from '@nathapp/fleet-protocol';
+import { defaultSocketDir } from '../credentials/socket-dir';
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -39,6 +40,24 @@ export interface RunnerHome {
   readonly identityPath: string;
   readonly journalPath: string;
 }
+
+/** The socket folder and nax home a runner uses. */
+export interface RunnerFolders {
+  readonly socketDir: string;
+  readonly naxHome: string;
+}
+
+export const resolveSocketDir = (socketDir: string | null, uid: number): string => socketDir ?? defaultSocketDir(uid);
+
+/** `naxHome` of `runner.json`, else what the runner's environment names, else `~/.nax`; not yet checked. */
+const configuredNaxHome = (value: unknown, env: NodeJS.ProcessEnv): unknown =>
+  value ?? env['NAX_GLOBAL_CONFIG_DIR'] ?? join(homedir(), '.nax');
+
+/** The folders of a runner whose config names neither. No environment is read: another runner's is not known. */
+export const defaultFolders = (uid: number): RunnerFolders => ({
+  socketDir: resolveSocketDir(null, uid),
+  naxHome: String(configuredNaxHome(undefined, {})),
+});
 
 /** Same rule as the server's runner labels (apps/api/src/fleet/runners/dto/create-enrollment.dto.ts). */
 const LABEL = /^[a-z0-9][a-z0-9._-]{0,31}$/;
@@ -178,7 +197,7 @@ export function parseRunnerConfig(raw: unknown, env: NodeJS.ProcessEnv): RunnerC
   if (!Array.isArray(naxCommand) || naxCommand.length === 0 || naxCommand.length > 8 || !naxCommand.every((c) => typeof c === 'string' && c.length > 0)) {
     throw new ConfigError('naxCommand must be 1-8 non-empty strings');
   }
-  const naxHome = raw.naxHome ?? env['NAX_GLOBAL_CONFIG_DIR'] ?? join(homedir(), '.nax');
+  const naxHome = configuredNaxHome(raw.naxHome, env);
   if (typeof naxHome !== 'string' || !isAbsolute(naxHome)) throw new ConfigError('naxHome must be an absolute path');
   const retention = raw.jobRetentionDays ?? 7;
   if (!Number.isInteger(retention) || (retention as number) < 1 || (retention as number) > 365) throw new ConfigError('jobRetentionDays must be 1-365');

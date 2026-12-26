@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import {
   AgentSessionError,
   createAgentSession,
@@ -22,8 +23,9 @@ import { CREDENTIAL_ENV_VARS } from '../credentials/credential-env';
 import type { ProcessRecorder } from '../daemon/owned-processes';
 import type { ProviderOAuthKeyAnswer } from '../credentials/provider-key-cache';
 import { errorMessage } from '../errors';
-import { selfCommand as defaultSelfCommand } from '../self-command';
+import { helperCommand } from '../self-command';
 import { threadTranscriptDir } from './thread-paths';
+import { moveThreadRecord, ThreadRecordsError, THREAD_RECORDS_REASON } from './thread-records';
 import type { NativeModelSet } from './native-models';
 import type { ThreadWorktreeLease } from './thread-worktree-owners';
 
@@ -47,10 +49,12 @@ export interface ThreadSessionFactoryOptions {
   homeDir: string;
   naxHome: string;
   nativeModels: () => Promise<NativeModelSet>;
+  /** The runner's files no command of an `ask` or `full` session may read, listed afresh at each open. */
+  privatePaths: () => Promise<readonly string[]>;
   agent?: AgentSessionFactory;
   /**
    * US-011: this runner's own argv, prepended to the `provider-cred` exec helper a native session is opened with.
-   * Optional so an existing construction keeps working: it defaults to `selfCommand()`.
+   * Optional so an existing construction keeps working: it defaults to `helperCommand()`.
    */
   selfCommand?: readonly string[];
   /**
@@ -139,7 +143,7 @@ export type OpenThreadSessionResult =
     web?: { exposure: WebExposure; search: ThreadSearchStatus };
     mcp?: SessionMcp;
   }
-  | { ok: false; reason: ThreadFailReason };
+  | { ok: false; reason: ThreadFailReason | typeof THREAD_RECORDS_REASON };
 
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const EFFORT_RE = /^[a-z]{1,16}$/;
@@ -160,7 +164,8 @@ export function agentSessionCode(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
-function failureReason(error: unknown): ThreadFailReason {
+function failureReason(error: unknown): ThreadFailReason | typeof THREAD_RECORDS_REASON {
+  if (error instanceof ThreadRecordsError) return THREAD_RECORDS_REASON;
   const code = agentSessionCode(error);
   if (code === 'AGENT_SESSION_AUTH_REQUIRED') return 'agent_not_logged_in';
   if (code === 'AGENT_SESSION_BACKEND_UNAVAILABLE') return 'backend_unavailable';
@@ -183,6 +188,14 @@ function commandEnvironment(commandEnv: OpenThreadSessionOptions['commandEnv']):
     stripEnvVars: [...CREDENTIAL_ENV_VARS],
     ...(commandEnv === undefined || Object.keys(commandEnv).length === 0 ? {} : { commandEnv }),
   };
+}
+
+/**
+ * The sandbox of an acting session, without read access to `denyRead`: the web tools' one where the thread has them,
+ * so its network rules stay. nax-agent fills its defaults into what is not set here.
+ */
+function actingSandbox(web: NativeBackendOptions['sandbox'], denyRead: readonly string[]): NonNullable<NativeBackendOptions['sandbox']> {
+  return { ...web, filesystem: { ...web?.filesystem, denyRead: [...(web?.filesystem?.denyRead ?? []), ...denyRead] } };
 }
 
 /**
@@ -229,7 +242,7 @@ export class ThreadSessionFactory {
     // nax-agent functions alone still opens an `acp` thread through production's factory.
     this.acp = this.agent.acpBackend ?? acpBackend;
     this.buildMcp = this.agent.buildThreadMcp ?? buildThreadMcp;
-    this.self = options.selfCommand ?? defaultSelfCommand();
+    this.self = options.selfCommand ?? helperCommand();
   }
 
   async open(input: OpenThreadSessionOptions): Promise<OpenThreadSessionResult> {
@@ -296,13 +309,15 @@ export class ThreadSessionFactory {
         ...(web !== undefined && thread.web !== undefined ? [web.provider] : []),
         ...(built?.providers ?? []),
       ];
+      const acting = thread.mode === 'ask' || thread.mode === 'full';
+      const sandbox = acting ? actingSandbox(web?.sandbox, await this.options.privatePaths()) : web?.sandbox;
       const backendOptions = {
-        ...(thread.mode === 'ask' || thread.mode === 'full' ? { allowUnsandboxed: true } : {}),
+        ...(acting ? { allowUnsandboxed: true } : {}),
         // thread-agents-modes (branch fix B2): nax-agent resolves `bashApproval` to `gated` whatever the profile, so
         // `full` — the no-prompts mode — has to ask for `raw` explicitly or every Bash call would wait for a decision.
         // `ask` keeps gated, which its profile requires (a non-gated mode would run Bash without asking).
         ...(thread.mode === 'full' ? { bashApproval: 'raw' as const } : {}),
-        ...(thread.mode === 'ask' || thread.mode === 'full' ? commandEnvironment(input.commandEnv) : {}),
+        ...(acting ? commandEnvironment(input.commandEnv) : {}),
         model: effort === undefined ? model : `${model}[${effort}]`,
         ...(models.catalogOverrides === undefined || models.catalogOverrides.length === 0 ? {} : { catalogOverrides: models.catalogOverrides }),
         carryHistoryAcrossModels: true,
@@ -315,7 +330,7 @@ export class ThreadSessionFactory {
           },
           ...(web === undefined ? {} : { webExposure: web.guard }),
         },
-        ...(web === undefined ? {} : { sandbox: web.sandbox }),
+        ...(sandbox === undefined ? {} : { sandbox }),
         ...(toolProviders.length === 0 ? {} : { toolProviders }),
         ...(credentials === undefined ? {} : { credentials }),
       } satisfies NativeBackendOptions;
@@ -422,6 +437,10 @@ export class ThreadSessionFactory {
     nativeModel?: string,
   ): Promise<OpenThreadSessionResult> {
     const { thread } = input;
+    // The owner's alone from the start: nax-agent's store makes what is missing with the default mode. A folder that
+    // cannot be made is left to the store, whose failure the session reports.
+    await moveThreadRecord(this.options.homeDir, thread.threadId);
+    await mkdir(threadTranscriptDir(this.options.homeDir, thread.threadId), { recursive: true, mode: 0o700 }).catch(() => undefined);
     const extra = {
       ...(thread.backend.model === undefined && nativeModel !== undefined ? { resolvedModel: nativeModel } : {}),
       ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }),

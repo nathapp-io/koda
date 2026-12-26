@@ -1,8 +1,11 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { makeTempDirs } from '../helpers/tmp';
 import type { ThreadAssign } from '@nathapp/fleet-protocol';
 import { createFileTranscriptStore, createMemoryTranscriptStore, nativeBackend, type AgentSession, type CreateAgentSessionOptions, type NativeBackendOptions, type SessionBackend } from '@nathapp/nax-agent';
 import type { AcpBackendOptions } from '@nathapp/nax-agent-acp/client';
+import { threadRecordDir, threadTranscriptDir } from '../../src/thread/thread-paths';
 import { CREDENTIAL_ENV_VARS } from '../../src/credentials/credential-env';
 import { jobVariableNameProblem } from '../../src/credentials/job-variable-names';
 import type { ProcessRecorder } from '../../src/daemon/owned-processes';
@@ -47,6 +50,8 @@ function setup(overrides: {
   createStore?: typeof createFileTranscriptStore;
   processes?: ProcessRecorder;
   acpModelVariants?: AcpModelVariantStore;
+  privatePaths?: () => Promise<readonly string[]>;
+  homeDir?: string;
 } = {}) {
   const calls: {
     create: Array<{ options: CreateAgentSessionOptions }>;
@@ -91,7 +96,8 @@ function setup(overrides: {
     },
   };
   const factory = factoryModule && new factoryModule.ThreadSessionFactory({
-    homeDir: '/runner-home',
+    privatePaths: overrides.privatePaths ?? (async () => []),
+    homeDir: overrides.homeDir ?? '/runner-home',
     naxHome: '/nax-home',
     nativeModels: async () => {
       calls.nativeModels += 1;
@@ -178,7 +184,7 @@ test('US-006 AC-3: supplies the requested worktree when creating a session', asy
 test('US-006 AC-4: stores the transcript below the thread home directory', async () => {
   const h = setup();
   const result = await h.open();
-  expect(h.calls.transcript).toEqual([join('/runner-home', 'threads', 'thread-1', 'transcript')]);
+  expect(h.calls.transcript).toEqual([join('/runner-home', 'thread-records', 'thread-1', 'transcript')]);
   expect(result).toEqual({ ok: true, session, resumed: false });
 });
 
@@ -373,7 +379,7 @@ test('US-003 AC-3: an acp session keeps the native session options', async () =>
   expect(h.calls.create[0]?.options.turnTimeoutSeconds).toBe(900);
   expect(h.calls.create[0]?.options.approvalTimeoutMs).toBe(60_000);
   expect(h.calls.create[0]?.options.metadata).toEqual({ threadId: 'thread-1', jobId: 'job-1' });
-  expect(h.calls.transcript).toEqual([join('/runner-home', 'threads', 'thread-1', 'transcript')]);
+  expect(h.calls.transcript).toEqual([join('/runner-home', 'thread-records', 'thread-1', 'transcript')]);
   expect(result.ok).toBe(true);
 });
 
@@ -569,4 +575,35 @@ describe('the variables of a session', () => {
       expect(jobVariableNameProblem(name)).toBe('reserved');
     },
   );
+});
+
+test('an acting session does not open when the private paths cannot be listed', async () => {
+  const h = setup({ privatePaths: async () => { throw new Error('unreadable home'); } });
+  expect(await h.open('job-1', thread({ mode: 'full' }))).toEqual({ ok: false, reason: 'session_error' });
+  expect(h.calls.create).toHaveLength(0);
+});
+
+const tmp = makeTempDirs();
+afterAll(() => tmp.cleanup());
+
+test('a session\'s record folders are the owner\'s alone before its transcript is written', async () => {
+  const homeDir = await tmp.make('factory-home');
+  expect((await setup({ homeDir }).open()).ok).toBe(true);
+  for (const folder of [threadRecordDir(homeDir, 'thread-1'), threadTranscriptDir(homeDir, 'thread-1')]) {
+    expect((await stat(folder)).mode & 0o777).toBe(0o700);
+  }
+});
+
+describe('ThreadSessionFactory and a thread whose record has not moved', () => {
+  test('opens no session and leaves the record where it is', async () => {
+    const homeDir = await tmp.make('unmoved');
+    await mkdir(join(homeDir, 'threads', 'thread-1', 'transcript'), { recursive: true });
+    await mkdir(join(homeDir, 'thread-records'));
+    await writeFile(threadRecordDir(homeDir, 'thread-1'), 'in the way');
+    const context = setup({ homeDir, resume: true });
+    const result = await context.open();
+    expect(result).toEqual({ ok: false, reason: 'thread records could not be moved' });
+    expect(context.calls.create).toEqual([]);
+    expect(context.calls.resume).toEqual([]);
+  });
 });

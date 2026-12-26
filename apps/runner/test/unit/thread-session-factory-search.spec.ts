@@ -33,7 +33,7 @@ function setup(options: {
     async granted(id) { calls.grants.push(id); return options.granted ? options.granted(id) : true; },
     async key(id) { calls.keys.push(id); return options.key ? options.key(id) : 'secret-key'; },
   };
-  const factory = new ThreadSessionFactory({
+  const factory = new ThreadSessionFactory({ privatePaths: async () => [],
     homeDir: '/runner-home', naxHome: '/nax-home', selfCommand: ['/k/koda-runner'], nativeModels: async () => ({ models: ['qwen3', 'openrouter/qwen3'], defaultModel: options.model ?? 'qwen3' }),
     agent: {
       createAgentSession: async (args) => { calls.create.push(args); return session; },

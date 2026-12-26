@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Git, GitOptions, GitResult } from '../../src/executor/git';
 import { createMemoryLogger } from '../../src/logger';
-import { threadDirFor, threadWorktreeDir } from '../../src/thread/thread-paths';
+import { threadDirFor, threadMetaPath, threadRecordDir, threadWorktreeDir } from '../../src/thread/thread-paths';
 
 const worktreeModule = await import('../../src/thread/thread-worktree').catch(() => undefined);
 const root = join(import.meta.dir, `.thread-worktree-${crypto.randomUUID()}`);
@@ -161,7 +161,8 @@ describe('thread worktree preparation (US-005)', () => {
     const wt = threadWorktreeDir(homeDir, threadId);
     git.worktrees.add(wt);
     await mkdir(threadDirFor(homeDir, threadId), { recursive: true });
-    await writeFile(join(threadDirFor(homeDir, threadId), 'thread.json'), JSON.stringify({ repoDir }));
+    await mkdir(threadRecordDir(homeDir, threadId), { recursive: true });
+    await writeFile(threadMetaPath(homeDir, threadId), JSON.stringify({ repoDir }));
     const result = await prepare(git);
     expect(result?.ok).toBe(true);
   });
@@ -211,7 +212,8 @@ describe('thread worktree preparation (US-005)', () => {
     git.worktrees.add(wt);
     git.refs.set('HEAD', 'worktree-head-sha');
     await mkdir(wt, { recursive: true });
-    await writeFile(join(threadDirFor(homeDir, threadId), 'thread.json'), JSON.stringify({ repoDir }));
+    await mkdir(threadRecordDir(homeDir, threadId), { recursive: true });
+    await writeFile(threadMetaPath(homeDir, threadId), JSON.stringify({ repoDir }));
     git.run = async (args, options) => {
       git.calls.push({ args, options });
       if (args[0] === 'checkout') return { code: 1, stdout: '', stderr: 'untracked working tree files would be overwritten' };
@@ -367,9 +369,10 @@ describe('archived thread pruning (US-005)', () => {
   test('US-005 AC-13: deletes the archived thread registration directory', async () => {
     const git = fakeGit();
     await mkdir(threadDirFor(homeDir, threadId), { recursive: true });
-    await writeFile(join(threadDirFor(homeDir, threadId), 'thread.json'), JSON.stringify({ repoDir }));
+    await mkdir(threadRecordDir(homeDir, threadId), { recursive: true });
+    await writeFile(threadMetaPath(homeDir, threadId), JSON.stringify({ repoDir }));
     await worktreeModule?.pruneArchivedThreads({ git, homeDir, workspaceRoot: root, log: createMemoryLogger(), threadIds: [threadId], activeThreadIds: [] });
-    await expect(readFile(join(threadDirFor(homeDir, threadId), 'thread.json'), 'utf8')).rejects.toThrow();
+    await expect(readFile(threadMetaPath(homeDir, threadId), 'utf8')).rejects.toThrow();
   });
 
   test('US-005 AC-14: removes the archived thread worktree registration from git', async () => {
@@ -377,7 +380,8 @@ describe('archived thread pruning (US-005)', () => {
     const wt = threadWorktreeDir(homeDir, threadId);
     git.worktrees.add(wt);
     await mkdir(threadDirFor(homeDir, threadId), { recursive: true });
-    await writeFile(join(threadDirFor(homeDir, threadId), 'thread.json'), JSON.stringify({ repoDir }));
+    await mkdir(threadRecordDir(homeDir, threadId), { recursive: true });
+    await writeFile(threadMetaPath(homeDir, threadId), JSON.stringify({ repoDir }));
     await worktreeModule?.pruneArchivedThreads({ git, homeDir, workspaceRoot: root, log: createMemoryLogger(), threadIds: [threadId], activeThreadIds: [] });
     expect(git.worktrees.has(wt)).toBe(false);
   });
@@ -386,8 +390,9 @@ describe('archived thread pruning (US-005)', () => {
     expect(worktreeModule).toBeDefined();
     const git = fakeGit();
     await mkdir(threadDirFor(homeDir, threadId), { recursive: true });
-    await writeFile(join(threadDirFor(homeDir, threadId), 'thread.json'), JSON.stringify({ repoDir }));
+    await mkdir(threadRecordDir(homeDir, threadId), { recursive: true });
+    await writeFile(threadMetaPath(homeDir, threadId), JSON.stringify({ repoDir }));
     await worktreeModule?.pruneArchivedThreads({ git, homeDir, workspaceRoot: root, log: createMemoryLogger(), threadIds: [threadId], activeThreadIds: [threadId] });
-    await expect(readFile(join(threadDirFor(homeDir, threadId), 'thread.json'), 'utf8')).resolves.toContain(repoDir);
+    await expect(readFile(threadMetaPath(homeDir, threadId), 'utf8')).resolves.toContain(repoDir);
   });
 });

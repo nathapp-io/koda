@@ -127,6 +127,43 @@ nax trust add ~/.koda-runner/workspace --yes
 
 The daemon refuses to start until this is done; `install-service --trust-workspace` runs it for you.
 
+## Private files
+
+Sandboxed commands, those of nax jobs and of Ask and Full threads with the native agent, cannot read:
+
+- the folder of the credential sockets;
+- everything in the runner home except `workspace`, `project-code`, `skills` and `threads`, so `identity.json`,
+  the journal, the logs, `thread-records` (each thread's transcript and `thread.json`) and `private` are closed;
+- the `profiles` folder of the nax home, which holds the job profiles (nax closes its `credentials*` files itself);
+- any runner home beside this one (a folder with an `identity.json`), and the socket folder, `credentials*` files and
+  `profiles` folder it uses: those its `runner.json` names, else the defaults (`/tmp/koda-runner-<uid>` and `~/.nax`).
+  A nax home set only in that runner's service environment is not known here: name it as `naxHome` in its `runner.json`.
+
+Files you add for the runner, such as a wrapper's credentials file, belong in `<runner home>/private`.
+
+An agent's sandboxed commands therefore have no job login for `gh`, `glab` and `git push`. nax's own pushes and
+pull requests keep it. A sandboxed command that runs nax itself cannot load a profile of the nax home.
+
+A REVIEW or FIX job's forge token goes to nax as a file in the socket folder.
+
+The job's profile, `koda-job-<job id>`, has the last word on the sandbox. A job does not start:
+
+- with `reserved nax profile name in the repository` when `.nax/profiles` of the clone holds a name that starts with
+  `koda-job-`, or when `.nax` or `.nax/profiles` is a link. The runner makes an empty `.nax/profiles` when there is
+  none, so that sandboxed commands cannot write there.
+- with `sandbox rules not applied` when the config nax resolves for the whole profile chain does not hold the job's
+  rules.
+
+Limits:
+
+- RUN, REVIEW, FIX and AGENT jobs always run sandboxed. A PLAN job does unless its nax config turns the sandbox off.
+  Where the sandbox is off or does not work, nothing is closed. A thread with an external agent runs without it.
+- The list is made when a job or session starts. A file created in the runner home afterwards is closed from the next
+  start.
+- Code that nax runs on the host, such as tests and gates, runs as the runner's user and can read what that user can.
+- A job whose sandbox rules cannot be read or named does not start (`sandbox rules not readable`): its nax
+  config does not resolve, or the path of a runner home or of the socket folder has one of `* ? [ ] { }`.
+
 ## Install the service
 
 Look first, then install. The service runs the bun and the entry file that run this command, and `sudo` resets
@@ -181,41 +218,52 @@ service does not copy the environment of the terminal used to enroll it. Set `--
 any nax plugin credentials separately. Never put tokens in the generated, world-readable plist/unit or in
 `runner.json`.
 
-Both platforms support a wrapper through the existing `naxCommand` setting. As the service user, create a
-private directory and a credentials file (directory mode `0700`, file mode `0600`, owned by that user):
+nax is a Bun program that the runner starts inside a clone, so the runner starts it with
+`--config=/dev/null --no-env-file`: nax does not read the repository's `bunfig.toml` and `.env`. Values from that
+`.env` do not reach nax or the non-Bun programs it starts; use a [job variable](#job-variables) or a wrapper's
+credentials file. A repository's own `bun` commands still read both. The runner finds nax when it starts, so restart
+it after nax is installed in another place.
+
+Both platforms support a wrapper through the existing `naxCommand` setting. As the service user, create the
+[private](#private-files) directory and a credentials file in it (directory mode `0700`, file mode `0600`, owned by
+that user):
 
 ```bash
-mkdir -p ~/.config/koda-runner
-chmod 700 ~/.config/koda-runner
-install -m 600 /dev/null ~/.config/koda-runner/nax.env
+mkdir -p ~/.koda-runner/private
+chmod 700 ~/.koda-runner/private
+install -m 600 /dev/null ~/.koda-runner/private/nax.env
 ```
 
 Edit `nax.env` privately, using shell assignments for the variables your resolved nax configuration needs,
 for example `NAX_TELEGRAM_TOKEN='...'` and `NAX_TELEGRAM_CHAT_ID='...'`. Treat this file as trusted shell code;
 do not source a repository-controlled file or copy your whole shell startup file.
 
-Create `~/.config/koda-runner/nax-service` with mode `0700`:
+Create `~/.koda-runner/private/nax-service` with mode `0700`:
 
 ```sh
 #!/bin/sh
 set -eu
 set -a
-. "$HOME/.config/koda-runner/nax.env"
+. "$HOME/.koda-runner/private/nax.env"
 set +a
 # Adapt these checks to the plugins this runner uses. They run for probe commands too.
 : "${NAX_TELEGRAM_TOKEN:?NAX_TELEGRAM_TOKEN is required in the service env file}"
 : "${NAX_TELEGRAM_CHAT_ID:?NAX_TELEGRAM_CHAT_ID is required in the service env file}"
-exec /absolute/path/to/nax "$@"
+exec /absolute/path/to/bun --config=/dev/null --no-env-file /absolute/path/to/nax "$@"
 ```
 
 Use the wrapper's **absolute path** in `runner.json`, for example:
 
 ```json
-{ "naxCommand": ["/Users/koda-runner/.config/koda-runner/nax-service"] }
+{ "naxCommand": ["/Users/koda-runner/.koda-runner/private/nax-service"] }
 ```
 
+The runner cannot add the two Bun flags through a wrapper, so the wrapper has to pass them, as above. For any nax it
+cannot start that way (a wrapper, even one that passes them, or a compiled binary) the daemon warns at start:
+`nax is not started through bun directly: it reads the Bun settings of the folder it runs in`.
+
 Merge that setting into the existing config. The wrapper is used by the startup/HUP capability probe,
-post-checkout job checks, and PLAN/RUN processes. It inherits the runner's credential-filtered environment;
+post-checkout job checks, and job processes. It inherits the runner's credential-filtered environment;
 do not add GitHub/GitLab tokens to this file, since git credentials belong to the per-job broker.
 Changing the file affects the next nax invocation. After configuring the wrapper, restart the service so
 the daemon reloads `runner.json`, then request a capability refresh when credentials change. Already running
@@ -308,6 +356,24 @@ is `unavailable` (the job can be placed elsewhere), never `missing`.
 The runner reports what this machine can really do, bounded by what the server accepts: at most 64 profiles, 16
 providers each, 64 credentials, and 64 KiB for the whole report. Anything that does not fit is dropped and named in
 `journalctl` as a capability-probe warning, because a report the server rejects leaves the runner unplaceable.
+
+### Upgrading an older runner: private files
+
+Upgrade while no job runs: a fix job that an older runner prepared fails its fix step with
+`sandbox rules not readable`. Then:
+
+- If you ran `koda-runner vault enable` (nax takes provider keys from koda), run it again. Until then nax's
+  credential helper starts the old way, and the daemon says so at start.
+- If `naxCommand` is a wrapper, add the Bun flags and keep its files in `<runner home>/private`
+  (see [Service environment](#service-environment)).
+- At its first start the runner moves each thread's transcript and `thread.json` from `threads/<id>` to
+  `thread-records/<id>`, once. A thread whose record cannot be moved does not run
+  (`thread records could not be moved`). The runner log names the cause, such as permissions, a full disk or a link
+  where a record belongs; fix it and use the thread again.
+- After a rollback to an older runner, threads start without their earlier session history and web-reading mark,
+  and archiving a thread leaves its git worktrees registered.
+- At the next upgrade a thread that has a record in both places keeps the one written to last. The other is set aside
+  in `thread-records/<id>` as `*.old`, and the thread stays marked as having read the web if either record was.
 
 ### Thread capacity and Codex model errors
 

@@ -23,6 +23,25 @@ export function parseRequirements(report: Obj): Requirements | null {
   return { transport, providers: [...new Set(providers as string[])].sort(), sandbox };
 }
 
+/** `value`, `{}` when the key is absent, null when it holds anything but an object. */
+const objectAt = (value: unknown): Obj | null => (value === undefined ? {} : isObj(value) ? value : null);
+
+/**
+ * `config.execution.sandbox.filesystem.denyRead` of a `nax config --json` report: the entries the config sets, as
+ * written. null when it cannot be read; nax masks an entry with a `$NAME` in it, and `***` cannot be written back.
+ */
+export function parseDenyRead(value: unknown): readonly string[] | null {
+  const config = isObj(value) ? value['config'] : undefined;
+  const execution = isObj(config) ? config['execution'] : undefined;
+  if (!isObj(execution)) return null;
+  const sandbox = objectAt(execution['sandbox']);
+  const filesystem = sandbox === null ? null : objectAt(sandbox['filesystem']);
+  if (filesystem === null) return null;
+  const denyRead = filesystem['denyRead'] ?? [];
+  const readable = (entry: unknown): boolean => typeof entry === 'string' && entry !== '***';
+  return Array.isArray(denyRead) && denyRead.every(readable) ? [...(denyRead as string[])] : null;
+}
+
 /** Design §3.2: `ProfileNeeds.protocol` is nax's `requirements.transport`. #207: a known interaction check rides along. */
 export const toProfileNeeds = (r: Requirements, interaction?: InteractionCheck): ProfileNeeds => ({
   protocol: r.transport, providers: [...r.providers], sandbox: r.sandbox, ...(interaction ? { interaction } : {}),

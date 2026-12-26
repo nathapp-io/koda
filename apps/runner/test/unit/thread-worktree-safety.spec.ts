@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
+import { threadMetaPath } from '../../src/thread/thread-paths';
 import type { Git, GitOptions, GitResult } from '../../src/executor/git';
 import { createGit } from '../../src/executor/git';
 import { mkdir, readFile, rm } from 'node:fs/promises';
@@ -96,21 +97,20 @@ describe('PROJECT worktree last-use metadata', () => {
     try {
       await writeThreadMeta(home, threadId, { worktrees: [original] });
       await updateThreadWorktrees(home, threadId, (entries) => entries);
-      const saved = JSON.parse(await readFile(join(home, 'threads', threadId, 'thread.json'), 'utf8')) as { worktrees: unknown[] };
+      const saved = JSON.parse(await readFile(threadMetaPath(home, threadId), 'utf8')) as { worktrees: unknown[] };
       expect(saved.worktrees).toEqual([original]);
     } finally { await rm(home, { recursive: true, force: true }); }
   });
 
   test('AC-8: completed-turn stamping updates every assigned repository and keeps unrelated entries', async () => {
     try {
-      await mkdir(join(home, 'threads', threadId), { recursive: true });
       await writeThreadMeta(home, threadId, { worktrees: [
         original,
         { repoId: 'repo-2', repoDir: '/workspace/repo2', dir: '/threads/thread-1/worktree2', lastUsedAt: 456 },
         { repoId: 'other', repoDir: '/workspace/other', dir: '/threads/thread-1/other', lastUsedAt: 789 },
       ] });
       await stampProjectWorktreeUse(home, threadId, ['repo-1', 'repo-2'], 999);
-      const saved = JSON.parse(await readFile(join(home, 'threads', threadId, 'thread.json'), 'utf8')) as { worktrees: { repoId: string; lastUsedAt?: number }[] };
+      const saved = JSON.parse(await readFile(threadMetaPath(home, threadId), 'utf8')) as { worktrees: { repoId: string; lastUsedAt?: number }[] };
       expect(saved.worktrees.map(({ repoId, lastUsedAt }) => [repoId, lastUsedAt])).toEqual([
         ['repo-1', 999], ['repo-2', 999], ['other', 789],
       ]);

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { RunnerCredential } from '@nathapp/fleet-protocol';
-import { ConfigError, isLoopbackHost, parseRunnerConfig, resolveHome } from './runner-config';
+import { ConfigError, isLoopbackHost, parseRunnerConfig, resolveHome, defaultFolders } from './runner-config';
 
 const credential = { providerId: 'deepseek', available: true, stored: { kind: 'api-key', expired: false }, ambient: false };
 const capabilities = {
@@ -116,5 +116,11 @@ describe('resolveHome', () => {
   test('names the three files', () => {
     const h = resolveHome({}, '/h');
     expect([h.configPath, h.identityPath, h.journalPath]).toEqual(['/h/runner.json', '/h/identity.json', '/h/journal.db']);
+  });
+});
+
+describe('the folders a runner uses when its config names none', () => {
+  test('are the defaults of the daemon, whatever this environment says of the nax home', () => {
+    expect(defaultFolders(501)).toEqual({ socketDir: '/tmp/koda-runner-501', naxHome: join(homedir(), '.nax') });
   });
 });

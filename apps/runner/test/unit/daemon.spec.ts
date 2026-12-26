@@ -625,17 +625,38 @@ describe('threadSessionFactoryOptions (cursor-reasoning-efforts US-006)', () => 
     const store = createAcpModelVariantStore();
     const nativeModels = async () => ({ models: ['m/x'], defaultModel: 'm/x' });
     const processes = { spawned: () => undefined, exited: () => undefined };
+    const privatePaths = async () => [];
     const options = threadSessionFactoryOptions({
-      homeDir: '/home', naxHome: '/nax', nativeModels, selfCommand: ['bun', 'main.ts'], processes, acpModelVariants: store,
+      homeDir: '/home', naxHome: '/nax', nativeModels, privatePaths, selfCommand: ['bun', 'main.ts'], processes, acpModelVariants: store,
     });
     expect(options.acpModelVariants).toBe(store);
     expect(options.homeDir).toBe('/home');
     expect(options.naxHome).toBe('/nax');
     expect(options.nativeModels).toBe(nativeModels);
+    expect(options.privatePaths).toBe(privatePaths);
     expect(options.selfCommand).toEqual(['bun', 'main.ts']);
     expect(options.processes).toBe(processes);
     // A daemon with no store keeps the key off, so the factory resolves no variants at all.
-    expect('acpModelVariants' in threadSessionFactoryOptions({ homeDir: '/home', naxHome: '/nax', nativeModels, selfCommand: ['bun'], processes })).toBe(false);
+    expect('acpModelVariants' in threadSessionFactoryOptions({ homeDir: '/home', naxHome: '/nax', nativeModels, privatePaths: async () => [], selfCommand: ['bun'], processes })).toBe(false);
+  });
+});
+
+describe('startDaemon, thread records', () => {
+  test('moves the records of an older layout before it resolves', async () => {
+    const server = fakeServer();
+    const s = await setup(server, { socketDir: join(tmpdir(), `r-${process.pid}`) });
+    await mkdir(join(s.home.dir, 'threads', 't1'), { recursive: true });
+    await writeFile(join(s.home.dir, 'threads', 't1', 'thread.json'), '{}');
+    const daemon = await startDaemon({
+      fetchFn: server.fetch, home: s.home, config: s.config, identity: s.identity, tuning, log: createMemoryLogger(), executorFactory: () => s.ex,
+    });
+    try {
+      expect(await readFile(join(s.home.dir, 'thread-records', 't1', 'thread.json'), 'utf8')).toBe('{}');
+      await expect(stat(join(s.home.dir, 'threads', 't1', 'thread.json'))).rejects.toThrow();
+    } finally {
+      await daemon.stop();
+      server.stop();
+    }
   });
 });
 

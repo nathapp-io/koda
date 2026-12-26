@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ThreadAssign } from '@nathapp/fleet-protocol';
 import type { AgentSession } from '@nathapp/nax-agent';
@@ -458,6 +458,40 @@ describe('ThreadJobRun variables', () => {
     expect(context.calls).not.toContain('sessions.open');
     expect(context.calls).toContain('credentials.release');
     expect(context.journal.getJob(jobId, leaseEpoch)?.doneAt).not.toBeNull();
+    context.journal.close();
+  });
+});
+
+describe('ThreadJobRun and a thread whose record has not moved', () => {
+  const unmoved = join(homeDir, 'threads', 'thread-1');
+  const record = join(homeDir, 'thread-records', 'thread-1');
+  const seed = async () => {
+    await mkdir(join(workspaceRoot, '.jobs', jobId), { recursive: true });
+    await mkdir(unmoved, { recursive: true });
+    await writeFile(join(unmoved, 'thread.json'), '{}');
+  };
+
+  test('moves it before the session opens', async () => {
+    await seed();
+    const context = setup({ thread: { resume: true } });
+    const run = context.makeRun(); const starting = run.start('prepare');
+    await waitFor(() => context.journal.getJob(jobId, leaseEpoch)?.state === 'RUNNING'); run.halt(); await starting;
+    expect(existsSync(join(record, 'thread.json'))).toBe(true);
+    expect(existsSync(join(unmoved, 'thread.json'))).toBe(false);
+    context.journal.close();
+  });
+
+  test('ends before it runs when the record cannot be moved', async () => {
+    await seed();
+    await mkdir(join(homeDir, 'thread-records'), { recursive: true });
+    await writeFile(record, 'in the way');
+    const context = setup({ thread: { resume: true } });
+    await context.makeRun().start('prepare');
+    expect(stateEvents(context.journal)).toEqual([expect.objectContaining({ to: 'FAILED', reason: 'thread records could not be moved' })]);
+    expect(context.journal.getJob(jobId, leaseEpoch)?.doneAt).not.toBeNull();
+    expect(context.calls).toEqual([]);
+    expect(await readFile(join(unmoved, 'thread.json'), 'utf8')).toBe('{}');
+    expect(context.log.lines.some((line) => line.level === 'warn')).toBe(true);
     context.journal.close();
   });
 });

@@ -13,7 +13,7 @@ import { repoDirFor } from '../../src/paths/safe-segment';
 import { RepoMutex } from '../../src/supervisor/repo-mutex';
 import { prepareProjectWorktrees, type PrepareProjectWorktreesInput } from '../../src/thread/project-worktrees';
 import { ThreadJobRun, type ThreadHostDeps, type ThreadOpenInput } from '../../src/thread/thread-job-run';
-import { threadDirFor, threadMetaPath, threadProjectWorktreeDir, threadWorktreeDir } from '../../src/thread/thread-paths';
+import { threadDirFor, threadMetaPath, threadProjectWorktreeDir, threadRecordDir, threadWorktreeDir } from '../../src/thread/thread-paths';
 import { prepareThreadWorktree, pruneArchivedThreads } from '../../src/thread/thread-worktree';
 import { assignFor } from '../helpers/assign';
 import { git, isolateGit, makeOrigin, type Origin } from '../helpers/git-fixture';
@@ -210,6 +210,7 @@ async function pruneFixture(threadIds: readonly string[]) {
   contexts2.push(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
   const metaFor = async (threadId: string, meta: Record<string, unknown>): Promise<void> => {
     await mkdir(threadDirFor(homeDir, threadId), { recursive: true });
+    await mkdir(threadRecordDir(homeDir, threadId), { recursive: true });
     await writeFile(threadMetaPath(homeDir, threadId), JSON.stringify(meta));
   };
   return { root, homeDir, workspaceRoot, row, log, metaFor, threadIds };

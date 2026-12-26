@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AssignPayload, FleetCommandOut, RunnerCapabilities, SyncRequest, SyncResponse, ThreadAssign } from '@nathapp/fleet-protocol';
@@ -7,13 +7,15 @@ import type { AgentSession } from '@nathapp/nax-agent';
 import { normaliseCatalog, type Catalog } from '@nathapp/nax-ai';
 import { parseRunnerConfig, resolveHome } from '../../src/config/runner-config';
 import { startDaemon, type DaemonHandle, type DaemonOptions } from '../../src/daemon/daemon';
+import { HostExecutor, type HostExecutorDeps } from '../../src/executor/host-executor';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import { ServerClient, type FetchFn } from '../../src/sync/http';
 import { SyncLoop, type SyncLoopDeps } from '../../src/sync/sync-loop';
 import type { ThreadHostDeps } from '../../src/thread/thread-job-run';
 import { FakeExecutor } from '../helpers/fake-executor';
-import { FakeNaxCli } from '../helpers/fake-nax-cli';
+import type { JobRow } from '../../src/journal/types';
+import { FakeNaxCli, TIMED_OUT } from '../helpers/fake-nax-cli';
 import { isolateGit, makeOrigin } from '../helpers/git-fixture';
 import { makeTempDirs } from '../helpers/tmp';
 import { waitFor } from '../helpers/wait';
@@ -193,6 +195,9 @@ describe('US-011 daemon thread provider keys wiring', () => {
       expect(sessions).toBeDefined();
       // The factory's own argv is the one `vault enable` writes into nax's config and a thread's exec helper runs.
       expect(Reflect.get(sessions as object, 'self')).toEqual(['/k/koda-runner']);
+      // What the daemon's sessions deny to their commands holds the folder its credential sockets are in.
+      const options = Reflect.get(sessions as object, 'options') as { privatePaths: () => Promise<readonly string[]> };
+      expect(await options.privatePaths()).toContain(await realpath(socketDir));
     } finally {
       await daemon.stop();
       await rm(socketDir, { recursive: true, force: true });
@@ -578,4 +583,79 @@ describe('US-004 idle wake through the daemon', () => {
       }
     }, 30_000);
   }
+});
+
+describe('daemon nax command wiring', () => {
+  const envelope = (data: unknown): Response =>
+    new Response(JSON.stringify({ ret: 0, data }), { status: 200, headers: { 'content-type': 'application/json' } });
+
+  const daemonFetch = (): FetchFn => async (url) => {
+    if (url.endsWith('/me')) return envelope({ id: 'r1', name: 'box', labels: [], capacity: 2, enabled: true });
+    return envelope({ jobAcks: [], commands: [], gitTokens: [], gitTokenErrors: [], unknownJobIds: [] });
+  };
+
+  test('a static-mode runner asks nax again when the config call for the deny list times out', async () => {
+    const base = await tmp.make('static-retry-wiring');
+    const socketDir = join(tmpdir(), 'ks');
+    const parsed = parseRunnerConfig({
+      serverUrl: 'http://127.0.0.1:9', workspaceRoot: join(base, 'ws'), naxHome: join(base, 'naxhome'),
+      naxCommand: ['nax'], jobRetentionDays: 1, socketDir,
+    }, {});
+    const config = { ...parsed, capabilities: {
+      agents: ['native'], tools: { git: true, gh: false, glab: false }, executors: [], nax: { version: '0.83.1', protocols: ['native' as const] },
+      sandbox: { available: true }, credentials: [], profiles: {},
+    } };
+    const identity = { runnerId: 'r1', apiKey: 'kr_test', serverUrl: config.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' };
+    const nax = new FakeNaxCli({ config: { default: TIMED_OUT } });
+    let executorDeps: HostExecutorDeps | undefined;
+    const daemon = await startDaemon({
+      home: resolveHome({}, join(base, 'home')), config, identity, log: createMemoryLogger(), fetchFn: daemonFetch(), nax,
+      tuning: { syncMinGapMs: 5, statusPollMs: 5, syncTimeoutMs: 2_000, ackPollMs: 5, jobCheckRetryBackoffMs: 1 },
+      hostExecutor: (deps) => { executorDeps = deps; return new HostExecutor(deps); },
+    });
+    try {
+      const job = { assign: { command: 'RUN', profiles: [] } } as unknown as JobRow;
+      const verdict = await executorDeps?.jobCheck?.check(job, base);
+      expect(verdict).toMatchObject({ ok: false, reason: 'sandbox rules not readable' });
+      expect(nax.calls.filter((call) => call.args[0] === 'config')).toHaveLength(3);
+    } finally {
+      await daemon.stop();
+      await rm(socketDir, { recursive: true, force: true });
+    }
+  });
+
+  test('the probe, the checks and the executor start nax with the neutral Bun configuration', async () => {
+    const base = await tmp.make('nax-command-wiring');
+    const home = resolveHome({}, join(base, 'home'));
+    const socketDir = join(tmpdir(), 'kn');
+    const calls = join(base, 'calls.log');
+    // A nax that records how Bun started it, then answers as the fake nax.
+    const nax = join(base, 'nax.ts');
+    await writeFile(nax, `import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ flags: process.execArgv, command: process.argv[2] }) + '\\n');
+await import(${JSON.stringify(join(import.meta.dir, '..', 'fixtures', 'fake-nax.ts'))});
+`);
+    const config = parseRunnerConfig({
+      serverUrl: 'http://127.0.0.1:9', workspaceRoot: join(base, 'ws'), naxHome: join(base, 'naxhome'),
+      naxCommand: [process.execPath, nax], jobRetentionDays: 1, socketDir,
+    }, {});
+    const identity = { runnerId: 'r1', apiKey: 'kr_test', serverUrl: config.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' };
+    let executorDeps: HostExecutorDeps | undefined;
+    const daemon = await startDaemon({
+      home, config, identity, log: createMemoryLogger(), fetchFn: daemonFetch(),
+      tuning: { syncMinGapMs: 5, statusPollMs: 5, syncTimeoutMs: 2_000, ackPollMs: 5 },
+      hostExecutor: (deps) => { executorDeps = deps; return new HostExecutor(deps); },
+    });
+    try {
+      const flags = ['--config=/dev/null', '--no-env-file'];
+      const started = (await readFile(calls, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { flags: string[]; command: string });
+      expect(started.map((call) => call.command)).toEqual(expect.arrayContaining(['--version', 'trust']));
+      for (const call of started) expect(call.flags).toEqual(flags);
+      expect(executorDeps?.config.naxCommand).toEqual([process.execPath, ...flags, nax]);
+      expect(executorDeps?.shownNaxCommand).toEqual([process.execPath, nax]);
+    } finally {
+      await daemon.stop();
+      await rm(socketDir, { recursive: true, force: true });
+    }
+  });
 });

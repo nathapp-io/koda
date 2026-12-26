@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { RelayEndpoint } from '../approvals/approval-relay';
 import { NAX_TRIGGER_NAMES } from '../approvals/nax-triggers';
@@ -52,29 +52,46 @@ const contextOverlay = (context?: JobProfileContext): Record<string, unknown> =>
  */
 const publishOverlay = (publishPr?: boolean): Record<string, unknown> => publishPr === true ? { workflow: { publish: 'pr' } } : {};
 
+/** What a job's profile holds beside where it writes and what it may cost. */
+export interface JobProfileOptions {
+  /**
+   * The paths no sandboxed command may read. It replaces the list of every earlier layer, so the caller passes the
+   * repository's own entries with it.
+   */
+  readonly denyRead: readonly string[];
+  readonly modelAliases?: Readonly<Record<string, string>>;
+  readonly context?: JobProfileContext;
+  readonly publishPr?: boolean;
+  /** Forces the sandbox on. */
+  readonly sandbox?: boolean;
+}
+
+export interface WriteJobProfileOptions extends JobProfileOptions {
+  readonly relay?: RelayOverlay;
+  readonly botCostLimitUsd?: number;
+}
+
 /**
  * Spec §4.1 / plan D275. Profiles deep-merge after the repo config, so these keys win; callbackPort 0 overrides a
  * pinned one. `quality.extraStripEnvVars` keeps the provider-key socket variable out of the repository and agent
  * commands nax runs (nax and its `provider-cred` helper still get it); it adds to the repo's `stripEnvVars` rather
  * than replacing it, and an older nax ignores it.
  */
-export function jobProfileContent(outputDir: string, projectName: string, relay?: RelayOverlay, botCostLimitUsd?: number, modelAliases?: Readonly<Record<string, string>>, context?: JobProfileContext, publishPr?: boolean, sandbox?: boolean): Record<string, unknown> {
+export function jobProfileContent(outputDir: string, projectName: string, relay: RelayOverlay | undefined, botCostLimitUsd: number | undefined, options: JobProfileOptions): Record<string, unknown> {
+  const { denyRead, modelAliases, context, publishPr, sandbox } = options;
   const bot = botCostLimitUsd === undefined ? {} : { bot: { costLimit: botCostLimitUsd } };
   // fleet-agent-job US-008: a flow passes `model: 'reviewer'` with `modelAliases: { reviewer: 'acp:claude' }`; nax
   // resolves the alias in this profile. An absent or empty map adds no key, so every other job's profile is unchanged.
   const agent = modelAliases === undefined || Object.keys(modelAliases).length === 0 ? {} : { agent: { modelAliases: { ...modelAliases } } };
-  const ctx = contextOverlay(context);
-  const publish = publishOverlay(publishPr);
   const execution = {
-    ...(sandbox === true ? { sandbox: { enabled: true } } : {}),
+    sandbox: { ...(sandbox === true ? { enabled: true } : {}), filesystem: { denyRead: [...denyRead] } },
     ...(relay === undefined ? {} : { bashApproval: relay.bashMode, approvalTimeout: relay.approvalTimeoutSec * 1000 }),
   };
   const quality = { extraStripEnvVars: [PROVIDER_CRED_SOCKET_ENV] };
-  const executionOverlay = Object.keys(execution).length === 0 ? {} : { execution };
-  if (!relay) return { outputDir, name: projectName, quality, ...bot, ...agent, ...ctx, ...publish, ...executionOverlay };
+  const profile = { outputDir, name: projectName, quality, ...bot, ...agent, ...contextOverlay(context), ...publishOverlay(publishPr), execution };
+  if (!relay) return profile;
   return {
-    outputDir, name: projectName, quality, ...bot, ...agent, ...ctx, ...publish,
-    execution,
+    ...profile,
     interaction: {
       plugin: 'webhook',
       config: { url: relay.endpoint.url, secret: relay.endpoint.secret, requireSecret: true, callbackPort: 0 },
@@ -84,13 +101,25 @@ export function jobProfileContent(outputDir: string, projectName: string, relay?
 }
 
 /** A raw overlay is appended last to the chain; it must exist until nax exits (SP-1). Mode 0600: it may hold the relay secret. */
-export async function writeJobProfile(naxHome: string, jobId: string, outputDir: string, projectName: string, relay?: RelayOverlay, botCostLimitUsd?: number, modelAliases?: Readonly<Record<string, string>>, context?: JobProfileContext, publishPr?: boolean, sandbox?: boolean): Promise<string> {
+export async function writeJobProfile(naxHome: string, jobId: string, outputDir: string, projectName: string, options: WriteJobProfileOptions): Promise<string> {
   const path = jobProfilePath(naxHome, jobId);
   await mkdir(join(naxHome, 'profiles'), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(jobProfileContent(outputDir, projectName, relay, botCostLimitUsd, modelAliases, context, publishPr, sandbox), null, 2)}\n`, { mode: 0o600 });
+  const content = jobProfileContent(outputDir, projectName, options.relay, options.botCostLimitUsd, options);
+  await writeFile(tmp, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600 });
   await rename(tmp, path);
   return path;
+}
+
+/** The read denies the job's profile holds; null when the profile or its list cannot be read. */
+export async function readProfileDenyRead(naxHome: string, jobId: string): Promise<readonly string[] | null> {
+  try {
+    const profile = JSON.parse(await readFile(jobProfilePath(naxHome, jobId), 'utf8')) as { execution?: { sandbox?: { filesystem?: { denyRead?: unknown } } } } | null;
+    const denyRead = profile?.execution?.sandbox?.filesystem?.denyRead;
+    return Array.isArray(denyRead) && denyRead.every((entry) => typeof entry === 'string') ? (denyRead as string[]) : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function deleteJobProfile(naxHome: string, jobId: string): Promise<void> {

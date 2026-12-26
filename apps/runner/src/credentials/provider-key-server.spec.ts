@@ -10,6 +10,7 @@ import {
   CredentialServer, serveCredentialRequests, serveProviderRequests,
   type CredentialReply, type ProviderReply, type RequestSocket,
 } from './cred-server';
+import { readSocketToken } from './socket-token';
 
 const SOCKET: ProviderReply = { ok: true, key: 'sk-or-1', expiresAt: 1_760_000_000_000, account: 'koda:global:fleet' };
 
@@ -31,6 +32,8 @@ class FakeSocket implements RequestSocket {
   }
 }
 
+const LINE_TOKEN = 'ab'.repeat(32);
+
 const settle = (): Promise<void> => Bun.sleep(1);
 
 /**
@@ -51,8 +54,8 @@ describe('provider-key line protocol (US-008)', () => {
   test('AC-1: `provider openrouter` is answered with the provider reply as one JSON line', async () => {
     const socket = new FakeSocket();
     const asked: string[] = [];
-    serveProviderRequests(socket, async (providerId) => { asked.push(providerId); return SOCKET; });
-    socket.send('provider openrouter\n');
+    serveProviderRequests(socket, LINE_TOKEN, async (providerId) => { asked.push(providerId); return SOCKET; });
+    socket.send(`${LINE_TOKEN} provider openrouter\n`);
     await settle();
     expect(socket.written, wrote(socket.written))
       .toEqual(['{"ok":true,"key":"sk-or-1","expiresAt":1760000000000,"account":"koda:global:fleet"}\n']);
@@ -62,8 +65,8 @@ describe('provider-key line protocol (US-008)', () => {
   test('AC-2: `provider Bad!` is a bad request and the provider reply is never called', async () => {
     const socket = new FakeSocket();
     let calls = 0;
-    serveProviderRequests(socket, async () => { calls += 1; return SOCKET; });
-    socket.send('provider Bad!\n');
+    serveProviderRequests(socket, LINE_TOKEN, async () => { calls += 1; return SOCKET; });
+    socket.send(`${LINE_TOKEN} provider Bad!\n`);
     await settle();
     expect(replyOf(socket.written).reply, wrote(socket.written)).toEqual({ ok: false, reason: 'bad request' });
     expect(calls, `the provider reply was called ${calls} time(s) for a bad id`).toBe(0);
@@ -72,8 +75,8 @@ describe('provider-key line protocol (US-008)', () => {
   test('AC-3: `get` is a bad request on a provider-key socket', async () => {
     const socket = new FakeSocket();
     let calls = 0;
-    serveProviderRequests(socket, async () => { calls += 1; return SOCKET; });
-    socket.send('get\n');
+    serveProviderRequests(socket, LINE_TOKEN, async () => { calls += 1; return SOCKET; });
+    socket.send(`${LINE_TOKEN} get\n`);
     await settle();
     expect(replyOf(socket.written).reply, wrote(socket.written)).toEqual({ ok: false, reason: 'bad request' });
     expect(calls, `the provider reply was called ${calls} time(s) for a git request line`).toBe(0);
@@ -83,8 +86,8 @@ describe('provider-key line protocol (US-008)', () => {
     for (const line of ['provider\n', 'provider \n', `provider ${'a'.repeat(49)}\n`, 'provider a b\n', 'provider OpenRouter\n', 'provider /etc/passwd\n']) {
       const socket = new FakeSocket();
       let calls = 0;
-      serveProviderRequests(socket, async () => { calls += 1; return SOCKET; });
-      socket.send(line);
+      serveProviderRequests(socket, LINE_TOKEN, async () => { calls += 1; return SOCKET; });
+      socket.send(`${LINE_TOKEN} ${line}`);
       await settle();
       const context = `line ${JSON.stringify(line)}: ${wrote(socket.written)}`;
       expect(replyOf(socket.written).reply, context).toEqual({ ok: false, reason: 'bad request' });
@@ -95,17 +98,17 @@ describe('provider-key line protocol (US-008)', () => {
   test('a valid id of 48 characters is accepted', async () => {
     const socket = new FakeSocket();
     const asked: string[] = [];
-    serveProviderRequests(socket, async (providerId) => { asked.push(providerId); return SOCKET; });
+    serveProviderRequests(socket, LINE_TOKEN, async (providerId) => { asked.push(providerId); return SOCKET; });
     const id = `a${'b'.repeat(47)}`;
-    socket.send(`provider ${id}\n`);
+    socket.send(`${LINE_TOKEN} provider ${id}\n`);
     await settle();
     expect(asked, `the socket wrote ${JSON.stringify(socket.written.join(''))} for a 48-character id`).toEqual([id]);
   });
 
   test('a request delivered in two chunks is one line', async () => {
     const socket = new FakeSocket();
-    serveProviderRequests(socket, async () => SOCKET);
-    socket.send('provider open');
+    serveProviderRequests(socket, LINE_TOKEN, async () => SOCKET);
+    socket.send(`${LINE_TOKEN} provider open`);
     await settle();
     expect(socket.written, `half a request line must not be answered: ${wrote(socket.written)}`).toEqual([]);
     socket.send('router\n');
@@ -113,18 +116,18 @@ describe('provider-key line protocol (US-008)', () => {
     expect(replyOf(socket.written).reply, wrote(socket.written)).toEqual(SOCKET);
   });
 
-  test('64 bytes without a newline is a bad request', async () => {
+  test('a line over the limit without a newline is a bad request', async () => {
     const socket = new FakeSocket();
-    serveProviderRequests(socket, async () => SOCKET);
-    socket.send('x'.repeat(65));
+    serveProviderRequests(socket, LINE_TOKEN, async () => SOCKET);
+    socket.send('x'.repeat(161));
     await settle();
     expect(replyOf(socket.written).reply, wrote(socket.written)).toEqual({ ok: false, reason: 'bad request' });
   });
 
   test('a provider reply that throws answers `error` and never leaks the message', async () => {
     const socket = new FakeSocket();
-    serveProviderRequests(socket, async () => { throw new Error('sk-or-secret in a message'); });
-    socket.send('provider openrouter\n');
+    serveProviderRequests(socket, LINE_TOKEN, async () => { throw new Error('sk-or-secret in a message'); });
+    socket.send(`${LINE_TOKEN} provider openrouter\n`);
     await settle();
     expect(replyOf(socket.written).reply, wrote(socket.written)).toEqual({ ok: false, reason: 'error' });
   });
@@ -132,8 +135,8 @@ describe('provider-key line protocol (US-008)', () => {
   test('a provider-key socket answers only one line', async () => {
     const socket = new FakeSocket();
     let calls = 0;
-    serveProviderRequests(socket, async () => { calls += 1; return SOCKET; });
-    socket.send('provider openrouter\nprovider zai\n');
+    serveProviderRequests(socket, LINE_TOKEN, async () => { calls += 1; return SOCKET; });
+    socket.send(`${LINE_TOKEN} provider openrouter\n${LINE_TOKEN} provider zai\n`);
     await settle();
     expect(socket.written, wrote(socket.written)).toHaveLength(1);
     expect(calls, `two request lines answered ${calls} time(s)`).toBe(1);
@@ -142,27 +145,28 @@ describe('provider-key line protocol (US-008)', () => {
   test('AC-15: the git line protocol still answers `get` and still refuses `provider openrouter`', async () => {
     const token: CredentialReply = { ok: true, username: 'x-access-token', token: 'ghs_t', expiresAt: '2099-01-01T00:00:00Z', protocol: 'https', host: 'github.com' };
     const get = new FakeSocket();
-    serveCredentialRequests(get, async () => token);
-    get.send('get\n');
+    serveCredentialRequests(get, LINE_TOKEN, async () => token);
+    get.send(`${LINE_TOKEN} get\n`);
     await settle();
     expect(replyOf(get.written).reply, wrote(get.written)).toEqual(token);
     const provider = new FakeSocket();
     let calls = 0;
-    serveCredentialRequests(provider, async () => { calls += 1; return token; });
-    provider.send('provider openrouter\n');
+    serveCredentialRequests(provider, LINE_TOKEN, async () => { calls += 1; return token; });
+    provider.send(`${LINE_TOKEN} provider openrouter\n`);
     await settle();
     expect(replyOf(provider.written).reply, `${wrote(provider.written)} on a git credential socket`).toEqual({ ok: false, reason: 'bad request' });
     expect(calls, `a git credential socket answered the token ${calls} time(s) to a provider line`).toBe(0);
   });
 });
 
-/** A raw client: send `line`, collect everything until the server closes. Bounded: a silent socket must fail with a message. */
+/** A raw client: send `line` under the socket's token, collect everything until the server closes. Bounded: a silent socket must fail with a message. */
 async function ask(path: string, line: string): Promise<string> {
+  const token = await readSocketToken(path);
   const answer = new Promise<string>((resolve, reject) => {
     const socket = createConnection(path);
     let out = '';
     socket.setEncoding('utf8');
-    socket.on('connect', () => socket.write(line));
+    socket.on('connect', () => socket.write(`${token} ${line}`));
     socket.on('data', (chunk: string) => { out += chunk; });
     socket.on('end', () => resolve(out));
     socket.on('error', (error: Error) => reject(new Error(`${path} failed: ${error.message} (answered ${JSON.stringify(out)})`)));

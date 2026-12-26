@@ -11,26 +11,30 @@ import { CapabilityReporter } from '../capabilities/capability-probe';
 import { createCapabilityProbe } from '../capabilities/create-probe';
 import { NaxJobCheck, StaticJobCheck, type JobCheck } from '../capabilities/job-check';
 import { RetryingJobCheck } from '../capabilities/job-check-retry';
-import { vaultHelperEnabled } from '../commands/vault';
-import type { RunnerConfig, RunnerHome } from '../config/runner-config';
+import { NaxJobRulesCheck, RetryingJobRulesCheck } from '../capabilities/job-rules-check';
+import { vaultHelperProbe } from '../commands/vault';
+import { type RunnerConfig, type RunnerHome, defaultFolders, resolveSocketDir } from '../config/runner-config';
 import { errorMessage, StartupError } from '../errors';
 import { CredentialBroker } from '../credentials/broker';
+import { ForgeTokenFiles, sweepLegacyTokens } from '../credentials/forge-token-files';
 import { JobVariableCache } from '../credentials/job-variable-cache';
 import { ProviderKeyCache } from '../credentials/provider-key-cache';
 import { TokenCache } from '../credentials/token-cache';
-import { defaultSocketDir, ensureSocketDir } from '../credentials/socket-dir';
-import { HostExecutor } from '../executor/host-executor';
+import { ensureSocketDir } from '../credentials/socket-dir';
+import { HostExecutor, type HostExecutorDeps } from '../executor/host-executor';
 import { assertMinGitVersion, createGit, type Git } from '../executor/git';
 import type { JobExecutor } from '../executor/job-executor';
 import { sweepOrphanProfiles } from '../executor/job-profile';
+import { runnerPrivatePaths } from '../executor/private-paths';
 import { newBootId, type RunnerIdentityFile } from '../identity/identity-store';
 import { Journal } from '../journal/journal';
 import { createConsoleLogger, type Logger } from '../logger';
 import { LogShipper } from '../logs/log-shipper';
 import { createNaxCli, type NaxCli } from '../nax/nax-cli';
+import { resolveNaxCommand } from '../nax/nax-command';
 import { assertWorkspaceTrusted } from '../nax/trust';
 import { assertInside } from '../paths/safe-segment';
-import { selfCommand } from '../self-command';
+import { helperCommand } from '../self-command';
 import { rotateLogFile } from '../service/log-rotate';
 import { CommandHandler } from '../supervisor/command-handler';
 import { RepoMutex } from '../supervisor/repo-mutex';
@@ -39,6 +43,7 @@ import type { BundleUploader } from '../supervisor/job-run';
 import { ServerClient, type FetchFn } from '../sync/http';
 import { SyncLoop, type StopReason } from '../sync/sync-loop';
 import { naxCredentialsConfig } from '../thread/nax-credentials';
+import { moveThreadRecords } from '../thread/thread-records';
 import { ThreadSessionFactory, type ThreadSessionFactoryOptions } from '../thread/session-factory';
 import { ThreadWorktreeOwners } from '../thread/thread-worktree-owners';
 import { threadNativeModels } from '../thread/thread-host';
@@ -69,6 +74,8 @@ export interface DaemonOptions {
    * the real one does.
    */
   readonly executorFactory?: (broker: CredentialBroker) => JobExecutor;
+  /** Builds the executor from its dependencies; a test reads them here. Default: `HostExecutor`. */
+  readonly hostExecutor?: (deps: HostExecutorDeps) => JobExecutor;
   readonly git?: Git;
   /** D84: how git and the shims run this runner; tests pass ['bun', <src/main.ts>]. */
   readonly selfCommand?: readonly string[];
@@ -103,12 +110,12 @@ export interface DaemonOptions {
  * store is the only conditional key, so a daemon without one builds exactly the options it built before.
  */
 export type ThreadSessionFactoryOptionInput =
-  Pick<ThreadSessionFactoryOptions, 'homeDir' | 'naxHome' | 'nativeModels' | 'selfCommand' | 'processes' | 'acpModelVariants'>;
+  Pick<ThreadSessionFactoryOptions, 'homeDir' | 'naxHome' | 'nativeModels' | 'privatePaths' | 'selfCommand' | 'processes' | 'acpModelVariants'>;
 
 export function threadSessionFactoryOptions(input: ThreadSessionFactoryOptionInput): ThreadSessionFactoryOptions {
-  const { homeDir, naxHome, nativeModels, selfCommand, processes, acpModelVariants } = input;
+  const { homeDir, naxHome, nativeModels, privatePaths, selfCommand, processes, acpModelVariants } = input;
   return {
-    homeDir, naxHome, nativeModels,
+    homeDir, naxHome, nativeModels, privatePaths,
     ...(selfCommand === undefined ? {} : { selfCommand }),
     ...(processes === undefined ? {} : { processes }),
     ...(acpModelVariants === undefined ? {} : { acpModelVariants }),
@@ -305,8 +312,10 @@ async function startOwnedDaemon(
   };
   await rotateLog();
   const uid = process.getuid?.() ?? 0;
-  const socketDir = config.socketDir ?? defaultSocketDir(uid);
+  const socketDir = resolveSocketDir(config.socketDir, uid);
   await ensureSocketDir(socketDir, uid);
+  await moveThreadRecords(home.dir, log);   // before any thread is prepared, readopted, pruned or measured
+  const privatePaths = () => runnerPrivatePaths({ homeDir: home.dir, socketDir, naxHome: config.naxHome, neighbourDefaults: defaultFolders(uid), workspaceRoot: config.workspaceRoot, warn: (message) => log.warn(message) });
 
   const journal = Journal.open(home.journalPath, now);
   opened.push(() => { journal.close(); });   // pushed first: the journal retires last
@@ -327,21 +336,28 @@ async function startOwnedDaemon(
   // Fleet S5a §3: nax-agent reads the credential store through this process-wide config, so a thread session
   // sees the runner's nax home. Once, before the first sync — never the runner's own key or a git token.
   (options.configureCredentials ?? defaultConfigureCredentials)(naxCredentialsConfig(config.naxHome));
-  const nax = options.nax ?? createNaxCli(config.naxCommand, config.naxHome, tuning.naxCallTimeoutMs);
+  // Every start of nax goes through this one command: jobs, config jobs, the probe and the checks.
+  const naxCommand = resolveNaxCommand(config.naxCommand, log);
+  const nax = options.nax ?? createNaxCli(naxCommand, config.naxHome, tuning.naxCallTimeoutMs, config.naxCommand[0]);
   const naxMode = config.capabilities === null;   // D95: this runner asks nax; runner.json carries no capabilities block
   // D84, C10 US-010: the argv the broker hands a shim, the git helper and nax's exec helper, and the same argv the
   // probe compares `<naxHome>/config.json` against. Nothing here edits that file.
-  const self = options.selfCommand ?? selfCommand();
+  const self = options.selfCommand ?? helperCommand();
+  const vaultHelper = vaultHelperProbe(config.naxHome, self, log);
   const reporter = new CapabilityReporter(
-    createCapabilityProbe(
-      config, now, nax, options.acpProbe, () => vaultHelperEnabled(config.naxHome, self), options.acpModelVariants,
-    ), journal, log,
+    createCapabilityProbe(config, now, nax, options.acpProbe, vaultHelper, options.acpModelVariants), journal, log,
   );
   // US-001: no cleanup of its own — a probe or trust failure is retired with everything else by the entry point.
   await reporter.refresh();   // D97, D102: nax missing or older than 0.83.1 stops the start
   if (naxMode) await assertWorkspaceTrusted(nax, config);   // D103
   if (!naxMode) log.warn('capabilities come from runner.json; nax is not probed (remove the block to probe nax)');
-  await sweepOrphanProfiles(config.naxHome, new Set(journal.activeJobs().map((job) => job.jobId)));
+  // No probe reads nax's config here, so it is read once for the report on an older helper; an unreadable one is left.
+  if (!naxMode) await vaultHelper().catch(() => false);
+  const carried = journal.activeJobs();
+  const carriedJobIds = new Set(carried.map((job) => job.jobId));
+  await sweepOrphanProfiles(config.naxHome, carriedJobIds);
+  await new ForgeTokenFiles({ socketDir, runnerId: identity.runnerId, uid }).sweep(carried);
+  await sweepLegacyTokens(config.workspaceRoot, carriedJobIds);
   approvals.sweepOrphans(journal.activeJobs());
   // Home ownership excludes the prior daemon's cleanup. Retry its unfinished claims once, before accepting work.
   journal.rearmPruneCleanup();
@@ -458,19 +474,23 @@ async function startOwnedDaemon(
   // C10 US-009: `providerKey` resolves a provider through the job's own provider-key socket, so the post-checkout check
   // does not refuse a vault-only job for a key koda holds (branch review B1).
   // #406: a check that only timed out (a busy host) is asked again before the job fails.
-  // Review B2: in static mode (D104) nax is never asked, but the job profile still forces the sandbox on for RUN,
-  // REVIEW, FIX and AGENT, so the machine's own configured report must satisfy that requirement before nax spawns.
-  const jobCheck: JobCheck = naxMode
-    ? new RetryingJobCheck({
-      inner: new NaxJobCheck({
-        nax, capabilities: () => reporter.latest(), timeoutMs: tuning.jobCheckTimeoutMs,
-        providerKey: (job, providerId) => broker.providerKeyGranted(job, providerId),
-      }),
-      retries: tuning.jobCheckRetries, backoffMs: tuning.jobCheckRetryBackoffMs, sleep,
+  // Review B2: in static mode (D104) nax is asked for the job's config alone, but the job profile still forces the sandbox
+  // on for RUN, REVIEW, FIX and AGENT, so the machine's own configured report must satisfy that before nax spawns.
+  const singleCheck: JobCheck = naxMode
+    ? new NaxJobCheck({
+      nax, capabilities: () => reporter.latest(), timeoutMs: tuning.jobCheckTimeoutMs,
+      providerKey: (job, providerId) => broker.providerKeyGranted(job, providerId),
     })
-    : new StaticJobCheck({ capabilities: () => reporter.latest() });
-  const executor = options.executorFactory?.(broker) ?? new HostExecutor({
-    config, git, log, nowMs: () => now().getTime(), sleep, credentials: broker, approvals, jobCheck,
+    : new StaticJobCheck({ nax, capabilities: () => reporter.latest(), timeoutMs: tuning.jobCheckTimeoutMs });
+  const jobCheck: JobCheck = new RetryingJobCheck({ inner: singleCheck, retries: tuning.jobCheckRetries, backoffMs: tuning.jobCheckRetryBackoffMs, sleep });
+  const rulesCheck = new RetryingJobRulesCheck({
+    inner: new NaxJobRulesCheck({ nax, timeoutMs: tuning.jobCheckTimeoutMs }),
+    retries: tuning.jobCheckRetries, backoffMs: tuning.jobCheckRetryBackoffMs, sleep,
+  });
+  const hostExecutor = options.hostExecutor ?? ((deps: HostExecutorDeps) => new HostExecutor(deps));
+  const executor = options.executorFactory?.(broker) ?? hostExecutor({
+    config: { ...config, naxCommand }, shownNaxCommand: config.naxCommand,
+    git, log, nowMs: () => now().getTime(), sleep, credentials: broker, approvals, jobCheck, rulesCheck, privatePaths,
     // review-1118 US-001: test-only; unset in production, where a job clones over https only.
     allowLocalCloneUrls: options.allowLocalCloneUrls === true,
   });
@@ -490,7 +510,7 @@ async function startOwnedDaemon(
   // Fleet S5a §3: the thread host. `threadSessions` is the session factory (or a test's fake); the native
   // models a session may name come from the nax home, filtered by the last capability report.
   const sessions = naxMode ? (options.threadSessions ?? new ThreadSessionFactory(threadSessionFactoryOptions({
-    homeDir: home.dir, naxHome: config.naxHome,
+    homeDir: home.dir, naxHome: config.naxHome, privatePaths,
     nativeModels: threadNativeModels(config.naxHome, () => reporter.latest()),
     selfCommand: self,
     processes: ownedProcesses,

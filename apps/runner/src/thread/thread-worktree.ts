@@ -8,7 +8,8 @@ import { ensureClone } from '../executor/workspace';
 import type { Logger } from '../logger';
 import { assertFeature, assertSegment } from '../paths/safe-segment';
 import { RepoMutex } from '../supervisor/repo-mutex';
-import { threadDirFor, threadMetaPath, threadProjectWorktreesDir, threadWorktreeDir } from './thread-paths';
+import { moveThreadRecord, recordsFailure, ThreadRecordsError } from './thread-records';
+import { threadDirFor, threadMetaPath, threadRecordDir, threadProjectWorktreesDir, threadWorktreeDir } from './thread-paths';
 
 /**
  * `stale` is true when the existing worktree could not move to the branch tip because its local changes or
@@ -223,7 +224,8 @@ export interface ThreadMeta {
 /** `thread.json` written through a temp file in the same directory and renamed, so no reader sees half a file. */
 async function writeMetaFile(homeDir: string, threadId: string, meta: Record<string, unknown>): Promise<void> {
   const path = threadMetaPath(homeDir, threadId);
-  await mkdir(threadDirFor(homeDir, threadId), { recursive: true });
+  await moveThreadRecord(homeDir, threadId);
+  await mkdir(threadRecordDir(homeDir, threadId), { recursive: true, mode: 0o700 });
   const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   try {
     await writeFile(temp, JSON.stringify(meta));
@@ -240,9 +242,10 @@ export async function writeThreadMeta(homeDir: string, threadId: string, meta: T
 
 /**
  * US-011: `thread.json` as read back, for the prune pass. Anything unreadable, unparseable or not an object is null —
- * a thread with no metadata has no registered worktree to withdraw.
+ * a thread with no metadata has no registered worktree to withdraw. Throws when the record cannot be moved into place.
  */
 export async function readThreadMeta(homeDir: string, threadId: string): Promise<Record<string, unknown> | null> {
+  await moveThreadRecord(homeDir, threadId);
   const meta = await readJson(threadMetaPath(homeDir, threadId));
   return typeof meta === 'object' && meta !== null && !Array.isArray(meta) ? meta as Record<string, unknown> : null;
 }
@@ -325,6 +328,7 @@ export async function prepareThreadWorktree(input: PrepareThreadWorktreeInput): 
   const threadId = assertSegment('threadId', input.threadId);
   const credentialHelper = input.credentialHelper ?? null;
   try {
+    await moveThreadRecord(input.homeDir, threadId);
     await ensureRepoClone(input, credentialHelper);
     await fetchOrigin(input.git, input.repoDir, credentialHelper, input.signal);
     const tip = await resolveTip(input.git, input.repoDir, feature, input.baseRef);
@@ -335,11 +339,11 @@ export async function prepareThreadWorktree(input: PrepareThreadWorktreeInput): 
     const placed = await placeWorktree(input.git, input.repoDir, wt, tip.sha);
     return placed.ok ? { ok: true, worktree: wt, tipSha: placed.tipSha, stale: placed.stale } : { ok: false, reason: placed.reason };
   } catch (error) {
-    return { ok: false, reason: reasonFromError(error) };
+    return { ok: false, reason: error instanceof ThreadRecordsError ? error.message : reasonFromError(error) };
   }
 }
 
-/** `<homeDir>/threads/<id>/thread.json` names the clone a REPO thread's worktree is registered in. */
+/** `thread.json` names the clone a REPO thread's worktree is registered in. */
 async function cloneRepoDir(meta: Record<string, unknown> | null): Promise<string | null> {
   const repoDir = meta?.repoDir;
   if (typeof repoDir !== 'string' || !isAbsolute(repoDir) || !(await isClone(repoDir))) return null;
@@ -422,8 +426,8 @@ async function withdrawProjectWorktrees(
 
 /**
  * Design §2 cleanup: a thread the server no longer reports keeps no worktree registration and no
- * directory — its `thread.json` names the clone to withdraw the registration from, and the whole
- * `<homeDir>/threads/<id>` tree goes. A REPO thread has the one `wt` worktree; a PROJECT thread (US-011)
+ * directory — its `thread.json` names the clone to withdraw the registration from, and both its
+ * `<homeDir>/threads/<id>` tree and its record folder go. A REPO thread has the one `wt` worktree; a PROJECT thread (US-011)
  * records every worktree it has, and each is withdrawn from its own clone.
  *
  * Every id is attempted: one thread whose registration or directory cannot be withdrawn is kept for the next
@@ -441,6 +445,12 @@ export async function pruneArchivedThreads(input: PruneArchivedThreadsInput): Pr
       continue;
     }
     try {
+      await moveThreadRecord(input.homeDir, threadId);
+    } catch (error) {
+      input.log.warn('thread prune: skipped a thread whose records could not be moved', { threadId, error: recordsFailure(error) });
+      continue;
+    }
+    try {
       if (input.git) {
         const meta = await readThreadMeta(input.homeDir, threadId);
         const repoDir = await cloneRepoDir(meta);
@@ -448,6 +458,7 @@ export async function pruneArchivedThreads(input: PruneArchivedThreadsInput): Pr
         await withdrawProjectWorktrees(input, input.git, threadId, meta?.worktrees);
       }
       await rm(threadDirFor(input.homeDir, threadId), { recursive: true, force: true });
+      await rm(threadRecordDir(input.homeDir, threadId), { recursive: true, force: true });
     } catch (error) {
       failures.push(error);
     }

@@ -3,9 +3,11 @@ import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { isConfigKind } from '@nathapp/fleet-protocol';
 import type { ApprovalRelay } from '../approvals/approval-relay';
 import { NO_JOB_CHECK, requiresSandbox, type JobCheck } from '../capabilities/job-check';
+import type { JobRulesCheck, RequiredRules } from '../capabilities/job-rules-check';
 import { buildBundle, type BundleFile } from '../bundle/build-bundle';
 import type { RunnerConfig } from '../config/runner-config';
 import type { CredentialProvider } from '../credentials/broker';
+import { LEGACY_TOKEN_FILE } from '../credentials/forge-token-files';
 import { jobVariableNameProblem } from '../credentials/job-variable-names';
 import { sanitizeDiagnostic } from '../diagnostics';
 import { errorMessage } from '../errors';
@@ -31,16 +33,16 @@ import { prepareCheckout } from './checkout';
 import { reasonFromError, type Git } from './git';
 import { handoffRunIds, restoreHandoffRecord } from './handoff-restore';
 import type { ConfigJobContext, ConfigJobRun, JobExecutor, JobWatcher, FinishPlanOptions, PlanPushOutcome, PrepareOptions, PrepareOutcome, PushProgressOptions, SpawnHandle, SpawnOptions, WatchOptions } from './job-executor';
-import { deleteJobProfile, jobProfileName, projectNameFor, writeJobProfile } from './job-profile';
+import { deleteJobProfile, jobProfileName, projectNameFor, readProfileDenyRead, writeJobProfile } from './job-profile';
 import { composeNaxEnv } from './nax-env';
 import { buildFixArgv, buildNaxArgv, isProcessAlive, signalGroup, spawnNax, type SpawnNaxOptions } from './nax-process';
 import { PS_PROCESS_INFO, reapNaxPids, type ProcessInfo } from './pid-registry';
 import { commitAndPushPlan, stashPlanOutputs } from './plan-commit';
+import { repoProfilesRefusal } from './profile-guard';
 import { releaseProviderSocket, serveProviderSocket } from './provider-socket';
 import { materializeRuleOverride } from './rule-override';
 import { stashWorkflowOutputs } from './workflow-stash';
 import { pushProgress, type ProgressPushOutcome } from './progress-push';
-import { removeReviewToken, writeReviewToken } from './review-token';
 import { REVIEW_DECISIONS_FILE, writeReviewDecisions } from './review-decisions-file';
 import { REVIEW_RULINGS_FILE, writeReviewRulings } from './review-rulings-file';
 import { cleanWorkspace, ensureClone } from './workspace';
@@ -49,6 +51,8 @@ export const FORGE_TOKEN_MIN_REMAINING_MS = 3_000_000;
 
 export interface HostExecutorDeps {
   readonly config: Pick<RunnerConfig, 'workspaceRoot' | 'naxCommand' | 'naxHome'>;
+  /** The nax command as configured, which a job log shows; unset shows `config.naxCommand`. */
+  readonly shownNaxCommand?: readonly string[];
   readonly git: Git;
   readonly log: Logger;
   readonly nowMs: () => number;
@@ -58,8 +62,12 @@ export interface HostExecutorDeps {
   readonly credentials: CredentialProvider;
   /** Spec §4.1: the approval relay; a `type` import — a value import would make an executor -> approvals -> supervisor cycle. */
   readonly approvals: Pick<ApprovalRelay, 'open' | 'close' | 'resume'>;
+  /** The runner's files no sandboxed command of a job may read, listed afresh at each call. */
+  readonly privatePaths: () => Promise<readonly string[]>;
   /** D104: nax mode only. Absent: no post-checkout check (static capabilities, unit specs). */
   readonly jobCheck?: JobCheck;
+  /** Asked before every nax start of a job; the daemon always sets it. Absent: unit specs. */
+  readonly rulesCheck?: JobRulesCheck;
   /** The process lookups for the identity check and the reap; unset reads `ps` (PS_PROCESS_INFO). Unit specs inject fakes. */
   readonly processInfo?: ProcessInfo;
   /** US-006: the nax start; unset runs the module's `spawnNax`. A spec records argv and env without a process. */
@@ -72,10 +80,13 @@ export interface HostExecutorDeps {
 }
 
 // D53: a new attempt (including a requeue, which is a new lease epoch over the same job dir, D77) starts from none of these.
-// US-008: `forge-token` is a REVIEW/FIX token file; a retry must not start with the previous attempt's.
+// US-008: `forge-token` is a token file an older runner left here; no attempt starts with it.
 // fleet-agent-job US-008: `agent-task.md` is an AGENT job's task; a retry writes its own.
-const ATTEMPT_FILES = ['nax-out', 'nax.stdout', 'nax.stderr', 'fix.stdout', 'fix.stderr', 'pre-plan', 'plan-out', 'plan-out.tmp', 'plan-logs', 'plan-logs.tmp', 'bundle.tar.gz', 'bundle.list', 'bundle-manifest.json', 'workflow', 'forge-token', REVIEW_DECISIONS_FILE, REVIEW_RULINGS_FILE, AGENT_TASK_FILE];
+const ATTEMPT_FILES = ['nax-out', 'nax.stdout', 'nax.stderr', 'fix.stdout', 'fix.stderr', 'pre-plan', 'plan-out', 'plan-out.tmp', 'plan-logs', 'plan-logs.tmp', 'bundle.tar.gz', 'bundle.list', 'bundle-manifest.json', 'workflow', LEGACY_TOKEN_FILE, REVIEW_DECISIONS_FILE, REVIEW_RULINGS_FILE, AGENT_TASK_FILE];
 const CANCELLED = { ok: false, reason: 'cancelled', cancelled: true } as const satisfies PrepareOutcome;
+/** The entries held already, as written and in their order, then each of the others once. */
+const withPrivatePaths = (held: readonly string[], paths: readonly string[]): string[] => [...held, ...paths.filter((path) => !held.includes(path))];
+
 const exists = (path: string): Promise<boolean> => stat(path).then(() => true, () => false);
 
 async function moveAside(from: string, to: string): Promise<void> {
@@ -112,6 +123,7 @@ export class HostExecutor implements JobExecutor {
     await Promise.all(ATTEMPT_FILES.map((name) => rm(join(jobDir, name), { recursive: true, force: true })));
     await mkdir(jobDir, { recursive: true, mode: 0o700 });
     await chmod(jobDir, 0o700);   // D93: it holds the shims
+    await this.deps.credentials.forgeTokens?.removeAttempts(job);
     const acquired = await this.deps.credentials.acquire(job, { wait: true, isCancelled: cancelled });
     if (!acquired.ok) return acquired.cancelled ? CANCELLED : { ok: false, reason: acquired.reason };
     const { helper } = acquired.credentials;
@@ -138,9 +150,11 @@ export class HostExecutor implements JobExecutor {
       if (assign.command === 'RUN' && assign.handoff !== undefined) {
         await restoreHandoffRecord(repoDir, assign.feature, assign.handoff.record);
       }
-      const mismatch = await (this.deps.jobCheck ?? NO_JOB_CHECK).check(job, repoDir, { isCancelled: cancelled });   // D104
+      const reserved = await repoProfilesRefusal(repoDir);
+      if (reserved !== null) return { ok: false, reason: reserved };
+      const verdict = await (this.deps.jobCheck ?? NO_JOB_CHECK).check(job, repoDir, { isCancelled: cancelled });   // D104
       if (cancelled()) return CANCELLED;   // #406: a retried check may have waited across a cancel
-      if (mismatch !== null) return { ok: false, reason: mismatch };
+      if (!verdict.ok) return { ok: false, reason: verdict.reason };
       if (assign.command === 'PLAN') await this.moveStalePlanFiles(repoDir, jobDir, assign.feature);
       if (cancelled()) return CANCELLED;
       await mkdir(outDir, { recursive: true });
@@ -156,8 +170,12 @@ export class HostExecutor implements JobExecutor {
       // deep-merges after the repo config, so this key wins whatever the repo's own `workflow.publish` says.
       const publishPr = assign.command === 'RUN' && assign.handoff !== undefined;
       const forceSandbox = requiresSandbox(assign.command);
-      await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), relay, botCostLimitUsd, modelAliases, ruleContext, publishPr, forceSandbox);
-      return { ok: true, branch: checkout.branch };
+      const privatePaths = await this.deps.privatePaths();
+      const denyRead = withPrivatePaths(verdict.denyRead ?? [], privatePaths);
+      await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), { denyRead, relay, botCostLimitUsd, modelAliases, context: ruleContext, publishPr, sandbox: forceSandbox });
+      const unapplied = await this.unappliedRules(job, repoDir, { denyRead: privatePaths, sandbox: forceSandbox }, cancelled);
+      if (cancelled()) return CANCELLED;
+      return unapplied === null ? { ok: true, branch: checkout.branch } : { ok: false, reason: unapplied };
     } catch (error) {
       return { ok: false, reason: reasonFromError(error) };
     }
@@ -177,8 +195,8 @@ export class HostExecutor implements JobExecutor {
 
   runConfigJob(job: JobRow, ctx: ConfigJobContext): Promise<ConfigJobRun> {
     const { repoDir, jobDir } = this.dirs(job);
-    const { git, credentials, nowMs, sleep, log } = this.deps;
-    return runConfigJob({ git, naxCommand: this.deps.config.naxCommand, naxHome: this.deps.config.naxHome, credentials, nowMs, log, ...(sleep ? { sleep } : {}) }, job, { repoDir, jobDir }, ctx);
+    const { git, credentials, nowMs, sleep } = this.deps;
+    return runConfigJob({ git, naxCommand: this.deps.config.naxCommand, shownNaxCommand: this.deps.shownNaxCommand, naxHome: this.deps.config.naxHome, credentials, nowMs, ...(sleep ? { sleep } : {}) }, job, { repoDir, jobDir }, ctx);
   }
 
   /**
@@ -220,16 +238,17 @@ export class HostExecutor implements JobExecutor {
     const socket = await serveProviderSocket(this.deps.credentials, job, this.deps.log);
     // US-006: a REVIEW overlays the stripped environment AFTER stripping, so a copy the daemon inherited cannot leak in.
     // US-008: a GitHub RUN gets login-only identity only when its credential shims are on PATH.
-    const identity = reviewJob ? await this.reviewEnv(job, jobDir) : await this.runIdentityEnv(job, binDir);
+    const identity = reviewJob ? await this.reviewEnv(job) : await this.runIdentityEnv(job, binDir);
     const env = composeNaxEnv(variables, { NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome, PATH: path, ...socket, ...identity });
     const tokenWritten = identity['NAX_FORGE_TOKEN_FILE'] !== undefined;
     const options: SpawnNaxOptions = {
       cwd: repoDir, stdoutPath: join(jobDir, 'nax.stdout'), stderrPath: join(jobDir, 'nax.stderr'), env,
     };
     try {
+      await this.assertRepoProfiles(repoDir);
       return this.startNax(argv, options);
     } catch (error) {
-      if (tokenWritten) await this.dropReviewToken(job, jobDir);   // no nax started, so nothing else deletes the token file
+      if (tokenWritten) await this.dropForgeToken(job, jobDir);   // no nax started, so nothing else deletes the token file
       throw error;
     }
   }
@@ -240,6 +259,11 @@ export class HostExecutor implements JobExecutor {
     const spentUsd = await this.readPlanCost(job);
     const remainder = fixBudgetRemainder(assign.maxCostUsd, spentUsd);
     if (remainder === null) throw new Error('budget spent');
+    // The review step's profile holds the repository's read denies, which no one resolves again here.
+    const held = await readProfileDenyRead(this.deps.config.naxHome, job.jobId);
+    if (held === null) throw new Error('sandbox rules not readable');
+    const privatePaths = await this.deps.privatePaths();
+    const denyRead = withPrivatePaths(held, privatePaths);
     // Always asked, whatever the review step was given; before this call writes anything.
     const variables = await this.jobVariables(job, spawnOptions);
 
@@ -254,19 +278,22 @@ export class HostExecutor implements JobExecutor {
     // fleet #370 (US-009): the fix step runs with the same rules as the review it follows, so its profile
     // carries the override too.
     const ruleContext = assign.ruleOverride === undefined ? undefined : await materializeRuleOverride(jobDir, assign.ruleOverride);
-    await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), undefined, remainder, undefined, ruleContext, undefined, true);
-    const tokenPath = await writeReviewToken(jobDir, token);
+    await this.assertRepoProfiles(repoDir);
+    await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), { denyRead, botCostLimitUsd: remainder, context: ruleContext, sandbox: true });
+    const unapplied = await this.unappliedRules(job, repoDir, { denyRead: privatePaths, sandbox: true }, spawnOptions.isCancelled);
+    if (unapplied !== null) throw new Error(unapplied);
     const inherited = process.env['PATH'] ?? '';
-    const env = composeNaxEnv(variables, {
-      NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome,
-      PATH: binDir ? `${binDir}${delimiter}${inherited}` : inherited,
-      ...(await serveProviderSocket(this.deps.credentials, job, this.deps.log)),   // US-009: the same socket as the review step
-      NAX_FORGE_TOKEN_FILE: tokenPath, NAX_FORGE_LOGIN: login,
-    });
+    const socket = await serveProviderSocket(this.deps.credentials, job, this.deps.log);   // US-009: the same socket as the review step
     try {
+      const env = composeNaxEnv(variables, {
+        NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome,
+        PATH: binDir ? `${binDir}${delimiter}${inherited}` : inherited,
+        ...socket,
+        NAX_FORGE_TOKEN_FILE: await this.writeForgeToken(job, token), NAX_FORGE_LOGIN: login,
+      });
       return this.startNax(argv, { cwd: repoDir, stdoutPath: join(jobDir, 'fix.stdout'), stderrPath: join(jobDir, 'fix.stderr'), env });
     } catch (error) {
-      await this.dropReviewToken(job, jobDir);
+      await this.dropForgeToken(job, jobDir);
       throw error;
     }
   }
@@ -286,25 +313,46 @@ export class HostExecutor implements JobExecutor {
     return answer.variables;
   }
 
+  /** Right before a start: the clone may have changed since the last look. */
+  private async assertRepoProfiles(repoDir: string): Promise<void> {
+    const refusal = await repoProfilesRefusal(repoDir);
+    if (refusal !== null) throw new Error(refusal);
+  }
+
+  /** Why nax would not run under the job's rules, or null. */
+  private async unappliedRules(job: JobRow, repoDir: string, required: RequiredRules, isCancelled?: () => boolean): Promise<string | null> {
+    const verdict = await this.deps.rulesCheck?.check(job, repoDir, required, { isCancelled });
+    return verdict === undefined || verdict.ok ? null : verdict.reason;
+  }
+
   private startNax(argv: readonly string[], options: SpawnNaxOptions): SpawnHandle {
     return (this.deps.spawnNax ?? spawnNax)(argv, options);
   }
 
   /**
-   * US-006: `forge-token` must not outlive a start that failed or a job that ended, but its removal must never hide the
+   * US-006: a token file must not outlive a start that failed or a job that ended, but its removal must never hide the
    * error that mattered (the spawn failure) or fail a cleanup whose other steps already ran: it warns instead.
    */
-  private async dropReviewToken(job: JobRow, jobDir: string): Promise<void> {
+  private async dropForgeToken(job: JobRow, jobDir: string): Promise<void> {
     try {
-      await removeReviewToken(jobDir);
+      await Promise.all([
+        this.deps.credentials.forgeTokens?.remove(job),
+        rm(join(jobDir, LEGACY_TOKEN_FILE), { force: true }),
+      ]);
     } catch (error) {
       this.deps.log.warn('review token file could not be removed', { jobId: job.jobId, error: errorMessage(error) });
     }
   }
 
+  private writeForgeToken(job: JobRow, token: string): Promise<string> {
+    const files = this.deps.credentials.forgeTokens;
+    if (!files) throw new Error('git token: no folder to hand it over in');
+    return files.write(job, token);
+  }
+
   /**
    * US-006: the narrow file exception to D88. nax K0 rejects a login without a token file, and a GitHub App token
-   * cannot answer "who am I": the job's fresh token goes into `<jobDir>/forge-token` (0600), which nax reads and
+   * cannot answer "who am I": the job's fresh token goes into a 0600 file in the socket folder, which nax reads and
    * deletes at startup. It is never an environment value or an argv element.
    */
   private async forgeToken(job: JobRow): Promise<string> {
@@ -315,11 +363,11 @@ export class HostExecutor implements JobExecutor {
     return result.token;
   }
 
-  private async reviewEnv(job: JobRow, jobDir: string): Promise<Record<string, string>> {
+  private async reviewEnv(job: JobRow): Promise<Record<string, string>> {
     const token = await this.forgeToken(job);   // before any file write and before any start
     const login = job.assign.review?.botLogin;
     if (login === undefined) throw new Error('invalid review');   // buildNaxArgv already refused such an assign
-    return { NAX_FORGE_TOKEN_FILE: await writeReviewToken(jobDir, token), NAX_FORGE_LOGIN: login };
+    return { NAX_FORGE_TOKEN_FILE: await this.writeForgeToken(job, token), NAX_FORGE_LOGIN: login };
   }
 
   /** A login-only forge identity is safe only when this job's gh shim is on nax's PATH. */
@@ -543,7 +591,7 @@ export class HostExecutor implements JobExecutor {
         } finally {
           // US-006: a token file nax never got to delete itself. US-008: an AGENT job's task file, which nax read at start.
           try {
-            await this.dropReviewToken(job, jobDir);
+            await this.dropForgeToken(job, jobDir);
           } finally {
             await removeAgentTask(jobDir);
           }
@@ -571,6 +619,7 @@ export class HostExecutor implements JobExecutor {
   }
 
   async releaseCredentials(job: JobRow): Promise<void> {
+    await this.dropForgeToken(job, this.dirs(job).jobDir);   // this lease's file, whatever becomes of the job
     await this.releaseJobCredentials(job);
   }
 

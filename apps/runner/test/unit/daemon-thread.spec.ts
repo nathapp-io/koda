@@ -474,7 +474,7 @@ describe('startDaemon thread wiring (US-007)', () => {
       let release!: () => void;
       const pendingWrite = new Promise<void>((resolve) => { release = resolve; });
       let closing = false;
-      const sessions = new ThreadSessionFactory({
+      const sessions = new ThreadSessionFactory({ privatePaths: async () => [],
         homeDir: f.home.dir, naxHome: f.config.naxHome,
         nativeModels: async () => ({ defaultModel: 'openai/gpt-5', models: ['openai/gpt-5'] }),
         agent: { createAgentSession, createFileTranscriptStore, resumeAgentSession, nativeBackend: (opts) => {

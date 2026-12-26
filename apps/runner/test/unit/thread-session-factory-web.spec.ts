@@ -12,7 +12,9 @@ const snapshot: NonNullable<ThreadWebInput['snapshot']> = {
   exposedAt: '2026-12-01T00:00:00.000Z', seenUrls: [], searches: 0,
 };
 
-function setup(options: { threadWeb?: ThreadAssign['web']; web?: ThreadWebInput; acp?: boolean } = {}) {
+const PRIVATE = ['/runner-home/identity.json', '/sockets'];
+
+function setup(options: { threadWeb?: ThreadAssign['web']; web?: ThreadWebInput; acp?: boolean; mode?: ThreadAssign['mode'] } = {}) {
   const native: NativeBackendOptions[] = [];
   const webCalls: SessionWebOptions[] = [];
   let sessionWebCalls = 0;
@@ -21,9 +23,11 @@ function setup(options: { threadWeb?: ThreadAssign['web']; web?: ThreadWebInput;
     threadId: 'thread-web', action: 'SESSION', feature: 'feature', resume: false,
     instructions: 'instructions', backend, skills: [], initialMessage: null,
     ...(options.threadWeb === undefined ? {} : { web: options.threadWeb }),
+    ...(options.mode === undefined ? {} : { mode: options.mode }),
   };
   const sentinel = { kind: 'native' as const, open: async () => { throw new Error('not opened'); } };
   const factory = new ThreadSessionFactory({
+    privatePaths: async () => PRIVATE,
     homeDir: '/runner-home', naxHome: '/nax-home', nativeModels: async () => ({ models: ['m/x'], defaultModel: 'm/x' }),
     agent: {
       createAgentSession: async (_args: CreateAgentSessionOptions) => session,
@@ -103,4 +107,30 @@ test('AC-13: native opens without web omit the result web metadata', async () =>
 test('AC-14: ACP opens carrying web input do not construct session web pieces', async () => {
   const h = setup({ acp: true, threadWeb: {}, web: webInput }); await h.open();
   expect(h.sessionWebCalls).toBe(0);
+});
+
+test.each(['ask', 'full'] as const)('a web-enabled %s session cannot read the private paths and keeps the web network rules', async (mode) => {
+  const h = setup({ threadWeb: {}, web: webInput, mode }); const result = await h.open();
+  expect(result.ok).toBe(true);
+  expect(h.native[0]?.sandbox?.filesystem?.denyRead).toEqual(PRIVATE);
+  expect(h.native[0]?.sandbox?.network?.allowedDomains).toEqual(['*']);
+});
+
+test.each(['ask', 'full'] as const)('a %s session without web tools cannot read the private paths', async (mode) => {
+  const h = setup({ mode }); const result = await h.open();
+  expect(result.ok).toBe(true);
+  expect(h.native[0]?.sandbox).toEqual({ filesystem: { denyRead: PRIVATE } });
+});
+
+test('a read session keeps the sandbox it had: none without web tools, the web one with them', async () => {
+  const plain = setup({ mode: 'read' }); await plain.open();
+  expect(plain.native[0]).not.toHaveProperty('sandbox');
+  const web = setup({ mode: 'read', threadWeb: {}, web: webInput }); await web.open();
+  expect(web.native[0]?.sandbox?.filesystem?.denyRead).toEqual([]);
+});
+
+test('an ACP session is given no sandbox', async () => {
+  const h = setup({ mode: 'full', acp: true }); const result = await h.open();
+  expect(result.ok).toBe(true);
+  expect(h.native).toHaveLength(0);
 });
