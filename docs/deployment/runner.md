@@ -301,6 +301,21 @@ and fail on the first turn with `model_not_in_accessible_catalog`, because the f
 Verify with a first turn as well as the capability probe. When upgrading Nax, keep the runner's
 three Nax dependencies and the API's `@nathapp/nax-agent` on the same release.
 
+### MCP approvals after the Nax 0.96.22 upgrade
+
+Since Nax 0.96.16 an approval covers a tool's description as well as its input schema, in a longer pin. Koda
+cannot convert the old ones, so each approved tool is withheld as `schema-changed` until a person approves it
+again. Upgrade in this order:
+
+1. Upgrade the API. An older API ignores the new pins, so nothing would show up to approve.
+2. Upgrade every runner. An older runner drops a whole server that carries a new pin, so do not approve before
+   this step, and approve again after rolling a runner back.
+3. Open a thread in each project that uses MCP servers, then approve the listed tools in the project's MCP
+   settings. The approval applies from the next session.
+
+A repository that pins its own servers in `.nax/mcp-lock.json` needs that file refreshed with `nax mcp lock`.
+Until then its tools are withheld, its command servers do not start, and the job log names the old version.
+
 ## Operate from the CLI
 
 Runner and repo-registry commands need a global-admin user's access token (`KODA_API_KEY=<token>`); dispatch and
