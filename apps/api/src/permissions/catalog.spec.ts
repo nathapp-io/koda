@@ -211,6 +211,7 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'system.flow.respec': 'any',
   'system.flow.advance': 'any',
   'system.flow.ticket': 'any',
+  'system.mission.advance': 'any',
   'system.thread-pr-review.dispatch': 'any',
   // pr-commands-and-review-fixes US-004: the comment-command acceptance seam's system key.
   'system.pr-command.dispatch': 'any',

@@ -104,7 +104,7 @@ export class FleetJobsService {
   ) {}
 
   /** Spec §5.1: validate, insert QUEUED (409 on an active duplicate), record, place. */
-  async dispatch(actorId: string, projectId: string, dto: DispatchInput, opts: { phase?: { missionId: string; phaseId: string; input: PhaseAssign }; scheduleId?: string; ticketActor?: TicketActor; threadId?: string; originThreadId?: string; flowId?: string; flowStep?: FlowStep; flowFeatureId?: string; handoff?: HandoffRecordFile[]; auditKey?: 'fleet.job.dispatch' | 'thread.plan' | 'thread.run' | 'system.schedule.dispatch' | 'system.pr-review.dispatch' | 'system.pr-fix.follow-up' | 'system.flow.advance' | 'system.thread-pr-review.dispatch' | 'system.pr-command.dispatch'; fence?: (jobId: string) => Promise<void> } = {}): Promise<DispatchResultDto> {
+  async dispatch(actorId: string, projectId: string, dto: DispatchInput, opts: { phase?: { missionId: string; phaseId: string; input: PhaseAssign }; scheduleId?: string; ticketActor?: TicketActor; threadId?: string; originThreadId?: string; flowId?: string; flowStep?: FlowStep; flowFeatureId?: string; handoff?: HandoffRecordFile[]; auditKey?: 'fleet.job.dispatch' | 'thread.plan' | 'thread.run' | 'system.schedule.dispatch' | 'system.pr-review.dispatch' | 'system.pr-fix.follow-up' | 'system.flow.advance' | 'system.thread-pr-review.dispatch' | 'system.pr-command.dispatch' | 'system.mission.advance'; fence?: (jobId: string) => Promise<void> } = {}): Promise<DispatchResultDto> {
     const repo = await this.repo.findRepo(dto.repoId);
     if (!repo || repo.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.repos');
     const input = normalizeDispatch(dto, repo.defaultBranch, opts.phase?.input);
@@ -472,9 +472,10 @@ export class FleetJobsService {
 
   /**
    * Missions: ends the live phase job of a stopping mission, in the caller's transaction, with the rules of
-   * `cancelForFlowStop`: whatever the job's state before its upload. Publish with `publishCancellation` after commit.
+   * `cancelForFlowStop`: whatever the job's state before its upload. The actor is the person who stopped, or the
+   * system when the mission engine ends a job the stop did not see. Publish with `publishCancellation` after commit.
    */
-  async cancelForMissionStop(missionId: string, actor: { type: 'USER' | 'AGENT'; id: string }, now: Date): Promise<BudgetCancelResult> {
+  async cancelForMissionStop(missionId: string, actor: TransitionActorRef, now: Date): Promise<BudgetCancelResult> {
     const candidates = await this.repo.findMissionLiveJobs(missionId);
     const ids = candidates.map((candidate) => candidate.id);
     return this.cancelOwnedJobs(ids, (job) => job.missionId === missionId, MISSION_STOPPED_REASON, actor, now);

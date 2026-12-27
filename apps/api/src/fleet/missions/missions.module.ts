@@ -10,6 +10,8 @@ import { GitBrokerModule } from '../git-broker/git-broker.module';
 import { FleetJobsModule } from '../jobs/fleet-jobs.module';
 import { FleetReposModule } from '../repos/fleet-repos.module';
 import { MISSION_REPOSITORY } from './domain/mission.domain';
+import { MissionAdvanceService } from './mission-advance.service';
+import { MissionTicker } from './mission.ticker';
 import { MissionPlanReader } from './mission-plan.reader';
 import { MissionRouteCommands } from './mission-route.commands';
 import { MissionStartCommand } from './mission-start.command';
@@ -17,7 +19,7 @@ import { MissionsService } from './missions.service';
 import { PrismaMissionRepository } from './prisma-mission.repository';
 import { ProjectMissionsController } from './project-missions.controller';
 
-/** Missions (spec docs/superpowers/specs/2026-12-27-missions-design.md). Nothing advances a mission yet. */
+/** Missions (spec docs/superpowers/specs/2026-12-27-missions-design.md). `MissionTicker` advances them. */
 @Module({
   imports: [ApprovalEngineModule, AuditLogModule, AuthRepositoryModule, FleetActivityModule, FleetJobsModule, FleetReposModule, GitBrokerModule, PrismaModule, ProjectAccessModule],
   controllers: [ProjectMissionsController],
@@ -28,6 +30,8 @@ import { ProjectMissionsController } from './project-missions.controller';
     MissionStartCommand,
     MissionRouteCommands,
     MissionsService,
+    MissionAdvanceService,
+    MissionTicker,
   ],
   exports: [MISSION_REPOSITORY, MissionsService],
 })

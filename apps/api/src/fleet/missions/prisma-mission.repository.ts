@@ -13,10 +13,19 @@ import { ConflictAppException } from '../../common/exceptions/conflict-app.excep
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import type {
   CreateMission, IMissionRepository, MissionItem, MissionRecord, MissionState, MissionStop, NewMissionItem,
-  PhaseRecord, PhaseResult,
+  OrphanedMissionJob, PhaseRecord, PhaseResult,
 } from './domain/mission.domain';
 
 const PAGE_SIZE_MAX = 100;
+
+/**
+ * A pending mission `m` whose request `a` is closed and did not approve it. A request that retention purged is closed
+ * too. There is no relation between the two tables, so the join is written out.
+ */
+const UNAPPROVED = Prisma.sql`
+  FROM "FleetMission" m LEFT JOIN "ApprovalRequest" a ON a.id = m."approvalRequestId"
+  WHERE m.state = 'PENDING' AND m."approvalRequestId" IS NOT NULL
+    AND (a.id IS NULL OR a.status IN ('rejected', 'expired', 'cancelled', 'failed'))`;
 
 @Injectable()
 export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRecord, FleetMissionRow, string> implements IMissionRepository {
@@ -77,7 +86,13 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
   }
   async listAdvanceable(limit: number, afterId: string | null): Promise<MissionRecord[]> {
     const rows = await this.prisma.client.fleetMission.findMany({
-      where: { state: 'RUNNING', ...(afterId === null ? {} : { id: { gt: afterId } }) },
+      where: {
+        OR: [
+          { state: 'RUNNING' },
+          { state: { in: ['PAUSED', 'STOPPED'] }, phases: { some: { outcome: null, jobId: { not: null } } } },
+        ],
+        ...(afterId === null ? {} : { id: { gt: afterId } }),
+      },
       orderBy: { id: 'asc' },
       take: limit,
     });
@@ -98,8 +113,18 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
   async setPhaseJob(phaseId: string, jobId: string): Promise<void> {
     await this.prisma.client.fleetMissionPhase.update({ where: { id: phaseId }, data: { jobId } });
   }
-  async finishPhase(phaseId: string, result: PhaseResult): Promise<void> {
-    await this.prisma.client.fleetMissionPhase.update({ where: { id: phaseId }, data: { ...result } });
+  async phaseJobId(phaseId: string): Promise<string | null> {
+    const row = await this.prisma.client.fleetJob.findUnique({ where: { missionPhaseId: phaseId }, select: { id: true } });
+    return row?.id ?? null;
+  }
+  async phaseClaimedBefore(phaseId: string, before: Date): Promise<boolean> {
+    return (await this.prisma.client.fleetMissionPhase.count({ where: { id: phaseId, createdAt: { lt: before } } })) > 0;
+  }
+  async finishPhase(phaseId: string, result: PhaseResult): Promise<boolean> {
+    const { count } = await this.prisma.client.fleetMissionPhase.updateMany({
+      where: { id: phaseId, outcome: null }, data: { ...result },
+    });
+    return count > 0;
   }
   async setSpent(id: string, spentUsd: string): Promise<void> {
     await this.prisma.client.fleetMission.update({ where: { id }, data: { spentUsd } });
@@ -134,5 +159,27 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
   }
   async markDelivered(itemIds: readonly string[], phaseNumber: number): Promise<void> {
     await this.prisma.client.fleetMissionItem.updateMany({ where: { id: { in: [...itemIds] } }, data: { deliveredPhase: phaseNumber } });
+  }
+  async creatorAccess(creator: Pick<MissionRecord, 'createdByType' | 'createdById'>): Promise<{ exists: boolean; disabled: boolean }> {
+    if (creator.createdByType === 'AGENT') {
+      const agent = await this.prisma.client.agent.findUnique({ where: { id: creator.createdById }, select: { id: true } });
+      return { exists: agent !== null, disabled: false };
+    }
+    const user = await this.prisma.client.user.findUnique({ where: { id: creator.createdById }, select: { disabled: true } });
+    return { exists: user !== null, disabled: user?.disabled ?? false };
+  }
+  async listUnapproved(limit: number): Promise<{ id: string; createdByType: MissionRecord['createdByType']; createdById: string }[]> {
+    return this.prisma.client.$queryRaw(Prisma.sql`SELECT m.id, m."createdByType", m."createdById" ${UNAPPROVED} ORDER BY m.id LIMIT ${limit}`);
+  }
+  async askClosedWithoutApproval(missionId: string): Promise<boolean> {
+    const rows = await this.prisma.client.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT m.id ${UNAPPROVED} AND m.id = ${missionId}`);
+    return rows.length > 0;
+  }
+  async listOrphanedJobs(limit: number): Promise<OrphanedMissionJob[]> {
+    return this.prisma.client.$queryRaw<OrphanedMissionJob[]>(Prisma.sql`
+      SELECT j.id, j."missionId", j."missionPhaseId", j."projectId"
+      FROM "FleetJob" j JOIN "FleetMission" m ON m.id = j."missionId"
+      WHERE m.state = 'STOPPED' AND j.state IN ('QUEUED', 'ASSIGNED', 'RUNNING') AND j."cancelRequestedAt" IS NULL
+      ORDER BY j.id LIMIT ${limit}`);
   }
 }

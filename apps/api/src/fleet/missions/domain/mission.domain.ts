@@ -69,6 +69,14 @@ export interface MissionStop {
   detail?: string | null;
 }
 
+/** A live job of a stopped mission that nobody asked to cancel. */
+export interface OrphanedMissionJob {
+  id: string;
+  missionId: string;
+  missionPhaseId: string | null;
+  projectId: string;
+}
+
 export interface IMissionRepository {
   /** Throws ConflictAppException when the repository has a live mission or has used the name. */
   create(data: CreateMission): Promise<MissionRecord>;
@@ -76,14 +84,21 @@ export interface IMissionRepository {
   setApprovalRequestId(id: string, approvalRequestId: string): Promise<MissionRecord>;
   lockById(id: string): Promise<MissionRecord | null>;
   list(projectId: string, page: IPageOption): Promise<IPageResult<MissionRecord>>;
-  /** Running missions ordered by id, starting after `afterId`. */
+  /**
+   * What the engine has to look at, ordered by id, starting after `afterId`: the running missions, and the paused or
+   * stopped ones whose phase job has not been judged yet.
+   */
   listAdvanceable(limit: number, afterId: string | null): Promise<MissionRecord[]>;
   /** Ordered by number, then attempt. */
   phases(missionId: string): Promise<PhaseRecord[]>;
   /** Null when the number and attempt are already claimed. */
   claimPhase(missionId: string, number: number, attempt: number): Promise<PhaseRecord | null>;
   setPhaseJob(phaseId: string, jobId: string): Promise<void>;
-  finishPhase(phaseId: string, result: PhaseResult): Promise<void>;
+  /** The job dispatched for this phase, when the phase row may not say it yet. */
+  phaseJobId(phaseId: string): Promise<string | null>;
+  phaseClaimedBefore(phaseId: string, before: Date): Promise<boolean>;
+  /** Finishes a phase that has no outcome yet; false when it has one. */
+  finishPhase(phaseId: string, result: PhaseResult): Promise<boolean>;
   setSpent(id: string, spentUsd: string): Promise<void>;
   /** Changes the state only from one of `from`; false when the mission was in none of them. */
   setState(id: string, from: MissionState[], to: MissionState, stop?: MissionStop): Promise<boolean>;
@@ -94,4 +109,9 @@ export interface IMissionRepository {
   answerItem(missionId: string, itemId: string, input: { answer: string; answeredById: string }): Promise<boolean>;
   undeliveredAnswers(missionId: string): Promise<MissionItem[]>;
   markDelivered(itemIds: readonly string[], phaseNumber: number): Promise<void>;
+  creatorAccess(creator: Pick<MissionRecord, 'createdByType' | 'createdById'>): Promise<{ exists: boolean; disabled: boolean }>;
+  /** Pending missions whose approval request can no longer approve them. */
+  listUnapproved(limit: number): Promise<{ id: string; createdByType: MissionRecord['createdByType']; createdById: string }[]>;
+  askClosedWithoutApproval(missionId: string): Promise<boolean>;
+  listOrphanedJobs(limit: number): Promise<OrphanedMissionJob[]>;
 }

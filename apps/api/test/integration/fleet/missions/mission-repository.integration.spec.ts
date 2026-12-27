@@ -1,4 +1,5 @@
 import { Test, type TestingModule } from '@nestjs/testing';
+import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
 import { PrismaModule, PrismaService } from '@nathapp/nestjs-prisma';
 import { ConflictAppException } from '../../../../src/common/exceptions/conflict-app.exception';
 import { PrismaClient } from '../../../../src/generated/prisma/client';
@@ -138,10 +139,40 @@ describeDb('PrismaMissionRepository', () => {
     expect(await repo.findById(mission.id)).toMatchObject({ state: 'STOPPED', stopReason: 'budget', stopDetail: 'cap reached' });
   });
 
-  it('locks a mission inside a transaction', async () => {
+  it('a second locker of a mission waits for the first', async () => {
     const mission = await newMission();
-    expect(await repo.lockById(mission.id)).toEqual(mission);
-    expect(await repo.lockById('missing')).toBeNull();
+    const tx = module.get<ITransactionManager>(TRANSACTION_MANAGER);
+    const order: string[] = [];
+    let release: () => void = () => undefined;
+    let locked: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const firstLocked = new Promise<void>((resolve) => { locked = resolve; });
+    const first = tx.run(async () => {
+      expect(await repo.lockById(mission.id)).toEqual(mission);
+      expect(await repo.lockById('missing')).toBeNull();
+      locked();
+      await held;
+      order.push('first ends');
+    });
+    await firstLocked;
+    const second = tx.run(async () => {
+      await repo.lockById(mission.id);
+      order.push('second locked');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(order).toEqual([]);
+    release();
+    await Promise.all([first, second]);
+    expect(order).toEqual(['first ends', 'second locked']);
+  });
+
+  it('finishes a phase once', async () => {
+    const mission = await newMission();
+    const phase = await phaseOf(mission.id);
+    const result = { outcome: 'green' as const, status: null, summary: null, unverified: [], progressed: false, headSha: null };
+    expect(await repo.finishPhase(phase.id, result)).toBe(true);
+    expect(await repo.finishPhase(phase.id, { ...result, outcome: 'red' })).toBe(false);
+    expect((await repo.phases(mission.id))[0].outcome).toBe('green');
   });
 
   it('lists the missions of one project, newest first', async () => {

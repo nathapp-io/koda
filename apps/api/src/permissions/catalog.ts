@@ -236,6 +236,7 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.flow.respec': 'any',
   'system.flow.advance': 'any',
   'system.flow.ticket': 'any',
+  'system.mission.advance': 'any',
   // thread-publish-pr US-005: the listener that dispatches a thread's first draft-PR review on the
   // publisher's behalf. Its own key, so a grant or policy for the repo-wide auto-review dispatch
   // (`system.pr-review.dispatch`) never reaches the thread path.
