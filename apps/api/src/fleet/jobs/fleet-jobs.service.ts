@@ -598,6 +598,8 @@ export class FleetJobsService {
     if (!canTransition(current.state, FleetJobState.QUEUED, 'server')) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
     // S5a: a THREAD job is never requeued; a new session goes through the send route, which applies the cost cap and runner checks.
     if (isThreadKind(current.command)) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
+    // Missions: a PHASE job is never requeued; only the mission engine starts another attempt, as a new job.
+    if (current.command === FleetJobKind.PHASE) throw new ConflictAppException({}, 'fleet.phaseRequeue');
     // US-003 R1: a config edit that ended in conflict or invalid repeats the same failure on requeue (its baseSha is pinned),
     // so the job is refused before any transition. Only mode 'edit'; regenerate and drift stay requeueable.
     if (isConfigKind(current.command)) await this.refuseUnrecoverableConfigEdit(jobId, current);

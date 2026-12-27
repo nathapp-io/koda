@@ -89,11 +89,14 @@ describeIntegration('fleet PHASE job dispatch and result sync (PG)', () => {
     }));
   });
 
-  it('a phase has one job, and requeue clears its result', async () => {
+  it('a phase has one job, and the public route cannot requeue it', async () => {
     await expect(dispatch('mission-other', 'phase-1')).rejects.toMatchObject({ prefix: 'fleet.jobs' });
     const job = await prisma.fleetJob.findUniqueOrThrow({ where: { missionPhaseId: 'phase-1' } });
     await prisma.fleetJob.update({ where: { id: job.id }, data: { state: 'FAILED' } });
-    await asDev(() => app.get(FleetJobsService).requeue(world.ids.dev, world.projectId, job.id));
-    expect((await prisma.fleetJob.findUniqueOrThrow({ where: { id: job.id } })).phaseResult).toBeNull();
+    await request(server).post(`/api/projects/web/fleet/jobs/${job.id}/requeue`)
+      .set({ Authorization: `Bearer ${world.tokens.dev}` }).expect(409);
+    expect(await prisma.fleetJob.findUniqueOrThrow({ where: { id: job.id } })).toEqual(expect.objectContaining({
+      state: 'FAILED', leaseEpoch: job.leaseEpoch, phaseResult: job.phaseResult,
+    }));
   });
 });
