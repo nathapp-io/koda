@@ -594,6 +594,8 @@ export interface IFleetJobRepository {
    * excluded (a finished step's upload is left to complete), as is every terminal state.
    */
   findFlowLiveJobs(flowId: string): Promise<FleetJobRecord[]>;
+  /** Missions: the mission's QUEUED, ASSIGNED and RUNNING jobs, in job-id order. */
+  findMissionLiveJobs(missionId: string): Promise<FleetJobRecord[]>;
   /** Jobs held by a runner whose lastSeenAt is before the cutoff. */
   findSilentHeldIds(runnerSeenBefore: Date): Promise<string[]>;
   /**

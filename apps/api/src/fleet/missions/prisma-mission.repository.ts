@@ -63,6 +63,9 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
     const row = await this.prisma.client.fleetMission.findUnique({ where: { id } });
     return row ? this.toDomain(row) : null;
   }
+  async setApprovalRequestId(id: string, approvalRequestId: string): Promise<MissionRecord> {
+    return this.toDomain(await this.prisma.client.fleetMission.update({ where: { id }, data: { approvalRequestId } }));
+  }
   async lockById(id: string): Promise<MissionRecord | null> {
     const rows = await this.prisma.client.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id FROM "FleetMission" WHERE id = ${id} FOR UPDATE`);
     return rows.length ? this.findById(id) : null;
@@ -110,6 +113,10 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
   }
   async addItems(items: readonly NewMissionItem[]): Promise<void> {
     await this.prisma.client.fleetMissionItem.createMany({ data: items.map((item) => ({ ...item })) });
+  }
+  async items(missionId: string): Promise<MissionItem[]> {
+    const rows = await this.prisma.client.fleetMissionItem.findMany({ where: { missionId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    return rows.map((row) => this.toItem(row));
   }
   async answerItem(missionId: string, itemId: string, input: { answer: string; answeredById: string }): Promise<boolean> {
     const { count } = await this.prisma.client.fleetMissionItem.updateMany({

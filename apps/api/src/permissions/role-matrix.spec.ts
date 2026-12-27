@@ -221,7 +221,7 @@ describe('the seeded-role allow/deny matrix', () => {
 
     for (const row of rows) {
       expect(Object.keys(row.cells)).toEqual(PERMISSION_CATALOG.map((entry) => entry.key));
-      expect(Object.keys(row.cells)).toHaveLength(291);
+      expect(Object.keys(row.cells)).toHaveLength(296);
     }
   });
 
@@ -265,6 +265,15 @@ describe('the seeded-role allow/deny matrix', () => {
       expect(matrix[role]['fleet.flow.answer'][1]).toBe(matrix[role]['fleet.flow.stop'][1]);
     }
     expect(matrix.developer['fleet.flow.answer'][0]).toBe('no-project');
+  });
+
+  it('missions: each mission key is held by exactly the roles that hold the matching flow key', () => {
+    const pairs = [['read', 'read'], ['create', 'create'], ['start', 'start'], ['steer', 'stop'], ['answer', 'answer']];
+    for (const role of SYSTEM_ROLES.map(({ key }) => key)) {
+      for (const [mission, flow] of pairs) {
+        expect([role, mission, matrix[role][`fleet.mission.${mission}`]]).toEqual([role, mission, matrix[role][`fleet.flow.${flow}`]]);
+      }
+    }
   });
 
   it('US-001 AC-6/7/8: flow project grants follow the developer and viewer role boundaries', () => {

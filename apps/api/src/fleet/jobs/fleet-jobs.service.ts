@@ -68,6 +68,8 @@ export const PROJECT_DELETED_REASON = 'project_deleted';
 export const RUNNER_DISABLED_REASON = 'runner_disabled';
 /** US-003: the cancelReason (and stateReason) of a step job a stopped flow asked to end. */
 export const FLOW_STOPPED_REASON = 'flow stopped';
+/** Missions: the cancelReason (and stateReason) of a phase job a stopped mission asked to end. */
+export const MISSION_STOPPED_REASON = 'mission stopped';
 
 /** What a project-delete quiesce did: the ids it ended, and the live events to publish after the commit. */
 export interface ProjectQuiesceResult {
@@ -469,6 +471,16 @@ export class FleetJobsService {
   }
 
   /**
+   * Missions: ends the live phase job of a stopping mission, in the caller's transaction, with the rules of
+   * `cancelForFlowStop`: whatever the job's state before its upload. Publish with `publishCancellation` after commit.
+   */
+  async cancelForMissionStop(missionId: string, actor: { type: 'USER' | 'AGENT'; id: string }, now: Date): Promise<BudgetCancelResult> {
+    const candidates = await this.repo.findMissionLiveJobs(missionId);
+    const ids = candidates.map((candidate) => candidate.id);
+    return this.cancelOwnedJobs(ids, (job) => job.missionId === missionId, MISSION_STOPPED_REASON, actor, now);
+  }
+
+  /**
    * #721: ends one step job a stopped flow's advance pass dispatched, in the caller's transaction. The stop read
    * the flow's live jobs before this job's insert committed, so it never saw it; the pass's record transaction
    * finds the flow stopped and calls this. Same rules as `cancelForFlowStop`, with the system as the actor: no
@@ -478,11 +490,16 @@ export class FleetJobsService {
     return this.cancelFlowJobs(flowId, [jobId], SYSTEM_ACTOR, now);
   }
 
-  /** The shared body of the flow-stop cancels: each job re-read under its row lock, in job-id order. */
-  private async cancelFlowJobs(
+  private cancelFlowJobs(
     flowId: string, jobIds: readonly string[], actor: TransitionActorRef, now: Date,
   ): Promise<BudgetCancelResult> {
-    const reason = FLOW_STOPPED_REASON;
+    return this.cancelOwnedJobs(jobIds, (job) => job.flowId === flowId, FLOW_STOPPED_REASON, actor, now);
+  }
+
+  /** The shared body of the flow-stop and mission-stop cancels: each job re-read under its row lock, in job-id order. */
+  private async cancelOwnedJobs(
+    jobIds: readonly string[], owns: (job: FleetJobRecord) => boolean, reason: string, actor: TransitionActorRef, now: Date,
+  ): Promise<BudgetCancelResult> {
     const result: BudgetCancelResult = { cancelled: [], requested: [], live: [], wake: [] };
     // Only a person or agent is stored as the requester; a system cancel leaves those columns empty.
     const requester = actor.type === 'USER' || actor.type === 'AGENT'
@@ -491,7 +508,7 @@ export class FleetJobsService {
     const locked = await this.lockJobs(jobIds);
     for (const jobId of jobIds) {
       const job = locked.get(jobId) ?? null;
-      if (!job || job.flowId !== flowId || job.cancelRequestedAt) continue;
+      if (!job || !owns(job) || job.cancelRequestedAt) continue;
       const unacked = job.state === FleetJobState.ASSIGNED
         && (await this.repo.findPendingCommand({ jobId: job.id, type: FleetCommandType.ASSIGN, leaseEpoch: job.leaseEpoch })) !== null;
       if (job.state === FleetJobState.QUEUED || unacked) {

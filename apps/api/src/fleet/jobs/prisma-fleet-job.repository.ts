@@ -584,6 +584,14 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     return rows.map(toJob);
   }
 
+  async findMissionLiveJobs(missionId: string): Promise<FleetJobRecord[]> {
+    const rows = await this.db.fleetJob.findMany({
+      where: { missionId, state: { in: [FleetJobState.QUEUED, FleetJobState.ASSIGNED, FleetJobState.RUNNING] } },
+      orderBy: { id: 'asc' },
+    });
+    return rows.map(toJob);
+  }
+
   async findSilentHeldIds(runnerSeenBefore: Date): Promise<string[]> {
     const rows = await this.db.fleetJob.findMany({
       where: { state: { in: [...RUNNER_HELD_STATES] }, runner: { lastSeenAt: { lt: runnerSeenBefore } } },

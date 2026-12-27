@@ -22123,6 +22123,503 @@
         ]
       }
     },
+    "/api/projects/{slug}/fleet/missions": {
+      "post": {
+        "operationId": "ProjectMissionsController_create",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMissionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Approval request for fleet.mission.create\n\nThe write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "fleet.missions.input"
+          },
+          "403": {
+            "description": "fleet.mission.create is missing"
+          },
+          "404": {
+            "description": "fleet.missions.repoNotFound"
+          },
+          "409": {
+            "description": "The repository has a live mission, has used the name, or cannot run one"
+          },
+          "422": {
+            "description": "fleet.missions.planNotFound"
+          },
+          "503": {
+            "description": "fleet.missions.planUnreadable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start a mission; it runs once its start request is approved (fleet.mission.create)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "get": {
+        "operationId": "ProjectMissionsController_list",
+        "parameters": [
+          {
+            "name": "current",
+            "required": false,
+            "in": "query",
+            "description": "Page number (1-based)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "description": "Page size",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionPageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.mission.read is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List project missions newest first (fleet.mission.read)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/fleet/missions/{id}": {
+      "get": {
+        "operationId": "ProjectMissionsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionDetailDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.mission.read is missing"
+          },
+          "404": {
+            "description": "fleet.missions.notFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a mission with its phases and items (fleet.mission.read)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/fleet/missions/{id}/pause": {
+      "post": {
+        "operationId": "ProjectMissionsController_pause",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Approval request for fleet.mission.steer\n\nThe write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.mission.steer is missing"
+          },
+          "404": {
+            "description": "fleet.missions.notFound"
+          },
+          "409": {
+            "description": "fleet.missions.state"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start no further phase; a running one finishes (fleet.mission.steer)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/fleet/missions/{id}/resume": {
+      "post": {
+        "operationId": "ProjectMissionsController_resume",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Approval request for fleet.mission.steer\n\nThe write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.mission.steer is missing"
+          },
+          "404": {
+            "description": "fleet.missions.notFound"
+          },
+          "409": {
+            "description": "fleet.missions.state"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Go on with a paused mission (fleet.mission.steer)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/fleet/missions/{id}/stop": {
+      "post": {
+        "operationId": "ProjectMissionsController_stop",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Approval request for fleet.mission.steer\n\nThe write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.mission.steer is missing"
+          },
+          "404": {
+            "description": "fleet.missions.notFound"
+          },
+          "409": {
+            "description": "fleet.missions.state"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stop a mission and cancel its live job (fleet.mission.steer)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/fleet/missions/{id}/items/{itemId}/answer": {
+      "post": {
+        "operationId": "ProjectMissionsController_answer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerMissionItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionItemDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Approval request for fleet.mission.answer\n\nThe write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "fleet.missions.input"
+          },
+          "403": {
+            "description": "Only a USER may answer, or fleet.mission.answer is missing"
+          },
+          "404": {
+            "description": "fleet.missions.notFound or fleet.missions.itemNotFound"
+          },
+          "409": {
+            "description": "fleet.missions.answered"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Answer a question or a needs-a-person item of a mission (fleet.mission.answer)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/secrets/{id}/targets": {
       "get": {
         "operationId": "ProjectCiTargetsController_list",
@@ -39169,6 +39666,416 @@
           "name",
           "level",
           "value"
+        ]
+      },
+      "CreateMissionDto": {
+        "type": "object",
+        "properties": {
+          "repoId": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
+            "description": "The mission builds the branch mission/<name>"
+          },
+          "planPath": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "A file of the default branch"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The model of the phases; native agents only"
+          },
+          "costCapUsd": {
+            "type": "number",
+            "description": "USD, at most 1000 with four decimal places"
+          },
+          "maxPhases": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50
+          },
+          "minutesPerPhase": {
+            "type": "number",
+            "minimum": 5,
+            "maximum": 240,
+            "default": 60
+          },
+          "protectedPaths": {
+            "maxItems": 50,
+            "description": "Patterns a phase may not change, added to the default list",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        },
+        "required": [
+          "repoId",
+          "name",
+          "planPath",
+          "model",
+          "costCapUsd"
+        ]
+      },
+      "MissionCreatorDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "USER",
+              "AGENT"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ]
+      },
+      "MissionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "repoId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "planPath": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "costCapUsd": {
+            "type": "string",
+            "description": "Decimal as string"
+          },
+          "spentUsd": {
+            "type": "string",
+            "description": "Decimal as string"
+          },
+          "maxPhases": {
+            "type": "number"
+          },
+          "minutesPerPhase": {
+            "type": "number"
+          },
+          "protectedPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "state": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "PAUSED",
+              "STOPPED",
+              "COMPLETED"
+            ],
+            "type": "string"
+          },
+          "stopReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "stopDetail": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/MissionCreatorDto"
+          },
+          "approvalRequestId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "repoId",
+          "name",
+          "branch",
+          "planPath",
+          "model",
+          "costCapUsd",
+          "spentUsd",
+          "maxPhases",
+          "minutesPerPhase",
+          "protectedPaths",
+          "state",
+          "createdBy"
+        ]
+      },
+      "MissionPageDto": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissionDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "current": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrev": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "records",
+          "total",
+          "current",
+          "size",
+          "hasNext",
+          "hasPrev"
+        ]
+      },
+      "MissionPhaseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "number"
+          },
+          "attempt": {
+            "type": "number"
+          },
+          "jobId": {
+            "type": "string",
+            "nullable": true
+          },
+          "outcome": {
+            "nullable": true,
+            "enum": [
+              "green",
+              "red",
+              "protected_paths",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "done",
+              "blocked",
+              "plan_complete"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true
+          },
+          "unverified": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "progressed": {
+            "type": "boolean"
+          },
+          "headSha": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "attempt",
+          "unverified",
+          "progressed"
+        ]
+      },
+      "MissionItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "phaseId": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "question",
+              "needs_person"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string",
+            "nullable": true
+          },
+          "answeredById": {
+            "type": "string",
+            "nullable": true
+          },
+          "deliveredPhase": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "phaseId",
+          "kind",
+          "text"
+        ]
+      },
+      "MissionDetailDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "repoId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "planPath": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "costCapUsd": {
+            "type": "string",
+            "description": "Decimal as string"
+          },
+          "spentUsd": {
+            "type": "string",
+            "description": "Decimal as string"
+          },
+          "maxPhases": {
+            "type": "number"
+          },
+          "minutesPerPhase": {
+            "type": "number"
+          },
+          "protectedPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "state": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "PAUSED",
+              "STOPPED",
+              "COMPLETED"
+            ],
+            "type": "string"
+          },
+          "stopReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "stopDetail": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/MissionCreatorDto"
+          },
+          "approvalRequestId": {
+            "type": "string",
+            "nullable": true
+          },
+          "phases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissionPhaseDto"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissionItemDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "repoId",
+          "name",
+          "branch",
+          "planPath",
+          "model",
+          "costCapUsd",
+          "spentUsd",
+          "maxPhases",
+          "minutesPerPhase",
+          "protectedPaths",
+          "state",
+          "createdBy",
+          "phases",
+          "items"
+        ]
+      },
+      "AnswerMissionItemDto": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string",
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "answer"
         ]
       },
       "CiTargetDto": {

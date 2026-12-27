@@ -73,6 +73,7 @@ export interface IMissionRepository {
   /** Throws ConflictAppException when the repository has a live mission or has used the name. */
   create(data: CreateMission): Promise<MissionRecord>;
   findById(id: string): Promise<MissionRecord | null>;
+  setApprovalRequestId(id: string, approvalRequestId: string): Promise<MissionRecord>;
   lockById(id: string): Promise<MissionRecord | null>;
   list(projectId: string, page: IPageOption): Promise<IPageResult<MissionRecord>>;
   /** Running missions ordered by id, starting after `afterId`. */
@@ -87,6 +88,8 @@ export interface IMissionRepository {
   /** Changes the state only from one of `from`; false when the mission was in none of them. */
   setState(id: string, from: MissionState[], to: MissionState, stop?: MissionStop): Promise<boolean>;
   addItems(items: readonly NewMissionItem[]): Promise<void>;
+  /** Oldest first. */
+  items(missionId: string): Promise<MissionItem[]>;
   /** The first answer stands; false when the item is not of this mission or already answered. */
   answerItem(missionId: string, itemId: string, input: { answer: string; answeredById: string }): Promise<boolean>;
   undeliveredAnswers(missionId: string): Promise<MissionItem[]>;

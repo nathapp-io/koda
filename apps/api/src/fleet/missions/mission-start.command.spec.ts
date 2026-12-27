@@ -1,0 +1,63 @@
+import { runWithActionContext } from '../../action-context/action-context';
+import type { MissionRecord, MissionState } from './domain/mission.domain';
+import { MissionStartCommand, type MissionStartInput } from './mission-start.command';
+
+const INPUT: MissionStartInput = {
+  missionId: 'm1', repository: 'acme/app', branch: 'mission/demo', planPath: 'docs/plan.md', model: 'provider/model',
+  costCapUsd: '20.0000', maxPhases: 50, minutesPerPhase: 60, protectedPaths: ['.gitlab/**'],
+  gatesRunOnRunnerHostOutsideSandbox: true, onePhaseCanOvershootCostCap: true,
+};
+
+function harness(state: MissionState = 'PENDING', approvalRequestId = 'ask-1') {
+  let mission = { id: 'm1', projectId: 'p1', state, approvalRequestId, stopReason: null as string | null } as MissionRecord;
+  const store = {
+    findById: vi.fn(async () => mission),
+    lockById: vi.fn(async () => mission),
+    setState: vi.fn(async (_id: string, from: MissionState[], to: MissionState, stop?: { reason: string }) => {
+      if (!from.includes(mission.state)) return false;
+      mission = { ...mission, state: to, stopReason: stop?.reason ?? null };
+      return true;
+    }),
+  };
+  const audit = { record: vi.fn(async () => undefined) };
+  const activity = { record: vi.fn(async () => undefined) };
+  const command = new MissionStartCommand(store as never, audit as never, activity as never);
+  const inApproval = <T>(fn: () => Promise<T>) => runWithActionContext({
+    actor: { type: 'USER', id: 'boss' }, origin: 'rest', correlationId: 'c1',
+    approval: { requiredMode: 'human', satisfiedBy: 'human', requestId: 'ask-1', approverId: 'boss', approverType: 'USER' },
+  } as never, fn);
+  return { command, store, audit, activity, inApproval, mission: () => mission };
+}
+
+describe('MissionStartCommand', () => {
+  it('approve moves PENDING to RUNNING once', async () => {
+    const h = harness();
+    expect(await h.inApproval(() => h.command.execute(INPUT))).toEqual({ applied: true });
+    expect(h.mission().state).toBe('RUNNING');
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ key: 'fleet.mission.start', resourceId: 'm1' }));
+    expect(h.activity.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'mission.approved', actorId: 'boss' }));
+    expect(await h.inApproval(() => h.command.execute(INPUT))).toEqual({ applied: false });
+    expect(h.audit.record).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a mission that waits on another request', async () => {
+    const h = harness('PENDING', 'other');
+    expect(await h.inApproval(() => h.command.execute(INPUT))).toEqual({ applied: false });
+    expect(h.mission().state).toBe('PENDING');
+  });
+
+  it('reject stops with approval_rejected', async () => {
+    const h = harness();
+    await h.inApproval(() => h.command.onReject(INPUT));
+    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'approval_rejected' });
+    expect(h.activity.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'mission.stopped' }));
+  });
+
+  it('accepts its own output and refuses anything else', () => {
+    const h = harness();
+    expect(h.command.parse(h.command.parse(INPUT))).toEqual(INPUT);
+    for (const bad of [null, {}, { ...INPUT, missionId: '' }, { ...INPUT, protectedPaths: 'x' }, { ...INPUT, maxPhases: '5' }]) {
+      expect(() => h.command.parse(bad)).toThrow('invalid fleet mission start input');
+    }
+  });
+});

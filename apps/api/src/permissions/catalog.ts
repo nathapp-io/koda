@@ -70,6 +70,8 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'member.remove',
   'fleet.job.shell.escalate',
   'fleet.budget.override',
+  // missions: raised by the system for the creator, so no route or tool declares it, as `fleet.budget.override`.
+  'fleet.mission.start',
   // mock-workspace-threads declared `mock.workspace.read`, `comment` and `manage` on the workspace mock routes and
   // `mock.workspace.create` on the mock tools of a workspace thread, so they left this list.
   // mock-approval-manage declared `mock.approve` on the approval routes, so it left this list.
@@ -224,6 +226,12 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'fleet.flow.start': 'project',
   'fleet.flow.stop': 'project',
   'fleet.flow.answer': 'project',
+  // missions: the same split as flows; `steer` pauses, resumes and stops.
+  'fleet.mission.read': 'project',
+  'fleet.mission.create': 'project',
+  'fleet.mission.start': 'project',
+  'fleet.mission.steer': 'project',
+  'fleet.mission.answer': 'project',
   'fleet.thread.preapprove': 'project',
   'system.flow.respec': 'any',
   'system.flow.advance': 'any',
@@ -565,6 +573,7 @@ export const SPEND_AND_ACCOUNT_WRITE_KEYS: ReadonlySet<string> = new Set([
 function classifyRisk(key: string): PermissionRisk {
   if (key === 'fleet.thread.preapprove') return 'critical';
   if (key === 'fleet.flow.start') return 'critical';
+  if (key === 'fleet.mission.start') return 'critical';
   if (ROLE_GRANT_KEYS.has(key) || key.startsWith('role.') || key.startsWith('approval.policy.')) return 'critical';
   if (SPEND_AND_ACCOUNT_WRITE_KEYS.has(key)) return 'high';
   if (isReadKey(key)) return 'low';

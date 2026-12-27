@@ -22,6 +22,7 @@ export const FLEET_ENTITY_TYPES = [
   'provider_credential',
   'flow',
   'secret',
+  'mission',
 ] as const;
 
 export type FleetEntityType = (typeof FLEET_ENTITY_TYPES)[number];

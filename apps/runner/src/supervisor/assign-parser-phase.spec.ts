@@ -72,6 +72,12 @@ describe('parseAssign PHASE', () => {
     ['a protected pattern that starts with a wildcard', { protectedPaths: ['**/config.json'] }],
     ['a protected pattern whose first segment holds one', { protectedPaths: ['.nax*/config.json'] }],
     ['a protected pattern with a leading slash', { protectedPaths: ['/ci.yml'] }],
+    // The API's start refuses the same patterns (protected-paths.spec.ts).
+    ['a protected pattern with a parent segment', { protectedPaths: ['deploy/../ci.yml'] }],
+    ['a protected pattern that starts with a parent segment', { protectedPaths: ['../ci.yml'] }],
+    ['a protected pattern with a backslash', { protectedPaths: ['deploy\\ci.yml'] }],
+    ['a protected pattern with a control character', { protectedPaths: ['deploy/ci\n.yml'] }],
+    ['a protected pattern with pathspec magic', { protectedPaths: [':(exclude)deploy'] }],
     ['too many protected paths', { protectedPaths: Array.from({ length: 257 }, (_, i) => `p${i}`) }],
   ])('refuses %s', (_label, over) => {
     expect(parse({}, { ...PHASE, ...over })).toEqual(REFUSED);
