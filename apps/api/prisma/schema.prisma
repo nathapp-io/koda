@@ -269,6 +269,7 @@ model Project {
   fleetJobs          FleetJob[]
   fleetPrRulings     FleetPrRuling[]
   fleetFlows         FleetFlow[]
+  fleetMissions      FleetMission[]
   jobSchedules       JobSchedule[]
   chatThreads        ChatThread[]
   notifications      Notification[]
@@ -1133,6 +1134,7 @@ model FleetRepo {
   providerCredentials ProviderCredential[]
   secrets             Secret[]
   fleetFlows          FleetFlow[]
+  fleetMissions       FleetMission[]
   ruleOverride       FleetRepoRuleOverride?
   gitlabCredential   FleetRepoGitlabCredential?
   vcsConnection      VcsConnection?
@@ -1534,6 +1536,7 @@ model FleetJob {
   assistantToolCalls  AssistantToolCall[]
   runOutcomes         FleetRunOutcome[]
   rulings             FleetPrRuling[]
+  missionPhase        FleetMissionPhase?
 
   @@index([state])
   @@index([runnerId, state])
@@ -2766,4 +2769,77 @@ model PasskeyChallenge {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+/// A plan built phase after phase on a branch. A repository holds one live mission: the partial
+/// unique index "FleetMission_live_repo_key" (migration only) covers PENDING, RUNNING and PAUSED.
+model FleetMission {
+  id                String   @id @default(cuid())
+  projectId         String
+  repoId            String
+  name              String
+  branch            String
+  planPath          String
+  model             String
+  costCapUsd        Decimal  @db.Decimal(12, 4)
+  spentUsd          Decimal  @default(0) @db.Decimal(12, 4)
+  maxPhases         Int      @default(50)
+  phaseTimeoutSec   Int      @default(3600)
+  protectedPaths    String[]
+  state             String   @default("PENDING") // PENDING | RUNNING | PAUSED | STOPPED | COMPLETED
+  stopReason        String?
+  stopDetail        String?
+  createdByType     String // USER | AGENT
+  createdById       String
+  approvalRequestId String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  project Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  repo    FleetRepo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  phases  FleetMissionPhase[]
+  items   FleetMissionItem[]
+
+  @@unique([repoId, name])
+  @@index([projectId, createdAt])
+  @@index([state, id])
+}
+
+model FleetMissionPhase {
+  id         String   @id @default(cuid())
+  missionId  String
+  number     Int
+  attempt    Int
+  jobId      String?  @unique
+  outcome    String? // green | red | protected_paths | failed; null until the phase has finished
+  status     String? // done | blocked | plan_complete
+  summary    String?
+  unverified String[]
+  progressed Boolean  @default(false)
+  headSha    String?
+  createdAt  DateTime @default(now())
+
+  mission FleetMission       @relation(fields: [missionId], references: [id], onDelete: Cascade)
+  job     FleetJob?          @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  items   FleetMissionItem[]
+
+  @@unique([missionId, number, attempt])
+}
+
+model FleetMissionItem {
+  id              String   @id @default(cuid())
+  missionId       String
+  phaseId         String
+  kind            String // question | needs_person
+  text            String
+  answer          String?
+  answeredById    String?
+  deliveredPhase  Int?
+  createdAt       DateTime @default(now())
+
+  mission FleetMission      @relation(fields: [missionId], references: [id], onDelete: Cascade)
+  phase   FleetMissionPhase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+
+  @@index([missionId, createdAt])
+  @@index([phaseId])
 }

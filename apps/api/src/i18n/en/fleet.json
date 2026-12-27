@@ -174,5 +174,9 @@
       "refused:budget_paused": "koda: {command} not started — the budget for this repository or project is paused.",
       "failed:dispatch": "koda: {command} could not be started due to a dispatch error."
     }
+  },
+  "missions": {
+    "liveExists": { "409": "This repository already has a live mission" },
+    "nameTaken": { "409": "A mission with this name already exists in this repository" }
   }
 }
