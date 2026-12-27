@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { StateEventPayload } from '@nathapp/fleet-protocol';
-import { PhaseStepError } from '../executor/phase-job/gate-step';
+import { PhaseStepError } from '../executor/phase-job/phase-step-error';
 import { Journal } from '../journal/journal';
 import { createMemoryLogger } from '../logger';
 import { assignFor } from '../../test/helpers/assign';

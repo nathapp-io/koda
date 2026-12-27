@@ -70,6 +70,12 @@ describe('runnerPrivatePaths', () => {
     expect((await stat(join(w.home, 'thread-records'))).mode & 0o777).toBe(0o700);
   });
 
+  test.each(['workspace', ''])('the mirrors of PHASE jobs are private, with the workspace at "%s"', async (folder) => {
+    const w = await world();
+    await mkdir(join(w.home, '.phase-mirrors'));
+    expect(await w.list({ workspaceRoot: join(w.home, folder) })).toContain(join(w.home, '.phase-mirrors'));
+  });
+
   test('the list is as long with 2000 threads as with 5', async () => {
     const lengths: number[] = [];
     for (const count of [5, 2000]) {

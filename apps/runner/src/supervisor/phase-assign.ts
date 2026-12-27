@@ -7,6 +7,8 @@ export const PHASE_TASK_MAX_CHARS = 262_144;
 const PHASE_PROTECTED_MAX_ENTRIES = 256;
 const PHASE_PROTECTED_MAX_CHARS = 512;
 const BRANCH_MAX_CHARS = 255;
+/** A protected pattern starts with a folder or file name, so there is a place to look for it. */
+const FIXED_FIRST_SEGMENT = /^[^/*?[\\{]+(\/|$)/;
 /** Native agents only (missions design). */
 const EXTERNAL_MODEL_PREFIX = 'acp:';
 
@@ -29,6 +31,6 @@ export function cleanPhaseAssign(raw: unknown): PhaseAssign | null {
   if (typeof task !== 'string' || task.trim() === '' || task.length > PHASE_TASK_MAX_CHARS || task.includes('\u0000')) return null;
   if (!nativeModel(model)) return null;
   if (!Array.isArray(protectedPaths) || protectedPaths.length > PHASE_PROTECTED_MAX_ENTRIES
-    || !protectedPaths.every((path) => plain(path, PHASE_PROTECTED_MAX_CHARS))) return null;
+    || !protectedPaths.every((path) => plain(path, PHASE_PROTECTED_MAX_CHARS) && FIXED_FIRST_SEGMENT.test(path))) return null;
   return { branch, missionName, number, task, model, timeoutSec, protectedPaths: [...(protectedPaths as string[])] };
 }

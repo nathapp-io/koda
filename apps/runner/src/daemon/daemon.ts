@@ -27,6 +27,7 @@ import { assertMinGitVersion, createGit, type Git } from '../executor/git';
 import type { JobExecutor } from '../executor/job-executor';
 import { sweepOrphanProfiles, readProfileMaskedNames } from '../executor/job-profile';
 import { runnerPrivatePaths } from '../executor/private-paths';
+import { PHASE_MIRRORS_DIR } from '../executor/phase-job/phase-mirror';
 import { newBootId, type RunnerIdentityFile } from '../identity/identity-store';
 import { Journal } from '../journal/journal';
 import { createConsoleLogger, type Logger } from '../logger';
@@ -496,6 +497,7 @@ async function startOwnedDaemon(
     git, log, nowMs: () => now().getTime(), sleep, credentials: broker, approvals, jobCheck, rulesCheck, privatePaths, capabilities: () => reporter.latest(),
     // review-1118 US-001: test-only; unset in production, where a job clones over https only.
     allowLocalCloneUrls: options.allowLocalCloneUrls === true,
+    phaseMirrorRoot: join(home.dir, PHASE_MIRRORS_DIR),
   });
   const uploader: BundleUploader = {
     upload: (job, file, rebuild) => uploadWithRetry({

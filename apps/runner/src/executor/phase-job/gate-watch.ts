@@ -3,7 +3,7 @@ import { errorMessage } from '../../errors';
 import type { JobRow } from '../../journal/types';
 import { readAgentResult } from '../agent-job/agent-result';
 import type { JobExecutor, SpawnHandle, SpawnOptions } from '../job-executor';
-import { PhaseStepError } from './gate-step';
+import { PhaseStepError } from './phase-step-error';
 import { GATE_TIMEOUT_MS } from './gates';
 import type { LeftoverOutcome } from './leftover-processes';
 

@@ -69,6 +69,9 @@ describe('parseAssign PHASE', () => {
     ['a timeout over a day', { timeoutSec: 86_401 }],
     ['protected paths that are no list', { protectedPaths: 'x' }],
     ['an empty protected path', { protectedPaths: [''] }],
+    ['a protected pattern that starts with a wildcard', { protectedPaths: ['**/config.json'] }],
+    ['a protected pattern whose first segment holds one', { protectedPaths: ['.nax*/config.json'] }],
+    ['a protected pattern with a leading slash', { protectedPaths: ['/ci.yml'] }],
     ['too many protected paths', { protectedPaths: Array.from({ length: 257 }, (_, i) => `p${i}`) }],
   ])('refuses %s', (_label, over) => {
     expect(parse({}, { ...PHASE, ...over })).toEqual(REFUSED);

@@ -23,7 +23,7 @@ async function kindOf(path: string): Promise<'absent' | 'folder' | 'other'> {
 }
 
 /** The text of a regular file, or null when there is none. A link is refused, and nothing here follows one. */
-async function textOf(path: string): Promise<string | null> {
+export async function textOf(path: string): Promise<string | null> {
   let file;
   try {
     file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);

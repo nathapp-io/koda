@@ -9,6 +9,7 @@ import type { SpawnNaxOptions } from '../nax-process';
 import { gateStartedAt, hasGateStep, recordGateExit, startGateStep, type GateStepInput } from './gate-step';
 import { readGitSettings } from './git-settings';
 import { readPhaseState, writePhaseState } from './phase-state';
+import { preparePhaseStart } from './phase-start';
 
 const tmp = makeTempDirs();
 beforeAll(() => isolateGit());
@@ -34,10 +35,19 @@ async function world(options: { patterns?: string[]; files?: Record<string, stri
   await sh(repoDir, 'add', '-A');
   await sh(repoDir, 'commit', '-q', '-m', 'seed');
   const startSha = await sh(repoDir, 'rev-parse', 'HEAD');
+  const origin = join(base, 'origin.git');
+  await sh(repoDir, 'branch', 'main');
+  await sh(base, 'clone', '-q', '--bare', '--no-local', repoDir, origin);
+  const mirrorDir = join(base, 'mirror');
+  expect(await preparePhaseStart({
+    mirror: { git: createGit(), dir: mirrorDir, repoDir }, cloneUrl: `file://${origin}`, defaultBranch: 'main', branch: 'mission/demo',
+    credentialHelper: null, allowLocalCloneUrls: true, startSha, defaultSha: startSha,
+    identity: { name: 'phase-bot', email: 'phase-bot@koda.test' }, patterns: options.patterns ?? [],
+  })).toBeNull();
   await writePhaseState(jobDir, { startSha, defaultSha: startSha, mergeConflict: false, ...await readGitSettings(repoDir) });
   const spawned: { argv: readonly string[]; options: SpawnNaxOptions; status: string }[] = [];
   const input: GateStepInput = {
-    git: createGit(), repoDir, jobDir, naxCommand: ['nax'], env: { PATH: '/bin' }, nowMs: () => 5_000,
+    git: createGit(), repoDir, jobDir, mirrorDir, naxCommand: ['nax'], env: { PATH: '/bin' }, nowMs: () => 5_000,
     assign: assignFor('PHASE', {
       gitIdentity: { name: 'phase-bot', email: 'phase-bot@koda.test' },
       phase: { branch: 'mission/demo', missionName: 'demo', number: 3, task: 't', model: 'p/m', timeoutSec: 900, protectedPaths: options.patterns ?? ['.github/workflows/**', '.nax/config.json', '.nax/mono/**/config.json'] },
@@ -48,7 +58,7 @@ async function world(options: { patterns?: string[]; files?: Record<string, stri
       return { pid: 4444, pgid: 4444 };
     },
   };
-  return { repoDir, jobDir, startSha, spawned, input };
+  return { base, origin, mirrorDir, repoDir, jobDir, startSha, spawned, input };
 }
 
 describe('startGateStep', () => {

@@ -59,7 +59,7 @@ async function world(options: { files?: Record<string, string>; conflict?: boole
   };
   const ex = new HostExecutor({ privatePaths: async () => [PRIVATE_PATH],
     config: { workspaceRoot, naxCommand: ['nax'], naxHome }, git: createGit(), log: createMemoryLogger(), nowMs: () => Date.now(), credentials,
-    approvals: NO_APPROVALS, allowLocalCloneUrls: true,
+    approvals: NO_APPROVALS, allowLocalCloneUrls: true, phaseMirrorRoot: join(base, 'mirrors'),
     processInfo: { start: async () => null, command: async () => options.command?.(join(workspaceRoot, 'acme', 'app')) ?? null },
     spawnNax: (argv, spawnOptions) => { sockets.push('spawn'); calls.push({ argv, options: spawnOptions }); return HANDLE; },
   });

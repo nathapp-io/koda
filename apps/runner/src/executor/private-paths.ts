@@ -2,6 +2,7 @@ import { mkdir, readdir, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { RunnerFolders } from '../config/runner-config';
 import { neighbourPaths } from './neighbour-config';
+import { PHASE_MIRRORS_DIR } from './phase-job/phase-mirror';
 import { THREADS_DIR, THREAD_RECORDS_DIR, isMovedRecordName, isThreadRecordName, threadRecordsRoot } from '../thread/thread-paths';
 
 /**
@@ -53,7 +54,7 @@ const openFolders = (home: string): Promise<string[]> =>
   Promise.all(OPEN_FOLDERS.map(async (name) => (await realOrNull(join(home, name))) ?? join(home, name)));
 
 /** Folders of a home that are private even where its folders are otherwise clones. */
-const PRIVATE_FOLDERS: readonly string[] = ['private', THREAD_RECORDS_DIR];
+const PRIVATE_FOLDERS: readonly string[] = ['private', THREAD_RECORDS_DIR, PHASE_MIRRORS_DIR];
 
 /** Records still inside a thread folder, where an older layout kept them: the folder itself stays readable. */
 async function unmovedRecords(home: string, kept: readonly string[]): Promise<string[]> {
