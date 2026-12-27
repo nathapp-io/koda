@@ -8,7 +8,7 @@ import { HostExecutor } from '../../src/executor/host-executor';
 import type { SpawnHandle } from '../../src/executor/job-executor';
 import { jobProfilePath } from '../../src/executor/job-profile';
 import type { SpawnNaxOptions } from '../../src/executor/nax-process';
-import { PHASE_AGENT, repoPhaseAgentRefusal, writePhaseAgent } from '../../src/executor/phase-job/phase-agent';
+import { PHASE_AGENT, writePhaseAgent } from '../../src/executor/phase-job/phase-agent';
 import { readPhaseState, writePhaseState, type PhaseState } from '../../src/executor/phase-job/phase-state';
 import { Journal } from '../../src/journal/journal';
 import type { JobRow } from '../../src/journal/types';
@@ -24,9 +24,8 @@ afterAll(() => tmp.cleanup());
 
 const HANDLE: SpawnHandle = { pid: 4242, pgid: 4242 };
 const BRANCH = 'mission/demo';
-const RESERVED = 'reserved nax agent name in the repository';
+const PRIVATE_PATH = '/runner-home/identity.json';
 const MERGE_FIRST = 'First merge `origin/main` into this branch and resolve the conflicts.';
-const agentFile = (name: string) => `---\nname: ${name}\ndescription: A repository agent.\n---\nbody\n`;
 
 async function world(options: { files?: Record<string, string>; conflict?: boolean } = {}) {
   const base = await tmp.make('phase-ex');
@@ -51,7 +50,7 @@ async function world(options: { files?: Record<string, string>; conflict?: boole
     release: async () => undefined,
     jobVariables: async (job) => { asked.push(job.jobId); return { ok: true, variables: { APP_SETTING: 'value' } }; },
   };
-  const ex = new HostExecutor({ privatePaths: async () => [],
+  const ex = new HostExecutor({ privatePaths: async () => [PRIVATE_PATH],
     config: { workspaceRoot, naxCommand: ['nax'], naxHome }, git: createGit(), log: createMemoryLogger(), nowMs: () => Date.now(), credentials,
     approvals: NO_APPROVALS, allowLocalCloneUrls: true,
     spawnNax: (argv, spawnOptions) => { calls.push({ argv, options: spawnOptions }); return HANDLE; },
@@ -82,16 +81,15 @@ describe('HostExecutor PHASE prepare', () => {
     expect((await readPhaseState(w.row.jobDir))?.gitConfig).toContain('name = phase-bot');
   });
 
-  test('refuses a repository with an agent of the reserved name, whatever its file is called', async () => {
-    const w = await world({ files: { '.claude/agents/helper.md': agentFile(PHASE_AGENT) } });
-    expect(await w.ex.prepare(w.row)).toEqual({ ok: false, reason: RESERVED });
-  });
-
-  test('forces the sandbox in the job profile', async () => {
+  test('the job profile forces the sandbox, denies the private paths and loads nothing from .claude', async () => {
     const w = await world();
     await w.ex.prepare(w.row);
-    const profile = JSON.parse(await readFile(jobProfilePath(w.naxHome, 'cjob1'), 'utf8')) as { execution: { sandbox: { enabled?: boolean } } };
+    const profile = JSON.parse(await readFile(jobProfilePath(w.naxHome, 'cjob1'), 'utf8')) as {
+      resources?: unknown; execution: { sandbox: { enabled?: boolean; filesystem: { denyRead: string[] } } };
+    };
     expect(profile.execution.sandbox.enabled).toBe(true);
+    expect(profile.execution.sandbox.filesystem.denyRead).toContain(PRIVATE_PATH);
+    expect(profile.resources).toEqual({ claudeCode: false });
   });
 });
 
@@ -118,14 +116,6 @@ describe('HostExecutor PHASE spawn', () => {
     await w.ex.prepare(w.row);
     await w.ex.spawn(w.row);
     expect(await readFile(w.taskPath, 'utf8')).toBe(`${MERGE_FIRST}\n\nBuild the next step.`);
-  });
-
-  test('an agent of the reserved name that appeared after prepare stops the start', async () => {
-    const w = await world();
-    await w.ex.prepare(w.row);
-    await put(join(w.repoDir, '.claude', 'agents', 'late.md'), agentFile(PHASE_AGENT));
-    await expect(w.ex.spawn(w.row)).rejects.toThrow(RESERVED);
-    expect(w.calls).toEqual([]);
   });
 
   test('no start without the phase state', async () => {
@@ -166,28 +156,6 @@ describe('writePhaseAgent', () => {
     await Promise.all(Array.from({ length: 20 }, () => writePhaseAgent(home)));
     expect(await readdir(join(home, 'agents'))).toEqual(['koda-job-phase.md']);
     expect(await readFile(join(home, 'agents', 'koda-job-phase.md'), 'utf8')).toBe(expected);
-  });
-});
-
-describe('repoPhaseAgentRefusal', () => {
-  test.each([
-    ['quoted', `---\nname: "${PHASE_AGENT}"\ndescription: d\n---\n`],
-    ['with CRLF', `---\r\nname: ${PHASE_AGENT}\r\ndescription: d\r\n---\r\n`],
-    ['with frontmatter YAML cannot parse', `---\nname: ${PHASE_AGENT}\ndescription: [unclosed\n---\n`],
-    ['on the last of two name lines YAML cannot parse', `---\nname: other\nname: ${PHASE_AGENT}\ndescription: [unclosed\n---\n`],
-  ])('refuses the name %s', async (_label, content) => {
-    const repo = await tmp.make('agents');
-    await put(join(repo, '.claude', 'agents', 'a.md'), content);
-    expect(await repoPhaseAgentRefusal(repo)).toBe(RESERVED);
-  });
-
-  test('passes a repository without agents, with other agents, or with the name only in a body', async () => {
-    const repo = await tmp.make('agents-ok');
-    expect(await repoPhaseAgentRefusal(repo)).toBeNull();
-    await put(join(repo, '.claude', 'agents', 'other.md'), agentFile('reviewer'));
-    await put(join(repo, '.claude', 'agents', 'note.md'), `no frontmatter\nname: ${PHASE_AGENT}\n`);
-    await put(join(repo, '.claude', 'agents', 'body.md'), `${agentFile('writer')}name: ${PHASE_AGENT}\n`);
-    expect(await repoPhaseAgentRefusal(repo)).toBeNull();
   });
 });
 

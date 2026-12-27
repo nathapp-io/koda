@@ -52,6 +52,13 @@ const contextOverlay = (context?: JobProfileContext): Record<string, unknown> =>
  */
 const publishOverlay = (publishPr?: boolean): Record<string, unknown> => publishPr === true ? { workflow: { publish: 'pr' } } : {};
 
+/**
+ * A mission phase takes nothing from `.claude`: nax lets a repository's agents shadow the machine's by name, so the
+ * repository could otherwise give the phase its own prompt and tools. Profiles deep-merge after the repo config, so
+ * this wins over a repository that turns it on.
+ */
+const claudeCodeOverlay = (claudeCode?: false): Record<string, unknown> => claudeCode === false ? { resources: { claudeCode } } : {};
+
 /** What a job's profile holds beside where it writes and what it may cost. */
 export interface JobProfileOptions {
   /**
@@ -67,6 +74,8 @@ export interface JobProfileOptions {
   readonly modelAliases?: Readonly<Record<string, string>>;
   readonly context?: JobProfileContext;
   readonly publishPr?: boolean;
+  /** `false` keeps nax from loading anything of Claude Code's; unset leaves the repository's own setting. */
+  readonly claudeCode?: false;
   /** Forces the sandbox on. */
   readonly sandbox?: boolean;
 }
@@ -83,7 +92,7 @@ export interface WriteJobProfileOptions extends JobProfileOptions {
  * than replacing it, and an older nax ignores it.
  */
 export function jobProfileContent(outputDir: string, projectName: string, relay: RelayOverlay | undefined, botCostLimitUsd: number | undefined, options: JobProfileOptions): Record<string, unknown> {
-  const { denyRead, allowWrite, modelAliases, context, publishPr, sandbox } = options;
+  const { denyRead, allowWrite, modelAliases, context, publishPr, claudeCode, sandbox } = options;
   const bot = botCostLimitUsd === undefined ? {} : { bot: { costLimit: botCostLimitUsd } };
   // fleet-agent-job US-008: a flow passes `model: 'reviewer'` with `modelAliases: { reviewer: 'acp:claude' }`; nax
   // resolves the alias in this profile. An absent or empty map adds no key, so every other job's profile is unchanged.
@@ -93,7 +102,7 @@ export function jobProfileContent(outputDir: string, projectName: string, relay:
     ...(relay === undefined ? {} : { bashApproval: relay.bashMode, approvalTimeout: relay.approvalTimeoutSec * 1000 }),
   };
   const quality = { extraStripEnvVars: [PROVIDER_CRED_SOCKET_ENV] };
-  const profile = { outputDir, name: projectName, quality, ...bot, ...agent, ...contextOverlay(context), ...publishOverlay(publishPr), execution };
+  const profile = { outputDir, name: projectName, quality, ...bot, ...agent, ...contextOverlay(context), ...publishOverlay(publishPr), ...claudeCodeOverlay(claudeCode), execution };
   if (!relay) return profile;
   return {
     ...profile,

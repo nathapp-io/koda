@@ -59,6 +59,8 @@ export async function preparePhaseCheckout(input: PhaseCheckoutInput): Promise<P
   const origin = `refs/remotes/origin/${branch}`;
   const pushed = (await git.run(['show-ref', '--verify', '--quiet', origin], { cwd: repoDir })).code === 0;
   await git.ok(['checkout', '--no-track', '-B', branch, pushed ? origin : base.sha], { cwd: repoDir });
+  // What the previous HEAD ignored is untracked here, and the agent would commit it. No `-x`, as in cleanWorkspace.
+  await git.ok(['clean', '-ffd'], { cwd: repoDir });
   const mergeConflict = await mergeDefault(input, branch, base.sha);
   return { ok: true, startSha: await head(git, repoDir), defaultSha: base.sha, mergeConflict };
 }

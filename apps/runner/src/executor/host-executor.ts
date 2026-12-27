@@ -39,7 +39,7 @@ import { deleteJobProfile, jobProfileName, projectNameFor, readProfileAllowWrite
 import { composeNaxEnv } from './nax-env';
 import { buildFixArgv, buildNaxArgv, isProcessAlive, signalGroup, spawnNax, type SpawnNaxOptions } from './nax-process';
 import { PS_PROCESS_INFO, reapNaxPids, type ProcessInfo } from './pid-registry';
-import { repoPhaseAgentRefusal, writePhaseAgent } from './phase-job/phase-agent';
+import { writePhaseAgent } from './phase-job/phase-agent';
 import { preparePhaseCheckout } from './phase-job/phase-checkout';
 import { PHASE_STATE_FILE, readPhaseState, writePhaseState } from './phase-job/phase-state';
 import { commitAndPushPlan, stashPlanOutputs } from './plan-commit';
@@ -184,11 +184,12 @@ export class HostExecutor implements JobExecutor {
       // deep-merges after the repo config, so this key wins whatever the repo's own `workflow.publish` says.
       const publishPr = assign.command === 'RUN' && assign.handoff !== undefined;
       const forceSandbox = requiresSandbox(assign.command);
+      const claudeCode = assign.command === 'PHASE' ? false as const : undefined;
       const privatePaths = await this.deps.privatePaths();
       const denyRead = withPrivatePaths(verdict.denyRead ?? [], privatePaths);
       const written = verdict.allowWrite ?? [];   // judged whole by the rules check below
       const allowWrite = writesBesideClone(written);   // what the profile holds, and nax uses
-      await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), { denyRead, allowWrite, relay, botCostLimitUsd, modelAliases, context: ruleContext, publishPr, sandbox: forceSandbox });
+      await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), { denyRead, allowWrite, relay, botCostLimitUsd, modelAliases, context: ruleContext, publishPr, claudeCode, sandbox: forceSandbox });
       const unapplied = await this.unappliedRules(job, repoDir, { denyRead: privatePaths, sandbox: forceSandbox, guard: this.writeGuard(privatePaths), written }, cancelled);
       if (cancelled()) return CANCELLED;
       return unapplied === null ? { ok: true, branch: checkout.branch } : { ok: false, reason: unapplied };
@@ -201,8 +202,6 @@ export class HostExecutor implements JobExecutor {
   private async checkoutPhase(job: JobRow, repoDir: string, jobDir: string): Promise<{ ok: true; branch: string } | { ok: false; reason: string }> {
     const checkout = await preparePhaseCheckout({ git: this.deps.git, repoDir, assign: job.assign });
     if (!checkout.ok) return checkout;
-    const refusal = await repoPhaseAgentRefusal(repoDir);
-    if (refusal !== null) return { ok: false, reason: refusal };
     const { startSha, defaultSha, mergeConflict } = checkout;
     const gitConfig = await readFile(join(repoDir, '.git', 'config'), 'utf8');
     await writePhaseState(jobDir, { startSha, defaultSha, mergeConflict, gitConfig });
@@ -219,11 +218,9 @@ export class HostExecutor implements JobExecutor {
   }
 
   /** The task text of the two `nax agents run` jobs, or undefined for every other. A PHASE's agent file goes with it. */
-  private async agentTaskOf(job: JobRow, repoDir: string, jobDir: string): Promise<string | undefined> {
+  private async agentTaskOf(job: JobRow, jobDir: string): Promise<string | undefined> {
     if (job.command === 'AGENT') return job.assign.agent?.task;
     if (job.command !== 'PHASE') return undefined;
-    const refusal = await repoPhaseAgentRefusal(repoDir);   // the clone may have changed since prepare
-    if (refusal !== null) throw new Error(refusal);
     const task = await this.phaseTask(job, jobDir);
     await writePhaseAgent(this.deps.config.naxHome);
     return task;
@@ -266,7 +263,7 @@ export class HostExecutor implements JobExecutor {
     const masks = await this.decideMasks(job, repoDir, masked, spawnOptions);
     // fleet-agent-job US-008: an AGENT or PHASE job's task goes on a 0600 file, never in argv (it is up to 16 KiB and would be
     // visible in the process list). A write that fails rejects the spawn before anything is started or written.
-    const task = await this.agentTaskOf(job, repoDir, jobDir);
+    const task = await this.agentTaskOf(job, jobDir);
     const agentTaskPath = task === undefined ? undefined : await writeAgentTask(jobDir, task);
     const reviewJob = job.command === 'REVIEW' || job.command === 'FIX';
     const decisions = reviewJob ? job.assign.review?.decisions : undefined;

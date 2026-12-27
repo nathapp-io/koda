@@ -110,6 +110,37 @@ describe('preparePhaseCheckout', () => {
     expect(await readFile(join(repoDir, 'shared.txt'), 'utf8')).toBe('mission\n');
   });
 
+  /** A previous HEAD that ignores `stale.log`, which `clean` therefore kept, and one plain untracked file. */
+  async function leaveBehind(repoDir: string): Promise<void> {
+    await sh(repoDir, 'checkout', '-q', '-b', 'earlier');
+    await Bun.write(join(repoDir, '.gitignore'), 'stale.log\n');
+    await sh(repoDir, 'add', '-A');
+    await sh(repoDir, 'commit', '-q', '-m', 'ignore stale.log');
+    await Bun.write(join(repoDir, 'stale.log'), 'from an earlier job\n');
+    await Bun.write(join(repoDir, 'untracked.txt'), 'from an earlier job\n');
+  }
+  const exists = (path: string) => stat(path).then(() => true, () => false);
+
+  test('leftovers of an earlier HEAD, untracked or ignored there, are gone from the mission branch', async () => {
+    const { repoDir } = await setup(withMission);
+    await leaveBehind(repoDir);
+    okOf(await run(repoDir));
+    expect(await exists(join(repoDir, 'stale.log'))).toBe(false);
+    expect(await exists(join(repoDir, 'untracked.txt'))).toBe(false);
+    expect(await sh(repoDir, 'status', '--porcelain')).toBe('');
+  });
+
+  test('a conflict is undone to a clean tree with both kinds of leftover present', async () => {
+    const { repoDir, base, origin, fetch } = await setup({ branches: [{ name: BRANCH, files: { 'shared.txt': 'mission\n' } }] });
+    await pushCommit(base, origin.url, 'main', 'shared.txt', 'main\n');
+    await fetch();
+    await leaveBehind(repoDir);
+    expect(okOf(await run(repoDir)).mergeConflict).toBe(true);
+    expect(await exists(join(repoDir, 'stale.log'))).toBe(false);
+    expect(await exists(join(repoDir, 'untracked.txt'))).toBe(false);
+    expect(await sh(repoDir, 'status', '--porcelain')).toBe('');
+  });
+
   test.each([
     ['a branch outside mission/', { branch: 'feat/demo' }],
     ['the default branch', { branch: 'main' }],

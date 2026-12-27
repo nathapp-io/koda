@@ -6,7 +6,7 @@ import type { JobCheck } from '../../src/capabilities/job-check';
 import { NaxJobRulesCheck } from '../../src/capabilities/job-rules-check';
 import { createGit } from '../../src/executor/git';
 import { HostExecutor } from '../../src/executor/host-executor';
-import { readProfileAllowWrite } from '../../src/executor/job-profile';
+import { jobProfilePath, readProfileAllowWrite } from '../../src/executor/job-profile';
 import { Journal } from '../../src/journal/journal';
 import type { JobRow } from '../../src/journal/types';
 import { createMemoryLogger } from '../../src/logger';
@@ -93,6 +93,12 @@ describe('the job profile has the last word', () => {
     expect(w.calls).toHaveLength(1);
     expect(w.starts).toHaveLength(1);
     expect(await readdir(join(w.repoDir, '.nax', 'profiles'))).toEqual([]);
+  });
+
+  test.each(['PLAN', 'RUN', 'REVIEW', 'FIX', 'AGENT'] as const)('a %s job\'s profile leaves what nax loads from .claude alone', async (command) => {
+    const w = await world(command);
+    expect((await w.ex.prepare(w.row)).ok).toBe(true);
+    expect(JSON.parse(await readFile(jobProfilePath(w.naxHome, 'cjob1'), 'utf8'))).not.toHaveProperty('resources');
   });
 
   test('a repository that holds a profile of the job\'s name does not run', async () => {
