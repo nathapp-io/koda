@@ -1503,6 +1503,10 @@ model FleetJob {
   configResult       Json? // S3 §3 (D475): ConfigJobResult mirrored from snapshots; null for nax jobs
   agentInput         Json? // US-003: an AGENT job's dispatch input { name, task, model?, modelAliases?, timeoutSec? }; immutable
   agentResult        Json? // US-003: an AGENT job's latest attempt result; cleared on requeue
+  phaseInput         Json? // missions: a PHASE job's assignment (PhaseAssign); immutable
+  phaseResult        Json? // missions: a PHASE job's latest attempt result; cleared on requeue
+  missionId          String? // missions: the mission a PHASE job builds (no foreign key)
+  missionPhaseId     String? @unique // missions: the phase row it was dispatched for; a phase has one job
   handoff            Json? // US-003: a handoff RUN job's record (the chat run's result.json and ledger.md), sent with the ASSIGN
   threadId           String? // S5a: the ChatThread a THREAD job serves
   originThreadId     String? // thread-pipeline-awareness US-003: the thread whose turn or buttons started this job (no foreign key, never binds the job)

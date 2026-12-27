@@ -1,4 +1,4 @@
-import { buildAssignPayload } from './assign-payload';
+import { buildAssignPayload, carriesRuleOverride } from './assign-payload';
 import type { HandoffRecordFile } from '@nathapp/fleet-protocol';
 import type { FleetJobRecord, FleetRepoRef } from './domain/fleet-job.domain';
 
@@ -245,5 +245,29 @@ describe('AGENT assign payload (US-005)', () => {
 
   it('refuses to build an AGENT payload with no dispatch input instead of sending an unusable ASSIGN', () => {
     expect(() => buildAssignPayload({ ...job, command: 'AGENT' }, repo, 'https://x/y.git', identity)).toThrow('invalid agent input');
+  });
+});
+
+describe('buildAssignPayload for PHASE (missions)', () => {
+  const phaseInput = {
+    branch: 'mission/demo', missionName: 'demo', number: 2, task: 'Do the next step', model: 'provider/model',
+    timeoutSec: 3600, protectedPaths: ['.github/workflows/**'],
+  };
+  const phase: FleetJobRecord = { ...job, command: 'PHASE', ref: 'mission/demo', phaseInput };
+
+  it('carries the phase block and no agent block', () => {
+    const payload = buildAssignPayload(phase, repo, 'https://x/y.git', identity);
+    expect(payload.command).toBe('PHASE');
+    expect(payload.phase).toEqual(phaseInput);
+    expect(payload).not.toHaveProperty('agent');
+  });
+
+  it('refuses a row without phaseInput', () => {
+    expect(() => buildAssignPayload({ ...phase, phaseInput: null }, repo, 'https://x/y.git', identity)).toThrow('invalid phase input');
+  });
+
+  it('gives no other command a phase block, and carries the rule override', () => {
+    expect(buildAssignPayload({ ...job, phaseInput }, repo, 'https://x/y.git', identity)).not.toHaveProperty('phase');
+    expect(carriesRuleOverride('PHASE')).toBe(true);
   });
 });

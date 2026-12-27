@@ -1,3 +1,4 @@
+import type { PhaseAssign, PhaseJobResult } from '../../common/phase-jobs';
 import type { ReviewDecision, HandoffRecordFile, ThreadMockRef } from '@nathapp/fleet-protocol';
 import type { ChatThreadKind } from '../../common/thread-jobs';
 import type { ThreadVariableScope } from '../../common/thread-variables';
@@ -270,6 +271,12 @@ export interface FleetJobRecord {
   /** US-003: an AGENT job's immutable dispatch input, and the latest attempt's result (cleared on requeue). */
   agentInput?: AgentJobInput | null;
   agentResult?: AgentJobResult | null;
+  /** Missions: a PHASE job's immutable assignment, and the latest attempt's result (cleared on requeue). */
+  phaseInput?: PhaseAssign | null;
+  phaseResult?: PhaseJobResult | null;
+  /** Missions: the mission and phase row a PHASE job was dispatched for; a phase has one job. */
+  missionId?: string | null;
+  missionPhaseId?: string | null;
   /**
    * US-003: the record of the chat run a handoff RUN took over. It is sent with the ASSIGN, so the
    * runner can restore it; null for every other job.
@@ -327,6 +334,10 @@ export interface NewFleetJob {
   originThreadId?: string | null;
   scheduleId?: string | null;
   agentInput?: AgentJobInput | null;
+  /** Missions: set for a PHASE job only, from `FleetJobsService.dispatch`'s `opts.phase`. */
+  phaseInput?: PhaseAssign | null;
+  missionId?: string | null;
+  missionPhaseId?: string | null;
   /** US-003: a handoff RUN job's record, written with the job and sent with the ASSIGN. */
   handoff?: HandoffRecordFile[] | null;
   /** US-004: a flow step's job carries the flow and its step from the insert, so a tick after a crash still sees it. */
@@ -344,7 +355,7 @@ type Mutable =
   | 'resultBranch' | 'resultSha' | 'resultPrUrl' | 'wipPush' | 'stories' | 'storiesTruncated' | 'postRun' | 'ackedRunnerSeq'
   // attention-resolved-failures US-001: the PR state the refresher writes, and the dismissal US-005/US-006 write and undo.
   | 'prState' | 'prRefreshedAt' | 'attentionDismissedAt' | 'attentionDismissedById' | 'attentionDismissedByType'
-  | 'configResult' | 'fixOutcome' | 'fixReady' | 'prRulings' | 'agentResult' | 'originThreadId'
+  | 'configResult' | 'fixOutcome' | 'fixReady' | 'prRulings' | 'agentResult' | 'phaseResult' | 'originThreadId'
   // A retried flow step gets what is left of its flow's cap, and its time starts again.
   | 'maxCostUsd' | 'queuedAt';
 

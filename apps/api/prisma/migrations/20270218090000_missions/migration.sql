@@ -1,5 +1,11 @@
 -- Missions: a plan built phase after phase on a branch. Additive: three new tables, their indexes and
--- foreign keys.
+-- foreign keys, and four nullable FleetJob columns for PHASE jobs.
+
+-- AlterTable
+ALTER TABLE "FleetJob" ADD COLUMN     "missionId" TEXT,
+ADD COLUMN     "missionPhaseId" TEXT,
+ADD COLUMN     "phaseInput" JSONB,
+ADD COLUMN     "phaseResult" JSONB;
 
 -- CreateTable
 CREATE TABLE "FleetMission" (
@@ -59,6 +65,9 @@ CREATE TABLE "FleetMissionItem" (
 
     CONSTRAINT "FleetMissionItem_pkey" PRIMARY KEY ("id")
 );
+
+-- CreateIndex
+CREATE UNIQUE INDEX "FleetJob_missionPhaseId_key" ON "FleetJob"("missionPhaseId");
 
 -- CreateIndex
 CREATE INDEX "FleetMission_projectId_createdAt_idx" ON "FleetMission"("projectId", "createdAt");

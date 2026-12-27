@@ -14,7 +14,8 @@ import { FleetActivityService } from '../activity/fleet-activity.service';
 import { addUsd } from '../budgets/money';
 import { BudgetGate } from '../budgets/budget-gate';
 import { budgetReason, jobGateKeys } from '../budgets/budget-rules';
-import { normalizeDispatch } from './dispatch-input';
+import { normalizeDispatch, type DispatchInput } from './dispatch-input';
+import type { PhaseAssign } from '../common/phase-jobs';
 import { actorTypeFor } from '../../action-context/action-context';
 import { responsibleUserOf } from '../common/responsible-user';
 import { isConfigKind } from '../common/config-jobs';
@@ -101,10 +102,10 @@ export class FleetJobsService {
   ) {}
 
   /** Spec §5.1: validate, insert QUEUED (409 on an active duplicate), record, place. */
-  async dispatch(actorId: string, projectId: string, dto: DispatchFleetJobDto, opts: { scheduleId?: string; ticketActor?: TicketActor; threadId?: string; originThreadId?: string; flowId?: string; flowStep?: FlowStep; flowFeatureId?: string; handoff?: HandoffRecordFile[]; auditKey?: 'fleet.job.dispatch' | 'thread.plan' | 'thread.run' | 'system.schedule.dispatch' | 'system.pr-review.dispatch' | 'system.pr-fix.follow-up' | 'system.flow.advance' | 'system.thread-pr-review.dispatch' | 'system.pr-command.dispatch'; fence?: (jobId: string) => Promise<void> } = {}): Promise<DispatchResultDto> {
+  async dispatch(actorId: string, projectId: string, dto: DispatchInput, opts: { phase?: { missionId: string; phaseId: string; input: PhaseAssign }; scheduleId?: string; ticketActor?: TicketActor; threadId?: string; originThreadId?: string; flowId?: string; flowStep?: FlowStep; flowFeatureId?: string; handoff?: HandoffRecordFile[]; auditKey?: 'fleet.job.dispatch' | 'thread.plan' | 'thread.run' | 'system.schedule.dispatch' | 'system.pr-review.dispatch' | 'system.pr-fix.follow-up' | 'system.flow.advance' | 'system.thread-pr-review.dispatch' | 'system.pr-command.dispatch'; fence?: (jobId: string) => Promise<void> } = {}): Promise<DispatchResultDto> {
     const repo = await this.repo.findRepo(dto.repoId);
     if (!repo || repo.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.repos');
-    const input = normalizeDispatch(dto, repo.defaultBranch);
+    const input = normalizeDispatch(dto, repo.defaultBranch, opts.phase?.input);
     const tickets = await this.fleetTickets.resolveForDispatch(projectId, dto.ticketRefs); // C9 D450
 
     // C9 follow-up (#231): a RUN on a ticket that already has an open VCS PR
@@ -158,6 +159,7 @@ export class FleetJobsService {
           ...(reviewDecisions !== undefined ? { reviewDecisions } : {}),
           ...input, projectId, requestedById: actorId, requestedByType: actorTypeFor(actorId),
           ...(opts.scheduleId ? { scheduleId: opts.scheduleId } : {}),
+          ...(opts.phase ? { missionId: opts.phase.missionId, missionPhaseId: opts.phase.phaseId } : {}),
           ...(opts.threadId ? { threadId: opts.threadId } : {}),
           // US-003: the thread that started the job, recorded on the row without binding the job to it: it is
           // stored by this insert alone — no idle-thread lock, no foreign key — so the thread keeps its own turn.
@@ -407,7 +409,7 @@ export class FleetJobsService {
   async cancelForRunnerDisabled(runnerId: string, responsibleUserId: string, now = new Date()): Promise<BudgetCancelResult> {
     const result: BudgetCancelResult = { cancelled: [], requested: [], live: [], wake: [] };
     const cancellableCommands = new Set<FleetJobKind>([
-      FleetJobKind.RUN, FleetJobKind.PLAN, FleetJobKind.REVIEW, FleetJobKind.FIX, FleetJobKind.THREAD, FleetJobKind.AGENT,
+      FleetJobKind.RUN, FleetJobKind.PLAN, FleetJobKind.REVIEW, FleetJobKind.FIX, FleetJobKind.THREAD, FleetJobKind.AGENT, FleetJobKind.PHASE,
     ]);
     const held = await this.repo.findRunnerHeld(runnerId);
     const candidates = held.filter((candidate) => cancellableCommands.has(candidate.command));
@@ -626,6 +628,8 @@ export class FleetJobsService {
         configResult: null, fixOutcome: null, fixReady: null, ackedRunnerSeq: 0, bumpEpoch: true,
         // US-003: the new attempt reports its own agent result; the AGENT input is dispatch-time and stays.
         agentResult: null,
+        // Missions: likewise the phase result; the assignment stays.
+        phaseResult: null,
         // US-003: a requeue from a thread re-points the origin at that thread — never clearing it, so the
         // thread that started the job keeps hearing about later attempts. Absent keeps the value as it is.
         ...(opts.originThreadId ? { originThreadId: opts.originThreadId } : {}),

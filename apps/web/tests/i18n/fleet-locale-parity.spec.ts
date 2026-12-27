@@ -21,7 +21,7 @@ function leafPaths(node: unknown, prefix = ''): string[] {
 // dynamic key (fleet.state.<STATE> ...), which used-keys-exist.spec cannot see.
 const ENUMS: Record<string, string[]> = {
   'fleet.state': ['QUEUED', 'ASSIGNED', 'RUNNING', 'UPLOADING', 'COMPLETED', 'FAILED', 'ESCALATED', 'CRASHED', 'CANCELLED'],
-  'fleet.misfit': ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'builtin_explore', 'job_variables', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'thread_worktrees', 'threads_disabled', 'thread_write', 'thread_images', 'project_threads', 'workspace_threads'],
+  'fleet.misfit': ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'builtin_explore', 'missions', 'job_variables', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'thread_worktrees', 'threads_disabled', 'thread_write', 'thread_images', 'project_threads', 'workspace_threads'],
   'fleet.repoReason': [
     'github_app_not_configured', 'github_app_key_unreadable', 'app_not_installed', 'app_permissions_insufficient',
     'repo_not_found', 'provider_unreachable', 'provider_error', 'vcs_connection_missing', 'vcs_connection_mismatch',
@@ -33,7 +33,7 @@ const ENUMS: Record<string, string[]> = {
   'fleet.common.duration': ['s', 'm', 'h', 'd'],
   'fleet.repos.provider': ['github', 'gitlab'],
   'fleet.runners.chip.kind': ['api-key', 'oauth', 'exec', 'ambient', 'none'],
-  'fleet.command': ['AGENT', 'CONFIG_DRIFT', 'CONFIG_EDIT', 'FIX', 'PLAN', 'REVIEW', 'RUN', 'THREAD'],
+  'fleet.command': ['AGENT', 'CONFIG_DRIFT', 'CONFIG_EDIT', 'FIX', 'PHASE', 'PLAN', 'REVIEW', 'RUN', 'THREAD'],
   'fleet.fixOutcome': ['nothing', 'pushed'],
   'fleet.rulings.state': ['pending', 'applied', 'skipped', 'replaced'],
   'fleet.rulings.disposition': ['fixed', 'waived', 'overridden', 'confirmed', 'verified'],

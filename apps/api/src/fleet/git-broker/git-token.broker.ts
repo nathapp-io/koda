@@ -12,9 +12,10 @@ export type MintResult = { ok: true; token: GitToken } | { ok: false; error: Git
 
 /**
  * US-005: a mint's purpose. `review` and `fix` are the PR-job credentials; `read` is the AGENT job's read-only
- * default-repository credential, which is cached under its own key so it can never answer a write request.
+ * default-repository credential, which is cached under its own key so it can never answer a write request. `push` is a
+ * PHASE job's write credential, asked for after its code has stopped running; a PHASE job otherwise uses `read`.
  */
-export type GitTokenPurpose = 'review' | 'fix' | 'read';
+export type GitTokenPurpose = 'review' | 'fix' | 'read' | 'push';
 
 /** The broker's request shape; `readOnly` (the PROJECT per-repository grant) is not a purpose. */
 export interface MintRequest {
@@ -32,7 +33,7 @@ export interface MintRequest {
  */
 const cacheKey = (req: Pick<MintRequest, 'jobId' | 'leaseEpoch' | 'repo' | 'purpose'>, readOnly: boolean): string => {
   const scope = `${req.jobId}:${req.leaseEpoch}`;
-  if (req.purpose === 'review' || req.purpose === 'read') return `${scope}:${req.purpose}`;
+  if (req.purpose === 'review' || req.purpose === 'read' || req.purpose === 'push') return `${scope}:${req.purpose}`;
   // A THREAD job can write several repositories. Never reuse one repository's write token for another.
   return readOnly ? `${scope}:ro:${req.repo.id}` : `${scope}:write:${req.repo.id}`;
 };
@@ -155,6 +156,12 @@ export class GitTokenBroker {
       // runner matches it to the job's default (repo-less) token request rather than a per-repository one.
       if (purpose === 'read') {
         const { token, expiresAt } = await this.github.mintReadOnlyToken(repo.githubInstallationId, repo.name);
+        return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString() };
+      }
+      // Missions: contents write and metadata read, nothing else — this token cannot open or merge a pull request
+      // through a pull request grant.
+      if (purpose === 'push') {
+        const { token, expiresAt } = await this.github.mintPushToken(repo.githubInstallationId, repo.name);
         return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString() };
       }
       // A repo-level, audited override (fixAllowUnprotected) skips the protection check for FIX only.

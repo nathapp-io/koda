@@ -249,3 +249,16 @@ describe('parseSyncRequest: masked value requests', () => {
     });
   });
 });
+
+describe('token request push (missions)', () => {
+  const parse = (push: unknown) => parseSyncRequest({ ...base, tokenRequests: [{ jobId: 'j1', leaseEpoch: 1, push }] });
+
+  it('keeps push: true and drops push: false', () => {
+    expect(parse(true).tokenRequests).toEqual([{ jobId: 'j1', leaseEpoch: 1, push: true }]);
+    expect(parse(false).tokenRequests).toEqual([{ jobId: 'j1', leaseEpoch: 1 }]);
+  });
+
+  it.each(['true', 1, null])('refuses push %p', (push) => {
+    expect(() => parse(push)).toThrow();
+  });
+});

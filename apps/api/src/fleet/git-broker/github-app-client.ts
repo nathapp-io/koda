@@ -108,6 +108,11 @@ export class GitHubAppClient {
     return this.mintScopedToken(installationId, repoName, { contents: 'read', metadata: 'read' });
   }
 
+  /** Missions: a PHASE job's push token — contents write and metadata read, nothing else. */
+  async mintPushToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }> {
+    return this.mintScopedToken(installationId, repoName, { contents: 'write', metadata: 'read' });
+  }
+
   /** A REVIEW token can read repository contents and checks while posting PR comments. */
   async mintReviewToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }> {
     return this.mintScopedToken(installationId, repoName, {

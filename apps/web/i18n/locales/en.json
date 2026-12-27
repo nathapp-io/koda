@@ -2806,6 +2806,7 @@
       "unknown": "Unknown"
     },
     "command": {
+      "PHASE": "Mission phase",
       "AGENT": "Agent task",
       "RUN": "Run",
       "PLAN": "Plan",
@@ -2907,6 +2908,7 @@
       "bot_review": "nax on this runner cannot run PR reviews",
       "bot_fix": "nax on this runner cannot run PR fixes",
       "agents_run": "nax on this runner cannot run agent tasks",
+      "missions": "nax on this runner cannot run mission phases",
       "builtin_explore": "nax on this runner has no built-in explore agent (upgrade nax and koda-runner)",
       "job_variables": "This job has secrets to deliver and the runner is too old to deliver them (upgrade the runner)",
       "trust_domain": "Runner holds another project's job (isolation)",

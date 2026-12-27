@@ -48,7 +48,8 @@ function harness(command: FleetJobKind, provider: 'github' | 'gitlab' = 'github'
     createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
     createMock(), createMock(),
   );
-  const sync = (fresh = false) => service.sync('runner-1', { ...base, tokenRequests: [{ jobId: job.id, leaseEpoch: job.leaseEpoch, ...(fresh ? { fresh: true } : {}) }] });
+  github.mintPushToken.mockResolvedValue({ token: 'push-value', expiresAt: new Date('2030-01-01T00:00:00Z') });
+  const sync = (fresh = false, push = false) => service.sync('runner-1', { ...base, tokenRequests: [{ jobId: job.id, leaseEpoch: job.leaseEpoch, ...(fresh ? { fresh: true } : {}), ...(push ? { push: true as const } : {}) }] });
   return { sync, github, job, repo: selectedRepo, broker, credentials, checker };
 }
 
@@ -146,4 +147,39 @@ describe('SyncService repo-less token purpose', () => {
     expect(h.github.mintInstallationToken).toHaveBeenCalledExactlyOnceWith(42n, 'repo');
     expect(h.github.mintReadOnlyToken).not.toHaveBeenCalled();
   });
+});
+
+describe('SyncService PHASE token purpose (missions)', () => {
+  it('mints a PHASE job token with read', async () => {
+    const h = harness(FleetJobKind.PHASE);
+    const mint = vi.spyOn(h.broker, 'mint');
+    const response = await h.sync();
+    expect(mint.mock.calls[0]?.[0]).toEqual({ jobId: 'job-1', leaseEpoch: 7, repo: h.repo, purpose: 'read' });
+    expect(response.gitTokens).toEqual([expect.objectContaining({ token: 'read-token' })]);
+    expect(h.github.mintInstallationToken).not.toHaveBeenCalled();
+    expect(h.github.mintPushToken).not.toHaveBeenCalled();
+  });
+
+  it('mints with push when the request says push, even after a cached read', async () => {
+    const h = harness(FleetJobKind.PHASE);
+    await h.sync();
+    const mint = vi.spyOn(h.broker, 'mint');
+    const response = await h.sync(false, true);
+    expect(mint.mock.calls[0]?.[0]).toEqual({ jobId: 'job-1', leaseEpoch: 7, repo: h.repo, purpose: 'push' });
+    expect(response.gitTokens).toEqual([expect.objectContaining({ token: 'push-value' })]);
+    expect((await h.sync()).gitTokens).toEqual([expect.objectContaining({ token: 'read-token' })]);
+  });
+
+  it.each([FleetJobKind.AGENT, FleetJobKind.REVIEW, FleetJobKind.RUN, FleetJobKind.FIX, FleetJobKind.THREAD])(
+    'push: true changes nothing for a %s job', async (command) => {
+      const requests = [];
+      for (const push of [false, true]) {
+        const h = harness(command);
+        const mint = vi.spyOn(h.broker, 'mint').mockResolvedValue({ ok: false, error: { jobId: 'job-1', reason: 'provider_error' } });
+        await h.sync(false, push);
+        requests.push(mint.mock.calls[0]?.[0]);
+      }
+      expect(requests[0]).toBeDefined();
+      expect(requests[1]).toEqual(requests[0]);
+    });
 });

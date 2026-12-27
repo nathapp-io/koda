@@ -158,8 +158,8 @@ export const FleetJobState = {
 } as const;
 export type FleetJobState = (typeof FleetJobState)[keyof typeof FleetJobState];
 
-/** Fleet S1: FleetJob.command. S3 adds the config kinds (spec §1); S5a adds THREAD. */
-export const FleetJobKind = { RUN: 'RUN', PLAN: 'PLAN', CONFIG_EDIT: 'CONFIG_EDIT', CONFIG_DRIFT: 'CONFIG_DRIFT', THREAD: 'THREAD', REVIEW: 'REVIEW', FIX: 'FIX', AGENT: 'AGENT' } as const;
+/** Fleet S1: FleetJob.command. S3 adds the config kinds (spec §1); S5a adds THREAD, missions add PHASE. */
+export const FleetJobKind = { RUN: 'RUN', PLAN: 'PLAN', CONFIG_EDIT: 'CONFIG_EDIT', CONFIG_DRIFT: 'CONFIG_DRIFT', THREAD: 'THREAD', REVIEW: 'REVIEW', FIX: 'FIX', AGENT: 'AGENT', PHASE: 'PHASE' } as const;
 export type FleetJobKind = (typeof FleetJobKind)[keyof typeof FleetJobKind];
 
 /** Fleet S1: FleetCommand.type. */

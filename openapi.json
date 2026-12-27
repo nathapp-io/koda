@@ -28987,7 +28987,8 @@
               "THREAD",
               "REVIEW",
               "FIX",
-              "AGENT"
+              "AGENT",
+              "PHASE"
             ],
             "type": "string"
           },
@@ -29330,7 +29331,8 @@
               "bot_rulings",
               "agents_run",
               "builtin_explore",
-              "job_variables"
+              "job_variables",
+              "missions"
             ],
             "type": "string"
           }
@@ -32711,7 +32713,8 @@
               "bot_rulings",
               "agents_run",
               "builtin_explore",
-              "job_variables"
+              "job_variables",
+              "missions"
             ],
             "type": "string"
           }
@@ -33441,7 +33444,8 @@
               "bot_rulings",
               "agents_run",
               "builtin_explore",
-              "job_variables"
+              "job_variables",
+              "missions"
             ],
             "type": "string"
           }
@@ -35138,6 +35142,7 @@
               "sandbox",
               "interaction",
               "tools",
+              "missions",
               "offline",
               "budget_paused",
               "executor",

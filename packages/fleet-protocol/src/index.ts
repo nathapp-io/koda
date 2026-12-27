@@ -12,6 +12,7 @@ export * from './nax-config-paths';
 export * from './config-jobs';
 export * from './threads';
 export * from './agent-jobs';
+export * from './phase-jobs';
 export * from './thread-doc-paths';
 export * from './thread-mocks';
 export type {
@@ -25,6 +26,7 @@ export type {
 } from './threads';
 import type { ConfigJobKind, ConfigJobResult } from './config-jobs';
 import type { AgentAssign, AgentJobResult } from './agent-jobs';
+import type { PhaseAssign, PhaseJobResult } from './phase-jobs';
 import type { ThreadAcpModelEfforts, ThreadAnswerPayload, ThreadAssign, ThreadBackends, ThreadCommandType, ThreadInputPayload, ThreadSteerPayload } from './threads';
 
 /** S1.5 §1.6: `gated` and `escalate` relay nax bash asks to the approvals inbox (protocol v2 runners only). */
@@ -140,6 +142,8 @@ export interface RunnerCapabilities {
    */
   providerVault?: true;
   agentsRun?: true;
+  /** Missions: the runner runs PHASE jobs. Absent on older runners, which never get one. */
+  missions?: true;
   /** agents run resolves explore without any installed agents. */
   builtinExplore?: true;
   /** The runner sets job variables on the job process it starts. Absent on older runners. */
@@ -178,7 +182,7 @@ export interface RunnerIdentity {
 export type FleetJobStateName =
   | 'QUEUED' | 'ASSIGNED' | 'RUNNING' | 'UPLOADING'
   | 'COMPLETED' | 'FAILED' | 'ESCALATED' | 'CRASHED' | 'CANCELLED';
-export type FleetJobKindName = 'RUN' | 'PLAN' | ConfigJobKind | 'THREAD' | 'REVIEW' | 'FIX' | 'AGENT';
+export type FleetJobKindName = 'RUN' | 'PLAN' | ConfigJobKind | 'THREAD' | 'REVIEW' | 'FIX' | 'AGENT' | 'PHASE';
 export type FleetCommandTypeName = 'ASSIGN' | 'CANCEL' | 'READOPT' | 'ABANDON' | 'APPROVAL_ANSWER' | ThreadCommandType;
 export type RunnerEventType = 'state' | 'snapshot' | 'lifecycle' | 'log' | 'approval_request';
 
@@ -233,6 +237,7 @@ export interface SnapshotEventPayload {
   /** Fleet S3 §3 (D475): a config job's result; files at most 50 x 512 chars, output at most 8 KiB. */
   configResult?: ConfigJobResult;
   agentResult?: AgentJobResult;
+  phaseResult?: PhaseJobResult;
 }
 
 /** STYLE-3: `details` is a free-form array of structured items the runner wants attached to a lifecycle event
@@ -287,7 +292,14 @@ export const CANCEL_CUTOFF_DETAIL = 'cancel cutoff passed';
 export type CommandAckResult = 'ok' | 'rejected';
 export interface CommandAck { commandId: string; leaseEpoch: number; result: CommandAckResult; detail?: string }
 /** Fleet S5b 1c-b: `repoId` asks for one project repository's read-only token (a PROJECT session). */
-export interface TokenRequest { jobId: string; leaseEpoch: number; repoId?: string; fresh?: true }
+export interface TokenRequest {
+  jobId: string;
+  leaseEpoch: number;
+  repoId?: string;
+  fresh?: true;
+  /** PHASE jobs only: asks for the token that can push. Without it a PHASE job's token is read-only. */
+  push?: true;
+}
 
 /**
  * Provider vault: one scoped provider key the runner asks for on behalf of a job it holds
@@ -304,7 +316,7 @@ export interface JobVariableRequest {
 }
 
 /**
- * One masked value, asked for by name while the job runs. The API answers a RUN, AGENT or FIX job; that it is the
+ * One masked value, asked for by name while the job runs. The API answers a RUN, AGENT, FIX or PHASE job; that it is the
  * fix step of a FIX job, never its review step, is for the runner to decide.
  */
 export interface MaskedValueRequest { jobId: string; leaseEpoch: number; name: string }
@@ -423,6 +435,8 @@ export interface AssignPayload {
   /** Fleet S5a: present only for THREAD jobs. */
   thread?: ThreadAssign;
   agent?: AgentAssign;
+  /** Missions: present only for PHASE jobs. */
+  phase?: PhaseAssign;
   /** Fleet PR review and fix: present only for REVIEW and FIX jobs. */
   review?: {
     prNumber: number;
@@ -437,7 +451,7 @@ export interface AssignPayload {
   expectBranch?: string;
   /**
    * Fleet #370: the repo's rule override, read when the job was assigned. Present only on the nax
-   * commands (RUN, PLAN, REVIEW, FIX, AGENT); a THREAD turn and a config job never carry one.
+   * commands (RUN, PLAN, REVIEW, FIX, AGENT, PHASE); a THREAD turn and a config job never carry one.
    */
   ruleOverride?: RuleOverrideAssign;
   /**

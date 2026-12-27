@@ -11,7 +11,7 @@ import { FleetActivityService } from '../activity/fleet-activity.service';
 import { parseCapabilities } from '../common/capabilities';
 import { isSupportedProtocolVersion } from '../common/protocol';
 import type {
-  FleetCommandOut, GitToken, GitTokenError, JobAck, JobVariableRequest, MaskedValueRequest, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest,
+  FleetCommandOut, GitToken, GitTokenError, TokenRequest, JobAck, JobVariableRequest, MaskedValueRequest, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest,
   SyncResponse,
 } from '../common/protocol';
 import { responsibleUserOf } from '../common/responsible-user';
@@ -50,6 +50,20 @@ interface ProviderGrantOutcome {
   providerKeys: ProviderKeyGrant[];
   providerKeyErrors: ProviderKeyError[];
   unknownJobIds: string[];
+}
+
+/**
+ * The purpose of a job's default (repo-less) token; a command without one gets the write token. A purpose keeps the
+ * token under its own cache key, so a read credential never answers a request that writes (US-005). Missions: a
+ * PHASE job reads while code of the repository may run, and gets the push token only when its runner asks to push;
+ * `push` changes nothing for any other command.
+ */
+function defaultTokenPurpose(command: FleetJobKind, push: boolean): { purpose?: GitTokenPurpose } {
+  if (command === FleetJobKind.PHASE) return { purpose: push ? 'push' : 'read' };
+  if (command === FleetJobKind.AGENT) return { purpose: 'read' };
+  if (command === FleetJobKind.REVIEW) return { purpose: 'review' };
+  if (command === FleetJobKind.FIX) return { purpose: 'fix' };
+  return {};
 }
 
 /**
@@ -255,7 +269,7 @@ export class SyncService {
   }
 
   /** Spec §6.3: fence each request (ABANDON on a stale epoch), then mint outside any transaction. */
-  protected async grantTokens(runnerId: string, requests: ReadonlyArray<{ jobId: string; leaseEpoch: number; repoId?: string; fresh?: true }>, now: Date, enabled: boolean) {
+  protected async grantTokens(runnerId: string, requests: ReadonlyArray<TokenRequest>, now: Date, enabled: boolean) {
     const gitTokens: GitToken[] = [];
     const gitTokenErrors: GitTokenError[] = [];
     const unknownJobIds: string[] = [];
@@ -308,9 +322,7 @@ export class SyncService {
             jobId: job.id,
             leaseEpoch: job.leaseEpoch,
             repo,
-            // US-005: the AGENT job's default repository credential is read-only. The purpose — not `readOnly` —
-            // keeps it repo-less in the response and under its own cache key, so it can never answer a write mint.
-            ...(job.command === FleetJobKind.AGENT ? { purpose: 'read' as const } : job.command === FleetJobKind.REVIEW ? { purpose: 'review' as const } : job.command === FleetJobKind.FIX ? { purpose: 'fix' as const } : {}),
+            ...defaultTokenPurpose(job.command, req.push === true),
             ...(req.fresh === true && (job.command === FleetJobKind.FIX || job.command === FleetJobKind.REVIEW) ? { fresh: true } : {}),
           });
         }
