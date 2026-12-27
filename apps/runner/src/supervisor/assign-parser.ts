@@ -1,9 +1,10 @@
-import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, THREAD_LIMITS, THREAD_PR_LIMITS, parseThreadMockSet, KODA_TOOL_LIMITS, PROJECT_CODE_LIMITS, THREAD_MODEL_ID_RE, isConfigKind, type AgentAssign, type AssignPayload, type BashMode, type FleetCommandOut, type FleetJobKindName, type HandoffAssign, type KodaToolDescriptor, type ProjectRepoAssign, type ProjectRepoUnavailable, type RuleOverrideAssign, type ThreadAgent, type ThreadAssign, type ThreadBackend, type ThreadSkillSource, type ThreadWebAssign, type ThreadWorktreeAssign, type ReviewDecision, type CallerRuling } from '@nathapp/fleet-protocol';
+import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, THREAD_LIMITS, THREAD_PR_LIMITS, parseThreadMockSet, KODA_TOOL_LIMITS, PROJECT_CODE_LIMITS, THREAD_MODEL_ID_RE, isConfigKind, type AgentAssign, type AssignPayload, type PhaseAssign, type BashMode, type FleetCommandOut, type FleetJobKindName, type HandoffAssign, type KodaToolDescriptor, type ProjectRepoAssign, type ProjectRepoUnavailable, type RuleOverrideAssign, type ThreadAgent, type ThreadAssign, type ThreadBackend, type ThreadSkillSource, type ThreadWebAssign, type ThreadWorktreeAssign, type ReviewDecision, type CallerRuling } from '@nathapp/fleet-protocol';
 import { validateHandoffRecord } from '../executor/handoff-record';
 import { assertCloneUrl, type CloneUrlPolicy } from '../executor/workspace';
 import { COST_RE, isValidBotLogin, PROFILE_NAME, RESERVED_PREFIX } from '../executor/nax-process';
 import { PathError, assertFeature, assertOwner, assertRelativePath, assertSegment } from '../paths/safe-segment';
 import { cleanAgentAssign } from './agent-assign';
+import { cleanPhaseAssign } from './phase-assign';
 import { cleanThreadWeb } from './assign-web';
 import { cleanThreadMcp } from './assign-mcp';
 import { cleanThreadImageRefs } from '../thread/image-refs';
@@ -316,11 +317,12 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
   if (!isObj(p)) return bad('payload');
   if (p['jobId'] !== command.jobId || !checked(() => assertSegment('jobId', p['jobId']))) return bad('jobId');
   const kind = p['command'];
-  if (typeof kind !== 'string' || (kind !== 'RUN' && kind !== 'PLAN' && kind !== 'THREAD' && kind !== 'REVIEW' && kind !== 'FIX' && kind !== 'AGENT' && !isConfigKind(kind))) return bad('command');
+  if (typeof kind !== 'string' || (kind !== 'RUN' && kind !== 'PLAN' && kind !== 'THREAD' && kind !== 'REVIEW' && kind !== 'FIX' && kind !== 'AGENT' && kind !== 'PHASE' && !isConfigKind(kind))) return bad('command');
   const isConfig = isConfigKind(kind);
   const isThread = kind === 'THREAD';
   const isReview = kind === 'REVIEW' || kind === 'FIX';
   const isAgent = kind === 'AGENT';
+  const isPhase = kind === 'PHASE';
   const repo = p['repo'];
   if (!isObj(repo) || (repo['provider'] !== 'github' && repo['provider'] !== 'gitlab')) return bad('repo');
   if (!checked(() => assertOwner(repo['owner']))) return bad('owner');
@@ -339,7 +341,7 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
   if (typeof p['bashMode'] !== 'string' || !BASH_MODES.includes(p['bashMode'])) return bad('bashMode');
   // AC-7: an AGENT refuses a relay mode with the exact `bashMode` detail; the mode must still be a known one.
   if (isAgent && p['bashMode'] !== 'raw') return badAgentBashMode();
-  if ((isPlan || isConfig || isThread || isReview) && p['bashMode'] !== 'raw') return bad('bashMode');
+  if ((isPlan || isConfig || isThread || isReview || isPhase) && p['bashMode'] !== 'raw') return bad('bashMode');
   // flow-handoff US-007: the handoff record travels with a RUN only. Its refusal is checked before the other
   // command-specific blocks, so a handoff on a command that may not carry one is always `invalid handoff`.
   const rawHandoff = p['handoff'];
@@ -379,8 +381,16 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
     if (cleaned === null) return badAgent();
     agent = cleaned;
   } else if (rawAgent !== undefined) return badAgent();
+  // Missions: a PHASE needs its phase block, and no other kind may carry one.
+  const rawPhase = p['phase'];
+  let phase: PhaseAssign | undefined;
+  if (isPhase) {
+    const cleaned = cleanPhaseAssign(rawPhase);
+    if (cleaned === null) return bad('phase');
+    phase = cleaned;
+  } else if (rawPhase !== undefined) return bad('phase');
   // fleet #370 (US-009): the repo's rule override travels with the nax commands only (RUN, PLAN, REVIEW, FIX,
-  // AGENT). A THREAD turn and a config job never carry one: a thread turn is not a nax run of its own, and a config
+  // AGENT, PHASE). A THREAD turn and a config job never carry one: a thread turn is not a nax run of its own, and a config
   // job edits configuration instead of running nax. An override of any other shape is refused whole.
   const rawRuleOverride = p['ruleOverride'];
   let ruleOverride: RuleOverrideAssign | undefined;
@@ -426,7 +436,7 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
       ...(reviewRulings === undefined ? {} : { rulings: reviewRulings }),
       ...(reviewDecisions === undefined ? {} : { decisions: reviewDecisions }),
     } } : {};
-    return { ok: true, assign: { ...baseAssign, ...expectBranch, ...review, ...(agent === undefined ? {} : { agent }), ...(ruleOverride === undefined ? {} : { ruleOverride }), ...(handoff === undefined ? {} : { handoff }) } };
+    return { ok: true, assign: { ...baseAssign, ...expectBranch, ...review, ...(agent === undefined ? {} : { agent }), ...(phase === undefined ? {} : { phase }), ...(ruleOverride === undefined ? {} : { ruleOverride }), ...(handoff === undefined ? {} : { handoff }) } };
   }
   const t = p['thread'];
   if (!isObj(t)) return bad('thread');

@@ -504,7 +504,8 @@ export class JobRun {
       const costSpentUsd = await this.deps.executor.readPlanCost(row);
       return { verdict: planVerdict({ cancelRequested: cancelled, check }), snapshot: costSpentUsd === undefined ? {} : { costSpentUsd }, workflow: undefined };
     }
-    if (row.command === 'AGENT') {
+    // Missions: a PHASE ends as its agent run did; it has no phase result yet.
+    if (row.command === 'AGENT' || row.command === 'PHASE') {
       const read = await readAgentResult(row.jobDir);
       if (read.ok) {
         const agentResult = fitAgentResult(read.result);

@@ -39,6 +39,9 @@ import { deleteJobProfile, jobProfileName, projectNameFor, readProfileAllowWrite
 import { composeNaxEnv } from './nax-env';
 import { buildFixArgv, buildNaxArgv, isProcessAlive, signalGroup, spawnNax, type SpawnNaxOptions } from './nax-process';
 import { PS_PROCESS_INFO, reapNaxPids, type ProcessInfo } from './pid-registry';
+import { repoPhaseAgentRefusal, writePhaseAgent } from './phase-job/phase-agent';
+import { preparePhaseCheckout } from './phase-job/phase-checkout';
+import { PHASE_STATE_FILE, readPhaseState, writePhaseState } from './phase-job/phase-state';
 import { commitAndPushPlan, stashPlanOutputs } from './plan-commit';
 import { repoProfilesRefusal } from './profile-guard';
 import { releaseProviderSocket, serveProviderSocket } from './provider-socket';
@@ -85,8 +88,8 @@ export interface HostExecutorDeps {
 
 // D53: a new attempt (including a requeue, which is a new lease epoch over the same job dir, D77) starts from none of these.
 // US-008: `forge-token` is a token file an older runner left here; no attempt starts with it.
-// fleet-agent-job US-008: `agent-task.md` is an AGENT job's task; a retry writes its own.
-const ATTEMPT_FILES = ['nax-out', 'nax.stdout', 'nax.stderr', 'fix.stdout', 'fix.stderr', 'pre-plan', 'plan-out', 'plan-out.tmp', 'plan-logs', 'plan-logs.tmp', 'bundle.tar.gz', 'bundle.list', 'bundle-manifest.json', 'workflow', LEGACY_TOKEN_FILE, REVIEW_DECISIONS_FILE, REVIEW_RULINGS_FILE, AGENT_TASK_FILE];
+// fleet-agent-job US-008: `agent-task.md` is an AGENT or PHASE job's task; a retry writes its own.
+const ATTEMPT_FILES = ['nax-out', 'nax.stdout', 'nax.stderr', 'fix.stdout', 'fix.stderr', 'pre-plan', 'plan-out', 'plan-out.tmp', 'plan-logs', 'plan-logs.tmp', 'bundle.tar.gz', 'bundle.list', 'bundle-manifest.json', 'workflow', LEGACY_TOKEN_FILE, REVIEW_DECISIONS_FILE, REVIEW_RULINGS_FILE, AGENT_TASK_FILE, PHASE_STATE_FILE];
 interface VariablesForStart {
   readonly variables: Readonly<Record<string, string>>;
   readonly masked: readonly MaskedVariable[];
@@ -151,7 +154,9 @@ export class HostExecutor implements JobExecutor {
       if (!workspace.ok) return workspace;
       const { repoDir, jobDir, outDir } = workspace;
       const { assign } = job;
-      const checkout = await prepareCheckout({ git: this.deps.git, repoDir, assign });
+      const checkout = assign.command === 'PHASE'
+        ? await this.checkoutPhase(job, repoDir, jobDir)
+        : await prepareCheckout({ git: this.deps.git, repoDir, assign });
       if (!checkout.ok) return { ok: false, reason: checkout.reason };
       // flow-handoff US-007: the record of the chat run the flow took over lives in a git-excluded folder, so it
       // travels with the assignment and is restored into the checkout before nax starts. The restore replaces the
@@ -192,6 +197,38 @@ export class HostExecutor implements JobExecutor {
     }
   }
 
+  /** Missions §4 steps 1-2, and what the phase started from, on disk before any agent runs. */
+  private async checkoutPhase(job: JobRow, repoDir: string, jobDir: string): Promise<{ ok: true; branch: string } | { ok: false; reason: string }> {
+    const checkout = await preparePhaseCheckout({ git: this.deps.git, repoDir, assign: job.assign });
+    if (!checkout.ok) return checkout;
+    const refusal = await repoPhaseAgentRefusal(repoDir);
+    if (refusal !== null) return { ok: false, reason: refusal };
+    const { startSha, defaultSha, mergeConflict } = checkout;
+    const gitConfig = await readFile(join(repoDir, '.git', 'config'), 'utf8');
+    await writePhaseState(jobDir, { startSha, defaultSha, mergeConflict, gitConfig });
+    return { ok: true, branch: job.assign.phase?.branch ?? '' };
+  }
+
+  /** The task a PHASE agent starts on, with the merge it has to finish first. */
+  private async phaseTask(job: JobRow, jobDir: string): Promise<string> {
+    const state = await readPhaseState(jobDir);
+    const phase = job.assign.phase;
+    if (state === null || phase === undefined) throw new Error('phase state not readable');
+    if (!state.mergeConflict) return phase.task;
+    return `First merge \`origin/${job.assign.repo.defaultBranch}\` into this branch and resolve the conflicts.\n\n${phase.task}`;
+  }
+
+  /** The task text of the two `nax agents run` jobs, or undefined for every other. A PHASE's agent file goes with it. */
+  private async agentTaskOf(job: JobRow, repoDir: string, jobDir: string): Promise<string | undefined> {
+    if (job.command === 'AGENT') return job.assign.agent?.task;
+    if (job.command !== 'PHASE') return undefined;
+    const refusal = await repoPhaseAgentRefusal(repoDir);   // the clone may have changed since prepare
+    if (refusal !== null) throw new Error(refusal);
+    const task = await this.phaseTask(job, jobDir);
+    await writePhaseAgent(this.deps.config.naxHome);
+    return task;
+  }
+
   async prepareConfigJob(job: JobRow, options: PrepareOptions = {}): Promise<PrepareOutcome> {
     const cancelled = (): boolean => options.isCancelled?.() === true;
     try {
@@ -225,12 +262,12 @@ export class HostExecutor implements JobExecutor {
   async spawn(job: JobRow, spawnOptions: SpawnOptions = {}): Promise<SpawnHandle> {
     const { repoDir, jobDir } = this.dirs(job);
     // Asked before anything is written or started. PLAN, REVIEW and FIX's review step get none.
-    const { variables, masked } = job.command === 'RUN' || job.command === 'AGENT' ? await this.jobVariables(job, spawnOptions) : NO_VARIABLES;
+    const { variables, masked } = job.command === 'RUN' || job.command === 'AGENT' || job.command === 'PHASE' ? await this.jobVariables(job, spawnOptions) : NO_VARIABLES;
     const masks = await this.decideMasks(job, repoDir, masked, spawnOptions);
-    // fleet-agent-job US-008: an AGENT job's task goes on a 0600 file, never in argv (it is up to 16 KiB and would be
+    // fleet-agent-job US-008: an AGENT or PHASE job's task goes on a 0600 file, never in argv (it is up to 16 KiB and would be
     // visible in the process list). A write that fails rejects the spawn before anything is started or written.
-    const agent = job.command === 'AGENT' ? job.assign.agent : undefined;
-    const agentTaskPath = agent === undefined ? undefined : await writeAgentTask(jobDir, agent.task);
+    const task = await this.agentTaskOf(job, repoDir, jobDir);
+    const agentTaskPath = task === undefined ? undefined : await writeAgentTask(jobDir, task);
     const reviewJob = job.command === 'REVIEW' || job.command === 'FIX';
     const decisions = reviewJob ? job.assign.review?.decisions : undefined;
     const decisionsPath = decisions !== undefined && decisions.length > 0 ? await writeReviewDecisions(jobDir, decisions) : undefined;

@@ -10,7 +10,7 @@ import { withoutCredentialVars } from '../credentials/credential-env';
 import { sanitizeDiagnostic } from '../diagnostics';
 import { errorMessage } from '../errors';
 import { PROFILE_NAME, RESERVED_PREFIX } from '../executor/nax-process';
-import { parseNaxJson, readNaxVersion, relaySupported, type NaxCli } from '../nax/nax-cli';
+import { parseNaxJson, parseNaxVersion, readNaxVersion, relaySupported, versionAtLeast, type NaxCli } from '../nax/nax-cli';
 import type { Now } from '../time';
 import type { AcpAgentProbe } from './acp-agent-probe';
 import type { AcpModelVariantStore } from './acp-model-variant-store';
@@ -31,6 +31,10 @@ export const MAX_CREDENTIALS = 64;
 export const MAX_REPORT_BYTES = 65_536;
 const PROFILE_CONCURRENCY = 4;
 const TOOL_TIMEOUT_MS = 10_000;
+/** Missions: the runner cannot gate or push a phase yet, so it claims none. */
+export const MISSIONS_READY = false;
+/** Missions: the oldest nax a mission phase runs on. */
+const MISSIONS_MIN_NAX_VERSION: readonly [number, number, number] = [0, 96, 26];
 
 /** #207 spec §3.2: one wording for the base config and for a profile. */
 function interactionWarning(subject: string, interaction: Interaction): string {
@@ -101,6 +105,8 @@ export interface NaxProbeDeps {
   readonly acpModelVariants?: AcpModelVariantStore;
   /** US-004: normalized native model catalog; defaults to nax-ai's bundled catalog. */
   readonly loadCatalog?: () => Promise<Catalog>;
+  /** Default `MISSIONS_READY`; a spec sets it to see what the report will say. */
+  readonly missionsReady?: boolean;
 }
 
 export async function makeEmptyDir(): Promise<EmptyDir> {
@@ -238,6 +244,7 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         this.agentsRun(empty.dir), this.acpAgents(), this.vault(),
       ]);
       const builtinExplore = agentsRun && await this.builtinExplore(empty.dir);
+      const missions = (this.deps.missionsReady ?? MISSIONS_READY) && agentsRun && await this.missions(empty.dir, version);
       const botFix = botReview && await this.botFix(empty.dir);
       const botRulings = botReview && await this.botRulings(empty.dir);
       const nativeConfig = await readNativeModelConfig(this.deps.naxHome);
@@ -320,6 +327,7 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         // fleet-agent-job US-007: this machine's nax can run an unattended agent, so the API may place an AGENT job here.
         ...(builtinExplore ? { builtinExplore: true as const } : {}),
         ...(agentsRun ? { agentsRun: true as const } : {}),
+        ...(missions ? { missions: true as const } : {}),
         ...(relaySupported(version) ? { approvals: { relay: true as const } } : {}),
         ...(base.check ? { interaction: base.check } : {}),
       });
@@ -466,6 +474,14 @@ export class NaxCapabilityProbe implements CapabilityProbe {
   private async agentsRun(cwd: string): Promise<boolean> {
     const help = await this.deps.nax.run(['agents', 'run', '--help'], { cwd });
     return help.code === 0 && !help.timedOut && help.spawnError === undefined && help.stdout.includes('--task-file');
+  }
+
+  /** Missions: beside `nax agents run`, a phase needs `nax gates run --json`. Asked for its help, which runs no gate. */
+  private async missions(cwd: string, version: string): Promise<boolean> {
+    const parsed = parseNaxVersion(version);
+    if (parsed === null || !versionAtLeast(parsed, MISSIONS_MIN_NAX_VERSION)) return false;
+    const help = await this.deps.nax.run(['gates', 'run', '--help'], { cwd });
+    return help.code === 0 && !help.timedOut && help.spawnError === undefined && help.stdout.includes('--json');
   }
 
   // nax resolves the agent before checking the task. Omit the task so this

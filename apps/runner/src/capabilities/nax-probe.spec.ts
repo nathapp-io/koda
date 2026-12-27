@@ -998,3 +998,41 @@ describe('NaxCapabilityProbe threadAcpModelEfforts (cursor-reasoning-efforts US-
     expect('threadAcpModelEfforts' in second.capabilities).toBe(false);
   });
 });
+
+describe('NaxCapabilityProbe missions', () => {
+  const AGENTS_RUN = { code: 0, stdout: 'Usage: nax agents run --task-file <path>', stderr: '', timedOut: false };
+  const GATES_RUN = { code: 0, stdout: 'Usage: nax gates run [options]\n  --json  Emit one machine-readable JSON document', stderr: '', timedOut: false };
+
+  async function missions(answers: ConstructorParameters<typeof FakeNaxCli>[0], ready: boolean | 'as shipped' = true) {
+    const nax = new FakeNaxCli({ version: '0.96.26', agentsRun: AGENTS_RUN, gatesRun: GATES_RUN, ...answers });
+    const { capabilities } = await new NaxCapabilityProbe({
+      nax, naxHome: await naxHome([]), now: clock, toolWorks: async () => true, loadCatalog: async () => normaliseCatalog([]),
+      ...(ready === 'as shipped' ? {} : { missionsReady: ready }),
+    }).probe();
+    return { capabilities, nax };
+  }
+
+  test.each(['0.96.26', '0.96.27', '0.97.0', '1.0.0'])('reports missions on nax %s with agents run and gates run', async (version) => {
+    expect((await missions({ version })).capabilities.missions).toBe(true);
+  });
+
+  test.each([
+    ['an older nax', { version: '0.96.25' }],
+    ['no agents run', { agentsRun: { ...AGENTS_RUN, code: 1 } }],
+    ['no gates run', { gatesRun: { ...GATES_RUN, code: 1 } }],
+    ['a timed-out gates help', { gatesRun: { ...GATES_RUN, timedOut: true } }],
+    ['a gates help without --json', { gatesRun: { ...GATES_RUN, stdout: 'Usage: nax gates run' } }],
+    ['a gates call that cannot spawn', { gatesRun: { ...GATES_RUN, code: 126, spawnError: 'NAX_SPAWN_FAILED' } }],
+  ])('omits missions for %s', async (_label, answers) => {
+    expect('missions' in (await missions(answers)).capabilities).toBe(false);
+  });
+
+  test('asks gates run for its help only, which runs no gate', async () => {
+    const { nax } = await missions({});
+    expect(nax.calls.filter((call) => call.args[0] === 'gates').map((call) => call.args)).toEqual([['gates', 'run', '--help']]);
+  });
+
+  test('a runner that cannot finish a phase yet does not report missions', async () => {
+    expect('missions' in (await missions({}, 'as shipped')).capabilities).toBe(false);
+  });
+});

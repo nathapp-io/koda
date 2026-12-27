@@ -478,7 +478,7 @@ async function startOwnedDaemon(
   // does not refuse a vault-only job for a key koda holds (branch review B1).
   // #406: a check that only timed out (a busy host) is asked again before the job fails.
   // Review B2: in static mode (D104) nax is asked for the job's config alone, but the job profile still forces the sandbox
-  // on for RUN, REVIEW, FIX and AGENT, so the machine's own configured report must satisfy that before nax spawns.
+  // on for RUN, REVIEW, FIX, AGENT and PHASE, so the machine's own configured report must satisfy that before nax spawns.
   const singleCheck: JobCheck = naxMode
     ? new NaxJobCheck({
       nax, capabilities: () => reporter.latest(), timeoutMs: tuning.jobCheckTimeoutMs,

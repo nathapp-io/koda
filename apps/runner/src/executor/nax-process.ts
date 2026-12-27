@@ -1,6 +1,7 @@
 import type { AssignPayload } from '@nathapp/fleet-protocol';
 import { PathError, assertFeature, assertRelativePath } from '../paths/safe-segment';
 import { jobProfileName } from './job-profile';
+import { PHASE_AGENT } from './phase-job/phase-agent';
 
 /** Same rule as the server's profile names (apps/api/src/fleet/common/capabilities.ts PROFILE_NAME_RE). */
 export const PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -51,6 +52,17 @@ export function buildNaxArgv(naxCommand: readonly string[], assign: AssignPayloa
       ...naxCommand, 'agents', 'run', agent.name, '--task-file', opts.agentTaskPath, '--json', '--profile', chain,
       ...(agent.model === undefined ? [] : ['--model', agent.model]),
       '--timeout', String(agent.timeoutSec ?? AGENT_DEFAULT_TIMEOUT_SEC),
+    ];
+  }
+  // Missions: a PHASE is koda's own agent on the task file, with the mission's model and time limit, and like AGENT it
+  // has no --max-cost.
+  if (assign.command === 'PHASE') {
+    const phase = assign.phase;
+    if (phase === undefined) throw new Error('phase required for PHASE');
+    if (opts.agentTaskPath === undefined) throw new Error('agent task file required for PHASE');
+    return [
+      ...naxCommand, 'agents', 'run', PHASE_AGENT, '--task-file', opts.agentTaskPath, '--json', '--profile', chain,
+      '--model', phase.model, '--timeout', String(phase.timeoutSec),
     ];
   }
   if (!COST_RE.test(assign.maxCostUsd)) throw new PathError('invalid maxCostUsd');

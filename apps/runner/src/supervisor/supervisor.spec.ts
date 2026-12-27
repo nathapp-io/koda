@@ -380,6 +380,19 @@ describe('readopt (design §2 control paths, D33, D54)', () => {
     expect(b.journal.getJob('j1', 1)?.doneAt).not.toBeNull();
   });
 
+  test.each([[true, 1], [false, 0]] as const)('PHASE readopt (alive: %s) resumes like AGENT, without status.json or a run id', async (alive, watched) => {
+    const b = build();
+    b.add({}, 1, 'PHASE');
+    b.journal.updateJob('j1', 1, { state: 'RUNNING', pid: 4242, pgid: 4242 });
+    b.ex.alive = alive;
+    b.ex.status = null;
+    if (alive) b.ex.dieAfterTicks(2);
+    expect(await b.supervisor.readopt('j1', 1)).toEqual({ result: 'ok' });
+    await b.supervisor.idle();
+    expect(b.ex.watchOptions).toHaveLength(watched);
+    expect(b.ex.calls).not.toContain('prepare:j1');
+  });
+
   test('PLAN: a live process that is this job is watched; a dead or foreign one goes to the finish path (no status.json to judge by)', async () => {
     const live = build();
     running(live, { naxRunId: null }, 'PLAN');

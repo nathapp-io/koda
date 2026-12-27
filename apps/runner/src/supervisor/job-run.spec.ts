@@ -1848,6 +1848,19 @@ describe('AGENT verdict (US-010)', () => {
   });
 });
 
+describe('PHASE verdict', () => {
+  test.each([['completed', 'COMPLETED', null], ['timeout', 'FAILED', 'agent timeout']] as const)('an agent that ended %s makes the job %s, with no phase result yet', async (status, to, reason) => {
+    const jobDir = await tmpLogs.make('phase-verdict');
+    const b = build('PHASE', 'j1', {}, {}, jobDir);
+    b.journal.updateJob('j1', 1, { state: 'RUNNING', pid: 1, pgid: 1 });
+    await writeFile(join(jobDir, 'nax.stdout'), JSON.stringify({ agent: 'koda-job-phase', status, output: 'ok', deniedAsks: [] }));
+    await b.run.start('finish');
+    expect(states(b).at(-1)).toMatchObject(reason === null ? { to } : { to, reason });
+    expect(lastSnapshot(b)).not.toHaveProperty('phaseResult');
+    expect(b.ex.calls).not.toContain('pushProgress:j1');
+  });
+});
+
 describe('a spawn refused its job variables', () => {
   const REFUSED = 'job variables: secret store unavailable';
 

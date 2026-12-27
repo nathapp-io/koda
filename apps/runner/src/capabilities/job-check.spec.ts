@@ -35,7 +35,7 @@ function checker(answers: NaxAnswers, capabilities: RunnerCapabilities | null = 
 }
 
 describe('NaxJobCheck (D104)', () => {
-  test.each(['RUN', 'REVIEW', 'FIX', 'AGENT'] as const)('US-001 sandbox requirement applies to %s even if its profile chain says false', async (command) => {
+  test.each(['RUN', 'REVIEW', 'FIX', 'AGENT', 'PHASE'] as const)('US-001 sandbox requirement applies to %s even if its profile chain says false', async (command) => {
     const unavailable = { ...CAPS, sandbox: { available: false, error: 'bwrap', probedAt: '2026-10-01T00:00:00.000Z' } };
     expect(await checker({ config: { default: NONE } }, unavailable).check([], command)).toBe('capability mismatch: sandbox');
   });
@@ -214,7 +214,7 @@ describe('StaticJobCheck (D95 static capabilities, review B2)', () => {
   const check = (command: JobRow['command'], capabilities: RunnerCapabilities | null) =>
     reasons(new StaticJobCheck({ nax: new FakeNaxCli(), capabilities: () => capabilities })).check(row([], command), REPO);
 
-  test.each(['RUN', 'REVIEW', 'FIX', 'AGENT'] as const)(
+  test.each(['RUN', 'REVIEW', 'FIX', 'AGENT', 'PHASE'] as const)(
     'a static report with sandbox.available: false refuses %s with the sandbox mismatch',
     async (command) => {
       expect(await check(command, UNAVAILABLE)).toBe('capability mismatch: sandbox');
