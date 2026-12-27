@@ -94,3 +94,11 @@ describe('isGateCommand', () => {
     expect(isGateCommand('nax agents run koda-job-phase', '/w/acme/app')).toBe(false);
   });
 });
+
+describe('parseGates and long names', () => {
+  test('a gate name is cut between characters', () => {
+    const name = `g${'\u{1F600}'.repeat(100)}`;
+    const verdict = parseGates(0, JSON.stringify({ gates: [{ name, status: 'passed' }] }));
+    expect(verdict.kind === 'green' ? verdict.gates[0]?.name.length : 0).toBe(127);
+  });
+});

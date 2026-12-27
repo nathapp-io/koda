@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { chmod, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NO_CREDENTIALS_REASON, GitError, assertMinGitVersion, createGit, isAuthFailure, parseGitVersion, reasonFromError, type Git } from './git';
+import { NO_CREDENTIALS_REASON, GitError, assertMinGitVersion, createGit, isAuthFailure, parseGitVersion, reasonFromError, type Git, type GitResult } from './git';
+import { endProcessesNaming, startStalledServer } from '../../test/helpers/stalled-server';
 
 describe('createGit', () => {
   const git = createGit();
@@ -210,5 +211,50 @@ describe('isAuthFailure and reasonFromError (D32)', () => {
   });
   test('D89: an authentication failure is `git auth failed`', () => {
     expect(NO_CREDENTIALS_REASON).toBe('git auth failed');
+  });
+});
+
+describe('createGit processGroup', () => {
+  const stalled = async (stop: (git: Git, url: string, cwd: string) => Promise<GitResult>) => {
+    const server = startStalledServer();
+    const cwd = await mkdtemp(join(tmpdir(), 'koda-git-group-'));
+    try {
+      const result = await Promise.race([stop(createGit(), server.url, cwd), Bun.sleep(5_000).then(() => 'hung' as const)]);
+      return { result, left: endProcessesNaming(server.url) };
+    } finally {
+      endProcessesNaming(server.url);
+      server.stop();
+      await rm(cwd, { recursive: true, force: true });
+    }
+  };
+
+  test('a time limit ends git and what it started, so a server that never answers holds nothing', async () => {
+    const { result, left } = await stalled((git, url, cwd) => git.run(['ls-remote', url], { cwd, processGroup: true, timeoutMs: 500 }));
+    expect(result).toMatchObject({ timedOut: true });
+    expect((result as GitResult).code).not.toBe(0);
+    expect(left).toEqual([]);
+  }, 20_000);
+
+  test('an abort ends them too', async () => {
+    const { result, left } = await stalled((git, url, cwd) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 300);
+      return git.run(['ls-remote', url], { cwd, processGroup: true, signal: controller.signal });
+    });
+    expect(result).not.toBe('hung');
+    expect((result as GitResult).code).not.toBe(0);
+    expect(left).toEqual([]);
+  }, 20_000);
+
+  test('keeps the output of a call that ends by itself', async () => {
+    const result = await createGit().run(['--version'], { cwd: process.cwd(), processGroup: true });
+    expect(result).toMatchObject({ code: 0 });
+    expect(result.stdout).toStartWith('git version');
+  });
+
+  test('keeps the output bound', async () => {
+    const result = await createGit().run(['--version'], { cwd: process.cwd(), processGroup: true, maxStdoutBytes: 3 });
+    expect(result).toMatchObject({ stdout: '', stdoutOverflow: true });
+    expect(result.code).not.toBe(0);
   });
 });

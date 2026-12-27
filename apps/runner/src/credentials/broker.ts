@@ -1,5 +1,5 @@
 // apps/runner/src/credentials/broker.ts
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { JobRow } from '../journal/types';
@@ -36,6 +36,8 @@ export interface AcquireOptions {
   readonly isCancelled?: () => boolean;
 }
 
+export type PushTokenResult = { ok: true; helper: string | null } | { ok: false; reason: string };
+
 /** What `HostExecutor` needs from the broker. */
 export interface CredentialProvider {
   acquire(job: JobRow, options: AcquireOptions): Promise<AcquireResult>;
@@ -46,10 +48,11 @@ export interface CredentialProvider {
    */
   currentToken?(job: JobRow): string | null;
   /**
-   * Missions: drops the job's read token and waits for one that can push. Only a PHASE asks, once every process of the
-   * job has ended; `release` drops it again.
+   * Missions: closes the job's socket and drops its read token, token file and shims, then waits for a token that can
+   * push, served on a socket of its own; `helper` is git's credential helper for it. Only a PHASE asks, once every
+   * process of the job has ended; `release` drops it again.
    */
-  pushToken?(job: JobRow, isCancelled?: () => boolean): Promise<{ ok: true } | { ok: false; reason: string }>;
+  pushToken?(job: JobRow, isCancelled?: () => boolean): Promise<PushTokenResult>;
   freshToken?(job: JobRow, minRemainingMs: number, isCancelled?: () => boolean): Promise<{ ok: true; token: string } | { ok: false; reason: string }>;
   /** Where a job's forge token file is written for nax; absent, a REVIEW or FIX job cannot start. */
   readonly forgeTokens?: Pick<ForgeTokenFiles, 'path' | 'write' | 'remove' | 'removeAttempts'>;
@@ -228,11 +231,24 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     return state.kind === 'token' ? state.token.token : null;
   }
 
-  async pushToken(job: JobRow, isCancelled?: () => boolean): Promise<{ ok: true } | { ok: false; reason: string }> {
-    if (!credentialTarget(job.assign.repo.cloneUrl)) return { ok: true };
-    this.deps.tokens.requirePush(job.jobId, job.leaseEpoch);
+  async pushToken(job: JobRow, isCancelled?: () => boolean): Promise<PushTokenResult> {
+    // What the job's processes were given, all of them ended by now, goes before anything that can push exists.
+    await this.release(job);
+    await this.forgeTokens.remove(job);
+    const target = credentialTarget(job.assign.repo.cloneUrl);
+    if (!target) return { ok: true, helper: null };
+    const { tokens, socketDir, runnerId, selfCommand } = this.deps;
+    tokens.requirePush(job.jobId, job.leaseEpoch);
+    // A path no earlier process was told; `listen` gives it a token of its own.
+    const sock = socketPathFor(socketDir, runnerId, job.jobId, job.leaseEpoch, `push-${randomBytes(16).toString('hex')}`);
+    try {
+      await this.serve(job, sock, target);
+    } catch (error) {
+      if (error instanceof SocketDirError) return { ok: false, reason: 'git credentials: socket dir unsafe' };
+      throw error;
+    }
     const refused = await this.firstToken(job, isCancelled);
-    return refused === null ? { ok: true } : { ok: false, reason: refused.reason };
+    return refused === null ? { ok: true, helper: helperValue(selfCommand, sock) } : { ok: false, reason: refused.reason };
   }
 
   /** Await a token with the requested remaining lifetime; always remove the minimum when the wait ends. */

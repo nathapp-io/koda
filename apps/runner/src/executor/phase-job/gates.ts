@@ -2,6 +2,7 @@ import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PHASE_RESULT_LIMITS, type PhaseGate } from '@nathapp/fleet-protocol';
 import { sanitizeDiagnostic } from '../../diagnostics';
+import { clip } from '../../watcher/status-snapshot';
 
 export const GATES_STDOUT_FILE = 'gates.stdout';
 export const GATES_STDERR_FILE = 'gates.stderr';
@@ -59,7 +60,7 @@ export function parseGates(exitCode: number | null, stdout: string): GateVerdict
   const report = document(stdout);
   if (exitCode === 1) {
     const error = report['error'];
-    return unavailable(typeof error === 'string' ? sanitizeDiagnostic(error).slice(0, REASON_MAX_CHARS) : 'gate output unreadable');
+    return unavailable(typeof error === 'string' ? clip(sanitizeDiagnostic(error), REASON_MAX_CHARS) ?? '' : 'gate output unreadable');
   }
   const gates = gatesOf(report['gates']);
   if (gates === null) return unavailable('gate output unreadable');
@@ -67,7 +68,7 @@ export function parseGates(exitCode: number | null, stdout: string): GateVerdict
   const green = exitCode === 0 || (exitCode === null && gates.every((gate) => gate.status === 'passed'));
   return {
     kind: green ? 'green' : 'red',
-    gates: gates.slice(0, PHASE_RESULT_LIMITS.maxGates).map(({ name, status }) => ({ name: name.slice(0, PHASE_RESULT_LIMITS.maxGateNameChars), status })),
+    gates: gates.slice(0, PHASE_RESULT_LIMITS.maxGates).map(({ name, status }) => ({ name: clip(name, PHASE_RESULT_LIMITS.maxGateNameChars) ?? '', status })),
   };
 }
 

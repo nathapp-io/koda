@@ -154,7 +154,7 @@ export async function fillClone(input: FillCloneInput): Promise<void> {
   const pushed = (await runMirror(mirror, ['rev-parse', '-q', '--verify', 'refs/remote/mission'])).code === 0;
   const refs = [`+refs/remote/default:refs/remotes/origin/${defaultBranch}`, ...(pushed ? [`+refs/remote/mission:refs/remotes/origin/${branch}`] : [])];
   await git.ok(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--', mirror.dir, ...refs],
-    { ...options, fileProtocol: 'always', env: { GIT_ALLOW_PROTOCOL: 'file' } });
+    { ...options, processGroup: true, fileProtocol: 'always', env: { GIT_ALLOW_PROTOCOL: 'file' } });
   await git.ok(['symbolic-ref', 'refs/remotes/origin/HEAD', `refs/remotes/origin/${defaultBranch}`], options);
   await git.ok(['update-ref', `refs/heads/${defaultBranch}`, `refs/remotes/origin/${defaultBranch}`], options);
   await git.ok(['config', 'user.name', identity.name], options);

@@ -1,16 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AGENT_RESULT_LIMITS, PHASE_RESULT_LIMITS, type PhaseJobResult, type SnapshotEventPayload } from '@nathapp/fleet-protocol';
-import type { JobRow } from '../../journal/types';
 import { SYNC_LIMITS } from '../../sync/batch';
-import type { Verdict } from '../../verdict/run-verdict';
-import { formatCost } from '../../watcher/status-snapshot';
+import { clip, formatCost } from '../../watcher/status-snapshot';
 import { apiSafeText, readAgentResult } from '../agent-job/agent-result';
 import { tailBytes } from '../config-job/result-fit';
 import type { Git } from '../git';
-import type { JobExecutor } from '../job-executor';
 import { VIOLATIONS_FILE, hasGateStep } from './gate-step';
 import { readGateVerdict } from './gates';
+import type { JudgedCommits } from './phase-push';
 import { readPhaseState, type PhaseState } from './phase-state';
 import { NO_REPLACE } from './protected-paths';
 
@@ -24,6 +22,8 @@ export interface PhaseReportInput {
   readonly jobDir: string;
   readonly mirrorDir: string;
   readonly missionName: string;
+  /** What this daemon judged, over what the job folder says. */
+  readonly judged?: JudgedCommits;
 }
 
 const bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
@@ -50,7 +50,7 @@ async function outcomeOf(jobDir: string): Promise<{ part: Pick<PhaseJobResult, '
   const violations = await violationsOf(jobDir);
   if (violations !== null) {
     const paths = violations.paths.slice(0, PHASE_RESULT_LIMITS.maxViolations)
-      .map((path) => apiSafeText(path).slice(0, PHASE_RESULT_LIMITS.maxViolationPathChars));
+      .map((path) => clip(apiSafeText(path), PHASE_RESULT_LIMITS.maxViolationPathChars) ?? '');
     const diff = headBytes(apiSafeText(violations.diff), PHASE_RESULT_LIMITS.maxDiffBytes);
     return { part: { outcome: 'protected_paths', gates: [], violations: paths, diff }, unavailable: null };
   }
@@ -63,7 +63,8 @@ async function outcomeOf(jobDir: string): Promise<{ part: Pick<PhaseJobResult, '
 
 /** Reads the job folder and the mirror, never the clone, so a restarted daemon gets the same answer. */
 export async function readPhaseReport(input: PhaseReportInput): Promise<PhaseReport> {
-  const state = await readPhaseState(input.jobDir);
+  const stored = await readPhaseState(input.jobDir);
+  const state = stored === null ? null : { ...stored, ...input.judged };
   if (state === null) return { kind: 'failed', reason: 'phase state not readable' };
   const agent = await readAgentResult(input.jobDir);
   if (!agent.ok) return { kind: 'failed', reason: 'agent result unreadable' };
@@ -91,9 +92,13 @@ function largest(max: number, fits: (n: number) => boolean): number | null {
   return low;
 }
 
+/** The end of the output that violation paths and gate names give way to: the report block is there. */
+const KEPT_OUTPUT_BYTES = 6_000;
+const SHORT_GATE_NAMES = [64, 32, 16, 8] as const;
+
 /**
  * The server refuses a whole sync over one event that is too big. The diff is cut first, then the agent's output, of
- * which the end is kept (the report block), then violation paths.
+ * which the end is kept. Before that end would be cut further, violation paths go, then gate names are shortened.
  */
 export function fitPhaseSnapshot(snapshot: SnapshotEventPayload): SnapshotEventPayload {
   const phase = snapshot.phaseResult;
@@ -105,59 +110,16 @@ export function fitPhaseSnapshot(snapshot: SnapshotEventPayload): SnapshotEventP
     const kept = largest(bytes(diff), (n) => fits({ ...bare, diff: headBytes(diff, n) }));
     if (kept !== null && kept > 0) return as({ ...bare, diff: headBytes(diff, kept) });
   }
-  const tail = (n: number): PhaseJobResult => ({ ...bare, output: tailBytes(bare.output, n) });
-  const output = largest(bytes(bare.output), (n) => fits(tail(n)));
-  if (output !== null) return as(tail(output));
-  const some = (n: number): PhaseJobResult => ({ ...tail(0), violations: bare.violations.slice(0, n) });
-  return as(some(largest(bare.violations.length, (n) => fits(some(n))) ?? 0));
-}
-
-export interface PhaseFinishInput {
-  readonly row: JobRow;
-  readonly executor: Pick<JobExecutor, 'readPhaseReport' | 'pushPhase'>;
-  /** Ends what is left of the job; false when something would not end. */
-  readonly sweep: () => Promise<boolean>;
-  readonly sweepFailure: () => string | undefined;
-  readonly isCancelled: () => boolean;
-  readonly isHalted: () => boolean;
-  /** Journals the pushed commit, before anything else happens to the job. */
-  readonly onPushed: (sha: string) => void;
-}
-
-export interface PhaseFinish {
-  readonly verdict: Verdict;
-  readonly result?: PhaseJobResult;
-}
-
-const failed = (reason: string): Verdict => ({ state: 'FAILED', reason });
-const CANCELLED: PhaseFinish = { verdict: { state: 'CANCELLED', reason: null } };
-
-/**
- * How a phase whose agent completed ends: every process of the job ended, the result read, and the commit pushed. A
- * row that holds a pushed sha is not pushed again, and no cancel undoes it. Null when halted: report nothing.
- */
-export async function finishPhase(input: PhaseFinishInput): Promise<PhaseFinish | null> {
-  const { row, executor, isHalted, onPushed } = input;
-  const pushed = row.resultSha !== null;
-  const cancelled = (): boolean => !pushed && input.isCancelled();
-  const ended = await input.sweep();
-  if (isHalted()) return null;
-  if (!ended) return { verdict: failed(input.sweepFailure() ?? 'leftover processes: check failed') };
-  if (cancelled()) return CANCELLED;
-  const report = await executor.readPhaseReport(row);
-  if (isHalted()) return null;
-  if (cancelled()) return CANCELLED;
-  if (report.kind === 'failed') return { verdict: failed(report.reason) };
-  const { result, unavailable } = report;
-  const verdict: Verdict = unavailable === null ? { state: 'COMPLETED', reason: null } : failed(`gates unavailable: ${unavailable}`);
-  // Missions §4 step 5: a phase that changed a protected path pushes nothing.
-  if (pushed || result.outcome === 'protected_paths') return { verdict, result };
-  const push = await executor.pushPhase(row, { isCancelled: input.isCancelled, isHalted });
-  if (push.kind === 'halted') return null;
-  if (push.kind === 'cancelled') return CANCELLED;
-  if (push.kind === 'failed') return isHalted() ? null : { verdict: failed(push.reason), result };
-  // After a halt the journal may be closed; the next daemon finds the remote already at the commit.
-  if (isHalted()) return null;
-  onPushed(push.sha);
-  return { verdict, result };
+  const tail = (result: PhaseJobResult, n: number): PhaseJobResult => ({ ...result, output: tailBytes(bare.output, n) });
+  const floor = Math.min(KEPT_OUTPUT_BYTES, bytes(bare.output));
+  if (fits(tail(bare, floor))) return as(tail(bare, largest(bytes(bare.output), (n) => fits(tail(bare, n))) ?? floor));
+  const some = (n: number): PhaseJobResult => tail({ ...bare, violations: bare.violations.slice(0, n) }, floor);
+  const paths = largest(bare.violations.length, (n) => fits(some(n)));
+  if (paths !== null) return as(some(paths));
+  let least = some(0);
+  for (const max of SHORT_GATE_NAMES) {
+    least = { ...least, gates: least.gates.map(({ name, status }) => ({ name: clip(name, max) ?? '', status })) };
+    if (fits(least)) return as(least);
+  }
+  return as(tail(least, largest(floor, (n) => fits(tail(least, n))) ?? 0));
 }

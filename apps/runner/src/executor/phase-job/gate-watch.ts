@@ -71,7 +71,7 @@ export class GateWatch {
    */
   async next(row: JobRow): Promise<SpawnHandle | null> {
     const { executor, isStopped, isHalted } = this.ctx;
-    if (row.command !== 'PHASE') return null;
+    if (row.command !== 'PHASE' || isHalted()) return null;
     if (await executor.hasGateStep(row)) {
       await executor.recordGateExit(row, { exitCode: await this.handle?.exited ?? null, timedOut: this.timedOut });
       // `nax gates run` passes no signal on to its commands, so a cancel or the time limit leaves them running.

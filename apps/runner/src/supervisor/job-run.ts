@@ -5,9 +5,8 @@ import { CANCELLED_REASON } from '../credentials/broker';
 import { errorMessage } from '../errors';
 import { readDiagnosticTail, sanitizeDiagnostic } from '../diagnostics';
 import { fitConfigResult } from '../executor/config-job/result-fit';
-import { agentRunVerdict } from '../executor/phase-job/agent-run-verdict';
+import { finishPhase, fitPhaseSnapshot, judgeAgentRun } from '../executor/phase-job/phase-finish';
 import { GateWatch } from '../executor/phase-job/gate-watch';
-import { finishPhase, fitPhaseSnapshot, type PhaseFinish } from '../executor/phase-job/phase-result';
 import type { ConfigJobRun, JobExecutor, JobWatcher, SpawnHandle, SpawnOptions } from '../executor/job-executor';
 import { wipPushValue, type ProgressPushOutcome } from '../executor/progress-push';
 import type { Journal } from '../journal/journal';
@@ -102,8 +101,7 @@ export class JobRun {
 
   constructor(private readonly deps: JobRunDeps, readonly jobId: string, readonly leaseEpoch: number) {
     this.events = new JobEvents(deps.journal, jobId, leaseEpoch, deps.log);
-    this.gates = new GateWatch({
-      executor: deps.executor, nowMs: () => deps.now().getTime(), warn: (message) => { if (!this.halted) this.events.lifecycle('warn', message); },
+    this.gates = new GateWatch({ executor: deps.executor, nowMs: () => deps.now().getTime(), warn: (message) => { if (!this.halted) this.events.lifecycle('warn', message); },
       isStopped: () => this.spawnStopped(), isHalted: () => this.halted, spawnOptions: () => this.spawnOptions(),
     });
   }
@@ -162,7 +160,7 @@ export class JobRun {
       await this.resumeCredentials();
       await this.resumeApprovals();
     }
-    if (from !== 'finish' || (this.mustRow().state === 'RUNNING' && await this.chainGateStep(this.mustRow()))) await this.watchUntilExit();   // a PHASE may still owe its gates
+    if (from !== 'finish' || (this.mustRow().state === 'RUNNING' && this.watchNext(await this.gates.next(this.mustRow())))) await this.watchUntilExit();   // a PHASE may still owe its gates
     if (this.halted) return;
     await this.finish();
   }
@@ -462,10 +460,6 @@ export class JobRun {
     return this.watchNext(handle);
   }
 
-  private async chainGateStep(row: JobRow): Promise<boolean> {
-    return !this.halted && this.watchNext(await this.gates.next(row));
-  }
-
   private watchNext(handle: SpawnHandle | null): boolean {
     if (handle === null) return false;
     // Ownership must be durable BEFORE observing a halt/cancel that landed during spawn.
@@ -500,7 +494,7 @@ export class JobRun {
       // halted run signals nothing, so it is re-read before the journal and before any SIGTERM/SIGKILL.
       if (this.halted) return;
       if (!alive || identity === 'other') {
-        const chained = await this.chainFixStep(row, this.spawnedHere) || await this.chainGateStep(row);
+        const chained = await this.chainFixStep(row, this.spawnedHere) || this.watchNext(await this.gates.next(row));
         if (this.halted) return;
         if (chained) continue;
         break;
@@ -524,9 +518,7 @@ export class JobRun {
       const costSpentUsd = await this.deps.executor.readPlanCost(row);
       return { verdict: planVerdict({ cancelRequested: cancelled, check }), snapshot: costSpentUsd === undefined ? {} : { costSpentUsd }, workflow: undefined };
     }
-    if (row.command === 'AGENT') return agentRunVerdict(row.jobDir, cancelled, this.gates.failure);
-    // A cancel that came after a phase's push changes nothing.
-    if (row.command === 'PHASE') return agentRunVerdict(row.jobDir, cancelled && row.resultSha === null, this.gates.failure);
+    if (row.command === 'AGENT' || row.command === 'PHASE') return judgeAgentRun(row, cancelled, this.gates.failure);
     if (row.command === 'REVIEW') {
       const costSpentUsd = await this.deps.executor.readPlanCost(row);
       if (cancelled) {
@@ -609,14 +601,6 @@ export class JobRun {
     return { value: wipPushValue(outcome), result: { branch: outcome.branch, sha: outcome.sha } };
   }
 
-  private finishPhase(row: JobRow): Promise<PhaseFinish | null> {
-    return finishPhase({
-      row, executor: this.deps.executor, sweep: () => this.gates.sweep(row), sweepFailure: () => this.gates.failure,
-      isCancelled: () => this.cancelRequested(), isHalted: () => this.halted,
-      onPushed: (sha) => { this.deps.journal.updateJob(this.jobId, this.leaseEpoch, { resultBranch: row.assign.phase?.branch ?? row.branch, resultSha: sha }); },
-    });
-  }
-
   private async finish(): Promise<void> {
     const row = this.mustRow();
     if (isTerminalState(row.state)) {
@@ -635,12 +619,9 @@ export class JobRun {
     let wipPush: string | undefined;
     let report = judged.snapshot;
     if (row.command === 'PHASE' && verdict.state === 'COMPLETED') {
-      const phase = await this.finishPhase(row);
-      if (phase === null) return;   // halted: the next daemon, or ABANDON, has the job
-      verdict = phase.verdict;
-      if (phase.result) report = { phaseResult: phase.result, ...(phase.result.costUsd ? { costSpentUsd: phase.result.costUsd } : {}) };
-      const pushed = this.mustRow();
-      result = { branch: pushed.resultBranch, sha: pushed.resultSha };
+      const phase = await finishPhase({ row, executor: this.deps.executor, journal: this.deps.journal, gates: this.gates, isCancelled: () => this.cancelRequested(), isHalted: () => this.halted });
+      if (phase === null) return;
+      ({ verdict, result, snapshot: report = report } = phase);
     } else if (row.command === 'PLAN' && verdict.state === 'COMPLETED' && row.resultSha === null) {
       // The same probe prepare got: a cancel or halt during the push's first-token wait must not hold the repo mutex
       // for tokenWaitMs. A cancelled push is CANCELLED (the verdict planVerdict itself gives), not FAILED.

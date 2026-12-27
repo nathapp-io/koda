@@ -315,8 +315,22 @@ describe('PHASE push', () => {
     const b = await build();
     b.ex.onReadPhaseReport = () => { b.run.requestCancel(); };
     await b.run.start('prepare');
-    expect(b.steps()).not.toContain('pushPhase');
+    expect(b.ex.pushed).toBe(0);
     expect(b.lastState()?.to).toBe('CANCELLED');
+    expect(b.row()?.resultSha).toBeNull();
+  });
+
+  test('a restart with a cancel asks what the remote holds: a commit that is there was pushed', async () => {
+    const b = await build();
+    adopted(b, GATES.pid);
+    b.ex.gateStarted = true;
+    b.ex.alive = false;
+    b.journal.updateJob('j1', 1, { cancelRequestedAt: new Date(0).toISOString() });
+    b.ex.phasePush = { kind: 'none', sha: SHA };
+    b.ex.remoteHolds = true;
+    await b.run.start('finish');
+    expect(b.lastState()?.to).toBe('COMPLETED');
+    expect(b.reported()).toMatchObject({ resultSha: SHA });
   });
 
   test('a cancel seen by the push itself is CANCELLED', async () => {

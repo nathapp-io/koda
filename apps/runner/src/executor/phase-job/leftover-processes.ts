@@ -75,6 +75,11 @@ async function listProcesses(): Promise<ProcessEntry[]> {
   });
 }
 
+/** False on a host where a phase could not end what it left: the listing needs `ps`, and `lsof` or `/proc`. */
+export async function canListProcesses(list: () => Promise<unknown> = listProcesses): Promise<boolean> {
+  return list().then(() => true, () => false);
+}
+
 /** The runner and every parent of it. */
 function lineage(entries: readonly ProcessEntry[], pids: readonly number[]): Set<number> {
   const parents = new Map(entries.map((entry) => [entry.pid, entry.ppid]));

@@ -1,6 +1,7 @@
 // apps/runner/src/credentials/token-cache.spec.ts
 import { describe, expect, spyOn, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { GitToken } from '@nathapp/fleet-protocol';
@@ -324,5 +325,43 @@ describe('TokenCache requirePush (missions)', () => {
     expect(asked).toBe(1);
     cache.drop('j1', 1);
     expect(cache.requests(T0)).toEqual([]);
+  });
+});
+
+describe('CredentialBroker pushToken (missions)', () => {
+  test('closes the job socket and drops its token file and shims, then serves the push on a new one', async () => {
+    const socketDir = await mkdtemp(join(tmpdir(), 'kp-'));
+    try {
+      const assign = assignFor('PHASE', { repo: { provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main', cloneUrl: 'https://github.com/acme/app.git' } });
+      const job = Journal.open(':memory:').insertJob({ assign, leaseEpoch: 1, repoKey: 'acme/app', jobDir: join(socketDir, 'job') }).row;
+      const cache = new TokenCache(timing);
+      const broker = new CredentialBroker({
+        tokens: cache, socketDir, runnerId: 'run', selfCommand: ['runner'], nowMs: () => T0,
+        sleep: async () => { cache.apply(cache.requests(T0), [tok(job.jobId, iso(T0 + 3_600_000), 'write')], [], T0); },
+        timing: { waitMs: 10, serveWaitMs: 10, pollMs: 1 },
+      });
+      await broker.acquire(job, { wait: false });
+      const forge = await broker.forgeTokens.write(job, 'read');
+      const before = (await readdir(socketDir)).filter((name) => name.includes('.sock'));
+      expect(before).toHaveLength(2);   // the socket and its token file
+      expect(existsSync(join(job.jobDir, 'bin', 'gh'))).toBe(true);
+
+      const granted = await broker.pushToken(job);
+      if (!granted.ok) throw new Error(granted.reason);
+      const after = (await readdir(socketDir)).filter((name) => name.includes('.sock'));
+      expect(after).toHaveLength(2);
+      expect(after.filter((name) => before.includes(name))).toEqual([]);
+      expect(existsSync(forge)).toBe(false);
+      expect(existsSync(join(job.jobDir, 'bin'))).toBe(false);
+      const sock = after.find((name) => name.endsWith('.sock')) ?? 'none';
+      expect(granted.helper).toContain(join(socketDir, sock));
+      expect(broker.currentToken(job)).toBe('write');
+
+      await broker.release(job);
+      expect((await readdir(socketDir)).filter((name) => name.includes('.sock'))).toEqual([]);
+      await broker.closeAll();
+    } finally {
+      await rm(socketDir, { recursive: true, force: true });
+    }
   });
 });

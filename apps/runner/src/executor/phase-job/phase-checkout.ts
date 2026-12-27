@@ -39,13 +39,14 @@ async function mergeDefault(input: PhaseCheckoutInput, branch: string, defaultSh
   const result = await git.run(args, {
     cwd: repoDir,
     credentialHelper,
+    processGroup: true,   // a filter of the merge may fetch
     // GIT_AUTHOR_*/GIT_COMMITTER_* env outrank `-c user.*`, so the job identity is repeated as env (D69).
     env: { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email },
   });
   if (result.code === 0) return false;
   const unmerged = await git.ok(['ls-files', '--unmerged'], { cwd: repoDir });
   if (unmerged.trim() === '') throw new GitError(args, result);
-  await git.ok(['merge', '--abort'], { cwd: repoDir, credentialHelper });
+  await git.ok(['merge', '--abort'], { cwd: repoDir, credentialHelper, processGroup: true });
   return true;
 }
 
@@ -61,7 +62,7 @@ export async function preparePhaseCheckout(input: PhaseCheckoutInput): Promise<P
   if (!base.ok || base.kind !== 'remote-branch') return { ok: false, reason: 'checkout: ref not found' };
   const origin = `refs/remotes/origin/${branch}`;
   const pushed = (await git.run(['show-ref', '--verify', '--quiet', origin], { cwd: repoDir })).code === 0;
-  await git.ok(['checkout', '--no-track', '-B', branch, pushed ? origin : base.sha], { cwd: repoDir, credentialHelper });
+  await git.ok(['checkout', '--no-track', '-B', branch, pushed ? origin : base.sha], { cwd: repoDir, credentialHelper, processGroup: true });
   const mergeConflict = await mergeDefault(input, branch, base.sha);
   return { ok: true, startSha: await head(git, repoDir), defaultSha: base.sha, mergeConflict };
 }

@@ -94,7 +94,7 @@ export interface RemoteInput {
  */
 export async function fetchRemote(input: RemoteInput): Promise<boolean> {
   const { mirror, cloneUrl, defaultBranch, branch, credentialHelper, allowLocalCloneUrls } = input;
-  const options = { credentialHelper, fileProtocol: allowLocalCloneUrls ? 'always' : 'never', env: transportEnv(allowLocalCloneUrls) } as const;
+  const options = { credentialHelper, processGroup: true, fileProtocol: allowLocalCloneUrls ? 'always' : 'never', env: transportEnv(allowLocalCloneUrls) } as const;
   const mission = `refs/heads/${branch}`;
   const base = `refs/heads/${defaultBranch}`;
   const listed = (await readMirror(mirror, ['ls-remote', '--', cloneUrl, base, mission], options)).split('\n').map((line) => line.split('\t')[1]);

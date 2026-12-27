@@ -1003,11 +1003,12 @@ describe('NaxCapabilityProbe missions', () => {
   const AGENTS_RUN = { code: 0, stdout: 'Usage: nax agents run --task-file <path>', stderr: '', timedOut: false };
   const GATES_RUN = { code: 0, stdout: 'Usage: nax gates run [options]\n  --json  Emit one machine-readable JSON document', stderr: '', timedOut: false };
 
-  async function missions(answers: ConstructorParameters<typeof FakeNaxCli>[0], ready: boolean | 'as shipped' = true) {
+  async function missions(answers: ConstructorParameters<typeof FakeNaxCli>[0], ready: boolean | 'as shipped' = true, listsProcesses = true) {
     const nax = new FakeNaxCli({ version: '0.96.26', agentsRun: AGENTS_RUN, gatesRun: GATES_RUN, ...answers });
     const { capabilities } = await new NaxCapabilityProbe({
       nax, naxHome: await naxHome([]), now: clock, toolWorks: async () => true, loadCatalog: async () => normaliseCatalog([]),
       ...(ready === 'as shipped' ? {} : { missionsReady: ready }),
+      listsProcesses: async () => listsProcesses,
     }).probe();
     return { capabilities, nax };
   }
@@ -1025,6 +1026,10 @@ describe('NaxCapabilityProbe missions', () => {
     ['a gates call that cannot spawn', { gatesRun: { ...GATES_RUN, code: 126, spawnError: 'NAX_SPAWN_FAILED' } }],
   ])('omits missions for %s', async (_label, answers) => {
     expect('missions' in (await missions(answers)).capabilities).toBe(false);
+  });
+
+  test('omits missions on a host whose processes cannot be listed: a phase could never end what it left', async () => {
+    expect('missions' in (await missions({}, true, false)).capabilities).toBe(false);
   });
 
   test('asks gates run for its help only, which runs no gate', async () => {

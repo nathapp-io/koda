@@ -33,7 +33,7 @@ import { runConfigJob } from './config-job/config-job';
 import { GATE_STEP_FILES, gateStartedAt, hasGateStep, recordGateExit, startGateStep, type GateStepStart } from './phase-job/gate-step';
 import { isGateCommand, type GateExit } from './phase-job/gates';
 import { PhaseStepError } from './phase-job/phase-step-error';
-import { pushJudgedPhase, type PhasePush, type PhasePushStops } from './phase-job/phase-push';
+import { PUSH_ATTEMPTED_FILE, pushJudgedPhase, type JudgedCommits, type PhasePush, type PhasePushStops } from './phase-job/phase-push';
 import { readPhaseReport, type PhaseReport } from './phase-job/phase-result';
 import { endLeftovers, type LeftoverOutcome } from './phase-job/leftover-processes';
 import { AGENT_TASK_FILE, removeAgentTask, writeAgentTask } from './agent-job/agent-task-file';
@@ -101,11 +101,12 @@ export interface HostExecutorDeps {
 // D53: a new attempt (including a requeue, which is a new lease epoch over the same job dir, D77) starts from none of these.
 // US-008: `forge-token` is a token file an older runner left here; no attempt starts with it.
 // fleet-agent-job US-008: `agent-task.md` is an AGENT or PHASE job's task; a retry writes its own.
-const ATTEMPT_FILES = ['nax-out', 'nax.stdout', 'nax.stderr', 'fix.stdout', 'fix.stderr', 'pre-plan', 'plan-out', 'plan-out.tmp', 'plan-logs', 'plan-logs.tmp', 'bundle.tar.gz', 'bundle.list', 'bundle-manifest.json', 'workflow', LEGACY_TOKEN_FILE, REVIEW_DECISIONS_FILE, REVIEW_RULINGS_FILE, AGENT_TASK_FILE, PHASE_STATE_FILE, ...GATE_STEP_FILES];
+const ATTEMPT_FILES = ['nax-out', 'nax.stdout', 'nax.stderr', 'fix.stdout', 'fix.stderr', 'pre-plan', 'plan-out', 'plan-out.tmp', 'plan-logs', 'plan-logs.tmp', 'bundle.tar.gz', 'bundle.list', 'bundle-manifest.json', 'workflow', LEGACY_TOKEN_FILE, REVIEW_DECISIONS_FILE, REVIEW_RULINGS_FILE, AGENT_TASK_FILE, PHASE_STATE_FILE, PUSH_ATTEMPTED_FILE, ...GATE_STEP_FILES];
 interface VariablesForStart {
   readonly variables: Readonly<Record<string, string>>;
   readonly masked: readonly MaskedVariable[];
 }
+const attemptOf = (job: JobRow): string => `${job.jobId}:${job.leaseEpoch}`;
 const NO_VARIABLES: VariablesForStart = { variables: {}, masked: [] };
 const CANCELLED = { ok: false, reason: 'cancelled', cancelled: true } as const satisfies PrepareOutcome;
 /** The entries held already, as written and in their order, then each of the others once. */
@@ -127,6 +128,9 @@ async function moveAside(from: string, to: string): Promise<void> {
 
 /** Design §2, run on the machine that owns the checkout. Every step is idempotent, so a resumed job may repeat it. */
 export class HostExecutor implements JobExecutor {
+  /** The commits this daemon judged, by job attempt: what a phase's push is held to. */
+  private readonly judged = new Map<string, JudgedCommits>();
+
   constructor(private readonly deps: HostExecutorDeps) {}
 
   /** Unset means `ps` (PS_PROCESS_INFO); a spec injects its own lookups and never spawns `ps`. */
@@ -527,6 +531,7 @@ export class HostExecutor implements JobExecutor {
     return startGateStep({
       git: this.deps.git, repoDir, jobDir, mirrorDir: this.mirrorDirOf(job), assign: job.assign, naxCommand: this.deps.config.naxCommand, env,
       spawn: (argv, options) => this.startNax(argv, options), nowMs: this.deps.nowMs, isCancelled,
+      onJudged: (commits) => { this.judged.set(attemptOf(job), commits); },
     });
   }
 
@@ -542,14 +547,14 @@ export class HostExecutor implements JobExecutor {
 
   async readPhaseReport(job: JobRow): Promise<PhaseReport> {
     const missionName = job.assign.phase?.missionName ?? '';
-    return readPhaseReport({ git: this.deps.git, jobDir: this.dirs(job).jobDir, mirrorDir: this.mirrorDirOf(job), missionName });
+    return readPhaseReport({ git: this.deps.git, jobDir: this.dirs(job).jobDir, mirrorDir: this.mirrorDirOf(job), missionName, judged: this.judged.get(attemptOf(job)) });
   }
 
   async pushPhase(job: JobRow, stops: PhasePushStops = {}): Promise<PhasePush> {
     const { git, credentials, log, sleep } = this.deps;
     return pushJudgedPhase({
       git, credentials, log, job, jobDir: this.dirs(job).jobDir, mirrorDir: this.mirrorDirOf(job),
-      allowLocalCloneUrls: this.deps.allowLocalCloneUrls === true, ...stops, ...(sleep ? { sleep } : {}),
+      allowLocalCloneUrls: this.deps.allowLocalCloneUrls === true, judged: this.judged.get(attemptOf(job)), ...stops, ...(sleep ? { sleep } : {}),
     });
   }
 
@@ -753,6 +758,7 @@ export class HostExecutor implements JobExecutor {
 
   async cleanup(job: JobRow): Promise<void> {
     const { jobDir } = this.dirs(job);
+    this.judged.delete(attemptOf(job));
     try {
       await deleteJobProfile(this.deps.config.naxHome, job.jobId);
     } finally {

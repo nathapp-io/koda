@@ -77,6 +77,14 @@ describe('readPhaseReport', () => {
     expect(report.result).toMatchObject({ outcome: 'red', gates: [], gatesUnavailable: true });
   });
 
+  test('a long violation path is cut between characters', async () => {
+    const w = await world(['a.ts'], { started: false });
+    await writeFile(join(w.jobDir, 'phase-violations.json'), JSON.stringify({ paths: [`p${'\u{1F600}'.repeat(300)}`], diff: '' }));
+    const path = (await resultOf(w.read)).result.violations[0] ?? '';
+    expect(path.length).toBe(511);
+    expect(/[\uD800-\uDBFF]$/.test(path)).toBe(false);
+  });
+
   test('violations are the result, whatever else is on disk', async () => {
     const w = await world(['a.ts'], { started: false });
     await writeFile(join(w.jobDir, 'phase-violations.json'), JSON.stringify({ paths: ['p'.repeat(600)], diff: '+x' }));
@@ -117,6 +125,26 @@ describe('fitPhaseSnapshot', () => {
     expect(fitted.phaseResult?.diff).toBeUndefined();
     expect(fitted.phaseResult?.output.endsWith('END')).toBe(true);
     expect(fitted.phaseResult?.output.length).toBeGreaterThan(1_000);
+  });
+
+  test('drops violation paths before the output is emptied, so the report block survives', () => {
+    const violations = Array.from({ length: 50 }, (_, index) => `${index}/${'p'.repeat(500)}`);
+    const output = `${'o'.repeat(3_000)}\n\`\`\`json\n{"status":"blocked"}\n\`\`\``;
+    const fitted = fitPhaseSnapshot(snapshotOf({ violations, output, diff: '+x' }));
+    expect(size(fitted)).toBeLessThanOrEqual(SYNC_LIMITS.payloadBytes);
+    expect(fitted.phaseResult?.output).toBe(output);
+    expect(fitted.phaseResult?.violations.length).toBeGreaterThan(0);
+  });
+
+  test('cuts gate names when the paths are not enough, and never half a character', () => {
+    const gates = Array.from({ length: 32 }, (_, index) => ({ name: `${index}-${'\u{1F600}'.repeat(62)}`, status: 'passed' as const }));
+    const output = `${'\u{1F600}'.repeat(2_000)}END`;
+    const fitted = fitPhaseSnapshot(snapshotOf({ outcome: 'green', gates, violations: [], output }));
+    expect(size(fitted)).toBeLessThanOrEqual(SYNC_LIMITS.payloadBytes);
+    expect(fitted.phaseResult?.gates).toHaveLength(32);
+    expect(fitted.phaseResult?.gates.every((gate) => !/[\uD800-\uDFFF]/u.test(gate.name))).toBe(true);
+    expect(fitted.phaseResult?.output.endsWith('END')).toBe(true);
+    expect(Buffer.byteLength(fitted.phaseResult?.output ?? '')).toBeGreaterThan(3_000);
   });
 
   test('then drops violation paths from the end', () => {

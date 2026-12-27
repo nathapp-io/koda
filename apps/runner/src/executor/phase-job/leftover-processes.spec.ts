@@ -6,7 +6,7 @@ import { isNaxSandboxed } from '../../../test/helpers/test-environment';
 import { makeTempDirs } from '../../../test/helpers/tmp';
 import { waitFor } from '../../../test/helpers/wait';
 import { isProcessAlive } from '../nax-process';
-import { commandOutput, endLeftovers, type ProcessEntry } from './leftover-processes';
+import { canListProcesses, commandOutput, endLeftovers, type ProcessEntry } from './leftover-processes';
 
 const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
@@ -151,5 +151,15 @@ describe('endLeftovers and a listing that misses', () => {
 
   test('a command that its time limit ended has not answered', async () => {
     await expect(commandOutput(['sleep', '5'], {}, 50)).rejects.toThrow('timed out');
+  });
+});
+
+describe('canListProcesses', () => {
+  test('true on a host that lists them', async () => {
+    expect(await canListProcesses()).toBe(true);
+  });
+
+  test('false when the listing fails', async () => {
+    expect(await canListProcesses(async () => { throw new Error('lsof: not found'); })).toBe(false);
   });
 });

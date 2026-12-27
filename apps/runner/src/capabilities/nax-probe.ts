@@ -1,4 +1,5 @@
 import type { Dirent } from 'node:fs';
+import { canListProcesses } from '../executor/phase-job/leftover-processes';
 import type { Catalog } from '@nathapp/nax-ai';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -107,6 +108,8 @@ export interface NaxProbeDeps {
   readonly loadCatalog?: () => Promise<Catalog>;
   /** Default `MISSIONS_READY`; a spec sets it to see what the report will say. */
   readonly missionsReady?: boolean;
+  /** Default `canListProcesses`: a phase ends what it left, which needs a process listing. */
+  readonly listsProcesses?: () => Promise<boolean>;
 }
 
 export async function makeEmptyDir(): Promise<EmptyDir> {
@@ -244,7 +247,8 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         this.agentsRun(empty.dir), this.acpAgents(), this.vault(),
       ]);
       const builtinExplore = agentsRun && await this.builtinExplore(empty.dir);
-      const missions = (this.deps.missionsReady ?? MISSIONS_READY) && agentsRun && await this.missions(empty.dir, version);
+      const missions = (this.deps.missionsReady ?? MISSIONS_READY) && agentsRun && await this.missions(empty.dir, version)
+        && await (this.deps.listsProcesses ?? canListProcesses)();
       const botFix = botReview && await this.botFix(empty.dir);
       const botRulings = botReview && await this.botRulings(empty.dir);
       const nativeConfig = await readNativeModelConfig(this.deps.naxHome);

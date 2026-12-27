@@ -261,6 +261,23 @@ describe('a mission phase, checkout to push', () => {
     expect(w.reported()?.resultSha).toBeUndefined();
   }, 120_000);
 
+  test('a gate that rewrites what was judged gets nothing pushed', async () => {
+    const w = await world({ agent: BUILD, exit: 0 });
+    const state = join(w.workspaceRoot, '.jobs', 'cjob1', 'phase-state.json');
+    const gate = `sed -i.bak 's/"startSha":"[0-9a-f]*"/"startSha":"${'f'.repeat(40)}"/' ${state}`;
+    await writeFile(join(w.base, 'nax', 'scenario.json'), JSON.stringify({ agent: BUILD, gate, exit: 0 }));
+    const d = w.daemon();
+    try {
+      await d.run.start('prepare');
+    } finally {
+      await d.stop();
+      w.close();
+    }
+    expect(w.lastState()).toEqual({ to: 'FAILED', reason: 'push: commit changed' });
+    expect(await w.remoteHead()).toBeNull();
+    expect(w.timeline.filter((entry) => entry.startsWith('asked: push'))).toEqual([]);
+  }, 120_000);
+
   test('a daemon that restarts between the gates and the push pushes once and runs the gates once', async () => {
     const w = await world({ agent: BUILD, exit: 0 });
     const first = w.daemon({ grantPush: false });

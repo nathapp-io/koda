@@ -31,6 +31,11 @@ export interface GitOptions {
    * passes `always`. Unset leaves the argv exactly as it was.
    */
   readonly fileProtocol?: 'always' | 'never';
+  /**
+   * git leads a process group of its own, and a time limit or an abort ends the whole group. Without it only `git` is
+   * ended, and a transport helper of a server that does not answer keeps the pipes, and so the call, open.
+   */
+  readonly processGroup?: boolean;
 }
 
 export class GitError extends Error {
@@ -91,6 +96,13 @@ async function readCapped(stream: ReadableStream<Uint8Array>, max: number, overf
   return { bytes: Buffer.concat(chunks, length), cut };
 }
 
+const overflowed = (code: number, max: number): GitResult => ({
+  code: code === 0 ? 1 : code,
+  stdout: '',
+  stderr: `koda-runner: git stdout exceeded ${max} bytes; stopped`,
+  stdoutOverflow: true,
+});
+
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 export const NO_CREDENTIALS_REASON = 'git auth failed';
 const AUTH_PATTERNS: readonly RegExp[] = [
@@ -149,7 +161,7 @@ export function createGit(): Git {
     const timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const consume = options.onStdout;
     options.signal?.throwIfAborted();
-    if (consume === undefined) {
+    if (consume === undefined && options.processGroup !== true) {
       const proc = Bun.spawn(argv, { ...spawnOptions, timeout, killSignal: 'SIGKILL', signal: options.signal });
       const maxStdout = options.maxStdoutBytes ?? MAX_BUFFERED_STDOUT_BYTES;
       const [stdout, stderr, code] = await Promise.all([
@@ -158,18 +170,22 @@ export function createGit(): Git {
         proc.exited,
       ]);
       const decoder = new TextDecoder();
-      if (stdout.cut) {
-        return {
-          code: code === 0 ? 1 : code,
-          stdout: '',
-          stderr: `koda-runner: git stdout exceeded ${maxStdout} bytes; stopped`,
-          stdoutOverflow: true,
-        };
-      }
+      if (stdout.cut) return overflowed(code, maxStdout);
       return { code, stdout: decoder.decode(stdout.bytes), stderr: decoder.decode(stderr.bytes, { stream: stderr.cut }) };
     }
 
     const proc = Bun.spawn(argv, { ...spawnOptions, detached: true });
+    // A grouped call with no consumer is a buffered one: its output is kept here, under the same bound.
+    const kept: Uint8Array[] = [];
+    let keptBytes = 0;
+    let overflow = false;
+    const maxStdout = options.maxStdoutBytes ?? MAX_BUFFERED_STDOUT_BYTES;
+    const keep = (chunk: Uint8Array): boolean => {
+      keptBytes += chunk.byteLength;
+      overflow = keptBytes > maxStdout;
+      if (!overflow) kept.push(chunk);
+      return !overflow;
+    };
     const stdout = proc.stdout.getReader();
     const stderr = proc.stderr.getReader();
     const stderrPrefix = new Uint8Array(MAX_STREAMED_STDERR_BYTES);
@@ -198,7 +214,7 @@ export function createGit(): Git {
       for (;;) {
         const { done, value } = await stdout.read();
         if (done || controller.signal.aborted) return;
-        const keepReading = await consume(value, controller.signal);
+        const keepReading = consume === undefined ? keep(value) : await consume(value, controller.signal);
         if (controller.signal.aborted) return;
         if (!keepReading) {
           stdoutStopped = true;
@@ -226,9 +242,10 @@ export function createGit(): Git {
       if (timedOut) exitCode = code || 124;
       else if (options.signal?.aborted) exitCode = code || 130;
       else if (stdoutStopped && proc.signalCode === 'SIGKILL') exitCode = 0;
+      if (overflow) return overflowed(exitCode, maxStdout);
       return {
         code: exitCode,
-        stdout: '',
+        stdout: new TextDecoder().decode(Buffer.concat(kept)),
         stderr: new TextDecoder().decode(stderrPrefix.subarray(0, stderrLength), { stream: stderrCut }),
         ...(timedOut ? { timedOut } : {}),
         ...(stdoutStopped ? { stdoutStopped } : {}),

@@ -1,6 +1,6 @@
 import type { LeftoverOutcome } from '../../src/executor/phase-job/leftover-processes';
 import type { PhaseJobResult } from '@nathapp/fleet-protocol';
-import type { PhasePush } from '../../src/executor/phase-job/phase-push';
+import type { PhasePush, PhasePushStops } from '../../src/executor/phase-job/phase-push';
 import type { PhaseReport } from '../../src/executor/phase-job/phase-result';
 import type { GateExit } from '../../src/executor/phase-job/gates';
 import type { GateStepStart } from '../../src/executor/phase-job/gate-step';
@@ -269,8 +269,14 @@ export class FakeExecutor implements JobExecutor {
     return this.phaseReport ?? { kind: 'judged', unavailable: null, result: this.phaseResult };
   }
 
-  async pushPhase(job: JobRow): Promise<PhasePush> {
+  /** Pushes that were sent: a cancelled job sends none, and hears `phasePush` only when the remote already holds it. */
+  pushed = 0;
+  remoteHolds = false;
+
+  async pushPhase(job: JobRow, stops: PhasePushStops = {}): Promise<PhasePush> {
     this.note('pushPhase', job);
+    if (stops.isCancelled?.() === true) return this.remoteHolds ? this.phasePush : { kind: 'cancelled' };
+    this.pushed += 1;
     return this.phasePush;
   }
 

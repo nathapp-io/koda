@@ -8,6 +8,7 @@ import type { SpawnNaxOptions } from '../nax-process';
 import { GATES_EXIT_FILE, GATES_STDERR_FILE, GATES_STDOUT_FILE, gateArgv, type GateExit } from './gates';
 import { workTreeTree, type RawHashes } from './final-tree';
 import { contentViolations } from './protected-content';
+import type { JudgedCommits } from './phase-push';
 import { GIT_SETTINGS_CHANGED, gitSettingsUnchanged, textOf } from './git-settings';
 import { copyExcludes, giveToClone, mirrorEnv, readMirror, takeFromClone, type Mirror } from './phase-mirror';
 import { readPhaseState, writePhaseState } from './phase-state';
@@ -33,6 +34,8 @@ export interface GateStepInput {
   readonly spawn: (argv: readonly string[], options: SpawnNaxOptions) => SpawnHandle;
   readonly nowMs: () => number;
   readonly isCancelled?: () => boolean;
+  /** Told the commits as soon as they are judged, before a gate (host code) can rewrite the job folder. */
+  readonly onJudged?: (commits: JudgedCommits) => void;
 }
 
 type Identity = GateStepInput['assign']['gitIdentity'];
@@ -96,6 +99,7 @@ export async function startGateStep(input: GateStepInput): Promise<GateStepStart
   const { gatedSha } = made;
   await readMirror(mirror, ['update-ref', 'refs/koda/gated', gatedSha]);
   await writePhaseState(jobDir, { ...state, gatedSha });
+  input.onJudged?.({ startSha, defaultSha, gatedSha });
   const patterns = phase.protectedPaths;
   const committed = await protectedPathViolations({ git, repoDir: mirror.dir, startSha, defaultSha, gatedSha, patterns });
   const untracked = await untrackedProtected({ git, repoDir, patterns, env: mirrorEnv(mirror) });
