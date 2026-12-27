@@ -31,7 +31,7 @@ const assign: AssignPayload = {
   gitIdentity: { name: 'bot', email: 'bot@example.test' },
 };
 
-describe('a daemon start and the forge token files left behind', () => {
+describe('a daemon start and the forge token files and phase clones left behind', () => {
   test('removes those of jobs it no longer runs, in the socket folder and in job directories', async () => {
     const base = await tmp.make('dt');
     const home = resolveHome({}, join(base, 'home'));
@@ -47,6 +47,8 @@ describe('a daemon start and the forge token files left behind', () => {
     await files.write({ jobId: 'gone', leaseEpoch: 1 }, 'dummy');
     await mkdir(jobDirFor(workspaceRoot, 'gone'), { recursive: true });
     await writeFile(join(jobDirFor(workspaceRoot, 'gone'), LEGACY_TOKEN_FILE), 'dummy');
+    // The clones of PHASE jobs: one of a job the journal still holds, one a killed daemon left.
+    for (const jobId of ['live', 'gone']) await mkdir(join(workspaceRoot, '.phase', jobId), { recursive: true });
     const identity = { runnerId: 'r1', apiKey: 'kr_test', serverUrl: config.serverUrl, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' };
     const daemon = await startDaemon({
       home, config, identity, log: createMemoryLogger(), fetchFn, nax: new FakeNaxCli({ version: '0.83.1' }), selfCommand: ['/k/koda-runner'],
@@ -56,6 +58,7 @@ describe('a daemon start and the forge token files left behind', () => {
       expect(await readdir(socketDir)).toContain(kept.slice(socketDir.length + 1));
       expect((await readdir(socketDir)).filter((name) => name.endsWith('.forge'))).toHaveLength(1);
       expect(await readdir(jobDirFor(workspaceRoot, 'gone')).catch(() => [])).toEqual([]);
+      expect(await readdir(join(workspaceRoot, '.phase'))).toEqual(['live']);
     } finally {
       await daemon.stop();
       await rm(socketDir, { recursive: true, force: true });

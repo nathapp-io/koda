@@ -1,4 +1,4 @@
-import { lstat, readdir, rm } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PHASE_RESULT_LIMITS } from '@nathapp/fleet-protocol';
 import { GitError, type Git } from '../git';
@@ -23,15 +23,18 @@ const MAX_LISTING_BYTES = 8 * 1024 * 1024;
 /** A replace ref the agent wrote must not decide what a commit holds. */
 export const NO_REPLACE = { GIT_NO_REPLACE_OBJECTS: '1' } as const;
 /** `icase`: a checkout on a disk that ignores case reads `Config.json` as `config.json`. */
-const specsOf = (patterns: readonly string[]): string[] => patterns.map((pattern) => `:(glob,icase)${pattern}`);
+export const specsOf = (patterns: readonly string[]): string[] => patterns.map((pattern) => `:(glob,icase)${pattern}`);
 /** `.gitmodules` is the branch's own file and must not hide a nested repository from a diff. */
 const DIFF_ARGS = ['diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none'] as const;
 const LINK_MODES: readonly string[] = ['120000', '160000'];
 
 const fields = (text: string): string[] => text.split('\0').filter((field) => field !== '');
 
-/** How a disk that ignores case and composition may read a name: `con\uFB01g` opens as `config`. */
-const fold = (path: string): string => path.normalize('NFKC').toLowerCase();
+/**
+ * How a disk that ignores case and composition may read a name: `con\uFB01g` opens as `config`, and a sharp s as two
+ * s. Lower, upper and lower again is the full folding: the capital sharp s has no upper case of its own.
+ */
+const fold = (path: string): string => path.normalize('NFKC').toLowerCase().toUpperCase().toLowerCase().normalize('NFKC');
 const isAscii = (path: string): boolean => [...path].every((char) => char.charCodeAt(0) < 128);
 
 /** The folders a pattern names before its first wildcard, folded. The assign parser admits none that starts with one. */
@@ -50,8 +53,8 @@ function onTheWay(path: string, prefixes: readonly string[]): boolean {
 }
 
 /** A name outside ASCII that git's `icase` may not match and the disk still opens as a protected one. */
-function foldsToProtected(path: string, patterns: readonly string[]): boolean {
-  if (isAscii(path)) return false;
+export function foldsToProtected(path: string, patterns: readonly string[]): boolean {
+  if (isAscii(path) && patterns.every(isAscii)) return false;
   const folded = fold(path);
   return patterns.some((pattern) => below(folded, prefixOf(pattern)) || new Bun.Glob(fold(pattern)).match(folded));
 }
@@ -106,7 +109,7 @@ export interface UntrackedInput {
 async function listOthers(input: UntrackedInput, specs: readonly string[]): Promise<string[]> {
   const { git, repoDir, env, maxListingBytes = MAX_LISTING_BYTES } = input;
   const result = await git.run(['ls-files', '--others', '-z', '--', ...specs], { cwd: repoDir, env: { ...env }, maxStdoutBytes: maxListingBytes });
-  if (result.code !== 0) throw new PhaseStepError(CHECK_FAILED);
+  if (result.code !== 0 || result.stderr !== '') throw new PhaseStepError(CHECK_FAILED);
   return fields(result.stdout);
 }
 
@@ -116,7 +119,9 @@ async function listOthers(input: UntrackedInput, specs: readonly string[]): Prom
  */
 async function alongPrefix(repoDir: string, parts: readonly string[], at = ''): Promise<string[]> {
   const [part, ...rest] = parts;
-  const entries = await readdir(join(repoDir, at), { withFileTypes: true });
+  const entries = await readdir(join(repoDir, at), { withFileTypes: true }).catch(() => {
+    throw new PhaseStepError(CHECK_FAILED);
+  });
   const found = await Promise.all(entries.filter((entry) => fold(entry.name) === part && entry.name !== '.git').map(async (entry) => {
     const path = at === '' ? entry.name : `${at}/${entry.name}`;
     if (rest.length === 0 || !entry.isDirectory()) return [path];
@@ -148,11 +153,6 @@ export async function untrackedProtected(input: UntrackedInput): Promise<string[
   if (input.patterns.length === 0) return [];
   const files = await listOthers(input, specsOf(input.patterns));
   return [...new Set([...files, ...await untrackedOnTheWay(input)])].sort();
-}
-
-/** So that an earlier job's leftovers are neither read by this phase nor counted against it. */
-export async function removeUntrackedProtected(input: UntrackedInput): Promise<void> {
-  for (const path of await untrackedProtected(input)) await rm(join(input.repoDir, path), { recursive: true, force: true });
 }
 
 /** What the gated commit changed in `paths` since the start, cut to what a phase result may hold. */

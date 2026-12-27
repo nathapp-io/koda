@@ -7,9 +7,8 @@ import { makeTempDirs } from '../../../test/helpers/tmp';
 import { createGit, type Git } from '../git';
 import type { SpawnNaxOptions } from '../nax-process';
 import { gateStartedAt, hasGateStep, recordGateExit, startGateStep, type GateStepInput } from './gate-step';
-import { readGitSettings } from './git-settings';
-import { readPhaseState, writePhaseState } from './phase-state';
-import { preparePhaseStart } from './phase-start';
+import { readPhaseState } from './phase-state';
+import { preparePhaseWork } from './phase-start';
 
 const tmp = makeTempDirs();
 beforeAll(() => isolateGit());
@@ -25,33 +24,33 @@ async function put(repo: string, path: string, content: string): Promise<void> {
 
 async function world(options: { patterns?: string[]; files?: Record<string, string> } = {}) {
   const base = await tmp.make('gate-step');
-  const repoDir = join(base, 'repo');
+  const seedDir = join(base, 'seed');
   const jobDir = join(base, 'job');
-  await mkdir(repoDir, { recursive: true });
+  await mkdir(seedDir, { recursive: true });
   await mkdir(jobDir, { recursive: true });
-  await sh(repoDir, 'init', '-q', '-b', 'mission/demo');
-  await put(repoDir, CI, 'on: push\n');
-  for (const [path, content] of Object.entries(options.files ?? {})) await put(repoDir, path, content);
-  await sh(repoDir, 'add', '-A');
-  await sh(repoDir, 'commit', '-q', '-m', 'seed');
-  const startSha = await sh(repoDir, 'rev-parse', 'HEAD');
+  await sh(seedDir, 'init', '-q', '-b', 'mission/demo');
+  await put(seedDir, CI, 'on: push\n');
+  for (const [path, content] of Object.entries(options.files ?? {})) await put(seedDir, path, content);
+  await sh(seedDir, 'add', '-A');
+  await sh(seedDir, 'commit', '-q', '-m', 'seed');
+  const startSha = await sh(seedDir, 'rev-parse', 'HEAD');
   const origin = join(base, 'origin.git');
-  await sh(repoDir, 'branch', 'main');
-  await sh(base, 'clone', '-q', '--bare', '--no-local', repoDir, origin);
+  await sh(seedDir, 'branch', 'main');
+  await sh(base, 'clone', '-q', '--bare', '--no-local', seedDir, origin);
   const mirrorDir = join(base, 'mirror');
-  expect(await preparePhaseStart({
-    mirror: { git: createGit(), dir: mirrorDir, repoDir }, cloneUrl: `file://${origin}`, defaultBranch: 'main', branch: 'mission/demo',
-    credentialHelper: null, allowLocalCloneUrls: true, startSha, defaultSha: startSha,
-    identity: { name: 'phase-bot', email: 'phase-bot@koda.test' }, patterns: options.patterns ?? [],
-  })).toBeNull();
-  await writePhaseState(jobDir, { startSha, defaultSha: startSha, mergeConflict: false, ...await readGitSettings(repoDir) });
+  const workspaceRoot = join(base, 'ws');
+  const assign = assignFor('PHASE', {
+    gitIdentity: { name: 'phase-bot', email: 'phase-bot@koda.test' }, repo: { provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main', cloneUrl: `file://${origin}` },
+    phase: { branch: 'mission/demo', missionName: 'demo', number: 3, task: 't', model: 'p/m', timeoutSec: 900, protectedPaths: options.patterns ?? ['.github/workflows/**', '.nax/config.json', '.nax/mono/**/config.json'] },
+  });
+  expect(await preparePhaseWork({
+    git: createGit(), assign, workspaceRoot, mirrorDir, jobDir, credentialHelper: null, allowLocalCloneUrls: true, warn: () => undefined,
+  })).toEqual({ ok: true, branch: 'mission/demo' });
+  const repoDir = join(workspaceRoot, '.phase', assign.jobId);
   const spawned: { argv: readonly string[]; options: SpawnNaxOptions; status: string }[] = [];
   const input: GateStepInput = {
     git: createGit(), repoDir, jobDir, mirrorDir, naxCommand: ['nax'], env: { PATH: '/bin' }, nowMs: () => 5_000,
-    assign: assignFor('PHASE', {
-      gitIdentity: { name: 'phase-bot', email: 'phase-bot@koda.test' },
-      phase: { branch: 'mission/demo', missionName: 'demo', number: 3, task: 't', model: 'p/m', timeoutSec: 900, protectedPaths: options.patterns ?? ['.github/workflows/**', '.nax/config.json', '.nax/mono/**/config.json'] },
-    }),
+    assign,
     spawn: (argv, options) => {
       const status = Bun.spawnSync(['git', 'status', '--porcelain'], { cwd: repoDir }).stdout.toString();
       spawned.push({ argv, options, status });
@@ -152,8 +151,7 @@ describe('startGateStep judges the commit', () => {
     await sh(w.repoDir, 'update-index', flag, CI);
     await put(w.repoDir, CI, 'on: never\n');
     expect(await startGateStep(w.input)).toMatchObject({ kind: 'violations', paths: [CI] });
-    expect(await show(w.repoDir, await gated(w.jobDir), CI)).toBe('on: never');
-    expect((await sh(w.repoDir, 'ls-files', '-v', CI)).startsWith('H ')).toBe(true);
+    expect(await show(w.mirrorDir, await gated(w.jobDir), CI)).toBe('on: never');
   });
 
   test.each(['--assume-unchanged', '--skip-worktree'])('%s does not keep a committed edit in the commit while the disk looks clean', async (flag) => {

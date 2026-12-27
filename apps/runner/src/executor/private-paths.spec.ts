@@ -8,7 +8,7 @@ const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
 
 const FILES = ['identity.json', 'journal.db', 'runner.log', 'run-service.sh'];
-const FOLDERS = ['workspace', 'threads', 'skills', 'project-code', 'thread-records', 'private'];
+const FOLDERS = ['workspace', 'threads', 'skills', 'project-code', 'thread-records', 'private', '.phase-mirrors'];
 
 async function makeHome(home: string): Promise<string> {
   await mkdir(home, { recursive: true });
@@ -31,7 +31,7 @@ async function world() {
   return { base, home, socketDir, naxHome, neighbourDefaults, list, warnings };
 }
 
-const privateOf = (home: string): string[] => [...FILES, 'thread-records', 'private'].map((name) => join(home, name));
+const privateOf = (home: string): string[] => [...FILES, 'thread-records', 'private', '.phase-mirrors'].map((name) => join(home, name));
 /** The nax profiles of this runner, which the fixture keeps outside its home. */
 const profilesOf = (base: string): string => join(base, 'nax', 'profiles');
 const sorted = (paths: readonly string[]): string[] => [...paths].sort();
@@ -72,8 +72,19 @@ describe('runnerPrivatePaths', () => {
 
   test.each(['workspace', ''])('the mirrors of PHASE jobs are private, with the workspace at "%s"', async (folder) => {
     const w = await world();
-    await mkdir(join(w.home, '.phase-mirrors'));
-    expect(await w.list({ workspaceRoot: join(w.home, folder) })).toContain(join(w.home, '.phase-mirrors'));
+    // Made by the first listing, so that a job which started before any phase has it closed too.
+    await rm(join(w.home, '.phase-mirrors'), { recursive: true });
+    const listed = await w.list({ workspaceRoot: join(w.home, folder) });
+    expect(listed).toContain(join(w.home, '.phase-mirrors'));
+    expect((await stat(join(w.home, '.phase-mirrors'))).mode & 0o777).toBe(0o700);
+  });
+
+  test.each(['workspace', ''])('the clones of PHASE jobs stay readable, with the workspace at "%s"', async (folder) => {
+    const w = await world();
+    const workspaceRoot = join(w.home, folder);
+    await mkdir(join(workspaceRoot, '.phase', 'cjob1'), { recursive: true });
+    expect((await w.list({ workspaceRoot })).filter((path) => path.includes('.phase/'))).toEqual([]);
+    expect(await w.list({ workspaceRoot })).not.toContain(join(workspaceRoot, '.phase'));
   });
 
   test('the list is as long with 2000 threads as with 5', async () => {

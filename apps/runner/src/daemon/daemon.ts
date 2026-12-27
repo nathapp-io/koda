@@ -27,6 +27,7 @@ import { assertMinGitVersion, createGit, type Git } from '../executor/git';
 import type { JobExecutor } from '../executor/job-executor';
 import { sweepOrphanProfiles, readProfileMaskedNames } from '../executor/job-profile';
 import { runnerPrivatePaths } from '../executor/private-paths';
+import { sweepPhaseClones } from '../executor/phase-job/phase-clone';
 import { PHASE_MIRRORS_DIR } from '../executor/phase-job/phase-mirror';
 import { newBootId, type RunnerIdentityFile } from '../identity/identity-store';
 import { Journal } from '../journal/journal';
@@ -360,6 +361,7 @@ async function startOwnedDaemon(
   await sweepOrphanProfiles(config.naxHome, carriedJobIds);
   await new ForgeTokenFiles({ socketDir, runnerId: identity.runnerId, uid }).sweep(carried);
   await sweepLegacyTokens(config.workspaceRoot, carriedJobIds);
+  await sweepPhaseClones(config.workspaceRoot, carriedJobIds, (message) => log.warn(message));
   approvals.sweepOrphans(journal.activeJobs());
   // Home ownership excludes the prior daemon's cleanup. Retry its unfinished claims once, before accepting work.
   journal.rearmPruneCleanup();
@@ -498,6 +500,7 @@ async function startOwnedDaemon(
     // review-1118 US-001: test-only; unset in production, where a job clones over https only.
     allowLocalCloneUrls: options.allowLocalCloneUrls === true,
     phaseMirrorRoot: join(home.dir, PHASE_MIRRORS_DIR),
+    liveJobIds: () => new Set(journal.activeJobs().map((job) => job.jobId)),
   });
   const uploader: BundleUploader = {
     upload: (job, file, rebuild) => uploadWithRetry({

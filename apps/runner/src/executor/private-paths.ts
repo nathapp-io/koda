@@ -142,6 +142,8 @@ export async function runnerPrivatePaths(input: PrivatePathsInput): Promise<read
   if (PATTERN_CHARS.test(home) || PATTERN_CHARS.test(socketDir)) throw unnameable('the runner home or socket folder path');
   // A list holds only what exists: the record folder is there before the first record, so later ones are covered.
   await mkdir(threadRecordsRoot(home), { recursive: true, mode: 0o700 });
+  // Likewise the mirrors: a job that started before the first phase of this home has them closed to it too.
+  await mkdir(join(home, PHASE_MIRRORS_DIR), { recursive: true, mode: 0o700 });
   const own = await homePrivatePaths(home, await readdir(home), workspaceRoot, socketDir);
   const parents = [...new Set([dirname(home), dirname(resolve(input.homeDir))])];
   const siblings = await siblingHomes(parents, home);

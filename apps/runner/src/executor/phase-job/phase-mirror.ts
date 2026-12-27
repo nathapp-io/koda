@@ -76,15 +76,22 @@ export interface RemoteInput {
   readonly allowLocalCloneUrls: boolean;
 }
 
-/** `refs/remote/default`, and `refs/remote/mission` when the mission branch has been pushed, from the assigned URL. */
-export async function fetchRemote(input: RemoteInput): Promise<void> {
+/**
+ * `refs/remote/default`, and `refs/remote/mission` when the mission branch has been pushed, from the assigned URL.
+ * False when the remote has no default branch of that name.
+ */
+export async function fetchRemote(input: RemoteInput): Promise<boolean> {
   const { mirror, cloneUrl, defaultBranch, branch, credentialHelper, allowLocalCloneUrls } = input;
   const options = { credentialHelper, fileProtocol: allowLocalCloneUrls ? 'always' : 'never', env: transportEnv(allowLocalCloneUrls) } as const;
   const mission = `refs/heads/${branch}`;
-  const pushed = (await readMirror(mirror, ['ls-remote', '--', cloneUrl, mission], options)) !== '';
+  const base = `refs/heads/${defaultBranch}`;
+  const listed = (await readMirror(mirror, ['ls-remote', '--', cloneUrl, base, mission], options)).split('\n').map((line) => line.split('\t')[1]);
+  if (!listed.includes(base)) return false;
+  const pushed = listed.includes(mission);
   await readMirror(mirror, ['update-ref', '-d', 'refs/remote/mission']);
   const refs = [`+refs/heads/${defaultBranch}:refs/remote/default`, ...(pushed ? [`+${mission}:refs/remote/mission`] : [])];
   await readMirror(mirror, [...FETCH, '--', cloneUrl, ...refs], options);
+  return true;
 }
 
 const LOCAL = { fileProtocol: 'always', env: { GIT_ALLOW_PROTOCOL: 'file' } } as const;

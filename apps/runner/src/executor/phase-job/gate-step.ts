@@ -1,4 +1,4 @@
-import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AssignPayload } from '@nathapp/fleet-protocol';
 import { CANCELLED_REASON } from '../../credentials/broker';
@@ -6,7 +6,8 @@ import type { Git } from '../git';
 import type { SpawnHandle } from '../job-executor';
 import type { SpawnNaxOptions } from '../nax-process';
 import { GATES_EXIT_FILE, GATES_STDERR_FILE, GATES_STDOUT_FILE, gateArgv, type GateExit } from './gates';
-import { workTreeTree } from './final-tree';
+import { workTreeTree, type RawHashes } from './final-tree';
+import { contentViolations } from './protected-content';
 import { GIT_SETTINGS_CHANGED, gitSettingsUnchanged, textOf } from './git-settings';
 import { copyExcludes, giveToClone, mirrorEnv, readMirror, takeFromClone, type Mirror } from './phase-mirror';
 import { readPhaseState, writePhaseState } from './phase-state';
@@ -52,19 +53,20 @@ async function openMerge(repoDir: string): Promise<string | null> {
  * The commit the gates judge and Task 5 pushes, made in the mirror: the agent's HEAD, what the disk holds on top of
  * it, and a merge the agent left open concluded. `newLinks` when the agent added a nested repository.
  */
-async function commitFinalTree(mirror: Mirror, input: GateStepInput, startSha: string): Promise<{ head: string; gatedSha: string } | { head: string; newLinks: string[] }> {
+async function commitFinalTree(mirror: Mirror, input: GateStepInput, startSha: string, unchanged: RawHashes): Promise<{ head: string; gatedSha: string; kept: string[] } | { head: string; newLinks: string[] }> {
   const { git, repoDir, assign } = input;
   const head = (await git.ok(['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: repoDir, env: NO_REPLACE })).trim();
   const merging = await openMerge(repoDir);
   await takeFromClone(mirror, head, 'agent');
   if (merging !== null) await takeFromClone(mirror, merging, 'merge');
-  const built = await workTreeTree(mirror, head, startSha);
+  const built = await workTreeTree(mirror, head, startSha, unchanged);
   if (!built.ok) return { head, newLinks: built.newLinks };
-  if (merging === null && built.tree === await readMirror(mirror, ['rev-parse', `${head}^{tree}`])) return { head, gatedSha: head };
+  if (merging === null && built.tree === await readMirror(mirror, ['rev-parse', `${head}^{tree}`])) return { head, gatedSha: head, kept: built.kept };
   const phase = assign.phase;
   const message = `chore: mission ${phase?.missionName} phase ${phase?.number}, left uncommitted by the agent`;
   const parents = [head, ...(merging === null ? [] : [merging])].flatMap((parent) => ['-p', parent]);
-  return { head, gatedSha: await readMirror(mirror, ['commit-tree', built.tree, ...parents, '-m', message], { env: identityEnv(assign.gitIdentity) }) };
+  const gatedSha = await readMirror(mirror, ['commit-tree', built.tree, ...parents, '-m', message], { env: identityEnv(assign.gitIdentity) });
+  return { head, gatedSha, kept: built.kept };
 }
 
 async function refuse(mirror: Mirror, jobDir: string, range: { startSha: string; gatedSha: string }, paths: string[]): Promise<GateStepStart> {
@@ -89,21 +91,19 @@ export async function startGateStep(input: GateStepInput): Promise<GateStepStart
   const mirror: Mirror = { git, dir: mirrorDir, repoDir };
   const { startSha, defaultSha } = state;
   await copyExcludes(mirror);
-  const made = await commitFinalTree(mirror, input, startSha);
-  if ('newLinks' in made) {
-    await rm(join(repoDir, '.git', 'index'), { force: true });   // the next checkout builds it again
-    return refuse(mirror, jobDir, { startSha, gatedSha: made.head }, made.newLinks);
-  }
+  const made = await commitFinalTree(mirror, input, startSha, state.unchanged ?? {});
+  if ('newLinks' in made) return refuse(mirror, jobDir, { startSha, gatedSha: made.head }, made.newLinks);
   const { gatedSha } = made;
   await readMirror(mirror, ['update-ref', 'refs/koda/gated', gatedSha]);
   await writePhaseState(jobDir, { ...state, gatedSha });
-  // Before the judgement: a refused phase must not leave the agent's index, with its flags, in the shared clone either.
-  await giveToClone(mirror, gatedSha, phase.branch);
   const patterns = phase.protectedPaths;
   const committed = await protectedPathViolations({ git, repoDir: mirror.dir, startSha, defaultSha, gatedSha, patterns });
   const untracked = await untrackedProtected({ git, repoDir, patterns, env: mirrorEnv(mirror) });
-  const paths = [...new Set([...committed, ...untracked])].sort();
+  const content = await contentViolations({ mirror, patterns, untracked, unchanged: new Set(made.kept) });
+  const paths = [...new Set([...committed, ...untracked, ...content])].sort();
   if (paths.length > 0) return refuse(mirror, jobDir, { startSha, gatedSha }, paths);
+  // So that the gates see a clean checkout.
+  await giveToClone(mirror, gatedSha, phase.branch);
   if (input.isCancelled?.() === true) throw new Error(CANCELLED_REASON);
   await writeFile(join(jobDir, STARTED_FILE), String(input.nowMs()), { mode: 0o600 });
   const handle = input.spawn(gateArgv(input.naxCommand, repoDir), {

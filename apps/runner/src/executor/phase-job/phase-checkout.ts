@@ -2,7 +2,6 @@ import type { AssignPayload } from '@nathapp/fleet-protocol';
 import { validateBranchName } from '../branch';
 import { GitError, type Git } from '../git';
 import { resolveRef } from '../refs';
-import { removeUntrackedProtected } from './protected-paths';
 
 export type PhaseCheckout =
   | { ok: true; startSha: string; defaultSha: string; mergeConflict: boolean }
@@ -48,8 +47,8 @@ async function mergeDefault(input: PhaseCheckoutInput, branch: string, defaultSh
 }
 
 /**
- * Missions design §4 steps 1-2. Every accepted phase is pushed, so `origin/mission/<name>` wins over whatever the
- * clone's local branch holds; without it the branch is cut from the default branch.
+ * Missions design §4 steps 1-2, in the job's own clone. Every accepted phase is pushed, so the phase starts on
+ * `origin/mission/<name>`; without it the branch is cut from the default branch.
  */
 export async function preparePhaseCheckout(input: PhaseCheckoutInput): Promise<PhaseCheckout> {
   const { git, repoDir, assign } = input;
@@ -60,10 +59,6 @@ export async function preparePhaseCheckout(input: PhaseCheckoutInput): Promise<P
   const origin = `refs/remotes/origin/${branch}`;
   const pushed = (await git.run(['show-ref', '--verify', '--quiet', origin], { cwd: repoDir })).code === 0;
   await git.ok(['checkout', '--no-track', '-B', branch, pushed ? origin : base.sha], { cwd: repoDir });
-  // What the previous HEAD ignored is untracked here, and the agent would commit it. No `-x`, as in cleanWorkspace.
-  await git.ok(['clean', '-ffd'], { cwd: repoDir });
-  // An ignored file that a protected pattern matches would be read by the gates and reported as the agent's.
-  await removeUntrackedProtected({ git, repoDir, patterns: assign.phase?.protectedPaths ?? [] });
   const mergeConflict = await mergeDefault(input, branch, base.sha);
   return { ok: true, startSha: await head(git, repoDir), defaultSha: base.sha, mergeConflict };
 }

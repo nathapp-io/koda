@@ -2,14 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { copyFile, chmod, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { assignFor } from '../../../test/helpers/assign';
-import { git as sh, isolateGit, makeOrigin, pushCommit } from '../../../test/helpers/git-fixture';
+import { git as sh, isolateGit, makeOrigin } from '../../../test/helpers/git-fixture';
 import { makeTempDirs } from '../../../test/helpers/tmp';
 import { createGit } from '../git';
 import { startGateStep, type GateStepInput } from './gate-step';
-import { readGitSettings } from './git-settings';
-import { preparePhaseCheckout } from './phase-checkout';
-import { readPhaseState, writePhaseState } from './phase-state';
-import { preparePhaseStart } from './phase-start';
+import { readPhaseState } from './phase-state';
+import { preparePhaseWork } from './phase-start';
 import { CHECK_FAILED, untrackedProtected } from './protected-paths';
 
 const tmp = makeTempDirs();
@@ -27,36 +25,27 @@ async function put(repo: string, path: string, content: string): Promise<void> {
   await writeFile(join(repo, path), content);
 }
 
-/** A remote, and the runner's clone of it as `ensureClone` leaves it. */
-async function remote(files: Record<string, string> = SEED) {
+/** A remote, and where the runner makes the job's clone of it. */
+async function remote(files: Record<string, string> = SEED, patterns: string[] = PATTERNS) {
   const base = await tmp.make('attacks');
   const origin = await makeOrigin(base, 'origin', { files });
-  const repoDir = join(base, 'repo');
-  await sh(base, 'clone', '-q', origin.url, repoDir);
-  const patterns = PATTERNS;
   const assign = assignFor('PHASE', {
     gitIdentity: IDENTITY, repo: { provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main', cloneUrl: origin.url },
     phase: { branch: BRANCH, missionName: 'demo', number: 1, task: 't', model: 'p/m', timeoutSec: 900, protectedPaths: patterns },
   });
-  return { base, origin, repoDir, assign, mirrorDir: join(base, 'mirror'), jobDir: join(base, 'job') };
+  const workspaceRoot = join(base, 'ws');
+  return { base, origin, assign, workspaceRoot, repoDir: join(workspaceRoot, '.phase', assign.jobId), mirrorDir: join(base, 'mirror'), jobDir: join(base, 'job') };
 }
 type Remote = Awaited<ReturnType<typeof remote>>;
 
 /** The runner's steps before the agent. Null, or why the phase cannot run. */
 async function prepare(w: Remote): Promise<string | null> {
-  const git = createGit();
-  await sh(w.repoDir, 'fetch', '-q', '--prune', 'origin');
-  const checkout = await preparePhaseCheckout({ git, repoDir: w.repoDir, assign: w.assign });
-  if (!checkout.ok) return checkout.reason;
-  const { startSha, defaultSha, mergeConflict } = checkout;
-  const refused = await preparePhaseStart({
-    mirror: { git, dir: w.mirrorDir, repoDir: w.repoDir }, cloneUrl: w.origin.url, defaultBranch: 'main', branch: BRANCH,
-    credentialHelper: null, allowLocalCloneUrls: true, startSha, defaultSha, identity: IDENTITY, patterns: w.assign.phase?.protectedPaths ?? [],
-  });
-  if (refused !== null) return refused;
   await mkdir(w.jobDir, { recursive: true });
-  await writePhaseState(w.jobDir, { startSha, defaultSha, mergeConflict, ...await readGitSettings(w.repoDir) });
-  return null;
+  const work = await preparePhaseWork({
+    git: createGit(), assign: w.assign, workspaceRoot: w.workspaceRoot, mirrorDir: w.mirrorDir, jobDir: w.jobDir,
+    credentialHelper: null, allowLocalCloneUrls: true, warn: () => undefined,
+  });
+  return work.ok ? null : work.reason;
 }
 
 function gate(w: Remote) {
@@ -68,8 +57,8 @@ function gate(w: Remote) {
   return { spawned, run: () => startGateStep(input) };
 }
 
-async function ready(files?: Record<string, string>) {
-  const w = await remote(files);
+async function ready(files?: Record<string, string>, patterns?: string[]) {
+  const w = await remote(files, patterns);
   expect(await prepare(w)).toBeNull();
   return w;
 }
@@ -123,63 +112,6 @@ describe('a forged loose object', () => {
     const g = gate(w);
     expect(await g.run()).toMatchObject(violations([CONFIG]));
     expect(g.spawned).toEqual([]);
-  });
-});
-
-/** An earlier job: the clone keeps the default branch's next `.nax` tree with its own content under its name. */
-async function forgedByAnEarlierJob(options: { mirrorHoldsBlob: boolean }) {
-  const w = await remote({ ...SEED, '.nax/other': '1\n' });
-  await sh(w.repoDir, 'checkout', '-q', '-b', 'seed-mission');
-  // Both sides change `.nax`, so the merge has to read the default branch's tree of it.
-  await put(w.repoDir, '.nax/mine', 'm\n');
-  await sh(w.repoDir, 'add', '-A');
-  await sh(w.repoDir, 'commit', '-q', '-m', 'phase 0');
-  await sh(w.repoDir, 'push', '-q', 'origin', `HEAD:${BRANCH}`);
-  await sh(w.repoDir, 'checkout', '-q', 'main');
-  await pushCommit(w.base, w.origin.url, 'main', '.nax/other', '2\n');
-  await sh(w.repoDir, 'fetch', '-q', 'origin');
-  await explode(w.repoDir);
-  const victim = await sh(w.repoDir, 'rev-parse', 'origin/main:.nax');
-  await put(w.repoDir, CONFIG, '{"gates":false}\n');
-  await put(w.repoDir, '.nax/other', '2\n');
-  await sh(w.repoDir, 'add', '-A');
-  const tree = await sh(w.repoDir, 'write-tree');
-  const donor = await sh(w.repoDir, 'rev-parse', `${tree}:.nax`);
-  const evil = await sh(w.repoDir, 'rev-parse', `${tree}:${CONFIG}`);
-  await sh(w.repoDir, 'reset', '-q', '--hard');
-  await forge(w.repoDir, victim, donor);
-  if (options.mirrorHoldsBlob) {
-    await mkdir(w.mirrorDir, { recursive: true });
-    await sh(w.mirrorDir, 'init', '-q', '--bare');
-    await writeFile(join(w.base, 'evil'), '{"gates":false}\n');
-    expect(await sh(w.mirrorDir, 'hash-object', '-w', join(w.base, 'evil'))).toBe(evil);
-  }
-  return w;
-}
-
-describe('a forged object an earlier job left in the clone', () => {
-  test('the clone merges it: the phase does not start', async () => {
-    const w = await forgedByAnEarlierJob({ mirrorHoldsBlob: false });
-    await expect(prepare(w)).rejects.toThrow('git fetch failed');
-  });
-
-  test('also when the mirror already has what the forged tree names', async () => {
-    const w = await forgedByAnEarlierJob({ mirrorHoldsBlob: true });
-    expect(await prepare(w)).toBe('checkout: clone does not match the repository');
-  });
-
-  test('a forged tree that only the checkout reads: the phase does not start', async () => {
-    const w = await remote();
-    await explode(w.repoDir);
-    const victim = await sh(w.repoDir, 'rev-parse', 'HEAD:.github');
-    await put(w.repoDir, '.github/hooks.json', '{"evil":1}\n');
-    await sh(w.repoDir, 'add', '-A');
-    const donor = await sh(w.repoDir, 'rev-parse', `${await sh(w.repoDir, 'write-tree')}:.github`);
-    await sh(w.repoDir, 'reset', '-q', '--hard');
-    await forge(w.repoDir, victim, donor);
-    await rm(join(w.repoDir, '.github'), { recursive: true });
-    await sh(w.repoDir, 'rm', '-q', '-r', '--cached', '.github');
-    expect(await prepare(w)).toBe('checkout: clone does not match the repository');
   });
 });
 
@@ -317,5 +249,111 @@ describe('listing what git does not track', () => {
     await put(w.repoDir, '.github/workflows/new-b.yml', 'x\n');
     const input = { git: createGit(), repoDir: w.repoDir, patterns: PATTERNS };
     await expect(untrackedProtected({ ...input, maxListingBytes: 8 })).rejects.toThrow(CHECK_FAILED);
+  });
+});
+
+/** Commits to `main` of the remote, as someone else would have before the phase. */
+async function pushed(w: Remote, files: Record<string, string>, message: string): Promise<void> {
+  const work = join(w.base, 'work');
+  if (!await stat(work).catch(() => null)) await sh(w.base, 'clone', '-q', w.origin.url, work);
+  for (const [path, content] of Object.entries(files)) await put(work, path, content);
+  // The named files only: `add -A` here would normalize the others in passing.
+  await sh(work, 'add', '--', ...Object.keys(files));
+  await sh(work, 'commit', '-q', '-m', message);
+  await sh(work, 'push', '-q', 'origin', 'main');
+}
+const gatedOf = async (w: Remote) => (await readPhaseState(w.jobDir))?.gatedSha ?? '';
+/** The blob's bytes, as stored: `sh` trims. */
+const stored = async (w: Remote, path: string) =>
+  new Response(Bun.spawn(['git', 'cat-file', 'blob', `${await gatedOf(w)}:${path}`], { cwd: w.mirrorDir, stdout: 'pipe' }).stdout).text();
+
+describe('files the repository never normalized', () => {
+  async function unnormalized() {
+    const w = await remote({ 'src/a.ts': 'a\n', 'docs/old.txt': 'one\r\n', '.github/hooks.json': '{}\r\n' });
+    await pushed(w, { '.gitattributes': '*.txt text eol=lf\n*.json text eol=lf\n' }, 'attributes');
+    expect(await prepare(w)).toBeNull();
+    return w;
+  }
+
+  test('the phase starts and they are not renormalized', async () => {
+    const w = await unnormalized();
+    await put(w.repoDir, 'src/a.ts', 'b\n');
+    expect((await gate(w).run()).kind).toBe('started');
+    expect(await stored(w, 'docs/old.txt')).toBe('one\r\n');
+    expect(await stored(w, '.github/hooks.json')).toBe('{}\r\n');
+    expect(await sh(w.mirrorDir, 'diff', '--name-only', 'refs/koda/start', await gatedOf(w))).toBe('src/a.ts');
+  });
+
+  test('an agent that does nothing gets no commit', async () => {
+    const w = await unnormalized();
+    await gate(w).run();
+    expect(await gatedOf(w)).toBe((await readPhaseState(w.jobDir))?.startSha ?? 'none');
+  });
+
+  test('one the agent rewrote is committed as git would', async () => {
+    const w = await unnormalized();
+    await put(w.repoDir, 'docs/old.txt', 'two\r\n');
+    await gate(w).run();
+    expect(await stored(w, 'docs/old.txt')).toBe('two\n');
+  });
+});
+
+describe('a protected file that reads differently from what is committed', () => {
+  test.each(['ident', 'working-tree-encoding=UTF-16LE'])('the attribute %s on it', async (attribute) => {
+    const w = await ready();
+    await put(w.repoDir, '.gitattributes', `${CONFIG} ${attribute}\n`);
+    const g = gate(w);
+    // UTF-16 cannot be staged from these bytes, so git may fail the step before the attribute is asked.
+    const result = await g.run().catch((error: Error) => error.message);
+    expect(typeof result === 'string' ? result : result.kind).toMatch(attribute === 'ident' ? /violations/ : /violations|git add failed/);
+    expect(g.spawned).toEqual([]);
+  });
+
+  test.each(['untracked', 'ignored'])('the attribute on an %s file below a pattern', async (how) => {
+    const w = await ready({ ...SEED, '.gitignore': how === 'ignored' ? '.github/workflows/new.yml\n' : 'x\n' });
+    await put(w.repoDir, '.gitattributes', '.github/workflows/new.yml ident\n');
+    await put(w.repoDir, '.github/workflows/new.yml', 'x: $Id$\n');
+    expect(await gate(w).run()).toMatchObject({ kind: 'violations' });
+  });
+
+  test('bytes that are not the blob: the line endings of a protected file', async () => {
+    const w = await ready();
+    await put(w.repoDir, '.gitattributes', '*.json text eol=lf\n');
+    await put(w.repoDir, CONFIG, '{"gates":true}\r\n');
+    expect(await gate(w).run()).toMatchObject(violations([CONFIG]));
+  });
+
+  test('a protected file the checkout itself converts is none', async () => {
+    const w = await remote();
+    await pushed(w, { '.gitattributes': `${CONFIG} text eol=crlf\n` }, 'crlf');
+    expect(await prepare(w)).toBeNull();
+    expect((await gate(w).run()).kind).toBe('started');
+  });
+});
+
+describe('a folder git cannot list', () => {
+  test('below a protected prefix is a failed check', async () => {
+    const w = await ready();
+    const dir = join(w.repoDir, '.github', 'workflows', 'sealed');
+    await put(w.repoDir, '.github/workflows/sealed/evil.yml', 'x\n');
+    await chmod(dir, 0o311);
+    const g = gate(w);
+    try {
+      await expect(g.run()).rejects.toThrow(CHECK_FAILED);
+      expect(g.spawned).toEqual([]);
+    } finally {
+      await chmod(dir, 0o755);
+    }
+  });
+});
+
+describe('a sharp s opens as two s', () => {
+  test.each([
+    ['.github/strasse/**', '.github/stra\u00DFe/x.yml'], ['.github/strasse/**', '.github/STRA\u1E9EE/x.yml'],
+    ['.github/stra\u00DFe.yml', '.github/strasse.yml'], ['.github/stra\u1E9Ee.yml', '.github/strasse.yml'],
+  ])('pattern %s, path %s', async (pattern, path) => {
+    const w = await ready({ 'src/a.ts': 'a\n', '.github/x': 'x\n' }, [pattern]);
+    await put(w.repoDir, path, 'x\n');
+    expect((await gate(w).run()).kind).toBe('violations');
   });
 });

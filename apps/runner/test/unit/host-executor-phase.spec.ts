@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { AssignPayload } from '@nathapp/fleet-protocol';
 import type { CredentialProvider } from '../../src/credentials/broker';
@@ -28,7 +28,7 @@ const BRANCH = 'mission/demo';
 const PRIVATE_PATH = '/runner-home/identity.json';
 const MERGE_FIRST = 'First merge `origin/main` into this branch and resolve the conflicts.';
 
-async function world(options: { files?: Record<string, string>; conflict?: boolean; protectedPaths?: string[]; command?: (repoDir: string) => string; releaseFails?: boolean } = {}) {
+async function world(options: { files?: Record<string, string>; conflict?: boolean; protectedPaths?: string[]; command?: (repoDir: string) => string; releaseFails?: boolean; live?: string[]; jobId?: string } = {}) {
   const base = await tmp.make('phase-ex');
   const origin = await makeOrigin(base, 'origin', {
     files: { 'README.md': 'x\n', 'shared.txt': 'seed\n', ...options.files },
@@ -59,12 +59,13 @@ async function world(options: { files?: Record<string, string>; conflict?: boole
   };
   const ex = new HostExecutor({ privatePaths: async () => [PRIVATE_PATH],
     config: { workspaceRoot, naxCommand: ['nax'], naxHome }, git: createGit(), log: createMemoryLogger(), nowMs: () => Date.now(), credentials,
-    approvals: NO_APPROVALS, allowLocalCloneUrls: true, phaseMirrorRoot: join(base, 'mirrors'),
-    processInfo: { start: async () => null, command: async () => options.command?.(join(workspaceRoot, 'acme', 'app')) ?? null },
+    approvals: NO_APPROVALS, allowLocalCloneUrls: true, phaseMirrorRoot: join(base, 'mirrors'), liveJobIds: () => new Set(options.live ?? []),
+    processInfo: { start: async () => null, command: async () => options.command?.(join(workspaceRoot, '.phase', 'cjob1')) ?? null },
     spawnNax: (argv, spawnOptions) => { sockets.push('spawn'); calls.push({ argv, options: spawnOptions }); return HANDLE; },
   });
-  const repoDir = join(workspaceRoot, 'acme', 'app');
-  return { ex, row, repoDir, naxHome, calls, asked, sockets, taskPath: join(row.jobDir, 'agent-task.md') };
+  const repoDir = join(workspaceRoot, '.phase', 'cjob1');
+  const sharedDir = join(workspaceRoot, 'acme', 'app');
+  return { base, origin, workspaceRoot, sharedDir, ex, row, repoDir, naxHome, calls, asked, sockets, taskPath: join(row.jobDir, 'agent-task.md') };
 }
 const put = async (path: string, content: string) => {
   await mkdir(dirname(path), { recursive: true });
@@ -78,7 +79,7 @@ describe('HostExecutor PHASE prepare', () => {
     expect(await sh(w.repoDir, 'symbolic-ref', '--short', 'HEAD')).toBe(BRANCH);
     const head = await sh(w.repoDir, 'rev-parse', 'HEAD');
     expect(await readPhaseState(w.row.jobDir)).toEqual({
-      startSha: head, defaultSha: head, mergeConflict: false, gitConfig: await readFile(join(w.repoDir, '.git', 'config'), 'utf8'),
+      startSha: head, defaultSha: head, mergeConflict: false, unchanged: {}, gitConfig: await readFile(join(w.repoDir, '.git', 'config'), 'utf8'),
       gitAttributes: null, gitWorktreeConfig: null,
     });
     expect((await stat(join(w.row.jobDir, 'phase-state.json'))).mode & 0o777).toBe(0o600);
@@ -257,5 +258,124 @@ describe('HostExecutor PHASE provider-key socket', () => {
     await writeFile(join(w.row.jobDir, 'gates.stdout'), '');
     await w.ex.resumeCredentials(w.row);
     expect(w.sockets).toEqual(['serve']);
+  });
+});
+
+const there = (path: string) => stat(path).then(() => true, () => false);
+
+describe('HostExecutor PHASE clone', () => {
+  test('is its own repository: the assigned origin, no alternates, no file shared with the mirror', async () => {
+    const w = await world();
+    await w.ex.prepare(w.row);
+    expect(await sh(w.repoDir, 'remote', 'get-url', 'origin')).toBe(w.origin.url);
+    expect(await there(join(w.repoDir, '.git', 'objects', 'info', 'alternates'))).toBe(false);
+    const files = (await readdir(join(w.repoDir, '.git', 'objects'), { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) expect((await stat(join(file.parentPath, file.name))).nlink).toBe(1);
+  });
+
+  test('the shared clone is never made or touched', async () => {
+    const w = await world();
+    await put(join(w.sharedDir, 'marker'), 'x');
+    await w.ex.prepare(w.row);
+    await w.ex.spawnGateStep(w.row);
+    await w.ex.cleanup(w.row);
+    expect(await readdir(w.sharedDir)).toEqual(['marker']);
+  });
+
+  test('is removed by cleanup, read-only folders and all, and links are not followed', async () => {
+    const w = await world();
+    await w.ex.prepare(w.row);
+    await w.ex.spawnGateStep(w.row);
+    const outside = join(w.base, 'outside');
+    await put(join(outside, 'kept'), 'x');
+    await chmod(outside, 0o500);
+    await put(join(w.repoDir, 'cache', 'mod', 'f'), 'x');
+    await symlink(outside, join(w.repoDir, 'cache', 'link'));
+    await chmod(join(w.repoDir, 'cache', 'mod'), 0o500);
+    await chmod(join(w.repoDir, 'cache'), 0o500);
+    await w.ex.cleanup(w.row);
+    expect(await there(w.repoDir)).toBe(false);
+    expect((await stat(outside)).mode & 0o777).toBe(0o500);
+    expect(await there(join(outside, 'kept'))).toBe(true);
+    await chmod(outside, 0o700);
+    // What the push needs is elsewhere.
+    expect((await readPhaseState(w.row.jobDir))?.gatedSha).toBeDefined();
+    expect(w.calls).toHaveLength(1);
+  });
+
+  test('cleanup ends what still works in it first', async () => {
+    const w = await world();
+    await w.ex.prepare(w.row);
+    const left = Bun.spawn(['sleep', '30'], { cwd: w.repoDir, detached: true, stdio: ['ignore', 'ignore', 'ignore'] });
+    try {
+      await w.ex.cleanup(w.row);
+      expect(await left.exited).not.toBe(0);
+    } finally {
+      left.kill('SIGKILL');
+    }
+    expect(await there(w.repoDir)).toBe(false);
+  }, 30_000);
+
+  test('a preparation removes the clones of jobs that are not live, and only real folders', async () => {
+    const w = await world({ live: ['clive'] });
+    const parent = join(w.workspaceRoot, '.phase');
+    await put(join(parent, 'cdead', 'f'), 'x');
+    await put(join(parent, 'clive', 'f'), 'x');
+    await put(join(w.base, 'target', 'f'), 'x');
+    await symlink(join(w.base, 'target'), join(parent, 'clink'));
+    await w.ex.prepare(w.row);
+    expect((await readdir(parent)).sort()).toEqual(['cjob1', 'clink', 'clive']);
+    expect(await there(join(w.base, 'target', 'f'))).toBe(true);
+  });
+
+  test('a command an earlier phase planted in its clone cannot run in the next one', async () => {
+    const w = await world();
+    await w.ex.prepare(w.row);
+    const proof = join(w.base, 'ran');
+    await sh(w.repoDir, 'config', 'filter.x.smudge', `sh -c 'echo ran >> ${proof}; cat'`);
+    await put(join(w.repoDir, '.git', 'info', 'attributes'), '* filter=x\n');
+    await w.ex.cleanup(w.row);
+    await w.ex.prepare(w.row);
+    expect(await there(proof)).toBe(false);
+    expect(await there(join(w.repoDir, '.git', 'info', 'attributes'))).toBe(false);
+  });
+
+  test('a filter planted in a submodule cannot run in the next job', async () => {
+    const w = await world();
+    const lib = join(w.base, 'lib');
+    await mkdir(lib);
+    await sh(lib, 'init', '-q');
+    await put(join(lib, 'f'), 'f\n');
+    await sh(lib, 'add', '-A');
+    await sh(lib, 'commit', '-q', '-m', 'lib');
+    const work = join(w.base, 'work');
+    await sh(w.base, 'clone', '-q', w.origin.url, work);
+    await sh(work, 'update-index', '--add', '--cacheinfo', `160000,${await sh(lib, 'rev-parse', 'HEAD')},vendor/n`);
+    await sh(work, 'commit', '-q', '-m', 'link');
+    await sh(work, 'push', '-q', 'origin', 'main');
+    const proof = join(w.base, 'ran');
+    expect((await w.ex.prepare(w.row)).ok).toBe(true);
+    const nested = join(w.repoDir, 'vendor', 'n');
+    await rm(nested, { recursive: true, force: true });
+    await sh(w.base, 'clone', '-q', lib, nested);
+    await put(join(nested, '.git', 'info', 'attributes'), '* filter=x\n');
+    await sh(nested, 'config', 'filter.x.clean', `sh -c 'echo ran >> ${proof}; cat'`);
+    await put(join(nested, 'f'), 'g\n');
+    await w.ex.cleanup(w.row);
+    expect((await w.ex.prepare(w.row)).ok).toBe(true);
+    expect(await there(proof)).toBe(false);
+  });
+
+  test('a preparation that fails leaves a clone that cleanup removes', async () => {
+    const w = await world({ protectedPaths: ['shared.txt'] });
+    await sh(w.base, 'clone', '-q', w.origin.url, 'work');
+    await rm(join(w.base, 'work', 'shared.txt'));
+    await symlink('README.md', join(w.base, 'work', 'shared.txt'));
+    await sh(join(w.base, 'work'), 'commit', '-q', '-a', '-m', 'link');
+    await sh(join(w.base, 'work'), 'push', '-q', 'origin', 'main');
+    expect(await w.ex.prepare(w.row)).toEqual({ ok: false, reason: 'protected path behind a link' });
+    await w.ex.cleanup(w.row);
+    expect(await there(w.repoDir)).toBe(false);
   });
 });
