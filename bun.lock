@@ -31,7 +31,7 @@
         "@lancedb/lancedb": "0.17.0",
         "@modelcontextprotocol/node": "^2.1.2",
         "@modelcontextprotocol/server": "^2.4.0",
-        "@nathapp/nax-agent": "0.96.25",
+        "@nathapp/nax-agent": "0.96.26",
         "@nathapp/nestjs-app": "~4.19.0",
         "@nathapp/nestjs-audit": "~4.19.0",
         "@nathapp/nestjs-auth": "~4.19.0",
@@ -127,9 +127,9 @@
         "koda-runner": "./dist/main.js",
       },
       "dependencies": {
-        "@nathapp/nax-agent": "0.96.25",
-        "@nathapp/nax-agent-acp": "0.96.25",
-        "@nathapp/nax-ai": "0.96.25",
+        "@nathapp/nax-agent": "0.96.26",
+        "@nathapp/nax-agent-acp": "0.96.26",
+        "@nathapp/nax-ai": "0.96.26",
         "commander": "^12.0.0",
       },
       "devDependencies": {
@@ -865,11 +865,11 @@
 
     "@nathapp/koda-web": ["@nathapp/koda-web@workspace:apps/web"],
 
-    "@nathapp/nax-agent": ["@nathapp/nax-agent@0.96.25", "", { "dependencies": { "@anthropic-ai/sandbox-runtime": "0.0.77", "@modelcontextprotocol/client": "^2.4.0", "@modelcontextprotocol/core": "^2.4.0", "@nathapp/nax-ai": "0.96.25", "zod": "^4.6.6" } }, "sha512-8IAUj2rRHPhWml9S98FSb22zDE/mCi4atcKjtNe/sPO+xLdfzpzWvdxKVquiKF/HJiAH+xdF3kJXpUKSfXd/Tg=="],
+    "@nathapp/nax-agent": ["@nathapp/nax-agent@0.96.26", "", { "dependencies": { "@anthropic-ai/sandbox-runtime": "0.0.77", "@modelcontextprotocol/client": "^2.4.0", "@modelcontextprotocol/core": "^2.4.0", "@nathapp/nax-ai": "0.96.26", "zod": "^4.6.6" } }, "sha512-8ULVTRtfhlSxP1Um1hdeZQY2Mk835cSnBOTkA76CVcFPfjz4buvnwfHq/jVYSWTHQO4it2owLCrEexWaXZ0agw=="],
 
-    "@nathapp/nax-agent-acp": ["@nathapp/nax-agent-acp@0.96.25", "", { "dependencies": { "@agentclientprotocol/sdk": "~1.7.0", "@modelcontextprotocol/server": "^2.4.0", "zod": "^4.6.6" }, "peerDependencies": { "@nathapp/nax-agent": "^0.96.25" }, "bin": { "nax-agent": "bin/nax-agent.js" } }, "sha512-TP7YQL68il6oCNx3sAE7S18vxhVKzYdvySKjXnHW6rpzOJWEqUL4cGkc/kBRJr6EkC6VCraAzT1xLV7Eprr2ew=="],
+    "@nathapp/nax-agent-acp": ["@nathapp/nax-agent-acp@0.96.26", "", { "dependencies": { "@agentclientprotocol/sdk": "~1.7.0", "@modelcontextprotocol/server": "^2.4.0", "zod": "^4.6.6" }, "peerDependencies": { "@nathapp/nax-agent": "^0.96.26" }, "bin": { "nax-agent": "bin/nax-agent.js" } }, "sha512-MNCdhIySVpx85wEnvIA/gufE4SYgTbEVF0+UJ4b0mfawcsVZK4rwnfDHgBRh5qtEKAeXO/w9dneHUcVlt1XyBA=="],
 
-    "@nathapp/nax-ai": ["@nathapp/nax-ai@0.96.25", "", { "dependencies": { "@earendil-works/pi-ai": "1.11.0", "proper-lockfile": "4.1.2" } }, "sha512-LbuPbgm6SuEHn5tBILvsujH6tfQWWf1tgH7Cfbx3h9SEmInAd41hQrFVw6NyFjZH+Dgvg8Z3YnfGeI5tJSuhbQ=="],
+    "@nathapp/nax-ai": ["@nathapp/nax-ai@0.96.26", "", { "dependencies": { "@earendil-works/pi-ai": "1.11.0", "proper-lockfile": "4.1.2" } }, "sha512-2qXM/KIvD8WfDJUP9Oo2bedhN9Zyd0f0uvjH08PAYeuFhZKvq/1ykwrEpU6S442woUszRGPYZXFYqg1MON86CQ=="],
 
     "@nathapp/nestjs-app": ["@nathapp/nestjs-app@4.19.0", "", { "dependencies": { "@nathapp/nestjs-auth": "^4.19.0", "@nathapp/nestjs-common": "^4.19.0", "nestjs-i18n": "^10.5.1" }, "peerDependencies": { "@fastify/helmet": "*", "@nathapp/nestjs-cache": "^4.19.0-rc.0", "@nathapp/nestjs-microservices": "^4.19.0-rc.0", "@nathapp/nestjs-platform-bun": ">=0.1.0 <1.0.0", "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/config": "^3.0.0 || ^4.0.0 || ^12.0.0", "@nestjs/core": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/microservices": "*", "@nestjs/passport": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/platform-express": "*", "@nestjs/platform-fastify": "*", "@nestjs/swagger": "^7.1.1 || ^8.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/websockets": "*", "cache-manager": ">=6", "class-transformer": "*", "class-validator": "*", "helmet": "*", "rxjs": "*" }, "optionalPeers": ["@fastify/helmet", "@nathapp/nestjs-cache", "@nathapp/nestjs-microservices", "@nathapp/nestjs-platform-bun", "@nestjs/microservices", "@nestjs/platform-express", "@nestjs/platform-fastify", "@nestjs/websockets", "cache-manager", "helmet"] }, "sha512-l+SLJJVbvRe1LuZrVo9wsmf7FIba5aUR+QcaZ1lqoZE/oLKIFvtBCjflL5UF2EGd2eE5lD4FyuiWvQRcdtMOMQ=="],
 
