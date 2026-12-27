@@ -1,12 +1,13 @@
 import { chmod, copyFile, mkdir, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
-import { isConfigKind } from '@nathapp/fleet-protocol';
+import { isConfigKind, type MaskedVariable, type RunnerCapabilities } from '@nathapp/fleet-protocol';
 import type { ApprovalRelay } from '../approvals/approval-relay';
 import { NO_JOB_CHECK, requiresSandbox, type JobCheck } from '../capabilities/job-check';
-import type { JobRulesCheck, RequiredRules } from '../capabilities/job-rules-check';
+import { RULES_NOT_APPLIED, type JobRulesCheck, type RequiredRules } from '../capabilities/job-rules-check';
+import { writeGuardOf, writesBesideClone, type WriteGuard } from '../capabilities/write-overlap';
 import { buildBundle, type BundleFile } from '../bundle/build-bundle';
 import type { RunnerConfig } from '../config/runner-config';
-import type { CredentialProvider } from '../credentials/broker';
+import { CANCELLED_REASON, type CredentialProvider } from '../credentials/broker';
 import { LEGACY_TOKEN_FILE } from '../credentials/forge-token-files';
 import { jobVariableNameProblem } from '../credentials/job-variable-names';
 import { sanitizeDiagnostic } from '../diagnostics';
@@ -25,6 +26,7 @@ import { Watcher, type WatcherSink } from '../watcher/watcher';
 import { readStatusFile } from '../watcher/status-snapshot';
 import { reviewPosted } from '../verdict/review-posted';
 import { readFixResult, readFixState, type FixOutcome } from '../verdict/fix-result';
+import { hostsOf, planMasks, writeMasks, type MaskOverlay } from './masked-variables';
 import { prepareConfigCheckout } from './config-job/checkout';
 import { configBranchName } from './config-job/commit-push';
 import { runConfigJob } from './config-job/config-job';
@@ -33,7 +35,7 @@ import { prepareCheckout } from './checkout';
 import { reasonFromError, type Git } from './git';
 import { handoffRunIds, restoreHandoffRecord } from './handoff-restore';
 import type { ConfigJobContext, ConfigJobRun, JobExecutor, JobWatcher, FinishPlanOptions, PlanPushOutcome, PrepareOptions, PrepareOutcome, PushProgressOptions, SpawnHandle, SpawnOptions, WatchOptions } from './job-executor';
-import { deleteJobProfile, jobProfileName, projectNameFor, readProfileDenyRead, writeJobProfile } from './job-profile';
+import { deleteJobProfile, jobProfileName, projectNameFor, readProfileAllowWrite, readProfileDenyRead, writeJobProfile, removeMasksFromJobProfile } from './job-profile';
 import { composeNaxEnv } from './nax-env';
 import { buildFixArgv, buildNaxArgv, isProcessAlive, signalGroup, spawnNax, type SpawnNaxOptions } from './nax-process';
 import { PS_PROCESS_INFO, reapNaxPids, type ProcessInfo } from './pid-registry';
@@ -68,6 +70,8 @@ export interface HostExecutorDeps {
   readonly jobCheck?: JobCheck;
   /** Asked before every nax start of a job; the daemon always sets it. Absent: unit specs. */
   readonly rulesCheck?: JobRulesCheck;
+  /** The runner's last capability report, which says whether it can mask. Absent: it cannot. */
+  readonly capabilities?: () => RunnerCapabilities | null;
   /** The process lookups for the identity check and the reap; unset reads `ps` (PS_PROCESS_INFO). Unit specs inject fakes. */
   readonly processInfo?: ProcessInfo;
   /** US-006: the nax start; unset runs the module's `spawnNax`. A spec records argv and env without a process. */
@@ -83,6 +87,11 @@ export interface HostExecutorDeps {
 // US-008: `forge-token` is a token file an older runner left here; no attempt starts with it.
 // fleet-agent-job US-008: `agent-task.md` is an AGENT job's task; a retry writes its own.
 const ATTEMPT_FILES = ['nax-out', 'nax.stdout', 'nax.stderr', 'fix.stdout', 'fix.stderr', 'pre-plan', 'plan-out', 'plan-out.tmp', 'plan-logs', 'plan-logs.tmp', 'bundle.tar.gz', 'bundle.list', 'bundle-manifest.json', 'workflow', LEGACY_TOKEN_FILE, REVIEW_DECISIONS_FILE, REVIEW_RULINGS_FILE, AGENT_TASK_FILE];
+interface VariablesForStart {
+  readonly variables: Readonly<Record<string, string>>;
+  readonly masked: readonly MaskedVariable[];
+}
+const NO_VARIABLES: VariablesForStart = { variables: {}, masked: [] };
 const CANCELLED = { ok: false, reason: 'cancelled', cancelled: true } as const satisfies PrepareOutcome;
 /** The entries held already, as written and in their order, then each of the others once. */
 const withPrivatePaths = (held: readonly string[], paths: readonly string[]): string[] => [...held, ...paths.filter((path) => !held.includes(path))];
@@ -172,8 +181,10 @@ export class HostExecutor implements JobExecutor {
       const forceSandbox = requiresSandbox(assign.command);
       const privatePaths = await this.deps.privatePaths();
       const denyRead = withPrivatePaths(verdict.denyRead ?? [], privatePaths);
-      await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), { denyRead, relay, botCostLimitUsd, modelAliases, context: ruleContext, publishPr, sandbox: forceSandbox });
-      const unapplied = await this.unappliedRules(job, repoDir, { denyRead: privatePaths, sandbox: forceSandbox }, cancelled);
+      const written = verdict.allowWrite ?? [];   // judged whole by the rules check below
+      const allowWrite = writesBesideClone(written);   // what the profile holds, and nax uses
+      await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), { denyRead, allowWrite, relay, botCostLimitUsd, modelAliases, context: ruleContext, publishPr, sandbox: forceSandbox });
+      const unapplied = await this.unappliedRules(job, repoDir, { denyRead: privatePaths, sandbox: forceSandbox, guard: this.writeGuard(privatePaths), written }, cancelled);
       if (cancelled()) return CANCELLED;
       return unapplied === null ? { ok: true, branch: checkout.branch } : { ok: false, reason: unapplied };
     } catch (error) {
@@ -214,7 +225,8 @@ export class HostExecutor implements JobExecutor {
   async spawn(job: JobRow, spawnOptions: SpawnOptions = {}): Promise<SpawnHandle> {
     const { repoDir, jobDir } = this.dirs(job);
     // Asked before anything is written or started. PLAN, REVIEW and FIX's review step get none.
-    const variables = job.command === 'RUN' || job.command === 'AGENT' ? await this.jobVariables(job, spawnOptions) : {};
+    const { variables, masked } = job.command === 'RUN' || job.command === 'AGENT' ? await this.jobVariables(job, spawnOptions) : NO_VARIABLES;
+    const masks = await this.decideMasks(job, repoDir, masked, spawnOptions);
     // fleet-agent-job US-008: an AGENT job's task goes on a 0600 file, never in argv (it is up to 16 KiB and would be
     // visible in the process list). A write that fails rejects the spawn before anything is started or written.
     const agent = job.command === 'AGENT' ? job.assign.agent : undefined;
@@ -245,9 +257,11 @@ export class HostExecutor implements JobExecutor {
       cwd: repoDir, stdoutPath: join(jobDir, 'nax.stdout'), stderrPath: join(jobDir, 'nax.stderr'), env,
     };
     try {
+      if (masks !== null) await this.deliverMasks(job, repoDir, masks, socket, spawnOptions);
       await this.assertRepoProfiles(repoDir);
       return this.startNax(argv, options);
     } catch (error) {
+      if (masks !== null) await this.withdrawMasks(job);
       if (tokenWritten) await this.dropForgeToken(job, jobDir);   // no nax started, so nothing else deletes the token file
       throw error;
     }
@@ -259,13 +273,14 @@ export class HostExecutor implements JobExecutor {
     const spentUsd = await this.readPlanCost(job);
     const remainder = fixBudgetRemainder(assign.maxCostUsd, spentUsd);
     if (remainder === null) throw new Error('budget spent');
-    // The review step's profile holds the repository's read denies, which no one resolves again here.
+    // The review step's profile holds the job's two lists, which no one resolves again here.
     const held = await readProfileDenyRead(this.deps.config.naxHome, job.jobId);
-    if (held === null) throw new Error('sandbox rules not readable');
+    const allowWrite = await readProfileAllowWrite(this.deps.config.naxHome, job.jobId);
+    if (held === null || allowWrite === null) throw new Error('sandbox rules not readable');
     const privatePaths = await this.deps.privatePaths();
     const denyRead = withPrivatePaths(held, privatePaths);
     // Always asked, whatever the review step was given; before this call writes anything.
-    const variables = await this.jobVariables(job, spawnOptions);
+    const { variables, masked } = await this.jobVariables(job, spawnOptions);
 
     const acquired = await this.deps.credentials.acquire(job, { wait: false });
     if (!acquired.ok) throw new Error(acquired.reason);
@@ -279,12 +294,16 @@ export class HostExecutor implements JobExecutor {
     // carries the override too.
     const ruleContext = assign.ruleOverride === undefined ? undefined : await materializeRuleOverride(jobDir, assign.ruleOverride);
     await this.assertRepoProfiles(repoDir);
-    await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), { denyRead, botCostLimitUsd: remainder, context: ruleContext, sandbox: true });
-    const unapplied = await this.unappliedRules(job, repoDir, { denyRead: privatePaths, sandbox: true }, spawnOptions.isCancelled);
-    if (unapplied !== null) throw new Error(unapplied);
+    await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), { denyRead, allowWrite, botCostLimitUsd: remainder, context: ruleContext, sandbox: true });
+    const masks = await this.decideMasks(job, repoDir, masked, spawnOptions);   // of the profile just written
     const inherited = process.env['PATH'] ?? '';
     const socket = await serveProviderSocket(this.deps.credentials, job, this.deps.log);   // US-009: the same socket as the review step
     try {
+      if (masks !== null) await writeMasks(this.deps.config.naxHome, job.jobId, masks, socket);
+      const required = { denyRead: privatePaths, sandbox: true, guard: this.writeGuard(privatePaths), ...(masks === null ? {} : { masks: { hosts: hostsOf(masks) } }) };
+      const unapplied = await this.unappliedRules(job, repoDir, required, spawnOptions.isCancelled);
+      if (masks !== null && spawnOptions.isCancelled?.() === true) throw new Error(CANCELLED_REASON);
+      if (unapplied !== null) throw new Error(unapplied);
       const env = composeNaxEnv(variables, {
         NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome,
         PATH: binDir ? `${binDir}${delimiter}${inherited}` : inherited,
@@ -293,6 +312,7 @@ export class HostExecutor implements JobExecutor {
       });
       return this.startNax(argv, { cwd: repoDir, stdoutPath: join(jobDir, 'fix.stdout'), stderrPath: join(jobDir, 'fix.stderr'), env });
     } catch (error) {
+      if (masks !== null) await this.withdrawMasks(job);
       await this.dropForgeToken(job, jobDir);
       throw error;
     }
@@ -300,17 +320,53 @@ export class HostExecutor implements JobExecutor {
 
   /**
    * The job's variables, asked for afresh on every start: all of them, or the start fails with the reason. They go
-   * into the nax environment and nowhere else; the log says only how many there were.
+   * into the nax environment and nowhere else; the log says only how many there were. The masked ones come as names
+   * and hosts.
    */
-  private async jobVariables(job: JobRow, { isCancelled }: SpawnOptions): Promise<Readonly<Record<string, string>>> {
-    const answer = await this.deps.credentials.jobVariables?.(job, isCancelled);
-    if (answer === undefined) return {};
+  private async jobVariables(job: JobRow, { isCancelled }: SpawnOptions): Promise<VariablesForStart> {
+    const answer = await this.deps.credentials.jobVariables?.(job, isCancelled, true);
+    if (answer === undefined) return NO_VARIABLES;
     if (!answer.ok) throw new Error(answer.reason);
     const names = Object.keys(answer.variables);
     // The cache already refused such a grant; this process sets them, so it checks for itself.
     if (names.some((name) => jobVariableNameProblem(name) !== null)) throw new Error('job variables: invalid answer');
     if (names.length > 0) this.deps.log.info('job variables received', { jobId: job.jobId, count: names.length });
-    return answer.variables;
+    return { variables: answer.variables, masked: answer.masked ?? [] };
+  }
+
+  /** What goes into the job's profile for its masked variables, or null; names held back are told to the caller. */
+  private async decideMasks(job: JobRow, repoDir: string, masked: readonly MaskedVariable[], { isCancelled, onNotice }: SpawnOptions): Promise<MaskOverlay | null> {
+    const { credentials, rulesCheck, config } = this.deps;
+    const capabilities = this.deps.capabilities?.() ?? null;
+    const plan = await planMasks({ job, repoDir, naxHome: config.naxHome, masked, capabilities, credentials, rulesCheck, isCancelled });
+    if (plan.notice !== null) onNotice?.(plan.notice);
+    return plan.overlay;
+  }
+
+  /** The masks into the profile, then nax resolves it again: the job's read denies must still be in it. */
+  private async deliverMasks(job: JobRow, repoDir: string, masks: MaskOverlay, socket: Readonly<Record<string, string>>, { isCancelled }: SpawnOptions): Promise<void> {
+    const denyRead = await readProfileDenyRead(this.deps.config.naxHome, job.jobId);
+    if (denyRead === null) throw new Error('sandbox rules not readable');
+    await writeMasks(this.deps.config.naxHome, job.jobId, masks, socket);
+    const privatePaths = await this.deps.privatePaths();   // the runner's own; `denyRead` holds the repository's too
+    const required = { denyRead, sandbox: requiresSandbox(job.command), guard: this.writeGuard(privatePaths), masks: { hosts: hostsOf(masks) } };
+    const unapplied = await this.unappliedRules(job, repoDir, required, isCancelled);
+    if (isCancelled?.() === true) throw new Error(CANCELLED_REASON);
+    if (unapplied !== null) throw new Error(unapplied);
+  }
+
+  /** What no job of this runner may write, for every rules check. */
+  private writeGuard(privatePaths: readonly string[]): WriteGuard {
+    return writeGuardOf(this.deps.config, privatePaths);
+  }
+
+  /** After a start that failed; it must not replace the error that failed it, and the profile goes at cleanup anyway. */
+  private async withdrawMasks(job: JobRow): Promise<void> {
+    try {
+      await removeMasksFromJobProfile(this.deps.config.naxHome, job.jobId);
+    } catch (error) {
+      this.deps.log.warn('masks could not be removed from the job profile', { jobId: job.jobId, error: errorMessage(error) });
+    }
   }
 
   /** Right before a start: the clone may have changed since the last look. */
@@ -321,8 +377,12 @@ export class HostExecutor implements JobExecutor {
 
   /** Why nax would not run under the job's rules, or null. */
   private async unappliedRules(job: JobRow, repoDir: string, required: RequiredRules, isCancelled?: () => boolean): Promise<string | null> {
-    const verdict = await this.deps.rulesCheck?.check(job, repoDir, required, { isCancelled });
-    return verdict === undefined || verdict.ok ? null : verdict.reason;
+    const { rulesCheck } = this.deps;
+    if (rulesCheck === undefined) return required.masks === undefined ? null : RULES_NOT_APPLIED;
+    const verdict = await rulesCheck.check(job, repoDir, required, { isCancelled });
+    if (verdict.ok) return null;
+    if (verdict.setting !== undefined) this.deps.log.warn('job may write the runner\'s private files', { jobId: job.jobId, setting: verdict.setting });
+    return verdict.reason;
   }
 
   private startNax(argv: readonly string[], options: SpawnNaxOptions): SpawnHandle {

@@ -15,16 +15,25 @@ export type ProviderReply =
   | { ok: true; key: string; expiresAt: number; account: string }
   | { ok: false; reason: 'none' | 'revoked' | 'error' | 'bad request' };
 
+/** What a provider-key socket answers for one named secret. `value` is secret: never logged or put in an error. */
+export type SecretReply =
+  | { ok: true; value: string }
+  | { ok: false; reason: 'none' | 'error' | 'bad request' };
+
 /**
- * D79: a request is the socket's token (64 bytes), a space, then `get\n` (4) or `provider <id>\n` (at most 58); anything
- * this long without a newline is not a client of ours.
+ * D79: a request is the socket's token (64 bytes), a space, then `get\n` (4), `provider <id>\n` (at most 58) or
+ * `secret <name>\n` (at most 136); anything this long without a newline is not a client of ours.
  */
-export const MAX_REQUEST_BYTES = 160;
+export const MAX_REQUEST_BYTES = 256;
 
 /** A nax provider id (spec US-006): the same rule the API validates a request with. */
 export const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/;
 
+/** The name of a secret nax may ask for. */
+export const SECRET_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
 const PROVIDER_PREFIX = 'provider ';
+const SECRET_PREFIX = 'secret ';
 
 /**
  * The connection a request line arrives on. A `node:net` Socket satisfies it, and so does a test's stand-in: the line
@@ -99,13 +108,27 @@ export function serveCredentialRequests(socket: RequestSocket, token: string, re
   serveRequest(socket, (line) => (afterToken(line, token) === 'get' ? reply() : null), CREDENTIAL_REPLIES);
 }
 
-/** US-008: `<token> provider <providerId>\n` and nothing else; anything else is a bad request, never a lookup. */
-export function serveProviderRequests(socket: RequestSocket, token: string, providerReply: (providerId: string) => Promise<ProviderReply>): void {
-  serveRequest(socket, (line) => {
+/**
+ * US-008: `<token> provider <providerId>\n`, and `<token> secret <name>\n` when the socket serves secrets; anything
+ * else is a bad request, never a lookup.
+ */
+export function serveProviderRequests(
+  socket: RequestSocket,
+  token: string,
+  providerReply: (providerId: string) => Promise<ProviderReply>,
+  secretReply?: (name: string) => Promise<SecretReply>,
+): void {
+  serveRequest<ProviderReply | SecretReply>(socket, (line) => {
     const request = afterToken(line, token);
-    if (request === null || !request.startsWith(PROVIDER_PREFIX)) return null;
-    const providerId = request.slice(PROVIDER_PREFIX.length);
-    return PROVIDER_ID_PATTERN.test(providerId) ? providerReply(providerId) : null;
+    if (request?.startsWith(PROVIDER_PREFIX)) {
+      const providerId = request.slice(PROVIDER_PREFIX.length);
+      return PROVIDER_ID_PATTERN.test(providerId) ? providerReply(providerId) : null;
+    }
+    if (request?.startsWith(SECRET_PREFIX) && secretReply) {
+      const name = request.slice(SECRET_PREFIX.length);
+      return SECRET_NAME_PATTERN.test(name) ? secretReply(name) : null;
+    }
+    return null;
   }, PROVIDER_REPLIES);
 }
 
@@ -145,8 +168,12 @@ export class CredentialServer {
   }
 
   /** US-008: a job's provider-key socket, separate from its git credential socket and open for the whole job. */
-  static async listenProviderKeys(path: string, providerReply: (providerId: string) => Promise<ProviderReply>): Promise<CredentialServer> {
-    return CredentialServer.bind(path, (socket, token) => serveProviderRequests(socket, token, providerReply));
+  static async listenProviderKeys(
+    path: string,
+    providerReply: (providerId: string) => Promise<ProviderReply>,
+    secretReply?: (name: string) => Promise<SecretReply>,
+  ): Promise<CredentialServer> {
+    return CredentialServer.bind(path, (socket, token) => serveProviderRequests(socket, token, providerReply, secretReply));
   }
 
   private static async bind(path: string, accept: (socket: Socket, token: string) => void): Promise<CredentialServer> {

@@ -25,6 +25,8 @@ export interface SecretInput {
   level: SecretLevel
   value: string
   deliveries: SecretDelivery[]
+  /** Sent only with the masked delivery. */
+  maskHosts?: string[]
   repoId?: string
 }
 
@@ -65,13 +67,14 @@ export function useSecrets(scope: SecretsScope) {
   }
 
   async function create(input: SecretInput, proof: IdentityProof): Promise<SecretRow> {
-    const { name, level, value, deliveries, repoId } = input
+    const { name, level, value, deliveries, maskHosts, repoId } = input
     const row = await $api.post<SecretRow>(listPath(scope), {
       ...proof,
       name,
       level,
       value,
       deliveries,
+      ...(maskHosts !== undefined ? { maskHosts } : {}),
       ...(repoId !== undefined ? { repoId } : {}),
     })
     secrets.value = [...secrets.value, row]
@@ -95,8 +98,9 @@ export function useSecrets(scope: SecretsScope) {
     return update(id, { disabled }, proof)
   }
 
-  function setDeliveries(id: string, deliveries: SecretDelivery[], proof: IdentityProof): Promise<SecretRow> {
-    return update(id, { deliveries }, proof)
+  /** `maskHosts` is sent to set the hosts or to empty them; without it the API keeps the ones it holds. */
+  function setDeliveries(id: string, deliveries: SecretDelivery[], proof: IdentityProof, maskHosts?: string[]): Promise<SecretRow> {
+    return update(id, { deliveries, ...(maskHosts !== undefined ? { maskHosts } : {}) }, proof)
   }
 
   /** Project scope only: a repo id makes it that repo's secret, null moves it back to the project. */

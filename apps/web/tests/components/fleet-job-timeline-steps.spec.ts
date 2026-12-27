@@ -56,6 +56,31 @@ describe('FleetJobTimeline steps and reasons (R3-30)', () => {
   })
 })
 
+describe('FleetJobTimeline masked variable notices', () => {
+  test.each([
+    ['open_network', "this repository's nax sandbox does not limit the network."],
+    ['no_helper', "the runner's secret helper is not switched on."],
+    ['nax_version', 'the runner needs nax 0.96.22 or newer.'],
+    ['external_agent', 'this job uses an external agent.'],
+    ['repository_masks', "the repository's nax config sets its own."],
+  ])('a %s notice shows the words and the names', async (reason, words) => {
+    const m = mount([ev(1, 'lifecycle', { level: 'warn', message: `masked variables withheld: ${reason} (API_KEY, OTHER_KEY)` })])
+    await nextTick()
+    const text = m.textOf(m.find('[data-testid="fleet-job-event"]')[0])
+    expect(text).toContain(`Runner warn: Masked variables were left out: ${words}`)
+    expect(text).toContain('Variables: API_KEY, OTHER_KEY')
+    expect(text).not.toContain('masked variables withheld')
+    m.unmount()
+  })
+
+  test('a notice with an unknown reason shows the line as the runner wrote it', async () => {
+    const m = mount([ev(1, 'lifecycle', { level: 'warn', message: 'masked variables withheld: something_new (API_KEY)' })])
+    await nextTick()
+    expect(m.textOf(m.find('[data-testid="fleet-job-event"]')[0])).toContain('Runner warn: masked variables withheld: something_new (API_KEY)')
+    m.unmount()
+  })
+})
+
 describe('FleetJobTimeline folded time span (R3-30 follow-up)', () => {
   test('a folded status-update row shows its first and last time', async () => {
     const m = mount([

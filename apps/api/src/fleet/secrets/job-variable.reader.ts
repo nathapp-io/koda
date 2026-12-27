@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { MaskedVariable } from '../common/protocol';
 import { providerScopeLookupKey } from '../provider-credentials/provider-credential.domain';
 import {
   DELIVERABLE_ROWS_MAX,
@@ -23,14 +24,20 @@ export interface ResolvedJobVariable {
 }
 
 export type JobVariableResolution =
-  | { ok: true; variables: ResolvedJobVariable[] }
+  | { ok: true; variables: ResolvedJobVariable[]; masked: MaskedVariable[] }
   | { ok: false; reason: 'store_unavailable' | 'limit_exceeded' };
 
 /** One row's read. `failed` carries what may be logged of it, never a value. */
-type ValueRead =
+export type ValueRead =
   | { kind: 'value'; variable: ResolvedJobVariable }
   | { kind: 'dropped' }
   | { kind: 'failed'; secretId: string; storeId: string; detail: string };
+
+/** One masked row to read the value of, and the scope it applies in. */
+export interface MaskedTarget {
+  scope: JobVariableScope;
+  row: Secret;
+}
 
 /** How many values are read from the stores at once. */
 const READ_CONCURRENCY = 8;
@@ -64,22 +71,44 @@ function pickByName(rows: readonly Secret[]): Secret[] {
   return [...byName.values()];
 }
 
-/** Whether a row read again may still be handed to a job of `scope`. */
-function isStillDeliverable(row: Secret, scope: JobVariableScope): boolean {
-  if (row.disabledAt !== null || row.level !== 'LOW' || !row.deliveries.includes('JOB_VARIABLE')) return false;
+/** Whether a listed row is a masked one, whose value is not read with the variables. */
+function isMasked(row: Secret): boolean {
+  return row.level === 'STANDARD' && row.deliveries.includes('MASKED_VARIABLE');
+}
+
+function toMasked({ name, maskHosts }: Secret): MaskedVariable {
+  return { name, hosts: [...maskHosts] };
+}
+
+function isInScope(row: Secret, scope: JobVariableScope): boolean {
   if (row.scope === 'PROJECT') return row.projectId === scope.projectId;
   if (row.scope === 'REPO') return scope.repoId !== null && row.repoId === scope.repoId;
   return true;
+}
+
+/** Whether a row read again may still be handed to a job of `scope`. */
+function isStillDeliverable(row: Secret, scope: JobVariableScope): boolean {
+  if (row.disabledAt !== null || row.level !== 'LOW' || !row.deliveries.includes('JOB_VARIABLE')) return false;
+  return isInScope(row, scope);
+}
+
+function isStillMasked(row: Secret, scope: JobVariableScope): boolean {
+  return row.disabledAt === null && isMasked(row) && isInScope(row, scope);
 }
 
 function toVariable({ id, name, version, scope }: Secret, value: string): ValueRead {
   return { kind: 'value', variable: { secretId: id, name, version, scope, value } };
 }
 
+function failedRead({ id, storeId }: Secret, detail: string): ValueRead {
+  return { kind: 'failed', secretId: id, storeId, detail };
+}
+
 /**
- * The job variables of a scope. A value is only ever in `ResolvedJobVariable.value`: it is neither logged
- * nor kept here. Store calls can be slow, so no transaction is opened here and no method may be called
- * inside one.
+ * The job variables of a scope. The nearest row of a name decides it, whether that row is a variable or a masked
+ * one; a masked row is answered by name and hosts only. A value is only ever in `ResolvedJobVariable.value`: it is
+ * neither logged nor kept here. Store calls can be slow, so no transaction is opened here and no method that calls
+ * a store may be called inside one.
  */
 @Injectable()
 export class JobVariableReader {
@@ -89,6 +118,60 @@ export class JobVariableReader {
     @Inject(SECRET_REPOSITORY) private readonly repository: ISecretRepository,
     @Inject(SECRET_STORE_REGISTRY) private readonly registry: SecretStoreRegistry,
   ) {}
+
+  /**
+   * The masked row that applies to each of `names` in this scope; a name none applies to is left out. The nearest
+   * row of either delivery decides. One listing, metadata only, no store call.
+   */
+  async maskedRows(scope: JobVariableScope, names: readonly string[]): Promise<ReadonlyMap<string, Secret>> {
+    const asked = new Set(names.filter((name) => jobVariableNameProblem(name) === null));
+    if (asked.size === 0) return new Map();
+    const listed = await this.repository.listDeliverable(scope);
+    // A read cut off at its bound may miss the narrower row of a name.
+    if (listed.length >= DELIVERABLE_ROWS_MAX) return new Map();
+    const rows = pickByName(listed.filter((row) => asked.has(row.name)));
+    return new Map(rows.filter(isMasked).map((row) => [row.name, row]));
+  }
+
+  /**
+   * The values of rows `maskedRows` answered, in the order given, each on its own: a read still running when the
+   * time is spent is answered as failed and its result discarded. Store calls, so never inside a transaction.
+   */
+  async readMasked(targets: readonly MaskedTarget[]): Promise<ValueRead[]> {
+    const reads: ValueRead[] = targets.map(({ row }) => failedRead(row, 'out of time'));
+    let expired = false;
+    let timer: NodeJS.Timeout | undefined;
+    const spent = new Promise<void>((settle) => {
+      timer = setTimeout(() => {
+        expired = true;
+        settle();
+      }, RESOLVE_BUDGET_MS);
+    });
+    const readAll = async (): Promise<void> => {
+      for (let start = 0; start < targets.length && !expired; start += READ_CONCURRENCY) {
+        await Promise.all(
+          targets.slice(start, start + READ_CONCURRENCY).map(async (target, index) => {
+            reads[start + index] = await this.readMaskedValue(target);
+          }),
+        );
+      }
+    };
+    try {
+      await Promise.race([readAll(), spent]);
+      // A copy: a read that ends later must not change what was answered.
+      return [...reads];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async readMaskedValue({ scope, row }: MaskedTarget): Promise<ValueRead> {
+    try {
+      return await this.readValue(row, (current) => isStillMasked(current, scope));
+    } catch (error) {
+      return failedRead(row, error instanceof Error ? error.name : 'unknown');
+    }
+  }
 
   /**
    * Every variable of the scope or none: one value that cannot be read fails the whole resolution, and so does
@@ -135,15 +218,16 @@ export class JobVariableReader {
     const rows = pickByName(listed.filter((row) => this.hasUsableName(row)));
     if (rows.length > JOB_VARIABLE_LIMITS.perJob) return { ok: false, reason: 'limit_exceeded' };
 
-    budget.unread = rows.length;
+    const readable = rows.filter((row) => !isMasked(row));
+    budget.unread = readable.length;
     const variables: ResolvedJobVariable[] = [];
-    for (let start = 0; start < rows.length; start += READ_CONCURRENCY) {
+    for (let start = 0; start < readable.length; start += READ_CONCURRENCY) {
       // The answer has already been given: nothing more is read for it.
       if (budget.expired) return UNAVAILABLE;
-      const batch = rows.slice(start, start + READ_CONCURRENCY);
+      const batch = readable.slice(start, start + READ_CONCURRENCY);
       const reads = await Promise.all(
         batch.map(async (row) => {
-          const read = await this.readValue(row, scope);
+          const read = await this.readValue(row, (current) => isStillDeliverable(current, scope));
           if (read.kind === 'value') budget.unread -= 1;
           return read;
         }),
@@ -163,7 +247,7 @@ export class JobVariableReader {
 
     const bytes = variables.reduce((total, variable) => total + Buffer.byteLength(variable.value, 'utf8'), 0);
     if (bytes > JOB_VARIABLE_LIMITS.totalBytes) return { ok: false, reason: 'limit_exceeded' };
-    return { ok: true, variables };
+    return { ok: true, variables, masked: rows.filter(isMasked).map(toMasked) };
   }
 
   /** Metadata only, no store call: the scopes holding a variable, as `providerScopeLookupKey` keys. */
@@ -186,32 +270,26 @@ export class JobVariableReader {
   }
 
   /** An absent value is a rotation, a change or a delete since the rows were listed: the row is read once more. */
-  private async readValue(row: Secret, scope: JobVariableScope): Promise<ValueRead> {
+  private async readValue(row: Secret, stillApplies: (current: Secret) => boolean): Promise<ValueRead> {
     const first = await this.readStore(row);
     if (first !== null) return first;
 
     const current = await this.repository.findById(row.id);
-    if (!current || !isStillDeliverable(current, scope)) return { kind: 'dropped' };
+    if (!current || !stillApplies(current)) return { kind: 'dropped' };
 
     const second = await this.readStore(current);
-    return second ?? { kind: 'failed', secretId: current.id, storeId: current.storeId, detail: 'value absent' };
+    return second ?? failedRead(current, 'value absent');
   }
 
   /** Null when the store holds no value under the row's key. */
   private async readStore(row: Secret): Promise<ValueRead | null> {
-    const failed = (detail: string): ValueRead => ({
-      kind: 'failed',
-      secretId: row.id,
-      storeId: row.storeId,
-      detail,
-    });
     const store = this.registry.storeById(row.storeId);
-    if (!store) return failed('store not configured');
+    if (!store) return failedRead(row, 'store not configured');
     try {
       const value = await store.get(row.storeKey);
       return value === null ? null : toVariable(row, value);
     } catch (error) {
-      return failed(describeStoreError(error));
+      return failedRead(row, describeStoreError(error));
     }
   }
 }

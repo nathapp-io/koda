@@ -18,13 +18,14 @@ import { errorMessage, StartupError } from '../errors';
 import { CredentialBroker } from '../credentials/broker';
 import { ForgeTokenFiles, sweepLegacyTokens } from '../credentials/forge-token-files';
 import { JobVariableCache } from '../credentials/job-variable-cache';
+import { MaskedValueCache } from '../credentials/masked-value-cache';
 import { ProviderKeyCache } from '../credentials/provider-key-cache';
 import { TokenCache } from '../credentials/token-cache';
 import { ensureSocketDir } from '../credentials/socket-dir';
 import { HostExecutor, type HostExecutorDeps } from '../executor/host-executor';
 import { assertMinGitVersion, createGit, type Git } from '../executor/git';
 import type { JobExecutor } from '../executor/job-executor';
-import { sweepOrphanProfiles } from '../executor/job-profile';
+import { sweepOrphanProfiles, readProfileMaskedNames } from '../executor/job-profile';
 import { runnerPrivatePaths } from '../executor/private-paths';
 import { newBootId, type RunnerIdentityFile } from '../identity/identity-store';
 import { Journal } from '../journal/journal';
@@ -463,8 +464,10 @@ async function startOwnedDaemon(
   // US-008: the provider keys handed out over sync, in memory only, like the tokens.
   const providerKeys = new ProviderKeyCache({ refreshMarginMs: tuning.providerKeyRefreshMarginMs });
   const jobVariables = new JobVariableCache();   // holds requests only; a value passes through to its waiter
+  const maskedValues = new MaskedValueCache();   // the same for masked values
   const broker = new CredentialBroker({
-    tokens, providerKeys, jobVariables, socketDir, runnerId: identity.runnerId, selfCommand: self,
+    tokens, providerKeys, jobVariables, maskedValues, socketDir, runnerId: identity.runnerId, selfCommand: self,
+    maskedNames: (jobId) => readProfileMaskedNames(config.naxHome, jobId),
     nowMs: () => Date.now(), sleep,
     timing: { waitMs: tuning.tokenWaitMs, serveWaitMs: tuning.tokenServeWaitMs, pollMs: tuning.tokenPollMs, providerKeyWaitMs: tuning.providerKeyServeWaitMs, providerOAuthKeyWaitMs: tuning.providerOAuthKeyWaitMs },
     uid,
@@ -490,7 +493,7 @@ async function startOwnedDaemon(
   const hostExecutor = options.hostExecutor ?? ((deps: HostExecutorDeps) => new HostExecutor(deps));
   const executor = options.executorFactory?.(broker) ?? hostExecutor({
     config: { ...config, naxCommand }, shownNaxCommand: config.naxCommand,
-    git, log, nowMs: () => now().getTime(), sleep, credentials: broker, approvals, jobCheck, rulesCheck, privatePaths,
+    git, log, nowMs: () => now().getTime(), sleep, credentials: broker, approvals, jobCheck, rulesCheck, privatePaths, capabilities: () => reporter.latest(),
     // review-1118 US-001: test-only; unset in production, where a job clones over https only.
     allowLocalCloneUrls: options.allowLocalCloneUrls === true,
   });
@@ -594,6 +597,11 @@ async function startOwnedDaemon(
       jobVariables.apply(requested, granted, errors, unknownJobIds, keysPresent);
       for (const error of errors) log.warn('job variables refused', { jobId: error.jobId, reason: error.reason });
     },
+    maskedValueRequests: () => maskedValues.requests(),
+    onMaskedValues: (requested, values, errors, unknownJobIds, keysPresent) => {
+      maskedValues.apply(requested, values, errors, unknownJobIds, keysPresent);
+      for (const error of errors) log.warn('masked value refused', { jobId: error.jobId, reason: error.reason });
+    },
     ...threadSyncDeps(supervisor),
     onArchivedThreads: (ids) => { archivedThreadIds = [...ids]; },
     // Review B4: merge each sync's page into the worktrees the prune pass will evaluate, so a page the API has
@@ -621,12 +629,14 @@ async function startOwnedDaemon(
   const stopThreadIdleListener = wireThreadIdleWake(supervisor, loop);
   const stopProviderKeyNeedListener = providerKeys.onNeed(() => loop.wake());   // US-008: a new request wakes the poll
   const stopJobVariableNeedListener = jobVariables.onNeed(() => loop.wake());
+  const stopMaskedValueNeedListener = maskedValues.onNeed(() => loop.wake());
   const running = loop.run().then((): StopReason | 'stopped' => stopReason ?? 'stopped');
   opened.push(async () => {
     stopNeedListener();
     stopThreadIdleListener();
     stopProviderKeyNeedListener();
     stopJobVariableNeedListener();
+    stopMaskedValueNeedListener();
     loop.stop();
     await running;
   });
@@ -675,6 +685,7 @@ async function startOwnedDaemon(
       stopThreadIdleListener();
       stopProviderKeyNeedListener();
       stopJobVariableNeedListener();
+      stopMaskedValueNeedListener();
       await running;
       supervisor.shutdown();
       await shipper.close();
@@ -710,6 +721,7 @@ async function startOwnedDaemon(
     stopThreadIdleListener();
     stopProviderKeyNeedListener();
     stopJobVariableNeedListener();
+    stopMaskedValueNeedListener();
     supervisor.shutdown();   // a real kill ends every run; in one process they must at least stop emitting
     void shipper.close();   // a killed daemon's uploads die with it; the next daemon resumes at the server's size (R3)
     approvals.stopAll();   // a killed daemon's listeners die with it; READOPT re-binds on the next boot

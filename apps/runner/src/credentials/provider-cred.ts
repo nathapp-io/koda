@@ -1,6 +1,6 @@
 // apps/runner/src/credentials/provider-cred.ts
 import { createConnection } from 'node:net';
-import { PROVIDER_ID_PATTERN } from './cred-server';
+import { PROVIDER_ID_PATTERN, SECRET_NAME_PATTERN } from './cred-server';
 import { requestWithToken, type TokenOutcomes } from './socket-token';
 
 /**
@@ -38,6 +38,25 @@ export type ProviderCredReply =
   | { readonly ok: true; readonly key: string; readonly expiresAt: number; readonly account: string }
   | { readonly ok: false; readonly reason: 'none' | 'revoked' | 'error' | 'bad request' | 'unavailable' | 'timeout' | 'reply too large' | 'bad reply' };
 
+/** What the job's socket answers for a named secret, plus the failures only the client can see. */
+export type SecretCredReply =
+  | { readonly ok: true; readonly value: string }
+  | { readonly ok: false; readonly reason: 'none' | 'error' | 'bad request' | 'unavailable' | 'timeout' | 'reply too large' | 'bad reply' };
+
+/** As `parseProviderReply`, for the socket's answer to a `secret` line. */
+export function parseSecretReply(text: string): SecretCredReply {
+  try {
+    const value = JSON.parse(text.trim()) as Record<string, unknown>;
+    if (value['ok'] === true && typeof value['value'] === 'string' && value['value'] !== '') return { ok: true, value: value['value'] };
+    if (value['ok'] === false && (value['reason'] === 'none' || value['reason'] === 'error' || value['reason'] === 'bad request')) {
+      return { ok: false, reason: value['reason'] };
+    }
+  } catch {
+    // fall through: not JSON
+  }
+  return { ok: false, reason: 'bad reply' };
+}
+
 /**
  * One line of nax's helper answer, one JSON reply. Every failure is a reply, never a throw: the caller decides
  * whether silence or a failure is right, and a thrown error would escape as an unhandled rejection with no code.
@@ -57,26 +76,32 @@ export function parseProviderReply(text: string): ProviderCredReply {
   return { ok: false, reason: 'bad reply' };
 }
 
-const OUTCOMES: TokenOutcomes<ProviderCredReply> = {
-  unavailable: { ok: false, reason: 'unavailable' },
-  timeout: { ok: false, reason: 'timeout' },
-  refused: (reply) => !reply.ok && reply.reason === 'bad request',
-};
+/** What the client says itself, in the reply shape of either request. */
+type ClientFailure = { readonly ok: false; readonly reason: 'unavailable' | 'timeout' | 'reply too large' };
+type SocketReply = ProviderCredReply | SecretCredReply;
+
+function outcomesFor<T extends SocketReply>(): TokenOutcomes<T | ClientFailure> {
+  return {
+    unavailable: { ok: false, reason: 'unavailable' },
+    timeout: { ok: false, reason: 'timeout' },
+    refused: (reply) => !reply.ok && reply.reason === 'bad request',
+  };
+}
 
 /** One connection, one request line, one JSON reply. */
-function exchange(path: string, line: string, signal: AbortSignal): Promise<ProviderCredReply> {
+function exchange<T extends SocketReply>(path: string, line: string, signal: AbortSignal, parse: (text: string) => T): Promise<T | ClientFailure> {
   return new Promise((resolve) => {
     const socket = createConnection(path);
     let out = '';
     let done = false;
-    const finish = (value: ProviderCredReply): void => {
+    const finish = (value: T | ClientFailure): void => {
       if (done) return;
       done = true;
       signal.removeEventListener('abort', expire);
       socket.destroy();
       resolve(value);
     };
-    const expire = (): void => finish(OUTCOMES.timeout);
+    const expire = (): void => finish({ ok: false, reason: 'timeout' });
     signal.addEventListener('abort', expire, { once: true });
     socket.setEncoding('utf8');
     socket.on('connect', () => socket.write(line));
@@ -84,15 +109,24 @@ function exchange(path: string, line: string, signal: AbortSignal): Promise<Prov
       out += chunk;
       if (replyTooLarge(out)) finish({ ok: false, reason: 'reply too large' });
     });
-    socket.on('end', () => finish(parseProviderReply(out)));
-    socket.on('close', () => finish(parseProviderReply(out)));   // a close without FIN must not wait for the timeout
-    socket.on('error', () => finish(OUTCOMES.unavailable));
+    socket.on('end', () => finish(parse(out)));
+    socket.on('close', () => finish(parse(out)));   // a close without FIN must not wait for the timeout
+    socket.on('error', () => finish({ ok: false, reason: 'unavailable' }));
   });
 }
 
 /** `<token> provider <providerId>\n`, the line `CredentialServer.listenProviderKeys` answers (US-008). */
 export function requestProviderKey(path: string, providerId: string, timeoutMs: number = PROVIDER_CRED_TIMEOUT_MS): Promise<ProviderCredReply> {
-  return requestWithToken(path, timeoutMs, (token, signal) => exchange(path, `${token} provider ${providerId}\n`, signal), OUTCOMES);
+  return requestWithToken<ProviderCredReply>(
+    path, timeoutMs, (token, signal) => exchange(path, `${token} provider ${providerId}\n`, signal, parseProviderReply), outcomesFor<ProviderCredReply>(),
+  );
+}
+
+/** `<token> secret <name>\n`, on the same socket. */
+export function requestSecret(path: string, name: string, timeoutMs: number = PROVIDER_CRED_TIMEOUT_MS): Promise<SecretCredReply> {
+  return requestWithToken<SecretCredReply>(
+    path, timeoutMs, (token, signal) => exchange(path, `${token} secret ${name}\n`, signal, parseSecretReply), outcomesFor<SecretCredReply>(),
+  );
 }
 
 export type ParsedProviderRequest = { readonly ok: true; readonly providerId: string } | { readonly ok: false };
@@ -101,11 +135,23 @@ export type ParsedProviderRequest = { readonly ok: true; readonly providerId: st
 export function parseProviderRequest(text: string): ParsedProviderRequest {
   try {
     const value = JSON.parse(text.trim()) as Record<string, unknown>;
-    if (value['version'] !== 1) return { ok: false };
+    if (value['version'] !== 1 || 'secret' in value) return { ok: false };
     const providerId = value['providerId'];
     return typeof providerId === 'string' && PROVIDER_ID_PATTERN.test(providerId) ? { ok: true, providerId } : { ok: false };
   } catch {
     return { ok: false };
+  }
+}
+
+/** nax's `{"version":1,"secret":"<name>"}`, or null when this is not a request for a secret alone. */
+export function parseSecretRequest(text: string): string | null {
+  try {
+    const value = JSON.parse(text.trim()) as Record<string, unknown>;
+    if (value['version'] !== 1 || 'providerId' in value) return null;
+    const name = value['secret'];
+    return typeof name === 'string' && SECRET_NAME_PATTERN.test(name) ? name : null;
+  } catch {
+    return null;
   }
 }
 
@@ -116,6 +162,7 @@ export interface ProviderCredIo {
   readonly warn: (line: string) => void;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly request: (path: string, providerId: string) => Promise<ProviderCredReply>;
+  readonly requestSecret: (path: string, name: string) => Promise<SecretCredReply>;
 }
 
 /** Why the helper exits non-zero, in a fixed vocabulary: a reason a human reads, never a value from the reply. */
@@ -128,6 +175,16 @@ const FAILURE_LINES: Readonly<Record<string, string>> = {
   'reply too large': 'koda provider key unavailable: the job\'s provider-key socket sent an unusable reply',
   'bad reply': 'koda provider key unavailable: the job\'s provider-key socket sent an unusable reply',
 };
+/** The same for a named secret: neither its name nor its value is ever in a line. */
+const SECRET_FAILURE_LINES: Readonly<Record<string, string>> = {
+  error: 'koda secret unavailable: the runner could not read it',
+  'bad request': 'koda secret unavailable: the runner refused the request',
+  unavailable: 'koda secret unavailable: the job\'s socket is not reachable',
+  timeout: 'koda secret unavailable: the job\'s socket did not answer in time',
+  'reply too large': 'koda secret unavailable: the job\'s socket sent an unusable reply',
+  'bad reply': 'koda secret unavailable: the job\'s socket sent an unusable reply',
+};
+const OVERSIZED_SECRET_LINE = 'koda secret unavailable: it does not fit nax\'s helper schema';
 const OVERSIZED_LINE = 'koda provider key unavailable: the key does not fit nax\'s helper schema';
 const REQUEST_LINE = 'koda-runner provider-cred: not a nax provider request';
 const ACTION_LINE = 'koda-runner provider-cred: only the "get" action is supported';
@@ -155,11 +212,32 @@ function apiKeyLine(reply: Extract<ProviderCredReply, { ok: true }>): string | n
   return `${JSON.stringify({ version: 1, kind: 'api-key', key: reply.key, expiresAt: reply.expiresAt, account: reply.account })}\n`;
 }
 
+/** nax's one-line answer for a named secret: a key with no expiry, a decline, or a fixed failure line. */
+async function answerSecret(socket: string, name: string, io: ProviderCredIo): Promise<number> {
+  let reply: SecretCredReply;
+  try {
+    reply = await io.requestSecret(socket, name);
+  } catch {
+    reply = { ok: false, reason: 'unavailable' };
+  }
+  if (reply.ok && reply.value.length <= MAX_KEY_CHARS) {
+    io.write(`${JSON.stringify({ version: 1, kind: 'api-key', key: reply.value })}\n`);
+    return 0;
+  }
+  if (!reply.ok && reply.reason === 'none') {
+    io.write(`${JSON.stringify(DECLINE)}\n`);
+    return 0;
+  }
+  io.warn(reply.ok ? OVERSIZED_SECRET_LINE : SECRET_FAILURE_LINES[reply.reason] ?? SECRET_FAILURE_LINES['bad reply'] as string);
+  return 1;
+}
+
 /**
  * US-009: `koda-runner provider-cred [--socket <path>] get` — the exec helper nax calls for a model key (design §5.4).
- * stdin is nax's request, stdout its one-line answer. A helper with no socket (someone ran nax by hand on the machine)
- * and a job koda holds no key for both decline, so nax uses the machine's own credentials file; a job that lost its
- * socket, a revoked key and a runner error exit non-zero, so a running job fails loudly instead of switching identity.
+ * stdin is nax's request (a model key or a named secret), stdout its one-line answer. A helper with no socket (someone
+ * ran nax by hand on the machine) and a job koda holds no key for both decline, so nax uses the machine's own
+ * credentials file; a job that lost its socket, a revoked key and a runner error exit non-zero, so a running job fails
+ * loudly instead of switching identity.
  */
 export async function runProviderCred(args: readonly string[], io: ProviderCredIo): Promise<number> {
   const fail = (line: string): number => {
@@ -176,6 +254,8 @@ export async function runProviderCred(args: readonly string[], io: ProviderCredI
     io.write(`${JSON.stringify(DECLINE)}\n`);
     return 0;
   }
+  const secret = parseSecretRequest(stdin);
+  if (secret !== null) return answerSecret(socket, secret, io);
   const request = parseProviderRequest(stdin);
   if (!request.ok) return fail(REQUEST_LINE);
   let reply: ProviderCredReply;

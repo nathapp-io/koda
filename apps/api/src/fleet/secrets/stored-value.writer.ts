@@ -56,6 +56,20 @@ export class StoredValueWriter {
     }
   }
 
+  /** The value a row points at, or null when the store holds none; 503 when it cannot be asked. */
+  async read(ref: SecretValueRef, { logger, label }: ValueLog): Promise<string | null> {
+    const store = this.registry.storeById(ref.storeId);
+    if (!store) throw this.unavailable('fleet.secrets.storeUnavailable');
+    try {
+      return await store.get(ref.storeKey);
+    } catch (error) {
+      logger.warn(
+        `${label} read failed with ${describeStoreError(error)}: secretId=${ref.secretId} storeId=${ref.storeId}`,
+      );
+      throw this.unavailable('fleet.secrets.storeUnavailable');
+    }
+  }
+
   /**
    * One transaction. When the work itself threw, nothing can have committed and the value written for it is
    * removed. When the work finished and the transaction still failed, the outcome of COMMIT is unknown (a
@@ -86,7 +100,8 @@ export class StoredValueWriter {
     logger.warn(`${label} may be unreferenced, the outcome of a commit is unknown: ${where}`);
   }
 
-  private unavailable(key: string): AppException {
+  /** The 503 of a value the store cannot take or give. */
+  unavailable(key: string): AppException {
     return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {}, key, HttpStatus.SERVICE_UNAVAILABLE);
   }
 }

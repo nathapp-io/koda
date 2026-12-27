@@ -9,6 +9,7 @@
 - Bun 1.4.5 or newer for the service user (the runner is Bun-only).
 - git 2.30 or newer; `gh` (GitHub) or `glab` (GitLab) for the pull request nax opens.
 - nax **0.83.1 or newer** on the service user's PATH. The runner refuses to start with an older nax.
+  [Masked variables](#masked-variables) need nax **0.96.22 or newer**.
 - Linux: `bwrap` (bubblewrap) for the nax sandbox. The sandbox is required: RUN, REVIEW, FIX and AGENT jobs always
   run sandboxed, and a runner that reports no sandbox refuses them (`capability mismatch: sandbox`).
 - Every repository a FIX job works on has its **default branch protected**, with the bot unable to push to it
@@ -115,6 +116,29 @@ Whether `gh` can reach GitHub still depends on the sandbox's network rules.
 
 With nax 0.96.22 or newer, the commands of nax jobs no longer receive `KODA_PROVIDER_CRED_SOCKET` either.
 
+## Masked variables
+
+A job's commands can use a [masked variable](../guides/secret-store-openbao.md#masked-variables): a secret they call an
+API with and do not see. The runner needs:
+
+- nax **0.96.22 or newer**;
+- its secret helper switched on. As the service user, with the runner's `--home` if it is not the default:
+
+  ```bash
+  koda-runner vault enable
+  ```
+
+  Then [probe nax again](#operate). The command writes an `auth` block to `config.json` of the nax home, so nax also
+  asks this runner for model keys; for a provider koda holds no key for, nax uses the machine's own credentials. An
+  `auth` block in nax's `config.local.json` overrides what `vault enable` writes, so remove it there.
+
+A nax home holds one runner's helper. If two runners on one host are both to mask, give each its own `naxHome`.
+
+Upgrade the **API first**, then the runners. An older runner leaves masked variables out without a notice. The reasons
+a runner gives for leaving them out, or for not starting a job, are in the
+[guide](../guides/secret-store-openbao.md#when-a-job-starts-without-them). A job that is to get masked variables and
+whose secret socket cannot be opened does not start: `masked variables: secret store unavailable`.
+
 ## Trust the workspace
 
 nax refuses to run in a folder it does not trust. Every clone lives under the runner's `workspaceRoot`
@@ -141,18 +165,37 @@ Sandboxed commands, those of nax jobs and of Ask and Full threads with the nativ
 
 Files you add for the runner, such as a wrapper's credentials file, belong in `<runner home>/private`.
 
+Do not place a runner home or a nax home under a folder that nax always lets commands write to: a repository, the
+temporary folder, or a package cache.
+
 An agent's sandboxed commands therefore have no job login for `gh`, `glab` and `git push`. nax's own pushes and
 pull requests keep it. A sandboxed command that runs nax itself cannot load a profile of the nax home.
 
 A REVIEW or FIX job's forge token goes to nax as a file in the socket folder.
 
-The job's profile, `koda-job-<job id>`, has the last word on the sandbox. A job does not start:
+The job's profile, `koda-job-<job id>`, has the last word on the sandbox. Its
+`execution.sandbox.filesystem.allowWrite` is the repository's list as resolved in the clone, an empty list when there
+is none, and it replaces every other one, also for `nax bot review` and `nax bot fix`, which read the repository's
+config from the pull request's base branch. The profile leaves out relative entries for folders of the repository,
+which a session may write anyway where it runs in them; entries under `.nax/` stay. A folder of the repository that
+is a link to another place is left out as well, so name the place it leads to. When masked variables are delivered
+to a fix step, the network allow-list is likewise the one of the checkout plus the secrets' hosts, not the one of the
+pull request's base branch. A job does not start:
 
 - with `reserved nax profile name in the repository` when `.nax/profiles` of the clone holds a name that starts with
   `koda-job-`, or when `.nax` or `.nax/profiles` is a link. The runner makes an empty `.nax/profiles` when there is
   none, so that sandboxed commands cannot write there.
 - with `sandbox rules not applied` when the config nax resolves for the whole profile chain does not hold the job's
   rules.
+- with `sandbox rules not applied` when the repository's `execution.sandbox.filesystem.allowWrite` reaches the runner's
+  private files, the nax home or other jobs' folders, or leaves the repository by a relative path. This holds for every
+  job, with or without masked variables. The runner log then says `job may write the runner's private files` and names
+  the setting. Name only the folder that is needed.
+
+The socket folder is under `/tmp` by default. An `allowWrite` that names `/tmp`, or a folder above the runner's private
+files such as the home folder, therefore stops the job: name a folder below it. A repository's `allowSharedTmp: true`
+lets commands write to `/tmp` too. The runner's files there stay unreadable, but leave that setting off on a runner that
+serves secrets.
 
 Limits:
 
@@ -364,6 +407,9 @@ Upgrade while no job runs: a fix job that an older runner prepared fails its fix
 
 - If you ran `koda-runner vault enable` (nax takes provider keys from koda), run it again. Until then nax's
   credential helper starts the old way, and the daemon says so at start.
+- Check each repository's `execution.sandbox.filesystem.allowWrite`. A job whose list reaches further than the rule
+  under [Private files](#private-files) allows does not start (`sandbox rules not applied`). Look for `/tmp`, the home
+  folder and other folders above the runner's private files, and name only the folder that is needed.
 - If `naxCommand` is a wrapper, add the Bun flags and keep its files in `<runner home>/private`
   (see [Service environment](#service-environment)).
 - At its first start the runner moves each thread's transcript and `thread.json` from `threads/<id>` to

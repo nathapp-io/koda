@@ -167,6 +167,12 @@ describe('parseSyncRequest variable requests', () => {
     expect(parseSyncRequest({ ...base, variableRequests: [{ ...one, extra: 'x' }] }).variableRequests).toEqual([one]);
   });
 
+  it('keeps a request for the masked names', () => {
+    const asking = { ...one, masked: true };
+
+    expect(parseSyncRequest({ ...base, variableRequests: [asking] }).variableRequests).toStrictEqual([asking]);
+  });
+
   it('takes at most 16', () => {
     const many = Array.from({ length: SYNC_LIMITS.variableRequests + 1 }, () => one);
 
@@ -181,7 +187,65 @@ describe('parseSyncRequest variable requests', () => {
     ['a 65-character job id', [{ jobId: 'j'.repeat(65), leaseEpoch: 1 }]],
     ['a negative lease epoch', [{ jobId: 'j1', leaseEpoch: -1 }]],
     ['a missing lease epoch', [{ jobId: 'j1' }]],
+    ['masked false', [{ jobId: 'j1', leaseEpoch: 1, masked: false }]],
+    ['masked that is not a boolean', [{ jobId: 'j1', leaseEpoch: 1, masked: 'true' }]],
+    ['masked null', [{ jobId: 'j1', leaseEpoch: 1, masked: null }]],
   ])('rejects %s', (_label, variableRequests) => {
     expect(() => parseSyncRequest({ ...base, variableRequests })).toThrow(ValidationAppException);
+  });
+});
+
+describe('parseSyncRequest: masked value requests', () => {
+  const one = { jobId: 'j1', leaseEpoch: 1, name: 'API_KEY' };
+  const parse = (maskedValueRequests: unknown) => parseSyncRequest({ ...base, maskedValueRequests });
+
+  it('keeps the three fields', () => {
+    expect(parse([{ ...one, extra: 'x' }]).maskedValueRequests).toStrictEqual([one]);
+  });
+
+  it('leaves the key out when the request has none, and keeps an empty list', () => {
+    expect(parseSyncRequest(base)).not.toHaveProperty('maskedValueRequests');
+    expect(parse([]).maskedValueRequests).toEqual([]);
+  });
+
+  it('takes at most 64', () => {
+    const many = Array.from({ length: SYNC_LIMITS.maskedValueRequests + 1 }, () => one);
+
+    expect(SYNC_LIMITS.maskedValueRequests).toBe(64);
+    expect(() => parse(many)).toThrow(ValidationAppException);
+    expect(parse(many.slice(1)).maskedValueRequests).toHaveLength(64);
+  });
+
+  it('takes a name of 128 characters', () => {
+    const name = 'A'.repeat(128);
+
+    expect(parse([{ ...one, name }]).maskedValueRequests?.[0]?.name).toBe(name);
+  });
+
+  it.each([
+    ['not a list', one],
+    ['an entry that is not an object', ['j1']],
+    ['an empty job id', [{ ...one, jobId: '' }]],
+    ['a 65-character job id', [{ ...one, jobId: 'j'.repeat(65) }]],
+    ['a negative lease epoch', [{ ...one, leaseEpoch: -1 }]],
+    ['a missing name', [{ jobId: 'j1', leaseEpoch: 1 }]],
+    ['an empty name', [{ ...one, name: '' }]],
+    ['a 129-character name', [{ ...one, name: 'A'.repeat(129) }]],
+    ['a name starting with a digit', [{ ...one, name: '1KEY' }]],
+    ['a name with a dash', [{ ...one, name: 'API-KEY' }]],
+    ['a name with a line break', [{ ...one, name: 'API_KEY\n' }]],
+    ['a name that is not a string', [{ ...one, name: 7 }]],
+  ])('rejects %s without repeating it', (_label, maskedValueRequests) => {
+    let error: unknown;
+    try {
+      parse(maskedValueRequests);
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(ValidationAppException);
+    expect((error as { args: unknown }).args).toEqual({
+      reason: Array.isArray(maskedValueRequests) ? 'maskedValueRequest' : 'maskedValueRequests',
+    });
   });
 });

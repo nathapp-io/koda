@@ -1,9 +1,10 @@
 import { ValidationAppException } from '@nathapp/nestjs-common';
-import type { CommandAck, DoneWorktree, JobReport, JobVariableRequest, ProviderKeyRequest, RemovedWorktree, RunnerDiskUsage, RunnerEvent, RunnerHousekeepingReport, SyncRequest, TokenRequest } from '../common/protocol';
+import type { CommandAck, DoneWorktree, JobReport, JobVariableRequest, MaskedValueRequest, ProviderKeyRequest, RemovedWorktree, RunnerDiskUsage, RunnerEvent, RunnerHousekeepingReport, SyncRequest, TokenRequest } from '../common/protocol';
 import { PROVIDER_ID_PATTERN } from '../provider-credentials/provider-credential.domain';
+import { SECRET_NAME_MAX_LENGTH, SECRET_NAME_PATTERN } from '../secrets/secret.domain';
 
 export const SYNC_LIMITS = Object.freeze({
-  jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, variableRequests: 16, payloadBytes: 16_384,
+  jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, variableRequests: 16, maskedValueRequests: 64, payloadBytes: 16_384,
   /** worktree-cleanup US-003: the most removals one housekeeping report may carry. */
   removedWorktrees: 256,
 });
@@ -93,10 +94,22 @@ function parseProviderRequest(v: unknown): ProviderKeyRequest {
   };
 }
 
-/** A job variable request names the job and the lease it is held under, nothing else. */
+/** A job variable request names the job and the lease it is held under, and may ask for the masked names too. */
 function parseVariableRequest(v: unknown): JobVariableRequest {
   if (!isObj(v) || !isStr(v.jobId, 64) || !isInt(v.leaseEpoch, 0)) fail('variableRequest');
-  return { jobId: v.jobId as string, leaseEpoch: v.leaseEpoch as number };
+  if ('masked' in v && v.masked !== true) fail('variableRequest');
+  return {
+    jobId: v.jobId as string,
+    leaseEpoch: v.leaseEpoch as number,
+    ...(v.masked === true ? { masked: true as const } : {}),
+  };
+}
+
+/** A masked value is asked for by its secret name. A refused request is never repeated in the error. */
+function parseMaskedValueRequest(v: unknown): MaskedValueRequest {
+  if (!isObj(v) || !isStr(v.jobId, 64) || !isInt(v.leaseEpoch, 0)) fail('maskedValueRequest');
+  if (!isStr(v.name, SECRET_NAME_MAX_LENGTH) || !SECRET_NAME_PATTERN.test(v.name)) fail('maskedValueRequest');
+  return { jobId: v.jobId as string, leaseEpoch: v.leaseEpoch as number, name: v.name as string };
 }
 
 /**
@@ -161,6 +174,10 @@ export function parseSyncRequest(raw: unknown): ParsedSync {
     tokenRequests: list(raw.tokenRequests, SYNC_LIMITS.tokenRequests, 'tokenRequests').map(parseTokenRequest),
     providerRequests: list(raw.providerRequests, SYNC_LIMITS.providerRequests, 'providerRequests').map(parseProviderRequest),
     variableRequests: list(raw.variableRequests, SYNC_LIMITS.variableRequests, 'variableRequests').map(parseVariableRequest),
+    // Absent stays absent: the response carries the masked keys only for a request that had this one.
+    ...(raw.maskedValueRequests !== undefined
+      ? { maskedValueRequests: list(raw.maskedValueRequests, SYNC_LIMITS.maskedValueRequests, 'maskedValueRequests').map(parseMaskedValueRequest) }
+      : {}),
     ...(raw.housekeeping !== undefined ? { housekeeping: parseHousekeeping(raw.housekeeping) } : {}),
   };
 }

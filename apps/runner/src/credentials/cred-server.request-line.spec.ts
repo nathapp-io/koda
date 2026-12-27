@@ -88,7 +88,6 @@ describe('serveRequest takes one request line per connection (US-006)', () => {
   });
 
   test('accepts the longest provider id with its token', async () => {
-    expect(MAX_REQUEST_BYTES).toBe(160);
     const socket = new FakeSocket();
     const token = 'ab'.repeat(32);
     const id = `a${'b'.repeat(47)}`;
@@ -99,5 +98,58 @@ describe('serveRequest takes one request line per connection (US-006)', () => {
     await settle();
     expect(asked).toEqual([id]);
     expect(socket.written).toEqual(['{"ok":false,"reason":"none"}\n']);
+  });
+});
+
+describe('the secret request line', () => {
+  const token = 'ab'.repeat(32);
+  const NAME = `N${'a'.repeat(127)}`;
+
+  async function send(line: string) {
+    const socket = new FakeSocket();
+    const names: string[] = [];
+    const providers: string[] = [];
+    serveProviderRequests(
+      socket, token,
+      async (providerId) => { providers.push(providerId); return { ok: false, reason: 'none' }; },
+      async (name) => { names.push(name); return { ok: true, value: 'sentinel' }; },
+    );
+    socket.send(line);
+    socket.send('\n');
+    await settle();
+    return { written: socket.written, names, providers };
+  }
+
+  test('answers with the reply of the lookup for that name', async () => {
+    expect(await send(`${token} secret API_KEY`)).toEqual({ written: ['{"ok":true,"value":"sentinel"}\n'], names: ['API_KEY'], providers: [] });
+  });
+
+  test('accepts a 128-character name with its token', async () => {
+    expect(MAX_REQUEST_BYTES).toBe(256);
+    expect((await send(`${token} secret ${NAME}`)).names).toEqual([NAME]);
+  });
+
+  test.each([
+    ['a wrong token', `${'cd'.repeat(32)} secret API_KEY`],
+    ['no token', 'secret API_KEY'],
+    ['no name', `${token} secret `],
+    ['a name that starts with a digit', `${token} secret 1KEY`],
+    ['a name with a dash', `${token} secret API-KEY`],
+    ['a name with a space', `${token} secret API KEY`],
+    ['a name of 129 characters', `${token} secret ${NAME}a`],
+  ])('%s is a bad request and never a lookup', async (_label, line) => {
+    expect(await send(line)).toEqual({ written: ['{"ok":false,"reason":"bad request"}\n'], names: [], providers: [] });
+  });
+
+  test('a provider request on the same socket is answered as before', async () => {
+    expect(await send(`${token} provider zai`)).toEqual({ written: ['{"ok":false,"reason":"none"}\n'], names: [], providers: ['zai'] });
+  });
+
+  test('a lookup that fails answers error, without its message', async () => {
+    const socket = new FakeSocket();
+    serveProviderRequests(socket, token, async () => ({ ok: false, reason: 'none' }), async () => { throw new Error('sentinel'); });
+    socket.send(`${token} secret API_KEY\n`);
+    await settle();
+    expect(socket.written).toEqual(['{"ok":false,"reason":"error"}\n']);
   });
 });

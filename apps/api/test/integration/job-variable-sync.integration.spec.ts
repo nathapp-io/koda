@@ -152,6 +152,42 @@ describeIntegration('job variable sync hand-out (PG)', () => {
     }]);
   });
 
+  it('gives a RUN job that asks the name and hosts of a masked repository secret, and neither value', async () => {
+    const job = await startRunning('variables-masked');
+    await createSecret('API_KEY', `global-low-${SENTINEL}`);
+    const masked = await createSecret('API_KEY', `repo-masked-${SENTINEL}`, 'REPO');
+    await prisma.secret.update({
+      where: { id: masked.id },
+      data: { level: 'STANDARD', deliveries: ['MASKED_VARIABLE'], maskHosts: ['api.example.com'] },
+    });
+
+    const response = await sync({ variableRequests: [{ jobId: job.id, leaseEpoch: job.leaseEpoch, masked: true }] });
+
+    expect(response.jobVariableErrors).toEqual([]);
+    expect(response.jobVariables).toEqual([
+      { jobId: job.id, variables: [], masked: [{ name: 'API_KEY', hosts: ['api.example.com'] }] },
+    ]);
+    expect(JSON.stringify(response)).not.toContain(SENTINEL);
+    expect(await issueCount(job.id)).toBe(0);
+  });
+
+  it('leaves a wider LOW value delivered when the narrower masked secret of the name is disabled', async () => {
+    const job = await startRunning('variables-masked-disabled');
+    await createSecret('API_KEY', `global-low-${SENTINEL}`);
+    const masked = await createSecret('API_KEY', `repo-masked-${SENTINEL}`, 'REPO');
+    await prisma.secret.update({
+      where: { id: masked.id },
+      data: { level: 'STANDARD', deliveries: ['MASKED_VARIABLE'], maskHosts: ['api.example.com'], disabledAt: new Date() },
+    });
+
+    const response = await sync({ variableRequests: [{ jobId: job.id, leaseEpoch: job.leaseEpoch, masked: true }] });
+
+    expect(response.jobVariableErrors).toEqual([]);
+    expect(response.jobVariables).toEqual([
+      { jobId: job.id, variables: [{ name: 'API_KEY', value: `global-low-${SENTINEL}` }], masked: [] },
+    ]);
+  });
+
   it('carries both keys when nothing was requested', async () => {
     const response = await sync();
 

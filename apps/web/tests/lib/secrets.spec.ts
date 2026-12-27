@@ -3,8 +3,11 @@ import {
   OFFERED_LEVELS,
   SECRET_NAME_MAX_LENGTH,
   delivers,
+  hostProblem,
+  maskHostsToSend,
   nameProblem,
   offeredDeliveries,
+  parseHostLines,
   scopeOf,
 } from '~/lib/secrets'
 import type { SecretRow } from '~/lib/secrets'
@@ -20,9 +23,9 @@ describe('offered levels and deliveries', () => {
     expect(OFFERED_LEVELS).toEqual(['LOW', 'STANDARD'])
   })
 
-  test('Low offers the job variable, Standard the CI secret, High nothing', () => {
+  test('Low offers only the job variable, Standard masking and the CI secret, High nothing', () => {
     expect(offeredDeliveries('LOW')).toEqual(['JOB_VARIABLE'])
-    expect(offeredDeliveries('STANDARD')).toEqual(['CI_SECRET'])
+    expect(offeredDeliveries('STANDARD')).toEqual(['MASKED_VARIABLE', 'CI_SECRET'])
     expect(offeredDeliveries('HIGH')).toEqual([])
   })
 })
@@ -59,5 +62,45 @@ describe('nameProblem', () => {
 
   test('applies no other name rule', () => {
     expect(nameProblem('not a variable name!')).toBeNull()
+  })
+})
+
+describe('parseHostLines', () => {
+  test('takes one host per line, trimmed, lower-cased, without empty lines', () => {
+    expect(parseHostLines(' API.Example.com \r\n\n  \nfiles.example.com\n')).toEqual(['api.example.com', 'files.example.com'])
+    expect(parseHostLines(' \n ')).toEqual([])
+  })
+})
+
+describe('maskHostsToSend', () => {
+  const masked = row({ level: 'STANDARD', deliveries: ['MASKED_VARIABLE'], maskHosts: ['api.example.com'] })
+
+  test('empties the hosts when masking goes and says nothing about them otherwise', () => {
+    expect(maskHostsToSend(masked, ['MASKED_VARIABLE', 'CI_SECRET'])).toBeUndefined()
+    expect(maskHostsToSend(masked, ['CI_SECRET'])).toEqual([])
+    expect(maskHostsToSend(row({ level: 'STANDARD', deliveries: [] }), ['CI_SECRET'])).toBeUndefined()
+  })
+})
+
+describe('hostProblem', () => {
+  test.each([
+    'https://api.example.com', 'api.example.com/v1', 'api.example.com:443', '*.example.com', 'api example.com', 'localhost', '10.0.0.1',
+  ])('names %s as not a plain host name', (host) => {
+    expect(hostProblem(['ok.example.com', host])).toEqual({ kind: 'notHost', host })
+  })
+
+  test('names a repeated host, and counts past ten', () => {
+    expect(hostProblem(['a.example.com', 'b.example.com', 'a.example.com'])).toEqual({ kind: 'repeated', host: 'a.example.com' })
+    const many = Array.from({ length: 11 }, (_, index) => `h${index}.example.com`)
+    expect(hostProblem(many)).toEqual({ kind: 'tooMany' })
+    expect(hostProblem(many.slice(0, 10))).toBeNull()
+  })
+
+  test('names the first bad line', () => {
+    expect(hostProblem(['nodot', 'a/b'])).toEqual({ kind: 'notHost', host: 'nodot' })
+  })
+
+  test('leaves the finer rules to the API', () => {
+    expect(hostProblem(['-api.example.com', 'api.example.com.', 'api_1.example.com'])).toBeNull()
   })
 })

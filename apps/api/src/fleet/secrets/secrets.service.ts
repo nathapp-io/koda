@@ -11,6 +11,7 @@ import { CiSyncTokenRefReader } from '../ci-sync/ci-sync-token-ref.reader';
 import { SecretTargetsService } from '../ci-sync/secret-targets.service';
 import { SecretDto } from './dto/secret.dto';
 import type { SecretLevelBindingDto, SecretStoreHealthDto, SecretStoreStatusDto } from './dto/secret-store-status.dto';
+import { isMaskableValue, parseMaskHosts } from './masked-variable';
 import { SecretValueCleaner } from './secret-value-cleaner';
 import {
   AVAILABLE_DELIVERIES,
@@ -34,6 +35,7 @@ export interface CreateSecretBody {
   level: SecretLevel;
   value: string;
   deliveries?: SecretDelivery[];
+  maskHosts?: string[];
 }
 
 export interface CreateProjectSecretBody extends CreateSecretBody {
@@ -43,6 +45,7 @@ export interface CreateProjectSecretBody extends CreateSecretBody {
 export interface UpdateSecretBody {
   value?: string;
   deliveries?: SecretDelivery[];
+  maskHosts?: string[];
   disabled?: boolean;
   /** Project routes only: null moves the secret to the project, an id to that repo. */
   repoId?: string | null;
@@ -59,6 +62,10 @@ interface Toggle {
 /** No NUL and no lone surrogate: a store would hold an altered value. */
 function isStorable(value: string): boolean {
   return !value.includes('\0') && (value as string & { isWellFormed(): boolean }).isWellFormed();
+}
+
+function isMasked(deliveries: readonly SecretDelivery[] | undefined): boolean {
+  return deliveries?.includes('MASKED_VARIABLE') === true;
 }
 
 /** Undefined when the patch leaves the secret as enabled or disabled as it was. */
@@ -195,6 +202,8 @@ export class SecretsService {
   ): Promise<SecretDto> {
     const deliveries = body.deliveries ?? [];
     this.assertNewSecret(body, deliveries);
+    const requested = this.requestedHosts(body.maskHosts ?? []);
+    const maskHosts = this.maskHostsFor(deliveries, requested, [], body.value);
     if (projectId !== null && repoId !== null) await this.assertRepoInProject(projectId, repoId);
     const store = this.values.boundStore(body.level);
     const id = randomUUID();
@@ -209,6 +218,7 @@ export class SecretsService {
         name: body.name,
         level: body.level,
         deliveries,
+        maskHosts,
         storeId: ref.storeId,
         storeKey: ref.storeKey,
         createdById: actorId,
@@ -229,17 +239,19 @@ export class SecretsService {
     const current = this.assertInScope(await this.repository.findById(id), projectId);
     const changes = await this.changesOf(current, projectId, body);
     const patch: SecretPatch = { ...changes, updatedById: actorId };
+    // Refused here before the store is touched, and judged again against the locked row.
+    this.withMask(current, patch, body.value);
     const updated = body.value === undefined
-      ? await this.applyPatch(actorId, projectId, id, patch)
+      ? await this.applyPatch(actorId, projectId, current, patch)
       : await this.rotate(actorId, projectId, current, patch, body.value);
     return this.dtoOf(updated);
   }
 
   /** Validates a patch and answers the column changes it asks for, the value aside. */
   private async changesOf(current: Secret, projectId: string | null, body: UpdateSecretBody): Promise<SecretPatch> {
-    const { value, deliveries, disabled, repoId } = body;
+    const { value, deliveries, maskHosts, disabled, repoId } = body;
     if (projectId === null && repoId !== undefined) throw this.validationError('repoId');
-    if ([value, deliveries, disabled, repoId].every((field) => field === undefined)) {
+    if ([value, deliveries, maskHosts, disabled, repoId].every((field) => field === undefined)) {
       throw this.validationError('patch');
     }
     if (value !== undefined) this.assertValue(value);
@@ -250,6 +262,7 @@ export class SecretsService {
     }
     return {
       ...(deliveries !== undefined && { deliveries }),
+      ...(maskHosts !== undefined && { maskHosts: this.requestedHosts(maskHosts) }),
       ...(disabled !== undefined && { disabledAt: disabled ? new Date() : null }),
       ...(projectId !== null && repoId !== undefined && {
         scope: repoId === null ? ('PROJECT' as const) : ('REPO' as const),
@@ -259,16 +272,35 @@ export class SecretsService {
     };
   }
 
+  /**
+   * A patch that masks the value as it is stored has that value checked first, outside the transaction, and
+   * holds only while the row still has the version that was checked.
+   */
   private async applyPatch(
     actorId: string,
     projectId: string | null,
-    id: string,
+    current: Secret,
     patch: SecretPatch,
   ): Promise<Secret> {
+    const masks = isMasked(patch.deliveries);
+    if (masks && !isMasked(current.deliveries)) await this.assertStoredValueMaskable(current);
     return this.commit(async () => {
-      const locked = this.assertInScope(await this.repository.lockById(id), projectId);
-      return this.patchAndRecord('updated', actorId, projectId, locked, patch);
+      const locked = this.assertInScope(await this.repository.lockById(current.id), projectId);
+      if (masks && locked.version !== current.version) throw this.conflict();
+      return this.patchAndRecord('updated', actorId, projectId, locked, this.withMask(locked, patch));
     });
+  }
+
+  private async assertStoredValueMaskable(current: Secret): Promise<void> {
+    const { id: secretId, storeId, storeKey } = current;
+    const value = await this.values.read({ secretId, storeId, storeKey }, this.valueLog);
+    if (value === null) {
+      // A rotation since the row was read removes the old key.
+      const latest = await this.repository.findById(secretId);
+      if (latest?.version !== current.version) throw this.conflict();
+      throw this.values.unavailable('fleet.secrets.storeUnavailable');
+    }
+    if (!isMaskableValue(value)) throw this.validationError('deliveries');
   }
 
   /** The new value goes under a new key; the old one is removed only after the row moved on. */
@@ -286,10 +318,10 @@ export class SecretsService {
     await this.values.put(store, next, value, this.valueLog);
     const work = async (): Promise<{ row: Secret; previous: SecretValueRef }> => {
       const locked = this.assertInScope(await this.repository.lockById(id), projectId);
-      if (locked.version !== current.version) throw new ConflictAppException({}, 'fleet.secrets.conflict');
+      if (locked.version !== current.version) throw this.conflict();
       return {
         row: await this.patchAndRecord('rotated', actorId, projectId, locked, {
-          ...patch,
+          ...this.withMask(locked, patch, value),
           storeId: next.storeId,
           storeKey: next.storeKey,
           version,
@@ -371,11 +403,15 @@ export class SecretsService {
     row: Secret,
     { toggle, copiesKept = false }: { toggle?: Toggle; copiesKept?: boolean } = {},
   ): Promise<void> {
-    const { id, name, level, deliveries, scope } = row;
+    const { id, name, level, deliveries, maskHosts, scope } = row;
     await this.activity.record({
       actorType: 'USER', actorId, action: `secret.${action}`, entityType: 'secret', entityId: id,
       projectId: row.projectId,
-      payload: { name, level, deliveries, scope, ...(toggle && { disabled: toggle.disabled }) },
+      payload: {
+        name, level, deliveries, scope,
+        ...(maskHosts.length > 0 && { maskHosts }),
+        ...(toggle && { disabled: toggle.disabled }),
+      },
     });
     await this.audit.record({
       key: `${projectId === null ? 'fleet' : 'project'}.secret.${PERMISSION_VERBS[action]}`,
@@ -419,8 +455,47 @@ export class SecretsService {
     const valid = Array.isArray(deliveries)
       && new Set(deliveries).size === deliveries.length
       && deliveries.every((delivery) => allowed.includes(delivery))
-      && !(deliveries.includes('JOB_VARIABLE') && jobVariableNameProblem(name) !== null);
+      && !(deliveries.some((delivery) => delivery !== 'CI_SECRET') && jobVariableNameProblem(name) !== null);
     if (!valid) throw this.validationError('deliveries');
+  }
+
+  /** The hosts a body asks for, lower-cased; an empty list asks for none. */
+  private requestedHosts(hosts: unknown): string[] {
+    if (Array.isArray(hosts) && hosts.length === 0) return [];
+    const parsed = parseMaskHosts(hosts);
+    if (!parsed) throw this.validationError('maskHosts');
+    return parsed;
+  }
+
+  /**
+   * The hosts a row of these deliveries is left with: those asked for, else those it holds. Refuses a masked
+   * row without hosts or with a new value that cannot be masked, and hosts on a row that is not masked.
+   */
+  private maskHostsFor(
+    deliveries: readonly SecretDelivery[],
+    requested: string[] | undefined,
+    held: string[],
+    value?: string,
+  ): string[] {
+    if (!isMasked(deliveries)) {
+      if (requested !== undefined && requested.length > 0) throw this.validationError('maskHosts');
+      return [];
+    }
+    const hosts = requested ?? held;
+    if (hosts.length === 0) throw this.validationError('maskHosts');
+    if (value !== undefined && !isMaskableValue(value)) throw this.validationError('value');
+    return hosts;
+  }
+
+  /** The patch with the hosts it leaves the row with, named when asked for or changed. */
+  private withMask(row: Secret, patch: SecretPatch, value?: string): SecretPatch {
+    const hosts = this.maskHostsFor(patch.deliveries ?? row.deliveries, patch.maskHosts, row.maskHosts, value);
+    const changed = hosts.join() !== row.maskHosts.join();
+    return patch.maskHosts !== undefined || changed ? { ...patch, maskHosts: hosts } : patch;
+  }
+
+  private conflict(): ConflictAppException {
+    return new ConflictAppException({}, 'fleet.secrets.conflict');
   }
 
   private validationError(field: string): ValidationAppException {

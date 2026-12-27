@@ -5,7 +5,7 @@ import * as fsPromises from 'node:fs/promises';
 import { chmod, mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
-import { CredentialServer, type CredentialReply } from '../../src/credentials/cred-server';
+import { CredentialServer, MAX_REQUEST_BYTES, type CredentialReply } from '../../src/credentials/cred-server';
 import { MAX_SOCKET_PATH_BYTES, SocketDirError, defaultSocketDir, ensureSocketDir, socketPathFor } from '../../src/credentials/socket-dir';
 import { newSocketToken, readSocketToken, tokenPathFor } from '../../src/credentials/socket-token';
 import { isNaxSandboxed } from '../helpers/test-environment';
@@ -105,8 +105,8 @@ describe.skipIf(isNaxSandboxed())('CredentialServer (D79)', () => {
     const server = await CredentialServer.listen(path, async () => TOKEN);
     try {
       expect(JSON.parse(await ask(path, 'store\n'))).toEqual({ ok: false, reason: 'bad request' });
-      expect(JSON.parse(await send(path, 'g'.repeat(161)))).toEqual({ ok: false, reason: 'bad request' });
-      expect(JSON.parse(await send(path, 'ß'.repeat(81)))).toEqual({ ok: false, reason: 'bad request' });   // 162 bytes, 81 chars
+      expect(JSON.parse(await send(path, 'g'.repeat(MAX_REQUEST_BYTES + 1)))).toEqual({ ok: false, reason: 'bad request' });
+      expect(JSON.parse(await send(path, 'ß'.repeat(MAX_REQUEST_BYTES / 2 + 1)))).toEqual({ ok: false, reason: 'bad request' });   // over in bytes, not in chars
     } finally {
       await server.close();
     }

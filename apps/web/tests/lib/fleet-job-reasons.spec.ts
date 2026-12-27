@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { jobReasonKey } from '~/lib/fleet-job-reasons'
+import { jobReasonKey, maskedNotice } from '~/lib/fleet-job-reasons'
 
 describe('jobReasonKey (R3-30 internal runner reasons)', () => {
   test('a restart that ended a thread session maps to its plain-copy key', () => {
@@ -42,5 +42,29 @@ describe('jobReasonKey (R3-30 internal runner reasons)', () => {
     expect(jobReasonKey(null)).toBeNull()
     expect(jobReasonKey(undefined)).toBeNull()
     expect(jobReasonKey('')).toBeNull()
+  })
+})
+
+describe('masked variables', () => {
+  test.each(['open_network', 'no_helper', 'nax_version', 'external_agent', 'repository_masks'])('words a %s notice and reads its names', (reason) => {
+    const line = `masked variables withheld: ${reason} (API_KEY, OTHER_KEY)`
+    expect(jobReasonKey(line)).toBe(`fleet.jobs.reasons.masked.${reason}`)
+    expect(maskedNotice(line)).toEqual({ key: `fleet.jobs.reasons.masked.${reason}`, names: 'API_KEY, OTHER_KEY' })
+  })
+
+  test('leaves a notice with an unknown reason as it is', () => {
+    expect(jobReasonKey('masked variables withheld: something_new (API_KEY)')).toBeNull()
+    expect(jobReasonKey('masked variables withheld: constructor (API_KEY)')).toBeNull()
+    expect(maskedNotice('started')).toBeNull()
+  })
+
+  test.each(['', 'spawn failed: ', 'fix spawn failed: '])('words the three failures behind "%s"', (prefix) => {
+    expect(jobReasonKey(`${prefix}masked variables: secret store unavailable`)).toBe('fleet.jobs.reasons.variables.maskedUnavailable')
+    expect(jobReasonKey(`${prefix}masked variables: value not usable`)).toBe('fleet.jobs.reasons.variables.maskedNotUsable')
+    expect(jobReasonKey(`${prefix}masked variables: timeout`)).toBe('fleet.jobs.reasons.variables.maskedTimeout')
+  })
+
+  test.each(['', 'spawn failed: ', 'fix spawn failed: '])('words a config that nax could not read behind "%s"', (prefix) => {
+    expect(jobReasonKey(`${prefix}masked variables: nax config not readable`)).toBe('fleet.jobs.reasons.variables.maskedConfigUnreadable')
   })
 })

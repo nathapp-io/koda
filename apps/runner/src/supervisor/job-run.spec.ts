@@ -396,6 +396,17 @@ describe('FIX step chaining (US-010)', () => {
     expect(b.ex.calls.filter((call) => call === 'spawn:j1')).toHaveLength(1);
   });
 
+  test('what either start of a FIX says becomes a warning on the job', async () => {
+    const b = build('FIX');
+    b.ex.notices = ['masked variables withheld: open_network (A_KEY)'];
+    b.ex.reviewPosted = true;
+    b.ex.dieAfterTicks(1);
+    await b.run.start('prepare');
+    expect(b.ex.calls).toContain('spawnFixStep:j1');
+    expect(lifecycles(b).filter((event) => event.level === 'warn').map((event) => event.message))
+      .toEqual(['masked variables withheld: open_network (A_KEY)', 'masked variables withheld: open_network (A_KEY)']);
+  });
+
   test('an existing fix marker suppresses another fix, even in a fresh lifecycle', async () => {
     const b = fix();
     b.ex.fixStepStarted = true;

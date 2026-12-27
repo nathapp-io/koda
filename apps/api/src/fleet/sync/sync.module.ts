@@ -15,6 +15,7 @@ import { FenceService } from './fence.service';
 import { FleetSweeper } from './fleet-sweeper';
 import { JobReportProcessor } from './job-report.processor';
 import { JobVariableGranter } from './job-variable.granter';
+import { MaskedValueGranter } from './masked-value.granter';
 import { PrAttributionService } from './pr-attribution.service';
 import { RunnerSyncController } from './runner-sync.controller';
 import { SyncService } from './sync.service';
@@ -22,7 +23,7 @@ import { SyncService } from './sync.service';
 @Module({
   imports: [PrismaModule, ApprovalStoreModule, FleetActivityModule, BudgetsModule, FleetJobsModule, GitBrokerModule, FleetTicketsModule, ThreadStoreModule, ProviderCredentialsModule, ProjectMcpModule, SecretsCoreModule],
   controllers: [RunnerSyncController],
-  providers: [FenceService, JobReportProcessor, CommandAckProcessor, PrAttributionService, SyncService, JobVariableGranter, FleetSweeper],
+  providers: [FenceService, JobReportProcessor, CommandAckProcessor, PrAttributionService, SyncService, JobVariableGranter, MaskedValueGranter, FleetSweeper],
   exports: [FenceService, FleetSweeper],
 })
 export class SyncModule {}

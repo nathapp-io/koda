@@ -1,4 +1,4 @@
-import type { CommandAck, DoneWorktree, FleetCommandOut, GitToken, GitTokenError, JobVariableError, JobVariableGrant, JobVariableRequest, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest, RunnerCapabilities, RunnerHousekeepingReport, SyncRequest, SyncResponse, TokenRequest } from '@nathapp/fleet-protocol';
+import type { CommandAck, DoneWorktree, FleetCommandOut, GitToken, GitTokenError, JobVariableError, JobVariableGrant, JobVariableRequest, MaskedValue, MaskedValueError, MaskedValueRequest, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest, RunnerCapabilities, RunnerHousekeepingReport, SyncRequest, SyncResponse, TokenRequest } from '@nathapp/fleet-protocol';
 import { errorMessage } from '../errors';
 import type { Journal } from '../journal/journal';
 import type { Logger } from '../logger';
@@ -75,6 +75,19 @@ export interface SyncLoopDeps {
     requested: readonly JobVariableRequest[],
     grants: readonly JobVariableGrant[],
     errors: readonly JobVariableError[],
+    unknownJobIds: readonly string[],
+    keysPresent: boolean,
+  ) => void;
+  /** Which masked values are being waited for now (MaskedValueCache.requests). */
+  readonly maskedValueRequests?: () => readonly MaskedValueRequest[];
+  /**
+   * The server's answer to this request's masked value requests (MaskedValueCache.apply). `keysPresent` is false when
+   * the response has neither masked value field: an API that does not know the feature.
+   */
+  readonly onMaskedValues?: (
+    requested: readonly MaskedValueRequest[],
+    values: readonly MaskedValue[],
+    errors: readonly MaskedValueError[],
     unknownJobIds: readonly string[],
     keysPresent: boolean,
   ) => void;
@@ -202,13 +215,15 @@ export class SyncLoop {
       tokenRequests: this.deps.tokenRequests(),
       providerRequests: this.deps.providerRequests?.() ?? [],
       variableRequests: this.deps.variableRequests?.() ?? [],
+      maskedValueRequests: this.deps.maskedValueRequests?.() ?? [],
       // US-003: read once for the whole sync, so the probes built from this request report the same count.
       ...(idleThreadSessions === undefined ? {} : { idleThreadSessions }),
       ...(housekeeping === undefined ? {} : { housekeeping }),
     });
     const controller = new AbortController();
     this.inflightIdle = request.jobs.length === 0 && request.commandAcks.length === 0 && request.tokenRequests.length === 0
-      && (request.providerRequests ?? []).length === 0 && request.variableRequests === undefined && request.housekeeping === undefined;
+      && (request.providerRequests ?? []).length === 0 && request.variableRequests === undefined
+      && request.maskedValueRequests === undefined && request.housekeeping === undefined;
     this.inflight = controller;
     let settled = false;
     try {
@@ -265,6 +280,10 @@ export class SyncLoop {
     this.deps.onJobVariables?.(
       request.variableRequests ?? [], response.jobVariables ?? [], response.jobVariableErrors ?? [], response.unknownJobIds ?? [],
       response.jobVariables !== undefined || response.jobVariableErrors !== undefined,
+    );
+    this.deps.onMaskedValues?.(
+      request.maskedValueRequests ?? [], response.maskedValues ?? [], response.maskedValueErrors ?? [], response.unknownJobIds ?? [],
+      response.maskedValues !== undefined || response.maskedValueErrors !== undefined,
     );
     // Fleet S5a §3: the daemon keeps the worktrees it was offered; a response without the field offers nothing
     // (review B4: the daemon merges the pages it is given, so an absent field drops nothing).
@@ -377,7 +396,7 @@ export class SyncLoop {
   /** True when the request carried nothing but the envelope: its own refusal is the isolated evidence. */
   private isCapabilityOnly(request: SyncRequest): boolean {
     return request.jobs.length === 0 && request.commandAcks.length === 0 && request.tokenRequests.length === 0
-      && (request.providerRequests ?? []).length === 0 && request.variableRequests === undefined && request.housekeeping === undefined;
+      && (request.providerRequests ?? []).length === 0 && request.variableRequests === undefined && request.maskedValueRequests === undefined && request.housekeeping === undefined;
   }
 
   /**
@@ -395,6 +414,7 @@ export class SyncLoop {
     // US-008: a probe never carries the report and its answer never settles it.
     delete probe.housekeeping;
     delete probe.variableRequests;
+    delete probe.maskedValueRequests;
     if (capabilities) probe.capabilities = capabilities;
     else delete probe.capabilities;
     return probe;

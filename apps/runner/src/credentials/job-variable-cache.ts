@@ -1,11 +1,12 @@
 // apps/runner/src/credentials/job-variable-cache.ts
-import type { JobVariableError, JobVariableErrorReason, JobVariableGrant, JobVariableRequest } from '@nathapp/fleet-protocol';
+import type { JobVariableError, JobVariableErrorReason, JobVariableGrant, JobVariableRequest, MaskedVariable } from '@nathapp/fleet-protocol';
 import { SYNC_LIMITS } from '../sync/batch';
+import { AnswerQueue } from './answer-queue';
 import { JOB_VARIABLE_LIMITS, jobVariableNameProblem } from './job-variable-names';
 
 /** What one want is answered with. `variables` is secret: handed to the waiter, never logged or stored. */
 export type JobVariablesAnswer =
-  | { readonly ok: true; readonly variables: Readonly<Record<string, string>> }
+  | { readonly ok: true; readonly variables: Readonly<Record<string, string>>; readonly masked?: readonly MaskedVariable[] }
   | { readonly ok: false; readonly reason: string; readonly code?: JobVariableErrorReason };
 
 /** The server accepts at most this many job variable requests per sync. */
@@ -26,33 +27,38 @@ function refused(code: JobVariableErrorReason): JobVariablesAnswer {
   return text === undefined ? failed('invalid answer') : { ok: false, reason: `job variables: ${text}`, code };
 }
 
-interface Waiter {
-  readonly answered: Promise<JobVariablesAnswer>;
-  readonly settle: (answer: JobVariablesAnswer) => void;
-  /** The callers that share this wait. */
-  readonly holders: number;
-  /** A sync has carried the request: only then may an answer settle it. */
-  readonly carried: boolean;
-}
+type Entry = JobVariableRequest;
 
-interface Entry {
-  readonly jobId: string;
-  readonly leaseEpoch: number;
-  readonly waiters: readonly Waiter[];
-}
+/** A want for masked names waits apart: a request sent without `masked` must never answer it. */
+const keyOf = ({ jobId, leaseEpoch, masked }: Entry): string => JSON.stringify([jobId, leaseEpoch, masked === true]);
 
-const keyOf = (jobId: string, leaseEpoch: number): string => JSON.stringify([jobId, leaseEpoch]);
+const entryOf = (jobId: string, leaseEpoch: number, masked: boolean): Entry =>
+  ({ jobId, leaseEpoch, ...(masked ? { masked: true as const } : {}) });
 
-function newWaiter(): Waiter {
-  let settle: (answer: JobVariablesAnswer) => void = () => undefined;
-  const answered = new Promise<JobVariablesAnswer>((resolve) => { settle = resolve; });
-  return { answered, settle, holders: 1, carried: false };
-}
+const MAX_MASK_HOSTS = 10;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
-/** All or nothing: one bad variable refuses the whole grant, and none of it is passed on. */
-function answerOf(variables: unknown): JobVariablesAnswer {
+const isHostList = (hosts: unknown): hosts is readonly string[] =>
+  Array.isArray(hosts) && hosts.length >= 1 && hosts.length <= MAX_MASK_HOSTS && hosts.every((host) => typeof host === 'string' && host !== '');
+
+/** The masked names of a grant; null when one is malformed, taken already, or there are too many names. */
+function maskedOf(masked: unknown, taken: ReadonlySet<string>): readonly MaskedVariable[] | null {
+  if (masked === undefined) return [];
+  if (!Array.isArray(masked) || taken.size + masked.length > JOB_VARIABLE_LIMITS.perJob) return null;
+  const seen = new Map<string, MaskedVariable>();
+  for (const entry of masked as readonly unknown[]) {
+    if (!isRecord(entry)) return null;
+    const { name, hosts } = entry;
+    if (typeof name !== 'string' || !isHostList(hosts)) return null;
+    if (jobVariableNameProblem(name) !== null || taken.has(name) || seen.has(name)) return null;
+    seen.set(name, { name, hosts: [...hosts] });
+  }
+  return [...seen.values()];
+}
+
+/** All or nothing: one bad variable or masked name refuses the whole grant, and none of it is passed on. */
+function answerOf(variables: unknown, masked: unknown): JobVariablesAnswer {
   const invalid = failed('invalid answer');
   if (!Array.isArray(variables) || variables.length > JOB_VARIABLE_LIMITS.perJob) return invalid;
   const seen = new Map<string, string>();
@@ -66,7 +72,9 @@ function answerOf(variables: unknown): JobVariablesAnswer {
     if (bytes > JOB_VARIABLE_LIMITS.totalBytes) return invalid;
     seen.set(name, value);
   }
-  return { ok: true, variables: Object.fromEntries(seen) };
+  const names = maskedOf(masked, new Set(seen.keys()));
+  if (names === null) return invalid;
+  return { ok: true, variables: Object.fromEntries(seen), ...(names.length === 0 ? {} : { masked: names }) };
 }
 
 /**
@@ -74,51 +82,38 @@ function answerOf(variables: unknown): JobVariablesAnswer {
  * answer lives only in the promise the waiter holds.
  */
 export class JobVariableCache {
-  private entries: ReadonlyMap<string, Entry> = new Map();
-  private listeners: ReadonlyArray<() => void> = [];
+  private readonly queue = new AnswerQueue<Entry, JobVariablesAnswer>(keyOf);
 
   /** Called when a request is queued, so the sync loop can end an idle poll and ask at once. */
   onNeed(listener: () => void): () => void {
-    this.listeners = [...this.listeners, listener];
-    return () => { this.listeners = this.listeners.filter((other) => other !== listener); };
+    return this.queue.onNeed(listener);
   }
 
   /** Queue a request. Wants made before the next sync share it; one made after it gets an answer of its own. */
-  want(jobId: string, leaseEpoch: number): Promise<JobVariablesAnswer> {
-    const entry = this.entries.get(keyOf(jobId, leaseEpoch)) ?? { jobId, leaseEpoch, waiters: [] };
-    const queued = entry.waiters.find((waiter) => !waiter.carried);
-    if (queued) {
-      this.store(entry, entry.waiters.map((waiter) => (waiter === queued ? { ...waiter, holders: waiter.holders + 1 } : waiter)));
-      return queued.answered;
-    }
-    const waiter = newWaiter();
-    this.store(entry, [...entry.waiters, waiter]);
-    for (const listener of this.listeners) listener();
-    return waiter.answered;
+  want(jobId: string, leaseEpoch: number, masked = false): Promise<JobVariablesAnswer> {
+    return this.queue.want(entryOf(jobId, leaseEpoch, masked));
   }
 
   /** A caller stops waiting on `answered`; the request goes once nobody is left waiting for it. */
-  withdraw(jobId: string, leaseEpoch: number, answered: Promise<JobVariablesAnswer>): void {
-    const entry = this.entries.get(keyOf(jobId, leaseEpoch));
-    if (!entry) return;
-    this.store(entry, entry.waiters
-      .map((waiter) => (waiter.answered === answered ? { ...waiter, holders: waiter.holders - 1 } : waiter))
-      .filter((waiter) => waiter.holders > 0));
+  withdraw(jobId: string, leaseEpoch: number, answered: Promise<JobVariablesAnswer>, masked = false): void {
+    this.queue.withdraw(entryOf(jobId, leaseEpoch, masked), answered);
   }
 
   /**
-   * The requests of the next sync, one per job: a grant names no lease epoch, so only the highest one asks. What goes
-   * out is marked as carried; after a sync that failed it simply goes out again.
+   * The requests of the next sync, one per job: a grant names no lease epoch, so only the highest one asks, and of
+   * two wants of that epoch the masked one goes first. What goes out is marked as carried; after a sync that failed it
+   * simply goes out again.
    */
   requests(): JobVariableRequest[] {
     const highest = new Map<string, Entry>();
-    for (const entry of this.entries.values()) {
+    for (const entry of this.queue.entries()) {
       const seen = highest.get(entry.jobId);
-      if (!seen || entry.leaseEpoch > seen.leaseEpoch) highest.set(entry.jobId, entry);
+      const newer = !seen || entry.leaseEpoch > seen.leaseEpoch;
+      if (newer || (entry.leaseEpoch === seen.leaseEpoch && entry.masked === true)) highest.set(entry.jobId, entry);
     }
     const chosen = [...highest.values()].slice(0, MAX_JOB_VARIABLE_REQUESTS);
-    for (const entry of chosen) this.store(entry, entry.waiters.map((waiter) => ({ ...waiter, carried: true })));
-    return chosen.map(({ jobId, leaseEpoch }) => ({ jobId, leaseEpoch }));
+    this.queue.carry(chosen);
+    return chosen.map((entry) => ({ ...entry }));
   }
 
   /**
@@ -132,26 +127,19 @@ export class JobVariableCache {
     unknownJobIds: readonly string[],
     keysPresent: boolean,
   ): void {
-    for (const { jobId, leaseEpoch } of requested) {
-      const entry = this.entries.get(keyOf(jobId, leaseEpoch));
-      if (!entry) continue;
-      const answer = this.answerFor(jobId, grants, errors, unknownJobIds, keysPresent);
-      if (!answer) continue;
-      for (const waiter of entry.waiters) if (waiter.carried) waiter.settle(answer);
-      this.store(entry, entry.waiters.filter((waiter) => !waiter.carried));
+    for (const request of requested) {
+      const answer = this.answerFor(request, grants, errors, unknownJobIds, keysPresent);
+      if (answer) this.queue.settle(request, answer);
     }
   }
 
   /** The job epoch ended: its waiters hear so and its request is forgotten. */
   drop(jobId: string, leaseEpoch: number): void {
-    const entry = this.entries.get(keyOf(jobId, leaseEpoch));
-    if (!entry) return;
-    for (const waiter of entry.waiters) waiter.settle(failed('job ended'));
-    this.store(entry, []);
+    for (const masked of [false, true]) this.queue.drop(entryOf(jobId, leaseEpoch, masked), failed('job ended'));
   }
 
   private answerFor(
-    jobId: string,
+    { jobId, masked }: Entry,
     grants: readonly JobVariableGrant[],
     errors: readonly JobVariableError[],
     unknownJobIds: readonly string[],
@@ -161,15 +149,7 @@ export class JobVariableCache {
     const error = errors.find((candidate) => candidate.jobId === jobId);
     if (error) return refused(error.reason);
     const grant = grants.find((candidate) => candidate.jobId === jobId);
-    if (grant) return answerOf(grant.variables);
+    if (grant) return answerOf(grant.variables, masked === true ? grant.masked : undefined);
     return keysPresent ? null : { ok: true, variables: {} };
-  }
-
-  private store(entry: Entry, waiters: readonly Waiter[]): void {
-    const next = new Map(this.entries);
-    const key = keyOf(entry.jobId, entry.leaseEpoch);
-    if (waiters.length === 0) next.delete(key);
-    else next.set(key, { ...entry, waiters });
-    this.entries = next;
   }
 }

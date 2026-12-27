@@ -39,11 +39,12 @@ export class FleetSecretsController {
   @RequiresIdentityProof()
   @ApiOperation({ summary: 'Create a global secret (fleet.secret.create)' })
   @ApiResponse({ status: 201, type: SecretDto })
-  @ApiResponse({ status: 400, description: 'Invalid name, level, value or deliveries' })
+  @ApiResponse({ status: 400, description: 'Invalid name, level, value, deliveries or mask hosts' })
   @ApiResponse({ status: 409, description: 'A secret with this name already exists (fleet.secrets.duplicate)' })
   async create(@Body() dto: CreateSecretDto, @Principal() principal: KodaPrincipal) {
-    const { name, level, value, deliveries } = dto;
-    return JsonResponse.Ok(await this.secrets.createGlobal(principal.id, { name, level, value, deliveries }));
+    const { name, level, value, deliveries, maskHosts } = dto;
+    const body = { name, level, value, deliveries, maskHosts };
+    return JsonResponse.Ok(await this.secrets.createGlobal(principal.id, body));
   }
 
   @Patch(':id')
@@ -56,8 +57,9 @@ export class FleetSecretsController {
   @ApiResponse({ status: 404, description: 'No global secret has that id' })
   @ApiResponse({ status: 409, description: 'The secret changed during the update (fleet.secrets.conflict)' })
   async update(@Param('id') id: string, @Body() dto: UpdateSecretDto, @Principal() principal: KodaPrincipal) {
-    const { value, deliveries, disabled, repoId } = dto;
-    return JsonResponse.Ok(await this.secrets.updateGlobal(principal.id, id, { value, deliveries, disabled, repoId }));
+    const { value, deliveries, maskHosts, disabled, repoId } = dto;
+    const patch = { value, deliveries, maskHosts, disabled, repoId };
+    return JsonResponse.Ok(await this.secrets.updateGlobal(principal.id, id, patch));
   }
 
   @Delete(':id')

@@ -8,7 +8,7 @@ const REPO = '/w/acme/app';
 const JOB = { jobId: 'job-1', leaseEpoch: 1, assign: { profiles: [] } as unknown as AssignPayload } as unknown as JobRow;
 const TRUST_TIMEOUT = 'trust check failed: NAX_TIMEOUT';
 const CONFIG_TIMEOUT = 'capability mismatch: profile resolve failed (NAX_TIMEOUT)';
-const PASSED: JobVerdict = { ok: true, denyRead: [] };
+const PASSED: JobVerdict = { ok: true, denyRead: [], allowWrite: [] };
 const reasonOf = (verdict: JobVerdict): string | null => (verdict.ok ? null : verdict.reason);
 
 /** A check that answers each call from `answers` in order, repeating the last one. */

@@ -121,8 +121,8 @@ describe('deliveriesAllowedFor', () => {
     expect(deliveriesAllowedFor(level)).toEqual(expected);
   });
 
-  it('JOB_VARIABLE and CI_SECRET can be chosen now', () => {
-    expect(AVAILABLE_DELIVERIES).toEqual(['JOB_VARIABLE', 'CI_SECRET']);
+  it('every delivery can be chosen now', () => {
+    expect(AVAILABLE_DELIVERIES).toEqual(['JOB_VARIABLE', 'MASKED_VARIABLE', 'CI_SECRET']);
   });
 });
 

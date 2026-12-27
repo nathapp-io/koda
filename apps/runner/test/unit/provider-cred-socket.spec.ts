@@ -60,6 +60,7 @@ function helper(request: (path: string, providerId: string) => Promise<ProviderC
     warn: (line) => { err.push(line); },
     env: { [PROVIDER_CRED_SOCKET_ENV]: socket },
     request,
+    requestSecret: async () => ({ ok: false, reason: 'unavailable' }),
   };
   return io;
 }

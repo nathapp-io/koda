@@ -41,7 +41,7 @@ function harness(jobs: FleetJobRecord[] = [record()]) {
   const reader = createMock<JobVariableReader>();
   reader.resolve.mockImplementation(async (scope) => {
     calls.push(`resolve:${scope.projectId}:${openTransactions}`);
-    return { ok: true, variables: [variable('B_TWO'), variable('A_ONE')] } as JobVariableResolution;
+    return { ok: true, variables: [variable('B_TWO'), variable('A_ONE')], masked: [] } as JobVariableResolution;
   });
   const recorder = createMock<SecretIssueRecorder>();
   recorder.record.mockImplementation(async () => {
@@ -95,7 +95,7 @@ describe('JobVariableGranter', () => {
 
   it('grants an empty list for a scope with no variable, and records nothing', async () => {
     const h = harness();
-    h.reader.resolve.mockResolvedValue({ ok: true, variables: [] });
+    h.reader.resolve.mockResolvedValue({ ok: true, variables: [], masked: [] });
 
     expect((await h.ask()).jobVariables).toEqual([{ jobId: 'j1', variables: [] }]);
     expect(h.recorder.record).not.toHaveBeenCalled();
@@ -237,7 +237,7 @@ describe('JobVariableGranter', () => {
 
   it('records each hand-out in bookkeeping with one secret.issued row', async () => {
     const h = harness();
-    h.reader.resolve.mockResolvedValue({ ok: true, variables: [variable('A_ONE')] });
+    h.reader.resolve.mockResolvedValue({ ok: true, variables: [variable('A_ONE')], masked: [] });
 
     await h.ask();
 
@@ -287,7 +287,7 @@ describe('JobVariableGranter', () => {
       const h = harness(jobs);
       h.reader.resolve.mockImplementation(async () => {
         change(jobs);
-        return { ok: true, variables };
+        return { ok: true, variables, masked: [] };
       });
       return h;
     }
@@ -322,7 +322,7 @@ describe('JobVariableGranter', () => {
       const h = harness();
       h.reader.resolve.mockImplementation(async () => {
         change(h);
-        return { ok: true, variables: [variable('A_ONE')] };
+        return { ok: true, variables: [variable('A_ONE')], masked: [] };
       });
 
       expect(await h.ask()).toEqual({ ...nothing, jobVariableErrors: [{ jobId: 'j1', reason: 'job_not_active' }] });
@@ -358,6 +358,81 @@ describe('JobVariableGranter', () => {
       await h.ask();
 
       expect(h.calls.slice(0, 5)).toEqual(['lock:j1', 'resolve:p1:0', 'lock:j1', 'runner', 'record:runner.job-variable-issue:1']);
+    });
+  });
+
+  describe('masked names', () => {
+    const hosts = ['api.example.com'];
+    const asking = [{ jobId: 'j1', leaseEpoch: lease, masked: true as const }];
+    const withMasked = (jobs?: FleetJobRecord[]) => {
+      const h = harness(jobs);
+      h.reader.resolve.mockResolvedValue({
+        ok: true,
+        variables: [variable('A_ONE')],
+        masked: [{ name: 'Z_KEY', hosts }, { name: 'M_KEY', hosts }],
+      });
+      return h;
+    };
+    const variables = [{ name: 'A_ONE', value: 'value-of-A_ONE' }];
+
+    it('lists them in name order in the grant of a request that asked', async () => {
+      const h = withMasked();
+
+      expect((await h.ask(asking)).jobVariables).toEqual([
+        { jobId: 'j1', variables, masked: [{ name: 'M_KEY', hosts }, { name: 'Z_KEY', hosts }] },
+      ]);
+    });
+
+    it('answers an empty list when the job has none', async () => {
+      const h = harness();
+
+      expect((await h.ask(asking)).jobVariables[0]?.masked).toEqual([]);
+    });
+
+    it('leaves the key out for a request that did not ask', async () => {
+      const h = withMasked();
+
+      expect((await h.ask()).jobVariables).toStrictEqual([{ jobId: 'j1', variables }]);
+    });
+
+    it('leaves the key out for a thread', async () => {
+      const h = withMasked([record({ command: FleetJobKind.THREAD })]);
+      h.repo.findThreadVariableScope.mockResolvedValue(
+        { active: true, action: 'SESSION', kind: 'REPO', mode: 'ask', backendKind: 'native', projectId: 'p1', repoId: 'r1' } as never,
+      );
+
+      expect((await h.ask(asking)).jobVariables).toStrictEqual([{ jobId: 'j1', variables }]);
+    });
+
+    it.each([
+      ['first', [...asking, { jobId: 'j1', leaseEpoch: lease }]],
+      ['last', [{ jobId: 'j1', leaseEpoch: lease }, ...asking]],
+    ])('lists them for a repeated job when the request that asked is %s', async (_position, requests) => {
+      const h = withMasked();
+
+      const { jobVariables } = await h.ask(requests);
+
+      expect(jobVariables).toHaveLength(1);
+      expect(jobVariables[0]?.masked).toHaveLength(2);
+    });
+
+    it.each([
+      ['first', [{ jobId: 'j1', leaseEpoch: lease - 1, masked: true as const }, { jobId: 'j1', leaseEpoch: lease }]],
+      ['last', [{ jobId: 'j1', leaseEpoch: lease }, { jobId: 'j1', leaseEpoch: lease - 1, masked: true as const }]],
+    ])('leaves the key out when only a stale lease asked, %s', async (_position, requests) => {
+      const h = withMasked();
+
+      expect((await h.ask(requests)).jobVariables).toStrictEqual([{ jobId: 'j1', variables }]);
+      expect(h.fence.abandon).toHaveBeenCalledExactlyOnceWith('runner1', expect.objectContaining({ id: 'j1' }), lease - 1);
+    });
+
+    it('records no hand-out for a masked name', async () => {
+      const h = withMasked();
+
+      await h.ask(asking);
+
+      expect(h.recorder.record).toHaveBeenCalledExactlyOnceWith({ jobId: 'j1', secretId: 'secret-A_ONE', version: 2 });
+      expect(h.activity.record).toHaveBeenCalledTimes(1);
     });
   });
 

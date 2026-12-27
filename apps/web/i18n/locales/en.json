@@ -4029,13 +4029,18 @@
         "approval": "Approval requested: {command}",
         "unknown": "Unknown event {type}",
         "logs": "Full log of attempt {epoch}",
-        "snapshotRepeated": "Status update x{count}"
+        "snapshotRepeated": "Status update x{count}",
+        "maskedNames": "Variables: {names}"
       },
       "reasons": {
         "variables": {
           "storeUnavailable": "The secret store could not be reached for this job's secrets.",
           "limit": "This job has more secrets, or larger ones, than it can receive.",
-          "timeout": "This job's secrets did not arrive in time."
+          "timeout": "This job's secrets did not arrive in time.",
+          "maskedUnavailable": "The secret store could not be reached for this job's masked variables.",
+          "maskedNotUsable": "A masked variable's value cannot be used. Rotate it to printable ASCII, at most 8192 characters.",
+          "maskedTimeout": "This job's masked variables did not arrive in time.",
+          "maskedConfigUnreadable": "nax could not read this repository's config for its masked variables."
         },
         "readopt": {
           "threadSessionEnded": "The runner restarted while this thread session was running.",
@@ -4045,6 +4050,13 @@
           "staleHeartbeat": "The runner stopped hearing from this job.",
           "processGone": "This job's process had exited when the runner came back.",
           "other": "The runner could not resume this job after a restart."
+        },
+        "masked": {
+          "open_network": "Masked variables were left out: this repository's nax sandbox does not limit the network.",
+          "no_helper": "Masked variables were left out: the runner's secret helper is not switched on.",
+          "nax_version": "Masked variables were left out: the runner needs nax 0.96.22 or newer.",
+          "external_agent": "Masked variables were left out: this job uses an external agent.",
+          "repository_masks": "Masked variables were left out: the repository's nax config sets its own."
         }
       }
     },
@@ -5563,6 +5575,44 @@
         "unknown": "the reason is not known",
         "token_scope_missing": "the CI sync token does not have the api scope"
       }
+    },
+    "masked": {
+      "label": "Masked",
+      "check": "Let agents use it without seeing it",
+      "hint": "Commands of run, agent and fix jobs get a stand-in value. The real one is added only to HTTPS requests to the hosts below. It needs a repository whose nax sandbox limits the network. Threads and external agents are not given it.",
+      "limit": "An agent can still use the key at these hosts. Tests, external agents and other code that a job runs outside the sandbox are not kept from finding it. Use a key with few rights.",
+      "hosts": "Hosts, one per line, such as api.example.com",
+      "hostsHint": "Only hosts that never send the key back in an answer.",
+      "hostNotPlain": "{host} is not a plain host name. Use a name such as api.example.com, without https://, a path, a port or a wildcard.",
+      "hostRepeated": "{host} is listed twice.",
+      "hostsTooMany": "List at most 10 hosts.",
+      "hostRefused": "Not a plain host name. Use a name such as api.example.com, without https://, a path, a port or a wildcard.",
+      "hostsRequired": "Enter at least one host",
+      "valueNotMaskable": "The stored value cannot be masked. Rotate it to printable ASCII, at most 8192 characters, then try again.",
+      "reservedName": "This usually means the name is reserved, and a reserved name cannot be masked. Add the secret again under another name.",
+      "editTitle": "Edit hosts",
+      "edit": "Edit hosts",
+      "editLabel": "Edit the hosts of {name}",
+      "saveHosts": "Save hosts",
+      "actionOn": "Mask for agents",
+      "actionOff": "Stop masking",
+      "menuLabelOn": "Mask {name} for agents",
+      "menuLabelOff": "Stop masking {name}",
+      "proofOn": {
+        "title": "Let agents use it without seeing it?",
+        "body": "{name} can be used by run, agent and fix jobs at the hosts you listed."
+      },
+      "proofOff": {
+        "title": "Stop masking?",
+        "body": "Jobs will no longer get {name} as a masked variable."
+      },
+      "proofHosts": {
+        "title": "Change the hosts?",
+        "body": "Jobs that start from now on add the value of {name} only to requests to the new hosts."
+      },
+      "toastOn": "Masking is on",
+      "toastOff": "Masking is off",
+      "toastHosts": "Hosts saved"
     }
   }
 }

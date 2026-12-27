@@ -27,19 +27,49 @@ export function parseRequirements(report: Obj): Requirements | null {
 const objectAt = (value: unknown): Obj | null => (value === undefined ? {} : isObj(value) ? value : null);
 
 /**
- * `config.execution.sandbox.filesystem.denyRead` of a `nax config --json` report: the entries the config sets, as
+ * A list under `config.execution.sandbox.filesystem` of a `nax config --json` report: the entries the config sets, as
  * written. null when it cannot be read; nax masks an entry with a `$NAME` in it, and `***` cannot be written back.
  */
-export function parseDenyRead(value: unknown): readonly string[] | null {
+function parseFilesystemList(value: unknown, key: 'denyRead' | 'allowWrite'): readonly string[] | null {
   const config = isObj(value) ? value['config'] : undefined;
   const execution = isObj(config) ? config['execution'] : undefined;
   if (!isObj(execution)) return null;
   const sandbox = objectAt(execution['sandbox']);
   const filesystem = sandbox === null ? null : objectAt(sandbox['filesystem']);
   if (filesystem === null) return null;
-  const denyRead = filesystem['denyRead'] ?? [];
+  const list = filesystem[key] ?? [];
   const readable = (entry: unknown): boolean => typeof entry === 'string' && entry !== '***';
-  return Array.isArray(denyRead) && denyRead.every(readable) ? [...(denyRead as string[])] : null;
+  return Array.isArray(list) && list.every(readable) ? [...(list as string[])] : null;
+}
+
+export const parseDenyRead = (value: unknown): readonly string[] | null => parseFilesystemList(value, 'denyRead');
+
+/** The paths beyond nax's own that a sandboxed command may write. */
+export const parseAllowWrite = (value: unknown): readonly string[] | null => parseFilesystemList(value, 'allowWrite');
+
+/** What the resolved config of a job says about masking. `allowedDomains` absent: the network is open. */
+export interface SandboxFacts {
+  readonly transport: string;
+  readonly allowedDomains?: readonly string[];
+  /** The config holds a `credentials` block of its own; nax prints it as `***`. */
+  readonly hasOwnMasks: boolean;
+}
+
+/** From `nax config --json`; null when it cannot be read, or holds a host that could not be written back. */
+export function parseSandboxFacts(value: unknown): SandboxFacts | null {
+  if (!isObj(value)) return null;
+  const { requirements, config } = value;
+  const execution = isObj(config) ? config['execution'] : undefined;
+  if (!isObj(requirements) || !isObj(execution)) return null;
+  const transport = requirements['transport'];
+  const sandbox = objectAt(execution['sandbox']);
+  const network = sandbox === null ? null : objectAt(sandbox['network']);
+  if (typeof transport !== 'string' || sandbox === null || network === null) return null;
+  const facts = { transport, hasOwnMasks: sandbox['credentials'] !== undefined };
+  const allowed = network['allowedDomains'];
+  if (allowed === undefined) return facts;
+  const readable = (host: unknown): boolean => typeof host === 'string' && host !== '***';
+  return Array.isArray(allowed) && allowed.every(readable) ? { ...facts, allowedDomains: [...(allowed as string[])] } : null;
 }
 
 /** Design §3.2: `ProfileNeeds.protocol` is nax's `requirements.transport`. #207: a known interaction check rides along. */

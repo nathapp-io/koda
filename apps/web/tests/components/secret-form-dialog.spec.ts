@@ -381,3 +381,122 @@ describe('SecretFormDialog', () => {
     app.unmount()
   })
 })
+
+describe('SecretFormDialog masked delivery', () => {
+  const standard = async (app: Mounted) => {
+    await fill(app)
+    await click(app, 'secret-form-level-STANDARD')
+  }
+
+  test('only a Standard secret offers masking, with its hosts and limit once ticked', async () => {
+    const app = await mountForm()
+    expect(byId(app, 'secret-form-mask')).toBeUndefined()
+    await standard(app)
+    expect(byId(app, 'secret-form-hosts')).toBeUndefined()
+    await check(app, 'secret-form-mask', true)
+    expect(app.text()).toContain('secrets.masked.check')
+    expect(textOfId(app, 'secret-form-mask-limit')).toBe('secrets.masked.limit')
+    expect(byId(app, 'secret-form-mask')?.props['aria-describedby']).toBe('secret-mask-hint secret-mask-limit')
+    expect(byId(app, 'secret-form-hosts')?.props['aria-describedby']).toBe('secret-hosts-hint')
+    expect(app.one('[for="secret-hosts"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('requires a host, then sends the hosts as a list beside the CI delivery', async () => {
+    const app = await mountForm()
+    await standard(app)
+    await check(app, 'secret-form-mask', true)
+    await check(app, 'secret-form-deliver', true)
+    await type(app, 'secret-form-hosts', ' \n ')
+    await submit(app)
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(textOfId(app, 'secret-hosts-error')).toBe('secrets.masked.hostsRequired')
+    expect(byId(app, 'secret-form-hosts')?.props['aria-describedby']).toBe('secret-hosts-hint secret-hosts-error')
+    await type(app, 'secret-form-hosts', ' API.example.com\n\nfiles.example.com \n')
+    await submit(app)
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'NPM_TOKEN', level: 'STANDARD', value: SENTINEL,
+      deliveries: ['MASKED_VARIABLE', 'CI_SECRET'], maskHosts: ['api.example.com', 'files.example.com'],
+    })
+    app.unmount()
+  })
+
+  test('sends no hosts when masking is not ticked', async () => {
+    const app = await mountForm()
+    await standard(app)
+    await submit(app)
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'NPM_TOKEN', level: 'STANDARD', value: SENTINEL, deliveries: [] })
+    app.unmount()
+  })
+
+  test.each([
+    ['https://api.example.com', 'secrets.masked.hostNotPlain'],
+    ['a.example.com\nA.Example.com', 'secrets.masked.hostRepeated'],
+    [Array.from({ length: 11 }, (_, index) => `h${index}.example.com`).join('\n'), 'secrets.masked.hostsTooMany'],
+  ])('refuses %j before the proof, keeping what was typed', async (hosts, message) => {
+    const app = await mountForm()
+    await standard(app)
+    await check(app, 'secret-form-mask', true)
+    await type(app, 'secret-form-hosts', hosts)
+    await submit(app)
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(textOfId(app, 'secret-hosts-error')).toBe(message)
+    expect(valueOf(app, 'secret-form-value')).toBe(SENTINEL)
+    app.unmount()
+  })
+
+  test('shows what the API refused about the hosts on their field', async () => {
+    const app = await mountForm()
+    await standard(app)
+    await check(app, 'secret-form-mask', true)
+    app.setProps({ error: { field: 'maskHosts', message: 'maskHosts is not valid for a secret' } })
+    await settle()
+    expect(textOfId(app, 'secret-hosts-error')).toBe('secrets.masked.hostRefused')
+    expect(byId(app, 'secret-form-hosts')?.props['aria-invalid']).toBe('true')
+    expect(byId(app, 'secret-form-error')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('ties the reserved-name advice to the mask checkbox when masking caused it', async () => {
+    const app = await mountForm()
+    await standard(app)
+    await check(app, 'secret-form-mask', true)
+    await check(app, 'secret-form-deliver', true)
+    app.setProps({ error: { field: 'deliveries', message: 'bad thing' } })
+    await settle()
+    const described = (id: string) => String(byId(app, id)?.props['aria-describedby']).split(' ')
+    expect(described('secret-form-mask')).toContain('secret-delivery-reserved')
+    expect(described('secret-form-deliver')).not.toContain('secret-delivery-reserved')
+    app.unmount()
+  })
+
+  test.each([
+    ['turning masking on for a reserved name', 'GITHUB_TOKEN', false, 'bad thing', true],
+    ['turning masking on for a name that is fine', 'API_KEY', false, 'secrets.masked.valueNotMaskable', false],
+    ['editing the hosts of a masked secret', 'API_KEY', true, 'bad thing', false],
+  ])('a refused delivery while %s', async (_case, name, masked, message, advised) => {
+    const app = await mountForm({ mode: 'hosts', name, masked, hosts: ['api.example.com'] })
+    app.setProps({ error: { field: 'deliveries', message: 'bad thing' } })
+    await settle()
+    expect(textOfId(app, 'secret-form-error')).toBe(message)
+    expect(byId(app, 'secret-form-delivery-reserved') !== undefined).toBe(advised)
+    if (advised) {
+      // Its own words: the hosts form has no delivery to untick.
+      expect(textOfId(app, 'secret-form-delivery-reserved')).toBe('secrets.masked.reservedName')
+      expect(byId(app, 'secret-form-delivery-reserved')?.props.role).toBe('alert')
+    }
+    app.unmount()
+  })
+
+  test('the hosts form holds the hosts the secret has and sends only them', async () => {
+    const app = await mountForm({ mode: 'hosts', name: 'API_KEY', masked: true, hosts: ['api.example.com', 'b.example.com'] })
+    expect(byId(app, 'secret-form-value')).toBeUndefined()
+    expect(valueOf(app, 'secret-form-hosts')).toBe('api.example.com\nb.example.com')
+    expect(byId(app, 'secret-form-hosts')?.props['aria-describedby']).toBe('secret-hosts-hint secret-mask-limit')
+    expect(app.text()).toContain('secrets.masked.limit')
+    await type(app, 'secret-form-hosts', 'c.example.com')
+    await submit(app)
+    expect(onSubmit).toHaveBeenCalledWith({ maskHosts: ['c.example.com'] })
+    app.unmount()
+  })
+})

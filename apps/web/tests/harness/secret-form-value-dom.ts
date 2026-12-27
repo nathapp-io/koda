@@ -36,7 +36,9 @@ async function load(path: string, modules: Record<string, unknown>): Promise<Com
 }
 
 const valueField = await load('secrets/SecretValueField.vue', { vue: Vue })
-const form = await load('secrets/SecretFormDialog.vue', { vue: Vue, '~/lib/secrets': secrets, '~/components/secrets/SecretValueField.vue': { default: valueField } })
+const hostsField = await load('secrets/SecretHostsField.vue', { vue: Vue })
+const variableNames = await import(new URL('../../lib/job-variable-names.ts', import.meta.url).href)
+const form = await load('secrets/SecretFormDialog.vue', { vue: Vue, '~/lib/secrets': secrets, '~/lib/job-variable-names': variableNames, '~/components/secrets/SecretHostsField.vue': { default: hostsField }, '~/components/secrets/SecretValueField.vue': { default: valueField } })
 const realInput = await load('ui/input/Input.vue', { vue: Vue, '~/lib/utils': { cn: (...names: unknown[]) => names.filter(Boolean).join(' ') } })
 
 const passThrough = Vue.defineComponent({ setup: (_props, { slots }) => () => Vue.h('div', slots.default?.()) })

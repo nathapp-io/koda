@@ -42,7 +42,7 @@ export class ProjectSecretsController {
   @RequiresIdentityProof()
   @ApiOperation({ summary: 'Create a PROJECT secret, or a REPO secret when repoId is set (project.secret.create)' })
   @ApiResponse({ status: 201, type: SecretDto })
-  @ApiResponse({ status: 400, description: 'Invalid name, level, value or deliveries' })
+  @ApiResponse({ status: 400, description: 'Invalid name, level, value, deliveries or mask hosts' })
   @ApiResponse({ status: 404, description: 'The repo is not one of this project (fleet.repos)' })
   @ApiResponse({ status: 409, description: 'A secret with this name already exists at this scope (fleet.secrets.duplicate)' })
   async create(
@@ -50,8 +50,8 @@ export class ProjectSecretsController {
     @Principal() principal: KodaPrincipal,
     @CurrentProject() project: ProjectContext,
   ) {
-    const { name, level, value, deliveries, repoId } = dto;
-    const body = { name, level, value, deliveries, repoId };
+    const { name, level, value, deliveries, maskHosts, repoId } = dto;
+    const body = { name, level, value, deliveries, maskHosts, repoId };
     return JsonResponse.Ok(await this.secrets.createForProject(principal.id, project.project.id, body));
   }
 
@@ -70,8 +70,8 @@ export class ProjectSecretsController {
     @Principal() principal: KodaPrincipal,
     @CurrentProject() project: ProjectContext,
   ) {
-    const { value, deliveries, disabled, repoId } = dto;
-    const patch = { value, deliveries, disabled, repoId };
+    const { value, deliveries, maskHosts, disabled, repoId } = dto;
+    const patch = { value, deliveries, maskHosts, disabled, repoId };
     return JsonResponse.Ok(await this.secrets.updateForProject(principal.id, project.project.id, id, patch));
   }
 

@@ -20,6 +20,9 @@ const emit = defineEmits<{
   rotate: [row: SecretRow]
   toggle: [row: SecretRow]
   delivery: [row: SecretRow]
+  /** Turn masking on, or change its hosts. */
+  hosts: [row: SecretRow]
+  unmask: [row: SecretRow]
   move: [row: SecretRow, repoId: string | null]
   remove: [row: SecretRow]
   targets: [row: SecretRow]
@@ -39,9 +42,13 @@ const hasTargets = computed(() => totalCount(props.row.ciTargets) > 0)
 const hasCi = computed(() => delivers(props.row, 'CI_SECRET') || hasTargets.value)
 const canSync = computed(() => props.canUpdate && hasTargets.value)
 
-/** The one delivery this level may switch, with its words for the way the switch goes. */
+const maskable = computed(() => offeredDeliveries(props.row.level).includes('MASKED_VARIABLE'))
+const masked = computed(() => delivers(props.row, 'MASKED_VARIABLE'))
+const maskKeys = DELIVERY_KEYS.MASKED_VARIABLE
+
+/** The delivery this level switches in one step, with its words for the way the switch goes. */
 const delivery = computed(() => {
-  const offered = offeredDeliveries(props.row.level)[0]
+  const offered = offeredDeliveries(props.row.level).find((other) => other !== 'MASKED_VARIABLE')
   if (!offered) return null
   const keys = DELIVERY_KEYS[offered]
   return delivers(props.row, offered)
@@ -122,6 +129,12 @@ function move(choice: string): void {
         </DropdownMenuItem>
         <DropdownMenuItem :aria-label="row.disabled ? t('secrets.actionLabels.enable', { name: row.name }) : t('secrets.actionLabels.disable', { name: row.name })" :data-testid="`secret-toggle-${row.id}`" @select="choose(() => emit('toggle', row))">
           {{ row.disabled ? t('secrets.actions.enable') : t('secrets.actions.disable') }}
+        </DropdownMenuItem>
+        <DropdownMenuItem v-if="maskable && masked" :aria-label="t('secrets.masked.editLabel', { name: row.name })" :data-testid="`secret-hosts-${row.id}`" @select="choose(() => emit('hosts', row))">
+          {{ t('secrets.masked.edit') }}
+        </DropdownMenuItem>
+        <DropdownMenuItem v-if="maskable" :aria-label="t(masked ? maskKeys.menuLabelOff : maskKeys.menuLabelOn, { name: row.name })" :data-testid="`secret-mask-${row.id}`" @select="choose(() => masked ? emit('unmask', row) : emit('hosts', row))">
+          {{ t(masked ? maskKeys.actionOff : maskKeys.actionOn) }}
         </DropdownMenuItem>
         <DropdownMenuItem v-if="delivery" :aria-label="t(delivery.label, { name: row.name })" :data-testid="`secret-delivery-${row.id}`" @select="choose(() => emit('delivery', row))">
           {{ t(delivery.action) }}

@@ -51,6 +51,7 @@ describeDb('secret repository (PG)', () => {
       name: 'DEPLOY_VALUE',
       level: 'STANDARD',
       deliveries: [],
+      maskHosts: [],
       storeId: 'bao',
       storeKey: `key-${sequence}`,
       createdById: 'user-1',
@@ -109,6 +110,7 @@ describeDb('secret repository (PG)', () => {
       name: 'DEPLOY_VALUE',
       level: 'LOW',
       deliveries: ['JOB_VARIABLE'],
+      maskHosts: [],
       storeId: 'bao',
       storeKey: 'opaque-key',
       version: 1,
@@ -147,6 +149,19 @@ describeDb('secret repository (PG)', () => {
 
     await prisma.secret.update({ where: { id: row.id }, data: { deliveries: { kind: 'CI_SECRET' } } });
     expect((await repository.findById(row.id))?.deliveries).toEqual([]);
+  });
+
+  it('holds the mask hosts, changes them and leaves out what is not text', async () => {
+    const row = await repository.insert(secret({ deliveries: ['MASKED_VARIABLE'], maskHosts: ['api.example.com'] }));
+    expect((await repository.findById(row.id))?.maskHosts).toEqual(['api.example.com']);
+
+    const patched = await repository.patch(row.id, { maskHosts: ['eu.example.com'] });
+    expect(patched?.maskHosts).toEqual(['eu.example.com']);
+
+    await prisma.secret.update({ where: { id: row.id }, data: { maskHosts: ['api.example.com', 7] } });
+    expect((await repository.findById(row.id))?.maskHosts).toEqual(['api.example.com']);
+    await prisma.secret.update({ where: { id: row.id }, data: { maskHosts: 'api.example.com' } });
+    expect((await repository.findById(row.id))?.maskHosts).toEqual([]);
   });
 
   it('rejects a second GLOBAL secret with the same name with P2002', async () => {
