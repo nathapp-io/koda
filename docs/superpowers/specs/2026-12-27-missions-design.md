@@ -1,6 +1,6 @@
 # Missions: design
 
-Status: draft, waits for the owner's review. The concept was approved on 2026-12-25; this document fits it to the code (checked against v0.5.21) and settles what was left to the builder. Section 9 lists what the owner decides.
+Status: draft. The owner accepted the trust model and host-side gates (section 9, items 1 and 2) on 2026-12-27; items 3 and 4 are open. The concept was approved on 2026-12-25; this document fits it to the code (checked against v0.5.21) and settles what was left to the builder. Section 9 lists what the owner decides.
 
 ## 1. Intent
 
@@ -64,7 +64,7 @@ The runner does all of this; the agent does step 3 only.
 1. **Checkout.** Fetch, and check out `mission/<name>` in the repository's clone, as RUN does. The first phase cuts it from the default branch.
 2. **Merge the default branch in.** On a conflict the merge is undone and the task tells the agent to do it first. Note the commit as the phase's start.
 3. **Agent.** `nax agents run` with koda's fixed task text, the job's profile and a time limit.
-4. **End every process of the job.** Nothing the agent started may outlive this step.
+4. **End every process of the job**: its process group, what nax registered, and any process that still works inside the clone. A process that left all three is outside the trust model.
 5. **Protected paths** (section 6). On a violation nothing is pushed: the branch goes back to the phase's start and the diff becomes a "needs a person" item.
 6. **Gates.** `nax gates run --json`. Exit 0 is green. Exit 2 is red. Exit 1 means nax could not answer: the mission stops with that reason, because a phase cannot repair it.
 7. **End every process again**, then ask for the write token and push. Red phases are pushed too and marked red.
@@ -144,8 +144,8 @@ Slice 1 takes native agents only. External agents have their own shell outside n
 
 ## 9. For the owner
 
-1. **Trust model.** Safe against an agent that is mistaken or was tricked, at the default branch. The mission branch is not protected: the agent can write tests there that prove nothing, and the review is what catches that. Confirm.
-2. **Limits.** Gates run on the host, outside the sandbox, with the runner's user, as in every nax run today. Agent-written tests can therefore reach what that user can reach. Confirm for missions, which run them unattended.
+1. **Trust model.** Safe against an agent that is mistaken or was tricked, at the default branch. The mission branch is not protected: the agent can write tests there that prove nothing, and the review is what catches that. **Accepted 2026-12-27.**
+2. **Limits.** Gates run on the host, outside the sandbox, with the runner's user, as in every nax run today. Agent-written tests can therefore reach what that user can reach. This holds for missions too, which run them unattended. **Accepted 2026-12-27.**
 3. **Merging.** Which repositories may be merged by koda (needed for slice 3).
 4. **First repository.** A low-stakes one with working gates and a protected default branch.
 5. **Defaults.** Five phases per checkpoint, 60 minutes per phase, 50 phases per mission, three for each "in a row" rule.
