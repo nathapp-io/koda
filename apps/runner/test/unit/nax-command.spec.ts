@@ -12,12 +12,14 @@ afterEach(() => tmp.cleanup());
 const FLAGS = ['--config=/dev/null', '--no-env-file'];
 const BUN = '/usr/local/bin/bun';
 const ENV_BUN = '#!/usr/bin/env bun';
+/** The first two lines of the command nax installs since 0.96.25: a shell script that is JavaScript as a whole. */
+const LAUNCHER = `#!/bin/sh\n':' //; exec bun --config=/dev/null --no-env-file "$0" "$@"\n`;
 const WARNING = 'nax is not started through bun directly: it reads the Bun settings of the folder it runs in';
 
-/** `nax` and `/opt/bin/nax` are links to one real file, whose first line is `line`. */
+/** `nax` and `/opt/bin/nax` are links to one real file, which starts with `line`. */
 const deps = (line: string | null, bun: string | null = BUN): NaxCommandDeps => ({
   which: (name) => (name === 'nax' || name === '/opt/bin/nax' ? '/opt/lib/nax/nax.js' : null),
-  firstLine: (path) => (path === '/opt/lib/nax/nax.js' ? line : null),
+  head: (path) => (path === '/opt/lib/nax/nax.js' ? line : null),
   bun: () => bun,
 });
 
@@ -40,13 +42,20 @@ describe('neutralNaxCommand', () => {
     expect(neutralNaxCommand(['nax'], deps('#!/usr/bin/env -S bun'))).toEqual([BUN, ...FLAGS, '/opt/lib/nax/nax.js']);
   });
 
+  test('runs the launcher of nax 0.96.25 through bun, with each flag once', () => {
+    expect(neutralNaxCommand(['nax', '--x'], deps(LAUNCHER))).toEqual([BUN, ...FLAGS, '/opt/lib/nax/nax.js', '--x']);
+    expect(neutralNaxCommand(['nax'], deps(LAUNCHER.replace(' "$0"', ' --smol "$0"'))))
+      .toEqual([BUN, ...FLAGS, '--smol', '/opt/lib/nax/nax.js']);
+  });
+
   test('puts the flags directly after a bun executable', () => {
     expect(neutralNaxCommand(['/opt/bin/bun', '/src/nax.ts'], deps(null))).toEqual(['/opt/bin/bun', ...FLAGS, '/src/nax.ts']);
     expect(neutralNaxCommand(['bun', 'run', '/src/nax.ts'], deps(null))).toEqual(['bun', ...FLAGS, 'run', '/src/nax.ts']);
   });
 
   test.each([
-    ['a shell script', ['nax'], '#!/bin/sh'],
+    ['a shell script', ['nax'], '#!/bin/sh\nexec bun /opt/lib/nax/main.js "$@"\n'],
+    ['a launcher that runs another file', ['nax'], LAUNCHER.replace('"$0"', '"$1"')],
     ['a binary', ['nax'], '\u007fELF\u0002\u0001'],
     ['a file that cannot be read', ['nax'], null],
     ['another program of `env -S`', ['nax'], '#!/usr/bin/env -S bunny'],
@@ -63,13 +72,13 @@ describe('neutralNaxCommand', () => {
 });
 
 /** A `nax` on a PATH of its own: a link to a Bun program, beside a link to this bun. */
-async function installed(program: string) {
+async function installed(program: string, head = '#!/usr/bin/env bun\n') {
   const base = await realpath(await tmp.make('nax-command'));
   const binDir = join(base, 'bin');
   const file = join(base, 'lib', 'nax.ts');
   await mkdir(binDir);
   await mkdir(dirname(file));
-  await writeFile(file, `#!/usr/bin/env bun\n${program}`);
+  await writeFile(file, `${head}${program}`);
   await chmod(file, 0o755);
   await symlink(file, join(binDir, 'nax'));
   await symlink(process.execPath, join(binDir, 'bun'));
@@ -80,8 +89,8 @@ describe('resolveNaxCommand', () => {
   const warnings = (log: ReturnType<typeof createMemoryLogger>): string[] =>
     log.lines.filter((line) => line.level === 'warn').map((line) => line.message);
 
-  test('returns the command that uses the bun of the PATH, without a warning', async () => {
-    const { binDir, file } = await installed('');
+  test.each(['#!/usr/bin/env bun\n', LAUNCHER])('returns the command that uses the bun of the PATH, without a warning (%j)', async (head) => {
+    const { binDir, file } = await installed('', head);
     const log = createMemoryLogger();
     expect(resolveNaxCommand(['nax'], log, binDir)).toEqual([join(binDir, 'bun'), ...FLAGS, file]);
     expect(warnings(log)).toEqual([]);
@@ -112,8 +121,11 @@ console.log(JSON.stringify({ own, child: { marker: await marked(), variable }, a
 `;
 
 describe('a nax started through the command', () => {
-  test('reads neither bunfig.toml nor .env of its folder, while a bun it starts there reads both', async () => {
-    const { base, binDir } = await installed(PROGRAM);
+  test.each([
+    ['a Bun program', '#!/usr/bin/env bun\n'],
+    ['the launcher', LAUNCHER],
+  ])('%s reads neither bunfig.toml nor .env of its folder, while a bun it starts there reads both', async (_name, head) => {
+    const { base, binDir } = await installed(PROGRAM, head);
     const folder = join(base, 'clone');
     await mkdir(folder);
     await writeFile(join(folder, 'bunfig.toml'), 'preload = ["./preload.ts"]\n');
