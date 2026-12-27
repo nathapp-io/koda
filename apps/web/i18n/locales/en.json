@@ -2936,6 +2936,7 @@
       "gitlab_token_invalid": "The stored GitLab token is invalid",
       "gitlab_access_insufficient": "The GitLab token cannot push to this repository",
       "gitlab_scope_missing": "The GitLab token lacks a required scope",
+      "push_not_supported": "Mission phases can push to GitHub repositories only",
       "gitlab_credentials_missing": "This GitLab repository has no stored credentials",
       "gitlab_host_invalid": "The GitLab host is not a valid https address",
       "gitlab_host_blocked": "The GitLab host resolves to an address inside this deployment",

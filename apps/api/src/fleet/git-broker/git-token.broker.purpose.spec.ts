@@ -299,12 +299,12 @@ describe('GitTokenBroker job purposes', () => {
       expect(mintPushToken).toHaveBeenCalledTimes(1);
     });
 
-    it('on GitLab push resolves the write credential and read the read one', async () => {
-      await broker.mint({ ...read, repo: gitlab }, NOW);
-      expect(credentials.resolve).toHaveBeenLastCalledWith(gitlab, 'read');
-      await broker.mint({ ...push, repo: gitlab }, NOW);
-      expect(credentials.resolve).toHaveBeenLastCalledWith(gitlab, 'write');
-      expect(credentials.resolve).toHaveBeenCalledTimes(2);
+    it('refuses push on GitLab without reading a stored credential, and keeps read', async () => {
+      await expect(broker.mint({ ...push, repo: gitlab }, NOW)).resolves.toEqual({ ok: false, error: { jobId: 'j1', reason: 'push_not_supported' } });
+      expect(credentials.resolve).not.toHaveBeenCalled();
+      expect(credentials.call).not.toHaveBeenCalled();
+      await expect(broker.mint({ ...read, repo: gitlab }, NOW)).resolves.toMatchObject({ ok: true });
+      expect(credentials.resolve).toHaveBeenCalledExactlyOnceWith(gitlab, 'read');
     });
   });
 });

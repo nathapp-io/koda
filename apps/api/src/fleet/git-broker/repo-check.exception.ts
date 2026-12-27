@@ -9,6 +9,8 @@ export type RepoCheckReason =
   | 'provider_unreachable'
   | 'provider_error'
   | 'default_branch_unprotected'
+  // Missions: a phase can push to GitHub repositories only, for now.
+  | 'push_not_supported'
   | 'vcs_connection_missing'
   | 'vcs_connection_mismatch'
   | 'vcs_encryption_key_missing'

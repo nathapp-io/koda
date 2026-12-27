@@ -2936,6 +2936,7 @@
       "gitlab_token_invalid": "已保存的 GitLab 令牌无效",
       "gitlab_access_insufficient": "GitLab 令牌无法推送到此仓库",
       "gitlab_scope_missing": "GitLab 令牌缺少必需的权限范围",
+      "push_not_supported": "任务阶段目前只能推送到 GitHub 仓库",
       "gitlab_credentials_missing": "该 GitLab 仓库没有保存的凭证",
       "gitlab_host_invalid": "该 GitLab 主机不是有效的 https 地址",
       "gitlab_host_blocked": "该 GitLab 主机解析到本部署内部的地址",

@@ -170,6 +170,25 @@ describe('SyncService PHASE token purpose (missions)', () => {
     expect((await h.sync()).gitTokens).toEqual([expect.objectContaining({ token: 'read-token' })]);
   });
 
+  it('gives a PHASE job whose cancel was requested no push token, and still its read token', async () => {
+    const h = harness(FleetJobKind.PHASE);
+    Object.assign(h.job, { cancelRequestedAt: new Date() });
+    const mint = vi.spyOn(h.broker, 'mint');
+    const refused = await h.sync(false, true);
+    expect(refused.gitTokens).toEqual([]);
+    expect(refused.gitTokenErrors).toEqual([{ jobId: 'job-1', reason: 'job_cancelled' }]);
+    expect(mint).not.toHaveBeenCalled();
+    expect((await h.sync()).gitTokens).toEqual([expect.objectContaining({ token: 'read-token' })]);
+  });
+
+  it.each([FleetJobKind.RUN, FleetJobKind.FIX])('a cancel request does not withhold the token of a %s job', async (command) => {
+    const h = harness(command);
+    Object.assign(h.job, { cancelRequestedAt: new Date() });
+    const mint = vi.spyOn(h.broker, 'mint').mockResolvedValue({ ok: false, error: { jobId: 'job-1', reason: 'provider_error' } });
+    await h.sync(false, true);
+    expect(mint).toHaveBeenCalledTimes(1);
+  });
+
   it.each([FleetJobKind.AGENT, FleetJobKind.REVIEW, FleetJobKind.RUN, FleetJobKind.FIX, FleetJobKind.THREAD])(
     'push: true changes nothing for a %s job', async (command) => {
       const requests = [];

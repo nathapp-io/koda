@@ -56,8 +56,10 @@ const isUnrecoverableConfigEdit = (configEdit: FleetJobDto['configEdit']): boole
   return outcome === 'conflict' || outcome === 'invalid'
 }
 
-export function canRequeueJob(job: Pick<FleetJobDto, 'state' | 'configEdit'>, viewer: JobViewer): boolean {
+export function canRequeueJob(job: Pick<FleetJobDto, 'command' | 'state' | 'configEdit'>, viewer: JobViewer): boolean {
+  // Missions: only the mission starts another attempt of a phase; the API refuses a requeue.
   return viewer.canRequeue
+    && job.command !== 'PHASE'
     && (REQUEUEABLE_JOB_STATES as readonly string[]).includes(job.state)
     && !isUnrecoverableConfigEdit(job.configEdit)
 }

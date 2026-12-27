@@ -3,6 +3,9 @@ import { NathApplication } from '@nathapp/nestjs-app';
 import { PrismaClient } from '../../../../src/generated/prisma/client';
 import type { PhaseAssign } from '../../../../src/fleet/common/phase-jobs';
 import type { AssignPayload, FleetCommandOut, SyncRequest, SyncResponse } from '../../../../src/fleet/common/protocol';
+import { FleetApprovalAskStore } from '../../../../src/fleet/approvals/fleet-approval-ask.store';
+import { budgetReason } from '../../../../src/fleet/budgets/budget-rules';
+import { DuplicatePhaseJobError } from '../../../../src/fleet/jobs/domain/fleet-job.domain';
 import { FleetJobsService } from '../../../../src/fleet/jobs/fleet-jobs.service';
 import { fixtureDb, withTestActor } from '../../../helpers/action-context';
 import { enrollRunner, FLEET_CAPS, FleetHttpWorld, seedFleetHttpWorld, syncBody } from '../../../helpers/fleet-fixtures';
@@ -89,8 +92,23 @@ describeIntegration('fleet PHASE job dispatch and result sync (PG)', () => {
     }));
   });
 
+  it('does not offer a budget-stopped PHASE job for requeue', async () => {
+    const since = new Date(Date.now() - 60_000);
+    const stopped = (command: string, feature: string) => prisma.fleetJob.create({ data: {
+      projectId: world.projectId, repoId: world.repoId, ref: 'main', command, feature, profiles: [], maxCostUsd: 5,
+      selectorLabels: [], requestedById: world.ids.dev, state: 'CANCELLED', cancelReason: budgetReason('policy-1'), finishedAt: new Date(),
+    } });
+    const run = await stopped('RUN', 'budget-run');
+    await stopped('PHASE', 'budget-phase');
+    const candidates = await app.get(FleetApprovalAskStore).findRequeueCandidates('policy-1', since, 10);
+    expect(candidates.map((candidate) => candidate.jobId)).toEqual([run.id]);
+  });
+
   it('a phase has one job, and the public route cannot requeue it', async () => {
-    await expect(dispatch('mission-other', 'phase-1')).rejects.toMatchObject({ prefix: 'fleet.jobs' });
+    // The second dispatch collides with the phase alone, then with the phase and the active feature.
+    await expect(dispatch('mission-other', 'phase-1')).rejects.toBeInstanceOf(DuplicatePhaseJobError);
+    await expect(dispatch('mission-demo', 'phase-1')).rejects.toMatchObject({ prefix: 'fleet.phaseJobExists' });
+    await expect(dispatch('mission-demo', 'phase-2')).rejects.toMatchObject({ prefix: 'fleet.jobs' });
     const job = await prisma.fleetJob.findUniqueOrThrow({ where: { missionPhaseId: 'phase-1' } });
     await prisma.fleetJob.update({ where: { id: job.id }, data: { state: 'FAILED' } });
     await request(server).post(`/api/projects/web/fleet/jobs/${job.id}/requeue`)

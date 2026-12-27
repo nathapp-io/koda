@@ -158,8 +158,9 @@ export class GitTokenBroker {
         const { token, expiresAt } = await this.github.mintReadOnlyToken(repo.githubInstallationId, repo.name);
         return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString() };
       }
-      // Missions: contents write and metadata read, nothing else — this token cannot open or merge a pull request
-      // through a pull request grant.
+      // Missions: contents write and metadata read. This token CAN merge a pull request: GitHub lists
+      // `PUT /repos/{owner}/{repo}/pulls/{n}/merge` under contents write. That is why the runner asks for it only
+      // after all code of the repository has ended.
       if (purpose === 'push') {
         const { token, expiresAt } = await this.github.mintPushToken(repo.githubInstallationId, repo.name);
         return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString() };
@@ -174,6 +175,8 @@ export class GitTokenBroker {
         : await this.github.mintInstallationToken(repo.githubInstallationId, repo.name);
       return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString(), ...(readOnly ? { repoId: repo.id } : {}) };
     }
+    // Missions are GitHub only for now: refused before the stored write credential is read.
+    if (purpose === 'push') throw new RepoCheckException('push_not_supported');
     const write = purpose !== 'read' && !readOnly;
     if (purpose === 'fix' && fixNeedsProtectedBranch(repo)) {
       // GitLab reports whether this token's own user can push, incorporating inherited and wildcard rules.

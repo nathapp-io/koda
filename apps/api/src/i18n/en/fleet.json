@@ -12,6 +12,7 @@
   "repoBusy": { "409": "The repository has unfinished jobs" },
   "repoCheck": { "422": "Repository check failed: {reason}" },
   "repoCheckReason": {
+    "push_not_supported": "Mission phases can push to GitHub repositories only",
     "gitlab_credentials_missing": "This GitLab repository has no stored credentials",
     "gitlab_host_invalid": "The GitLab host is not a valid https address",
     "gitlab_host_blocked": "The GitLab host resolves to an address inside this deployment",
@@ -82,6 +83,7 @@
   "jobs": { "404": "Fleet job not found", "409": "An active job already runs this feature: {activeJobId}" },
   "jobState": { "409": "The job is {state}; this action is not allowed" },
   "configRequeue": { "409": "This config edit failed with {outcome}; reopen the edits instead of requeueing" },
+  "phaseJobExists": { "409": "This mission phase already has a job" },
   "phaseRequeue": { "409": "A mission phase cannot be requeued; the mission starts the next attempt itself" },
   "dispatch": { "422": "The pinned runner can never run this job: {reason}" },
   "dispatchOpenPr": { "409": "Ticket(s) already have an open pull request: {refs}" },

@@ -12,6 +12,7 @@
   "repoBusy": { "409": "该仓库仍有未完成的任务" },
   "repoCheck": { "422": "仓库检查失败：{reason}" },
   "repoCheckReason": {
+    "push_not_supported": "任务阶段目前只能推送到 GitHub 仓库",
     "gitlab_credentials_missing": "该 GitLab 仓库没有保存的凭证",
     "gitlab_host_invalid": "该 GitLab 主机不是有效的 https 地址",
     "gitlab_host_blocked": "该 GitLab 主机解析到本部署内部的地址",
@@ -82,6 +83,7 @@
   "jobs": { "404": "未找到任务", "409": "该功能已有进行中的任务：{activeJobId}" },
   "jobState": { "409": "任务状态为 {state}，不允许此操作" },
   "configRequeue": { "409": "此配置编辑因 {outcome} 失败；请重新打开编辑，而不是重新排队" },
+  "phaseJobExists": { "409": "此任务阶段已有对应的作业" },
   "phaseRequeue": { "409": "任务阶段无法重新排队；下一次尝试由任务自行发起" },
   "dispatch": { "422": "指定的执行器无法运行此任务：{reason}" },
   "dispatchOpenPr": { "409": "工单已有打开的拉取请求：{refs}" },

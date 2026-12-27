@@ -90,6 +90,10 @@ describe('permissions', () => {
     expect(canRequeueJob(job({ state: 'FAILED' }), { userId: 'u2', canCancel: true, canRequeue: false, canDispatch: true })).toBe(false)
   })
 
+  test('requeue: never offered for a mission phase', () => {
+    expect(['CRASHED', 'FAILED', 'CANCELLED'].map(state => canRequeueJob(job({ command: 'PHASE', state: state as FleetJobDto['state'] }), dev))).toEqual([false, false, false])
+  })
+
   describe('requeue of config edits (US-004 R1)', () => {
     const configEdit = (mode: FleetJobConfigEditDto['mode'], outcome: ConfigJobOutcomeDto | null): FleetJobConfigEditDto => ({
       mode,

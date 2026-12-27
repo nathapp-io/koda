@@ -1,3 +1,4 @@
+import { ConflictAppException } from '../../../common/exceptions/conflict-app.exception';
 import type { PhaseAssign, PhaseJobResult } from '../../common/phase-jobs';
 import type { ReviewDecision, HandoffRecordFile, ThreadMockRef } from '@nathapp/fleet-protocol';
 import type { ChatThreadKind } from '../../common/thread-jobs';
@@ -146,6 +147,13 @@ export function agentResultOf(value: unknown): AgentJobResult | null {
 export class DuplicateActiveJobError extends Error {
   constructor() {
     super('an active job already exists for this repo and feature');
+  }
+}
+
+/** Missions: the phase already has its job (`FleetJob.missionPhaseId` is unique). */
+export class DuplicatePhaseJobError extends ConflictAppException {
+  constructor() {
+    super({}, 'fleet.phaseJobExists');
   }
 }
 
@@ -537,9 +545,11 @@ export interface IFleetJobRepository {
    * names any repository the project holds, not only the ones the bounded mirror listing carries.
    */
   findProjectRepoByName(projectId: string, owner: string, name: string): Promise<FleetRepoRef | null>;
-  /** @throws DuplicateActiveJobError */
+  /** @throws DuplicateActiveJobError, DuplicatePhaseJobError */
   createJob(data: NewFleetJob): Promise<FleetJobRecord>;
   findActiveJobId(repoId: string, feature: string): Promise<string | null>;
+  /** Missions: whether the phase already has its job. */
+  hasPhaseJob(missionPhaseId: string): Promise<boolean>;
   /** Oldest REVIEW job for this PR feature created within the inclusive claim-dispatch window. */
   findReviewJobIdBetween(repoId: string, prNumber: number, from: Date, to: Date): Promise<string | null>;
   /** Lock a thread row and return whether it has no active jobs; call inside the dispatch transaction. */

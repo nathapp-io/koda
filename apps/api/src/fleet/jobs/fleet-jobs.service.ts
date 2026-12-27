@@ -31,7 +31,7 @@ import { JobTransitionsService, SYSTEM_ACTOR, type TransitionActorRef } from './
 import { RunnerNotifier } from './runner-notifier';
 import { lacksBuiltinExplore, PERMANENT_MISFITS, toPlacementJob } from './placement-rules';
 import { PlacementService } from './placement.service';
-import { DuplicateActiveJobError, FLEET_JOB_REPOSITORY, FleetJobFilters, FleetJobRecord, IFleetJobRepository } from './domain/fleet-job.domain';
+import { DuplicateActiveJobError, DuplicatePhaseJobError, FLEET_JOB_REPOSITORY, FleetJobFilters, FleetJobRecord, IFleetJobRepository } from './domain/fleet-job.domain';
 import { FleetApprovalAskStore } from '../approvals/fleet-approval-ask.store';
 import { DispatchFleetJobDto } from './dto/dispatch-fleet-job.dto';
 import { DispatchResultDto, FleetJobDto } from './dto/fleet-job.dto';
@@ -200,6 +200,9 @@ export class FleetJobsService {
     } catch (error) {
       if (!(error instanceof DuplicateActiveJobError)) throw error;
       // The failed insert aborted that transaction; look the winner up outside it.
+      // Missions: a second dispatch of one phase collides with the active feature too, and PostgreSQL names only one
+      // of the two indexes, so the phase is asked for itself.
+      if (opts.phase && await this.repo.hasPhaseJob(opts.phase.phaseId)) throw new DuplicatePhaseJobError();
       const activeJobId = await this.repo.findActiveJobId(repo.id, input.feature);
       throw new ConflictAppException({ activeJobId: activeJobId ?? 'unknown' }, 'fleet.jobs');
     }

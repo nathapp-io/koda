@@ -293,6 +293,9 @@ export class SyncService {
           gitTokenErrors.push({ jobId: job.id, reason: 'job_not_active', ...(req.repoId !== undefined ? { repoId: req.repoId } : {}) });
         } else if (!enabled) {
           gitTokenErrors.push({ jobId: job.id, reason: RUNNER_DISABLED_REASON, ...(req.repoId !== undefined ? { repoId: req.repoId } : {}) });
+        } else if (job.command === FleetJobKind.PHASE && req.push === true && job.cancelRequestedAt) {
+          // Missions: a phase that was asked to stop may still read, and may no longer push.
+          gitTokenErrors.push({ jobId: job.id, reason: 'job_cancelled', ...(req.repoId !== undefined ? { repoId: req.repoId } : {}) });
         } else {
           const scope = job.command === 'THREAD' ? await this.repo.findThreadTokenScope(job.id) : null;
           if (req.repoId !== undefined) {

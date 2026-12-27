@@ -3,7 +3,7 @@ import { AbstractPrismaRepository, Paginate, PrismaService, type PrismaModelDele
 import { TRANSACTION_MANAGER, type IPageResult, type ITransactionManager } from '@nathapp/nestjs-data';
 import type { IPageOption } from '@nathapp/nestjs-common';
 import { Prisma, type ApprovalDecision, type ApprovalRequest, type FleetApprovalAsk as AskModel, type PrismaClient } from '../../generated/prisma/client';
-import { FleetJobState } from '../../common/enums';
+import { FleetJobKind, FleetJobState } from '../../common/enums';
 import { budgetReason } from '../budgets/budget-rules';
 import type { ApprovalDecisionRecord, ApprovalRequestRecord, ApprovalRequestStatus } from '../../approvals/domain/approval.domain';
 import type {
@@ -338,6 +338,8 @@ export class PrismaFleetApprovalAskRepository
     const rows = await this.db.fleetJob.findMany({
       where: {
         state: FleetJobState.CANCELLED, cancelReason: budgetReason(policyId), startedAt: null, finishedAt: { gte: since },
+        // Missions: a PHASE job is never requeued, so it is not offered.
+        command: { not: FleetJobKind.PHASE },
       },
       orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }],
       take: limit,

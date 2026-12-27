@@ -17,6 +17,7 @@ import type { ThreadVariableScope } from '../common/thread-variables';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
 import { readPublishMockSource } from '../mocks/publish-mock-source.query';
 import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
+import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { prNumberOfReviewFeature, reviewFeature } from '../common/review-jobs';
 import { prNumberFor } from '../sync/pr-attribution.service';
 import { bookkeeping } from '../../action-context/audit-coverage';
@@ -29,7 +30,7 @@ import { parsePhaseResult, phaseInputOf } from '../common/phase-jobs';
 import type { FlowStep } from '../flows/flow-steps';
 import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
-  ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
+  ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, DuplicatePhaseJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
   FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobPrAttempt, JobRuleOverrideSummary, NewFleetJob,
   ThreadAssignSource, PublishMockSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCandidate, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
@@ -360,8 +361,10 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
         },
       }));
     } catch (error) {
-      // The unique constraints a new row can hit are the active (repoId, feature) index and, for a scheduled job, the
-      // one-QUEUED-job-per-schedule index (S1b §3.1); both mean an active job already exists.
+      // A new row can hit three unique constraints. `missionPhaseId` means the phase already has its job. The active
+      // (repoId, feature) index and, for a scheduled job, the one-QUEUED-job-per-schedule index (S1b §3.1) both mean
+      // an active job already exists.
+      if (isUniqueViolation(error, 'missionPhaseId')) throw new DuplicatePhaseJobError();
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new DuplicateActiveJobError();
       // A dispatch raced the delete of its repo (FK on FleetRepo) or, for a scheduled job, of its schedule (FK on
       // JobSchedule). Both answer 404; the schedule ticker treats it as a vanished template (plan D199).
@@ -385,6 +388,10 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     const rows = await this.db.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "Project" WHERE "id" = ${projectId} AND "deletedAt" IS NULL FOR SHARE`;
     return rows.length > 0;
+  }
+
+  async hasPhaseJob(missionPhaseId: string): Promise<boolean> {
+    return (await this.db.fleetJob.count({ where: { missionPhaseId } })) > 0;
   }
 
   async findActiveJobId(repoId: string, feature: string): Promise<string | null> {
