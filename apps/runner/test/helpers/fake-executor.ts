@@ -218,8 +218,11 @@ export class FakeExecutor implements JobExecutor {
 
   leftovers: LeftoverOutcome = { ok: true, ended: 0 };
 
+  readonly leftoverGroups: (number | null)[] = [];
+
   async endLeftovers(job: JobRow): Promise<LeftoverOutcome> {
     this.note('endLeftovers', job);
+    this.leftoverGroups.push(job.pgid);
     return this.leftovers;
   }
 
@@ -248,6 +251,7 @@ export class FakeExecutor implements JobExecutor {
   }
 
   async recordGateExit(_job: JobRow, exit: GateExit): Promise<void> {
+    this.calls.push(`recordGateExit:${_job.jobId}`);
     this.gateExits.push(exit);
   }
 

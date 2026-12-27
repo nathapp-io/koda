@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { StateEventPayload } from '@nathapp/fleet-protocol';
+import { PhaseStepError } from '../executor/phase-job/gate-step';
 import { Journal } from '../journal/journal';
 import { createMemoryLogger } from '../logger';
 import { assignFor } from '../../test/helpers/assign';
@@ -37,7 +38,7 @@ async function build(status = 'completed', tuning: Partial<JobRunTuning> = {}) {
   const lastState = () => events().filter((event) => event.type === 'state').at(-1)?.payload as StateEventPayload | undefined;
   const warnings = () => events().filter((event) => event.type === 'lifecycle').map((event) => (event.payload as { message: string }).message);
   const steps = () => ex.calls.map((call) => call.split(':')[0]).filter((name) => ['spawn', 'reap', 'endLeftovers', 'spawnGateStep', 'collectBundle'].includes(name ?? ''));
-  return { journal, ex, time, run: new JobRun(deps, 'j1', 1), row, lastState, warnings, steps };
+  return { journal, ex, time, deps, run: new JobRun(deps, 'j1', 1), row, lastState, warnings, steps };
 }
 type Built = Awaited<ReturnType<typeof build>>;
 
@@ -51,7 +52,7 @@ describe('PHASE after the agent', () => {
   test('ends the leftovers, then starts the gates and journals their process', async () => {
     const b = await build();
     await b.run.start('prepare');
-    expect(b.steps()).toEqual(['spawn', 'reap', 'endLeftovers', 'spawnGateStep', 'reap', 'collectBundle']);
+    expect(b.steps()).toEqual(['spawn', 'reap', 'endLeftovers', 'spawnGateStep', 'reap', 'endLeftovers', 'reap', 'collectBundle']);
     expect(b.row()).toMatchObject({ pid: GATES.pid, pgid: GATES.pgid, state: 'COMPLETED' });
     expect(b.ex.gateExits).toEqual([{ exitCode: null, timedOut: false }]);
   });
@@ -149,8 +150,7 @@ describe('PHASE after a daemon restart', () => {
     adopted(b, GATES.pid);
     b.ex.gateStarted = true;
     await b.run.start('watch');
-    expect(b.steps()).toEqual(['reap', 'collectBundle']);
-    expect(b.ex.calls).not.toContain('endLeftovers:j1');
+    expect(b.steps()).toEqual(['reap', 'endLeftovers', 'reap', 'collectBundle']);
     expect(b.ex.gateExits).toEqual([{ exitCode: null, timedOut: false }]);
     expect(b.lastState()?.to).toBe('COMPLETED');
   });
@@ -159,7 +159,7 @@ describe('PHASE after a daemon restart', () => {
     const b = await build();
     b.journal.updateJob('j1', 1, { state: 'RUNNING', pid: AGENT_PGID, pgid: AGENT_PGID });
     await b.run.start('finish');
-    expect(b.steps()).toEqual(['reap', 'endLeftovers', 'spawnGateStep', 'reap', 'collectBundle']);
+    expect(b.steps()).toEqual(['reap', 'endLeftovers', 'spawnGateStep', 'reap', 'endLeftovers', 'reap', 'collectBundle']);
   });
 
   test('a job already uploading runs nothing again', async () => {
@@ -167,5 +167,87 @@ describe('PHASE after a daemon restart', () => {
     b.journal.updateJob('j1', 1, { state: 'UPLOADING', pid: GATES.pid, pgid: GATES.pgid });
     await b.run.start('finish');
     expect(b.steps()).toEqual(['collectBundle']);
+  });
+});
+
+describe('PHASE and a recycled process group', () => {
+  test.each(['finish', 'watch'] as const)('%s: a group another process now holds is neither passed on nor signalled', async (from) => {
+    const b = await build();
+    adopted(b, AGENT_PGID);
+    b.ex.procMatches = false;
+    b.ex.onTick = () => { if (b.ex.gateStarted) b.ex.alive = false; };
+    await b.run.start(from);
+    expect(b.ex.leftoverGroups[0]).toBeNull();
+    expect(b.ex.killed).toEqual([]);
+    expect(b.steps()).toContain('spawnGateStep');
+  });
+
+  test('a group nobody holds any more is passed on', async () => {
+    const b = await build();
+    await b.run.start('prepare');
+    expect(b.ex.leftoverGroups).toEqual([AGENT_PGID, GATES.pgid]);
+  });
+});
+
+describe('PHASE after the gates', () => {
+  const AFTER = ['spawnGateStep', 'reap', 'endLeftovers'];
+  const afterGates = (b: Built) => b.steps().slice(b.steps().indexOf('spawnGateStep'), b.steps().indexOf('spawnGateStep') + 3);
+
+  test.each([0, 2])('gates that exit %s: the exit is recorded, then reap and the leftovers', async (code) => {
+    const b = await build();
+    b.ex.gateStep = { kind: 'started', handle: { ...GATES, exited: Promise.resolve(code) } };
+    await b.run.start('prepare');
+    expect(afterGates(b)).toEqual(AFTER);
+    expect(b.ex.calls.indexOf('recordGateExit:j1')).toBeLessThan(b.ex.calls.lastIndexOf('endLeftovers:j1'));
+  });
+
+  test('after a cancel', async () => {
+    const b = await build();
+    b.ex.onTick = () => { if (b.ex.gateStarted) b.run.requestCancel(); else b.ex.alive = false; };
+    await b.run.start('prepare');
+    expect(afterGates(b)).toEqual(AFTER);
+    expect(b.lastState()?.to).toBe('CANCELLED');
+  });
+
+  test('after the time limit', async () => {
+    const b = await build('completed', { gateTimeoutMs: 10_000 });
+    b.ex.onTick = () => { if (!b.ex.gateStarted) b.ex.alive = false; };
+    await b.run.start('prepare');
+    expect(afterGates(b)).toEqual(AFTER);
+  });
+
+  test.each(['watch', 'finish'] as const)('adopted after a restart (%s)', async (from) => {
+    const b = await build();
+    adopted(b, GATES.pid);
+    b.ex.gateStarted = true;
+    if (from === 'finish') b.ex.alive = false;
+    await b.run.start(from);
+    expect(b.ex.calls).toContain('endLeftovers:j1');
+    expect(b.lastState()?.to).toBe('COMPLETED');
+  });
+
+  test.each([false, true])('leftovers that stay fail the job (cancelled: %s)', async (cancel) => {
+    const b = await build();
+    b.ex.onTick = () => {
+      if (!b.ex.gateStarted) { b.ex.alive = false; return; }
+      b.ex.leftovers = { ok: false, reason: 'leftover processes: still running' };
+      if (cancel) b.run.requestCancel(); else b.ex.alive = false;
+    };
+    await b.run.start('prepare');
+    expect(b.lastState()).toEqual({ to: 'FAILED', reason: 'leftover processes: still running' });
+  });
+
+  test('an abandoned PHASE ends its leftovers too', async () => {
+    const b = await build();
+    adopted(b, GATES.pid);
+    await b.run.abandon();
+    expect(b.ex.calls).toContain('endLeftovers:j1');
+  });
+
+  test.each(['git settings changed', 'provider socket: still open'])('%s is the reason as it is', async (reason) => {
+    const b = await build();
+    b.ex.gateStepError = new PhaseStepError(reason);
+    await b.run.start('prepare');
+    expect(b.lastState()).toEqual({ to: 'FAILED', reason });
   });
 });

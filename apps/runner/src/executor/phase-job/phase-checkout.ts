@@ -2,6 +2,7 @@ import type { AssignPayload } from '@nathapp/fleet-protocol';
 import { validateBranchName } from '../branch';
 import { GitError, type Git } from '../git';
 import { resolveRef } from '../refs';
+import { removeUntrackedProtected } from './protected-paths';
 
 export type PhaseCheckout =
   | { ok: true; startSha: string; defaultSha: string; mergeConflict: boolean }
@@ -61,6 +62,8 @@ export async function preparePhaseCheckout(input: PhaseCheckoutInput): Promise<P
   await git.ok(['checkout', '--no-track', '-B', branch, pushed ? origin : base.sha], { cwd: repoDir });
   // What the previous HEAD ignored is untracked here, and the agent would commit it. No `-x`, as in cleanWorkspace.
   await git.ok(['clean', '-ffd'], { cwd: repoDir });
+  // An ignored file that a protected pattern matches would be read by the gates and reported as the agent's.
+  await removeUntrackedProtected({ git, repoDir, patterns: assign.phase?.protectedPaths ?? [] });
   const mergeConflict = await mergeDefault(input, branch, base.sha);
   return { ok: true, startSha: await head(git, repoDir), defaultSha: base.sha, mergeConflict };
 }

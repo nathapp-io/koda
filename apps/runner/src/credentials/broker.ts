@@ -439,7 +439,9 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     this.deps.providerKeys?.drop(job.jobId, job.leaseEpoch);
     this.deps.jobVariables?.drop(job.jobId, job.leaseEpoch);
     this.deps.maskedValues?.drop(job.jobId, job.leaseEpoch);
-    if (pending) await closeQuietly(pending);
+    // A socket that never listened is closed already; one that cannot be closed is the caller's to know.
+    const server = await pending?.catch(() => null);
+    await server?.close();
   }
 
   /** D90: daemon stop or crash. The sockets go; the tokens stay wanted and the shims stay, for a readopt. */

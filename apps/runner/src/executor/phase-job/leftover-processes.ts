@@ -27,10 +27,13 @@ export const LEFTOVER_GRACE_MS = 5_000;
 const KILL_WAIT_MS = 2_000;
 const POLL_MS = 100;
 
-async function output(argv: readonly string[], env: Record<string, string>): Promise<{ code: number; text: string }> {
-  const proc = Bun.spawn([...argv], { cwd: '/', env: { ...process.env, ...env }, stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: 30_000, killSignal: 'SIGKILL' });
+/** Throws when the command was ended by its time limit: what it printed by then is not a listing. */
+export async function commandOutput(argv: readonly string[], env: Record<string, string>, timeoutMs = 30_000): Promise<{ code: number; text: string }> {
+  const proc = Bun.spawn([...argv], { cwd: '/', env: { ...process.env, ...env }, stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: timeoutMs, killSignal: 'SIGKILL' });
   const text = await new Response(proc.stdout).text();
-  return { code: await proc.exited, text };
+  const code = await proc.exited;
+  if (proc.signalCode !== null) throw new Error(`${argv[0]} timed out or was killed`);
+  return { code, text };
 }
 
 /** `/proc/<pid>/cwd`; a process that ended, or one that hides it, has none. */
@@ -50,7 +53,7 @@ async function procCwds(): Promise<Map<number, string>> {
 
 /** macOS has no `/proc`. lsof escapes every non-ASCII byte unless the character type is UTF-8. */
 async function lsofCwds(): Promise<Map<number, string>> {
-  const { text } = await output(['lsof', '-a', '-u', String(process.getuid?.()), '-d', 'cwd', '-Fpn'], { LC_ALL: '', LC_CTYPE: 'UTF-8' });
+  const { text } = await commandOutput(['lsof', '-a', '-u', String(process.getuid?.()), '-d', 'cwd', '-Fpn'], { LC_ALL: '', LC_CTYPE: 'UTF-8' });
   const cwds = new Map<number, string>();
   let pid = 0;
   for (const line of text.split('\n')) {
@@ -64,7 +67,7 @@ async function listProcesses(): Promise<ProcessEntry[]> {
   const cwds = await (process.platform === 'linux' ? procCwds() : lsofCwds());
   // lsof exits 1 for a warning too, so the proof of a listing is that it holds this process.
   if (!cwds.has(process.pid)) throw new Error('working directories not listed');
-  const ps = await output(['ps', '-A', '-o', 'pid=,ppid=,pgid=,uid=,stat='], { LC_ALL: 'C' });
+  const ps = await commandOutput(['ps', '-A', '-o', 'pid=,ppid=,pgid=,uid=,stat='], { LC_ALL: 'C' });
   if (ps.code !== 0) throw new Error(`ps exited ${ps.code}`);
   return ps.text.split('\n').filter((line) => line.trim() !== '').map((line) => {
     const [pid, ppid, pgid, uid, state] = line.trim().split(/\s+/);
@@ -118,19 +121,21 @@ export async function endLeftovers(input: { repoDir: string; pgid: number | null
     for (const [name, waitMs] of [['SIGTERM', graceMs], ['SIGKILL', killWaitMs]] as const) {
       const sent = new Set<number>();
       const deadline = Date.now() + waitMs;
-      for (;;) {
+      // One empty listing can miss a process that was between fork and exec, so it takes two.
+      for (let empty = 0; ;) {
         const found = leftovers(await list(), target);
-        if (found.length === 0) return { ok: true, ended: ended.size };
+        empty = found.length === 0 ? empty + 1 : 0;
+        if (empty === 2) return { ok: true, ended: ended.size };
         for (const pid of found.filter((candidate) => !sent.has(candidate))) {
           signal(pid, name);
           sent.add(pid);
           ended.add(pid);
         }
-        if (Date.now() >= deadline) break;
+        if (found.length > 0 && Date.now() >= deadline) break;
         await systemSleep(POLL_MS);
       }
     }
-    return leftovers(await list(), target).length === 0 ? { ok: true, ended: ended.size } : { ok: false, reason: 'leftover processes: still running' };
+    return { ok: false, reason: 'leftover processes: still running' };
   } catch {
     return { ok: false, reason: 'leftover processes: check failed' };
   }

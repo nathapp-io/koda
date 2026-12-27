@@ -5,8 +5,7 @@ import { CANCELLED_REASON } from '../credentials/broker';
 import { errorMessage } from '../errors';
 import { readDiagnosticTail, sanitizeDiagnostic } from '../diagnostics';
 import { fitConfigResult } from '../executor/config-job/result-fit';
-import { fitAgentResult, readAgentResult } from '../executor/agent-job/agent-result';
-import { GATE_TIMEOUT_MS } from '../executor/phase-job/gates';
+import { agentRunVerdict } from '../executor/phase-job/agent-run-verdict';
 import { GateWatch } from '../executor/phase-job/gate-watch';
 import type { ConfigJobRun, JobExecutor, JobWatcher, SpawnHandle, SpawnOptions } from '../executor/job-executor';
 import { wipPushValue, type ProgressPushOutcome } from '../executor/progress-push';
@@ -43,7 +42,6 @@ export interface JobRunTuning {
   readonly configJobTimeoutMs?: number;
   /** S3 §3, D483: how often a RUNNING config job stamps `heartbeatAt`. */
   readonly configHeartbeatMs?: number;
-  /** Missions: the hard limit of a PHASE's gate process. */
   readonly gateTimeoutMs?: number;
 }
 
@@ -99,10 +97,14 @@ export class JobRun {
   private fixChainAttempted = false;
   private fixSpawnFailure: string | undefined;
   private spawnedHere = false;
-  private readonly gates = new GateWatch();
+  private readonly gates: GateWatch;
 
   constructor(private readonly deps: JobRunDeps, readonly jobId: string, readonly leaseEpoch: number) {
     this.events = new JobEvents(deps.journal, jobId, leaseEpoch, deps.log);
+    this.gates = new GateWatch({
+      executor: deps.executor, nowMs: () => deps.now().getTime(), warn: (message) => { if (!this.halted) this.events.lifecycle('warn', message); },
+      isStopped: () => this.spawnStopped(), isHalted: () => this.halted, spawnOptions: () => this.spawnOptions(),
+    });
   }
 
   private row(): JobRow | null {
@@ -159,8 +161,7 @@ export class JobRun {
       await this.resumeCredentials();
       await this.resumeApprovals();
     }
-    // A PHASE whose agent ended while no daemon ran still owes its gates.
-    if (from !== 'finish' || (this.mustRow().state === 'RUNNING' && await this.chainGateStep(this.mustRow()))) await this.watchUntilExit();
+    if (from !== 'finish' || (this.mustRow().state === 'RUNNING' && await this.chainGateStep(this.mustRow()))) await this.watchUntilExit();   // a PHASE may still owe its gates
     if (this.halted) return;
     await this.finish();
   }
@@ -276,6 +277,7 @@ export class JobRun {
         return;
       }
       await this.deps.executor.reap(row, new Date(row.createdAt));
+      await this.gates.sweep(row);
       await this.deps.executor.cleanup(row);
     } catch (error) {
       this.deps.log.warn('abandon cleanup failed', { jobId: this.jobId, error: errorMessage(error) });
@@ -456,36 +458,21 @@ export class JobRun {
       this.fixSpawnFailure = errorMessage(error);
       return false;
     }
-    this.watchNext(handle);
-    return true;
+    return this.watchNext(handle);
   }
 
-  /** Missions §4 steps 4-6: the process that ended was a PHASE's agent, and its gates are the next one to watch. */
   private async chainGateStep(row: JobRow): Promise<boolean> {
-    if (this.halted) return false;
-    const handle = await this.gates.next(row, {
-      executor: this.deps.executor, isStopped: () => this.spawnStopped(), isHalted: () => this.halted,
-      spawnOptions: this.spawnOptions(), warn: (message) => { if (!this.halted) this.events.lifecycle('warn', message); },
-      nowMs: () => this.deps.now().getTime(),
-    });
-    if (handle === null) return false;
-    this.watchNext(handle);
-    return true;
+    return !this.halted && this.watchNext(await this.gates.next(row));
   }
 
-  /** A job's next process: journalled first, then told of a cancel that landed while it was starting. */
-  private watchNext(handle: SpawnHandle): void {
+  private watchNext(handle: SpawnHandle | null): boolean {
+    if (handle === null) return false;
     // Ownership must be durable BEFORE observing a halt/cancel that landed during spawn.
     this.deps.journal.updateJob(this.jobId, this.leaseEpoch, { pid: handle.pid, pgid: handle.pgid });
     this.cancelSentAtMs = null;
     this.sigkilled = false;
     if (!this.halted && this.cancelRequested()) this.sendTerm(this.mustRow());
-  }
-
-  private endExpiredGates(row: JobRow): void {
-    if (!this.gates.expired(this.deps.now().getTime(), this.deps.tuning.gateTimeoutMs ?? GATE_TIMEOUT_MS)) return;
-    this.events.lifecycle('warn', 'gates timed out');
-    this.sendTerm(row);
+    return true;
   }
 
   private async watchUntilExit(): Promise<void> {
@@ -501,14 +488,13 @@ export class JobRun {
       onRunIds: (ids) => { this.deps.journal.updateJob(this.jobId, this.leaseEpoch, { naxRunId: ids.naxRunId, logPath: ids.logPath }); },
     });
     if (start.cancelRequestedAt !== null && start.state === 'RUNNING' && this.spawnedHere) this.sendTerm(start);
-    await this.gates.adopt(this.deps.executor, start);
+    await this.gates.adopt(start);
     for (;;) {
       await this.tick(watcher, false);
       if (this.halted) return;
       const row = this.mustRow();
       const alive = row.pid !== null && this.deps.executor.isAlive(row.pid);
-      const own = this.spawnedHere || this.gates.spawned;
-      const identity = alive && !own ? await this.deps.executor.processIdentity(row) : 'ours';
+      const identity = alive && !this.spawnedHere && !this.gates.spawned ? await this.deps.executor.processIdentity(row) : 'ours';
       // A halt (abandon, daemon stop) that lands while the probe is in flight must win: the stop contract says a
       // halted run signals nothing, so it is re-read before the journal and before any SIGTERM/SIGKILL.
       if (this.halted) return;
@@ -520,7 +506,7 @@ export class JobRun {
       }
       if (this.spawnedHere || identity === 'ours') {
         if (!this.spawnedHere && this.cancelRequested()) this.sendTerm(row);
-        this.endExpiredGates(row);
+        if (this.gates.expired(this.deps.tuning.gateTimeoutMs)) this.sendTerm(row);
         this.escalateKill(row);
       }
       await this.deps.sleep(this.deps.tuning.statusPollMs);
@@ -537,28 +523,7 @@ export class JobRun {
       const costSpentUsd = await this.deps.executor.readPlanCost(row);
       return { verdict: planVerdict({ cancelRequested: cancelled, check }), snapshot: costSpentUsd === undefined ? {} : { costSpentUsd }, workflow: undefined };
     }
-    // Missions: a PHASE ends as its agent run did; it has no phase result yet.
-    if (row.command === 'AGENT' || row.command === 'PHASE') {
-      const failure = cancelled ? undefined : this.gates.failure;
-      const read = await readAgentResult(row.jobDir);
-      if (read.ok) {
-        const agentResult = fitAgentResult(read.result);
-        const snapshot: SnapshotEventPayload = {
-          agentResult,
-          ...(agentResult.costUsd !== undefined ? { costSpentUsd: agentResult.costUsd } : {}),
-        };
-        if (cancelled) return { verdict: { state: 'CANCELLED', reason: null }, snapshot, workflow: undefined };
-        if (failure !== undefined) return { verdict: { state: 'FAILED', reason: failure }, snapshot, workflow: undefined };
-        if (agentResult.status === 'completed') return { verdict: { state: 'COMPLETED', reason: null }, snapshot, workflow: undefined };
-        return { verdict: { state: 'FAILED', reason: `agent ${agentResult.status}` }, snapshot, workflow: undefined };
-      }
-      return {
-        verdict: cancelled
-          ? { state: 'CANCELLED', reason: null }
-          : { state: 'FAILED', reason: failure ?? `agent result unreadable${read.stderrLine ? `: ${read.stderrLine}` : ''}` },
-        snapshot: {}, workflow: undefined,
-      };
-    }
+    if (row.command === 'AGENT' || row.command === 'PHASE') return agentRunVerdict(row.jobDir, cancelled, this.gates.failure);
     if (row.command === 'REVIEW') {
       const costSpentUsd = await this.deps.executor.readPlanCost(row);
       if (cancelled) {
@@ -836,7 +801,7 @@ export class JobRun {
         await killIfOurs(this.deps.executor, row, this.deps.log);
         // BUG-4: when the run never spawned (pid is null), a stale `.nax-pids` from a previous attempt at this
         // jobDir would still be inside `since = createdAt`, so reap could SIGKILL someone else's pid. Skip it.
-        if (row.pid !== null) await this.reapQuietly(row);
+        if (row.pid !== null) await this.reapQuietly(row).then(() => this.gates.sweep(row));
       }
       // Plan D327: no bundle follows a runner error, so whatever nax wrote must reach the server now.
       if (this.events.currentState() === 'RUNNING') {

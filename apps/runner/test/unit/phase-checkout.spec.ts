@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, stat, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AssignPayload, PhaseAssign } from '@nathapp/fleet-protocol';
 import { createGit } from '../../src/executor/git';
@@ -159,5 +159,39 @@ describe('preparePhaseCheckout', () => {
     const input = assign();
     const result = await preparePhaseCheckout({ git: g, repoDir, assign: { ...input, repo: { ...input.repo, defaultBranch: 'trunk' } } });
     expect(result).toEqual({ ok: false, reason: 'checkout: ref not found' });
+  });
+});
+
+describe('preparePhaseCheckout and ignored files', () => {
+  const PATTERNS = ['.nax/mono/**/config.json', '.github/workflows/**'];
+  const exists = (path: string) => stat(path).then(() => true, () => false);
+
+  test('removes what an earlier job left that a protected pattern matches, or leads to one, and nothing else', async () => {
+    const { repoDir } = await setup({ files: { '.gitignore': '.nax/mono\n.github/\nbuild/\n' } });
+    await Bun.write(join(repoDir, '.nax/mono/api/Config.json'), '{}');
+    await Bun.write(join(repoDir, '.nax/mono/api/cache.bin'), 'x');
+    await Bun.write(join(repoDir, '.github/workflows/left.yml'), 'x');
+    await Bun.write(join(repoDir, 'build/out.js'), 'x');
+    okOf(await run(repoDir, { protectedPaths: PATTERNS }));
+    expect(await exists(join(repoDir, '.nax/mono/api/Config.json'))).toBe(false);
+    expect(await exists(join(repoDir, '.github/workflows/left.yml'))).toBe(false);
+    expect(await exists(join(repoDir, '.nax/mono/api/cache.bin'))).toBe(true);
+    expect(await exists(join(repoDir, 'build/out.js'))).toBe(true);
+  });
+
+  test('removes an ignored link on the way to a pattern, not what it points at', async () => {
+    const { repoDir } = await setup({ files: { '.gitignore': '.nax/mono\n', 'kept/a.txt': 'a\n' } });
+    await mkdir(join(repoDir, '.nax'), { recursive: true });
+    await symlink('../kept', join(repoDir, '.nax/mono'));
+    okOf(await run(repoDir, { protectedPaths: PATTERNS }));
+    expect(await exists(join(repoDir, '.nax/mono'))).toBe(false);
+    expect(await exists(join(repoDir, 'kept/a.txt'))).toBe(true);
+  });
+
+  test('no patterns, nothing ignored is removed', async () => {
+    const { repoDir } = await setup({ files: { '.gitignore': 'build/\n' } });
+    await Bun.write(join(repoDir, 'build/out.js'), 'x');
+    okOf(await run(repoDir));
+    expect(await exists(join(repoDir, 'build/out.js'))).toBe(true);
   });
 });

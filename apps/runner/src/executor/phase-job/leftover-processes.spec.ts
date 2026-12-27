@@ -6,7 +6,7 @@ import { isNaxSandboxed } from '../../../test/helpers/test-environment';
 import { makeTempDirs } from '../../../test/helpers/tmp';
 import { waitFor } from '../../../test/helpers/wait';
 import { isProcessAlive } from '../nax-process';
-import { endLeftovers, type ProcessEntry } from './leftover-processes';
+import { commandOutput, endLeftovers, type ProcessEntry } from './leftover-processes';
 
 const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
@@ -131,5 +131,25 @@ describe('endLeftovers with an injected listing', () => {
     const { base } = await folders();
     expect(await endLeftovers({ repoDir: join(base, 'gone'), pgid: null, selfPid: process.pid }, { list: async () => [] }))
       .toEqual({ ok: false, reason: 'leftover processes: check failed' });
+  });
+});
+
+describe('endLeftovers and a listing that misses', () => {
+  const uid = process.getuid?.() ?? 0;
+
+  test('one empty listing is not enough', async () => {
+    const { repo } = await folders();
+    const found: ProcessEntry = { pid: 900, ppid: 1, pgid: 900, uid, stat: 'S', cwd: repo };
+    const answers: ProcessEntry[][] = [[], [found], [], []];
+    const signals: number[] = [];
+    let listed = 0;
+    const list = async () => answers[listed++] ?? [];
+    expect(await endLeftovers({ repoDir: repo, pgid: null, selfPid: 600 }, { list, signal: (pid) => { signals.push(pid); } })).toEqual({ ok: true, ended: 1 });
+    expect(signals).toEqual([900]);
+    expect(listed).toBe(4);
+  });
+
+  test('a command that its time limit ended has not answered', async () => {
+    await expect(commandOutput(['sleep', '5'], {}, 50)).rejects.toThrow('timed out');
   });
 });

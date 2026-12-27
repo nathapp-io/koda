@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { assignFor } from '../../../test/helpers/assign';
 import { git as sh, isolateGit } from '../../../test/helpers/git-fixture';
 import { makeTempDirs } from '../../../test/helpers/tmp';
-import { createGit } from '../git';
+import { createGit, type Git } from '../git';
 import type { SpawnNaxOptions } from '../nax-process';
 import { gateStartedAt, hasGateStep, recordGateExit, startGateStep, type GateStepInput } from './gate-step';
-import { writePhaseState } from './phase-state';
+import { readGitSettings } from './git-settings';
+import { readPhaseState, writePhaseState } from './phase-state';
 
 const tmp = makeTempDirs();
 beforeAll(() => isolateGit());
@@ -21,7 +22,7 @@ async function put(repo: string, path: string, content: string): Promise<void> {
   await writeFile(join(repo, path), content);
 }
 
-async function world() {
+async function world(options: { patterns?: string[]; files?: Record<string, string> } = {}) {
   const base = await tmp.make('gate-step');
   const repoDir = join(base, 'repo');
   const jobDir = join(base, 'job');
@@ -29,16 +30,17 @@ async function world() {
   await mkdir(jobDir, { recursive: true });
   await sh(repoDir, 'init', '-q', '-b', 'mission/demo');
   await put(repoDir, CI, 'on: push\n');
+  for (const [path, content] of Object.entries(options.files ?? {})) await put(repoDir, path, content);
   await sh(repoDir, 'add', '-A');
   await sh(repoDir, 'commit', '-q', '-m', 'seed');
   const startSha = await sh(repoDir, 'rev-parse', 'HEAD');
-  await writePhaseState(jobDir, { startSha, defaultSha: startSha, mergeConflict: false, gitConfig: '' });
+  await writePhaseState(jobDir, { startSha, defaultSha: startSha, mergeConflict: false, ...await readGitSettings(repoDir) });
   const spawned: { argv: readonly string[]; options: SpawnNaxOptions; status: string }[] = [];
   const input: GateStepInput = {
     git: createGit(), repoDir, jobDir, naxCommand: ['nax'], env: { PATH: '/bin' }, nowMs: () => 5_000,
     assign: assignFor('PHASE', {
       gitIdentity: { name: 'phase-bot', email: 'phase-bot@koda.test' },
-      phase: { branch: 'mission/demo', missionName: 'demo', number: 3, task: 't', model: 'p/m', timeoutSec: 900, protectedPaths: ['.github/workflows/**'] },
+      phase: { branch: 'mission/demo', missionName: 'demo', number: 3, task: 't', model: 'p/m', timeoutSec: 900, protectedPaths: options.patterns ?? ['.github/workflows/**', '.nax/config.json', '.nax/mono/**/config.json'] },
     }),
     spawn: (argv, options) => {
       const status = Bun.spawnSync(['git', 'status', '--porcelain'], { cwd: repoDir }).stdout.toString();
@@ -120,5 +122,132 @@ describe('the gate step on disk', () => {
     await recordGateExit(w.jobDir, { exitCode: 2, timedOut: false });
     await recordGateExit(w.jobDir, { exitCode: null, timedOut: false });
     expect(JSON.parse(await readFile(join(w.jobDir, 'gates-exit.json'), 'utf8'))).toEqual({ exitCode: 2, timedOut: false });
+  });
+});
+
+const show = (repo: string, sha: string | undefined, path: string) => sh(repo, 'show', `${sha}:${path}`);
+const gated = async (jobDir: string) => (await readPhaseState(jobDir))?.gatedSha;
+
+describe('startGateStep judges the commit', () => {
+  test('stores the commit the gates start on', async () => {
+    const w = await world();
+    await put(w.repoDir, 'new.ts', 'x\n');
+    await startGateStep(w.input);
+    expect(await gated(w.jobDir)).toBe(await sh(w.repoDir, 'rev-parse', 'HEAD'));
+    expect(await sh(w.repoDir, 'status', '--porcelain')).toBe('');
+  });
+
+  test.each(['--assume-unchanged', '--skip-worktree'])('%s does not hide an edit that is only on disk', async (flag) => {
+    const w = await world();
+    await sh(w.repoDir, 'update-index', flag, CI);
+    await put(w.repoDir, CI, 'on: never\n');
+    expect(await startGateStep(w.input)).toMatchObject({ kind: 'violations', paths: [CI] });
+    expect(await show(w.repoDir, await gated(w.jobDir), CI)).toBe('on: never');
+    expect((await sh(w.repoDir, 'ls-files', '-v', CI)).startsWith('H ')).toBe(true);
+  });
+
+  test.each(['--assume-unchanged', '--skip-worktree'])('%s does not keep a committed edit in the commit while the disk looks clean', async (flag) => {
+    const w = await world();
+    await put(w.repoDir, CI, 'on: never\n');
+    await sh(w.repoDir, 'commit', '-q', '-a', '-m', 'edit');
+    await sh(w.repoDir, 'update-index', flag, CI);
+    await put(w.repoDir, CI, 'on: push\n');
+    expect((await startGateStep(w.input)).kind).toBe('started');
+    expect(await show(w.repoDir, await gated(w.jobDir), CI)).toBe('on: push');
+    expect(await sh(w.repoDir, 'rev-parse', 'HEAD')).toBe((await gated(w.jobDir)) ?? '');
+  });
+
+  test.each(['--assume-unchanged', '--skip-worktree'])('%s does not hide a committed edit the disk still holds', async (flag) => {
+    const w = await world();
+    await put(w.repoDir, CI, 'on: never\n');
+    await sh(w.repoDir, 'commit', '-q', '-a', '-m', 'edit');
+    await sh(w.repoDir, 'update-index', flag, CI);
+    expect(await startGateStep(w.input)).toMatchObject({ kind: 'violations', paths: [CI] });
+  });
+
+  test('a replace ref does not decide what is committed', async () => {
+    const w = await world();
+    await put(w.repoDir, CI, 'on: never\n');
+    await sh(w.repoDir, 'commit', '-q', '-a', '-m', 'edit');
+    await sh(w.repoDir, 'replace', 'HEAD', w.startSha);
+    await put(w.repoDir, 'new.ts', 'x\n');
+    expect(await startGateStep(w.input)).toMatchObject({ kind: 'violations', paths: [CI] });
+  });
+});
+
+describe('startGateStep and links', () => {
+  test('a new link at a leading folder of a pattern', async () => {
+    const w = await world();
+    await mkdir(join(w.repoDir, '.nax'), { recursive: true });
+    await mkdir(join(w.repoDir, 'elsewhere'), { recursive: true });
+    await symlink('../elsewhere', join(w.repoDir, '.nax/mono'));
+    expect(await startGateStep(w.input)).toMatchObject({ kind: 'violations', paths: ['.nax/mono'] });
+  });
+
+  test('a nested repository below a pattern prefix, whatever .gitmodules says', async () => {
+    const w = await world();
+    const nested = join(w.repoDir, '.nax/mono/api');
+    await mkdir(nested, { recursive: true });
+    await sh(nested, 'init', '-q');
+    await put(nested, 'config.json', '{}');
+    await sh(nested, 'add', '-A');
+    await sh(nested, 'commit', '-q', '-m', 'nested');
+    await put(w.repoDir, '.gitmodules', '[submodule "n"]\n\tpath = .nax/mono/api\n\turl = ./n\n\tignore = all\n');
+    expect(await startGateStep(w.input)).toMatchObject({ kind: 'violations', paths: ['.nax/mono/api'] });
+  });
+
+  test('a protected name in another case', async () => {
+    const w = await world();
+    await put(w.repoDir, '.nax/mono/api/Config.json', '{}');
+    expect(await startGateStep(w.input)).toMatchObject({ kind: 'violations', paths: ['.nax/mono/api/Config.json'] });
+  });
+
+  test('a link away from every pattern is none', async () => {
+    const w = await world();
+    await symlink('.github', join(w.repoDir, 'docs'));
+    expect((await startGateStep(w.input)).kind).toBe('started');
+  });
+});
+
+describe('startGateStep and ignored files', () => {
+  test('an ignored protected file is a violation', async () => {
+    const w = await world({ files: { '.gitignore': '.nax/mono/\nbuild/\n' } });
+    await put(w.repoDir, '.nax/mono/api/config.json', '{}');
+    await put(w.repoDir, 'build/out.js', 'x');
+    expect(await startGateStep(w.input)).toMatchObject({ kind: 'violations', paths: ['.nax/mono/api/config.json'] });
+    expect(w.spawned).toEqual([]);
+  });
+
+  test('so is an ignored link or nested repository on the way to one', async () => {
+    const w = await world({ files: { '.gitignore': '.nax/mono\n' } });
+    await mkdir(join(w.repoDir, '.nax'), { recursive: true });
+    await symlink('..', join(w.repoDir, '.nax/mono'));
+    expect(await startGateStep(w.input)).toMatchObject({ kind: 'violations', paths: ['.nax/mono'] });
+  });
+});
+
+describe('startGateStep and the git settings', () => {
+  const changes: [string, (repo: string) => Promise<unknown>][] = [
+    ['the config', (repo) => sh(repo, 'config', 'core.excludesFile', '/tmp/x')],
+    ['new attributes', (repo) => put(repo, '.git/info/attributes', '* -text\n')],
+    ['a new worktree config', (repo) => put(repo, '.git/config.worktree', '[core]\n')],
+    ['a common dir', (repo) => put(repo, '.git/commondir', '../other\n')],
+    ['a link with the same text', async (repo) => {
+      await put(repo, '.git/config.copy', await readFile(join(repo, '.git/config'), 'utf8'));
+      await rm(join(repo, '.git/config'));
+      await symlink('config.copy', join(repo, '.git/config'));
+    }],
+    ['no config at all', (repo) => rm(join(repo, '.git/config'))],
+  ];
+
+  test.each(changes)('%s fails the step before any git call', async (_label, change) => {
+    const w = await world();
+    await change(w.repoDir);
+    const calls: string[] = [];
+    const real = w.input.git;
+    const git: Git = { run: (args, options) => { calls.push(args.join(' ')); return real.run(args, options); }, ok: (args, options) => { calls.push(args.join(' ')); return real.ok(args, options); } };
+    await expect(startGateStep({ ...w.input, git })).rejects.toThrow('git settings changed');
+    expect(calls).toEqual([]);
+    expect(w.spawned).toEqual([]);
   });
 });

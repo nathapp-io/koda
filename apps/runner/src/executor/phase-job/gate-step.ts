@@ -1,4 +1,5 @@
-import { readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AssignPayload } from '@nathapp/fleet-protocol';
 import { CANCELLED_REASON } from '../../credentials/broker';
@@ -6,8 +7,9 @@ import type { Git } from '../git';
 import type { SpawnHandle } from '../job-executor';
 import type { SpawnNaxOptions } from '../nax-process';
 import { GATES_EXIT_FILE, GATES_STDERR_FILE, GATES_STDOUT_FILE, gateArgv, type GateExit } from './gates';
-import { readPhaseState } from './phase-state';
-import { protectedDiff, protectedPathViolations } from './protected-paths';
+import { GIT_SETTINGS_CHANGED, gitSettingsUnchanged } from './git-settings';
+import { readPhaseState, writePhaseState } from './phase-state';
+import { NO_REPLACE, protectedDiff, protectedPathViolations, untrackedProtected } from './protected-paths';
 
 export const VIOLATIONS_FILE = 'phase-violations.json';
 const STARTED_FILE = 'gates-started';
@@ -28,19 +30,40 @@ export interface GateStepInput {
   readonly isCancelled?: () => boolean;
 }
 
-/** So that the gates judge what is pushed: everything the agent left goes into a commit, a resolved merge included. */
-async function commitLeftover({ git, repoDir, assign }: GateStepInput, missionName: string, number: number): Promise<void> {
-  const cwd = { cwd: repoDir };
-  await git.ok(['add', '-A'], cwd);
-  const merging = (await git.run(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], cwd)).code === 0;
-  if (!merging && (await git.run(['diff', '--cached', '--quiet'], cwd)).code === 0) return;
-  const { name, email } = assign.gitIdentity;
-  const message = `chore: mission ${missionName} phase ${number}, left uncommitted by the agent`;
-  await git.ok(['-c', `user.name=${name}`, '-c', `user.email=${email}`, '-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-q', '-m', message], {
-    cwd: repoDir,
-    // GIT_AUTHOR_*/GIT_COMMITTER_* env outrank `-c user.*`, so the job identity is repeated as env (D69).
-    env: { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email },
-  });
+type Identity = GateStepInput['assign']['gitIdentity'];
+// GIT_AUTHOR_*/GIT_COMMITTER_* env outrank `-c user.*`, so the job identity goes in as env (D69).
+const identityEnv = ({ name, email }: Identity) => ({ GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email });
+
+/**
+ * The commit the gates judge and Task 5 pushes: what the disk holds, staged in a fresh index so that no flag of the
+ * real one (assume-unchanged, skip-worktree) counts, with a merge the agent left open concluded. The real index is
+ * then built again from that commit.
+ */
+async function commitFinalTree({ git, repoDir, assign }: GateStepInput, message: string): Promise<string> {
+  const options = { cwd: repoDir, env: NO_REPLACE };
+  const read = async (...args: string[]): Promise<string> => (await git.ok(args, options)).trim();
+  const scratch = await mkdtemp(join(tmpdir(), 'koda-final-tree-'));
+  let tree: string;
+  try {
+    const own = { cwd: repoDir, env: { ...NO_REPLACE, GIT_INDEX_FILE: join(scratch, 'index') } };
+    await git.ok(['read-tree', 'HEAD'], own);
+    await git.ok(['add', '-A'], own);
+    tree = (await git.ok(['write-tree'], own)).trim();
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+  const head = await read('rev-parse', 'HEAD');
+  const merge = await git.run(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], options);
+  const merging = merge.code === 0 ? ['-p', merge.stdout.trim()] : [];
+  if (merging.length > 0 || tree !== await read('rev-parse', 'HEAD^{tree}')) {
+    const commit = (await git.ok(['commit-tree', tree, '-p', head, ...merging, '-m', message], {
+      cwd: repoDir, env: { ...NO_REPLACE, ...identityEnv(assign.gitIdentity) },
+    })).trim();
+    await git.ok(['update-ref', 'HEAD', commit, head], options);
+  }
+  await rm(join(repoDir, '.git', 'index'), { force: true });
+  await git.ok(['reset', '-q'], options);
+  return read('rev-parse', 'HEAD');
 }
 
 /**
@@ -52,11 +75,16 @@ export async function startGateStep(input: GateStepInput): Promise<GateStepStart
   const state = await readPhaseState(jobDir);
   const phase = assign.phase;
   if (state === null || phase === undefined) throw new Error('phase state not readable');
-  await commitLeftover(input, phase.missionName, phase.number);
+  // Before any git call: the settings decide what git runs and where it reads.
+  if (!await gitSettingsUnchanged(repoDir, state)) throw new PhaseStepError(GIT_SETTINGS_CHANGED);
+  const gatedSha = await commitFinalTree(input, `chore: mission ${phase.missionName} phase ${phase.number}, left uncommitted by the agent`);
+  await writePhaseState(jobDir, { ...state, gatedSha });
   const { startSha, defaultSha } = state;
-  const paths = await protectedPathViolations({ git, repoDir, startSha, defaultSha, patterns: phase.protectedPaths });
+  const patterns = phase.protectedPaths;
+  const committed = await protectedPathViolations({ git, repoDir, startSha, defaultSha, gatedSha, patterns });
+  const paths = [...new Set([...committed, ...await untrackedProtected({ git, repoDir, patterns })])].sort();
   if (paths.length > 0) {
-    const diff = await protectedDiff({ git, repoDir, startSha, paths });
+    const diff = await protectedDiff({ git, repoDir, startSha, gatedSha, paths });
     const path = join(jobDir, VIOLATIONS_FILE);
     await writeFile(`${path}.tmp`, JSON.stringify({ paths, diff }), { mode: 0o600 });
     await rename(`${path}.tmp`, path);
@@ -87,3 +115,6 @@ export async function recordGateExit(jobDir: string, exit: GateExit): Promise<vo
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
 }
+
+/** A failure whose message is the job's reason as it stands. */
+export class PhaseStepError extends Error {}

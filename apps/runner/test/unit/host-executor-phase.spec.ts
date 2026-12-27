@@ -28,7 +28,7 @@ const BRANCH = 'mission/demo';
 const PRIVATE_PATH = '/runner-home/identity.json';
 const MERGE_FIRST = 'First merge `origin/main` into this branch and resolve the conflicts.';
 
-async function world(options: { files?: Record<string, string>; conflict?: boolean; protectedPaths?: string[]; command?: (repoDir: string) => string } = {}) {
+async function world(options: { files?: Record<string, string>; conflict?: boolean; protectedPaths?: string[]; command?: (repoDir: string) => string; releaseFails?: boolean } = {}) {
   const base = await tmp.make('phase-ex');
   const origin = await makeOrigin(base, 'origin', {
     files: { 'README.md': 'x\n', 'shared.txt': 'seed\n', ...options.files },
@@ -46,19 +46,25 @@ async function world(options: { files?: Record<string, string>; conflict?: boole
   const row: JobRow = Journal.open(':memory:').insertJob({ assign, leaseEpoch: 1, repoKey: 'acme/app', jobDir: jobDirFor(workspaceRoot, assign.jobId) }).row;
   const calls: { readonly argv: readonly string[]; readonly options: SpawnNaxOptions }[] = [];
   const asked: string[] = [];
+  const sockets: string[] = [];
   const credentials: CredentialProvider = {
     acquire: async () => ({ ok: true, credentials: { helper: null, binDir: null } }),
     release: async () => undefined,
+    serveProviderKeys: async () => { sockets.push('serve'); return '/k.sock'; },
+    releaseProviderKeys: async () => {
+      sockets.push('release');
+      if (options.releaseFails === true) throw new Error('EACCES');
+    },
     jobVariables: async (job) => { asked.push(job.jobId); return { ok: true, variables: { APP_SETTING: 'value' } }; },
   };
   const ex = new HostExecutor({ privatePaths: async () => [PRIVATE_PATH],
     config: { workspaceRoot, naxCommand: ['nax'], naxHome }, git: createGit(), log: createMemoryLogger(), nowMs: () => Date.now(), credentials,
     approvals: NO_APPROVALS, allowLocalCloneUrls: true,
     processInfo: { start: async () => null, command: async () => options.command?.(join(workspaceRoot, 'acme', 'app')) ?? null },
-    spawnNax: (argv, spawnOptions) => { calls.push({ argv, options: spawnOptions }); return HANDLE; },
+    spawnNax: (argv, spawnOptions) => { sockets.push('spawn'); calls.push({ argv, options: spawnOptions }); return HANDLE; },
   });
   const repoDir = join(workspaceRoot, 'acme', 'app');
-  return { ex, row, repoDir, naxHome, calls, asked, taskPath: join(row.jobDir, 'agent-task.md') };
+  return { ex, row, repoDir, naxHome, calls, asked, sockets, taskPath: join(row.jobDir, 'agent-task.md') };
 }
 const put = async (path: string, content: string) => {
   await mkdir(dirname(path), { recursive: true });
@@ -73,6 +79,7 @@ describe('HostExecutor PHASE prepare', () => {
     const head = await sh(w.repoDir, 'rev-parse', 'HEAD');
     expect(await readPhaseState(w.row.jobDir)).toEqual({
       startSha: head, defaultSha: head, mergeConflict: false, gitConfig: await readFile(join(w.repoDir, '.git', 'config'), 'utf8'),
+      gitAttributes: null, gitWorktreeConfig: null,
     });
     expect((await stat(join(w.row.jobDir, 'phase-state.json'))).mode & 0o777).toBe(0o600);
   });
@@ -162,7 +169,7 @@ describe('writePhaseAgent', () => {
 });
 
 describe('phase state', () => {
-  const STATE: PhaseState = { startSha: 'a'.repeat(40), defaultSha: 'b'.repeat(40), mergeConflict: true, gitConfig: '[core]\n\tbare = false\n' };
+  const STATE: PhaseState = { startSha: 'a'.repeat(40), defaultSha: 'b'.repeat(40), mergeConflict: true, gitConfig: '[core]\n\tbare = false\n', gitAttributes: null, gitWorktreeConfig: null };
 
   test('reads back what was written and replaces an older one', async () => {
     const dir = await tmp.make('state');
@@ -225,5 +232,30 @@ describe('HostExecutor PHASE gate step', () => {
   ])('a restarted daemon sees %s', async (_label, command, identity) => {
     const w = await world({ command });
     expect(await w.ex.processIdentity({ ...w.row, pid: 4242 })).toBe(identity as 'ours' | 'other');
+  });
+});
+
+describe('HostExecutor PHASE provider-key socket', () => {
+  test('is closed before the gates start', async () => {
+    const w = await world();
+    await w.ex.prepare(w.row);
+    await w.ex.spawnGateStep(w.row);
+    expect(w.sockets).toEqual(['release', 'spawn']);
+  });
+
+  test('a socket that stays open starts no gates', async () => {
+    const w = await world({ releaseFails: true });
+    await w.ex.prepare(w.row);
+    await expect(w.ex.spawnGateStep(w.row)).rejects.toThrow('provider socket: still open');
+    expect(w.calls).toEqual([]);
+  });
+
+  test('a restart during the gates does not open it again', async () => {
+    const w = await world();
+    await w.ex.prepare(w.row);
+    await w.ex.resumeCredentials(w.row);
+    await writeFile(join(w.row.jobDir, 'gates.stdout'), '');
+    await w.ex.resumeCredentials(w.row);
+    expect(w.sockets).toEqual(['serve']);
   });
 });

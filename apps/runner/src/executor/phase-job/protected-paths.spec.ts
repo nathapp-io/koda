@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { git as sh, isolateGit } from '../../../test/helpers/git-fixture';
 import { makeTempDirs } from '../../../test/helpers/tmp';
@@ -34,7 +34,7 @@ async function world() {
   await sh(repo, 'checkout', '-q', '-b', 'mission/demo');
   const startSha = await sh(repo, 'rev-parse', 'HEAD');
   const check = (defaultSha = startSha, start = startSha) =>
-    protectedPathViolations({ git: createGit(), repoDir: repo, startSha: start, defaultSha, patterns: PATTERNS });
+    sh(repo, 'rev-parse', 'HEAD').then((gatedSha) => protectedPathViolations({ git: createGit(), repoDir: repo, startSha: start, defaultSha, gatedSha, patterns: PATTERNS }));
   return { repo, startSha, check };
 }
 
@@ -66,13 +66,24 @@ describe('protectedPathViolations', () => {
     expect(await w.check()).toEqual([CI]);
   });
 
-  test('uncommitted changes count like committed ones, and the index is left alone', async () => {
+  test('the disk and the index are not read', async () => {
     const w = await world();
     await put(w.repo, CI, 'on: never\n');
-    await put(w.repo, '.nax/config.json', '{}');
-    const before = await sh(w.repo, 'status', '--porcelain');
-    expect(await w.check()).toEqual([CI, '.nax/config.json']);
-    expect(await sh(w.repo, 'status', '--porcelain')).toBe(before);
+    await sh(w.repo, 'add', '-A');
+    expect(await w.check()).toEqual([]);
+  });
+
+  test('a link that came with the default branch is none', async () => {
+    const w = await world();
+    await sh(w.repo, 'checkout', '-q', 'main');
+    await mkdir(join(w.repo, '.nax'), { recursive: true });
+    await symlink('../src', join(w.repo, '.nax/mono'));
+    await sh(w.repo, 'add', '-A');
+    await sh(w.repo, 'commit', '-q', '-m', 'link');
+    const defaultSha = await sh(w.repo, 'rev-parse', 'HEAD');
+    await sh(w.repo, 'checkout', '-q', 'mission/demo');
+    await sh(w.repo, 'merge', '-q', '--no-ff', '-m', 'merge', 'main');
+    expect(await w.check(defaultSha)).toEqual([]);
   });
 
   test('an edit that came with the default branch merge is none', async () => {
@@ -110,14 +121,14 @@ describe('protectedPathViolations', () => {
   test('no patterns protect nothing', async () => {
     const w = await world();
     await commit(w.repo, CI, 'on: never\n');
-    expect(await protectedPathViolations({ git: createGit(), repoDir: w.repo, startSha: w.startSha, defaultSha: w.startSha, patterns: [] })).toEqual([]);
+    expect(await protectedPathViolations({ git: createGit(), repoDir: w.repo, startSha: w.startSha, defaultSha: w.startSha, gatedSha: 'HEAD', patterns: [] })).toEqual([]);
   });
 
   test('the diff holds the violating paths only and is cut to the byte limit', async () => {
     const w = await world();
     await commit(w.repo, 'src/a.ts', 'changed source\n');
     await commit(w.repo, CI, `${'é'.repeat(20_000)}\n`);
-    const diff = await protectedDiff({ git: createGit(), repoDir: w.repo, startSha: w.startSha, paths: [CI] });
+    const diff = await protectedDiff({ git: createGit(), repoDir: w.repo, startSha: w.startSha, gatedSha: 'HEAD', paths: [CI] });
     expect(diff).toContain(`a/${CI}`);
     expect(diff).not.toContain('changed source');
     expect(diff).not.toContain('�');

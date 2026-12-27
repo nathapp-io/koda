@@ -8,7 +8,6 @@ import { writeGuardOf, writesBesideClone, type WriteGuard } from '../capabilitie
 import { buildBundle, type BundleFile } from '../bundle/build-bundle';
 import type { RunnerConfig } from '../config/runner-config';
 import { CANCELLED_REASON, type CredentialProvider } from '../credentials/broker';
-import { PROVIDER_CRED_SOCKET_ENV } from '../credentials/provider-cred';
 import { LEGACY_TOKEN_FILE } from '../credentials/forge-token-files';
 import { jobVariableNameProblem } from '../credentials/job-variable-names';
 import { sanitizeDiagnostic } from '../diagnostics';
@@ -31,7 +30,8 @@ import { hostsOf, planMasks, writeMasks, type MaskOverlay } from './masked-varia
 import { prepareConfigCheckout } from './config-job/checkout';
 import { configBranchName } from './config-job/commit-push';
 import { runConfigJob } from './config-job/config-job';
-import { GATE_STEP_FILES, gateStartedAt, hasGateStep, recordGateExit, startGateStep, type GateStepStart } from './phase-job/gate-step';
+import { readGitSettings } from './phase-job/git-settings';
+import { GATE_STEP_FILES, PhaseStepError, gateStartedAt, hasGateStep, recordGateExit, startGateStep, type GateStepStart } from './phase-job/gate-step';
 import { isGateCommand, type GateExit } from './phase-job/gates';
 import { endLeftovers, type LeftoverOutcome } from './phase-job/leftover-processes';
 import { AGENT_TASK_FILE, removeAgentTask, writeAgentTask } from './agent-job/agent-task-file';
@@ -207,8 +207,7 @@ export class HostExecutor implements JobExecutor {
     const checkout = await preparePhaseCheckout({ git: this.deps.git, repoDir, assign: job.assign });
     if (!checkout.ok) return checkout;
     const { startSha, defaultSha, mergeConflict } = checkout;
-    const gitConfig = await readFile(join(repoDir, '.git', 'config'), 'utf8');
-    await writePhaseState(jobDir, { startSha, defaultSha, mergeConflict, gitConfig });
+    await writePhaseState(jobDir, { startSha, defaultSha, mergeConflict, ...await readGitSettings(repoDir) });
     return { ok: true, branch: job.assign.phase?.branch ?? '' };
   }
 
@@ -494,18 +493,28 @@ export class HostExecutor implements JobExecutor {
     return recordGateExit(this.dirs(job).jobDir, exit);
   }
 
-  /** The gates get the job's environment without its variables and without the provider-key socket. */
+  /** The gates get the job's environment without its variables; its provider-key socket is closed first. */
   async spawnGateStep(job: JobRow, { isCancelled }: SpawnOptions = {}): Promise<GateStepStart> {
     const { repoDir, jobDir } = this.dirs(job);
+    await this.closeProviderKeys(job);
     const acquired = await this.deps.credentials.acquire(job, { wait: false });
     const binDir = acquired.ok ? acquired.credentials.binDir : null;
     const inherited = process.env['PATH'] ?? '';
     const env = composeNaxEnv({}, { NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome, PATH: binDir ? `${binDir}${delimiter}${inherited}` : inherited });
-    delete env[PROVIDER_CRED_SOCKET_ENV];   // an inherited one
     return startGateStep({
       git: this.deps.git, repoDir, jobDir, assign: job.assign, naxCommand: this.deps.config.naxCommand, env,
       spawn: (argv, options) => this.startNax(argv, options), nowMs: this.deps.nowMs, isCancelled,
     });
+  }
+
+  /** The gates are the repository's code, on the host: the agent's provider keys must be out of reach by then. */
+  private async closeProviderKeys(job: JobRow): Promise<void> {
+    try {
+      await this.deps.credentials.releaseProviderKeys?.(job);
+    } catch (error) {
+      this.deps.log.warn('provider-key socket could not be released', { jobId: job.jobId, error: errorMessage(error) });
+      throw new PhaseStepError('provider socket: still open');
+    }
   }
 
   isAlive(pid: number): boolean {
@@ -743,6 +752,8 @@ export class HostExecutor implements JobExecutor {
   /** D90: a readopted job keeps its deterministic provider-key socket path, so the running nax helper finds it again. */
   async resumeCredentials(job: JobRow): Promise<void> {
     await this.deps.credentials.acquire(job, { wait: false });
+    // A PHASE whose gates started has had its socket closed for good.
+    if (job.command === 'PHASE' && await this.hasGateStep(job)) return;
     await serveProviderSocket(this.deps.credentials, job, this.deps.log);
   }
 
