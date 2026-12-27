@@ -23,10 +23,15 @@ export interface MissionStartInput {
   protectedPaths: string[];
   gatesRunOnRunnerHostOutsideSandbox: true;
   onePhaseCanOvershootCostCap: true;
+  /** That later edits of the plan change what is built, in every language: a request is read by anyone. */
+  planNotice: PlanNotice;
 }
+export interface PlanNotice { en: string; zh: string }
 export interface MissionStartResult { applied: boolean }
 
-export function missionStartInput(mission: MissionRecord, repo: { owner: string; name: string }): MissionStartInput {
+export function missionStartInput(
+  mission: MissionRecord, repo: { owner: string; name: string }, planNotice: PlanNotice,
+): MissionStartInput {
   return {
     missionId: mission.id,
     repository: `${repo.owner}/${repo.name}`,
@@ -39,6 +44,7 @@ export function missionStartInput(mission: MissionRecord, repo: { owner: string;
     protectedPaths: [...mission.protectedPaths],
     gatesRunOnRunnerHostOutsideSandbox: true,
     onePhaseCanOvershootCostCap: true,
+    planNotice,
   };
 }
 
@@ -58,13 +64,14 @@ export class MissionStartCommand implements ApprovalCommand<MissionStartInput, M
   parse(input: unknown): MissionStartInput {
     if (!isStartInput(input)) throw new Error('invalid fleet mission start input');
     const {
-      missionId, repository, branch, planPath, model, costCapUsd, maxPhases, minutesPerPhase, protectedPaths,
+      missionId, repository, branch, planPath, model, costCapUsd, maxPhases, minutesPerPhase, protectedPaths, planNotice,
     } = input;
     return {
       missionId, repository, branch, planPath, model, costCapUsd, maxPhases, minutesPerPhase,
       protectedPaths: [...protectedPaths],
       gatesRunOnRunnerHostOutsideSandbox: true,
       onePhaseCanOvershootCostCap: true,
+      planNotice: { en: planNotice.en, zh: planNotice.zh },
     };
   }
 
@@ -126,5 +133,12 @@ function isStartInput(value: unknown): value is MissionStartInput {
   const input = value as Record<string, unknown>;
   return TEXT_FIELDS.every((field) => typeof input[field] === 'string' && input[field] !== '')
     && NUMBER_FIELDS.every((field) => Number.isInteger(input[field]))
-    && Array.isArray(input.protectedPaths) && input.protectedPaths.every((path) => typeof path === 'string');
+    && Array.isArray(input.protectedPaths) && input.protectedPaths.every((path) => typeof path === 'string')
+    && isPlanNotice(input.planNotice);
+}
+
+function isPlanNotice(value: unknown): value is PlanNotice {
+  if (typeof value !== 'object' || value === null) return false;
+  const { en, zh } = value as Record<string, unknown>;
+  return typeof en === 'string' && en !== '' && typeof zh === 'string' && zh !== '';
 }

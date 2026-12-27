@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ForbiddenAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import type { AppException } from '@nathapp/nestjs-common';
 import { runWithActionContext } from '../../action-context/action-context';
@@ -11,6 +13,13 @@ import { DEFAULT_PROTECTED_PATHS } from './protected-paths';
 const NOW = new Date('2026-12-28T00:00:00.000Z');
 const PERSON = { type: 'USER' as const, id: 'u1' };
 const BODY = { repoId: 'r1', name: 'demo', planPath: 'docs/plan.md', model: 'provider/model', costCapUsd: 20 };
+
+/** The API's own sentences, so a missing key in either language fails here. */
+const sentence = (key: string, { lang }: { lang: string }): string => {
+  const catalog = JSON.parse(readFileSync(join(__dirname, `../../i18n/${lang}/fleet.json`), 'utf8')) as Record<string, unknown>;
+  const value = key.split('.').slice(1).reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], catalog);
+  return typeof value === 'string' ? value : key;
+};
 
 /** The mission store in memory, with a transaction that puts it back when its body throws. */
 function harness(repoOver: Record<string, unknown> = {}) {
@@ -78,7 +87,7 @@ function harness(repoOver: Record<string, unknown> = {}) {
   const jobs = { cancelForMissionStop: vi.fn(async () => cancellation), publishCancellation: vi.fn() };
   const service = new MissionsService(
     store as never, repos as never, new MissionPlanReader(github as never), asks as never, audit as never,
-    activity as never, txManager as never, jobs as never,
+    activity as never, txManager as never, jobs as never, { translate: sentence } as never,
   );
   return {
     service, store, asks, audit, activity, github, jobs, reads, repo,
@@ -208,6 +217,10 @@ describe('MissionsService.create', () => {
       planPath: 'docs/plan.md', model: 'provider/model', costCapUsd: '20.0000', maxPhases: 50, minutesPerPhase: 60,
       protectedPaths: [...DEFAULT_PROTECTED_PATHS, 'deploy/**'],
       gatesRunOnRunnerHostOutsideSandbox: true, onePhaseCanOvershootCostCap: true,
+      planNotice: {
+        en: 'The plan is read from the repository in every phase, so later edits of the plan change what is built.',
+        zh: '每个阶段都会从仓库重新读取计划，因此之后对计划的修改会改变构建内容。',
+      },
     });
     // The request's own input holds the same, so every client that shows it shows the terms.
     expect(ask.input).toMatchObject({ repository: 'acme/app', costCapUsd: '20.0000', gatesRunOnRunnerHostOutsideSandbox: true });
@@ -267,6 +280,22 @@ describe('MissionsService.answer', () => {
       { actor, origin: 'rest', correlationId: 'c1', approval: { requiredMode: 'none', satisfiedBy: 'none' } } as never,
       () => h.service.answer('p1', 'm1', itemId, 'The first', actor),
     );
+
+  it.each<MissionState>(['STOPPED', 'COMPLETED'])('refuses an answer on a %s mission', async (state) => {
+    const h = harness();
+    h.seed(state);
+    h.seedItem();
+    expect(await code(h.service.answer('p1', 'm1', 'i1', 'late', PERSON)))
+      .toMatchObject({ status: 409, prefix: 'fleet.missions.state', args: { state } });
+    expect(h.items()[0].answer).toBeNull();
+  });
+
+  it.each<MissionState>(['PENDING', 'PAUSED'])('takes an answer on a %s mission', async (state) => {
+    const h = harness();
+    h.seed(state);
+    h.seedItem();
+    expect(await h.service.answer('p1', 'm1', 'i1', 'now', PERSON)).toMatchObject({ answer: 'now' });
+  });
 
   it('an answer can be given once and by a person only', async () => {
     const h = harness();

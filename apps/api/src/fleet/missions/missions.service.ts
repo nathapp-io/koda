@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { ForbiddenAppException, NotFoundAppException, type IPageOption } from '@nathapp/nestjs-common';
+import { ForbiddenAppException, I18nWrapper, NotFoundAppException, type IPageOption } from '@nathapp/nestjs-common';
 import { TRANSACTION_MANAGER, type IPageResult, type ITransactionManager } from '@nathapp/nestjs-data';
 import { ApprovalAskService } from '../../approvals/approval-ask.service';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
@@ -12,7 +12,7 @@ import {
 } from './domain/mission.domain';
 import { checkAnswer, normalizeMissionInput, type NormalizedMissionInput, type StartMissionInput } from './mission-input';
 import { MissionPlanReader } from './mission-plan.reader';
-import { missionStartInput } from './mission-start.command';
+import { missionStartInput, type PlanNotice } from './mission-start.command';
 
 /** Who acts: the principal a start request is opened on behalf of, or who steers. */
 export interface MissionActor { type: 'USER' | 'AGENT'; id: string }
@@ -34,6 +34,7 @@ export class MissionsService {
     private readonly activity: FleetActivityService,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly jobs: FleetJobsService,
+    private readonly i18n: I18nWrapper,
   ) {}
 
   list(projectId: string, page: IPageOption): Promise<IPageResult<MissionRecord>> {
@@ -96,7 +97,8 @@ export class MissionsService {
     if (actor.type !== 'USER') throw new ForbiddenAppException({}, 'fleet.missions.answerHumanOnly');
     const text = checkAnswer(answer);
     return this.txManager.run(async () => {
-      const mission = inProject(await this.missions.lockById(id), projectId);
+      // A stopped or completed mission runs no phase, so an answer would never be read.
+      const mission = await this.lockedIn(projectId, id, ['PENDING', 'RUNNING', 'PAUSED']);
       const item = (await this.missions.items(id)).find((candidate) => candidate.id === itemId);
       if (!item) throw new NotFoundAppException({}, 'fleet.missions.itemNotFound');
       if (!(await this.missions.answerItem(id, itemId, { answer: text, answeredById: actor.id }))) {
@@ -126,7 +128,7 @@ export class MissionsService {
     const outcome = await this.asks.open({
       key: 'fleet.mission.start', projectId, component: 'mission',
       onBehalfOf: { type: creator.type, id: creator.id }, origin: 'system',
-      input: missionStartInput(created, repo), deadline: null,
+      input: missionStartInput(created, repo, this.planNotice()), deadline: null,
     }, now);
     // `fleet.mission.start` is critical, so no policy can lower it to "no approval".
     if (outcome.status === 'not-needed') throw new Error('fleet.mission.start resolved to no approval');
@@ -139,6 +141,11 @@ export class MissionsService {
       entityId: mission.id, projectId, payload: { missionId: mission.id, state: mission.state },
     });
     return { mission, approvalRequestId: outcome.request.id };
+  }
+
+  private planNotice(): PlanNotice {
+    const inLanguage = (lang: string): string => this.i18n.translate('fleet.missions.planReadEveryPhase', { lang }) as string;
+    return { en: inLanguage('en'), zh: inLanguage('zh') };
   }
 
   private move(

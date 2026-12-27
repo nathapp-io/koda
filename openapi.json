@@ -22606,7 +22606,7 @@
             "description": "fleet.missions.notFound or fleet.missions.itemNotFound"
           },
           "409": {
-            "description": "fleet.missions.answered"
+            "description": "fleet.missions.state or fleet.missions.answered"
           }
         },
         "security": [

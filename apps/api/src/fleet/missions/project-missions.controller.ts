@@ -122,7 +122,7 @@ export class ProjectMissionsController {
   @ApiResponse({ status: 400, description: 'fleet.missions.input' })
   @ApiResponse({ status: 403, description: 'Only a USER may answer, or fleet.mission.answer is missing' })
   @ApiResponse({ status: 404, description: 'fleet.missions.notFound or fleet.missions.itemNotFound' })
-  @ApiResponse({ status: 409, description: 'fleet.missions.answered' })
+  @ApiResponse({ status: 409, description: 'fleet.missions.state or fleet.missions.answered' })
   async answer(
     @Param('id') id: string,
     @Param('itemId') itemId: string,

@@ -179,6 +179,7 @@
     }
   },
   "missions": {
+    "planReadEveryPhase": "The plan is read from the repository in every phase, so later edits of the plan change what is built.",
     "input": { "-2": "Invalid mission: {reason}" },
     "notFound": { "404": "Mission not found" },
     "repoNotFound": { "404": "This fleet repository is not part of this project" },

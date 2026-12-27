@@ -6,6 +6,7 @@ const INPUT: MissionStartInput = {
   missionId: 'm1', repository: 'acme/app', branch: 'mission/demo', planPath: 'docs/plan.md', model: 'provider/model',
   costCapUsd: '20.0000', maxPhases: 50, minutesPerPhase: 60, protectedPaths: ['.gitlab/**'],
   gatesRunOnRunnerHostOutsideSandbox: true, onePhaseCanOvershootCostCap: true,
+  planNotice: { en: 'The plan is read in every phase.', zh: '每个阶段都会读取计划。' },
 };
 
 function harness(state: MissionState = 'PENDING', approvalRequestId = 'ask-1') {
@@ -56,7 +57,7 @@ describe('MissionStartCommand', () => {
   it('accepts its own output and refuses anything else', () => {
     const h = harness();
     expect(h.command.parse(h.command.parse(INPUT))).toEqual(INPUT);
-    for (const bad of [null, {}, { ...INPUT, missionId: '' }, { ...INPUT, protectedPaths: 'x' }, { ...INPUT, maxPhases: '5' }]) {
+    for (const bad of [null, {}, { ...INPUT, missionId: '' }, { ...INPUT, protectedPaths: 'x' }, { ...INPUT, maxPhases: '5' }, { ...INPUT, planNotice: undefined }, { ...INPUT, planNotice: { en: 'x' } }]) {
       expect(() => h.command.parse(bad)).toThrow('invalid fleet mission start input');
     }
   });

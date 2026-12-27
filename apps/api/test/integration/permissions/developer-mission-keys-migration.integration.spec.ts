@@ -1,3 +1,4 @@
+import { expandEntries } from '../../../src/permissions/entry-matcher';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { applyMigration, migrationStatements, scratchSchemaBefore, type ScratchSchema } from '../../helpers/migration-schema';
 
@@ -51,6 +52,45 @@ integration('developer mission keys migration', () => {
     expect(await permissionsOf('developer')).toEqual([
       ...FLOW, '!fleet.mission.start', 'fleet.mission.create', 'fleet.mission.steer', 'fleet.mission.answer',
     ]);
+  });
+
+  // An exclusion applies after every inclusion (entry-matcher), so an excluded flow key is not held.
+  it.each([
+    ['fleet.flow.start'],
+    ['fleet.flow.*'],
+    ['fleet.*'],
+    ['*'],
+  ])('gives no mission key for a flow key excluded by !%s', async (excluded) => {
+    await setRole('developer', [...FLOW, `!${excluded}`]);
+    await scratch.db.$executeRawUnsafe(backfill);
+    await scratch.db.$executeRawUnsafe(backfill);
+    const permissions = (await permissionsOf('developer')) as string[];
+    const appended = excluded === 'fleet.flow.start' ? MISSION.filter((key) => key !== 'fleet.mission.start') : [];
+    expect(permissions).toEqual([...FLOW, `!${excluded}`, ...appended]);
+    const held = expandEntries(permissions, 'PROJECT');
+    expect(MISSION.map((key) => held.has(key))).toEqual(FLOW.map((key) => held.has(key)));
+  });
+
+  it('gives every mission key to a role that holds the flow keys through a wildcard, once', async () => {
+    await setRole('developer', ['fleet.flow.*']);
+    await scratch.db.$executeRawUnsafe(backfill);
+    await scratch.db.$executeRawUnsafe(backfill);
+    expect(await permissionsOf('developer')).toEqual(['fleet.flow.*', ...MISSION]);
+  });
+
+  it('keeps an excluded key out of a wildcard inclusion', async () => {
+    await setRole('developer', ['fleet.flow.*', '!fleet.flow.stop']);
+    await scratch.db.$executeRawUnsafe(backfill);
+    expect(await permissionsOf('developer')).toEqual([
+      'fleet.flow.*', '!fleet.flow.stop', 'fleet.mission.create', 'fleet.mission.start', 'fleet.mission.answer',
+    ]);
+  });
+
+  it.each([['fleet.*'], ['*']])('adds nothing where %s already covers the mission keys', async (wildcard) => {
+    await setRole('developer', [wildcard]);
+    await scratch.db.$executeRawUnsafe(backfill);
+    expect(await permissionsOf('developer')).toEqual([wildcard]);
+    expect(MISSION.every((key) => expandEntries([wildcard], 'PROJECT').has(key))).toBe(true);
   });
 
   it('leaves other roles unchanged', async () => {

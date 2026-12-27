@@ -4,12 +4,16 @@ import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-d
 import { PrismaClient } from '../../../../src/generated/prisma/client';
 import { grantKeys, seedWaitPolicy } from '../../../../src/approvals/test-helpers/approval-fixtures';
 import type { PhaseAssign } from '../../../../src/fleet/common/phase-jobs';
+import type { SyncRequest, SyncResponse } from '../../../../src/fleet/common/protocol';
 import { GitHubAppClient } from '../../../../src/fleet/git-broker/github-app-client';
 import { FleetJobsService } from '../../../../src/fleet/jobs/fleet-jobs.service';
 import { DEFAULT_PROTECTED_PATHS } from '../../../../src/fleet/missions/protected-paths';
 import { PermissionCache } from '../../../../src/permissions/permission-cache';
 import { fixtureDb, withTestActor } from '../../../helpers/action-context';
-import { FleetHttpWorld, rosterFleetAgent, seedFleetHttpAgent, seedFleetHttpWorld } from '../../../helpers/fleet-fixtures';
+import { apiSentence } from '../../../helpers/api-sentence';
+import {
+  enrollRunner, FLEET_CAPS, FleetHttpWorld, rosterFleetAgent, seedFleetHttpAgent, seedFleetHttpWorld, syncBody,
+} from '../../../helpers/fleet-fixtures';
 import { bootHttpApp, data, resetThrottle } from '../../../helpers/http-app';
 import { resetDb } from '../../../helpers/reset-db';
 import { canRunDbTests } from '../../../helpers/test-environment';
@@ -125,7 +129,11 @@ describeIntegration('project mission routes (PG)', () => {
     const ask = await db.approvalRequest.findUniqueOrThrow({ where: { id: mission.approvalRequestId } });
     expect(ask).toMatchObject({ permissionKey: 'fleet.mission.start', requiredMode: 'human', onBehalfOfId: world.ids.dev });
     expect(data<{ details: object }>(await request(server()).get(`/api/approvals/${ask.id}`).set(auth(world.tokens.root)).expect(200)).details)
-      .toMatchObject({ kind: 'mission', repository: 'acme/app', planPath: 'docs/plan.md', gatesRunOnRunnerHostOutsideSandbox: true });
+      .toMatchObject({
+        kind: 'mission', repository: 'acme/app', planPath: 'docs/plan.md', gatesRunOnRunnerHostOutsideSandbox: true,
+        planNotice: { en: apiSentence('fleet', ['missions', 'planReadEveryPhase']), zh: expect.stringContaining('计划') },
+      });
+    expect(ask.input).toMatchObject({ planNotice: { en: apiSentence('fleet', ['missions', 'planReadEveryPhase']) } });
 
     // `fleet.mission.start` is a person's to give: an agent that holds it is refused.
     await decide(ask.id, agent.apiKey).expect(403);
@@ -197,6 +205,37 @@ describeIntegration('project mission routes (PG)', () => {
       .toMatchObject({ state: 'CANCELLED', cancelReason: 'mission stopped', cancelRequestedById: world.ids.dev });
   });
 
+  it('a stop with a RUNNING phase job sends its runner a CANCEL', async () => {
+    const runner = await enrollRunner(server(), world.tokens.root, 'mission-runner', { capabilities: { ...FLEET_CAPS, missions: true } });
+    const sync = async (over: Partial<SyncRequest> = {}) => data<SyncResponse>(await request(server())
+      .post('/api/fleet/runner/sync').set(auth(runner.apiKey)).send(syncBody(over)).expect(200));
+    const mission = await running();
+    const input: PhaseAssign = {
+      branch: 'mission/demo', missionName: 'demo', number: 1, task: 'Do the next step', model: 'deepseek/model',
+      timeoutSec: 3600, protectedPaths: ['.github/workflows/**'],
+    };
+    const dispatched = await withTestActor({ type: 'USER', id: world.ids.dev }, () => app.get(FleetJobsService).dispatch(
+      world.ids.dev, world.projectId, { repoId: world.repoId, command: 'PHASE', feature: 'mission-demo', maxCostUsd: 5 },
+      { phase: { missionId: mission.id, phaseId: 'phase-running', input } },
+    ));
+    const jobId = dispatched.job.id;
+    const assign = (await sync({ freeSlots: 1 })).commands.find((command) => command.type === 'ASSIGN' && command.jobId === jobId);
+    if (!assign) throw new Error('the runner got no ASSIGN');
+    const { commandId, leaseEpoch } = assign;
+    await sync({
+      commandAcks: [{ commandId, leaseEpoch, result: 'ok' }],
+      jobs: [{ jobId, leaseEpoch, events: [{ seq: 1, type: 'state', payload: { to: 'RUNNING' } }] }],
+    });
+    expect((await db.fleetJob.findUniqueOrThrow({ where: { id: jobId } })).state).toBe('RUNNING');
+
+    await post(`/${mission.id}/stop`, world.tokens.dev).expect(200);
+
+    const told = await sync({ jobs: [{ jobId, leaseEpoch, events: [] }] });
+    expect(told.commands).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'CANCEL', jobId, leaseEpoch })]));
+    expect(await db.fleetJob.findUniqueOrThrow({ where: { id: jobId } }))
+      .toMatchObject({ state: 'RUNNING', cancelReason: 'mission stopped', cancelRequestedById: world.ids.dev });
+  });
+
   it('takes one answer, from a person', async () => {
     const mission = await running();
     const { item } = await seedQuestion(mission.id);
@@ -208,6 +247,10 @@ describeIntegration('project mission routes (PG)', () => {
     await post(`/${mission.id}/items/unknown/answer`, world.tokens.dev, { answer: 'x' }).expect(404);
     expect(data<{ items: object[]; phases: object[] }>(await get(`/${mission.id}`, world.tokens.dev).expect(200)))
       .toMatchObject({ phases: [{ number: 1, attempt: 1 }], items: [{ id: item.id, answer: 'The first' }] });
+
+    await post(`/${mission.id}/stop`, world.tokens.dev).expect(200);
+    const refused = await post(path, world.tokens.dev, { answer: 'late' }).expect(409);
+    expect(refused.body.message).toBe('The mission is STOPPED; this action is not allowed');
   });
 
   it('refuses what cannot run before anything is written', async () => {

@@ -179,6 +179,7 @@
     }
   },
   "missions": {
+    "planReadEveryPhase": "每个阶段都会从仓库重新读取计划，因此之后对计划的修改会改变构建内容。",
     "input": { "-2": "任务参数无效：{reason}" },
     "notFound": { "404": "未找到任务" },
     "repoNotFound": { "404": "该舰队仓库不属于此项目" },
