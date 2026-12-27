@@ -8,6 +8,12 @@ import { MissionAdvanceService } from './mission-advance.service';
 const PAGE_SIZE = 50;
 const MAX_PAGES = 10;
 export const MISSION_FAILURE_STOP_AFTER = 5;
+/** Five tries a minute apart outlast an outage of a few minutes. */
+const RETRY_AFTER_MS = 60_000;
+/** A stopped mission has nothing left to stop, only a phase to judge: tried for ever, rarely. */
+const STOPPED_RETRY_AFTER_MS = 600_000;
+
+interface Failure { count: number; retryAt: number; loggedState: string | null }
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 const behalfOf = (mission: Pick<MissionRecord, 'createdByType' | 'createdById'>) =>
   ({ onBehalfOf: { type: mission.createdByType, id: mission.createdById } });
@@ -20,7 +26,7 @@ export class MissionTicker implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private polling = false;
   private afterId: string | null = null;
-  private readonly failures = new Map<string, number>();
+  private readonly failures = new Map<string, Failure>();
 
   constructor(
     @Inject(MISSION_REPOSITORY) private readonly missions: IMissionRepository,
@@ -89,21 +95,34 @@ export class MissionTicker implements OnModuleInit, OnModuleDestroy {
   }
 
   private async advanceOne(mission: MissionRecord, now: Date): Promise<void> {
+    const previous = this.failures.get(mission.id);
+    if (previous && now.getTime() < previous.retryAt) return;
     try {
       const outcome = await runAsSystem('mission', () => this.engine.advance(mission.id, now), behalfOf(mission));
       // A pass that only waited says nothing about the step that failed before it.
       if (outcome === 'done') this.failures.delete(mission.id);
     } catch (error) {
-      this.logger.error(`Mission ${mission.id} failed: ${messageOf(error)}`);
-      const failures = (this.failures.get(mission.id) ?? 0) + 1;
-      this.failures.set(mission.id, failures);
-      if (failures < MISSION_FAILURE_STOP_AFTER) return;
-      try {
-        await runAsSystem('mission', () => this.engine.stopFailedMission(mission.id, messageOf(error), now), behalfOf(mission));
-        this.failures.delete(mission.id);
-      } catch (stopError) {
-        this.logger.error(`Mission ${mission.id} failed to stop: ${messageOf(stopError)}`);
+      await this.failed(mission, previous, messageOf(error), now);
+    }
+  }
+
+  private async failed(mission: MissionRecord, previous: Failure | undefined, message: string, now: Date): Promise<void> {
+    if (mission.state === 'STOPPED') {
+      if (previous?.loggedState !== mission.state) {
+        this.logger.error(`Stopped mission ${mission.id} failed to settle, and is tried again every ten minutes: ${message}`);
       }
+      this.failures.set(mission.id, { count: 0, retryAt: now.getTime() + STOPPED_RETRY_AFTER_MS, loggedState: mission.state });
+      return;
+    }
+    this.logger.error(`Mission ${mission.id} failed: ${message}`);
+    const count = (previous?.count ?? 0) + 1;
+    this.failures.set(mission.id, { count, retryAt: now.getTime() + RETRY_AFTER_MS, loggedState: mission.state });
+    if (count < MISSION_FAILURE_STOP_AFTER) return;
+    try {
+      await runAsSystem('mission', () => this.engine.stopFailedMission(mission.id, message, now), behalfOf(mission));
+      this.failures.delete(mission.id);
+    } catch (stopError) {
+      this.logger.error(`Mission ${mission.id} failed to stop: ${messageOf(stopError)}`);
     }
   }
 

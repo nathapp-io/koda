@@ -1,8 +1,10 @@
+import { Logger } from '@nestjs/common';
 import { currentContext } from '../../action-context/action-context';
 import { MissionTicker } from './mission.ticker';
 
 const NOW = new Date('2026-12-28T00:00:00Z');
-const running = { id: 'm1', createdByType: 'USER', createdById: 'u1' };
+const running = { id: 'm1', state: 'RUNNING', createdByType: 'USER', createdById: 'u1' };
+const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
 
 function harness(sweepEnabled = true) {
   const repo = {
@@ -32,30 +34,48 @@ describe('MissionTicker', () => {
     expect(seen).toMatchObject({ actor: { type: 'SYSTEM', id: 'mission' }, onBehalfOf: { type: 'USER', id: 'u1' } });
   });
 
-  it('five failures in a row stop the mission', async () => {
+  it('five failures in a row, a minute apart, stop the mission', async () => {
     const h = harness();
     h.engine.advance.mockRejectedValue(new Error('boom'));
-    for (let i = 0; i < 4; i += 1) await h.ticker.tick(NOW);
+    for (let i = 0; i < 4; i += 1) {
+      await h.ticker.tick(at(i * 60));
+      await h.ticker.tick(at(i * 60 + 5));
+      await h.ticker.tick(at(i * 60 + 59));
+    }
+    expect(h.engine.advance).toHaveBeenCalledTimes(4);
     expect(h.engine.stopFailedMission).not.toHaveBeenCalled();
-    await h.ticker.tick(NOW);
-    expect(h.engine.stopFailedMission).toHaveBeenCalledWith('m1', 'boom', NOW);
+    await h.ticker.tick(at(240));
+    expect(h.engine.stopFailedMission).toHaveBeenCalledWith('m1', 'boom', at(240));
   });
 
   it('a pass that only waits keeps the count, a pass that works clears it', async () => {
     const h = harness();
-    const fail = () => h.engine.advance.mockRejectedValueOnce(new Error('boom'));
-    for (let i = 0; i < 4; i += 1) { fail(); await h.ticker.tick(NOW); }
+    let minute = 0;
+    const step = () => h.ticker.tick(at((minute += 1) * 60));
+    const fail = async () => { h.engine.advance.mockRejectedValueOnce(new Error('boom')); await step(); };
+    for (let i = 0; i < 4; i += 1) await fail();
     h.engine.advance.mockResolvedValueOnce('waiting');
-    await h.ticker.tick(NOW);
-    fail();
-    await h.ticker.tick(NOW);
+    await step();
+    await fail();
     expect(h.engine.stopFailedMission).toHaveBeenCalledTimes(1);
 
-    for (let i = 0; i < 4; i += 1) { fail(); await h.ticker.tick(NOW); }
-    await h.ticker.tick(NOW);
-    fail();
-    await h.ticker.tick(NOW);
+    for (let i = 0; i < 4; i += 1) await fail();
+    await step();
+    await fail();
     expect(h.engine.stopFailedMission).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs a failing stopped mission once and tries it every ten minutes', async () => {
+    const h = harness();
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    // The suite's setup may already hold a spy here, with the calls of earlier tests.
+    logged.mockClear();
+    h.repo.listAdvanceable.mockResolvedValue([{ ...running, state: 'STOPPED' }]);
+    h.engine.advance.mockRejectedValue(new Error('boom'));
+    for (let seconds = 0; seconds < 3600; seconds += 60) await h.ticker.tick(at(seconds));
+    expect(h.engine.advance).toHaveBeenCalledTimes(6);
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(h.engine.stopFailedMission).not.toHaveBeenCalled();
   });
 
   it('stops unapproved missions and cancels orphaned jobs, one failure holding up no other', async () => {

@@ -99,7 +99,7 @@ describeDb('PrismaMissionRepository', () => {
     expect(await repo.claimPhase(mission.id, 1, 1)).toBeNull();
     expect(await repo.phases(mission.id)).toEqual([{
       id: expect.any(String), missionId: mission.id, number: 1, attempt: 1, jobId: null, outcome: null,
-      status: null, summary: null, unverified: [], progressed: false, headSha: null,
+      status: null, summary: null, unverified: [], progressed: false, headSha: null, givenItemIds: [],
     }]);
   });
 
@@ -166,6 +166,66 @@ describeDb('PrismaMissionRepository', () => {
     expect(order).toEqual(['first ends', 'second locked']);
   });
 
+  it('lists a paused or stopped mission while its open phase has something to judge', async () => {
+    await prisma.fleetMission.deleteMany();
+    const make = async (state: string, job: 'none' | 'unrecorded') => {
+      const mission = await newMission();
+      const phase = await phaseOf(mission.id);
+      if (job === 'unrecorded') {
+        await prisma.fleetJob.create({ data: {
+          projectId: mission.projectId, repoId: mission.repoId, ref: 'main', command: 'PHASE', feature: 'mission-demo',
+          maxCostUsd: '1', profiles: [], selectorLabels: [], requestedById: mission.createdById,
+          missionId: mission.id, missionPhaseId: phase.id,
+        } });
+      }
+      await prisma.fleetMission.update({ where: { id: mission.id }, data: { state } });
+      return mission.id;
+    };
+    const paused = await make('PAUSED', 'unrecorded');
+    await make('PAUSED', 'none');
+    const stopped = await make('STOPPED', 'unrecorded');
+    const jobless = await make('STOPPED', 'none');
+    expect((await repo.listAdvanceable(10, null)).map((m) => m.id)).toEqual([paused, stopped, jobless].sort());
+  });
+
+  it('adds up what the jobs of a mission cost, in decimals', async () => {
+    const mission = await newMission();
+    for (const [index, spent] of ['0.1000', '0.2000'].entries()) {
+      await prisma.fleetJob.create({ data: {
+        projectId: mission.projectId, repoId: mission.repoId, ref: 'main', command: 'PHASE', feature: `mission-${index}`,
+        maxCostUsd: '1', profiles: [], selectorLabels: [], requestedById: mission.createdById, missionId: mission.id,
+        costSpentUsd: spent, costCarriedUsd: '0.0001',
+      } });
+    }
+    expect(await repo.sumCost(mission.id)).toBe('0.3002');
+    expect(await repo.sumCost('missing')).toBe('0.0000');
+  });
+
+  it('knows when a creator can no longer act', async () => {
+    const { createdById } = await newMission();
+    const user = { createdByType: 'USER' as const, createdById };
+    expect(await repo.creatorAccess(user)).toEqual({ exists: true, disabled: false });
+    const agent = await prisma.agent.create({ data: { name: 'm', slug: 'mission-creator', apiKeyHash: 'mission-creator-hash' } });
+    const ref = { createdByType: 'AGENT' as const, createdById: agent.id };
+    expect(await repo.creatorAccess(ref)).toEqual({ exists: true, disabled: false });
+    for (const status of ['PAUSED', 'OFFLINE']) {
+      await prisma.agent.update({ where: { id: agent.id }, data: { status } });
+      expect(await repo.creatorAccess(ref)).toEqual({ exists: true, disabled: true });
+    }
+    await prisma.agent.update({ where: { id: agent.id }, data: { status: 'ACTIVE', deletedAt: new Date() } });
+    expect(await repo.creatorAccess(ref)).toEqual({ exists: false, disabled: false });
+    expect(await repo.creatorAccess({ ...ref, createdById: 'missing' })).toEqual({ exists: false, disabled: false });
+  });
+
+  it('renews the age of a claim', async () => {
+    const mission = await newMission();
+    const phase = await phaseOf(mission.id);
+    const later = new Date(Date.now() + 600_000);
+    await repo.renewClaim(phase.id, later);
+    expect(await repo.phaseClaimedBefore(phase.id, later)).toBe(false);
+    expect(await repo.phaseClaimedBefore(phase.id, new Date(later.getTime() + 1))).toBe(true);
+  });
+
   it('finishes a phase once', async () => {
     const mission = await newMission();
     const phase = await phaseOf(mission.id);
@@ -187,7 +247,7 @@ describeDb('PrismaMissionRepository', () => {
   });
 
   it('lists running missions by id after a cursor', async () => {
-    await prisma.fleetMission.updateMany({ data: { state: 'STOPPED' } });
+    await prisma.fleetMission.deleteMany();
     const ids: string[] = [];
     for (let i = 0; i < 3; i += 1) {
       const mission = await newMission();

@@ -110,7 +110,7 @@ describeIntegration('mission engine (PG)', () => {
     const third = await runPhase({
       to: 'COMPLETED', cost: '0.75', result: judged({ output: output({ status: 'plan_complete', summary: 'all built' }) }),
     });
-    expect(third.task).toContain('The gates are red: test. Your only task is to make them green.');
+    expect(third.task).toContain('The gates are red:\n    > test\nYour only task is to make them green.\n');
     expect(third.task).toContain('- Which port? ->\n    > 8080\n');
     await tick();
     await tick();
@@ -192,6 +192,28 @@ describeIntegration('mission engine (PG)', () => {
     expect((await missionRow(mission.id))).toMatchObject({ state: 'STOPPED', stopReason: 'stopped_by_person' });
   });
 
+  it.each(['PAUSED', 'STOPPED'])('judges the unrecorded job of a %s mission', async (state) => {
+    const mission = await running();
+    await tick();
+    await runPhase({ to: 'COMPLETED', cost: '0.3', result: judged({}) });
+    await db.fleetMissionPhase.updateMany({ where: { missionId: mission.id }, data: { jobId: null } });
+    await db.fleetMission.update({ where: { id: mission.id }, data: { state } });
+    await tick();
+    const [job] = await jobsOf(mission.id);
+    expect(await phasesOf(mission.id)).toEqual([expect.objectContaining({ jobId: job.id, outcome: 'green' })]);
+    expect((await missionRow(mission.id)).spentUsd.toFixed(4)).toBe('0.3000');
+  });
+
+  it('counts a cost corrected after its phase was judged', async () => {
+    const mission = await running();
+    await tick();
+    const { jobId } = await runPhase({ to: 'COMPLETED', cost: '0.3', result: judged({}) });
+    await tick();
+    await db.fleetJob.update({ where: { id: jobId }, data: { costSpentUsd: '0.9' } });
+    await tick();
+    expect((await missionRow(mission.id)).spentUsd.toFixed(4)).toBe('0.9000');
+  });
+
   it('cancels a live job that a stopped mission left behind', async () => {
     const mission = await running();
     await tick();
@@ -210,7 +232,7 @@ describeIntegration('mission engine (PG)', () => {
     try {
       await tick();
       expect(await missionRow(mission.id))
-        .toMatchObject({ state: 'STOPPED', stopReason: 'engine_failed', stopDetail: 'mission creator lost access' });
+        .toMatchObject({ state: 'STOPPED', stopReason: 'creator_lost_access', stopDetail: 'mission creator lost access' });
       expect(await jobsOf(mission.id)).toHaveLength(0);
     } finally {
       await db.user.update({ where: { id: world.ids.dev }, data: { disabled: false } });

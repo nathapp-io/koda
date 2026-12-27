@@ -2821,6 +2821,9 @@ model FleetMissionPhase {
   unverified String[]
   progressed Boolean  @default(false)
   headSha    String?
+  // The answered items the task of this phase's job holds, written with the job.
+  givenItemIds String[] @default([])
+  // When the phase was claimed, or last tried: a claim without a job is tried again a minute after this.
   createdAt  DateTime @default(now())
 
   mission FleetMission       @relation(fields: [missionId], references: [id], onDelete: Cascade)

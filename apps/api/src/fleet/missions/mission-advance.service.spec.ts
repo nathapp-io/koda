@@ -1,4 +1,6 @@
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
+import { Prisma } from '../../generated/prisma/client';
+import { BudgetPausedException } from '../budgets/budget.exceptions';
 import { SYSTEM_ACTOR } from '../jobs/job-transitions.service';
 import { DuplicatePhaseJobError, type FleetJobRecord } from '../jobs/domain/fleet-job.domain';
 import type { PhaseJobResult } from '../common/phase-jobs';
@@ -33,7 +35,7 @@ function harness(start: Partial<MissionRecord> = {}) {
     return value;
   };
   const phaseOf = (id: string) => must(phases.find((p) => p.id === id));
-  const keys = new Set(['fleet.mission.start']);
+  const keys = new Set(['fleet.mission.create']);
   let clock = NOW;
   let inTransaction = false;
 
@@ -45,7 +47,7 @@ function harness(start: Partial<MissionRecord> = {}) {
       if (phases.some((p) => p.number === number && p.attempt === attempt)) return null;
       const phase: PhaseRecord = {
         id: `ph${number}-${attempt}`, missionId, number, attempt, jobId: null, outcome: null, status: null,
-        summary: null, unverified: [], progressed: false, headSha: null,
+        summary: null, unverified: [], progressed: false, headSha: null, givenItemIds: [],
       };
       phases.push(phase);
       claimedAt.set(phase.id, clock);
@@ -54,6 +56,10 @@ function harness(start: Partial<MissionRecord> = {}) {
     },
     phaseClaimedBefore: async (id: string, before: Date) => must(claimedAt.get(id)).getTime() < before.getTime(),
     phaseJobId: async (id: string) => phaseJobs.get(id) ?? null,
+    renewClaim: async (id: string, at: Date) => { claimedAt.set(id, at); },
+    setGivenItems: async (id: string, ids: string[]) => { phaseOf(id).givenItemIds = [...ids]; },
+    sumCost: async () => [...jobs.values()]
+      .reduce((sum, job) => sum.add(job.costSpentUsd).add(job.costCarriedUsd), new Prisma.Decimal(0)).toFixed(4),
     setPhaseJob: async (id: string, jobId: string) => { phaseOf(id).jobId = jobId; log.push(`job ${id}`); },
     finishPhase: async (id: string, patch: object) => {
       const phase = phaseOf(id);
@@ -80,7 +86,7 @@ function harness(start: Partial<MissionRecord> = {}) {
     askClosedWithoutApproval: vi.fn(async () => true),
   };
   const fleetJobs = {
-    dispatch: vi.fn(async (_actor: string, _project: string, dto: { maxCostUsd: number }, opts: { phase: { phaseId: string; input: { task: string; protectedPaths: string[] } } }) => {
+    dispatch: vi.fn(async (_actor: string, _project: string, dto: { maxCostUsd: number }, opts: { phase: { phaseId: string; input: { task: string; protectedPaths: string[] } }; fence: (jobId: string) => Promise<void> }) => {
       if (inTransaction) throw new Error('dispatch inside a transaction');
       const { phaseId, input } = opts.phase;
       if (phaseJobs.has(phaseId)) throw new DuplicatePhaseJobError();
@@ -89,6 +95,7 @@ function harness(start: Partial<MissionRecord> = {}) {
         id, projectId: 'p1', state: 'QUEUED', stateReason: null, cancelReason: null, cancelRequestedById: null,
         costSpentUsd: '0', costCarriedUsd: '0', resultSha: null, phaseInput: input, phaseResult: null,
       } as unknown as FleetJobRecord);
+      await opts.fence(id);
       phaseJobs.set(phaseId, id);
       dispatched.push({ task: input.task, maxCostUsd: dto.maxCostUsd, protectedPaths: input.protectedPaths, phaseId });
       log.push(`dispatch ${phaseId}`);
@@ -129,7 +136,9 @@ const answered = (answer: string): MissionItem => ({
 
 describe('MissionAdvanceService', () => {
   it('claims the phase row, then dispatches, then stores the job id', async () => {
-    const h = harness({ spentUsd: '1.2500' });
+    const h = harness();
+    // What an earlier job of the mission cost.
+    h.jobs.set('job-earlier', { costSpentUsd: '1.25', costCarriedUsd: '0' } as FleetJobRecord);
     await h.advance();
     expect(h.log).toEqual(['claim ph1-1', 'dispatch ph1-1', 'job ph1-1']);
     expect(h.phases[0].jobId).toBe('job-ph1-1');
@@ -205,6 +214,50 @@ describe('MissionAdvanceService', () => {
     expect(h.items()).toEqual([expect.objectContaining({ kind: 'question', text: 'Which port?', phaseId: 'ph1-1' })]);
     expect(h.log.slice(-4)).toEqual(['finish ph1-1', 'claim ph2-1', 'dispatch ph2-1', 'job ph2-1']);
     expect(h.dispatched[1].maxCostUsd).toBe(3.5);
+  });
+
+  it('opens no second item for a question that is still open', async () => {
+    const h = harness();
+    await h.advance();
+    const asked = result({ output: report({ questions: ['Which port?', 'Which port?'] }) });
+    h.end({ state: 'FAILED', phaseResult: asked });
+    await h.advance(later(10));
+    h.end({ phaseResult: result({ output: report({ questions: ['Which port?', 'Which host?'] }) }) });
+    await h.advance(later(20));
+    expect(h.items().map((item) => item.text)).toEqual(['Which port?', 'Which host?']);
+  });
+
+  it('asks again once the first item was answered', async () => {
+    const h = harness();
+    h.setItems([answered('8080')]);
+    await h.advance();
+    h.end({ phaseResult: result({ output: report({ questions: ['Which port?'] }) }) });
+    await h.advance(later(10));
+    expect(h.items()).toHaveLength(2);
+  });
+
+  it('takes what was spent from the jobs, so that a late correction counts', async () => {
+    const h = harness();
+    await h.advance();
+    const first = h.end({ costSpentUsd: '0.1000', costCarriedUsd: '0.2000' });
+    await h.advance(later(10));
+    expect(h.mission().spentUsd).toBe('0.3000');
+    first.costSpentUsd = '4.9000';
+    h.end({ costSpentUsd: '0' });
+    await h.advance(later(20));
+    expect(h.mission()).toMatchObject({ spentUsd: '5.1000', state: 'STOPPED', stopReason: 'budget' });
+  });
+
+  it('dispatches no recovered claim once the jobs have spent the cap', async () => {
+    const h = harness();
+    await h.advance();
+    const first = h.end({ costSpentUsd: '1' });
+    h.fleetJobs.dispatch.mockRejectedValueOnce(new Error('down'));
+    await expect(h.advance(later(10))).rejects.toThrow('down');
+    first.costSpentUsd = '5';
+    await h.advance(later(80));
+    expect(h.dispatched).toHaveLength(1);
+    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'budget' });
   });
 
   it('counts a job once', async () => {
@@ -284,7 +337,7 @@ describe('MissionAdvanceService', () => {
     expect(h.items()).toEqual([expect.objectContaining({ kind: 'needs_person' })]);
     expect(h.items()[0].text).toContain('- .gitlab/a\n- b c');
     expect(h.items()[0].text).toContain('+one\n-two');
-    expect(h.dispatched[1].task).toContain('changed protected files: .gitlab/a, b c.');
+    expect(h.dispatched[1].task).toContain('changed protected files:\n    > .gitlab/a\n    > b c\nDo not change them.');
   });
 
   it('puts the red gates of the last judged phase into the next task, also after a failed attempt', async () => {
@@ -294,20 +347,34 @@ describe('MissionAdvanceService', () => {
     await h.advance(later(10));
     h.end({ state: 'FAILED', phaseResult: null });
     await h.advance(later(20));
-    expect(h.dispatched[2].task).toContain('The gates are red: test.');
+    expect(h.dispatched[2].task).toContain('The gates are red:\n    > test\n');
   });
 
-  it('an answer goes into exactly one phase that ran, and again after a failed attempt', async () => {
+  it.each([
+    ['failed', { state: 'FAILED', phaseResult: null }],
+    ['protected_paths', { phaseResult: result({ outcome: 'protected_paths', violations: ['.gitlab/a'] }) }],
+  ] as const)('sends an answer again after a %s phase, and once after a pushed one', async (_name, over) => {
     const h = harness();
     h.setItems([answered('8080')]);
     await h.advance();
-    h.end({ state: 'FAILED', phaseResult: null });
+    h.end(over as Partial<FleetJobRecord>);
     await h.advance(later(10));
     expect(h.items()[0].deliveredPhase).toBeNull();
-    h.end();
+    h.end({ phaseResult: result({ outcome: 'red' }) });
     await h.advance(later(20));
-    expect(h.items()[0].deliveredPhase).toBe(1);
+    expect(h.items()[0].deliveredPhase).not.toBeNull();
     expect(h.dispatched.map((d) => d.task.includes('> 8080'))).toEqual([true, true, false]);
+  });
+
+  it('marks the items a phase was given, not those whose text its task happens to hold', async () => {
+    const h = harness();
+    h.setItems([answered('8080 or so')]);
+    await h.advance();
+    h.setItems([...h.items(), { ...answered('8080'), id: 'q2' }]);
+    h.end();
+    await h.advance(later(10));
+    expect(h.phases[0].givenItemIds).toEqual(['q1']);
+    expect(h.items().map((item) => item.deliveredPhase)).toEqual([1, null]);
   });
 
   it('keeps an answer given while the phase ran for the next one', async () => {
@@ -353,6 +420,50 @@ describe('MissionAdvanceService', () => {
     expect(h.dispatched).toEqual([]);
   });
 
+  it('closes the jobless claim of a stopped mission as failed, once it is old', async () => {
+    const h = harness();
+    await h.repo.claimPhase('m1', 1, 1);
+    h.set({ state: 'STOPPED' });
+    await h.advance(later(30));
+    expect(h.phases[0].outcome).toBeNull();
+    await h.advance(later(61));
+    expect(h.phases[0].outcome).toBe('failed');
+    expect(h.dispatched).toEqual([]);
+  });
+
+  it('judges the job of a paused mission whose phase does not say it', async () => {
+    const h = harness();
+    await h.advance();
+    h.phases[0].jobId = null;
+    h.set({ state: 'PAUSED' });
+    h.end({ costSpentUsd: '1' });
+    await h.advance(later(10));
+    expect(h.phases[0]).toMatchObject({ jobId: 'job-ph1-1', outcome: 'green' });
+    expect(h.mission().spentUsd).toBe('1.0000');
+  });
+
+  it('pauses on a dispatch a budget rule refuses, and dispatches that phase after a resume', async () => {
+    const h = harness();
+    h.fleetJobs.dispatch.mockRejectedValueOnce(
+      new BudgetPausedException({ id: 'b1', scopeType: 'project', scopeId: 'p1', scopeKey: 'project:p1' }),
+    );
+    expect(await h.advance()).toBe('done');
+    expect(h.mission()).toMatchObject({ state: 'PAUSED', stopReason: null, stopDetail: 'refused by budget rule b1 (project:p1)' });
+    h.set({ state: 'RUNNING' });
+    await h.advance(later(61));
+    expect(h.dispatched.map((d) => d.phaseId)).toEqual(['ph1-1']);
+  });
+
+  it('renews the claim on each try, so that tries are a minute apart', async () => {
+    const h = harness();
+    h.fleetJobs.dispatch.mockRejectedValue(new Error('down'));
+    await expect(h.advance()).rejects.toThrow('down');
+    await expect(h.advance(later(61))).rejects.toThrow('down');
+    expect(await h.advance(later(90))).toBe('waiting');
+    await expect(h.advance(later(122))).rejects.toThrow('down');
+    expect(h.fleetJobs.dispatch).toHaveBeenCalledTimes(3);
+  });
+
   it('a stop between claim and dispatch leaves no live job', async () => {
     const h = harness();
     const dispatch = h.fleetJobs.dispatch.getMockImplementation();
@@ -367,16 +478,23 @@ describe('MissionAdvanceService', () => {
   });
 
   it.each([
-    ['lost fleet.mission.start', (h: ReturnType<typeof harness>) => h.keys.clear()],
+    ['lost fleet.mission.create', (h: ReturnType<typeof harness>) => h.keys.clear()],
     ['is disabled', (h: ReturnType<typeof harness>) => { h.access.disabled = true; }],
     ['is gone', (h: ReturnType<typeof harness>) => { h.access.exists = false; }],
   ])('stops a mission whose creator %s', async (_name, lose) => {
     const h = harness();
     lose(h);
     await h.advance();
-    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'engine_failed', stopDetail: 'mission creator lost access' });
+    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'creator_lost_access', stopDetail: 'mission creator lost access' });
     expect(h.dispatched).toEqual([]);
     expect(h.phases).toEqual([]);
+  });
+
+  it('runs a mission whose creator holds create only', async () => {
+    const h = harness();
+    expect([...h.keys]).toEqual(['fleet.mission.create']);
+    await h.advance();
+    expect(h.dispatched).toHaveLength(1);
   });
 
   it('checks the creator again before it dispatches a claimed phase', async () => {

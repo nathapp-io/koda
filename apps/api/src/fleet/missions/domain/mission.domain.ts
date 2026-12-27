@@ -40,6 +40,8 @@ export interface PhaseRecord {
   unverified: string[];
   progressed: boolean;
   headSha: string | null;
+  /** The answered items the task of this phase's job holds. */
+  givenItemIds: string[];
 }
 
 export interface MissionItem {
@@ -65,7 +67,8 @@ export type PhaseResult = Pick<PhaseRecord, 'status' | 'summary' | 'unverified' 
 export type NewMissionItem = Pick<MissionItem, 'missionId' | 'phaseId' | 'kind' | 'text'>;
 
 export interface MissionStop {
-  reason: string;
+  /** Null for a pause, which only says why in `detail`. */
+  reason: string | null;
   detail?: string | null;
 }
 
@@ -85,8 +88,8 @@ export interface IMissionRepository {
   lockById(id: string): Promise<MissionRecord | null>;
   list(projectId: string, page: IPageOption): Promise<IPageResult<MissionRecord>>;
   /**
-   * What the engine has to look at, ordered by id, starting after `afterId`: the running missions, and the paused or
-   * stopped ones whose phase job has not been judged yet.
+   * What the engine has to look at, ordered by id, starting after `afterId`: the running missions, the paused ones
+   * whose open phase has a job, and the stopped ones with an open phase. A job counts whether or not the phase says it.
    */
   listAdvanceable(limit: number, afterId: string | null): Promise<MissionRecord[]>;
   /** Ordered by number, then attempt. */
@@ -97,6 +100,11 @@ export interface IMissionRepository {
   /** The job dispatched for this phase, when the phase row may not say it yet. */
   phaseJobId(phaseId: string): Promise<string | null>;
   phaseClaimedBefore(phaseId: string, before: Date): Promise<boolean>;
+  /** Makes the claim as young as `at`, so that the next try waits from there. */
+  renewClaim(phaseId: string, at: Date): Promise<void>;
+  setGivenItems(phaseId: string, itemIds: readonly string[]): Promise<void>;
+  /** What the jobs of the mission have cost, to four decimal places. */
+  sumCost(missionId: string): Promise<string>;
   /** Finishes a phase that has no outcome yet; false when it has one. */
   finishPhase(phaseId: string, result: PhaseResult): Promise<boolean>;
   setSpent(id: string, spentUsd: string): Promise<void>;
@@ -109,6 +117,7 @@ export interface IMissionRepository {
   answerItem(missionId: string, itemId: string, input: { answer: string; answeredById: string }): Promise<boolean>;
   undeliveredAnswers(missionId: string): Promise<MissionItem[]>;
   markDelivered(itemIds: readonly string[], phaseNumber: number): Promise<void>;
+  /** `disabled` is a disabled user, or an agent that is not active. A deleted agent does not exist. */
   creatorAccess(creator: Pick<MissionRecord, 'createdByType' | 'createdById'>): Promise<{ exists: boolean; disabled: boolean }>;
   /** Pending missions whose approval request can no longer approve them. */
   listUnapproved(limit: number): Promise<{ id: string; createdByType: MissionRecord['createdByType']; createdById: string }[]>;

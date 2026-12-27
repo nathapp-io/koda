@@ -20,8 +20,9 @@ export interface PhaseTaskInput {
 
 const QUESTION_MAX_CHARS = 500;
 const ANSWER_MAX_LINES = 100;
-const GATES_MAX_CHARS = 1_000;
-const VIOLATIONS_MAX_CHARS = 2_000;
+const NAMES_MAX = 20;
+const NAME_MAX_CHARS = 200;
+const NAMES_MAX_TOTAL_CHARS = 2_000;
 
 /** One answer as it stands in a task: the person's text is quoted, so it reads as data. */
 export function answerBlock({ question, answer }: { question: string; answer: string }): string {
@@ -33,25 +34,33 @@ export function answerBlock({ question, answer }: { question: string; answer: st
   return [`- ${agentLine(question, QUESTION_MAX_CHARS)} ->`, ...shown.map((line) => `    > ${line}`)].join('\n');
 }
 
-/** As many names as fit in `max` characters, then how many are left. */
-function nameList(values: readonly string[], max: number): string {
-  const names = values.map((value) => agentLine(value, max));
-  let count = names.length;
-  while (count > 1 && names.slice(0, count).join(', ').length > max) count -= 1;
-  const rest = names.length - count;
-  return `${names.slice(0, count).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`;
+/** File paths and gate names are data: each on a quoted line of its own, as far as the bounds go. */
+function quotedNames(values: readonly string[]): string[] {
+  const lines: string[] = [];
+  let total = 0;
+  for (const value of values.slice(0, NAMES_MAX)) {
+    const name = agentLine(value, NAME_MAX_CHARS);
+    total += name.length;
+    if (total > NAMES_MAX_TOTAL_CHARS) break;
+    lines.push(`    > ${name}`);
+  }
+  const rest = values.length - lines.length;
+  return rest > 0 ? [...lines, `    > (and ${rest} more)`] : lines;
+}
+
+/** A sentence, the names it is about, and what to do. */
+function aboutNames(what: string, names: readonly string[], then: string): string[] {
+  return names.length === 0 ? [`${what}. ${then}`] : [`${what}:`, ...quotedNames(names), then];
 }
 
 function aboutPrevious({ previous, previousGates, previousViolations = [] }: PhaseTaskInput): string[] {
   if (previous?.outcome === 'red') {
     const broken = previousGates.filter((gate) => gate.status === 'failed' || gate.status === 'timed-out');
     const named = (broken.length > 0 ? broken : previousGates).map((gate) => gate.name);
-    const names = named.length > 0 ? nameList(named, GATES_MAX_CHARS) : 'not named';
-    return [`The gates are red: ${names}. Your only task is to make them green.`];
+    return aboutNames('The gates are red', named, 'Your only task is to make them green.');
   }
   if (previous?.outcome === 'protected_paths') {
-    const paths = nameList(previousViolations, VIOLATIONS_MAX_CHARS);
-    return [`The last phase was dropped because it changed protected files: ${paths}. Do not change them.`];
+    return aboutNames('The last phase was dropped because it changed protected files', previousViolations, 'Do not change them.');
   }
   return [];
 }

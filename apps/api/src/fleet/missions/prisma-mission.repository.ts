@@ -85,16 +85,19 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
     return result.remap((row) => this.toDomain(row));
   }
   async listAdvanceable(limit: number, afterId: string | null): Promise<MissionRecord[]> {
+    // A job names its phase before the phase names its job, and no relation says so: the join is written out.
+    const ids = await this.prisma.client.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT m.id FROM "FleetMission" m
+      WHERE ${afterId === null ? Prisma.sql`TRUE` : Prisma.sql`m.id > ${afterId}`} AND (
+        m.state = 'RUNNING'
+        OR (m.state = 'STOPPED' AND EXISTS (
+          SELECT 1 FROM "FleetMissionPhase" p WHERE p."missionId" = m.id AND p.outcome IS NULL))
+        OR (m.state = 'PAUSED' AND EXISTS (
+          SELECT 1 FROM "FleetMissionPhase" p WHERE p."missionId" = m.id AND p.outcome IS NULL
+            AND (p."jobId" IS NOT NULL OR EXISTS (SELECT 1 FROM "FleetJob" j WHERE j."missionPhaseId" = p.id)))))
+      ORDER BY m.id LIMIT ${limit}`);
     const rows = await this.prisma.client.fleetMission.findMany({
-      where: {
-        OR: [
-          { state: 'RUNNING' },
-          { state: { in: ['PAUSED', 'STOPPED'] }, phases: { some: { outcome: null, jobId: { not: null } } } },
-        ],
-        ...(afterId === null ? {} : { id: { gt: afterId } }),
-      },
-      orderBy: { id: 'asc' },
-      take: limit,
+      where: { id: { in: ids.map(({ id }) => id) } }, orderBy: { id: 'asc' },
     });
     return rows.map((row) => this.toDomain(row));
   }
@@ -119,6 +122,18 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
   }
   async phaseClaimedBefore(phaseId: string, before: Date): Promise<boolean> {
     return (await this.prisma.client.fleetMissionPhase.count({ where: { id: phaseId, createdAt: { lt: before } } })) > 0;
+  }
+  async renewClaim(phaseId: string, at: Date): Promise<void> {
+    await this.prisma.client.fleetMissionPhase.update({ where: { id: phaseId }, data: { createdAt: at } });
+  }
+  async setGivenItems(phaseId: string, itemIds: readonly string[]): Promise<void> {
+    await this.prisma.client.fleetMissionPhase.update({ where: { id: phaseId }, data: { givenItemIds: [...itemIds] } });
+  }
+  async sumCost(missionId: string): Promise<string> {
+    const { _sum } = await this.prisma.client.fleetJob.aggregate({
+      where: { missionId }, _sum: { costSpentUsd: true, costCarriedUsd: true },
+    });
+    return new Prisma.Decimal(_sum.costSpentUsd ?? 0).add(_sum.costCarriedUsd ?? 0).toFixed(4);
   }
   async finishPhase(phaseId: string, result: PhaseResult): Promise<boolean> {
     const { count } = await this.prisma.client.fleetMissionPhase.updateMany({
@@ -162,8 +177,11 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
   }
   async creatorAccess(creator: Pick<MissionRecord, 'createdByType' | 'createdById'>): Promise<{ exists: boolean; disabled: boolean }> {
     if (creator.createdByType === 'AGENT') {
-      const agent = await this.prisma.client.agent.findUnique({ where: { id: creator.createdById }, select: { id: true } });
-      return { exists: agent !== null, disabled: false };
+      const agent = await this.prisma.client.agent.findUnique({
+        where: { id: creator.createdById }, select: { status: true, deletedAt: true },
+      });
+      if (agent === null || agent.deletedAt !== null) return { exists: false, disabled: false };
+      return { exists: true, disabled: agent.status !== 'ACTIVE' };
     }
     const user = await this.prisma.client.user.findUnique({ where: { id: creator.createdById }, select: { disabled: true } });
     return { exists: user !== null, disabled: user?.disabled ?? false };

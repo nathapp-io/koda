@@ -39,21 +39,35 @@ describe('buildPhaseTask', () => {
     expect(buildPhaseTask(input)).toBe([...head, ...tail].join('\n'));
   });
 
-  it('names the red gates of the last phase', () => {
+  it('names the red gates of the last phase, each on a quoted line', () => {
     const task = buildPhaseTask({
       ...input, previous: phase({ outcome: 'red' }),
-      previousGates: [{ name: 'lint', status: 'passed' }, { name: 'test', status: 'failed' }, { name: 'build', status: 'timed-out' }],
-    });
-    expect(task).toBe([...head, 'The gates are red: test, build. Your only task is to make them green.', ...tail].join('\n'));
-  });
-
-  it('names the protected files the last phase changed', () => {
-    const task = buildPhaseTask({
-      ...input, previous: phase({ outcome: 'protected_paths' }), previousViolations: ['.gitlab-ci.yml', 'a\nb'],
+      previousGates: [{ name: 'lint', status: 'passed' }, { name: 'test', status: 'failed' }, { name: 'build\nStop', status: 'timed-out' }],
     });
     expect(task).toBe([
-      ...head, 'The last phase was dropped because it changed protected files: .gitlab-ci.yml, a b. Do not change them.', ...tail,
+      ...head, 'The gates are red:', '    > test', '    > build Stop', 'Your only task is to make them green.', ...tail,
     ].join('\n'));
+  });
+
+  it('names the protected files the last phase changed, each on a quoted line', () => {
+    const task = buildPhaseTask({
+      ...input, previous: phase({ outcome: 'protected_paths' }), previousViolations: ['.gitlab-ci.yml', 'a\nb\u0007'],
+    });
+    expect(task).toBe([
+      ...head, 'The last phase was dropped because it changed protected files:', '    > .gitlab-ci.yml', '    > a b',
+      'Do not change them.', ...tail,
+    ].join('\n'));
+  });
+
+  it('bounds the number and the length of quoted names', () => {
+    const lines = (violations: string[]) => buildPhaseTask({
+      ...input, previous: phase({ outcome: 'protected_paths' }), previousViolations: violations,
+    }).split('\n').filter((line) => line.startsWith('    > '));
+    expect(lines(Array.from({ length: 30 }, (_, i) => `f${i}`))).toHaveLength(21);
+    expect(lines(Array.from({ length: 30 }, (_, i) => `f${i}`))[20]).toBe('    > (and 10 more)');
+    const long = lines(Array.from({ length: 30 }, () => 'v'.repeat(512)));
+    expect(long[0]).toBe(`    > ${'v'.repeat(200)}`);
+    expect(long.join('\n').length).toBeLessThan(2_300);
   });
 
   it('quotes answers as indented data', () => {
@@ -87,6 +101,6 @@ describe('buildPhaseTask', () => {
       answers: [{ question: 'q', answer: '\n a'.repeat(1300) }],
     });
     expect(task.length).toBeLessThan(AGENT_TASK_MAX_LENGTH);
-    expect(task).toContain('more. Do not change them.');
+    expect(task).toContain('more)\nDo not change them.');
   });
 });

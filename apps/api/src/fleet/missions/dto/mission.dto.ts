@@ -70,7 +70,7 @@ export class MissionPhaseDto {
   @ApiPropertyOptional({ type: String, nullable: true }) declare headSha: string | null;
 
   static from(record: PhaseRecord): MissionPhaseDto {
-    const { missionId: _missionId, ...fields } = record;
+    const { missionId: _missionId, givenItemIds: _givenItemIds, ...fields } = record;
     return Object.assign(new MissionPhaseDto(), fields);
   }
 }
