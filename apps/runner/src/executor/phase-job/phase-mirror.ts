@@ -37,22 +37,34 @@ export const runMirror = (mirror: Mirror, args: readonly string[], extra?: Parti
 export const readMirror = async (mirror: Mirror, args: readonly string[], extra?: Partial<GitOptions>): Promise<string> =>
   (await mirror.git.ok(args, inMirror(mirror, extra))).trim();
 
-/** Keeps the objects and refs; the settings, hooks, alternates and index are written anew. */
-const REWRITTEN = [
-  'config', 'config.worktree', 'commondir', 'HEAD', 'index', 'hooks', 'info', 'shallow', 'worktrees', 'refs/koda',
-  'objects/info/alternates', 'objects/info/http-alternates',
-  // A killed daemon's locks would fail every later phase.
-  'config.lock', 'HEAD.lock', 'index.lock', 'packed-refs.lock', 'refs/remote/default.lock', 'refs/remote/mission.lock',
+/** What decides what git runs and where it reads or sends. */
+const SETTINGS = [
+  'config', 'config.worktree', 'commondir', 'hooks', 'info', 'objects/info/alternates', 'objects/info/http-alternates',
+  // A killed daemon's lock would fail every later phase.
+  'config.lock',
+];
+/** What else a new phase starts without. The objects and remote refs stay. */
+const LEFT_BY_A_PHASE = [
+  'HEAD', 'index', 'shallow', 'worktrees', 'refs/koda',
+  'HEAD.lock', 'index.lock', 'packed-refs.lock', 'refs/remote/default.lock', 'refs/remote/mission.lock',
 ];
 const CONFIG: readonly (readonly [string, string])[] = [
   ['gc.autoDetach', 'false'], ['maintenance.autoDetach', 'false'], ['protocol.version', '2'],
 ];
 
+const remove = (dir: string, names: readonly string[]) => Promise.all(names.map((name) => rm(join(dir, name), { recursive: true, force: true })));
+
+/** Writes the mirror's settings anew: the gates are host code, and may have written into it. Needs no work tree. */
+export async function resetMirrorSettings(git: Git, dir: string): Promise<void> {
+  await remove(dir, SETTINGS);
+  await git.ok(['init', '-q', '--bare', '--template=', dir], { cwd: dir });
+  for (const [key, value] of CONFIG) await git.ok(['config', key, value], { cwd: dir, env: { GIT_DIR: dir } });
+}
+
 export async function openMirror(mirror: Mirror): Promise<void> {
   await mkdir(mirror.dir, { recursive: true, mode: 0o700 });
-  await Promise.all(REWRITTEN.map((name) => rm(join(mirror.dir, name), { recursive: true, force: true })));
-  await mirror.git.ok(['init', '-q', '--bare', '--template=', mirror.dir], { cwd: mirror.dir });
-  for (const [key, value] of CONFIG) await readMirror(mirror, ['config', key, value]);
+  await remove(mirror.dir, LEFT_BY_A_PHASE);
+  await resetMirrorSettings(mirror.git, mirror.dir);
 }
 
 /**

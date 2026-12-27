@@ -7,6 +7,8 @@ import type { PlanCheck } from '../verdict/plan-verdict';
 import type { GateStepStart } from './phase-job/gate-step';
 import type { GateExit } from './phase-job/gates';
 import type { LeftoverOutcome } from './phase-job/leftover-processes';
+import type { PhasePush, PhasePushStops } from './phase-job/phase-push';
+import type { PhaseReport } from './phase-job/phase-result';
 import type { StatusView } from '../verdict/status-view';
 import type { WorkflowResult } from '../verdict/workflow-result';
 import type { WatcherSink } from '../watcher/watcher';
@@ -89,6 +91,10 @@ export interface JobExecutor {
   spawnGateStep(job: JobRow, options?: SpawnOptions): Promise<GateStepStart>;
   /** How the gate process ended, kept for the phase result; the first record stays. */
   recordGateExit(job: JobRow, exit: GateExit): Promise<void>;
+  /** Missions: the result of a phase whose agent completed, from the job folder and the runner's mirror. */
+  readPhaseReport(job: JobRow): Promise<PhaseReport>;
+  /** Missions §4 step 7: asks for the token that can push, pushes the judged commit, and drops the token. */
+  pushPhase(job: JobRow, stops?: PhasePushStops): Promise<PhasePush>;
   isAlive(pid: number): boolean;
   processIdentity(job: JobRow): Promise<'ours' | 'other' | 'unknown'>;
   matchesProcess(job: JobRow): Promise<boolean>;

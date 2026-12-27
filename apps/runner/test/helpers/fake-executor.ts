@@ -1,4 +1,7 @@
 import type { LeftoverOutcome } from '../../src/executor/phase-job/leftover-processes';
+import type { PhaseJobResult } from '@nathapp/fleet-protocol';
+import type { PhasePush } from '../../src/executor/phase-job/phase-push';
+import type { PhaseReport } from '../../src/executor/phase-job/phase-result';
 import type { GateExit } from '../../src/executor/phase-job/gates';
 import type { GateStepStart } from '../../src/executor/phase-job/gate-step';
 import type { BundleFile } from '../../src/bundle/build-bundle';
@@ -253,6 +256,22 @@ export class FakeExecutor implements JobExecutor {
   async recordGateExit(_job: JobRow, exit: GateExit): Promise<void> {
     this.calls.push(`recordGateExit:${_job.jobId}`);
     this.gateExits.push(exit);
+  }
+
+  phaseResult: PhaseJobResult = { outcome: 'green', gates: [{ name: 'test', status: 'passed' }], violations: [], progressed: true, output: 'done', costUsd: '0.2500' };
+  phaseReport: PhaseReport | null = null;
+  phasePush: PhasePush = { kind: 'pushed', sha: 'f'.repeat(40) };
+  onReadPhaseReport: () => void = () => undefined;
+
+  async readPhaseReport(job: JobRow): Promise<PhaseReport> {
+    this.note('readPhaseReport', job);
+    this.onReadPhaseReport();
+    return this.phaseReport ?? { kind: 'judged', unavailable: null, result: this.phaseResult };
+  }
+
+  async pushPhase(job: JobRow): Promise<PhasePush> {
+    this.note('pushPhase', job);
+    return this.phasePush;
   }
 
   configPrepare: PrepareOutcome = { ok: true, branch: null };

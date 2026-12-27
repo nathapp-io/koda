@@ -45,6 +45,11 @@ export interface CredentialProvider {
    * expired, a token error). A REVIEW job needs it to write nax's forge token file.
    */
   currentToken?(job: JobRow): string | null;
+  /**
+   * Missions: drops the job's read token and waits for one that can push. Only a PHASE asks, once every process of the
+   * job has ended; `release` drops it again.
+   */
+  pushToken?(job: JobRow, isCancelled?: () => boolean): Promise<{ ok: true } | { ok: false; reason: string }>;
   freshToken?(job: JobRow, minRemainingMs: number, isCancelled?: () => boolean): Promise<{ ok: true; token: string } | { ok: false; reason: string }>;
   /** Where a job's forge token file is written for nax; absent, a REVIEW or FIX job cannot start. */
   readonly forgeTokens?: Pick<ForgeTokenFiles, 'path' | 'write' | 'remove' | 'removeAttempts'>;
@@ -221,6 +226,13 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
   currentToken(job: JobRow): string | null {
     const state = this.deps.tokens.state(job.jobId, job.leaseEpoch, this.deps.nowMs());
     return state.kind === 'token' ? state.token.token : null;
+  }
+
+  async pushToken(job: JobRow, isCancelled?: () => boolean): Promise<{ ok: true } | { ok: false; reason: string }> {
+    if (!credentialTarget(job.assign.repo.cloneUrl)) return { ok: true };
+    this.deps.tokens.requirePush(job.jobId, job.leaseEpoch);
+    const refused = await this.firstToken(job, isCancelled);
+    return refused === null ? { ok: true } : { ok: false, reason: refused.reason };
   }
 
   /** Await a token with the requested remaining lifetime; always remove the minimum when the wait ends. */

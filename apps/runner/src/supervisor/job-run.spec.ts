@@ -1849,7 +1849,7 @@ describe('AGENT verdict (US-010)', () => {
 });
 
 describe('PHASE verdict', () => {
-  test.each([['completed', 'COMPLETED', null], ['timeout', 'FAILED', 'agent timeout']] as const)('an agent that ended %s makes the job %s, with no phase result yet', async (status, to, reason) => {
+  test.each([['completed', 'COMPLETED', null], ['timeout', 'FAILED', 'agent timeout']] as const)('an agent that ended %s makes the job %s', async (status, to, reason) => {
     const jobDir = await tmpLogs.make('phase-verdict');
     const b = build('PHASE', 'j1', {}, {}, jobDir);
     b.journal.updateJob('j1', 1, { state: 'RUNNING', pid: 1, pgid: 1 });
@@ -1857,7 +1857,9 @@ describe('PHASE verdict', () => {
     b.ex.gateStarted = true;   // the gates ran before the daemon went down
     await b.run.start('finish');
     expect(states(b).at(-1)).toMatchObject(reason === null ? { to } : { to, reason });
-    expect(lastSnapshot(b)).not.toHaveProperty('phaseResult');
+    // Only a phase whose agent completed has a result and a push of its own.
+    expect('phaseResult' in (lastSnapshot(b) ?? {})).toBe(status === 'completed');
+    expect(b.ex.calls.includes('pushPhase:j1')).toBe(status === 'completed');
     expect(b.ex.calls).not.toContain('pushProgress:j1');
   });
 });

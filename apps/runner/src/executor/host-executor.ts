@@ -33,6 +33,8 @@ import { runConfigJob } from './config-job/config-job';
 import { GATE_STEP_FILES, gateStartedAt, hasGateStep, recordGateExit, startGateStep, type GateStepStart } from './phase-job/gate-step';
 import { isGateCommand, type GateExit } from './phase-job/gates';
 import { PhaseStepError } from './phase-job/phase-step-error';
+import { pushJudgedPhase, type PhasePush, type PhasePushStops } from './phase-job/phase-push';
+import { readPhaseReport, type PhaseReport } from './phase-job/phase-result';
 import { endLeftovers, type LeftoverOutcome } from './phase-job/leftover-processes';
 import { AGENT_TASK_FILE, removeAgentTask, writeAgentTask } from './agent-job/agent-task-file';
 import { prepareCheckout } from './checkout';
@@ -536,6 +538,19 @@ export class HostExecutor implements JobExecutor {
       this.deps.log.warn('provider-key socket could not be released', { jobId: job.jobId, error: errorMessage(error) });
       throw new PhaseStepError('provider socket: still open');
     }
+  }
+
+  async readPhaseReport(job: JobRow): Promise<PhaseReport> {
+    const missionName = job.assign.phase?.missionName ?? '';
+    return readPhaseReport({ git: this.deps.git, jobDir: this.dirs(job).jobDir, mirrorDir: this.mirrorDirOf(job), missionName });
+  }
+
+  async pushPhase(job: JobRow, stops: PhasePushStops = {}): Promise<PhasePush> {
+    const { git, credentials, log, sleep } = this.deps;
+    return pushJudgedPhase({
+      git, credentials, log, job, jobDir: this.dirs(job).jobDir, mirrorDir: this.mirrorDirOf(job),
+      allowLocalCloneUrls: this.deps.allowLocalCloneUrls === true, ...stops, ...(sleep ? { sleep } : {}),
+    });
   }
 
   isAlive(pid: number): boolean {

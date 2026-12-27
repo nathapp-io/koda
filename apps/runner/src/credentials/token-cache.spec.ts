@@ -290,3 +290,39 @@ describe('project code tokens', () => {
     expect(c.wanted('j1', 1, 'r3')).toBe(false);
   });
 });
+
+describe('TokenCache requirePush (missions)', () => {
+  test('drops the read token and asks for one that can push from then on', () => {
+    const cache = new TokenCache(timing);
+    cache.want('j1', 1);
+    cache.apply(cache.requests(T0), [tok('j1', iso(T0 + 3_600_000), 'read')], [], T0);
+    cache.requirePush('j1', 1);
+    expect(cache.state('j1', 1, T0)).toEqual({ kind: 'pending' });
+    expect(cache.requests(T0)).toEqual([{ jobId: 'j1', leaseEpoch: 1, push: true }]);
+    cache.apply(cache.requests(T0), [tok('j1', iso(T0 + 3_600_000), 'write')], [], T0);
+    expect(cache.state('j1', 1, T0)).toMatchObject({ kind: 'token', token: { token: 'write' } });
+    // A refresh still asks for push.
+    expect(cache.requests(T0 + 3_600_000)).toEqual([{ jobId: 'j1', leaseEpoch: 1, push: true }]);
+  });
+
+  test('the answer to a read request that was on its way is not taken as the push token, nor its error', () => {
+    const cache = new TokenCache(timing);
+    cache.want('j1', 1);
+    const sent = cache.requests(T0);
+    cache.requirePush('j1', 1);
+    cache.apply(sent, [tok('j1', iso(T0 + 3_600_000), 'read')], [], T0);
+    cache.apply(sent, [], [{ jobId: 'j1', reason: 'job_not_active' }], T0);
+    expect(cache.state('j1', 1, T0)).toEqual({ kind: 'pending' });
+    expect(cache.requests(T0)).toEqual([{ jobId: 'j1', leaseEpoch: 1, push: true }]);
+  });
+
+  test('tells the sync loop, and a drop forgets the push token', () => {
+    const cache = new TokenCache(timing);
+    let asked = 0;
+    cache.onNeed(() => { asked += 1; });
+    cache.requirePush('j1', 1);
+    expect(asked).toBe(1);
+    cache.drop('j1', 1);
+    expect(cache.requests(T0)).toEqual([]);
+  });
+});

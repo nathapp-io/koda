@@ -31,8 +31,8 @@ export const MAX_CREDENTIALS = 64;
 export const MAX_REPORT_BYTES = 65_536;
 const PROFILE_CONCURRENCY = 4;
 const TOOL_TIMEOUT_MS = 10_000;
-/** Missions: the runner cannot gate or push a phase yet, so it claims none. */
-export const MISSIONS_READY = false;
+/** Missions: this runner takes a phase through to its push, so it may report `missions`. */
+export const MISSIONS_READY = true;
 /** Missions: the oldest nax a mission phase runs on. */
 const MISSIONS_MIN_NAX_VERSION: readonly [number, number, number] = [0, 96, 26];
 

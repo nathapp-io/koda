@@ -11,7 +11,7 @@ export interface AgentRunVerdict {
 /**
  * How an `nax agents run` job (AGENT, and a mission's PHASE) ends. `failure` is what went wrong after a PHASE's agent,
  * and it outranks a cancel: a process that would not end, or changed git settings, must show on the job.
- * Missions: a PHASE has no phase result yet.
+ * A PHASE whose agent completed goes on to `finishPhase`, which replaces this snapshot with its result.
  */
 export async function agentRunVerdict(jobDir: string, cancelled: boolean, failure: string | undefined): Promise<AgentRunVerdict> {
   const read = await readAgentResult(jobDir);

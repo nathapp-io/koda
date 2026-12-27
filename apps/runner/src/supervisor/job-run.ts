@@ -7,6 +7,7 @@ import { readDiagnosticTail, sanitizeDiagnostic } from '../diagnostics';
 import { fitConfigResult } from '../executor/config-job/result-fit';
 import { agentRunVerdict } from '../executor/phase-job/agent-run-verdict';
 import { GateWatch } from '../executor/phase-job/gate-watch';
+import { finishPhase, fitPhaseSnapshot, type PhaseFinish } from '../executor/phase-job/phase-result';
 import type { ConfigJobRun, JobExecutor, JobWatcher, SpawnHandle, SpawnOptions } from '../executor/job-executor';
 import { wipPushValue, type ProgressPushOutcome } from '../executor/progress-push';
 import type { Journal } from '../journal/journal';
@@ -523,7 +524,9 @@ export class JobRun {
       const costSpentUsd = await this.deps.executor.readPlanCost(row);
       return { verdict: planVerdict({ cancelRequested: cancelled, check }), snapshot: costSpentUsd === undefined ? {} : { costSpentUsd }, workflow: undefined };
     }
-    if (row.command === 'AGENT' || row.command === 'PHASE') return agentRunVerdict(row.jobDir, cancelled, this.gates.failure);
+    if (row.command === 'AGENT') return agentRunVerdict(row.jobDir, cancelled, this.gates.failure);
+    // A cancel that came after a phase's push changes nothing.
+    if (row.command === 'PHASE') return agentRunVerdict(row.jobDir, cancelled && row.resultSha === null, this.gates.failure);
     if (row.command === 'REVIEW') {
       const costSpentUsd = await this.deps.executor.readPlanCost(row);
       if (cancelled) {
@@ -606,6 +609,14 @@ export class JobRun {
     return { value: wipPushValue(outcome), result: { branch: outcome.branch, sha: outcome.sha } };
   }
 
+  private finishPhase(row: JobRow): Promise<PhaseFinish | null> {
+    return finishPhase({
+      row, executor: this.deps.executor, sweep: () => this.gates.sweep(row), sweepFailure: () => this.gates.failure,
+      isCancelled: () => this.cancelRequested(), isHalted: () => this.halted,
+      onPushed: (sha) => { this.deps.journal.updateJob(this.jobId, this.leaseEpoch, { resultBranch: row.assign.phase?.branch ?? row.branch, resultSha: sha }); },
+    });
+  }
+
   private async finish(): Promise<void> {
     const row = this.mustRow();
     if (isTerminalState(row.state)) {
@@ -622,7 +633,15 @@ export class JobRun {
     let verdict = judged.verdict;
     let result = { branch: row.resultBranch, sha: row.resultSha };
     let wipPush: string | undefined;
-    if (row.command === 'PLAN' && verdict.state === 'COMPLETED' && row.resultSha === null) {
+    let report = judged.snapshot;
+    if (row.command === 'PHASE' && verdict.state === 'COMPLETED') {
+      const phase = await this.finishPhase(row);
+      if (phase === null) return;   // halted: the next daemon, or ABANDON, has the job
+      verdict = phase.verdict;
+      if (phase.result) report = { phaseResult: phase.result, ...(phase.result.costUsd ? { costSpentUsd: phase.result.costUsd } : {}) };
+      const pushed = this.mustRow();
+      result = { branch: pushed.resultBranch, sha: pushed.resultSha };
+    } else if (row.command === 'PLAN' && verdict.state === 'COMPLETED' && row.resultSha === null) {
       // The same probe prepare got: a cancel or halt during the push's first-token wait must not hold the repo mutex
       // for tokenWaitMs. A cancelled push is CANCELLED (the verdict planVerdict itself gives), not FAILED.
       const pushed = await this.deps.executor.finishPlan(row, { isCancelled: () => this.cancelRequested() || this.halted });
@@ -698,10 +717,10 @@ export class JobRun {
       await this.cleanup();
       return;
     }
-    const snapshot: SnapshotEventPayload = {
-      ...judged.snapshot, ...(result.branch ? { resultBranch: result.branch } : {}), ...(result.sha ? { resultSha: result.sha } : {}),
+    const snapshot: SnapshotEventPayload = fitPhaseSnapshot({
+      ...report, ...(result.branch ? { resultBranch: result.branch } : {}), ...(result.sha ? { resultSha: result.sha } : {}),
       ...(wipPush ? { wipPush } : {}),
-    };
+    });
     if (Object.keys(snapshot).length > 0) this.events.snapshot(snapshot);
     this.events.transition(verdict.state, terminalReason(verdict, outcome));
     await this.cleanup();

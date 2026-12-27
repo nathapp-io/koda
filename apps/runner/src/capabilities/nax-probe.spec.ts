@@ -1032,7 +1032,7 @@ describe('NaxCapabilityProbe missions', () => {
     expect(nax.calls.filter((call) => call.args[0] === 'gates').map((call) => call.args)).toEqual([['gates', 'run', '--help']]);
   });
 
-  test('a runner that cannot finish a phase yet does not report missions', async () => {
-    expect('missions' in (await missions({}, 'as shipped')).capabilities).toBe(false);
+  test('this runner can finish a phase, so it reports missions', async () => {
+    expect((await missions({}, 'as shipped')).capabilities.missions).toBe(true);
   });
 });

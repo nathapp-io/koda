@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { StateEventPayload } from '@nathapp/fleet-protocol';
+import type { SnapshotEventPayload, StateEventPayload } from '@nathapp/fleet-protocol';
 import { PhaseStepError } from '../executor/phase-job/phase-step-error';
 import { Journal } from '../journal/journal';
 import { createMemoryLogger } from '../logger';
@@ -17,6 +17,8 @@ const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
 
 const AGENT_PGID = 4242;
+const SHA = 'f'.repeat(40);
+const MISSION = 'mission/demo';
 const GATES = { pid: 4444, pgid: 4444 };
 
 async function build(status = 'completed', tuning: Partial<JobRunTuning> = {}) {
@@ -30,15 +32,17 @@ async function build(status = 'completed', tuning: Partial<JobRunTuning> = {}) {
     log: createMemoryLogger(), now: time.now, sleep: time.sleep, logs: new FakeLogShipping(),
     tuning: { statusPollMs: 2_000, killGraceMs: 30_000, ackPollMs: 250, uploadAckWaitMs: 0, logDrainTimeoutMs: 120_000, ...tuning },
   };
-  journal.insertJob({ assign: assignFor('PHASE'), leaseEpoch: 1, repoKey: 'acme/app', jobDir });
+  const phase = { branch: MISSION, missionName: 'demo', number: 1, task: 't', model: 'p/m', timeoutSec: 900, protectedPaths: [] };
+  journal.insertJob({ assign: assignFor('PHASE', { phase }), leaseEpoch: 1, repoKey: 'acme/app', jobDir });
   // The agent ends on the first tick; a gate process on the first tick after it started.
   ex.onTick = () => { ex.alive = false; };
   const row = () => journal.getJob('j1', 1);
   const events = () => journal.pendingEvents('j1', 1, 1_000);
   const lastState = () => events().filter((event) => event.type === 'state').at(-1)?.payload as StateEventPayload | undefined;
   const warnings = () => events().filter((event) => event.type === 'lifecycle').map((event) => (event.payload as { message: string }).message);
-  const steps = () => ex.calls.map((call) => call.split(':')[0]).filter((name) => ['spawn', 'reap', 'endLeftovers', 'spawnGateStep', 'collectBundle'].includes(name ?? ''));
-  return { journal, ex, time, deps, run: new JobRun(deps, 'j1', 1), row, lastState, warnings, steps };
+  const reported = () => events().filter((event) => event.type === 'snapshot').at(-1)?.payload as SnapshotEventPayload | undefined;
+  const steps = () => ex.calls.map((call) => call.split(':')[0]).filter((name) => ['spawn', 'reap', 'endLeftovers', 'spawnGateStep', 'readPhaseReport', 'pushPhase', 'collectBundle'].includes(name ?? ''));
+  return { journal, ex, time, deps, run: new JobRun(deps, 'j1', 1), row, lastState, warnings, steps, reported };
 }
 type Built = Awaited<ReturnType<typeof build>>;
 
@@ -52,7 +56,7 @@ describe('PHASE after the agent', () => {
   test('ends the leftovers, then starts the gates and journals their process', async () => {
     const b = await build();
     await b.run.start('prepare');
-    expect(b.steps()).toEqual(['spawn', 'reap', 'endLeftovers', 'spawnGateStep', 'reap', 'endLeftovers', 'reap', 'collectBundle']);
+    expect(b.steps()).toEqual(['spawn', 'reap', 'endLeftovers', 'spawnGateStep', 'reap', 'endLeftovers', 'reap', 'reap', 'endLeftovers', 'readPhaseReport', 'pushPhase', 'collectBundle']);
     expect(b.row()).toMatchObject({ pid: GATES.pid, pgid: GATES.pgid, state: 'COMPLETED' });
     expect(b.ex.gateExits).toEqual([{ exitCode: null, timedOut: false }]);
   });
@@ -150,7 +154,7 @@ describe('PHASE after a daemon restart', () => {
     adopted(b, GATES.pid);
     b.ex.gateStarted = true;
     await b.run.start('watch');
-    expect(b.steps()).toEqual(['reap', 'endLeftovers', 'reap', 'collectBundle']);
+    expect(b.steps()).toEqual(['reap', 'endLeftovers', 'reap', 'reap', 'endLeftovers', 'readPhaseReport', 'pushPhase', 'collectBundle']);
     expect(b.ex.gateExits).toEqual([{ exitCode: null, timedOut: false }]);
     expect(b.lastState()?.to).toBe('COMPLETED');
   });
@@ -159,14 +163,16 @@ describe('PHASE after a daemon restart', () => {
     const b = await build();
     b.journal.updateJob('j1', 1, { state: 'RUNNING', pid: AGENT_PGID, pgid: AGENT_PGID });
     await b.run.start('finish');
-    expect(b.steps()).toEqual(['reap', 'endLeftovers', 'spawnGateStep', 'reap', 'endLeftovers', 'reap', 'collectBundle']);
+    expect(b.steps()).toEqual(['reap', 'endLeftovers', 'spawnGateStep', 'reap', 'endLeftovers', 'reap', 'reap', 'endLeftovers', 'readPhaseReport', 'pushPhase', 'collectBundle']);
   });
 
-  test('a job already uploading runs nothing again', async () => {
+  test('a job already uploading after its push pushes nothing and reports the same sha', async () => {
     const b = await build();
-    b.journal.updateJob('j1', 1, { state: 'UPLOADING', pid: GATES.pid, pgid: GATES.pgid });
+    b.journal.updateJob('j1', 1, { state: 'UPLOADING', pid: GATES.pid, pgid: GATES.pgid, resultBranch: 'mission/demo', resultSha: SHA });
     await b.run.start('finish');
-    expect(b.steps()).toEqual(['collectBundle']);
+    expect(b.steps()).toEqual(['reap', 'endLeftovers', 'readPhaseReport', 'collectBundle']);
+    expect(b.reported()).toMatchObject({ resultBranch: 'mission/demo', resultSha: SHA, phaseResult: { outcome: 'green' } });
+    expect(b.lastState()?.to).toBe('COMPLETED');
   });
 });
 
@@ -185,7 +191,8 @@ describe('PHASE and a recycled process group', () => {
   test('a group nobody holds any more is passed on', async () => {
     const b = await build();
     await b.run.start('prepare');
-    expect(b.ex.leftoverGroups).toEqual([AGENT_PGID, GATES.pgid]);
+    // The agent's, the gates', and the gates' again before the push.
+    expect(b.ex.leftoverGroups).toEqual([AGENT_PGID, GATES.pgid, GATES.pgid]);
   });
 });
 
@@ -249,5 +256,102 @@ describe('PHASE after the gates', () => {
     b.ex.gateStepError = new PhaseStepError(reason);
     await b.run.start('prepare');
     expect(b.lastState()).toEqual({ to: 'FAILED', reason });
+  });
+});
+
+describe('PHASE push', () => {
+  test('a green phase is COMPLETED with its result, the pushed branch and sha', async () => {
+    const b = await build();
+    await b.run.start('prepare');
+    expect(b.row()).toMatchObject({ resultSha: SHA, state: 'COMPLETED' });
+    expect(b.reported()).toEqual({ phaseResult: b.ex.phaseResult, costSpentUsd: '0.2500', resultBranch: b.row()?.resultBranch ?? '', resultSha: SHA });
+    expect(b.row()?.resultBranch).toBe(MISSION);
+  });
+
+  test('a red phase is pushed and COMPLETED', async () => {
+    const b = await build();
+    b.ex.phaseReport = { kind: 'judged', unavailable: null, result: { ...b.ex.phaseResult, outcome: 'red' } };
+    await b.run.start('prepare');
+    expect(b.steps()).toContain('pushPhase');
+    expect(b.lastState()?.to).toBe('COMPLETED');
+  });
+
+  test('a phase with violations is COMPLETED and pushes nothing', async () => {
+    const b = await build();
+    b.ex.phaseReport = { kind: 'judged', unavailable: null, result: { ...b.ex.phaseResult, outcome: 'protected_paths', violations: ['a'] } };
+    await b.run.start('prepare');
+    expect(b.steps()).not.toContain('pushPhase');
+    expect(b.reported()?.phaseResult?.outcome).toBe('protected_paths');
+    expect(b.reported()?.resultSha).toBeUndefined();
+    expect(b.lastState()?.to).toBe('COMPLETED');
+  });
+
+  test('gates that could not answer push, and the job is FAILED with the reason', async () => {
+    const b = await build();
+    b.ex.phaseReport = { kind: 'judged', unavailable: 'no gates configured', result: { ...b.ex.phaseResult, outcome: 'red', gatesUnavailable: true } };
+    await b.run.start('prepare');
+    expect(b.steps()).toContain('pushPhase');
+    expect(b.lastState()).toEqual({ to: 'FAILED', reason: 'gates unavailable: no gates configured' });
+  });
+
+  test.each(['push: diverged', 'push: commit changed', 'git lfs changes are not supported'])('%s fails the job, which keeps its result', async (reason) => {
+    const b = await build();
+    b.ex.phasePush = { kind: 'failed', reason };
+    await b.run.start('prepare');
+    expect(b.lastState()).toEqual({ to: 'FAILED', reason });
+    expect(b.reported()?.phaseResult).toBeDefined();
+    expect(b.reported()?.resultSha).toBeUndefined();
+  });
+
+  test('a report that cannot be made fails the job and pushes nothing', async () => {
+    const b = await build();
+    b.ex.phaseReport = { kind: 'failed', reason: 'gates did not run' };
+    await b.run.start('prepare');
+    expect(b.steps()).not.toContain('pushPhase');
+    expect(b.lastState()).toEqual({ to: 'FAILED', reason: 'gates did not run' });
+  });
+
+  test('a cancel before the push means no push and CANCELLED', async () => {
+    const b = await build();
+    b.ex.onReadPhaseReport = () => { b.run.requestCancel(); };
+    await b.run.start('prepare');
+    expect(b.steps()).not.toContain('pushPhase');
+    expect(b.lastState()?.to).toBe('CANCELLED');
+  });
+
+  test('a cancel seen by the push itself is CANCELLED', async () => {
+    const b = await build();
+    b.ex.phasePush = { kind: 'cancelled' };
+    await b.run.start('prepare');
+    expect(b.lastState()?.to).toBe('CANCELLED');
+  });
+
+  test('leftovers found before the push fail the job and push nothing', async () => {
+    const b = await build();
+    adopted(b, GATES.pid);
+    b.journal.updateJob('j1', 1, { state: 'UPLOADING' });
+    b.ex.leftovers = { ok: false, reason: 'leftover processes: still running' };
+    await b.run.start('finish');
+    expect(b.steps()).not.toContain('pushPhase');
+    expect(b.lastState()).toEqual({ to: 'FAILED', reason: 'leftover processes: still running' });
+  });
+
+  test('a halt during the push reports nothing', async () => {
+    const b = await build();
+    b.ex.phasePush = { kind: 'halted' };
+    await b.run.start('prepare');
+    expect(b.lastState()?.to).toBe('RUNNING');
+    expect(b.steps()).not.toContain('collectBundle');
+  });
+
+  test('a restart after the gates runs them no second time and pushes once', async () => {
+    const b = await build();
+    adopted(b, GATES.pid);
+    b.ex.gateStarted = true;
+    b.ex.alive = false;
+    await b.run.start('finish');
+    expect(b.ex.calls.filter((call) => call.startsWith('spawnGateStep'))).toEqual([]);
+    expect(b.ex.calls.filter((call) => call.startsWith('pushPhase'))).toHaveLength(1);
+    expect(b.lastState()?.to).toBe('COMPLETED');
   });
 });

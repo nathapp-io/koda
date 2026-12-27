@@ -249,3 +249,11 @@ describe('masked value requests', () => {
     expect('maskedValueRequests' in build({ maskedValueRequests: [] })).toBe(false);
   });
 });
+
+describe('token requests that ask to push (missions)', () => {
+  test('carry push to the server', () => {
+    const tokenRequests = [{ jobId: 'j1', leaseEpoch: 1, push: true as const }, { jobId: 'j2', leaseEpoch: 1 }];
+    const request = buildSyncRequest({ journal: Journal.open(':memory:'), bootId: 'b', daemonVersion: 'v', freeSlots: 1, acks: [], scale: FULL_SCALE, tokenRequests });
+    expect(request.tokenRequests).toEqual(tokenRequests);
+  });
+});
