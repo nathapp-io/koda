@@ -95,13 +95,13 @@ export interface SpawnNaxOptions {
  * Detached: its own session and process group on macOS and Linux, so it survives a daemon restart; output goes to
  * files (a pipe would die with the daemon). pgid equals pid for a new session leader.
  */
-export function spawnNax(argv: readonly string[], options: SpawnNaxOptions): { pid: number; pgid: number } {
+export function spawnNax(argv: readonly string[], options: SpawnNaxOptions): { pid: number; pgid: number; exited: Promise<number> } {
   const proc = Bun.spawn([...argv], {
     cwd: options.cwd, env: options.env, stdin: 'ignore', detached: true,
     stdout: Bun.file(options.stdoutPath), stderr: Bun.file(options.stderrPath),
   });
   proc.unref();
-  return { pid: proc.pid, pgid: proc.pid };
+  return { pid: proc.pid, pgid: proc.pid, exited: proc.exited };
 }
 
 export function isProcessAlive(pid: number, kill: (pid: number, signal: 0) => void = process.kill): boolean {

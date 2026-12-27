@@ -3,6 +3,7 @@ import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promis
 import { dirname, join } from 'node:path';
 import type { AssignPayload } from '@nathapp/fleet-protocol';
 import type { CredentialProvider } from '../../src/credentials/broker';
+import { PROVIDER_CRED_SOCKET_ENV } from '../../src/credentials/provider-cred';
 import { createGit } from '../../src/executor/git';
 import { HostExecutor } from '../../src/executor/host-executor';
 import type { SpawnHandle } from '../../src/executor/job-executor';
@@ -27,7 +28,7 @@ const BRANCH = 'mission/demo';
 const PRIVATE_PATH = '/runner-home/identity.json';
 const MERGE_FIRST = 'First merge `origin/main` into this branch and resolve the conflicts.';
 
-async function world(options: { files?: Record<string, string>; conflict?: boolean } = {}) {
+async function world(options: { files?: Record<string, string>; conflict?: boolean; protectedPaths?: string[]; command?: (repoDir: string) => string } = {}) {
   const base = await tmp.make('phase-ex');
   const origin = await makeOrigin(base, 'origin', {
     files: { 'README.md': 'x\n', 'shared.txt': 'seed\n', ...options.files },
@@ -40,7 +41,7 @@ async function world(options: { files?: Record<string, string>; conflict?: boole
     jobId: 'cjob1', command: 'PHASE', repo: { provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main', cloneUrl: origin.url },
     ref: BRANCH, feature: 'demo', planFrom: null, profiles: [], maxCostUsd: '5', bashMode: 'raw', approvalTimeoutSec: 600,
     gitIdentity: { name: 'phase-bot', email: 'phase-bot@koda.test' },
-    phase: { branch: BRANCH, missionName: 'demo', number: 1, task: 'Build the next step.', model: 'provider/model', timeoutSec: 900, protectedPaths: [] },
+    phase: { branch: BRANCH, missionName: 'demo', number: 1, task: 'Build the next step.', model: 'provider/model', timeoutSec: 900, protectedPaths: options.protectedPaths ?? [] },
   };
   const row: JobRow = Journal.open(':memory:').insertJob({ assign, leaseEpoch: 1, repoKey: 'acme/app', jobDir: jobDirFor(workspaceRoot, assign.jobId) }).row;
   const calls: { readonly argv: readonly string[]; readonly options: SpawnNaxOptions }[] = [];
@@ -53,6 +54,7 @@ async function world(options: { files?: Record<string, string>; conflict?: boole
   const ex = new HostExecutor({ privatePaths: async () => [PRIVATE_PATH],
     config: { workspaceRoot, naxCommand: ['nax'], naxHome }, git: createGit(), log: createMemoryLogger(), nowMs: () => Date.now(), credentials,
     approvals: NO_APPROVALS, allowLocalCloneUrls: true,
+    processInfo: { start: async () => null, command: async () => options.command?.(join(workspaceRoot, 'acme', 'app')) ?? null },
     spawnNax: (argv, spawnOptions) => { calls.push({ argv, options: spawnOptions }); return HANDLE; },
   });
   const repoDir = join(workspaceRoot, 'acme', 'app');
@@ -174,5 +176,54 @@ describe('phase state', () => {
     const dir = await tmp.make('state-bad');
     if (content !== null) await writeFile(join(dir, 'phase-state.json'), content);
     expect(await readPhaseState(dir)).toBeNull();
+  });
+});
+
+describe('HostExecutor PHASE gate step', () => {
+  const gateArgs = (repoDir: string) => ['nax', 'gates', 'run', '--json', '--dir', repoDir];
+
+  test('starts the gates without job variables and without the provider-key socket', async () => {
+    const w = await world();
+    await w.ex.prepare(w.row);
+    const inherited = process.env[PROVIDER_CRED_SOCKET_ENV];
+    process.env[PROVIDER_CRED_SOCKET_ENV] = '/inherited.sock';
+    try {
+      expect(await w.ex.spawnGateStep(w.row)).toEqual({ kind: 'started', handle: HANDLE });
+    } finally {
+      if (inherited === undefined) delete process.env[PROVIDER_CRED_SOCKET_ENV];
+      else process.env[PROVIDER_CRED_SOCKET_ENV] = inherited;
+    }
+    expect(w.calls[0]?.argv).toEqual(gateArgs(w.repoDir));
+    const env = w.calls[0]?.options.env ?? {};
+    expect(env['NAX_GLOBAL_CONFIG_DIR']).toBe(w.naxHome);
+    expect(env['APP_SETTING']).toBeUndefined();
+    expect(env).not.toHaveProperty(PROVIDER_CRED_SOCKET_ENV);
+    expect(w.asked).toEqual([]);
+  });
+
+  test('a protected path the agent changed starts no gates', async () => {
+    const w = await world({ protectedPaths: ['shared.txt'] });
+    await w.ex.prepare(w.row);
+    await writeFile(join(w.repoDir, 'shared.txt'), 'agent\n');
+    expect(await w.ex.spawnGateStep(w.row)).toMatchObject({ kind: 'violations', paths: ['shared.txt'] });
+    expect(w.calls).toEqual([]);
+  });
+
+  test('a new attempt starts without the files of an earlier gate step', async () => {
+    const w = await world();
+    await w.ex.prepare(w.row);
+    await writeFile(join(w.row.jobDir, 'gates.stdout'), '');
+    await w.ex.recordGateExit(w.row, { exitCode: 0, timedOut: false });
+    await w.ex.prepare(w.row);
+    expect(await w.ex.hasGateStep(w.row)).toBe(false);
+    expect((await readdir(w.row.jobDir)).filter((name) => name.startsWith('gates'))).toEqual([]);
+  });
+
+  test.each([
+    ['its gate process', (repoDir: string) => `bun /x/bin/${gateArgs(repoDir).join(' ')}`, 'ours'],
+    ['gates of another clone', () => 'bun /x/bin/nax gates run --json --dir /elsewhere', 'other'],
+  ])('a restarted daemon sees %s', async (_label, command, identity) => {
+    const w = await world({ command });
+    expect(await w.ex.processIdentity({ ...w.row, pid: 4242 })).toBe(identity as 'ours' | 'other');
   });
 });

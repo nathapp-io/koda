@@ -8,6 +8,7 @@ import { writeGuardOf, writesBesideClone, type WriteGuard } from '../capabilitie
 import { buildBundle, type BundleFile } from '../bundle/build-bundle';
 import type { RunnerConfig } from '../config/runner-config';
 import { CANCELLED_REASON, type CredentialProvider } from '../credentials/broker';
+import { PROVIDER_CRED_SOCKET_ENV } from '../credentials/provider-cred';
 import { LEGACY_TOKEN_FILE } from '../credentials/forge-token-files';
 import { jobVariableNameProblem } from '../credentials/job-variable-names';
 import { sanitizeDiagnostic } from '../diagnostics';
@@ -30,6 +31,9 @@ import { hostsOf, planMasks, writeMasks, type MaskOverlay } from './masked-varia
 import { prepareConfigCheckout } from './config-job/checkout';
 import { configBranchName } from './config-job/commit-push';
 import { runConfigJob } from './config-job/config-job';
+import { GATE_STEP_FILES, gateStartedAt, hasGateStep, recordGateExit, startGateStep, type GateStepStart } from './phase-job/gate-step';
+import { isGateCommand, type GateExit } from './phase-job/gates';
+import { endLeftovers, type LeftoverOutcome } from './phase-job/leftover-processes';
 import { AGENT_TASK_FILE, removeAgentTask, writeAgentTask } from './agent-job/agent-task-file';
 import { prepareCheckout } from './checkout';
 import { reasonFromError, type Git } from './git';
@@ -89,7 +93,7 @@ export interface HostExecutorDeps {
 // D53: a new attempt (including a requeue, which is a new lease epoch over the same job dir, D77) starts from none of these.
 // US-008: `forge-token` is a token file an older runner left here; no attempt starts with it.
 // fleet-agent-job US-008: `agent-task.md` is an AGENT or PHASE job's task; a retry writes its own.
-const ATTEMPT_FILES = ['nax-out', 'nax.stdout', 'nax.stderr', 'fix.stdout', 'fix.stderr', 'pre-plan', 'plan-out', 'plan-out.tmp', 'plan-logs', 'plan-logs.tmp', 'bundle.tar.gz', 'bundle.list', 'bundle-manifest.json', 'workflow', LEGACY_TOKEN_FILE, REVIEW_DECISIONS_FILE, REVIEW_RULINGS_FILE, AGENT_TASK_FILE, PHASE_STATE_FILE];
+const ATTEMPT_FILES = ['nax-out', 'nax.stdout', 'nax.stderr', 'fix.stdout', 'fix.stderr', 'pre-plan', 'plan-out', 'plan-out.tmp', 'plan-logs', 'plan-logs.tmp', 'bundle.tar.gz', 'bundle.list', 'bundle-manifest.json', 'workflow', LEGACY_TOKEN_FILE, REVIEW_DECISIONS_FILE, REVIEW_RULINGS_FILE, AGENT_TASK_FILE, PHASE_STATE_FILE, ...GATE_STEP_FILES];
 interface VariablesForStart {
   readonly variables: Readonly<Record<string, string>>;
   readonly masked: readonly MaskedVariable[];
@@ -474,6 +478,36 @@ export class HostExecutor implements JobExecutor {
     return { NAX_FORGE_IDENTITY: 'login-only', NAX_FORGE_LOGIN: job.assign.gitIdentity.name };
   }
 
+  endLeftovers(job: JobRow): Promise<LeftoverOutcome> {
+    return endLeftovers({ repoDir: this.dirs(job).repoDir, pgid: job.pgid, selfPid: process.pid });
+  }
+
+  hasGateStep(job: JobRow): Promise<boolean> {
+    return hasGateStep(this.dirs(job).jobDir);
+  }
+
+  gateStartedAt(job: JobRow): Promise<number | null> {
+    return gateStartedAt(this.dirs(job).jobDir);
+  }
+
+  recordGateExit(job: JobRow, exit: GateExit): Promise<void> {
+    return recordGateExit(this.dirs(job).jobDir, exit);
+  }
+
+  /** The gates get the job's environment without its variables and without the provider-key socket. */
+  async spawnGateStep(job: JobRow, { isCancelled }: SpawnOptions = {}): Promise<GateStepStart> {
+    const { repoDir, jobDir } = this.dirs(job);
+    const acquired = await this.deps.credentials.acquire(job, { wait: false });
+    const binDir = acquired.ok ? acquired.credentials.binDir : null;
+    const inherited = process.env['PATH'] ?? '';
+    const env = composeNaxEnv({}, { NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome, PATH: binDir ? `${binDir}${delimiter}${inherited}` : inherited });
+    delete env[PROVIDER_CRED_SOCKET_ENV];   // an inherited one
+    return startGateStep({
+      git: this.deps.git, repoDir, jobDir, assign: job.assign, naxCommand: this.deps.config.naxCommand, env,
+      spawn: (argv, options) => this.startNax(argv, options), nowMs: this.deps.nowMs, isCancelled,
+    });
+  }
+
   isAlive(pid: number): boolean {
     return isProcessAlive(pid);
   }
@@ -490,7 +524,7 @@ export class HostExecutor implements JobExecutor {
     // Keep the identity rule in one place so READOPT and watch-time checks cannot drift.
     const matches = isConfigKind(job.command)
       ? command.includes(this.dirs(job).repoDir) || command.includes(configBranchName(job.jobId))
-      : command.includes(jobProfileName(job.jobId));
+      : command.includes(jobProfileName(job.jobId)) || (job.command === 'PHASE' && isGateCommand(command, this.dirs(job).repoDir));
     return matches ? 'ours' : 'other';
   }
 

@@ -1854,6 +1854,7 @@ describe('PHASE verdict', () => {
     const b = build('PHASE', 'j1', {}, {}, jobDir);
     b.journal.updateJob('j1', 1, { state: 'RUNNING', pid: 1, pgid: 1 });
     await writeFile(join(jobDir, 'nax.stdout'), JSON.stringify({ agent: 'koda-job-phase', status, output: 'ok', deniedAsks: [] }));
+    b.ex.gateStarted = true;   // the gates ran before the daemon went down
     await b.run.start('finish');
     expect(states(b).at(-1)).toMatchObject(reason === null ? { to } : { to, reason });
     expect(lastSnapshot(b)).not.toHaveProperty('phaseResult');
