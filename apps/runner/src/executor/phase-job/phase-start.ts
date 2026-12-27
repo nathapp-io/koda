@@ -1,9 +1,10 @@
+import { dirname } from 'node:path';
 import type { AssignPayload } from '@nathapp/fleet-protocol';
 import type { Git } from '../git';
 import { assertCloneUrl } from '../workspace';
 import { readGitSettings } from './git-settings';
 import { recordUnchanged } from './final-tree';
-import { fillClone, makeCloneFolder, sweepPhaseClones } from './phase-clone';
+import { fillClone, makeCloneFolder, phaseTrashDir, sweepPhaseClones } from './phase-clone';
 import { MISSION_NAME_RE, preparePhaseCheckout } from './phase-checkout';
 import { copyExcludes, fetchRemote, openMirror, takeFromClone, type Mirror } from './phase-mirror';
 import { writePhaseState } from './phase-state';
@@ -40,8 +41,9 @@ export async function preparePhaseWork(input: PhaseWorkInput): Promise<PhaseWork
   if (phase === undefined || !MISSION_NAME_RE.test(phase.missionName) || phase.branch !== `mission/${phase.missionName}`) {
     return { ok: false, reason: 'checkout: invalid branchName' };
   }
-  if (liveJobIds !== undefined) await sweepPhaseClones(workspaceRoot, liveJobIds, warn);
-  const repoDir = await makeCloneFolder(workspaceRoot, assign.jobId, warn);
+  const trashDir = phaseTrashDir(dirname(mirrorDir));
+  if (liveJobIds !== undefined) await sweepPhaseClones(workspaceRoot, liveJobIds, trashDir, warn);
+  const repoDir = await makeCloneFolder(workspaceRoot, assign.jobId, trashDir, warn);
   const mirror: Mirror = { git, dir: mirrorDir, repoDir };
   const branches = { defaultBranch: repo.defaultBranch, branch: phase.branch };
   await openMirror(mirror);
@@ -49,7 +51,7 @@ export async function preparePhaseWork(input: PhaseWorkInput): Promise<PhaseWork
     return { ok: false, reason: 'checkout: ref not found' };
   }
   await fillClone({ git, mirror, ...branches, cloneUrl: repo.cloneUrl, identity: gitIdentity, credentialHelper });
-  const checkout = await preparePhaseCheckout({ git, repoDir, assign });
+  const checkout = await preparePhaseCheckout({ git, repoDir, assign, credentialHelper });
   if (!checkout.ok) return checkout;
   const { startSha, defaultSha, mergeConflict } = checkout;
   await copyExcludes(mirror);

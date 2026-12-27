@@ -11,6 +11,8 @@ export interface PhaseCheckoutInput {
   readonly git: Git;
   readonly repoDir: string;
   readonly assign: AssignPayload;
+  /** A checkout may have to fetch: an LFS smudge filter asks the server with the job's credentials. */
+  readonly credentialHelper?: string | null;
 }
 
 const BRANCH_PREFIX = 'mission/';
@@ -28,7 +30,7 @@ const head = async (git: Git, repoDir: string): Promise<string> => (await git.ok
 
 /** Merges the default branch into the checked-out mission branch; true when it conflicted and was undone. */
 async function mergeDefault(input: PhaseCheckoutInput, branch: string, defaultSha: string): Promise<boolean> {
-  const { git, repoDir, assign } = input;
+  const { git, repoDir, assign, credentialHelper } = input;
   const { name, email } = assign.gitIdentity;
   const args = [
     '-c', `user.name=${name}`, '-c', `user.email=${email}`, '-c', 'commit.gpgsign=false',
@@ -36,13 +38,14 @@ async function mergeDefault(input: PhaseCheckoutInput, branch: string, defaultSh
   ];
   const result = await git.run(args, {
     cwd: repoDir,
+    credentialHelper,
     // GIT_AUTHOR_*/GIT_COMMITTER_* env outrank `-c user.*`, so the job identity is repeated as env (D69).
     env: { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email },
   });
   if (result.code === 0) return false;
   const unmerged = await git.ok(['ls-files', '--unmerged'], { cwd: repoDir });
   if (unmerged.trim() === '') throw new GitError(args, result);
-  await git.ok(['merge', '--abort'], { cwd: repoDir });
+  await git.ok(['merge', '--abort'], { cwd: repoDir, credentialHelper });
   return true;
 }
 
@@ -51,14 +54,14 @@ async function mergeDefault(input: PhaseCheckoutInput, branch: string, defaultSh
  * `origin/mission/<name>`; without it the branch is cut from the default branch.
  */
 export async function preparePhaseCheckout(input: PhaseCheckoutInput): Promise<PhaseCheckout> {
-  const { git, repoDir, assign } = input;
+  const { git, repoDir, assign, credentialHelper } = input;
   const branch = await missionBranch(input);
   if (branch === null) return INVALID_BRANCH;
   const base = await resolveRef(git, repoDir, assign.repo.defaultBranch);
   if (!base.ok || base.kind !== 'remote-branch') return { ok: false, reason: 'checkout: ref not found' };
   const origin = `refs/remotes/origin/${branch}`;
   const pushed = (await git.run(['show-ref', '--verify', '--quiet', origin], { cwd: repoDir })).code === 0;
-  await git.ok(['checkout', '--no-track', '-B', branch, pushed ? origin : base.sha], { cwd: repoDir });
+  await git.ok(['checkout', '--no-track', '-B', branch, pushed ? origin : base.sha], { cwd: repoDir, credentialHelper });
   const mergeConflict = await mergeDefault(input, branch, base.sha);
   return { ok: true, startSha: await head(git, repoDir), defaultSha: base.sha, mergeConflict };
 }

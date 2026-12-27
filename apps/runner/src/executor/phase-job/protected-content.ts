@@ -11,10 +11,20 @@ export const chunks = <T>(items: readonly T[], size = 200): T[][] =>
 /** Attributes that make git read a file as something else than what is on disk. */
 const REWRITING = ['ident', 'working-tree-encoding'] as const;
 
-/** A listing that could not see everything says so on stderr only, so any word there is a failed check. */
-export async function listOrFail(mirror: Mirror, args: readonly string[]): Promise<string[]> {
+/** What `check-attr` says about a `!pattern` line of .gitattributes, which it ignores. */
+const NEGATIVE_PATTERN_WARNING: readonly string[] = [
+  'warning: Negative patterns are ignored in git attributes',
+  "Use '\\!' for literal leading exclamation.",
+];
+
+/**
+ * A listing that could not see everything says so on stderr only, so any word there is a failed check, apart from the
+ * lines of `harmless`.
+ */
+export async function listOrFail(mirror: Mirror, args: readonly string[], harmless: readonly string[] = []): Promise<string[]> {
   const result = await mirror.git.run(args, inMirror(mirror));
-  if (result.code !== 0 || result.stderr !== '') throw new PhaseStepError(CHECK_FAILED);
+  const said = result.stderr.split('\n').filter((line) => line !== '' && !harmless.includes(line));
+  if (result.code !== 0 || said.length > 0) throw new PhaseStepError(CHECK_FAILED);
   return fields(result.stdout);
 }
 
@@ -54,7 +64,7 @@ async function rewritten(mirror: Mirror, paths: readonly string[]): Promise<stri
   const found = new Set<string>();
   for (const chunk of chunks(paths)) {
     // `-z` answers triples: path, attribute, value.
-    const answered = await listOrFail(mirror, ['check-attr', '-z', ...REWRITING, '--', ...chunk]);
+    const answered = await listOrFail(mirror, ['check-attr', '-z', ...REWRITING, '--', ...chunk], NEGATIVE_PATTERN_WARNING);
     for (let index = 0; index + 2 < answered.length; index += 3) {
       if (!['unspecified', 'unset'].includes(answered[index + 2] ?? '')) found.add(answered[index] ?? '');
     }

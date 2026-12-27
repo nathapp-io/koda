@@ -104,6 +104,12 @@ describe('startGateStep', () => {
     expect((await stat(path)).mode & 0o777).toBe(0o600);
   });
 
+  test('a negative pattern in .gitattributes, which git only warns about, does not fail the check', async () => {
+    const w = await world({ files: { '.gitattributes': '!vendor ident\n' } });
+    await put(w.repoDir, 'new.ts', 'x\n');
+    expect(await startGateStep(w.input)).toMatchObject({ kind: 'started' });
+  });
+
   test('a cancel before the start starts nothing', async () => {
     const w = await world();
     await expect(startGateStep({ ...w.input, isCancelled: () => true })).rejects.toThrow('cancelled');

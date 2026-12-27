@@ -44,7 +44,7 @@ import { composeNaxEnv } from './nax-env';
 import { buildFixArgv, buildNaxArgv, isProcessAlive, signalGroup, spawnNax, type SpawnNaxOptions } from './nax-process';
 import { PS_PROCESS_INFO, reapNaxPids, type ProcessInfo } from './pid-registry';
 import { writePhaseAgent } from './phase-job/phase-agent';
-import { phaseCloneDir, removePhaseClone } from './phase-job/phase-clone';
+import { phaseCloneDir, phaseTrashDir, removePhaseClone } from './phase-job/phase-clone';
 import { phaseMirrorDir } from './phase-job/phase-mirror';
 import { preparePhaseWork } from './phase-job/phase-start';
 import { PHASE_STATE_FILE, readPhaseState } from './phase-job/phase-state';
@@ -754,7 +754,9 @@ export class HostExecutor implements JobExecutor {
             await removeAgentTask(jobDir);
             // Last: what Task 5 needs is in the job folder and the mirror.
             if (job.command === 'PHASE') {
-              await removePhaseClone(this.deps.config.workspaceRoot, job.jobId, (message) => this.deps.log.warn(message, { jobId: job.jobId }));
+              const root = this.deps.phaseMirrorRoot;
+              await removePhaseClone(this.deps.config.workspaceRoot, job.jobId, root === undefined ? null : phaseTrashDir(root),
+                (message) => this.deps.log.warn(message, { jobId: job.jobId }));
             }
           }
         }
