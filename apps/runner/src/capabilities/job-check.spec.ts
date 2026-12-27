@@ -244,19 +244,19 @@ describe('StaticJobCheck (D95 static capabilities, review B2)', () => {
 });
 
 describe('the sandbox read denies a verdict carries', () => {
-  const own = { ...NONE, denyRead: ['secrets/local', '~/notes'] };
+  const own = { ...NONE, denyRead: ['secrets/local', '~/notes'], allowWrite: ['~/.cache/tool'] };
 
   test('the resolved config\'s entries, as written, with or without a capability report', async () => {
     for (const capabilities of [CAPS, null]) {
       const check = new NaxJobCheck({ nax: new FakeNaxCli({ config: { default: own } }), capabilities: () => capabilities });
-      expect(await check.check(row(), REPO)).toEqual({ ok: true, denyRead: ['secrets/local', '~/notes'] });
+      expect(await check.check(row(), REPO)).toEqual({ ok: true, denyRead: ['secrets/local', '~/notes'], allowWrite: ['~/.cache/tool'] });
     }
   });
 
   test('static mode resolves the job\'s chain in the clone for the list alone, checking no capability', async () => {
     const nax = new FakeNaxCli({ config: { 'fast,review': { transport: 'acp', providers: ['zai'], sandbox: true, denyRead: ['secrets/local'] } } });
     const check = new StaticJobCheck({ nax, capabilities: () => CAPS, timeoutMs: 1_234 });
-    expect(await check.check(row(['fast', 'review']), REPO)).toEqual({ ok: true, denyRead: ['secrets/local'] });
+    expect(await check.check(row(['fast', 'review']), REPO)).toEqual({ ok: true, denyRead: ['secrets/local'], allowWrite: [] });
     expect(nax.calls).toEqual([{ args: ['config', '-d', REPO, '--profile', 'fast,review', '--json'], cwd: REPO, timeoutMs: 1_234 }]);
   });
 
@@ -265,6 +265,12 @@ describe('the sandbox read denies a verdict carries', () => {
       const check = new StaticJobCheck({ nax: new FakeNaxCli({ config: { default: answer } }), capabilities: () => CAPS });
       expect(await check.check(row(), REPO)).toMatchObject({ ok: false, reason: 'sandbox rules not readable' });
     }
+  });
+
+  test.each([['nax', NaxJobCheck], ['static', StaticJobCheck]] as const)('a %s-mode job is refused when the writable paths cannot be read', async (_mode, Check) => {
+    const report = json({ requirements: { transport: 'native', providers: [], sandbox: false }, config: { execution: { sandbox: { filesystem: { allowWrite: ['***'] } } } } });
+    const check = new Check({ nax: new FakeNaxCli({ config: { default: report } }), capabilities: () => CAPS });
+    expect(await check.check(row(), REPO)).toEqual({ ok: false, reason: 'sandbox rules not readable' });
   });
 
   test('static mode marks a config call that timed out, and nothing else, as worth asking again', async () => {

@@ -57,6 +57,7 @@ describeDb('job variables of a scope (PG)', () => {
       name,
       level: 'LOW',
       deliveries: ['JOB_VARIABLE'],
+      maskHosts: [],
       storeId: 'bao',
       storeKey: `low/variable-${sequence}/1`,
       createdById: 'user-1',
@@ -119,6 +120,26 @@ describeDb('job variables of a scope (PG)', () => {
 
     expect(await names({ projectId, repoId })).toEqual(['GLOBAL_ONE', 'PROJECT_ONE', 'REPO_ONE']);
     expect(await names({ projectId, repoId: null })).toEqual(['GLOBAL_ONE', 'PROJECT_ONE']);
+  });
+
+  const insertMasked = (name: string, overrides: Partial<NewSecret> = {}) =>
+    insert(name, { level: 'STANDARD', deliveries: ['MASKED_VARIABLE'], maskHosts: ['api.example.com'], ...overrides });
+
+  it('lists the enabled masked rows beside the LOW ones, and leaves them out of the variable names', async () => {
+    await insert('LOW_ONE');
+    await insertMasked('MASKED_ONE', { scope: 'REPO', projectId, repoId });
+    const disabled = await insertMasked('MASKED_OFF');
+    await repository.patch(disabled.id, { disabledAt: new Date() });
+    const scope = { projectId, repoId };
+
+    expect(await names(scope)).toEqual(['LOW_ONE', 'MASKED_ONE']);
+    expect(await repository.listDeliverableNames([scope])).toEqual([{ scope, names: ['LOW_ONE'] }]);
+  });
+
+  it('does not count a scope holding only masked rows as having variables', async () => {
+    await insertMasked('MASKED_ONE', { scope: 'REPO', projectId, repoId });
+
+    expect(await reader.hasAny([{ projectId, repoId }])).toEqual(new Set());
   });
 
   it('answers whole rows, as findById does', async () => {
@@ -202,6 +223,7 @@ describeDb('job variables of a scope (PG)', () => {
         { secretId: own.id, name: 'OWN', version: 1, scope: 'REPO', value: `value-of-${own.id}` },
         { secretId: project.id, name: 'SHARED', version: 1, scope: 'PROJECT', value: `value-of-${project.id}` },
       ],
+      masked: [],
     });
   });
 });

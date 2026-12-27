@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useLocalDates } from '~/lib/local-dates'
 import { codeLabel } from '~/lib/fleet-i18n'
-import { jobReasonKey } from '~/lib/fleet-job-reasons'
+import { jobReasonKey, noticeText } from '~/lib/fleet-job-reasons'
 import type { TimelineEntry } from '~/lib/fleet-jobs'
 import { groupTimelineEvents } from '~/lib/fleet-timeline'
 import type { FleetJobEventDto } from '~/lib/fleet-types'
@@ -38,7 +38,7 @@ function describe(entry: TimelineEntry, count: number): string {
       if (entry.parts.length > 0) return t('fleet.jobs.timeline.snapshot', { detail: entry.parts.join(' | ') })
       return count > 1 ? t('fleet.jobs.timeline.snapshotRepeated', { count }) : t('fleet.jobs.timeline.snapshotEmpty')
     case 'lifecycle':
-      return t('fleet.jobs.timeline.lifecycle', { level: entry.level, message: entry.message })
+      return t('fleet.jobs.timeline.lifecycle', { level: entry.level, message: noticeText(t, entry.message) })
     case 'log':
       return t('fleet.jobs.timeline.log', { text: entry.text })
     case 'approval':

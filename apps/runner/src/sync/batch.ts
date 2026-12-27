@@ -1,7 +1,7 @@
-import { FLEET_PROTOCOL_VERSION, type CommandAck, type JobReport, type JobVariableRequest, type ProviderKeyRequest, type RunnerCapabilities, type RunnerHousekeepingReport, type SyncRequest, type TokenRequest } from '@nathapp/fleet-protocol';
+import { FLEET_PROTOCOL_VERSION, type CommandAck, type JobReport, type JobVariableRequest, type MaskedValueRequest, type ProviderKeyRequest, type RunnerCapabilities, type RunnerHousekeepingReport, type SyncRequest, type TokenRequest } from '@nathapp/fleet-protocol';
 import type { Journal } from '../journal/journal';
 
-export const SYNC_LIMITS = Object.freeze({ jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, variableRequests: 16, payloadBytes: 16_384 } as const);
+export const SYNC_LIMITS = Object.freeze({ jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, variableRequests: 16, maskedValueRequests: 64, payloadBytes: 16_384 } as const);
 /** Under the server's 1 MiB body cap (D26). */
 export const MAX_BODY_BYTES = 900_000;
 /** `{"seq":2147483647,"type":"lifecycle","payload":},` is 49 bytes around the payload; rounded up. */
@@ -42,6 +42,8 @@ export interface BuildInput {
   readonly providerRequests?: readonly ProviderKeyRequest[];
   /** From the JobVariableCache (16 at most); the field is left off the request when there is nothing to ask. */
   readonly variableRequests?: readonly JobVariableRequest[];
+  /** From the MaskedValueCache (64 at most); left off the request like `variableRequests`. */
+  readonly maskedValueRequests?: readonly MaskedValueRequest[];
   /** US-003: idle thread sessions on this runner; absent, the request carries no such field. */
   readonly idleThreadSessions?: number;
   /**
@@ -94,7 +96,10 @@ export function buildSyncRequest(input: BuildInput): SyncRequest {
     // Omitted when empty: an API without job variables sees no new field unless there is something to ask.
     ...((input.variableRequests?.length ?? 0) === 0
       ? {}
-      : { variableRequests: (input.variableRequests ?? []).slice(0, SYNC_LIMITS.variableRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch })) }),
+      : { variableRequests: (input.variableRequests ?? []).slice(0, SYNC_LIMITS.variableRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, ...(r.masked === true ? { masked: true as const } : {}) })) }),
+    ...((input.maskedValueRequests?.length ?? 0) === 0
+      ? {}
+      : { maskedValueRequests: (input.maskedValueRequests ?? []).slice(0, SYNC_LIMITS.maskedValueRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, name: r.name })) }),
     // US-008: the housekeeping report is counted in the head so the jobs below are filled only with what is left.
     ...(input.housekeeping === undefined ? {} : { housekeeping: input.housekeeping }),
   };

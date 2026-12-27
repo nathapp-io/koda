@@ -60,7 +60,7 @@ async function world(command: 'RUN' | 'PLAN' | 'REVIEW' | 'FIX' | 'AGENT' = 'RUN
 
 /** The profile the review step's prepare leaves behind, which a FIX step reads before it starts. */
 const reviewProfile = (naxHome: string, row: JobRow): Promise<string> =>
-  writeJobProfile(naxHome, row.jobId, join(row.jobDir, 'nax-out'), 'p', { denyRead: [], sandbox: true });
+  writeJobProfile(naxHome, row.jobId, join(row.jobDir, 'nax-out'), 'p', { denyRead: [], allowWrite: [], sandbox: true });
 
 describe('HostExecutor AGENT spawn (fleet-agent-job US-008)', () => {
   const BOT = 'koda-fleet[bot]';
@@ -508,7 +508,7 @@ describe('HostExecutor RUN', () => {
   test('US-001 AC-11: prepare does not force a sandbox on for PLAN', async () => {
     const w = await world('PLAN');
     expect((await w.ex.prepare(w.row)).ok).toBe(true);
-    expect(JSON.parse(await readFile(jobProfilePath(w.naxHome, 'cjob1'), 'utf8')).execution).toEqual({ sandbox: { filesystem: { denyRead: [] } } });
+    expect(JSON.parse(await readFile(jobProfilePath(w.naxHome, 'cjob1'), 'utf8')).execution).toEqual({ sandbox: { filesystem: { denyRead: [], allowWrite: [] } } });
   });
 
   test('US-001 AC-13: a sandbox capability mismatch fails prepare before a profile or nax start', async () => {
@@ -905,7 +905,7 @@ describe('HostExecutor approval relay (plan D273, D285)', () => {
     expect(await w.ex.prepare(w.row)).toEqual({ ok: true, branch: 'feat/feat' });
     expect(approvals.open).toHaveBeenCalledTimes(1);
     const profile = JSON.parse(await readFile(jobProfilePath(w.naxHome, 'cjob1'), 'utf8'));
-    expect(profile.execution).toEqual({ sandbox: { enabled: true, filesystem: { denyRead: [] } }, bashApproval: 'gated', approvalTimeout: 60_000 });
+    expect(profile.execution).toEqual({ sandbox: { enabled: true, filesystem: { denyRead: [], allowWrite: [] } }, bashApproval: 'gated', approvalTimeout: 60_000 });
   });
   test('a raw RUN never opens the relay', async () => {
     const approvals = spy();

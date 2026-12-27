@@ -4029,13 +4029,18 @@
         "approval": "请求审批：{command}",
         "unknown": "未知事件 {type}",
         "logs": "第 {epoch} 次尝试的完整日志",
-        "snapshotRepeated": "状态更新 x{count}"
+        "snapshotRepeated": "状态更新 x{count}",
+        "maskedNames": "变量：{names}"
       },
       "reasons": {
         "variables": {
           "storeUnavailable": "无法连接密钥存储，拿不到此任务的密钥。",
           "limit": "此任务的密钥数量过多或体积过大，超出了可接收的范围。",
-          "timeout": "此任务的密钥未能及时送达。"
+          "timeout": "此任务的密钥未能及时送达。",
+          "maskedUnavailable": "无法连接密钥存储，拿不到此任务的屏蔽变量。",
+          "maskedNotUsable": "某个屏蔽变量的值无法使用。请轮换为可打印的 ASCII 字符，最多 8192 个。",
+          "maskedTimeout": "此任务的屏蔽变量未能及时送达。",
+          "maskedConfigUnreadable": "nax 无法读取此仓库用于屏蔽变量的配置。"
         },
         "readopt": {
           "threadSessionEnded": "执行机重启时，此线程会话正在运行，会话已结束。",
@@ -4045,6 +4050,13 @@
           "staleHeartbeat": "执行机已长时间没有收到此任务的心跳。",
           "processGone": "执行机回来时，此任务的进程已经退出。",
           "other": "执行机重启后无法恢复此任务。"
+        },
+        "masked": {
+          "open_network": "已省略屏蔽变量：此仓库的 nax 沙箱没有限制网络。",
+          "no_helper": "已省略屏蔽变量：执行机的机密助手未开启。",
+          "nax_version": "已省略屏蔽变量：执行机需要 nax 0.96.22 或更高版本。",
+          "external_agent": "已省略屏蔽变量：此任务使用外部代理。",
+          "repository_masks": "已省略屏蔽变量：仓库的 nax 配置设置了自己的屏蔽项。"
         }
       }
     },
@@ -5562,6 +5574,44 @@
         "unknown": "原因未知",
         "token_scope_missing": "CI 同步令牌没有 api 范围"
       }
+    },
+    "masked": {
+      "label": "已屏蔽",
+      "check": "让代理使用它但看不到它",
+      "hint": "运行、代理和修复任务的命令拿到的是替身值。真实值只会加入发往下列主机的 HTTPS 请求。需要仓库的 nax 沙箱限制了网络。线程和外部代理不会获得它。",
+      "limit": "代理仍可在这些主机上使用该密钥。任务在沙箱外运行的测试、外部代理和其他代码，并不会被阻止找到它。请使用权限很少的密钥。",
+      "hosts": "主机，每行一个，例如 api.example.com",
+      "hostsHint": "只填写绝不会在响应中把密钥发回的主机。",
+      "hostNotPlain": "{host} 不是纯主机名。请使用类似 api.example.com 的名称，不要包含 https://、路径、端口或通配符。",
+      "hostRepeated": "{host} 出现了两次。",
+      "hostsTooMany": "最多填写 10 个主机。",
+      "hostRefused": "有主机名不是纯主机名。请使用类似 api.example.com 的名称，不要包含 https://、路径、端口或通配符。",
+      "hostsRequired": "请至少输入一个主机",
+      "valueNotMaskable": "已保存的值无法屏蔽。请轮换为可打印的 ASCII 字符（最多 8192 个），然后重试。",
+      "reservedName": "这通常表示名称是保留名称，保留名称无法屏蔽。请换一个名称重新添加该密钥。",
+      "editTitle": "编辑主机",
+      "edit": "编辑主机",
+      "editLabel": "编辑 {name} 的主机",
+      "saveHosts": "保存主机",
+      "actionOn": "对代理屏蔽",
+      "actionOff": "停止屏蔽",
+      "menuLabelOn": "对代理屏蔽 {name}",
+      "menuLabelOff": "停止屏蔽 {name}",
+      "proofOn": {
+        "title": "让代理使用它但看不到它？",
+        "body": "运行、代理和修复任务将可以在你列出的主机上使用 {name}。"
+      },
+      "proofOff": {
+        "title": "停止屏蔽？",
+        "body": "任务将不再以屏蔽变量的形式获得 {name}。"
+      },
+      "proofHosts": {
+        "title": "更改主机？",
+        "body": "从现在起启动的任务只会将 {name} 的值加入发往新主机的请求。"
+      },
+      "toastOn": "已开启屏蔽",
+      "toastOff": "已关闭屏蔽",
+      "toastHosts": "主机已保存"
     }
   }
 }

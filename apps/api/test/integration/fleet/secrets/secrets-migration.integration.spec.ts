@@ -1,5 +1,5 @@
 /**
- * secret-store-core: the hand-written migration builds the same `Secret` table as `schema.prisma`,
+ * secret-store-core: the hand-written migrations build the same `Secret` table as `schema.prisma`,
  * which the test schema is pushed from.
  *
  * Run: cd apps/api && bun run test:scoped test/integration/fleet/secrets/secrets-migration.integration.spec.ts
@@ -11,6 +11,7 @@ import { createTestPrismaClient } from '../../../helpers/test-prisma';
 
 const integration = canRunDbTests() ? describe : describe.skip;
 const MIGRATION = '20270214090000_secrets';
+const MASK_HOSTS_MIGRATION = '20270217090000_secret_mask_hosts';
 const SCRATCH = 'secrets_mig';
 
 interface TableShape {
@@ -57,6 +58,7 @@ integration('secrets migration', () => {
     const url = process.env.DATABASE_URL as string;
     scratch = await scratchSchemaBefore(url, SCRATCH, MIGRATION);
     await applyMigration(scratch.db, MIGRATION);
+    await applyMigration(scratch.db, MASK_HOSTS_MIGRATION);
     migrated = await tableShape(scratch.db, SCRATCH);
     pushed = createTestPrismaClient();
   }, 180_000);
@@ -73,7 +75,7 @@ integration('secrets migration', () => {
   });
 
   it('creates the unique index, the three lookup indexes and both cascading foreign keys', () => {
-    expect(migrated.columns).toHaveLength(16);
+    expect(migrated.columns).toHaveLength(17);
     expect(migrated.indexes).toEqual(
       expect.arrayContaining([
         expect.stringMatching(/UNIQUE INDEX "Secret_scopeKey_name_key".*\("scopeKey", name\)/),

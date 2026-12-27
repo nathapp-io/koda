@@ -30,7 +30,12 @@ import {
 const SECRET_ORDER_BY: Prisma.SecretOrderByWithRelationInput[] = [{ name: 'asc' }, { id: 'asc' }];
 
 /** A row `s` a job may receive as a variable, wherever its scope is. */
-const DELIVERABLE = Prisma.sql`s."disabledAt" IS NULL AND s.level = 'LOW' AND s.deliveries @> '["JOB_VARIABLE"]'::jsonb`;
+const LOW_VARIABLE = Prisma.sql`s."disabledAt" IS NULL AND s.level = 'LOW' AND s.deliveries @> '["JOB_VARIABLE"]'::jsonb`;
+
+/** A row `s` that applies to a job: a variable, or a masked one. */
+const DELIVERABLE = Prisma.sql`((${LOW_VARIABLE}) OR (
+  s."disabledAt" IS NULL AND s.level = 'STANDARD' AND s.deliveries @> '["MASKED_VARIABLE"]'::jsonb
+))`;
 
 /** The `scopeKey`s whose rows a scope receives. */
 function scopeKeysOf({ projectId, repoId }: JobVariableScope): string[] {
@@ -57,6 +62,11 @@ function readDeliveries(value: unknown): SecretDelivery[] {
   return value.filter((entry): entry is SecretDelivery =>
     (SECRET_DELIVERIES as readonly unknown[]).includes(entry),
   );
+}
+
+/** Free JSON as well; anything that is not text is left out. */
+function readMaskHosts(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 }
 
 /** The scope columns a row holds after a patch; a column its new scope does not use is cleared. */
@@ -91,6 +101,7 @@ export class PrismaSecretRepository
       scope: row.scope as SecretScope,
       level: row.level as SecretLevel,
       deliveries: readDeliveries(row.deliveries),
+      maskHosts: readMaskHosts(row.maskHosts),
     };
   }
 
@@ -161,7 +172,7 @@ export class PrismaSecretRepository
       UNION ALL
       SELECT s."scopeKey" AS bucket, (array_agg(s.name ORDER BY s.name, s.id))[1:${DELIVERABLE_ROWS_MAX}::int] AS names
       FROM "Secret" s
-      WHERE ${DELIVERABLE} AND s."scopeKey" IN (${Prisma.join(scopeKeys)})
+      WHERE ${LOW_VARIABLE} AND s."scopeKey" IN (${Prisma.join(scopeKeys)})
       GROUP BY s."scopeKey"
     `);
     const byBucket = new Map(rows.map((row) => [row.bucket, row.names]));
@@ -182,6 +193,7 @@ export class PrismaSecretRepository
         name: data.name,
         level: data.level,
         deliveries: [...data.deliveries],
+        maskHosts: [...data.maskHosts],
         storeId: data.storeId,
         storeKey: data.storeKey,
         version: 1,
@@ -193,7 +205,7 @@ export class PrismaSecretRepository
   }
 
   async patch(id: string, patch: SecretPatch): Promise<Secret | null> {
-    const { scope, projectId, repoId, deliveries, ...fields } = patch;
+    const { scope, projectId, repoId, deliveries, maskHosts, ...fields } = patch;
     const movesScope = scope !== undefined || projectId !== undefined || repoId !== undefined;
     let scopeData: ReturnType<typeof patchedScope> | undefined;
     if (movesScope) {
@@ -204,7 +216,12 @@ export class PrismaSecretRepository
     try {
       const row = await this.prisma.client.secret.update({
         where: { id },
-        data: { ...fields, ...scopeData, ...(deliveries && { deliveries: [...deliveries] }) },
+        data: {
+          ...fields,
+          ...scopeData,
+          ...(deliveries && { deliveries: [...deliveries] }),
+          ...(maskHosts && { maskHosts: [...maskHosts] }),
+        },
       });
       return this.toDomain(row);
     } catch (error) {

@@ -1302,3 +1302,21 @@ describe('job variable requests', () => {
     expect(seen.map((args) => args[0])).toEqual([[]]);
   });
 });
+
+describe('masked value requests and the capability probe', () => {
+  const asks = [{ jobId: 'j1', leaseEpoch: 1, name: 'API_KEY' }];
+  type Seen = Parameters<NonNullable<SyncLoopDeps['onMaskedValues']>>;
+
+  test('a capability probe carries none of them, and they make the refused batch probe the capabilities alone', async () => {
+    capsNow = caps('h1');
+    const reject: Step = async () => { throw new ServerError(400, 'bad', null); };
+    script.push(reject, ok());
+    const seen: Seen[] = [];
+    await makeLoop({ maskedValueRequests: () => asks, onMaskedValues: (...args) => { seen.push(args); } }).syncOnce();
+    expect(calls).toHaveLength(2);
+    expect(calls[0].maskedValueRequests).toEqual(asks);
+    expect(calls[1].capabilities).toBeDefined();
+    expect('maskedValueRequests' in calls[1]).toBe(false);
+    expect(seen.map((args) => args[0])).toEqual([[]]);
+  });
+});

@@ -21,10 +21,10 @@ export const SECRET_NAME_MAX_LENGTH = 128;
 export const SECRET_VALUE_MAX_LENGTH = 16384;
 
 /** One shape for every secret, so adding a job-variable delivery later never needs a rename. */
-const SECRET_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const SECRET_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** The deliveries that can be chosen now. */
-export const AVAILABLE_DELIVERIES: readonly SecretDelivery[] = ['JOB_VARIABLE', 'CI_SECRET'];
+export const AVAILABLE_DELIVERIES: readonly SecretDelivery[] = SECRET_DELIVERIES;
 
 const DELIVERIES_BY_LEVEL: Readonly<Record<SecretLevel, readonly SecretDelivery[]>> = {
   LOW: ['JOB_VARIABLE'],
@@ -132,6 +132,8 @@ export interface Secret {
   /** Fixed at creation. */
   level: SecretLevel;
   deliveries: SecretDelivery[];
+  /** Where a masked value may be sent; empty when the secret is not masked. */
+  maskHosts: string[];
   /** The store that holds the current value. */
   storeId: string;
   /** Opaque key of the current value in that store. */
@@ -153,6 +155,7 @@ export interface NewSecret {
   name: string;
   level: SecretLevel;
   deliveries: SecretDelivery[];
+  maskHosts: string[];
   storeId: string;
   storeKey: string;
   createdById: string;
@@ -163,6 +166,7 @@ export interface SecretPatch {
   projectId?: string | null;
   repoId?: string | null;
   deliveries?: SecretDelivery[];
+  maskHosts?: string[];
   storeId?: string;
   storeKey?: string;
   version?: number;
@@ -181,13 +185,13 @@ export interface ISecretRepository {
   /** One bounded page of a project's own scopes: its PROJECT rows and the REPO rows of its repos. */
   listForProject(projectId: string, page: IPageOption): Promise<IPageResult<Secret>>;
   /**
-   * The enabled LOW job-variable rows of the GLOBAL, project and repo scopes, by name then id, at most
-   * `DELIVERABLE_ROWS_MAX` of them. Empty when the project is deleted or unknown.
+   * The enabled LOW job-variable and STANDARD masked-variable rows of the GLOBAL, project and repo scopes, by
+   * name then id, at most `DELIVERABLE_ROWS_MAX` of them. Empty when the project is deleted or unknown.
    */
   listDeliverable(scope: JobVariableScope): Promise<Secret[]>;
   /**
-   * The names `listDeliverable` would answer for each scope, read at once for at most
-   * `JOB_VARIABLE_SCOPES_MAX` of them. A scope of a deleted or unknown project has no entry.
+   * The names of the enabled LOW job-variable rows of each scope (masked rows are not counted), read at once for at
+   * most `JOB_VARIABLE_SCOPES_MAX` of them. A scope of a deleted or unknown project has no entry.
    */
   listDeliverableNames(
     scopes: ReadonlyArray<JobVariableScope>,

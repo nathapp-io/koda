@@ -21690,7 +21690,7 @@
             }
           },
           "400": {
-            "description": "Invalid name, level, value or deliveries"
+            "description": "Invalid name, level, value, deliveries or mask hosts"
           },
           "401": {
             "description": "The change needs a signed-in user"
@@ -21956,7 +21956,7 @@
             }
           },
           "400": {
-            "description": "Invalid name, level, value or deliveries"
+            "description": "Invalid name, level, value, deliveries or mask hosts"
           },
           "401": {
             "description": "The change needs a signed-in user"
@@ -38781,6 +38781,13 @@
               ]
             }
           },
+          "maskHosts": {
+            "description": "The hosts a masked value may be sent to, 1 to 10; only with the MASKED_VARIABLE delivery",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "password": {
             "type": "string",
             "description": "Proof by password"
@@ -38876,6 +38883,13 @@
               ]
             }
           },
+          "maskHosts": {
+            "description": "Empty when the secret is not masked",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "version": {
             "type": "number",
             "description": "Counts the values the secret has had"
@@ -38920,6 +38934,7 @@
           "name",
           "level",
           "deliveries",
+          "maskHosts",
           "version",
           "storeId",
           "disabled",
@@ -38946,6 +38961,13 @@
                 "MASKED_VARIABLE",
                 "CI_SECRET"
               ]
+            }
+          },
+          "maskHosts": {
+            "description": "The hosts a masked value may be sent to, 1 to 10; only with the MASKED_VARIABLE delivery",
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "disabled": {
@@ -39106,6 +39128,13 @@
                 "MASKED_VARIABLE",
                 "CI_SECRET"
               ]
+            }
+          },
+          "maskHosts": {
+            "description": "The hosts a masked value may be sent to, 1 to 10; only with the MASKED_VARIABLE delivery",
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "repoId": {

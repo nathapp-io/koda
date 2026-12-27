@@ -13,7 +13,7 @@ const page = read('pages', '[project]', 'fleet', 'jobs', '[id]', 'index.vue')
  */
 describe('job detail: internal reason and thread link (R3-30)', () => {
   test('the header reason goes through the plain-copy key, with the raw reason kept as secondary text', () => {
-    expect(page).toContain("import { jobReasonKey } from '~/lib/fleet-job-reasons'")
+    expect(page).toContain("import { jobReasonKey, latestWithheldLine, noticeText } from '~/lib/fleet-job-reasons'")
     expect(page).toContain('const stateReasonKey = computed(() => jobReasonKey(job.value?.stateReason))')
     expect(page).toContain('{{ stateReasonKey ? t(stateReasonKey) : job.stateReason }}')
     expect(page).toContain('data-testid="fleet-job-state-reason-raw"')

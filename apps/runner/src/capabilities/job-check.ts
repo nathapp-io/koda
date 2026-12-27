@@ -2,7 +2,7 @@ import type { RunnerCapabilities, RunnerCredential } from '@nathapp/fleet-protoc
 import type { JobRow } from '../journal/types';
 import { parseNaxJson, type NaxCli } from '../nax/nax-cli';
 import { checkTrust } from '../nax/trust';
-import { interactionReason, parseAuthList, parseDenyRead, parseInteraction, parseRequirements, unavailableCredential, type Requirements } from './nax-json';
+import { interactionReason, parseAllowWrite, parseAuthList, parseDenyRead, parseInteraction, parseRequirements, unavailableCredential, type Requirements } from './nax-json';
 
 /** #406: lets a retrying check stop asking once the job is cancelled. */
 export interface JobCheckOptions {
@@ -10,17 +10,25 @@ export interface JobCheckOptions {
 }
 
 /**
- * ok: the machine meets the job's needs, and `denyRead` holds the sandbox's read denies of the job's resolved config,
- * null only from a runner with no job check configured. Otherwise `reason` is the job's stateReason.
+ * ok: the machine meets the job's needs, and `denyRead` and `allowWrite` hold the sandbox's read denies and writable
+ * paths of the job's resolved config, null only from a runner with no job check configured. Otherwise `reason` is the
+ * job's stateReason.
  */
 export type JobVerdict =
   /** `timedOut`: nax gave no answer in time and `reason` does not say so; worth asking again. */
   | { readonly ok: false; readonly reason: string; readonly timedOut?: true }
-  | { readonly ok: true; readonly denyRead: readonly string[] | null };
+  | { readonly ok: true; readonly denyRead: readonly string[] | null; readonly allowWrite: readonly string[] | null };
 
-const UNRESOLVED: JobVerdict = { ok: true, denyRead: null };
+const UNRESOLVED: JobVerdict = { ok: true, denyRead: null, allowWrite: null };
 const refused = (reason: string): JobVerdict => ({ ok: false, reason });
 const RULES_UNREADABLE = 'sandbox rules not readable';
+
+/** The lists the job's profile takes over from the resolved config, or null when one cannot be read. */
+function sandboxLists(report: unknown): { readonly denyRead: readonly string[]; readonly allowWrite: readonly string[] } | null {
+  const denyRead = parseDenyRead(report);
+  const allowWrite = parseAllowWrite(report);
+  return denyRead === null || allowWrite === null ? null : { denyRead, allowWrite };
+}
 
 /** The job's chain as nax resolves it in the clone. */
 function resolveConfig(nax: NaxCli, job: JobRow, repoDir: string, timeoutMs: number | undefined): Promise<ReturnType<typeof parseNaxJson>> {
@@ -103,9 +111,9 @@ export class NaxJobCheck implements JobCheck {
     if (!json.ok) return refused(`capability mismatch: profile resolve failed (${json.code})`);
     const parsedRequirements = parseRequirements(json.value);
     if (!parsedRequirements) return refused('capability mismatch: profile resolve failed (NAX_OUTPUT_UNPARSEABLE)');
-    const denyRead = parseDenyRead(json.value);
-    if (!denyRead) return refused(RULES_UNREADABLE);
-    const met: JobVerdict = { ok: true, denyRead };
+    const lists = sandboxLists(json.value);
+    if (!lists) return refused(RULES_UNREADABLE);
+    const met: JobVerdict = { ok: true, ...lists };
     const forceSandbox = requiresSandbox(assign.command);
     const requirements = forceSandbox ? { ...parsedRequirements, sandbox: true } : parsedRequirements;
     // #207 spec §3.3: nax merged the job's real chain (repo config included), so this is the exact check; placement's
@@ -176,7 +184,7 @@ export interface StaticJobCheckDeps {
  * checked here. The one requirement this mode can still honour is the sandbox the job profile itself forces on
  * (review B2): placement does not require a sandbox for RUN, REVIEW, FIX and AGENT, so without this check an otherwise
  * compatible job reaches a nax run on a host whose own report says there is no sandbox. The job's config is still
- * resolved, because the job profile must hold the repository's own read denies.
+ * resolved, because the job profile must hold the repository's own read denies and writable paths.
  */
 export class StaticJobCheck implements JobCheck {
   constructor(private readonly deps: StaticJobCheckDeps) {}
@@ -187,7 +195,7 @@ export class StaticJobCheck implements JobCheck {
     if (caps !== null && !caps.sandbox.available) return refused('capability mismatch: sandbox');
     const json = await resolveConfig(this.deps.nax, job, repoDir, this.deps.timeoutMs);
     if (!json.ok && json.code === 'NAX_TIMEOUT') return { ok: false, reason: RULES_UNREADABLE, timedOut: true };
-    const denyRead = json.ok ? parseDenyRead(json.value) : null;
-    return denyRead ? { ok: true, denyRead } : refused(RULES_UNREADABLE);
+    const lists = json.ok ? sandboxLists(json.value) : null;
+    return lists ? { ok: true, ...lists } : refused(RULES_UNREADABLE);
   }
 }

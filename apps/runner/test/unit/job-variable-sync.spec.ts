@@ -8,7 +8,7 @@ import { parseRunnerConfig, resolveHome } from '../../src/config/runner-config';
 import type { CredentialBroker } from '../../src/credentials/broker';
 import { startDaemon } from '../../src/daemon/daemon';
 import { createGit } from '../../src/executor/git';
-import { HostExecutor } from '../../src/executor/host-executor';
+import { HostExecutor, type HostExecutorDeps } from '../../src/executor/host-executor';
 import type { SpawnNaxOptions } from '../../src/executor/nax-process';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
@@ -34,6 +34,7 @@ const envelope = (data: unknown): Response =>
 async function withDaemon(
   answer: (request: SyncRequest) => Partial<SyncResponse>,
   body: (world: { broker: CredentialBroker; syncs: SyncRequest[]; log: ReturnType<typeof createMemoryLogger> }) => Promise<void>,
+  hostExecutor?: (deps: HostExecutorDeps) => HostExecutor,
 ) {
   const syncs: SyncRequest[] = [];
   const fetchFn: FetchFn = async (url, init) => {
@@ -56,7 +57,9 @@ async function withDaemon(
   const daemon = await startDaemon({
     home: resolveHome({}, join(base, 'home')), config, identity, fetchFn, log,
     tuning: { syncMinGapMs: 5, syncTimeoutMs: 2_000, tokenPollMs: 5 },
-    executorFactory: (given) => { broker = given; return new FakeExecutor(); },
+    ...(hostExecutor === undefined
+      ? { executorFactory: (given: CredentialBroker) => { broker = given; return new FakeExecutor(); } }
+      : { hostExecutor: (deps: HostExecutorDeps) => { broker = deps.credentials as CredentialBroker; return hostExecutor(deps); } }),
   });
   try {
     if (!broker) throw new Error('the daemon built no broker');
@@ -70,6 +73,26 @@ const jobRow = () => Journal.open(':memory:')
   .insertJob({ assign: assignFor('RUN', { jobId: 'j1' }), leaseEpoch: 4, repoKey: 'acme/app', jobDir: join(tmpdir(), 'jv-job') }).row;
 
 describe('job variables through the daemon', () => {
+  test('an ask for masked names goes out as one and gets names and hosts', async () => {
+    const masked = [{ name: 'A_KEY', hosts: ['api.example.com'] }];
+    await withDaemon(
+      () => ({ jobVariables: [{ jobId: 'j1', variables: [], masked }], jobVariableErrors: [] }),
+      async ({ broker, syncs }) => {
+        expect(await within(broker.jobVariables(jobRow(), undefined, true), 'masked names')).toEqual({ ok: true, variables: {}, masked });
+        expect(syncs.flatMap((request) => request.variableRequests ?? [])).toContainEqual({ jobId: 'j1', leaseEpoch: 4, masked: true });
+      },
+    );
+  });
+
+  test('the executor is told what the runner last reported it can do', async () => {
+    let given: HostExecutorDeps | undefined;
+    await withDaemon(
+      () => ({}),
+      async () => { expect(given?.capabilities?.()?.nax.version).toBe('0.83.1'); },
+      (deps) => { given = deps; return new HostExecutor(deps); },
+    );
+  });
+
   test('the broker asks over sync and gets the grant; no value reaches a log line', async () => {
     await withDaemon(
       () => ({ jobVariables: [{ jobId: 'j1', variables: [{ name: 'API_TOKEN', value: SENTINEL }] }], jobVariableErrors: [] }),
@@ -199,7 +222,7 @@ describe('a job variable reaches the nax the daemon starts', () => {
     try {
       await waitFor(() => r.world.spawns.length === 1, { timeoutMs: 15_000 });
       expect(r.world.spawns[0]?.env['APP_SETTING']).toBe(SENTINEL);
-      expect(asks(r.world.syncs)[0]).toEqual({ jobId: 'j1', leaseEpoch: 1 });
+      expect(asks(r.world.syncs)[0]).toEqual({ jobId: 'j1', leaseEpoch: 1, masked: true });
       expect(JSON.stringify(r.log.lines)).not.toContain(SENTINEL);
     } finally {
       await daemon.stop();
@@ -222,7 +245,7 @@ describe('a job variable reaches the nax the daemon starts', () => {
     const second = await r.start();
     try {
       await waitFor(() => r.world.spawns.length === 1, { timeoutMs: 15_000 });
-      expect(asks(r.world.syncs.slice(before))[0]).toEqual({ jobId: 'j1', leaseEpoch: 1 });
+      expect(asks(r.world.syncs.slice(before))[0]).toEqual({ jobId: 'j1', leaseEpoch: 1, masked: true });
       expect(r.world.spawns[0]?.env['APP_SETTING']).toBe(SENTINEL);
     } finally {
       await second.stop();

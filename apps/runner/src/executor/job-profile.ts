@@ -59,6 +59,11 @@ export interface JobProfileOptions {
    * repository's own entries with it.
    */
   readonly denyRead: readonly string[];
+  /**
+   * The paths beyond nax's own that sandboxed commands may write. Written even when empty: it replaces the list of
+   * every earlier layer, among them the one `nax bot` reads from a pull request's base branch.
+   */
+  readonly allowWrite: readonly string[];
   readonly modelAliases?: Readonly<Record<string, string>>;
   readonly context?: JobProfileContext;
   readonly publishPr?: boolean;
@@ -78,13 +83,13 @@ export interface WriteJobProfileOptions extends JobProfileOptions {
  * than replacing it, and an older nax ignores it.
  */
 export function jobProfileContent(outputDir: string, projectName: string, relay: RelayOverlay | undefined, botCostLimitUsd: number | undefined, options: JobProfileOptions): Record<string, unknown> {
-  const { denyRead, modelAliases, context, publishPr, sandbox } = options;
+  const { denyRead, allowWrite, modelAliases, context, publishPr, sandbox } = options;
   const bot = botCostLimitUsd === undefined ? {} : { bot: { costLimit: botCostLimitUsd } };
   // fleet-agent-job US-008: a flow passes `model: 'reviewer'` with `modelAliases: { reviewer: 'acp:claude' }`; nax
   // resolves the alias in this profile. An absent or empty map adds no key, so every other job's profile is unchanged.
   const agent = modelAliases === undefined || Object.keys(modelAliases).length === 0 ? {} : { agent: { modelAliases: { ...modelAliases } } };
   const execution = {
-    sandbox: { ...(sandbox === true ? { enabled: true } : {}), filesystem: { denyRead: [...denyRead] } },
+    sandbox: { ...(sandbox === true ? { enabled: true } : {}), filesystem: { denyRead: [...denyRead], allowWrite: [...allowWrite] } },
     ...(relay === undefined ? {} : { bashApproval: relay.bashMode, approvalTimeout: relay.approvalTimeoutSec * 1000 }),
   };
   const quality = { extraStripEnvVars: [PROVIDER_CRED_SOCKET_ENV] };
@@ -104,21 +109,89 @@ export function jobProfileContent(outputDir: string, projectName: string, relay:
 export async function writeJobProfile(naxHome: string, jobId: string, outputDir: string, projectName: string, options: WriteJobProfileOptions): Promise<string> {
   const path = jobProfilePath(naxHome, jobId);
   await mkdir(join(naxHome, 'profiles'), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  const content = jobProfileContent(outputDir, projectName, options.relay, options.botCostLimitUsd, options);
-  await writeFile(tmp, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600 });
-  await rename(tmp, path);
+  await replaceProfile(path, jobProfileContent(outputDir, projectName, options.relay, options.botCostLimitUsd, options));
   return path;
 }
 
-/** The read denies the job's profile holds; null when the profile or its list cannot be read. */
-export async function readProfileDenyRead(naxHome: string, jobId: string): Promise<readonly string[] | null> {
+/** The secrets a job's commands get masked, and the allow-list that lets their requests out. */
+export interface JobProfileMasks {
+  readonly allowedDomains: readonly string[];
+  readonly maskedEnv: ReadonlyArray<{ readonly name: string; readonly injectHosts: readonly string[] }>;
+}
+
+type ProfileObject = Readonly<Record<string, unknown>>;
+type WrittenProfile = ProfileObject & { readonly execution: ProfileObject & { readonly sandbox: ProfileObject } };
+
+const readProfile = async (path: string): Promise<WrittenProfile> => JSON.parse(await readFile(path, 'utf8')) as WrittenProfile;
+
+async function replaceProfile(path: string, content: unknown): Promise<void> {
+  const tmp = `${path}.${process.pid}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600 });
+  await rename(tmp, path);
+}
+
+const withSandbox = (profile: WrittenProfile, sandbox: ProfileObject): ProfileObject => ({ ...profile, execution: { ...profile.execution, sandbox } });
+
+/** Adds names and hosts to the written profile, never a value; every other key stays as it is. */
+export async function addMasksToJobProfile(naxHome: string, jobId: string, overlay: JobProfileMasks): Promise<void> {
+  const path = jobProfilePath(naxHome, jobId);
+  const profile = await readProfile(path);
+  const sandbox = {
+    ...profile.execution.sandbox,
+    network: { allowedDomains: overlay.allowedDomains },
+    credentials: { maskedEnv: overlay.maskedEnv },
+  };
+  await replaceProfile(path, withSandbox(profile, sandbox));
+}
+
+/** Takes the masks out again. The runner writes `network` and `credentials` for masks only, so both go. */
+export async function removeMasksFromJobProfile(naxHome: string, jobId: string): Promise<void> {
+  const path = jobProfilePath(naxHome, jobId);
+  let profile: WrittenProfile;
   try {
-    const profile = JSON.parse(await readFile(jobProfilePath(naxHome, jobId), 'utf8')) as { execution?: { sandbox?: { filesystem?: { denyRead?: unknown } } } } | null;
-    const denyRead = profile?.execution?.sandbox?.filesystem?.denyRead;
-    return Array.isArray(denyRead) && denyRead.every((entry) => typeof entry === 'string') ? (denyRead as string[]) : null;
+    profile = await readProfile(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  const held = profile.execution?.sandbox;
+  if (held === undefined || (held['network'] === undefined && held['credentials'] === undefined)) return;
+  const { network: _network, credentials: _credentials, ...sandbox } = held;
+  await replaceProfile(path, withSandbox(profile, sandbox));
+}
+
+/** One of the profile's filesystem lists; null when the profile or the list cannot be read. */
+async function readProfileList(naxHome: string, jobId: string, key: 'denyRead' | 'allowWrite'): Promise<readonly string[] | null> {
+  try {
+    const profile = JSON.parse(await readFile(jobProfilePath(naxHome, jobId), 'utf8')) as { execution?: { sandbox?: { filesystem?: Record<string, unknown> } } } | null;
+    const list = profile?.execution?.sandbox?.filesystem?.[key];
+    return Array.isArray(list) && list.every((entry) => typeof entry === 'string') ? (list as string[]) : null;
   } catch {
     return null;
+  }
+}
+
+/** The read denies the job's profile holds; null when they cannot be read. */
+export const readProfileDenyRead = (naxHome: string, jobId: string): Promise<readonly string[] | null> =>
+  readProfileList(naxHome, jobId, 'denyRead');
+
+/** The writable paths the job's profile holds; null when they cannot be read. */
+export const readProfileAllowWrite = (naxHome: string, jobId: string): Promise<readonly string[] | null> =>
+  readProfileList(naxHome, jobId, 'allowWrite');
+
+/**
+ * The names the job's profile masks: the only secrets its socket hands out. None when the profile cannot be read or
+ * its list is not what the runner writes.
+ */
+export async function readProfileMaskedNames(naxHome: string, jobId: string): Promise<ReadonlySet<string>> {
+  try {
+    const profile = JSON.parse(await readFile(jobProfilePath(naxHome, jobId), 'utf8')) as { execution?: { sandbox?: { credentials?: { maskedEnv?: unknown } } } } | null;
+    const masked = profile?.execution?.sandbox?.credentials?.maskedEnv;
+    if (!Array.isArray(masked)) return new Set();
+    const names = masked.map((entry: { name?: unknown } | null) => entry?.name);
+    return names.every((name): name is string => typeof name === 'string') ? new Set(names) : new Set();
+  } catch {
+    return new Set();
   }
 }
 

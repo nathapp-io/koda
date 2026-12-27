@@ -155,6 +155,16 @@ describeIntegration('PROJECT and REPO secrets API (PG)', () => {
     expect(await db.outboxEvent.count({ where: { type: 'secret_ci_sync' } })).toBe(0);
   });
 
+  it('creates a masked project secret and changes its hosts', async () => {
+    const row = await created({ level: 'STANDARD', deliveries: ['MASKED_VARIABLE'], maskHosts: ['api.example.com'] });
+
+    const changed = await patch(row.id, { maskHosts: ['eu.example.com'], ...proof }).expect(200);
+
+    expect(data(changed)).toMatchObject({ deliveries: ['MASKED_VARIABLE'], maskHosts: ['eu.example.com'] });
+    expect((await db.secret.findUniqueOrThrow({ where: { id: row.id } })).maskHosts).toEqual(['eu.example.com']);
+    expect(JSON.stringify(changed.body)).not.toContain(SENTINEL);
+  });
+
   it('refuses a patch that names the level', async () => {
     const row = await created();
 

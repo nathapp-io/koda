@@ -6,7 +6,7 @@ import { budgetStopPolicyId } from '~/lib/fleet-budgets'
 import { loadFleetJobDetail } from '~/lib/fleet-job-detail'
 import { canCancelJob, canDismissJob, canRequeueJob, canUndismissJob, fixDispatchQuery, isActiveJobState, isConfigJob, isJobDismissed, isTerminalJobState, mayHaveBundle, mergeEvents, REQUEUEABLE_JOB_STATES, safePrUrl, showFixAction, wipPushStatus } from '~/lib/fleet-jobs'
 import { jobFeatureLabel, jobRequesterLabel, preserveJobLabels } from '~/lib/fleet-job-labels'
-import { jobReasonKey } from '~/lib/fleet-job-reasons'
+import { jobReasonKey, latestWithheldLine, noticeText } from '~/lib/fleet-job-reasons'
 import type { JobViewer } from '~/lib/fleet-jobs'
 import type { DispatchResultDto, FleetJobDto, FleetJobEventDto } from '~/lib/fleet-types'
 import FleetJobProgress from '~/components/fleet/FleetJobProgress.vue'
@@ -165,6 +165,14 @@ const wipPush = computed(() => wipPushStatus(job.value?.wipPush))
 const budgetPolicyId = computed(() => budgetStopPolicyId(job.value?.stateReason))
 /** R3-30: an internal runner reason shows plain copy; the raw text stays beneath it. */
 const stateReasonKey = computed(() => jobReasonKey(job.value?.stateReason))
+/**
+ * The job's own events, which are read whether or not the timeline is open. They load oldest first, so the pages
+ * loaded so far may not reach a line written late in a long job; a live job reads on as events arrive.
+ */
+const maskedNoticeText = computed(() => {
+  const line = job.value === null ? null : latestWithheldLine(events.value, job.value)
+  return line === null ? null : noticeText(t, line)
+})
 const cancelPending = computed(() => job.value !== null && job.value.cancelRequestedAt !== null && !isTerminalJobState(job.value.state))
 const showApprovals = computed(() => job.value !== null && (job.value.bashMode !== 'raw' || jobApprovals.value.length > 0))
 /**
@@ -568,6 +576,7 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
           <TabsTrigger value="timeline">{{ t('pageTabs.timeline') }}</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" class="space-y-5">
+          <p v-if="maskedNoticeText" class="break-words rounded-md border border-status-review bg-muted p-3 text-sm" role="status" data-testid="fleet-job-masked-notice">{{ maskedNoticeText }}</p>
           <FleetJobWorkflow v-if="job.workflow" :workflow="job.workflow" />
           <FleetJobAgentResult v-if="job.command === 'AGENT'" :agent-result="job.agentResult" />
           <FleetJobOpenItems v-if="draftRunPrNumber(job) !== null" :slug="slug" :job="job" />

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { interactionReason, parseAuthList, parseDenyRead, parseInteraction, parseRequirements, parseSandboxProbe, parseTrustCheck, toProfileNeeds, unavailableCredential } from './nax-json';
+import { interactionReason, parseAuthList, parseAllowWrite, parseDenyRead, parseInteraction, parseRequirements, parseSandboxFacts, parseSandboxProbe, parseTrustCheck, toProfileNeeds, unavailableCredential } from './nax-json';
 
 // nax 0.83.1 `config --profile native-ds --json`, this machine, 2026-09-30 (`config` block elided).
 const CONFIG_NATIVE = {
@@ -167,4 +167,50 @@ describe('parseDenyRead (`config.execution.sandbox.filesystem.denyRead`)', () =>
   test('an entry nax masked in its report cannot be kept, so it answers null', () => {
     expect(parseDenyRead(listed(['***']))).toBeNull();
   });
+});
+
+describe('parseSandboxFacts', () => {
+  const report = (sandbox: unknown, transport: unknown = 'native') => ({ requirements: { transport }, config: { execution: { sandbox } } });
+
+  test('reads the transport, the allow-list and whether the config has its own masks', () => {
+    expect(parseSandboxFacts(report({ network: { allowedDomains: ['registry.npmjs.org'] } })))
+      .toEqual({ transport: 'native', allowedDomains: ['registry.npmjs.org'], hasOwnMasks: false });
+    // nax prints an existing credentials block as "***"
+    expect(parseSandboxFacts(report({ network: { allowedDomains: [] }, credentials: '***' }, 'acp')))
+      .toEqual({ transport: 'acp', allowedDomains: [], hasOwnMasks: true });
+  });
+
+  test.each([['no sandbox', undefined], ['no network', { enabled: true }], ['no list', { network: {} }]])('%s means an open network', (_name, sandbox) => {
+    expect(parseSandboxFacts(report(sandbox))).toEqual({ transport: 'native', hasOwnMasks: false });
+  });
+
+  test.each([
+    ['not an object', null],
+    ['no requirements', { config: { execution: {} } }],
+    ['no transport', report({}, null)],
+    ['no execution', { requirements: { transport: 'native' }, config: {} }],
+    ['a sandbox that is no object', report('***')],
+    ['a network that is no object', report({ network: '***' })],
+    ['a list that is no list', report({ network: { allowedDomains: '***' } })],
+    ['a host that is hidden', report({ network: { allowedDomains: ['a.example.com', '***'] } })],
+    ['a host that is no string', report({ network: { allowedDomains: [1] } })],
+  ])('cannot be read: %s', (_name, value) => expect(parseSandboxFacts(value)).toBeNull());
+});
+
+describe('parseAllowWrite', () => {
+  const report = (filesystem: unknown) => ({ config: { execution: { sandbox: { filesystem } } } });
+
+  test('reads the entries as written; an absent list is none', () => {
+    expect(parseAllowWrite(report({ allowWrite: ['~/cache', '../x', '/y'] }))).toEqual(['~/cache', '../x', '/y']);
+    expect(parseAllowWrite(report({}))).toEqual([]);
+    expect(parseAllowWrite({ config: { execution: {} } })).toEqual([]);
+  });
+
+  test.each([
+    ['a hidden entry', report({ allowWrite: ['/a', '***'] })],
+    ['a list that is no list', report({ allowWrite: '***' })],
+    ['an entry that is no string', report({ allowWrite: [1] })],
+    ['a filesystem that is no object', report('***')],
+    ['no execution', { config: {} }],
+  ])('cannot be judged: %s', (_name, value) => expect(parseAllowWrite(value)).toBeNull());
 });

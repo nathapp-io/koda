@@ -27,7 +27,7 @@ import { setJsonMode } from '../utils/json-mode';
 const CTX = { apiKey: 'jwt', apiUrl: 'https://koda.example.com', projectSlug: 'web' };
 const secret = (patch: Partial<SecretDto> = {}): SecretDto => ({
   id: 's1', scope: 'GLOBAL', projectId: null, repoId: null, name: 'NPM_TOKEN', level: 'LOW', deliveries: ['JOB_VARIABLE'],
-  version: 2, storeId: 'bao', disabled: false, createdById: 'u1', updatedById: 'u1', createdAt: '', updatedAt: '',
+  maskHosts: [], version: 2, storeId: 'bao', disabled: false, createdById: 'u1', updatedById: 'u1', createdAt: '', updatedAt: '',
   ciTargets: { synced: 0, pending: 0, failed: 0, off: 0, removing: 0 },
   ...patch,
 });
@@ -91,6 +91,18 @@ describe('koda secret list', () => {
       ['NPM_TOKEN', 'LOW', 'job variable', 'global', '2', 'enabled', '-'],
       ['DEPLOY_KEY', 'STANDARD', 'CI secret', 'project', '1', 'enabled', '-'],
       ['SIGN_KEY', 'HIGH', '-', 'repo:fr1', '2', 'disabled', '-'],
+    ]);
+  });
+
+  it('says a secret is masked and for which hosts, beside its other delivery', async () => {
+    (fleetSecretsControllerList as jest.Mock).mockResolvedValue(page([
+      secret({ level: 'STANDARD', deliveries: ['MASKED_VARIABLE'], maskHosts: ['api.example.com'] }),
+      secret({ name: 'BOTH', level: 'STANDARD', deliveries: ['CI_SECRET', 'MASKED_VARIABLE'], maskHosts: ['a.example.com', 'b.example.com'] }),
+    ]));
+    await run();
+    expect(tableSpy.mock.calls[0][1].map((row: string[]) => row[2])).toEqual([
+      'masked (api.example.com)',
+      'masked (a.example.com, b.example.com), CI secret',
     ]);
   });
 

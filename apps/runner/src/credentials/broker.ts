@@ -4,9 +4,11 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { JobRow } from '../journal/types';
 import type { Sleep } from '../time';
-import { CredentialServer, type CredentialReply, type ProviderReply } from './cred-server';
+import { awaitAnswer } from './answer-queue';
+import { CredentialServer, type CredentialReply, type ProviderReply, type SecretReply } from './cred-server';
 import { helperValue, writeShims } from './job-files';
 import type { JobVariableCache, JobVariablesAnswer } from './job-variable-cache';
+import { secretReplyOf, type MaskedValueAnswer, type MaskedValueCache } from './masked-value-cache';
 import type { CachedProviderKey, ProviderKeyCache, ProviderOAuthKeyAnswer } from './provider-key-cache';
 import { TUNING } from '../daemon/tuning';
 import { ForgeTokenFiles } from './forge-token-files';
@@ -62,8 +64,13 @@ export interface CredentialProvider {
   /** OAuth MCP keys have fingerprint refusals and a distinct sign-in-required answer, never socket reasons. */
   providerOAuthKey?(job: JobRow, providerId: string, opts: { refused: boolean }): Promise<ProviderOAuthKeyAnswer>;
   releaseProviderKeys?(job: JobRow): Promise<void>;
-  /** The variables koda holds for this job, asked for afresh over sync. All of them, or a reason for none. */
-  jobVariables?(job: JobRow, isCancelled?: () => boolean): Promise<JobVariablesAnswer>;
+  /**
+   * The variables koda holds for this job, asked for afresh over sync. All of them, or a reason for none. `masked`
+   * asks for the names and hosts of its masked variables too.
+   */
+  jobVariables?(job: JobRow, isCancelled?: () => boolean, masked?: boolean): Promise<JobVariablesAnswer>;
+  /** One masked value by name, asked for afresh over sync. */
+  maskedValue?(job: JobRow, name: string, isCancelled?: () => boolean): Promise<MaskedValueAnswer>;
 }
 
 /** Read-only project repository credentials; no job-local command shims. */
@@ -109,6 +116,10 @@ export interface BrokerDeps {
   readonly providerKeys?: ProviderKeyCache;
   /** The job variable requests answered over sync; absent, a job gets no variables. */
   readonly jobVariables?: JobVariableCache;
+  /** The masked value requests answered over sync; absent, no secret can be read. */
+  readonly maskedValues?: MaskedValueCache;
+  /** The names a job's profile masks, read at each socket request; absent, the socket answers no name. */
+  readonly maskedNames?: (jobId: string) => Promise<ReadonlySet<string>>;
 }
 
 /** The reason of a wait that its caller, or a closing daemon, ended. */
@@ -388,27 +399,34 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
   }
 
   /** Waits up to `waitMs` for the sync loop to answer; a caller that stops waiting takes its request back. */
-  async jobVariables(job: JobRow, isCancelled?: () => boolean): Promise<JobVariablesAnswer> {
+  async jobVariables(job: JobRow, isCancelled?: () => boolean, masked = false): Promise<JobVariablesAnswer> {
     const cache = this.deps.jobVariables;
     if (!cache) return { ok: true, variables: {} };
     // Release is final here too: a late caller must not queue a request for an epoch that has ended.
     if (this.releasedProviderEpochs.has(keyOf(job))) return { ok: false, reason: 'job variables: job ended' };
     const { nowMs, sleep, timing } = this.deps;
-    const cancelled = (): boolean => this.closing || isCancelled?.() === true;
-    if (cancelled()) return { ok: false, reason: CANCELLED_REASON };
-    const deadline = nowMs() + timing.waitMs;
-    const answered = cache.want(job.jobId, job.leaseEpoch);
-    const giveUp = (reason: string): JobVariablesAnswer => {
-      cache.withdraw(job.jobId, job.leaseEpoch, answered);
-      return { ok: false, reason };
-    };
-    for (;;) {
-      const tick = Math.max(0, Math.min(timing.pollMs, deadline - nowMs()));
-      const answer = await Promise.race([answered, sleep(tick).then((): null => null)]);
-      if (cancelled()) return giveUp(CANCELLED_REASON);
-      if (answer !== null) return answer;
-      if (nowMs() >= deadline) return giveUp('job variables: timeout');
-    }
+    return awaitAnswer<JobVariablesAnswer>({
+      want: () => cache.want(job.jobId, job.leaseEpoch, masked),
+      withdraw: (answered) => cache.withdraw(job.jobId, job.leaseEpoch, answered, masked),
+      failed: (reason) => ({ ok: false, reason: reason === 'timeout' ? 'job variables: timeout' : CANCELLED_REASON }),
+      cancelled: () => this.closing || isCancelled?.() === true,
+      waitMs: timing.waitMs, pollMs: timing.pollMs, nowMs, sleep,
+    });
+  }
+
+  /** One masked value, asked for afresh over sync and waited for as long as a model key on the same socket is. */
+  async maskedValue(job: JobRow, name: string, isCancelled?: () => boolean): Promise<MaskedValueAnswer> {
+    const cache = this.deps.maskedValues;
+    if (!cache) return { ok: false, reason: 'unavailable' };
+    const { nowMs, sleep, timing } = this.deps;
+    const key = keyOf(job);
+    return awaitAnswer<MaskedValueAnswer>({
+      want: () => cache.want(job.jobId, job.leaseEpoch, name),
+      withdraw: (answered) => cache.withdraw(job.jobId, job.leaseEpoch, name, answered),
+      failed: (reason) => ({ ok: false, reason }),
+      cancelled: () => this.closing || this.releasedProviderEpochs.has(key) || isCancelled?.() === true,
+      waitMs: timing.providerKeyWaitMs ?? PROVIDER_KEY_WAIT_MS, pollMs: timing.pollMs, nowMs, sleep,
+    });
   }
 
   /** US-008: this epoch's provider-key socket closes and its grants and served set go. Other epochs are untouched. */
@@ -420,6 +438,7 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     this.providerServers = new Map([...this.providerServers].filter(([other]) => other !== key));
     this.deps.providerKeys?.drop(job.jobId, job.leaseEpoch);
     this.deps.jobVariables?.drop(job.jobId, job.leaseEpoch);
+    this.deps.maskedValues?.drop(job.jobId, job.leaseEpoch);
     if (pending) await closeQuietly(pending);
   }
 
@@ -436,7 +455,21 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
   /** US-008: the socket directory is checked again here, as the git sockets do (D109); a provider request waits inside. */
   private async listenProviderKeys(job: JobRow, sock: string): Promise<CredentialServer> {
     await ensureSocketDir(this.deps.socketDir, this.deps.uid ?? process.getuid?.() ?? 0);
-    return CredentialServer.listenProviderKeys(sock, (providerId) => this.providerKeyReply(job, providerId));
+    return CredentialServer.listenProviderKeys(
+      sock,
+      (providerId) => this.providerKeyReply(job, providerId),
+      (name) => this.secretReply(job, name),
+    );
+  }
+
+  /**
+   * Only the names the runner itself put into the job's profile: a repository may make nax ask for any name, for hosts
+   * of its own choosing. Anything else is `none`, and the API is not asked.
+   */
+  private async secretReply(job: JobRow, name: string): Promise<SecretReply> {
+    const listed = await this.deps.maskedNames?.(job.jobId).catch(() => undefined);
+    if (listed?.has(name) !== true) return { ok: false, reason: 'none' };
+    return secretReplyOf(await this.maskedValue(job, name));
   }
 
   /** The map holds the pending listen before anything is awaited, so two concurrent calls share one socket. */

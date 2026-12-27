@@ -218,3 +218,91 @@ describe('JobVariableCache drop and withdraw', () => {
     expect(cache.requests()).toEqual([]);
   });
 });
+
+describe('JobVariableCache masked variables', () => {
+  const MASKED = [{ name: 'A_KEY', hosts: ['api.example.com'] }];
+  const withMasks = (masked: unknown, variables: JobVariable[] = []): JobVariableGrant => ({ jobId: 'j1', variables, masked: masked as JobVariableGrant['masked'] });
+  const answerTo = async (given: JobVariableGrant): Promise<JobVariablesAnswer> => {
+    const cache = new JobVariableCache();
+    const answer = cache.want('j1', 1, true);
+    sync(cache, { grants: [given] });
+    return answer;
+  };
+
+  test('a masked want says so, and its grant carries names and hosts', async () => {
+    const cache = new JobVariableCache();
+    const answer = cache.want('j1', 1, true);
+    expect(sync(cache, { grants: [withMasks(MASKED, [{ name: 'B', value: '2' }])] })).toEqual([{ jobId: 'j1', leaseEpoch: 1, masked: true }]);
+    expect(await answer).toEqual({ ok: true, variables: { B: '2' }, masked: MASKED });
+  });
+
+  test('an API that answers no masked names has nothing masked', async () => {
+    expect(await answerTo(grant([{ name: 'B', value: '2' }]))).toEqual(granted({ B: '2' }));
+  });
+
+  test('a want without masked never hears of masked names', async () => {
+    const cache = new JobVariableCache();
+    const answer = cache.want('j1', 1);
+    sync(cache, { grants: [withMasks(MASKED)] });
+    expect(await answer).toEqual(granted({}));
+  });
+
+  test('a masked want is never answered by a request sent without it', async () => {
+    const cache = new JobVariableCache();
+    const plain = cache.want('j1', 1);
+    const sent = cache.requests();
+    const masked = cache.want('j1', 1, true);
+    cache.apply(sent, [grant([])], [], [], true);
+    expect(await plain).toEqual(granted({}));
+    expect(await isPending(masked)).toBe(true);
+    expect(sync(cache, { grants: [withMasks(MASKED)] })).toEqual([{ jobId: 'j1', leaseEpoch: 1, masked: true }]);
+    expect(await masked).toEqual({ ok: true, variables: {}, masked: MASKED });
+  });
+
+  test('two wants of one job go one sync at a time, the masked one first', async () => {
+    const cache = new JobVariableCache();
+    const plain = cache.want('j1', 1);
+    const masked = cache.want('j1', 1, true);
+    expect(sync(cache, { grants: [withMasks(MASKED)] })).toEqual([{ jobId: 'j1', leaseEpoch: 1, masked: true }]);
+    expect(await masked).toEqual({ ok: true, variables: {}, masked: MASKED });
+    expect(await isPending(plain)).toBe(true);
+    expect(sync(cache, { grants: [grant([])] })).toEqual([{ jobId: 'j1', leaseEpoch: 1 }]);
+    expect(await plain).toEqual(granted({}));
+  });
+
+  test('a withdrawn or dropped masked want is forgotten', async () => {
+    const cache = new JobVariableCache();
+    const gone = cache.want('j1', 1, true);
+    cache.withdraw('j1', 1, gone, true);
+    expect(cache.requests()).toEqual([]);
+    const dropped = cache.want('j1', 1, true);
+    cache.drop('j1', 1);
+    expect(await dropped).toEqual(failed('job variables: job ended'));
+    expect(cache.requests()).toEqual([]);
+  });
+
+  const hosts = (count: number): string[] => Array.from({ length: count }, (_, i) => `h${i}.example.com`);
+  const many = (count: number) => Array.from({ length: count }, (_, i) => ({ name: `K_${i}`, hosts: ['a.example.com'] }));
+
+  test.each([
+    ['not a list', withMasks('A_KEY')],
+    ['an entry that is no object', withMasks([null])],
+    ['a reserved name', withMasks([{ name: 'PATH', hosts: ['a.example.com'] }])],
+    ['a name that is no string', withMasks([{ name: 1, hosts: ['a.example.com'] }])],
+    ['no hosts', withMasks([{ name: 'A_KEY', hosts: [] }])],
+    ['eleven hosts', withMasks([{ name: 'A_KEY', hosts: hosts(11) }])],
+    ['an empty host', withMasks([{ name: 'A_KEY', hosts: [''] }])],
+    ['a host that is no string', withMasks([{ name: 'A_KEY', hosts: [2] }])],
+    ['hosts that are no list', withMasks([{ name: 'A_KEY', hosts: 'a.example.com' }])],
+    ['a name twice', withMasks([...MASKED, ...MASKED])],
+    ['a name that is also a variable', withMasks(MASKED, [{ name: 'A_KEY', value: '1' }])],
+    ['more than 64 names in all', withMasks(many(64), [{ name: 'B', value: '2' }])],
+  ])('a grant with %s is refused whole', async (_name, given) => {
+    expect(await answerTo(given)).toEqual(failed('job variables: invalid answer'));
+  });
+
+  test('64 names in all and 10 hosts are accepted', async () => {
+    expect((await answerTo(withMasks(many(63), [{ name: 'B', value: '2' }]))).ok).toBe(true);
+    expect((await answerTo(withMasks([{ name: 'A_KEY', hosts: hosts(10) }]))).ok).toBe(true);
+  });
+});

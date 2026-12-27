@@ -1,5 +1,3 @@
-import { Logger } from '@nestjs/common';
-import type { ITransactionManager } from '@nathapp/nestjs-data';
 import { Prisma } from '../../generated/prisma/client';
 import type { AuditRecorder } from '../../audit/audit-recorder.service';
 import type { FleetActivityService } from '../activity/fleet-activity.service';
@@ -8,13 +6,16 @@ import type { SecretTargetsService } from '../ci-sync/secret-targets.service';
 import { SecretValueCleaner } from './secret-value-cleaner';
 import { SecretsService } from './secrets.service';
 import { StoredValueWriter } from './stored-value.writer';
-import type { ISecretRepository, Secret } from './secret.domain';
-import { InMemorySecretValueStore } from './store/test-helpers/in-memory-secret-value-store';
+import type { ISecretRepository } from './secret.domain';
 import { StaticSecretStoreRegistry } from './store/test-helpers/static-secret-store-registry';
-import { FakeSecretRepository } from './test-helpers/fake-secret-repository';
-
-const SENTINEL = 'SENTINEL-7f3a9c';
-const VALUE = 'first-value';
+import {
+  refusal,
+  secretsServiceHarness,
+  SENTINEL,
+  targets,
+  validation,
+  VALUE,
+} from '../../../test/helpers/secrets-service-harness';
 
 const duplicateError = () =>
   new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
@@ -24,93 +25,26 @@ const duplicateError = () =>
   });
 
 describe('SecretsService', () => {
-  let store: InMemorySecretValueStore;
-  let other: InMemorySecretValueStore;
-  let repository: FakeSecretRepository;
-  let activity: { record: ReturnType<typeof vi.fn> };
-  let audit: { record: ReturnType<typeof vi.fn> };
-  let log: Array<ReturnType<typeof vi.spyOn>>;
-  let warn: ReturnType<typeof vi.spyOn>;
+  type Harness = ReturnType<typeof secretsServiceHarness>;
+  let store: Harness['store'];
+  let other: Harness['other'];
+  let repository: Harness['repository'];
+  let activity: Harness['activity'];
+  let audit: Harness['audit'];
+  let log: Harness['log'];
+  let warn: Harness['warn'];
+  let syncTokens: Harness['syncTokens'];
+  let tx: Harness['tx'];
+  let txManager: Harness['txManager'];
+  let build: Harness['build'];
+  let create: Harness['create'];
+  let rowOf: Harness['rowOf'];
   let service: SecretsService;
-  /** A secret with no CI target. */
-  const targets = {
-    hasTargets: async () => false,
-    hasTargetsOutside: async () => false,
-    touch: async () => undefined,
-    markForRemoval: async () => undefined,
-    drop: async () => 0,
-    counts: async () => new Map(),
-  };
-
-  /** Puts the rows back when the work throws, as a rolled-back transaction would. */
-  const rollingBack = async <T>(fn: () => Promise<T>): Promise<T> => {
-    const before = [...repository.rows];
-    try {
-      return await fn();
-    } catch (error) {
-      repository.rows.clear();
-      before.forEach(([id, row]) => repository.rows.set(id, row));
-      throw error;
-    }
-  };
-  let commitLost: boolean;
-  const txManager = {
-    /** `commitLost`: a connection that drops during COMMIT, so the work is applied and the caller sees an error. */
-    run: async <T>(fn: () => Promise<T>) => {
-      if (!commitLost) return rollingBack(fn);
-      await fn();
-      throw new Error('connection lost');
-    },
-  } as unknown as ITransactionManager;
-  let syncTokens: { countOutsideStore: ReturnType<typeof vi.fn> };
-  const build = (bindings: ConstructorParameters<typeof StaticSecretStoreRegistry>[1]): SecretsService => {
-    const registry = new StaticSecretStoreRegistry([store, other], bindings);
-    const secrets = repository as unknown as ISecretRepository;
-    const cleaner = new SecretValueCleaner(registry, secrets);
-    return new SecretsService(
-      secrets,
-      registry,
-      cleaner,
-      activity as unknown as FleetActivityService,
-      new StoredValueWriter(registry, cleaner, txManager),
-      audit as unknown as AuditRecorder,
-      targets as unknown as SecretTargetsService,
-      syncTokens as unknown as CiSyncTokenRefReader,
-    );
-  };
-  const create = (overrides: Partial<Parameters<SecretsService['createGlobal']>[1]> = {}) =>
-    service.createGlobal('user-1', { name: 'DEPLOY_VALUE', level: 'LOW', value: VALUE, ...overrides });
-  const rowOf = (id: string): Secret => {
-    const row = repository.rows.get(id);
-    if (!row) throw new Error(`no row ${id}`);
-    return row;
-  };
-  const refusal = async (work: Promise<unknown>): Promise<unknown> => {
-    try {
-      await work;
-    } catch (error) {
-      return error;
-    }
-    throw new Error('expected a refusal');
-  };
-  const validation = (property: string) => ({
-    prefix: 'fleet.secrets.validation',
-    args: { [property]: 'invalid', property },
-  });
 
   beforeEach(() => {
-    commitLost = false;
-    store = new InMemorySecretValueStore('bao');
-    other = new InMemorySecretValueStore('bao-two');
-    repository = new FakeSecretRepository();
-    activity = { record: vi.fn().mockResolvedValue(undefined) };
-    audit = { record: vi.fn().mockResolvedValue(undefined) };
-    log = (['log', 'warn', 'error', 'debug', 'verbose'] as const).map((level) =>
-      vi.spyOn(Logger.prototype, level).mockImplementation(() => undefined),
-    );
-    warn = log[1];
-    syncTokens = { countOutsideStore: vi.fn().mockResolvedValue(0) };
-    service = build({ LOW: 'bao', STANDARD: 'bao' });
+    const harness = secretsServiceHarness();
+    ({ store, other, repository, activity, audit, log, warn, syncTokens, tx, txManager, build, create, rowOf } = harness);
+    service = harness.service();
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -261,7 +195,7 @@ describe('SecretsService', () => {
       ['value', { value: 'a\ud800b' }],
       ['value', { value: 7 as never }],
       ['deliveries', { level: 'STANDARD' as const, deliveries: ['JOB_VARIABLE' as const] }],
-      ['deliveries', { level: 'STANDARD' as const, deliveries: ['MASKED_VARIABLE' as const] }],
+      ['deliveries', { deliveries: ['MASKED_VARIABLE' as const] }],
       ['deliveries', { deliveries: ['CI_SECRET' as const] }],
       ['deliveries', { deliveries: ['JOB_VARIABLE' as const, 'JOB_VARIABLE' as const] }],
       ['deliveries', { name: 'KODA_X', deliveries: ['JOB_VARIABLE' as const] }],
@@ -420,7 +354,7 @@ describe('SecretsService', () => {
     });
 
     it('keeps the value of a create whose work finished, with one warning naming its key', async () => {
-      commitLost = true;
+      tx.commitLost = true;
 
       await expect(create()).rejects.toThrow('connection lost');
 
@@ -430,7 +364,7 @@ describe('SecretsService', () => {
     });
 
     it('keeps the value even when the row does not show the commit yet', async () => {
-      commitLost = true;
+      tx.commitLost = true;
       repository.findById = async () => null;
 
       await expect(create()).rejects.toThrow('connection lost');
@@ -454,7 +388,7 @@ describe('SecretsService', () => {
       const dto = await create();
       const previous = rowOf(dto.id).storeKey;
       service = build({ LOW: 'bao-two' });
-      commitLost = true;
+      tx.commitLost = true;
 
       await expect(service.updateGlobal('user-1', dto.id, { value: 'second-value' }))
         .rejects.toThrow('connection lost');
@@ -468,7 +402,7 @@ describe('SecretsService', () => {
     it('keeps the value of a delete whose work finished, with one warning naming its key', async () => {
       const dto = await create();
       const { storeKey } = rowOf(dto.id);
-      commitLost = true;
+      tx.commitLost = true;
 
       await expect(service.removeGlobal('user-1', dto.id)).rejects.toThrow('connection lost');
 
@@ -478,7 +412,7 @@ describe('SecretsService', () => {
 
     it('logs nothing for a patch without a value, which strands nothing', async () => {
       const dto = await create();
-      commitLost = true;
+      tx.commitLost = true;
 
       await expect(service.updateGlobal('user-1', dto.id, { disabled: true })).rejects.toThrow('connection lost');
 
@@ -785,7 +719,7 @@ describe('SecretsService', () => {
       store.setFailure(null);
       vi.spyOn(store, 'delete').mockRejectedValue(new Error(`echo ${SENTINEL}`));
       await service.removeGlobal('user-1', dto.id);
-      commitLost = true;
+      tx.commitLost = true;
       thrown.push(await refusal(create({ name: 'E', value: SENTINEL })));
       const [kept] = [...repository.rows.values()];
       thrown.push(await refusal(service.updateGlobal('user-1', kept?.id as string, { value: SENTINEL })));

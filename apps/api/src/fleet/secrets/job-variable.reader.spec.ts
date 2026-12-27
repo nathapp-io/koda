@@ -30,6 +30,7 @@ function row(overrides: Partial<Secret> = {}): Secret {
     name: `NAME_${sequence}`,
     level: 'LOW',
     deliveries: ['JOB_VARIABLE'],
+    maskHosts: [],
     storeId: 'bao',
     storeKey: `low/secret-${sequence}/1`,
     version: 1,
@@ -96,6 +97,7 @@ describe('JobVariableReader', () => {
     expect(await reader.resolve(SCOPE)).toEqual({
       ok: true,
       variables: [{ secretId: entry.id, name: 'API_KEY', version: 3, scope: 'PROJECT', value: SENTINEL }],
+      masked: [],
     });
     expect(repository.listDeliverable).toHaveBeenCalledWith(SCOPE);
     expect(logLines()).not.toContain(SENTINEL);
@@ -104,7 +106,7 @@ describe('JobVariableReader', () => {
   it('answers no variables for a scope without rows', async () => {
     const { reader } = setup([]);
 
-    expect(await reader.resolve(SCOPE)).toEqual({ ok: true, variables: [] });
+    expect(await reader.resolve(SCOPE)).toEqual({ ok: true, variables: [], masked: [] });
   });
 
   it('takes one variable per name: REPO over PROJECT over GLOBAL, whatever the row order', async () => {
@@ -372,6 +374,220 @@ describe('JobVariableReader', () => {
     await fill();
 
     expect(await reader.resolve(SCOPE)).toMatchObject(expected);
+  });
+
+  describe('masked rows', () => {
+    const hosts = ['api.example.com'];
+    const masked = (overrides: Partial<Secret> = {}) =>
+      row({ level: 'STANDARD', deliveries: ['MASKED_VARIABLE'], maskHosts: hosts, name: 'KEY', ...overrides });
+
+    it('lists a REPO masked row by name and hosts, hiding the GLOBAL value without reading it', async () => {
+      const wider = row({ name: 'KEY' });
+      const { reader, store, fill } = setup([wider, masked({ scope: 'REPO' })]);
+      await fill();
+      const get = vi.spyOn(store, 'get');
+
+      expect(await reader.resolve(SCOPE)).toEqual({ ok: true, variables: [], masked: [{ name: 'KEY', hosts }] });
+      expect(get).not.toHaveBeenCalled();
+    });
+
+    it('delivers a REPO value over a GLOBAL masked row, and lists nothing as masked', async () => {
+      const own = row({ scope: 'REPO', name: 'KEY' });
+      const { reader, fill } = setup([masked(), own]);
+      await fill();
+
+      expect(await reader.resolve(SCOPE)).toMatchObject({ variables: [{ secretId: own.id }], masked: [] });
+    });
+
+    it('never calls the store for masked rows only', async () => {
+      const { reader, store } = setup([masked(), masked({ name: 'OTHER' })]);
+      const get = vi.spyOn(store, 'get');
+
+      expect(await reader.resolve(SCOPE)).toEqual({
+        ok: true,
+        variables: [],
+        masked: [{ name: 'KEY', hosts }, { name: 'OTHER', hosts }],
+      });
+      expect(get).not.toHaveBeenCalled();
+    });
+
+    it('lists a masked row that replaced a LOW one while the values were read', async () => {
+      const low = row({ id: 'changed', name: 'KEY' });
+      const raised = masked({ id: 'changed' });
+      const { reader, current, repository } = setup([low]);
+      current.set(low.id, raised);
+      repository.listDeliverable.mockResolvedValueOnce([low]).mockResolvedValue([raised]);
+
+      expect(await reader.resolve(SCOPE)).toEqual({ ok: true, variables: [], masked: [{ name: 'KEY', hosts }] });
+    });
+
+    it('counts both deliveries toward the 64 names', async () => {
+      const rows = Array.from({ length: 65 }, (_, index) =>
+        index % 2 === 0 ? masked({ name: `V${index}` }) : row({ name: `V${index}` }),
+      );
+      const { reader, store } = setup(rows);
+      const get = vi.spyOn(store, 'get');
+
+      expect(await reader.resolve(SCOPE)).toEqual({ ok: false, reason: 'limit_exceeded' });
+      expect(get).not.toHaveBeenCalled();
+    });
+
+    describe('maskedRows', () => {
+      it('lists the scope once for all the names', async () => {
+        const rows = [masked(), masked({ name: 'OTHER' }), row({ name: 'PLAIN' })];
+        const { reader, repository } = setup(rows);
+        const list = vi.spyOn(repository, 'listDeliverable');
+
+        const found = await reader.maskedRows(SCOPE, ['KEY', 'OTHER', 'PLAIN', 'ABSENT']);
+
+        expect([...found.keys()].sort()).toEqual(['KEY', 'OTHER']);
+        expect(list).toHaveBeenCalledTimes(1);
+      });
+
+      it('answers the masked row nearest to the job, without touching a store', async () => {
+        const wider = masked();
+        const near = masked({ scope: 'REPO' });
+        const { reader, store } = setup([wider, near, masked({ name: 'OTHER' })]);
+        const get = vi.spyOn(store, 'get');
+
+        expect(await reader.maskedRows(SCOPE, ['KEY'])).toEqual(new Map([['KEY', near]]));
+        expect(get).not.toHaveBeenCalled();
+      });
+
+      it.each<[string, Secret[], string]>([
+        ['the nearest row is LOW', [masked(), row({ scope: 'REPO', name: 'KEY' })], 'KEY'],
+        ['no row has the name', [masked()], 'OTHER'],
+        ['the name may not be a job variable', [masked({ name: 'PATH' })], 'PATH'],
+      ])('leaves the name out when %s, without touching a store', async (_case, rows, name) => {
+        const { reader, store } = setup(rows);
+        const get = vi.spyOn(store, 'get');
+
+        expect(await reader.maskedRows(SCOPE, [name])).toEqual(new Map());
+        expect(get).not.toHaveBeenCalled();
+      });
+
+      it('answers nothing when the row read reached its bound', async () => {
+        const rows = [masked(), ...Array.from({ length: DELIVERABLE_ROWS_MAX - 1 }, () => row({ name: 'PATH' }))];
+        const { reader } = setup(rows);
+
+        expect(await reader.maskedRows(SCOPE, ['KEY'])).toEqual(new Map());
+      });
+    });
+  });
+
+  describe('readMasked', () => {
+    const masked = (overrides: Partial<Secret> = {}) =>
+      row({ name: 'API_KEY', level: 'STANDARD', deliveries: ['MASKED_VARIABLE'], maskHosts: ['api.example.com'], ...overrides });
+    const answered = (entry: Secret, value: string) => ({
+      kind: 'value',
+      variable: { secretId: entry.id, name: entry.name, version: entry.version, scope: entry.scope, value },
+    });
+
+    it('answers the value of each row, in the order asked', async () => {
+      const first = masked();
+      const second = masked({ name: 'OTHER_KEY' });
+      const { reader, fill } = setup([first, second], { [first.id]: 'one', [second.id]: 'two' });
+      await fill();
+
+      expect(await reader.readMasked([{ scope: SCOPE, row: second }, { scope: SCOPE, row: first }])).toEqual([
+        answered(second, 'two'),
+        answered(first, 'one'),
+      ]);
+    });
+
+    it('reads an absent value once more against the current row', async () => {
+      const listed = masked();
+      const { reader, store, current } = setup([listed]);
+      const rotated = { ...listed, version: 2, storeKey: `${listed.storeKey}-rotated` };
+      current.set(listed.id, rotated);
+      await store.put(rotated.storeKey, 'fresh');
+
+      expect(await reader.readMasked([{ scope: SCOPE, row: listed }])).toEqual([answered(rotated, 'fresh')]);
+    });
+
+    it('fails a value that is absent again, naming only the secret and the store', async () => {
+      const listed = masked();
+      const { reader } = setup([listed]);
+
+      expect(await reader.readMasked([{ scope: SCOPE, row: listed }])).toEqual([
+        { kind: 'failed', secretId: listed.id, storeId: 'bao', detail: 'value absent' },
+      ]);
+    });
+
+    it.each<[string, (listed: Secret) => Secret | null]>([
+      ['gone', () => null],
+      ['disabled', (listed) => ({ ...listed, disabledAt: new Date(0) })],
+      ['no longer masked', (listed) => ({ ...listed, level: 'LOW', deliveries: ['JOB_VARIABLE'] })],
+      ['moved to another project', (listed) => ({ ...listed, scope: 'PROJECT', projectId: 'project-9' })],
+    ])('drops an absent value whose row is %s', async (_label, change) => {
+      const listed = masked();
+      const { reader, current } = setup([listed]);
+      const next = change(listed);
+      if (next) current.set(listed.id, next);
+      else current.delete(listed.id);
+
+      expect(await reader.readMasked([{ scope: SCOPE, row: listed }])).toEqual([{ kind: 'dropped' }]);
+    });
+
+    it('fails the one read a locked store refuses, and one whose row cannot be read again', async () => {
+      const locked = masked();
+      const { reader, store, fill, repository } = setup([locked]);
+      await fill();
+      store.setFailure('locked');
+
+      const [refused] = await reader.readMasked([{ scope: SCOPE, row: locked }]);
+      expect(refused).toMatchObject({ kind: 'failed', secretId: locked.id });
+      expect(JSON.stringify(refused)).not.toContain(`value-of-${locked.id}`);
+
+      store.setFailure(null);
+      repository.findById.mockRejectedValueOnce(new TypeError(SENTINEL));
+      const absent = masked({ storeKey: 'low/nothing/1' });
+      expect(await reader.readMasked([{ scope: SCOPE, row: absent }])).toEqual([
+        { kind: 'failed', secretId: absent.id, storeId: 'bao', detail: 'TypeError' },
+      ]);
+    });
+
+    it('gives up after its time budget, keeping what was read', async () => {
+      vi.useFakeTimers();
+      try {
+        const quick = masked();
+        const slow = masked({ name: 'OTHER_KEY' });
+        const { reader, store, fill } = setup([quick, slow], { [quick.id]: 'one' });
+        await fill();
+        const get = store.get.bind(store);
+        vi.spyOn(store, 'get').mockImplementation((key) =>
+          key === slow.storeKey ? new Promise<string>(() => undefined) : get(key));
+
+        const reading = reader.readMasked([{ scope: SCOPE, row: quick }, { scope: SCOPE, row: slow }]);
+        await vi.advanceTimersByTimeAsync(15_000);
+
+        expect(await reading).toEqual([
+          answered(quick, 'one'),
+          { kind: 'failed', secretId: slow.id, storeId: 'bao', detail: 'out of time' },
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('reads at most 8 values at a time', async () => {
+      const rows = Array.from({ length: 20 }, (_, index) => masked({ name: `KEY_${index}` }));
+      const { reader, store, fill } = setup(rows);
+      await fill();
+      const get = store.get.bind(store);
+      let reading = 0;
+      let most = 0;
+      vi.spyOn(store, 'get').mockImplementation(async (key) => {
+        reading += 1;
+        most = Math.max(most, reading);
+        await Promise.resolve();
+        reading -= 1;
+        return get(key);
+      });
+
+      expect(await reader.readMasked(rows.map((entry) => ({ scope: SCOPE, row: entry })))).toHaveLength(20);
+      expect(most).toBe(8);
+    });
   });
 
   describe('hasAny', () => {

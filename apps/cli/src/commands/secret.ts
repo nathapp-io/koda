@@ -49,9 +49,10 @@ function ciLabel({ ciTargets }: SecretDto): string {
   return parts.join(', ') || '-';
 }
 
-function deliveryLabel({ deliveries }: SecretDto): string {
+function deliveryLabel({ deliveries, maskHosts }: SecretDto): string {
   const parts = [
     ...(deliveries.includes('JOB_VARIABLE') ? ['job variable'] : []),
+    ...(deliveries.includes('MASKED_VARIABLE') ? [`masked (${maskHosts.join(', ')})`] : []),
     ...(deliveries.includes('CI_SECRET') ? ['CI secret'] : []),
   ];
   return parts.join(', ') || '-';

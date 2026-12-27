@@ -1,6 +1,6 @@
 import { constants } from 'node:os';
 import { requestCredential, runGitCred } from './credentials/git-credential';
-import { PROVIDER_CRED_SOCKET_ENV, requestProviderKey, runProviderCred } from './credentials/provider-cred';
+import { PROVIDER_CRED_SOCKET_ENV, requestProviderKey, requestSecret, runProviderCred } from './credentials/provider-cred';
 import { runShim, type ShimChild } from './credentials/shim';
 
 function spawnInherited(argv: readonly string[], env: Readonly<Record<string, string | undefined>>): ShimChild {
@@ -43,6 +43,7 @@ export async function dispatchInternal(argv: readonly string[]): Promise<number 
       warn: (line) => { process.stderr.write(`${line}\n`); },
       env: { [PROVIDER_CRED_SOCKET_ENV]: process.env[PROVIDER_CRED_SOCKET_ENV] },
       request: (path, providerId) => requestProviderKey(path, providerId),
+      requestSecret: (path, name) => requestSecret(path, name),
     });
   }
   return null;

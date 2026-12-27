@@ -10,6 +10,8 @@ export interface FakeRequirements {
   readonly sandbox: boolean;
   /** The repository's own `execution.sandbox.filesystem.denyRead`, as nax resolved it. */
   readonly denyRead?: readonly string[];
+  /** The repository's own `execution.sandbox.filesystem.allowWrite`, likewise. */
+  readonly allowWrite?: readonly string[];
   /** #207: emitted as the document's top-level `interaction` (nax's `{ plugin, status, code?, message? }`). */
   readonly interaction?: Readonly<Record<string, unknown>>;
 }
@@ -75,11 +77,11 @@ export class FakeNaxCli implements NaxCli {
       const entry = a.config?.[chain] ?? (chain === 'default' ? DEFAULT_CONFIG : undefined);
       if (entry === undefined) return naxError('PROFILE_NOT_FOUND');
       if (isResult(entry)) return entry;
-      const { interaction, denyRead = [], ...requirements } = entry;
+      const { interaction, denyRead = [], allowWrite, ...requirements } = entry;
       return json({
         profile: chain, profileChain: chain.split(','), sources: { global: null, project: null },
         requirements: { agent: 'native', protocol: 'hybrid', ...requirements },
-        config: { execution: { sandbox: { filesystem: { denyRead } } } },
+        config: { execution: { sandbox: { filesystem: { denyRead, ...(allowWrite ? { allowWrite } : {}) } } } },
         ...(interaction ? { interaction } : {}),
       });
     }

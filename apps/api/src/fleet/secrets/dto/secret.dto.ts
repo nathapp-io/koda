@@ -4,6 +4,7 @@ import { IdentityProofDto } from '../../../auth/identity-proof/dto/identity-proo
 import { KodaPageQuery } from '../../../common/dto/koda-page.query';
 import { SECRET_LEVELS, type SecretLevel } from '../../../config/secret-stores.config';
 import { NO_CI_TARGETS, type CiTargetCounts } from '../../ci-sync/ci-target.domain';
+import { MASK_HOSTS_MAX } from '../masked-variable';
 import { SECRET_DELIVERIES, SECRET_SCOPES, type Secret, type SecretDelivery, type SecretScope } from '../secret.domain';
 
 /**
@@ -13,6 +14,9 @@ import { SECRET_DELIVERIES, SECRET_SCOPES, type Secret, type SecretDelivery, typ
 export const SECRET_STORE_503_DESCRIPTION =
   'The level is bound to no store (fleet.secrets.levelUnbound), or the store cannot take the value ' +
   '(fleet.secrets.storeUnavailable)';
+
+const MASK_HOSTS_DESCRIPTION =
+  `The hosts a masked value may be sent to, 1 to ${MASK_HOSTS_MAX}; only with the MASKED_VARIABLE delivery`;
 
 /** The create body of the GLOBAL route. The scope is the route's, never the body's. */
 export class CreateSecretFieldsDto {
@@ -35,6 +39,12 @@ export class CreateSecretFieldsDto {
   @IsArray({ message: 'common.validation.isArray' })
   @IsIn(SECRET_DELIVERIES, { each: true, message: 'common.validation.isIn' })
   declare deliveries?: SecretDelivery[];
+
+  @ApiPropertyOptional({ type: String, isArray: true, description: MASK_HOSTS_DESCRIPTION })
+  @IsOptional()
+  @IsArray({ message: 'common.validation.isArray' })
+  @IsString({ each: true, message: 'common.validation.isString' })
+  declare maskHosts?: string[];
 }
 
 /** The project route's create body: `repoId` makes the secret a REPO secret. */
@@ -58,6 +68,12 @@ export class UpdateSecretFieldsDto {
   @IsArray({ message: 'common.validation.isArray' })
   @IsIn(SECRET_DELIVERIES, { each: true, message: 'common.validation.isIn' })
   declare deliveries?: SecretDelivery[];
+
+  @ApiPropertyOptional({ type: String, isArray: true, description: MASK_HOSTS_DESCRIPTION })
+  @IsOptional()
+  @IsArray({ message: 'common.validation.isArray' })
+  @IsString({ each: true, message: 'common.validation.isString' })
+  declare maskHosts?: string[];
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -117,6 +133,8 @@ export class SecretDto {
   @ApiProperty() declare name: string;
   @ApiProperty({ enum: SECRET_LEVELS }) declare level: SecretLevel;
   @ApiProperty({ enum: SECRET_DELIVERIES, isArray: true }) declare deliveries: SecretDelivery[];
+  @ApiProperty({ type: String, isArray: true, description: 'Empty when the secret is not masked' })
+  declare maskHosts: string[];
   @ApiProperty({ description: 'Counts the values the secret has had' }) declare version: number;
   @ApiProperty({ description: 'The store that holds the current value' }) declare storeId: string;
   @ApiProperty() declare disabled: boolean;
@@ -140,6 +158,7 @@ export class SecretDto {
       name: secret.name,
       level: secret.level,
       deliveries: [...secret.deliveries],
+      maskHosts: [...secret.maskHosts],
       version: secret.version,
       storeId: secret.storeId,
       disabled: secret.disabledAt !== null,

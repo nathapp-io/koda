@@ -31,6 +31,7 @@ interface SecretRow {
   name: string;
   level: string;
   deliveries: string[];
+  maskHosts: string[];
   version: number;
   disabled: boolean;
 }
@@ -263,6 +264,63 @@ describeIntegration('GLOBAL secrets API (PG)', () => {
 
     expect(await list()).toEqual([expect.objectContaining({ id: row.id, version: 1 })]);
     expect(await db.secret.count()).toBe(1);
+  });
+
+  describe('masked secrets', () => {
+    const masked = { level: 'STANDARD', deliveries: ['MASKED_VARIABLE'], maskHosts: ['API.Example.com'] };
+
+    it('creates, changes the hosts and reads one, with the value in no response', async () => {
+      const response = await create(body(masked)).expect(201);
+      const row = data<SecretRow>(response);
+      expect(row).toMatchObject({ deliveries: ['MASKED_VARIABLE'], maskHosts: ['api.example.com'], version: 1 });
+
+      const changed = await patch(row.id, { maskHosts: ['eu.example.com', 'api.example.com'], ...proof }).expect(200);
+      expect(data<SecretRow>(changed)).toMatchObject({ maskHosts: ['eu.example.com', 'api.example.com'], version: 1 });
+      const listed = await request(server()).get(ROUTE).set(root()).expect(200);
+      expect(data<{ records: SecretRow[] }>(listed).records[0]?.maskHosts).toEqual(['eu.example.com', 'api.example.com']);
+      expect(JSON.stringify([response.body, changed.body, listed.body])).not.toContain(SENTINEL);
+
+      const activity = await db.fleetActivity.findFirstOrThrow({ where: { entityId: row.id, action: 'secret.updated' } });
+      expect(activity.payload).toMatchObject({ maskHosts: ['eu.example.com', 'api.example.com'] });
+      expect(JSON.stringify(activity)).not.toContain(SENTINEL);
+    });
+
+    it('turns masking on for the stored value and off again', async () => {
+      const row = await created({ level: 'STANDARD' });
+
+      const on = await patch(row.id, { deliveries: ['MASKED_VARIABLE'], maskHosts: ['api.example.com'], ...proof }).expect(200);
+      expect(data<SecretRow>(on)).toMatchObject({ maskHosts: ['api.example.com'], version: 1 });
+      const off = await patch(row.id, { deliveries: [], ...proof }).expect(200);
+      expect(data<SecretRow>(off)).toMatchObject({ deliveries: [], maskHosts: [] });
+      expect(JSON.stringify([on.body, off.body])).not.toContain(SENTINEL);
+    });
+
+    it('refuses bad hosts and a value that cannot be masked, without echoing the value', async () => {
+      for (const over of [
+        { maskHosts: undefined }, { maskHosts: ['localhost'] }, { maskHosts: 'api.example.com' }, { maskHosts: [7] },
+        { deliveries: [] }, { value: `${SENTINEL}\n` },
+      ]) {
+        resetThrottle(app);
+        const response = await create(body({ ...masked, ...over })).expect(400);
+        expect(JSON.stringify(response.body)).not.toContain(SENTINEL);
+      }
+      expect(await db.secret.count()).toBe(0);
+      expect(stores.fake.keys('everyday')).toEqual([]);
+    });
+
+    it('asks for a proof of identity to create one or change its hosts', async () => {
+      const refused = await create(body({ ...masked, password: undefined })).expect(403);
+      expect(refused.body.message).toBe(apiSentence('auth', ['identityProofRequired', '40003']));
+      const row = await created(masked);
+
+      resetThrottle(app);
+      const without = await patch(row.id, { maskHosts: ['eu.example.com'] }).expect(403);
+      expect(without.body.message).toBe(apiSentence('auth', ['identityProofRequired', '40003']));
+      const wrong = await patch(row.id, { maskHosts: ['eu.example.com'], password: 'not-the-password' }).expect(403);
+      expect(wrong.body.message).toBe(apiSentence('auth', ['currentPasswordWrong', '40003']));
+
+      expect((await list())[0]?.maskHosts).toEqual(['api.example.com']);
+    });
   });
 
   describe('store status', () => {

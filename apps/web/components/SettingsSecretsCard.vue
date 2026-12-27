@@ -14,7 +14,7 @@ import type { CiRepoChoice, FailedRows } from '~/lib/ci-targets'
 import { focusById } from '~/lib/focus-target'
 import { isProofRefusal, limitReason, secretFormError, syncErrorText } from '~/lib/secret-errors'
 import type { SecretFormError } from '~/lib/secret-errors'
-import { DELIVERY_KEYS, delivers, offeredDeliveries } from '~/lib/secrets'
+import { DELIVERY_KEYS, delivers, maskHostsToSend, offeredDeliveries } from '~/lib/secrets'
 import type { SecretRow } from '~/lib/secrets'
 
 /**
@@ -80,7 +80,7 @@ const ADD_ID = 'secrets-add'
 
 /** A write waiting for its proof. `run` is what holds a value, so dropping the write drops it. */
 interface Write {
-  form?: 'add' | 'rotate'
+  form?: 'add' | 'rotate' | 'hosts'
   title: string
   body: string
   confirmLabel: string
@@ -93,7 +93,7 @@ let write: Write | null = null
 const asking = ref<Pick<Write, 'title' | 'body' | 'confirmLabel'> | null>(null)
 const saving = ref(false)
 const proofError = ref('')
-const form = ref<{ mode: 'add' } | { mode: 'rotate'; row: SecretRow } | null>(null)
+const form = ref<{ mode: 'add' } | { mode: 'rotate' | 'hosts'; row: SecretRow } | null>(null)
 const formError = ref<SecretFormError | null>(null)
 const resetKey = ref(0)
 const formDialog = ref<InstanceType<typeof SecretFormDialog> | null>(null)
@@ -149,8 +149,8 @@ function refuse(attempt: Write, err: unknown): void {
   else if (isProofRefusal(err)) proofError.value = apiErrorText(err, t)
   else {
     drop()
-    // A rotated secret that is gone leaves the form nothing to act on.
-    const gone = attempt.form === 'rotate' && status === 404
+    // A secret that is gone leaves its form nothing to act on.
+    const gone = attempt.form !== 'add' && status === 404
     if (attempt.form && !gone) formError.value = secretFormError(err, attempt.form === 'add', t)
     else {
       if (gone) form.value = null
@@ -178,10 +178,12 @@ function openForm(next: NonNullable<typeof form.value>): void {
   form.value = next
 }
 
-function submit(input: SecretInput | { value: string }): void {
+function submit(input: SecretInput | { value: string } | { maskHosts: string[] }): void {
   const open = form.value
   if (!open) return
-  if (open.mode === 'rotate') {
+  if (open.mode === 'hosts') {
+    void askHosts((input as { maskHosts: string[] }).maskHosts)
+  } else if (open.mode === 'rotate') {
     ask({
       form: 'rotate',
       title: t('secrets.proof.rotate.title'),
@@ -189,7 +191,7 @@ function submit(input: SecretInput | { value: string }): void {
       confirmLabel: t('secrets.actions.rotate'),
       done: t('secrets.toast.rotated'),
       returnTo: actionsOf(open.row),
-      run: (proof) => rotate(open.row.id, input.value, proof),
+      run: (proof) => rotate(open.row.id, (input as { value: string }).value, proof),
     })
   } else {
     const fields = input as SecretInput
@@ -210,8 +212,9 @@ const actionsOf = (row: SecretRow): string => `secret-actions-${row.id}`
 let reading = false
 
 /**
- * The row as it stands now, for a change that asks about its CI copies: the counts on screen may be old. Null
- * when it could not be read, which is said, or is gone, which the list then shows.
+ * The row as it stands now, for a change that asks about its CI copies or sends its deliveries: what is on screen
+ * may be old. Used by disable and enable, both delivery switches, the hosts form and deletion. Null when it could
+ * not be read, which is said, or is gone, which the list then shows.
  */
 async function freshRow(row: SecretRow): Promise<SecretRow | null> {
   if (reading) return null
@@ -253,17 +256,61 @@ async function toggle(shown: SecretRow): Promise<void> {
   })
 }
 
-function changeDelivery(row: SecretRow): void {
-  const delivery = offeredDeliveries(row.level)[0]
+/** Turns masking on with these hosts, or replaces the hosts of a masked secret; other deliveries stay. */
+async function askHosts(maskHosts: string[]): Promise<void> {
+  const open = form.value
+  if (open?.mode !== 'hosts') return
+  const row = await freshRow(open.row)
+  if (!row) {
+    // A secret that is gone leaves its form nothing to act on; a failed read leaves it as it was.
+    if (!secrets.value.some((other) => other.id === open.row.id)) form.value = null
+    return
+  }
+  // The form may have been left while the row was read.
+  if (form.value !== open) return
+  const masked = delivers(row, 'MASKED_VARIABLE')
+  const next: SecretRow['deliveries'] = masked ? row.deliveries : [...row.deliveries, 'MASKED_VARIABLE']
+  const keys = DELIVERY_KEYS.MASKED_VARIABLE
+  const proof = masked
+    ? { title: t('secrets.masked.proofHosts.title'), body: t('secrets.masked.proofHosts.body', { name: row.name }) }
+    : { title: t(`${keys.proofOn}.title`), body: t(`${keys.proofOn}.body`, { name: row.name }) }
+  ask({
+    form: 'hosts',
+    ...proof,
+    confirmLabel: t(masked ? 'secrets.masked.saveHosts' : keys.actionOn),
+    done: t(masked ? 'secrets.masked.toastHosts' : keys.toastOn),
+    returnTo: actionsOf(row),
+    run: (proof) => setDeliveries(row.id, next, proof, maskHosts),
+  })
+}
+
+/**
+ * The way the switch goes is what the person saw; the other deliveries are those the row has now, so a change
+ * made elsewhere is kept.
+ */
+async function changeDelivery(shown: SecretRow): Promise<void> {
+  const delivery = offeredDeliveries(shown.level).find((other) => other !== 'MASKED_VARIABLE')
   if (!delivery) return
-  const keys = DELIVERY_KEYS[delivery]
-  const off = delivers(row, delivery)
+  const off = delivers(shown, delivery)
+  const row = await freshRow(shown)
+  if (!row) return
   // The API refuses this while targets exist; said here before a proof is asked for.
   if (off && delivery === 'CI_SECRET' && liveCount(row.ciTargets) > 0) {
     void offerTargets(row)
     return
   }
-  const next = off ? row.deliveries.filter((other) => other !== delivery) : [...row.deliveries, delivery]
+  askSwitch(row, delivery, off)
+}
+
+async function stopMasking(shown: SecretRow): Promise<void> {
+  const row = await freshRow(shown)
+  if (row) askSwitch(row, 'MASKED_VARIABLE', true)
+}
+
+function askSwitch(row: SecretRow, delivery: SecretRow['deliveries'][number], off: boolean): void {
+  const keys = DELIVERY_KEYS[delivery]
+  const others = row.deliveries.filter((other) => other !== delivery)
+  const next = off ? others : [...others, delivery]
   const proofKey = off ? keys.proofOff : keys.proofOn
   ask({
     title: t(`${proofKey}.title`),
@@ -271,7 +318,7 @@ function changeDelivery(row: SecretRow): void {
     confirmLabel: t(off ? keys.actionOff : keys.actionOn),
     done: t(off ? keys.toastOff : keys.toastOn),
     returnTo: actionsOf(row),
-    run: (proof) => setDeliveries(row.id, next, proof),
+    run: (proof) => setDeliveries(row.id, next, proof, maskHostsToSend(row, next)),
   })
 }
 
@@ -395,6 +442,8 @@ async function syncNow(row: SecretRow): Promise<void> {
         @rotate="(row: SecretRow) => openForm({ mode: 'rotate', row })"
         @toggle="toggle"
         @delivery="changeDelivery"
+        @hosts="(row: SecretRow) => openForm({ mode: 'hosts', row })"
+        @unmask="stopMasking"
         @move="move"
         @remove="confirmDelete"
         @targets="openTargets"
@@ -411,8 +460,10 @@ async function syncNow(row: SecretRow): Promise<void> {
       v-if="form"
       ref="formDialog"
       :mode="form.mode"
-      :name="form.mode === 'rotate' ? form.row.name : undefined"
+      :name="form.mode === 'add' ? undefined : form.row.name"
       :rotating-level="form.mode === 'rotate' ? form.row.level : undefined"
+      :hosts="form.mode === 'hosts' ? form.row.maskHosts : undefined"
+      :masked="form.mode === 'hosts' && delivers(form.row, 'MASKED_VARIABLE')"
       :repos="repos ?? []"
       :error="formError"
       :locked="asking !== null"

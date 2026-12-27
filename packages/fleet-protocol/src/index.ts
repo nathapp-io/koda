@@ -296,7 +296,18 @@ export interface TokenRequest { jobId: string; leaseEpoch: number; repoId?: stri
 export interface ProviderKeyRequest { jobId: string; leaseEpoch: number; providerId: string; refusedFingerprint?: string }
 
 /** Job variables: the runner asks for the variables of a job it holds, again for every start. */
-export interface JobVariableRequest { jobId: string; leaseEpoch: number }
+export interface JobVariableRequest {
+  jobId: string;
+  leaseEpoch: number;
+  /** Asks for the names and hosts of the job's masked variables too. */
+  masked?: true;
+}
+
+/**
+ * One masked value, asked for by name while the job runs. The API answers a RUN, AGENT or FIX job; that it is the
+ * fix step of a FIX job, never its review step, is for the runner to decide.
+ */
+export interface MaskedValueRequest { jobId: string; leaseEpoch: number; name: string }
 
 export type WorktreeRemovalReason = 'pr_done' | 'idle';
 export interface RemovedWorktree { threadId: string; repoId: string; reason: WorktreeRemovalReason }
@@ -320,6 +331,8 @@ export interface SyncRequest {
   providerRequests?: ProviderKeyRequest[];
   /** Optional: absent on peers that do not use job variables. At most 16 entries. */
   variableRequests?: JobVariableRequest[];
+  /** Optional: absent on peers that do not use masked variables. At most 64 entries. */
+  maskedValueRequests?: MaskedValueRequest[];
   housekeeping?: RunnerHousekeepingReport;
 }
 
@@ -471,11 +484,22 @@ export interface ProviderKeyError { jobId: string; providerId: string; reason: P
 
 /** One environment variable for a job process. `value` is secret: held in memory only, never logged or stored. */
 export interface JobVariable { name: string; value: string }
-/** Every variable in the job's scope, never a part of them; `variables` is empty when the scope has none. */
-export interface JobVariableGrant { jobId: string; variables: JobVariable[] }
+/** A variable whose value is masked: its name and the hosts the value may be sent to, never the value. */
+export interface MaskedVariable { name: string; hosts: string[] }
+/**
+ * Every variable in the job's scope, never a part of them; `variables` is empty when the scope has none.
+ * `masked` is present only when the request asked for it, and never for a thread.
+ */
+export interface JobVariableGrant { jobId: string; variables: JobVariable[]; masked?: MaskedVariable[] }
 /** Why a job's variables were not handed out (fixed reason codes). */
 export type JobVariableErrorReason = 'job_not_active' | 'not_eligible' | 'store_unavailable' | 'limit_exceeded';
 export interface JobVariableError { jobId: string; reason: JobVariableErrorReason }
+
+/** The value of one masked variable. `value` is secret: held in memory only, never logged or stored. */
+export interface MaskedValue { jobId: string; name: string; value: string }
+/** Why a masked value was not handed out (fixed reason codes). */
+export type MaskedValueErrorReason = 'job_not_active' | 'not_eligible' | 'store_unavailable' | 'not_usable';
+export interface MaskedValueError { jobId: string; name: string; reason: MaskedValueErrorReason }
 
 export interface SyncResponse {
   jobAcks: JobAck[];
@@ -493,6 +517,10 @@ export interface SyncResponse {
   jobVariables?: JobVariableGrant[];
   /** Job variables: why a requested job got none. Optional, like `providerKeys`. */
   jobVariableErrors?: JobVariableError[];
+  /** Masked values handed out. Present, like `maskedValueErrors`, only when the request carried `maskedValueRequests`. */
+  maskedValues?: MaskedValue[];
+  /** Why a requested masked value was not handed out. */
+  maskedValueErrors?: MaskedValueError[];
   /** Fleet S5a: archived thread ids the runner should close; at most THREAD_LIMITS.maxArchivedThreadIds. */
   archivedThreadIds?: string[];
   /** Completed PROJECT thread worktrees the runner may safely clean up. */

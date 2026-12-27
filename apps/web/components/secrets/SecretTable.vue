@@ -19,6 +19,8 @@ const emit = defineEmits<{
   rotate: [row: SecretRow]
   toggle: [row: SecretRow]
   delivery: [row: SecretRow]
+  hosts: [row: SecretRow]
+  unmask: [row: SecretRow]
   move: [row: SecretRow, repoId: string | null]
   remove: [row: SecretRow]
   targets: [row: SecretRow]
@@ -38,6 +40,8 @@ function deliveryText(row: SecretRow): string {
     .map((delivery) => t(DELIVERY_KEYS[delivery].label))
   return labels.join(t('secrets.ci.countSeparator')) || '—'
 }
+
+const maskHosts = (row: SecretRow): readonly string[] => delivers(row, 'MASKED_VARIABLE') ? row.maskHosts ?? [] : []
 
 const ciText = (row: SecretRow): string => countParts(row.ciTargets)
   .map(([state, count]) => t(`secrets.ci.count.${state}`, { count }))
@@ -70,7 +74,14 @@ function scopeText(row: SecretRow): string {
         <TableRow v-for="row in rows" :key="row.id" :data-testid="`secret-row-${row.id}`">
           <TableCell class="font-mono text-xs"><div class="min-w-[10rem] break-all">{{ row.name }}</div></TableCell>
           <TableCell><Badge variant="outline">{{ t(`secrets.levels.${row.level}`) }}</Badge></TableCell>
-          <TableCell>{{ deliveryText(row) }}</TableCell>
+          <TableCell>
+            <div class="min-w-[7rem] max-w-[14rem]">
+              {{ deliveryText(row) }}
+              <ul v-if="maskHosts(row).length > 0" class="text-xs text-muted-foreground" :data-testid="`secret-mask-hosts-${row.id}`">
+                <li v-for="host in maskHosts(row)" :key="host" class="break-all font-mono">{{ host }}</li>
+              </ul>
+            </div>
+          </TableCell>
           <TableCell class="whitespace-nowrap"><span :data-testid="`secret-ci-${row.id}`">{{ ciText(row) }}</span></TableCell>
           <TableCell>{{ scopeText(row) }}</TableCell>
           <TableCell>{{ row.version }}</TableCell>
@@ -89,6 +100,8 @@ function scopeText(row: SecretRow): string {
                 @rotate="(chosen: SecretRow) => emit('rotate', chosen)"
                 @toggle="(chosen: SecretRow) => emit('toggle', chosen)"
                 @delivery="(chosen: SecretRow) => emit('delivery', chosen)"
+                @hosts="(chosen: SecretRow) => emit('hosts', chosen)"
+                @unmask="(chosen: SecretRow) => emit('unmask', chosen)"
                 @move="(chosen: SecretRow, repoId: string | null) => emit('move', chosen, repoId)"
                 @remove="(chosen: SecretRow) => emit('remove', chosen)"
                 @targets="(chosen: SecretRow) => emit('targets', chosen)"

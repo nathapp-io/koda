@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { isNaxSandboxed } from '../../test/helpers/test-environment';
 import { within } from '../../test/helpers/deadline';
 import {
-  CredentialServer, serveCredentialRequests, serveProviderRequests,
+  CredentialServer, MAX_REQUEST_BYTES, serveCredentialRequests, serveProviderRequests,
   type CredentialReply, type ProviderReply, type RequestSocket,
 } from './cred-server';
 import { readSocketToken } from './socket-token';
@@ -119,7 +119,7 @@ describe('provider-key line protocol (US-008)', () => {
   test('a line over the limit without a newline is a bad request', async () => {
     const socket = new FakeSocket();
     serveProviderRequests(socket, LINE_TOKEN, async () => SOCKET);
-    socket.send('x'.repeat(161));
+    socket.send('x'.repeat(MAX_REQUEST_BYTES + 1));
     await settle();
     expect(replyOf(socket.written).reply, wrote(socket.written)).toEqual({ ok: false, reason: 'bad request' });
   });

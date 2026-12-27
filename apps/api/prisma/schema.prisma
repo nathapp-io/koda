@@ -2662,6 +2662,7 @@ model Secret {
   name        String
   level       String // LOW | STANDARD | HIGH, fixed at creation
   deliveries  Json      @default("[]") // string[]
+  maskHosts   Json      @default("[]") // string[]; non-empty exactly when MASKED_VARIABLE is delivered
   storeId     String // the store that holds the current value
   storeKey    String // opaque key of the current value in that store
   version     Int       @default(1)

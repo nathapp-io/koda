@@ -225,8 +225,27 @@ describe('job variable requests', () => {
     expect(request.variableRequests?.[0]).toEqual({ jobId: 'j0', leaseEpoch: 1 });
   });
 
+  test('carry the ask for masked names, and only when it is made', () => {
+    const request = build({ variableRequests: [{ jobId: 'j1', leaseEpoch: 1, masked: true }, { jobId: 'j2', leaseEpoch: 1 }] });
+    expect(request.variableRequests).toEqual([{ jobId: 'j1', leaseEpoch: 1, masked: true }, { jobId: 'j2', leaseEpoch: 1 }]);
+  });
+
   test('add no field when there are none, so an older API sees nothing new', () => {
     expect('variableRequests' in build()).toBe(false);
     expect('variableRequests' in build({ variableRequests: [] })).toBe(false);
+  });
+});
+
+describe('masked value requests', () => {
+  test('carry the job, lease and name only, at most 64', () => {
+    const maskedValueRequests = Array.from({ length: 70 }, (_, i) => ({ jobId: `j${i}`, leaseEpoch: 1, name: 'A_KEY', extra: true }));
+    const request = build({ maskedValueRequests });
+    expect(request.maskedValueRequests).toHaveLength(64);
+    expect(request.maskedValueRequests?.[0]).toEqual({ jobId: 'j0', leaseEpoch: 1, name: 'A_KEY' });
+  });
+
+  test('are omitted when there are none', () => {
+    expect('maskedValueRequests' in build()).toBe(false);
+    expect('maskedValueRequests' in build({ maskedValueRequests: [] })).toBe(false);
   });
 });

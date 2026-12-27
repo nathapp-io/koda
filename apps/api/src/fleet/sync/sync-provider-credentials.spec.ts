@@ -59,7 +59,7 @@ function harness() {
     createMock<GitTokenBroker>(), fence, createMock(), createMock(), tx, createMock(),
     createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }), credentials, activity,
     createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
-    granter,
+    granter, createMock(),
   );
   const sync = (providerRequests: unknown[], overrides: Record<string, unknown> = {}) =>
     service.sync('runner1', { ...base, ...overrides, providerRequests });

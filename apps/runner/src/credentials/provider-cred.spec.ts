@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import {
   MAX_PROVIDER_REPLY_BYTES, PROVIDER_CRED_SOCKET_ENV, PROVIDER_CRED_TIMEOUT_MS, parseProviderReply, parseProviderRequest, replyTooLarge,
-  requestProviderKey, runProviderCred, type ProviderCredIo, type ProviderCredReply,
+  parseSecretReply, requestProviderKey, runProviderCred, type ProviderCredIo, type ProviderCredReply, type SecretCredReply,
 } from './provider-cred';
 import { CredentialServer } from './cred-server';
 import { tokenPathFor } from './socket-token';
@@ -37,6 +37,7 @@ function io(
       asked.push({ path, providerId });
       return typeof reply === 'function' ? await reply() : reply;
     },
+    requestSecret: async () => ({ ok: false, reason: 'unavailable' }),
   };
   return seam;
 }
@@ -101,6 +102,7 @@ describe('runProviderCred (US-009)', () => {
       warn: (line) => { err.push(line); },
       env: { [PROVIDER_CRED_SOCKET_ENV]: path },
       request: (sock, providerId) => requestProviderKey(sock, providerId),
+      requestSecret: async () => ({ ok: false, reason: 'unavailable' }),
     };
     expect(await runProviderCred(['get'], x)).toBe(1);
     expect(out).toEqual([]);
@@ -282,6 +284,77 @@ describe('parseProviderReply', () => {
   test('refuses anything that is not exactly one of those shapes', () => {
     for (const text of ['not json', '{"ok":true,"key":"k1"}', '{"ok":true,"key":"k1","expiresAt":"2","account":"a"}', '{"ok":false,"reason":"whatever"}', '{"ok":true,"key":1,"expiresAt":2,"account":"a"}']) {
       expect(parseProviderReply(text)).toEqual({ ok: false, reason: 'bad reply' });
+    }
+  });
+});
+
+describe('a named secret', () => {
+  const WANT = { version: 1, secret: 'API_KEY' };
+  const SOCKET = { [PROVIDER_CRED_SOCKET_ENV]: '/s/p.sock' };
+
+  function secretIo(body: unknown, reply: SecretCredReply | (() => Promise<SecretCredReply>), env = SOCKET as Record<string, string>) {
+    const x = io(body, API_KEY, env);
+    const secrets: Array<{ path: string; name: string }> = [];
+    const requestSecret: ProviderCredIo['requestSecret'] = async (path, name) => {
+      secrets.push({ path, name });
+      return typeof reply === 'function' ? await reply() : reply;
+    };
+    return { ...x, requestSecret, secrets };
+  }
+
+  test('is written as an api-key reply with no expiry', async () => {
+    const x = secretIo(WANT, { ok: true, value: 'sentinel' });
+    expect(await runProviderCred(['get'], x)).toBe(0);
+    expect(x.out.join('')).toBe('{"version":1,"kind":"api-key","key":"sentinel"}\n');
+    expect(x.secrets).toEqual([{ path: '/s/p.sock', name: 'API_KEY' }]);
+    expect(x.asked).toEqual([]);
+    expect(x.err).toEqual([]);
+  });
+
+  test.each([['no socket', {}], ['a `none` answer', SOCKET]])('declines on %s', async (_label, env) => {
+    const x = secretIo(WANT, { ok: false, reason: 'none' }, env as Record<string, string>);
+    expect(await runProviderCred(['get'], x)).toBe(0);
+    expect(x.out.join('')).toBe('{"version":1,"decline":true}\n');
+    expect(x.err).toEqual([]);
+  });
+
+  const failures: Array<[string, SecretCredReply | (() => Promise<SecretCredReply>)]> = [
+    ...(['error', 'bad request', 'unavailable', 'timeout', 'reply too large', 'bad reply'] as const)
+      .map((reason): [string, SecretCredReply] => [reason, { ok: false, reason }]),
+    ['a client that throws', async () => { throw new Error('API_KEY sentinel'); }],
+    ['a value beyond nax\'s schema limit', { ok: true, value: 'sentinel'.repeat(1025) }],
+  ];
+  test.each(failures)('%s exits 1 with one fixed line naming neither the secret nor its value', async (_label, reply) => {
+    const x = secretIo(WANT, reply);
+    expect(await runProviderCred(['get'], x)).toBe(1);
+    expect(x.out).toEqual([]);
+    expect(x.err).toHaveLength(1);
+    expect(x.err[0]).toStartWith('koda secret unavailable: ');
+    expect(x.err[0]).not.toMatch(/API_KEY|sentinel|provider key|\n/);
+  });
+
+  test.each([
+    ['both secret and providerId', { version: 1, secret: 'API_KEY', providerId: 'openrouter' }],
+    ['neither', { version: 1 }],
+    ['a bad name', { version: 1, secret: 'API-KEY' }],
+    ['a name of 129 characters', { version: 1, secret: 'a'.repeat(129) }],
+    ['another version', { version: 2, secret: 'API_KEY' }],
+  ])('a request with %s is refused and never sent', async (_label, body) => {
+    const x = secretIo(body, { ok: true, value: 'sentinel' });
+    expect(await runProviderCred(['get'], x)).toBe(1);
+    expect(x.out).toEqual([]);
+    expect(x.err).toHaveLength(1);
+    expect(x.secrets).toEqual([]);
+    expect(x.asked).toEqual([]);
+  });
+
+  test('parseSecretReply reads the two reply shapes and nothing else', () => {
+    expect(parseSecretReply('{"ok":true,"value":"v"}\n')).toEqual({ ok: true, value: 'v' });
+    for (const reason of ['none', 'error', 'bad request'] as const) {
+      expect(parseSecretReply(JSON.stringify({ ok: false, reason }))).toEqual({ ok: false, reason });
+    }
+    for (const text of ['nope', '{"ok":true}', '{"ok":true,"value":1}', '{"ok":true,"value":""}', '{"ok":false,"reason":"revoked"}']) {
+      expect(parseSecretReply(text)).toEqual({ ok: false, reason: 'bad reply' });
     }
   });
 });

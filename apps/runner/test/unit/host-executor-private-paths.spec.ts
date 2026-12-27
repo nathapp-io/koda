@@ -33,7 +33,8 @@ const COMMAND_ASSIGN: Record<Command, Partial<AssignPayload>> = {
   AGENT: { agent: { name: 'spec-reviewer', task: 'Review' } },
 };
 
-const repoDeny = (denyRead: readonly string[]): NaxAnswers => ({ config: { default: { transport: 'native', providers: [], sandbox: false, denyRead } } });
+const repoDeny = (denyRead: readonly string[], allowWrite?: readonly string[]): NaxAnswers =>
+  ({ config: { default: { transport: 'native', providers: [], sandbox: false, denyRead, ...(allowWrite ? { allowWrite } : {}) } } });
 
 const nativeCheck = (answers: NaxAnswers): JobCheck => new NaxJobCheck({ nax: new FakeNaxCli(answers), capabilities: () => null });
 
@@ -57,10 +58,11 @@ async function world(command: Command, jobCheck: JobCheck = nativeCheck(repoDeny
     approvals: NO_APPROVALS, jobCheck, privatePaths: async () => state.private, allowLocalCloneUrls: true,
     spawnNax: () => ({ pid: 1, pgid: 1 }),
   });
-  const profile = async (): Promise<{ execution?: { sandbox?: { enabled?: boolean; filesystem?: { denyRead?: string[] } } } }> =>
+  const profile = async (): Promise<{ execution?: { sandbox?: { enabled?: boolean; filesystem?: { denyRead?: string[]; allowWrite?: string[] } } } }> =>
     JSON.parse(await readFile(jobProfilePath(naxHome, 'cjob1'), 'utf8'));
   const denyRead = async (): Promise<string[] | undefined> => (await profile()).execution?.sandbox?.filesystem?.denyRead;
-  return { ex, row, naxHome, workspaceRoot, socketDir, forgeTokens, state, profile, denyRead };
+  const allowWrite = async (): Promise<string[] | undefined> => (await profile()).execution?.sandbox?.filesystem?.allowWrite;
+  return { ex, row, naxHome, workspaceRoot, socketDir, forgeTokens, state, profile, denyRead, allowWrite };
 }
 
 /** A review step has run: the fix step needs the plan cost ledger to have budget left. */
@@ -133,6 +135,39 @@ describe('the job profile closes the runner\'s own files to the sandbox', () => 
     const w = await world('RUN', nativeCheck(unreadable));
     expect(await w.ex.prepare(w.row)).toEqual({ ok: false, reason: 'sandbox rules not readable' });
     await expect(stat(jobProfilePath(w.naxHome, 'cjob1'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
+
+describe('the job profile holds the writable paths that were judged', () => {
+  const WRITES = ['.nax/x', '~/.cache/tool'];
+  const WRITTEN = ['./dist', ...WRITES];
+
+  test.each(['PLAN', 'RUN', 'REVIEW', 'FIX', 'AGENT'] as const)('a %s job\'s profile holds the repository\'s list without the folders of the clone', async (command) => {
+    const w = await world(command, nativeCheck(repoDeny([], WRITTEN)));
+    expect((await w.ex.prepare(w.row)).ok).toBe(true);
+    expect(await w.allowWrite()).toEqual(WRITES);
+  });
+
+  test('a repository without a list gets an empty one, which replaces any other layer\'s', async () => {
+    for (const jobCheck of [nativeCheck(repoDeny([])), NO_JOB_CHECK]) {
+      const w = await world('RUN', jobCheck);
+      await w.ex.prepare(w.row);
+      expect(await w.allowWrite()).toEqual([]);
+    }
+  });
+
+  test('static mode writes the same list', async () => {
+    const w = await world('RUN', new StaticJobCheck({ nax: new FakeNaxCli(repoDeny([], WRITTEN)), capabilities: () => null }));
+    await w.ex.prepare(w.row);
+    expect(await w.allowWrite()).toEqual(WRITES);
+  });
+
+  test('the fix step keeps the list the profile held', async () => {
+    const w = await world('FIX', nativeCheck(repoDeny([], WRITTEN)));
+    await w.ex.prepare(w.row);
+    await reviewed(w.row);
+    await w.ex.spawnFixStep(w.row);
+    expect(await w.allowWrite()).toEqual(WRITES);
   });
 });
 

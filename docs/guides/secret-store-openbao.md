@@ -33,8 +33,9 @@ gone, including those in every snapshot.
 - koda's database holds a secret's name, level, scope, delivery choices and the key the value is filed under. The
   secret's record never holds the value (a value that a thread prints is kept with its messages, see below), and
   **koda itself never displays a stored value** to any person, in any role. A value leaves the
-  store only to be delivered to a job or a thread as a job variable, or to be copied to a CI target that a person added
-  (see [Copy a secret to CI](#copy-a-secret-to-ci)). A job or a thread can print one: see below.
+  store only to be delivered to a job or a thread as a job variable, to be used by a job as a
+  [masked variable](#masked-variables), or to be copied to a CI target that a person added
+  (see [Copy a secret to CI](#copy-a-secret-to-ci)). A job or a thread can print a job variable: see below.
 - Creating, rotating, changing and deleting a secret need a fresh proof of identity (passkey, two-factor or recovery
   code, or password) from a signed-in person. These requests are limited like sign-in, to five a minute; more answer 429.
 - This version accepts values at the `low` and `standard` levels. The `high` level cannot be bound, so creating a
@@ -47,7 +48,8 @@ gone, including those in every snapshot.
 - koda's secrets screens never show a stored value: it is typed once and cannot be read back, only replaced
   (**Rotate**). A job's own logs, or a thread, can contain a value that was printed.
 - The add form offers the **Low** and **Standard** levels. **Deliver to jobs as an environment variable** is offered
-  for **Low** only; a **Standard** secret offers **Copy to CI as a secret**.
+  for **Low** only; a **Standard** secret offers **Let agents use it without seeing it**
+  (see [Masked variables](#masked-variables)) and **Copy to CI as a secret**.
 - A `low` secret with the `JOB_VARIABLE` delivery reaches RUN and AGENT jobs, and the fix step of a FIX job. PLAN and
   REVIEW jobs, the review step of a FIX job, and config jobs receive none. Threads receive them as described below.
 - A repository thread or a project thread in **Ask** or **Full** mode, with koda's own (native) agent, receives them
@@ -73,9 +75,12 @@ gone, including those in every snapshot.
   the turn first. A process that a command left running keeps the value until it ends.
 - A job gets the enabled secrets of its repository, its project and the global scope. For one name, the repository's
   secret wins over the project's, and the project's over the global one. A job of a deleted project gets none.
-- A job gets every variable in its scope or none: at most 64 variables and 256 KiB (262,144 bytes) of values. Beyond
-  either limit the job fails at start with `spawn failed: job variables: too many or too large` (for the fix step of a
-  FIX job, `fix spawn failed: ...`). The same limits apply to a thread: it does not start, and the message says so.
+- The nearest scope wins whatever the delivery. A masked secret hides a `low` one of the same name from a wider scope,
+  also when the masked one is left out of a job. An Ask or Full thread then gets neither.
+- A job gets every variable in its scope or none: at most 64 variables, masked ones included, and 256 KiB
+  (262,144 bytes) of job-variable values. Beyond either limit the job fails at start with
+  `spawn failed: job variables: too many or too large` (for the fix step of a FIX job, `fix spawn failed: ...`). The
+  same limits apply to a thread: it does not start, and the message says so.
 - Each variable is set in the environment of the nax process the runner starts. By default nax removes some names from
   the commands it runs (`quality.stripEnvVars`, which includes `NPM_TOKEN`, `ANTHROPIC_API_KEY` and
   `OPENAI_API_KEY`), so a secret with such a name is set but may not reach the agent's commands. This is nax
@@ -488,6 +493,7 @@ koda never falls back to a remembered value.
 |---|---|
 | Server down, unreachable, sealed, or the token refused | Creating or rotating a secret: 503 `fleet.secrets.storeUnavailable` |
 | Starting a job with variables in scope while their store is down, unreachable or locked, or refuses the token | The job fails: `spawn failed: job variables: secret store unavailable`. For the fix step of a FIX job, after the review step has run: `fix spawn failed: job variables: secret store unavailable` |
+| Starting a job that is to get masked variables while their store is down, unreachable or locked, or refuses the token | The job fails: `spawn failed: masked variables: secret store unavailable` (`fix spawn failed: ...` for the fix step) |
 | Starting an Ask or Full thread session with variables in scope while their store is down, unreachable or locked, or refuses the token | The thread does not start: "The secret store cannot be reached, so the thread did not start. Send the message again." |
 | Level bound to no store (including `high`) | 503 `fleet.secrets.levelUnbound` |
 | Server down or unreachable | `GET /api/fleet/secret-stores`: `reachable: false` |
@@ -516,6 +522,90 @@ unreadable: check the server log and restart the service.
 6. Check koda (step 13).
 
 A downgrade is not a supported path: go back by installing the old version and restoring the snapshot.
+
+## Masked variables
+
+A masked variable lets a command call an API with a key that the agent does not see. The command gets a stand-in
+value. nax's sandbox puts the real one into HTTPS requests to the hosts listed for that secret, and nowhere else.
+
+### Set one up
+
+Take a `standard` secret and turn on **Let agents use it without seeing it**, in the add form or with **Mask for
+agents** in the secret's menu. **Edit hosts** changes its hosts and **Stop masking** turns it off. Each of these needs
+the secret update permission (create permission for a new secret) and a fresh proof of identity.
+
+- **Name:** it must be a name that a job variable may have.
+- **Hosts:** 1 to 10 plain names such as `api.example.com`, without a wildcard, port, scheme or address. A changed
+  list applies to jobs that start from then on.
+- **Value:** 1 to 8192 printable ASCII characters.
+
+`koda secret list` shows a masked secret and its hosts.
+
+### Which jobs get it
+
+RUN and AGENT jobs, and the fix step of a FIX job, with koda's own (native) agent. Threads, PLAN and REVIEW jobs, the
+review step of a FIX job and config jobs never get it. Only the agent's sandboxed commands can use it. Quality gates,
+tests and other declared commands get nothing.
+
+It takes all of this:
+
+- nax **0.96.22 or newer** on the runner, and the runner's secret helper switched on
+  (see [Masked variables](../deployment/runner.md#masked-variables) on the runner page).
+- A repository whose nax sandbox limits the network. In the repository's `.nax/config.json`:
+
+  ```json
+  { "execution": { "sandbox": { "network": { "allowedDomains": ["registry.npmjs.org"] } } } }
+  ```
+
+  List what the repository's commands need to reach. koda adds the secret's hosts for the job by itself.
+
+Upgrade the **API first**, then the runners. An older runner leaves masked variables out without a notice.
+
+### When a job starts without them
+
+The job runs, without any of its masked variables, and its page says why and names them. In the job's log the line is
+`masked variables withheld: <reason> (<NAME>, <NAME>)`. The reasons are checked in this order, and the first that
+applies is shown.
+
+| Reason | What it means | What to do |
+|---|---|---|
+| `nax_version` | The runner's nax is older than 0.96.22 | Upgrade nax on the runner, then refresh its capabilities |
+| `no_helper` | The runner's secret helper is not switched on | Run `koda-runner vault enable` on the runner, then refresh its capabilities |
+| `external_agent` | The job uses an external agent, such as Claude Code or Codex | Use the native agent for this job |
+| `open_network` | The repository's nax config sets no `allowedDomains` | Add an allow-list, as above |
+| `repository_masks` | The repository's nax config has its own `execution.sandbox.credentials` block | Remove that block to use koda's masked variables |
+
+### When a job does not start
+
+| The job's reason ends in | What to do |
+|---|---|
+| `masked variables: secret store unavailable` | Check the store (step 13). The job also ends this way when the runner cannot open the job's secret socket: check the runner log |
+| `masked variables: value not usable` | **Rotate** the secret to a value of 1 to 8192 printable ASCII characters |
+| `masked variables: timeout` | The value did not arrive in time. Check the store and the runner's connection to koda, then run the job again |
+| `masked variables: nax config not readable` | nax could not resolve the repository's config with the job's profiles. Check it with `nax config` |
+
+### Limits
+
+- The agent does not see the value in its commands. Code that nax runs on the host, such as tests and quality gates,
+  runs as the runner's own user, and an agent can write that code. koda cannot keep a value from host code that sets
+  out to find it. Give a masked secret only the rights that a job may use.
+- This limit covers every job on the same runner, those of other projects included. It also covers an external agent
+  that a job whose default agent is native starts for a stage or as a fallback. To avoid both, give such secrets a
+  runner of their own, and name no external agent in the configs of the jobs that run there.
+- An agent can still use the key: any command may send any request to a listed host.
+- A host that returns the key in a response shows it to the agent. List only API hosts that never do.
+- The helper is one setting of a nax home. Of two runners that share a nax home, only the one that ran
+  `koda-runner vault enable` last can mask.
+- Rotating or disabling a secret reaches a running job only when nax asks again. Replace a leaked key where it was
+  issued.
+- Only HTTPS headers and bodies are covered. A key sent in a URL or over plain HTTP, and a certificate, cannot be
+  masked.
+
+### What is recorded and kept
+
+A job reads each value once when it starts, and nax asks for it again when it needs it. Each hand-out of a version to
+a job is recorded once in the activity feed as `secret.issued`. The value is not written into the job's profile or
+environment, and the runner keeps no copy.
 
 ## Copy a secret to CI
 

@@ -212,7 +212,7 @@ export function reconcilerWorld(options: ReconcilerWorldOptions = {}) {
     await store.put(storeKey, value);
     const row: Secret = {
       id: 'secret-1', scope: 'GLOBAL', scopeKey: 'global', projectId: null, repoId: null, name: 'DEPLOY_VALUE',
-      level: 'STANDARD', deliveries: ['CI_SECRET'], storeId: 'bao', storeKey, version,
+      level: 'STANDARD', deliveries: ['CI_SECRET'], maskHosts: [], storeId: 'bao', storeKey, version,
       createdById: 'user-1', updatedById: 'user-1', disabledAt: null,
       createdAt: CREATED_AT, updatedAt: CREATED_AT,
       ...current,

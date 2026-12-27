@@ -19,6 +19,8 @@ export interface PrepareOptions {
 /** Polled while a start waits for the job's variables; true ends the wait with `cancelled` (the run feeds cancel and halt). */
 export interface SpawnOptions {
   readonly isCancelled?: () => boolean;
+  /** Told what a person should know about a start that goes on, such as variables that were held back. */
+  readonly onNotice?: (message: string) => void;
 }
 
 /** Polled while the PLAN push waits for its first token; true ends the wait at once (the run feeds cancel and halt). */

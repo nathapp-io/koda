@@ -51,6 +51,9 @@ export class FakeExecutor implements JobExecutor {
   onTick: (n: number, final: boolean, sink: WatcherSink) => void = () => undefined;
   onKill: (signal: 'SIGTERM' | 'SIGKILL') => void = () => { this.alive = false; };
 
+  /** What a start tells its caller, at each spawn. */
+  notices: readonly string[] = [];
+
   private note(name: string, job: JobRow): void {
     this.calls.push(`${name}:${job.jobId}`);
   }
@@ -66,15 +69,17 @@ export class FakeExecutor implements JobExecutor {
     return this.prepareResult;
   }
 
-  async spawn(job: JobRow, _options?: SpawnOptions): Promise<SpawnHandle> {
+  async spawn(job: JobRow, options?: SpawnOptions): Promise<SpawnHandle> {
     this.note('spawn', job);
+    for (const notice of this.notices) options?.onNotice?.(notice);
     if (this.spawnError) throw this.spawnError;
     this.alive = this.aliveAfterSpawn;
     return this.handle;
   }
 
-  async spawnFixStep(job: JobRow, _options?: SpawnOptions): Promise<SpawnHandle> {
+  async spawnFixStep(job: JobRow, options?: SpawnOptions): Promise<SpawnHandle> {
     this.note('spawnFixStep', job);
+    for (const notice of this.notices) options?.onNotice?.(notice);
     if (this.spawnFixStepError) throw this.spawnFixStepError;
     this.fixStepStarted = true;
     this.alive = this.aliveAfterSpawn;

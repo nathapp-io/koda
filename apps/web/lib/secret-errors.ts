@@ -1,7 +1,7 @@
 /** What a refused secret write means for the screens: which status, and which field it is about. */
 import { ApiError, apiErrorText, extractErrorStatus, extractFieldError } from '~/composables/useApi'
 
-export const SECRET_FORM_FIELDS = ['name', 'value', 'level', 'deliveries', 'repoId'] as const
+export const SECRET_FORM_FIELDS = ['name', 'value', 'level', 'deliveries', 'maskHosts', 'repoId'] as const
 export type SecretFormField = (typeof SECRET_FORM_FIELDS)[number]
 
 /** A form refusal; without a field it belongs to the whole form. */

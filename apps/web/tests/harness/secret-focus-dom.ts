@@ -157,6 +157,8 @@ const card = await load('SettingsSecretsCard.vue', {
     default: await load('secrets/SecretFormDialog.vue', {
       ...shared,
       '~/lib/secrets': await lib('secrets'),
+      '~/lib/job-variable-names': await lib('job-variable-names'),
+      '~/components/secrets/SecretHostsField.vue': { default: await load('secrets/SecretHostsField.vue', shared) },
       '~/components/secrets/SecretValueField.vue': { default: await load('secrets/SecretValueField.vue', shared) },
     }),
   },
