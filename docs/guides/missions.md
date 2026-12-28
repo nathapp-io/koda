@@ -17,12 +17,13 @@ next phase starts from what was pushed.
 - A **GitHub** repository registered in koda, with the GitHub App installed. The plan file must be on its default
   branch.
 - **Gates configured in the repository** (the quality commands of its nax config). Check that `nax gates run` passes on
-  a clean checkout. Without gates the first phase stops the mission.
+  a clean checkout. Without gates the first phase stops the mission, after its commits are pushed unchecked.
 - A **protected default branch**, strongly advised. koda pushes only the mission branch, but the protection is what
   holds if something goes wrong.
 - A **runner** of this release or newer, with **nax 0.96.26** or newer, a working sandbox, git 2.30 or newer, and a
   process listing (`ps` and `lsof` on macOS, `ps` and `/proc` on Linux). Such a runner reports the `missions`
-  capability, and only such a runner gets a phase.
+  capability, and only such a runner gets a phase. The capability does not include the sandbox: a runner whose sandbox
+  does not work can still be given a phase. It refuses it before the agent starts (`capability mismatch: sandbox`).
 - A model that nax on that runner can use, written as `provider/model`.
 
 Upgrade the **API first** (this release adds database migrations), then the runners. An older runner never gets a
@@ -37,7 +38,9 @@ its task. So:
 - Say for each step how to tell that it works: the tests or the behaviour you expect.
 - Write down decisions already made (libraries, names, what not to touch). Nobody can be asked during a phase.
 - Say when the plan is complete.
-- Leave changes to CI, deploy settings and gate configuration out. A phase that makes one is dropped.
+- Leave changes to CI, deploy settings and gate configuration out. A phase that changes a
+  [protected path](#protected-paths) is dropped. Deploy settings and gate scripts (such as `package.json` scripts) are
+  protected only when you add them with `--protect`.
 
 A phase that changes nothing outside `docs/mission/<name>/` counts as no progress, so a plan of pure investigation
 stops early.
@@ -87,9 +90,14 @@ The states are `PENDING`, `RUNNING`, `PAUSED`, `STOPPED` and `COMPLETED`. `STOPP
 A phase ends as `green` (pushed), `red` (gates failed; pushed too), `protected_paths` (nothing pushed) or `failed`.
 A failed phase is retried once. A red phase makes the next one's only task to turn the gates green.
 
+**Gates that could not run** (none configured, nax could not answer, timeout) do not hold the push back. The phase ends
+as `failed` and the mission stops with `gates_unavailable`, but the phase's commits **are** on the mission branch,
+never checked.
+
 **Steering.** Change the plan on the default branch: the next phase merges it in. To change the mission branch itself
 (the code or the ledger), pause first and wait for the running phase to finish. If you push while a phase runs, its
-push is refused, nothing is forced, the phase fails and its retry starts from your commit.
+push is refused, nothing is forced and the phase fails. If that was the phase's first attempt, its retry starts from
+your commit; a refused second attempt stops the mission with `phase_failed`.
 
 **Questions.** An agent that needs a decision asks and goes on with other work. `show` lists the open questions with
 their item ids. Only a person can answer, so use a user access token (`KODA_API_KEY=<token>`), not an agent key. The
@@ -144,26 +152,30 @@ the paths and the diff. If the change is wanted, make it yourself on the default
 | `plan_complete` | a phase reports the plan done and its gates are green (state `COMPLETED`) | open the pull request, read it, merge it |
 | `budget` | the spend reached the cap | keep what was built; for the rest, start a new mission with its own cap |
 | `max_phases` | the last allowed phase has ended | check the plan and the size of its steps; start a new mission for the rest |
-| `red_phases` | three red phases in a row | look at the gates on the branch, fix the code or the gates yourself, then start a new mission |
+| `red_phases` | three red phases in a row | look at the gates on the branch and fix the code or the gates. A new mission starts from the default branch, so get the fix, and the work worth keeping, there first |
 | `no_progress` | three phases in a row changed nothing outside `docs/mission/<name>/`, gave no readable report, or were dropped for protected paths | read their summaries and items; make the plan more concrete, or do the protected change yourself |
 | `waiting_for_answers` | a green phase reports `blocked` while a question is open | decide, write the decision into the plan, start a new mission |
-| `gates_unavailable` | the runner could not run the gates (none configured, nax could not answer, timeout) | read the detail; make `nax gates run` work on a clean checkout |
+| `gates_unavailable` | the runner could not run the gates (none configured, nax could not answer, timeout); the phase's commits are pushed, never checked | read the detail; check those commits; make `nax gates run` work on a clean checkout |
 | `phase_failed` | a phase job and its one retry failed | `koda fleet job list --feature mission-<name>`, then `koda fleet job show <jobId>` for the reason |
 | `engine_failed` | koda failed five times in a row to move the mission on | read the detail and the API log |
-| `approval_rejected` | the start request was rejected, expired or cancelled | start a new mission |
+| `approval_rejected` | the start request was rejected, expired or cancelled, or it was approved and then failed to execute | start a new mission |
 | `stopped_by_person` | `koda fleet mission stop` | nothing |
-| `creator_lost_access` | whoever started it is disabled or no longer may start missions | give the right back or have someone else start a new mission |
+| `creator_lost_access` | whoever started it was deleted or disabled (an agent: also paused), or may no longer start missions | a stopped mission cannot be revived: restore the right, or ask someone else, then start a new mission |
 
 ## Costs
 
 The cap is checked **between phases**. A running phase is not cut off by it, so one phase can take the spend past the
 cap; `--phase-minutes` bounds how much. A model for which nax knows no price reports no cost, and such a mission never
-reaches its cap: `--max-phases` is then the only limit.
+reaches its cap: `--max-phases` is then the only fixed limit. Retries do not count against it, and the rules for red
+phases and no progress still apply.
 
 ## Security
 
-- The **agent** works inside nax's sandbox and cannot push: the token that can write is asked for only after the agent,
-  the gates and every process of the job have ended.
+- The **agent** works inside nax's sandbox and cannot push: the token that can write is asked for only after the agent
+  and the gates have ended and the runner has ended what they left.
+- **Not every process is ended.** The runner ends the job's process group, everything still working inside the clone,
+  and what nax registered. A process that a gate detaches from all three survives, runs as the runner's user, and could
+  reach the push token. This is one more reason to give the runner a user of its own.
 - The **gates run on the runner's host as its user, outside the sandbox**. Agent-written tests run there, unattended,
   so they can reach whatever that user can reach. Give the runner a user of its own with nothing else to reach.
 - The gates do not receive the job's variables. The agent's commands do, as in a run.
@@ -175,6 +187,8 @@ reaches its cap: `--max-phases` is then the only limit.
 
 - Dependencies are installed again in every phase: each one starts in a new clone.
 - A phase that would push new or changed **Git LFS** files is refused.
+- A link or submodule that already leads to a protected path when a phase starts makes the phase fail
+  (`protected path behind a link`). The retry fails the same way, and the mission stops.
 - A branch that has diverged from the default branch and holds a file with CRLF line endings that was never normalized
   can fail to merge, and the phase fails.
 - A host that needs `http.sslCert`, `http.sslKey` or `http.extraHeader` in git's config cannot push a phase. Proxy and

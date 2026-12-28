@@ -184,9 +184,10 @@ A mission builds a plan file phase after phase on `mission/<name>` (`apps/api/sr
 [missions](guides/missions.md)). One approval (`fleet.mission.start`) starts it. A ticker in the API is its only
 engine: it turns a finished phase job into a phase, applies the stop rules and dispatches the next `PHASE` job, claiming
 each phase in the database before the job exists. The runner (`apps/runner/src/executor/phase-job/`) runs the agent in
-a clone of the job's own, ends every process of the job, checks the protected paths and runs the gates, and only then
-asks for a write token and pushes the branch from a mirror the agent cannot reach. koda does not yet open, review or
-merge a pull request.
+a clone of the job's own, ends what the agent left (the job's process group, whatever works inside the clone, and what
+nax registered), checks the protected paths and runs the gates, ends what they left the same way, and only then asks for
+a write token and pushes the branch from a mirror the agent cannot reach. A process detached from all three survives.
+koda does not yet open, review or merge a pull request.
 
 ## Module Relationships Inside API
 
