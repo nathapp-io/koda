@@ -12,7 +12,10 @@ import { DEFAULT_PROTECTED_PATHS } from './protected-paths';
 
 const NOW = new Date('2026-12-28T00:00:00.000Z');
 const PERSON = { type: 'USER' as const, id: 'u1' };
-const BODY = { repoId: 'r1', name: 'demo', planPath: 'docs/plan.md', model: 'provider/model', costCapUsd: 20 };
+const BODY = {
+  repoId: 'r1', name: 'demo', planPath: 'docs/plan.md', model: 'provider/model', reviewModel: 'provider/reviewer',
+  costCapUsd: 20,
+};
 
 /** The API's own sentences, so a missing key in either language fails here. */
 const sentence = (key: string, { lang }: { lang: string }): string => {
@@ -95,7 +98,7 @@ function harness(repoOver: Record<string, unknown> = {}) {
     seed: (state: MissionState) => {
       missions = [{
         id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
-        model: 'provider/model', costCapUsd: '20.0000', maxPhases: 50, phaseTimeoutSec: 3600,
+        model: 'provider/model', reviewModel: null, costCapUsd: '20.0000', maxPhases: 50, phaseTimeoutSec: 3600,
         protectedPaths: [...DEFAULT_PROTECTED_PATHS], state, stopReason: null, stopDetail: null, spentUsd: '0.0000',
         createdByType: 'USER', createdById: 'u1', approvalRequestId: 'ask-1',
       }];
@@ -214,7 +217,8 @@ describe('MissionsService.create', () => {
     const details = await command.details({ input: command.parse(ask.input) } as never);
     expect(details).toEqual({
       kind: 'mission', missionId: 'm1', state: 'PENDING', repository: 'acme/app', branch: 'mission/demo',
-      planPath: 'docs/plan.md', model: 'provider/model', costCapUsd: '20.0000', maxPhases: 50, minutesPerPhase: 60,
+      planPath: 'docs/plan.md', model: 'provider/model', reviewModel: 'provider/reviewer',
+      costCapUsd: '20.0000', maxPhases: 50, minutesPerPhase: 60,
       protectedPaths: [...DEFAULT_PROTECTED_PATHS, 'deploy/**'],
       gatesRunOnRunnerHostOutsideSandbox: true, onePhaseCanOvershootCostCap: true,
       planNotice: {

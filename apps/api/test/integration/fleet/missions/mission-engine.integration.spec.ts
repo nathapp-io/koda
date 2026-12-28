@@ -32,8 +32,16 @@ describeIntegration('mission engine (PG)', () => {
   const tick = (at = new Date()) => app.get(MissionTicker).tick(at);
   const sync = async (over: Partial<SyncRequest> = {}) => data<SyncResponse>(await request(server())
     .post('/api/fleet/runner/sync').set(auth(runner.apiKey)).send(syncBody(over)).expect(200));
-  const create = async (name = 'demo') => data<Mission>(await request(server()).post(base).set(auth(world.tokens.dev))
-    .send({ repoId: world.repoId, name, planPath: 'docs/plan.md', model: 'deepseek/model', costCapUsd: 5 }).expect(201));
+  const create = async (name = 'demo') => {
+    const mission = data<Mission>(await request(server()).post(base).set(auth(world.tokens.dev))
+      .send({
+        repoId: world.repoId, name, planPath: 'docs/plan.md', model: 'deepseek/model', reviewModel: 'deepseek/reviewer',
+        costCapUsd: 5,
+      }).expect(201));
+    // These cases expect a mission that completes without a checkpoint, as one created before checkpoints does.
+    await db.fleetMission.update({ where: { id: mission.id }, data: { reviewModel: null } });
+    return mission;
+  };
   const running = async () => {
     const mission = await create();
     await request(server()).post(`/api/approvals/${mission.approvalRequestId}/decisions`).set(auth(world.tokens.root))

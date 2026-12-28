@@ -39691,6 +39691,11 @@
             "maxLength": 200,
             "description": "The model of the phases; native agents only"
           },
+          "reviewModel": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The model of the review; native agents only and not the model of the phases"
+          },
           "costCapUsd": {
             "type": "number",
             "description": "USD, at most 1000 with four decimal places"
@@ -39722,6 +39727,7 @@
           "name",
           "planPath",
           "model",
+          "reviewModel",
           "costCapUsd"
         ]
       },
@@ -39767,6 +39773,11 @@
           },
           "model": {
             "type": "string"
+          },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null for a mission created before checkpoints"
           },
           "costCapUsd": {
             "type": "string",
@@ -39988,6 +39999,11 @@
           },
           "model": {
             "type": "string"
+          },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null for a mission created before checkpoints"
           },
           "costCapUsd": {
             "type": "string",

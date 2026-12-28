@@ -1507,6 +1507,7 @@ model FleetJob {
   phaseResult        Json? // missions: a PHASE job's latest attempt result; cleared on requeue
   missionId          String? // missions: the mission a PHASE job builds (no foreign key)
   missionPhaseId     String? @unique // missions: the phase row it was dispatched for; a phase has one job
+  missionReviewKey   String? @unique // missions: the checkpoint review this job serves, "<checkpointId>:<attempt>" (no foreign key)
   handoff            Json? // US-003: a handoff RUN job's record (the chat run's result.json and ledger.md), sent with the ASSIGN
   threadId           String? // S5a: the ChatThread a THREAD job serves
   originThreadId     String? // thread-pipeline-awareness US-003: the thread whose turn or buttons started this job (no foreign key, never binds the job)
@@ -2786,6 +2787,8 @@ model FleetMission {
   branch            String
   planPath          String
   model             String
+  /// The model of the checkpoint's review; null for a mission created before checkpoints.
+  reviewModel       String?
   costCapUsd        Decimal  @db.Decimal(12, 4)
   spentUsd          Decimal  @default(0) @db.Decimal(12, 4)
   maxPhases         Int      @default(50)
@@ -2804,6 +2807,7 @@ model FleetMission {
   repo    FleetRepo           @relation(fields: [repoId], references: [id], onDelete: Cascade)
   phases  FleetMissionPhase[]
   items   FleetMissionItem[]
+  checkpoints FleetMissionCheckpoint[]
 
   @@unique([repoId, name])
   @@index([projectId, createdAt])
@@ -2850,4 +2854,35 @@ model FleetMissionItem {
 
   @@index([missionId, createdAt])
   @@index([phaseId])
+}
+
+/// A checkpoint: the pull request of a mission, its review and its CI. An open row (outcome null) is
+/// what the parent design calls the CHECKPOINT state; the mission stays RUNNING.
+model FleetMissionCheckpoint {
+  id            String    @id @default(cuid())
+  missionId     String
+  number        Int // 1, 2, 3 ... within the mission
+  phaseNumber   Int // the last green phase it covers
+  headSha       String? // the reviewed commit; null until prepared
+  baseSha       String? // the merge base with the default branch
+  prNumber      Int?
+  prUrl         String?
+  preparedAt    DateTime? // when headSha was stored
+  changes       Json      @default("[]") // GateChange[]
+  violations    String[]  @default([]) // protected paths that differ
+  reviewAttempt Int       @default(1)
+  reviewJobId   String?
+  reviewed      Boolean   @default(false)
+  findings      Json      @default("[]") // CheckpointFinding[]
+  ciState       String? // green | red | none; null until settled
+  ciReadAt      DateTime? // the last read of CI
+  waitSince     DateTime? // when the present wait for the forge began
+  outcome       String? // clean | findings | failed; null while open
+  detail        String?
+  createdAt     DateTime  @default(now())
+  finishedAt    DateTime?
+
+  mission FleetMission @relation(fields: [missionId], references: [id], onDelete: Cascade)
+
+  @@unique([missionId, number])
 }

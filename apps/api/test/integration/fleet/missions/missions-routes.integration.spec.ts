@@ -20,7 +20,10 @@ import { canRunDbTests } from '../../../helpers/test-environment';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 
-interface Mission { id: string; state: string; stopReason: string | null; approvalRequestId: string; protectedPaths: string[] }
+interface Mission {
+  id: string; state: string; stopReason: string | null; approvalRequestId: string; protectedPaths: string[];
+  reviewModel: string | null;
+}
 
 describeIntegration('project mission routes (PG)', () => {
   let app: NathApplication;
@@ -31,7 +34,10 @@ describeIntegration('project mission routes (PG)', () => {
   const server = () => app.getHttpServer();
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const base = '/api/projects/web/fleet/missions';
-  const body = () => ({ repoId: world.repoId, name: 'demo', planPath: 'docs/plan.md', model: 'deepseek/model', costCapUsd: 5 });
+  const body = () => ({
+    repoId: world.repoId, name: 'demo', planPath: 'docs/plan.md', model: 'deepseek/model',
+    reviewModel: 'deepseek/reviewer', costCapUsd: 5,
+  });
   const post = (path: string, token: string, payload: object = {}) => request(server()).post(`${base}${path}`).set(auth(token)).send(payload);
   const get = (path: string, token: string) => request(server()).get(`${base}${path}`).set(auth(token));
   const start = async (over: object = {}) => data<Mission>(await post('', world.tokens.dev, { ...body(), ...over }).expect(201));
@@ -117,6 +123,26 @@ describeIntegration('project mission routes (PG)', () => {
     expect(await stateOf(other.id)).toBe('RUNNING');
     expect(data<{ records: unknown[] }>(await get('', token).expect(200)).records).toEqual([]);
     await post('', token, { ...body(), repoId: world.foreignRepoId }).expect(404);
+  });
+
+  it('answers 201 with the review model of the new mission', async () => {
+    const mission = data<Mission>(await post('', world.tokens.dev, { ...body(), reviewModel: 'deepseek/other' }).expect(201));
+    expect(mission.reviewModel).toBe('deepseek/other');
+  });
+
+  it('refuses a mission that names no review model', async () => {
+    const { reviewModel: _reviewModel, ...withoutReviewModel } = body();
+    await post('', world.tokens.dev, withoutReviewModel).expect(400);
+    expect(await db.fleetMission.count()).toBe(0);
+    expect(await db.approvalRequest.count()).toBe(0);
+  });
+
+  it('the approval request of a new mission holds its review model', async () => {
+    const mission = await start({ reviewModel: 'deepseek/other' });
+    const ask = await db.approvalRequest.findUniqueOrThrow({ where: { id: mission.approvalRequestId } });
+    expect(ask.input).toMatchObject({ reviewModel: 'deepseek/other' });
+    expect(data<{ details: object }>(await request(server()).get(`/api/approvals/${ask.id}`).set(auth(world.tokens.root)).expect(200)).details)
+      .toMatchObject({ kind: 'mission', reviewModel: 'deepseek/other' });
   });
 
   it('creates, approves, pauses, resumes and stops', async () => {

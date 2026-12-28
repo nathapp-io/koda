@@ -3,7 +3,7 @@ import { nextStep } from './mission-rules';
 
 const mission: MissionRecord = {
   id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
-  model: 'provider/model', costCapUsd: '10.0000', maxPhases: 50, phaseTimeoutSec: 3600, protectedPaths: [],
+  model: 'provider/model', reviewModel: null, costCapUsd: '10.0000', maxPhases: 50, phaseTimeoutSec: 3600, protectedPaths: [],
   state: 'RUNNING', stopReason: null, stopDetail: null, spentUsd: '1.0000',
   createdByType: 'USER', createdById: 'u1', approvalRequestId: null,
 };

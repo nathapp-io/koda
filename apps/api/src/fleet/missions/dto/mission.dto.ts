@@ -23,6 +23,10 @@ export class CreateMissionDto {
   @IsString() @IsNotEmpty() @MaxLength(200)
   model!: string;
 
+  @ApiProperty({ description: 'The model of the review; native agents only and not the model of the phases' })
+  @IsString() @IsNotEmpty() @MaxLength(200)
+  reviewModel!: string;
+
   @ApiProperty({ description: 'USD, at most 1000 with four decimal places' })
   @IsNumber()
   costCapUsd!: number;
@@ -98,6 +102,8 @@ export class MissionDto {
   @ApiProperty() declare branch: string;
   @ApiProperty() declare planPath: string;
   @ApiProperty() declare model: string;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Null for a mission created before checkpoints' })
+  declare reviewModel: string | null;
   @ApiProperty({ type: String, description: 'Decimal as string' }) declare costCapUsd: string;
   @ApiProperty({ type: String, description: 'Decimal as string' }) declare spentUsd: string;
   @ApiProperty() declare maxPhases: number;

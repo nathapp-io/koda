@@ -5,6 +5,7 @@ import { TRANSACTION_MANAGER, type IPageResult, type ITransactionManager } from 
 import {
   Prisma,
   type FleetMission as FleetMissionRow,
+  type FleetMissionCheckpoint as FleetMissionCheckpointRow,
   type FleetMissionItem as FleetMissionItemRow,
   type FleetMissionPhase as FleetMissionPhaseRow,
   type PrismaClient,
@@ -12,8 +13,8 @@ import {
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import type {
-  CreateMission, IMissionRepository, MissionItem, MissionRecord, MissionState, MissionStop, NewMissionItem,
-  OrphanedMissionJob, PhaseRecord, PhaseResult,
+  CheckpointFinding, CheckpointRecord, CreateMission, GateChange, IMissionRepository, MissionItem, MissionRecord,
+  MissionState, MissionStop, NewMissionItem, OrphanedMissionJob, PhaseRecord, PhaseResult,
 } from './domain/mission.domain';
 
 const PAGE_SIZE_MAX = 100;
@@ -54,6 +55,15 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
   private toItem(row: FleetMissionItemRow): MissionItem {
     const { createdAt: _createdAt, ...record } = row;
     return { ...record, kind: row.kind as MissionItem['kind'] };
+  }
+  private toCheckpoint(row: FleetMissionCheckpointRow): CheckpointRecord {
+    return {
+      ...row,
+      changes: row.changes as unknown as GateChange[],
+      findings: row.findings as unknown as CheckpointFinding[],
+      ciState: row.ciState as CheckpointRecord['ciState'],
+      outcome: row.outcome as CheckpointRecord['outcome'],
+    };
   }
 
   async create(data: CreateMission): Promise<MissionRecord> {
@@ -140,6 +150,35 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
       where: { id: phaseId, outcome: null }, data: { ...result },
     });
     return count > 0;
+  }
+  async checkpoints(missionId: string): Promise<CheckpointRecord[]> {
+    const rows = await this.prisma.client.fleetMissionCheckpoint.findMany({
+      where: { missionId }, orderBy: { number: 'asc' },
+    });
+    return rows.map((row) => this.toCheckpoint(row));
+  }
+  async claimCheckpoint(missionId: string, number: number, phaseNumber: number): Promise<CheckpointRecord | null> {
+    // skipDuplicates: a lost claim inserts nothing and leaves a surrounding transaction usable.
+    const [row] = await this.prisma.client.fleetMissionCheckpoint.createManyAndReturn({
+      data: [{ missionId, number, phaseNumber }],
+      skipDuplicates: true,
+    });
+    return row ? this.toCheckpoint(row) : null;
+  }
+  async updateCheckpoint(
+    id: string,
+    patch: Partial<Omit<CheckpointRecord, 'id' | 'missionId' | 'number' | 'phaseNumber' | 'createdAt'>>,
+  ): Promise<boolean> {
+    const { count } = await this.prisma.client.fleetMissionCheckpoint.updateMany({
+      where: { id, outcome: null },
+      // The patch is the domain shape: the JSON columns hold GateChange[] and CheckpointFinding[] as they are.
+      data: { ...patch } as unknown as Prisma.FleetMissionCheckpointUpdateManyMutationInput,
+    });
+    return count > 0;
+  }
+  async reviewJobId(key: string): Promise<string | null> {
+    const row = await this.prisma.client.fleetJob.findUnique({ where: { missionReviewKey: key }, select: { id: true } });
+    return row?.id ?? null;
   }
   async setSpent(id: string, spentUsd: string): Promise<void> {
     await this.prisma.client.fleetMission.update({ where: { id }, data: { spentUsd } });

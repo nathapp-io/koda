@@ -4,6 +4,7 @@ import { MissionStartCommand, type MissionStartInput } from './mission-start.com
 
 const INPUT: MissionStartInput = {
   missionId: 'm1', repository: 'acme/app', branch: 'mission/demo', planPath: 'docs/plan.md', model: 'provider/model',
+  reviewModel: 'provider/reviewer',
   costCapUsd: '20.0000', maxPhases: 50, minutesPerPhase: 60, protectedPaths: ['.gitlab/**'],
   gatesRunOnRunnerHostOutsideSandbox: true, onePhaseCanOvershootCostCap: true,
   planNotice: { en: 'The plan is read in every phase.', zh: '每个阶段都会读取计划。' },
@@ -57,8 +58,15 @@ describe('MissionStartCommand', () => {
   it('accepts its own output and refuses anything else', () => {
     const h = harness();
     expect(h.command.parse(h.command.parse(INPUT))).toEqual(INPUT);
-    for (const bad of [null, {}, { ...INPUT, missionId: '' }, { ...INPUT, protectedPaths: 'x' }, { ...INPUT, maxPhases: '5' }, { ...INPUT, planNotice: undefined }, { ...INPUT, planNotice: { en: 'x' } }]) {
+    for (const bad of [null, {}, { ...INPUT, missionId: '' }, { ...INPUT, protectedPaths: 'x' }, { ...INPUT, maxPhases: '5' }, { ...INPUT, planNotice: undefined }, { ...INPUT, planNotice: { en: 'x' } }, { ...INPUT, reviewModel: 7 }]) {
       expect(() => h.command.parse(bad)).toThrow('invalid fleet mission start input');
     }
+  });
+
+  it('reads a request opened before review models as one with none', () => {
+    const h = harness();
+    const { reviewModel: _reviewModel, ...older } = INPUT;
+    expect(h.command.parse(older)).toEqual({ ...INPUT, reviewModel: null });
+    expect(h.command.parse({ ...older, reviewModel: null })).toEqual({ ...INPUT, reviewModel: null });
   });
 });

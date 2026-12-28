@@ -38,6 +38,7 @@ describeDb('PrismaMissionRepository', () => {
     const { projectId, repoId, adminId } = await seedFleetBase(prisma);
     return {
       projectId, repoId, name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md', model: 'provider/model',
+      reviewModel: 'provider/reviewer',
       costCapUsd: '4.25', maxPhases: 50, phaseTimeoutSec: 3600, protectedPaths: ['.github/**'],
       createdByType: 'USER', createdById: adminId, ...overrides,
     };
@@ -258,6 +259,64 @@ describeDb('PrismaMissionRepository', () => {
     ids.sort();
     expect((await repo.listAdvanceable(2, null)).map((m) => m.id)).toEqual(ids.slice(0, 2));
     expect((await repo.listAdvanceable(2, ids[1])).map((m) => m.id)).toEqual(ids.slice(2));
+  });
+
+  it('claims a checkpoint with its number and the phase it covers', async () => {
+    const mission = await newMission();
+    const checkpoint = await repo.claimCheckpoint(mission.id, 1, 5);
+    expect(checkpoint).toEqual({
+      id: expect.any(String), missionId: mission.id, number: 1, phaseNumber: 5,
+      headSha: null, baseSha: null, prNumber: null, prUrl: null,
+      changes: [], violations: [], reviewAttempt: 1, reviewJobId: null, reviewed: false, findings: [],
+      ciState: null, preparedAt: null, ciReadAt: null, waitSince: null,
+      outcome: null, detail: null, createdAt: expect.any(Date), finishedAt: null,
+    });
+  });
+
+  it('claims a checkpoint number once, even when two callers try at the same time', async () => {
+    const mission = await newMission();
+    const results = await Promise.all([repo.claimCheckpoint(mission.id, 1, 5), repo.claimCheckpoint(mission.id, 1, 5)]);
+    expect(results.filter((checkpoint) => checkpoint !== null)).toHaveLength(1);
+    expect(await repo.claimCheckpoint(mission.id, 1, 5)).toBeNull();
+    expect(await repo.claimCheckpoint(mission.id, 2, 9)).toMatchObject({ number: 2, phaseNumber: 9 });
+  });
+
+  it('lists the checkpoints of a mission by number, with what was written to them', async () => {
+    const mission = await newMission();
+    const second = await repo.claimCheckpoint(mission.id, 2, 10);
+    const first = await repo.claimCheckpoint(mission.id, 1, 5);
+    if (!first || !second) throw new Error('checkpoint not claimed');
+    const changes = [{ id: 'c1', kind: 'deleted_test' as const, path: 'apps/api/x.spec.ts' }];
+    const findings = [{ severity: 'major' as const, source: 'review' as const, text: 'the test proves nothing' }];
+    expect(await repo.updateCheckpoint(first.id, { changes, findings })).toBe(true);
+    const listed = await repo.checkpoints(mission.id);
+    expect(listed.map((checkpoint) => checkpoint.number)).toEqual([1, 2]);
+    expect(listed[0]).toMatchObject({ changes, findings });
+  });
+
+  it('changes an open checkpoint only', async () => {
+    const mission = await newMission();
+    const checkpoint = await repo.claimCheckpoint(mission.id, 1, 5);
+    if (!checkpoint) throw new Error('checkpoint not claimed');
+    const finishedAt = new Date();
+    expect(await repo.updateCheckpoint(checkpoint.id, { outcome: 'clean', finishedAt, detail: 'all quiet' })).toBe(true);
+    expect(await repo.updateCheckpoint(checkpoint.id, { detail: 'late' })).toBe(false);
+    expect(await repo.updateCheckpoint('missing', { detail: 'nowhere' })).toBe(false);
+    expect((await repo.checkpoints(mission.id))[0]).toMatchObject({ outcome: 'clean', finishedAt, detail: 'all quiet' });
+  });
+
+  it('finds the job dispatched under a review key', async () => {
+    const mission = await newMission();
+    const checkpoint = await repo.claimCheckpoint(mission.id, 1, 5);
+    if (!checkpoint) throw new Error('checkpoint not claimed');
+    const key = `${checkpoint.id}:1`;
+    expect(await repo.reviewJobId(key)).toBeNull();
+    const job = await prisma.fleetJob.create({ data: {
+      projectId: mission.projectId, repoId: mission.repoId, ref: 'main', command: 'AGENT', feature: 'mission-demo',
+      maxCostUsd: '1', profiles: [], selectorLabels: [], requestedById: mission.createdById, missionReviewKey: key,
+    } });
+    expect(await repo.reviewJobId(key)).toBe(job.id);
+    expect(await repo.reviewJobId(`${checkpoint.id}:2`)).toBeNull();
   });
 
   it('keeps items, takes the first answer and delivers it once', async () => {

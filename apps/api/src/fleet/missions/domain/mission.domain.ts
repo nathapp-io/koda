@@ -6,6 +6,17 @@ export const MISSION_REPOSITORY = Symbol('MISSION_REPOSITORY');
 export type MissionState = 'PENDING' | 'RUNNING' | 'PAUSED' | 'STOPPED' | 'COMPLETED';
 export type PhaseOutcome = 'green' | 'red' | 'protected_paths' | 'failed';
 
+export type CheckpointOutcome = 'clean' | 'findings' | 'failed';
+export type GateChangeKind =
+  | 'deleted_test' | 'skipped_test' | 'fewer_tests' | 'check_config' | 'unreadable_diff'
+  | 'protected_unchecked' | 'incomplete_list' | 'more_changes';
+export interface GateChange { id: string; kind: GateChangeKind; path: string | null }
+export interface CheckpointFinding {
+  severity: 'blocker' | 'major' | 'minor';
+  source: 'review' | 'ruling' | 'ci' | 'protected';
+  text: string;
+}
+
 export interface MissionRecord {
   id: string;
   projectId: string;
@@ -14,6 +25,8 @@ export interface MissionRecord {
   branch: string;
   planPath: string;
   model: string;
+  /** The model of the checkpoint's review; null for a mission created before checkpoints. */
+  reviewModel: string | null;
   costCapUsd: string;
   maxPhases: number;
   phaseTimeoutSec: number;
@@ -55,8 +68,18 @@ export interface MissionItem {
   deliveredPhase: number | null;
 }
 
+export interface CheckpointRecord {
+  id: string; missionId: string; number: number; phaseNumber: number;
+  headSha: string | null; baseSha: string | null; prNumber: number | null; prUrl: string | null;
+  changes: GateChange[]; violations: string[];
+  reviewAttempt: number; reviewJobId: string | null; reviewed: boolean;
+  findings: CheckpointFinding[]; ciState: 'green' | 'red' | 'none' | null;
+  preparedAt: Date | null; ciReadAt: Date | null; waitSince: Date | null;
+  outcome: CheckpointOutcome | null; detail: string | null; createdAt: Date; finishedAt: Date | null;
+}
+
 export type CreateMission = Pick<MissionRecord,
-  | 'projectId' | 'repoId' | 'name' | 'branch' | 'planPath' | 'model' | 'costCapUsd' | 'maxPhases'
+  | 'projectId' | 'repoId' | 'name' | 'branch' | 'planPath' | 'model' | 'reviewModel' | 'costCapUsd' | 'maxPhases'
   | 'phaseTimeoutSec' | 'protectedPaths' | 'createdByType' | 'createdById'
 > & { approvalRequestId?: string | null };
 
@@ -107,6 +130,17 @@ export interface IMissionRepository {
   sumCost(missionId: string): Promise<string>;
   /** Finishes a phase that has no outcome yet; false when it has one. */
   finishPhase(phaseId: string, result: PhaseResult): Promise<boolean>;
+  /** Ordered by number. */
+  checkpoints(missionId: string): Promise<CheckpointRecord[]>;
+  /** Null when the number is already claimed. */
+  claimCheckpoint(missionId: string, number: number, phaseNumber: number): Promise<CheckpointRecord | null>;
+  /** Changes an open checkpoint only; false when it has an outcome. */
+  updateCheckpoint(
+    id: string,
+    patch: Partial<Omit<CheckpointRecord, 'id' | 'missionId' | 'number' | 'phaseNumber' | 'createdAt'>>,
+  ): Promise<boolean>;
+  /** The job dispatched under this review key. */
+  reviewJobId(key: string): Promise<string | null>;
   setSpent(id: string, spentUsd: string): Promise<void>;
   /** Changes the state only from one of `from`; false when the mission was in none of them. */
   setState(id: string, from: MissionState[], to: MissionState, stop?: MissionStop): Promise<boolean>;
