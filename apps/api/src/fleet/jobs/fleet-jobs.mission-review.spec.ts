@@ -40,8 +40,8 @@ describe('mission review AGENT jobs', () => {
 
   it('AC-14: both mission review errors have 409 messages in English and Chinese', () => {
     for (const catalog of [enFleet, zhFleet]) {
-      expect(catalog.missionReviewExists['409']).toEqual(expect.any(String));
-      expect(catalog.missionReviewRequeue['409']).toEqual(expect.any(String));
+      expect(catalog.missionReviewExists['409']).toEqual(expect.stringMatching(/\S/));
+      expect(catalog.missionReviewRequeue['409']).toEqual(expect.stringMatching(/\S/));
     }
   });
   it('AC-6: refuses requeue for a review key', async () => {

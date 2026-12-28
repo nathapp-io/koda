@@ -1,5 +1,5 @@
 /** A masked secret from the table: what it shows, and every change to its masking behind a proof of identity. */
-import { beforeEach, describe, expect, jest, test } from '@jest/globals'
+import { beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { defineComponent, h } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
@@ -65,6 +65,17 @@ beforeEach(() => {
   get.mockReset().mockResolvedValue({ records: rows, current: 1, total: rows.length, hasNext: false, hasPrev: false })
   patch.mockReset().mockResolvedValue(row())
 })
+
+/**
+ * The first mount of the real card compiles it and every module it imports, which is slow on a loaded
+ * machine (this suite runs beside the other packages' suites). The warm-up pays that cost in a hook with
+ * its own budget, so no test's own five seconds carries it.
+ */
+beforeAll(async () => {
+  get.mockResolvedValue({ records: [], current: 1, total: 0, hasNext: false, hasPrev: false })
+  const warm = await mountCard()
+  warm.unmount()
+}, 60_000)
 
 describe('a masked secret in the table', () => {
   test('says it is masked and names its hosts', async () => {

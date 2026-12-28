@@ -99,7 +99,8 @@ export class MissionCheckpointService {
         : await this.review(mission, checkpoint, now);
     } catch (error) {
       if (error instanceof RepoCheckException && UNFIXABLE.has(error.reason)) {
-        await this.end(mission, checkpoint, { outcome: 'failed', detail: `forge: ${error.reason}`, finishedAt: now });
+        await this.end(mission, checkpoint, { outcome: 'failed', detail: `forge: ${error.reason}`, finishedAt: now },
+          stageOptions(checkpoint));
         return 'done';
       }
       throw error;
@@ -114,13 +115,15 @@ export class MissionCheckpointService {
       this.github.compareCommits(forge.token, forge.owner, forge.name, forge.base, mission.branch),
     ]);
     if (ahead.aheadBy === 0) {
-      await this.end(mission, checkpoint, { outcome: 'clean', detail: NOTHING_TO_REVIEW, finishedAt: now });
+      await this.end(mission, checkpoint, { outcome: 'clean', detail: NOTHING_TO_REVIEW, finishedAt: now },
+        stageOptions(checkpoint));
       return 'done';
     }
 
     const pullRequest = await this.openPullRequest(mission, forge);
     if (!pullRequest) {
-      await this.end(mission, checkpoint, { outcome: 'failed', detail: PULL_REQUEST_REFUSED, finishedAt: now });
+      await this.end(mission, checkpoint, { outcome: 'failed', detail: PULL_REQUEST_REFUSED, finishedAt: now },
+        stageOptions(checkpoint));
       return 'done';
     }
     if (pullRequest.headSha !== headSha) return this.waitForPullRequest(mission, checkpoint, now);
@@ -171,11 +174,23 @@ export class MissionCheckpointService {
   /** The forge has not yet put the branch's head on the pull request. A person pushes nothing: wait, then give up. */
   private async waitForPullRequest(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
     if (checkpoint.waitSince !== null && now.getTime() - checkpoint.waitSince.getTime() >= PULL_REQUEST_WAIT_MS) {
-      await this.end(mission, checkpoint, { outcome: 'failed', detail: PULL_REQUEST_STALE, finishedAt: now });
+      await this.end(mission, checkpoint, { outcome: 'failed', detail: PULL_REQUEST_STALE, finishedAt: now },
+        stageOptions(checkpoint));
       return 'done';
     }
-    if (checkpoint.waitSince === null) await this.write(mission.id, checkpoint.id, { waitSince: now }, { unprepared: true });
+    await this.startWait(mission, checkpoint, now, { unprepared: true });
     return 'waiting';
+  }
+
+  /**
+   * Stores when the present wait for the forge began, once: the write lands only while the wait is still unset, so
+   * two passes that hold the same snapshot do not move its start.
+   */
+  private async startWait(
+    mission: MissionRecord, checkpoint: CheckpointRecord, now: Date, options?: CheckpointUpdateOptions,
+  ): Promise<void> {
+    if (checkpoint.waitSince !== null) return;
+    await this.write(mission.id, checkpoint.id, { waitSince: now }, { waitSinceNull: true, ...options });
   }
 
   /** A prepared checkpoint: its review while it has no verdict, and its CI and its end after that. */
@@ -213,11 +228,10 @@ export class MissionCheckpointService {
     if (ci.state === 'green' || ci.state === 'red') {
       return this.conclude(mission, checkpoint, { ciState: ci.state, failed: ci.failed, now });
     }
-    if (ci.state === 'none') {
-      return ciNoneSettled(checkpoint, now)
-        ? this.conclude(mission, checkpoint, { ciState: 'none', failed: [], now })
-        : 'waiting';
+    if (ci.state === 'none' && ciNoneSettled(checkpoint, now)) {
+      return this.conclude(mission, checkpoint, { ciState: 'none', failed: [], now });
     }
+    // CI that is not settled yet waits: the wait begins on the first read that leaves it waiting, `none` included.
     return this.waitForCi(mission, checkpoint, now);
   }
 
@@ -233,16 +247,16 @@ export class MissionCheckpointService {
   }
 
   /**
-   * Pending CI waits from the first read of it, not from the preparation or the review: a slow review and a pause
-   * before that read cost the wait nothing.
+   * CI that is still pending waits from the first read that left it waiting, not from the preparation or the review:
+   * a slow review and a pause before that read cost the wait nothing.
    */
   private async waitForCi(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
-    const waitSince = checkpoint.waitSince ?? now;
-    if (now.getTime() - waitSince.getTime() >= CI_PENDING_WAIT_MS) {
-      await this.end(mission, checkpoint, { outcome: 'failed', detail: CI_NOT_FINISHED, finishedAt: now });
+    if (checkpoint.waitSince !== null && now.getTime() - checkpoint.waitSince.getTime() >= CI_PENDING_WAIT_MS) {
+      await this.end(mission, checkpoint, { outcome: 'failed', detail: CI_NOT_FINISHED, finishedAt: now },
+        stageOptions(checkpoint));
       return 'done';
     }
-    await this.write(mission.id, checkpoint.id, { waitSince });
+    await this.startWait(mission, checkpoint, now);
     return 'waiting';
   }
 
@@ -258,7 +272,7 @@ export class MissionCheckpointService {
     const urgent = findings.some((finding) => finding.severity !== 'minor');
     await this.end(mission, checkpoint, {
       outcome: urgent ? 'findings' : 'clean', detail: null, finishedAt: ci.now, findings, ciState: ci.ciState,
-    });
+    }, stageOptions(checkpoint));
     return 'done';
   }
 
@@ -267,30 +281,42 @@ export class MissionCheckpointService {
     mission: MissionRecord, checkpoint: CheckpointRecord, job: FleetJobRecord, now: Date,
   ): Promise<number | null> {
     if (personCancelled(job)) {
-      await this.end(mission, checkpoint, { outcome: 'failed', detail: REVIEW_CANCELLED, finishedAt: now });
+      await this.end(mission, checkpoint, { outcome: 'failed', detail: REVIEW_CANCELLED, finishedAt: now },
+        stageOptions(checkpoint));
       return null;
     }
     const verdict = job.state === 'COMPLETED'
       ? readReviewVerdict(job.agentResult?.output ?? '', checkpoint.changes)
       : null;
     if (verdict !== null) {
-      await this.write(mission.id, checkpoint.id, { findings: verdict, reviewed: true });
+      await this.write(mission.id, checkpoint.id, { findings: verdict, reviewed: true }, stageOptions(checkpoint));
       return null;
     }
     if (checkpoint.reviewAttempt >= MAX_REVIEW_ATTEMPTS) {
       const detail = job.state === 'COMPLETED' ? REVIEW_UNREADABLE : REVIEW_JOB_FAILED;
-      await this.end(mission, checkpoint, { outcome: 'failed', detail, finishedAt: now });
+      await this.end(mission, checkpoint, { outcome: 'failed', detail, finishedAt: now }, stageOptions(checkpoint));
       return null;
     }
     const attempt = checkpoint.reviewAttempt + 1;
-    const shifted = await this.write(mission.id, checkpoint.id, { reviewAttempt: attempt, reviewJobId: null });
+    const shifted = await this.write(mission.id, checkpoint.id, { reviewAttempt: attempt, reviewJobId: null },
+      stageOptions(checkpoint));
     return shifted ? attempt : null;
   }
 
-  /** Dispatches one review attempt under its key, or adopts the job another pass dispatched under it. */
+  /**
+   * Dispatches one review attempt under its key, or adopts the job another pass dispatched under it. The job of the
+   * key is looked up before the cap is applied: a review that was paid for is judged, not stopped for budget. The
+   * attempt is named in every write, so a delayed pass cannot attach a job over a later attempt.
+   */
   private async dispatchReview(mission: MissionRecord, checkpoint: CheckpointRecord, attempt: number): Promise<void> {
-    if (await this.stopAtCap(mission)) return;
     const key = `${checkpoint.id}:${attempt}`;
+    const expected: CheckpointUpdateOptions = { reviewed: false, reviewAttempt: attempt, reviewJobId: null };
+    const existing = await this.missions.reviewJobId(key);
+    if (existing !== null) {
+      await this.write(mission.id, checkpoint.id, { reviewJobId: existing }, expected);
+      return;
+    }
+    if (await this.stopAtCap(mission)) return;
     const remaining = new Prisma.Decimal(mission.costCapUsd).minus(mission.spentUsd).toNumber();
     let jobId: string;
     try {
@@ -317,11 +343,11 @@ export class MissionCheckpointService {
         return;
       }
       if (!(error instanceof DuplicateMissionReviewError)) throw error;
-      const existing = await this.missions.reviewJobId(key);
-      if (existing === null) throw error;
-      jobId = existing;
+      const other = await this.missions.reviewJobId(key);
+      if (other === null) throw error;
+      jobId = other;
     }
-    await this.write(mission.id, checkpoint.id, { reviewJobId: jobId });
+    await this.write(mission.id, checkpoint.id, { reviewJobId: jobId }, expected);
   }
 
   /** At the mission's cap, it stops for budget and no review is dispatched. True when nothing may be dispatched. */
@@ -374,14 +400,18 @@ export class MissionCheckpointService {
   }
 
   /**
-   * Ends the checkpoint once, with its audit and activity entries. A failed one pauses the mission in the same
-   * transaction: a resume starts a new checkpoint.
+   * Ends the checkpoint once, with its audit and activity entries. The ending lands only while the checkpoint is
+   * still in the stage the pass found it in (`options`): a delayed pass cannot close a checkpoint another pass has
+   * since prepared, reviewed or settled. A failed one pauses the mission in the same transaction: a resume starts a
+   * new checkpoint.
    */
-  private async end(mission: MissionRecord, checkpoint: CheckpointRecord, finish: CheckpointEnd): Promise<void> {
+  private async end(
+    mission: MissionRecord, checkpoint: CheckpointRecord, finish: CheckpointEnd, options?: CheckpointUpdateOptions,
+  ): Promise<void> {
     await this.txManager.run(async () => {
       const current = await this.missions.lockById(mission.id);
       if (!current || current.state !== 'RUNNING') return;
-      if (!(await this.missions.updateCheckpoint(checkpoint.id, finish))) return;
+      if (!(await this.missions.updateCheckpoint(checkpoint.id, finish, options))) return;
       if (finish.outcome === 'failed') {
         const paused = await this.missions.setState(current.id, ['RUNNING'], 'PAUSED', {
           reason: CHECKPOINT_FAILED, detail: finish.detail,
@@ -419,6 +449,19 @@ function pullRequestBody(mission: MissionRecord): string {
 /** A person asked for the cancel: a cancel the mission's own stop issued is not theirs. */
 function personCancelled(job: FleetJobRecord): boolean {
   return Boolean(job.cancelRequestedById) && job.cancelReason !== MISSION_STOPPED_REASON;
+}
+
+/**
+ * The compare-and-set predicates of the stage a pass found the checkpoint in. An ending or a write that a delayed
+ * pass makes lands only while the checkpoint is still in that stage: an unprepared checkpoint another pass has
+ * prepared, a review attempt another pass has advanced or finished, a CI another pass has settled.
+ */
+function stageOptions(checkpoint: CheckpointRecord): CheckpointUpdateOptions {
+  if (checkpoint.headSha === null) return { unprepared: true };
+  if (!checkpoint.reviewed) {
+    return { reviewed: false, reviewAttempt: checkpoint.reviewAttempt, reviewJobId: checkpoint.reviewJobId };
+  }
+  return { reviewed: true, ciStateNull: true };
 }
 
 /** The CI is read at most once in `CI_READ_INTERVAL_MS`, however often the ticker comes round. */

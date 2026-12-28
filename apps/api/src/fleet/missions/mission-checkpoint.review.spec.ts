@@ -73,6 +73,13 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
       const checkpoint = checkpoints.find((candidate) => candidate.id === id);
       if (!checkpoint || checkpoint.outcome !== null) return false;
       if (options?.unprepared && checkpoint.headSha !== null) return false;
+      if (options?.waitSinceNull && checkpoint.waitSince !== null) return false;
+      if (options?.reviewAttempt !== undefined && checkpoint.reviewAttempt !== options.reviewAttempt) return false;
+      if (options?.reviewJobId !== undefined && checkpoint.reviewJobId !== options.reviewJobId) return false;
+      if (options?.reviewed !== undefined && checkpoint.reviewed !== options.reviewed) return false;
+      if (options?.ciStateNull && checkpoint.ciState !== null) return false;
+      if (options?.ciReadAtBefore && checkpoint.ciReadAt !== null
+        && checkpoint.ciReadAt.getTime() > options.ciReadAtBefore.getTime()) return false;
       Object.assign(checkpoint, patch);
       return true;
     }),
@@ -147,7 +154,7 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
   const ticker = new MissionTicker(repo as never, engine as never, { sweepEnabled: true, missionTickMs: 5000 });
 
   return {
-    repo, jobRows, fleetJobs, audit, activity, tx, checkpoints, jobs,
+    repo, jobRows, fleetJobs, audit, activity, tx, checkpoints, jobs, checkpointer,
     tick: (when = NOW) => ticker.tick(when),
     mission: () => record,
     set: (over: Partial<MissionRecord>) => { record = { ...record, ...over }; },
@@ -180,7 +187,8 @@ describe('MissionCheckpointService — reviewing a checkpoint', () => {
     ]);
     await h.tick();
     expect(h.checkpoints[0]).toMatchObject({ reviewed: true, findings: [MINOR_FINDING], outcome: null });
-    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', { findings: [MINOR_FINDING], reviewed: true });
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', { findings: [MINOR_FINDING], reviewed: true },
+      { reviewed: false, reviewAttempt: 1, reviewJobId: 'j1' });
   });
 
   it('AC-5: stops the mission with budget instead of dispatching the review at the cap', async () => {
@@ -298,7 +306,8 @@ describe('MissionCheckpointService — reviewing a checkpoint', () => {
     h.set({ state: 'RUNNING' });
     await h.tick(at(60));
     expect(h.checkpoints[0]).toMatchObject({ reviewed: true, findings: [MINOR_FINDING], outcome: null });
-    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', { findings: [MINOR_FINDING], reviewed: true });
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', { findings: [MINOR_FINDING], reviewed: true },
+      { reviewed: false, reviewAttempt: 1, reviewJobId: 'j1' });
   });
 
   it('leaves the verdict unstored when the mission pauses while its review job is read', async () => {
@@ -345,6 +354,52 @@ describe('MissionCheckpointService — reviewing a checkpoint', () => {
     const h = harness({}, { reviewJobId: 'missing' }, []);
     await h.tick();
     expect(h.repo.updateCheckpoint).not.toHaveBeenCalled();
+    expect(h.fleetJobs.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('adopts the job of its key at the cap instead of stopping the mission for budget', async () => {
+    const h = harness({ spentUsd: '5.0000' }, {}, [
+      reviewJob({ id: 'j1', missionReviewKey: 'cp1:1', agentResult: completed(verdict({ findings: [MINOR] })) }),
+    ]);
+    await h.tick();
+    expect(h.mission()).toMatchObject({ state: 'RUNNING', stopReason: null });
+    expect(h.fleetJobs.dispatch).not.toHaveBeenCalled();
+    expect(h.checkpoints[0]).toMatchObject({ reviewJobId: 'j1', outcome: null });
+    // The next pass judges the review that was already paid for, and ends the checkpoint by its verdict.
+    await h.tick(at(60));
+    expect(h.checkpoints[0]).toMatchObject({ reviewed: true, findings: [MINOR_FINDING], outcome: null });
+  });
+
+  it('stores no verdict of an attempt one job once the checkpoint has advanced to attempt two', async () => {
+    const h = harness({}, { reviewAttempt: 2, reviewJobId: 'j2' }, [
+      reviewJob({ id: 'j1', missionReviewKey: 'cp1:1', agentResult: completed(verdict({ findings: [MINOR] })) }),
+      reviewJob({ id: 'j2', missionReviewKey: 'cp1:2', state: 'RUNNING', agentResult: null }),
+    ]);
+    const stale = { ...h.checkpoints[0], reviewAttempt: 1, reviewJobId: 'j1' };
+    await h.checkpointer.advance(h.mission(), stale, NOW);
+    expect(h.checkpoints[0]).toMatchObject({ reviewAttempt: 2, reviewJobId: 'j2', reviewed: false, findings: [] });
+    expect(h.fleetJobs.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('does not advance a checkpoint that has moved on to attempt two after judging attempt one', async () => {
+    const h = harness({}, { reviewAttempt: 2, reviewJobId: 'j2' }, [
+      reviewJob({ id: 'j1', missionReviewKey: 'cp1:1', state: 'FAILED', agentResult: null }),
+      reviewJob({ id: 'j2', missionReviewKey: 'cp1:2', state: 'RUNNING', agentResult: null }),
+    ]);
+    const stale = { ...h.checkpoints[0], reviewAttempt: 1, reviewJobId: 'j1' };
+    await h.checkpointer.advance(h.mission(), stale, NOW);
+    expect(h.checkpoints[0]).toMatchObject({ reviewAttempt: 2, reviewJobId: 'j2', outcome: null });
+    expect(h.fleetJobs.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('attaches no attempt one job to a checkpoint that has moved on to attempt two', async () => {
+    const h = harness({}, { reviewAttempt: 2, reviewJobId: null }, [
+      reviewJob({ id: 'j1', missionReviewKey: 'cp1:1', state: 'FAILED', agentResult: null }),
+      reviewJob({ id: 'j2', missionReviewKey: 'cp1:2', state: 'RUNNING', agentResult: null }),
+    ]);
+    const stale = { ...h.checkpoints[0], reviewAttempt: 1, reviewJobId: null };
+    await h.checkpointer.advance(h.mission(), stale, NOW);
+    expect(h.checkpoints[0]).toMatchObject({ reviewAttempt: 2, reviewJobId: null });
     expect(h.fleetJobs.dispatch).not.toHaveBeenCalled();
   });
 });

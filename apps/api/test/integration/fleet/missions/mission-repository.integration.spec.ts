@@ -321,6 +321,34 @@ describeDb('PrismaMissionRepository', () => {
     });
   });
 
+  it('fences the wait, the review and the CI of a checkpoint by what the pass read', async () => {
+    const mission = await newMission();
+    const checkpoint = await repo.claimCheckpoint(mission.id, 1, 5);
+    if (!checkpoint) throw new Error('checkpoint not claimed');
+    expect(await repo.updateCheckpoint(checkpoint.id, { headSha: 'a'.repeat(40), preparedAt: new Date() })).toBe(true);
+    // The first wait stands: a pass that holds a snapshot from before it writes nothing.
+    expect(await repo.updateCheckpoint(checkpoint.id, { waitSince: new Date(1_000) }, { waitSinceNull: true })).toBe(true);
+    expect(await repo.updateCheckpoint(checkpoint.id, { waitSince: new Date(2_000) }, { waitSinceNull: true })).toBe(false);
+    // The review: an attempt, its job and its verdict are each a compare-and-set.
+    expect(await repo.updateCheckpoint(checkpoint.id, { reviewJobId: 'j1' },
+      { reviewed: false, reviewAttempt: 1, reviewJobId: null })).toBe(true);
+    expect(await repo.updateCheckpoint(checkpoint.id, { reviewJobId: 'j1-again' },
+      { reviewed: false, reviewAttempt: 1, reviewJobId: null })).toBe(false);
+    expect(await repo.updateCheckpoint(checkpoint.id, { reviewAttempt: 2, reviewJobId: null },
+      { reviewed: false, reviewAttempt: 1, reviewJobId: 'j1' })).toBe(true);
+    expect(await repo.updateCheckpoint(checkpoint.id, { reviewJobId: 'j2' },
+      { reviewed: false, reviewAttempt: 1, reviewJobId: null })).toBe(false);
+    expect(await repo.updateCheckpoint(checkpoint.id, { findings: [], reviewed: true },
+      { reviewed: false, reviewAttempt: 2, reviewJobId: null })).toBe(true);
+    // The CI settles once, and an ended checkpoint takes no further write.
+    expect(await repo.updateCheckpoint(checkpoint.id, { outcome: 'clean', ciState: 'green', finishedAt: new Date() },
+      { reviewed: true, ciStateNull: true })).toBe(true);
+    expect(await repo.updateCheckpoint(checkpoint.id, { detail: 'late' }, { ciStateNull: true })).toBe(false);
+    expect((await repo.checkpoints(mission.id))[0]).toMatchObject({
+      waitSince: new Date(1_000), reviewAttempt: 2, reviewed: true, ciState: 'green', outcome: 'clean',
+    });
+  });
+
   it('finds the job dispatched under a review key', async () => {
     const mission = await newMission();
     const checkpoint = await repo.claimCheckpoint(mission.id, 1, 5);

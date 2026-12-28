@@ -1,5 +1,5 @@
 /** The secrets card: the list, who may do what, and every write behind a proof of identity. */
-import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals'
+import { afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { defineComponent, h, onBeforeUnmount } from 'vue'
 import { readFileSync } from 'node:fs'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
@@ -112,6 +112,17 @@ beforeEach(() => {
   remove.mockReset().mockResolvedValue(undefined)
   confirm.mockReset().mockResolvedValue(true)
 })
+
+/**
+ * The first mount of the real card compiles it and every module it imports, which is slow on a loaded
+ * machine (this suite runs beside the other packages' suites). The warm-up pays that cost in a hook with
+ * its own budget, so no test's own five seconds carries it.
+ */
+beforeAll(async () => {
+  get.mockResolvedValue(page([]))
+  const warm = await mountCard()
+  warm.unmount()
+}, 60_000)
 
 describe('the list', () => {
   test('shows name, level, delivery, scope, version, age and state', async () => {

@@ -50,6 +50,11 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
       const checkpoint = checkpoints.find((candidate) => candidate.id === id);
       if (!checkpoint || checkpoint.outcome !== null) return false;
       if (options?.unprepared && checkpoint.headSha !== null) return false;
+      if (options?.waitSinceNull && checkpoint.waitSince !== null) return false;
+      if (options?.reviewAttempt !== undefined && checkpoint.reviewAttempt !== options.reviewAttempt) return false;
+      if (options?.reviewJobId !== undefined && checkpoint.reviewJobId !== options.reviewJobId) return false;
+      if (options?.reviewed !== undefined && checkpoint.reviewed !== options.reviewed) return false;
+      if (options?.ciStateNull && checkpoint.ciState !== null) return false;
       if (options?.ciReadAtBefore && checkpoint.ciReadAt !== null
         && checkpoint.ciReadAt.getTime() > options.ciReadAtBefore.getTime()) return false;
       Object.assign(checkpoint, patch);
@@ -193,7 +198,7 @@ describe('MissionCheckpointService — the CI and the end of a checkpoint', () =
     expect(endings(h)).toHaveLength(1);
     expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', expect.objectContaining({
       outcome: 'clean', ciState: 'none', finishedAt: NOW,
-    }));
+    }), { reviewed: true, ciStateNull: true });
   });
 
   it('AC-4: ends the checkpoint failed with ci did not finish two hours after the first read of CI', async () => {
@@ -202,6 +207,20 @@ describe('MissionCheckpointService — the CI and the end of a checkpoint', () =
     expect(h.checkpoints[0]).toMatchObject({
       outcome: 'failed', detail: 'ci did not finish', ciState: null, finishedAt: NOW,
     });
+    expect(h.mission()).toMatchObject({
+      state: 'PAUSED', stopReason: 'checkpoint_failed', stopDetail: 'ci did not finish',
+    });
+  });
+
+  it('starts the two-hour wait on a first read that answers none, so pending later ends it', async () => {
+    const h = harness({}, { preparedAt: NOW });
+    h.forge.readCommitCi.mockResolvedValue({ state: 'none', failed: [] });
+    await h.tick(NOW);
+    expect(h.checkpoints[0]).toMatchObject({ outcome: null, waitSince: NOW, ciReadAt: NOW });
+    expect(h.mission().state).toBe('RUNNING');
+    h.forge.readCommitCi.mockResolvedValue({ state: 'pending', failed: [] });
+    await h.tick(at(2 * 3600));
+    expect(h.checkpoints[0]).toMatchObject({ outcome: 'failed', detail: 'ci did not finish', finishedAt: at(2 * 3600) });
     expect(h.mission()).toMatchObject({
       state: 'PAUSED', stopReason: 'checkpoint_failed', stopDetail: 'ci did not finish',
     });
@@ -232,7 +251,7 @@ describe('MissionCheckpointService — the CI and the end of a checkpoint', () =
     expect(endings(h)).toHaveLength(1);
     expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', expect.objectContaining({
       outcome: 'clean', findings: [MINOR_FINDING], ciState: 'green', finishedAt: NOW,
-    }));
+    }), { reviewed: true, ciStateNull: true });
   });
 
   it('AC-7: ends the checkpoint findings with a major of source ci that names the failed check', async () => {

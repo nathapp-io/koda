@@ -19,8 +19,10 @@ import { jobProfilePath } from '../job-profile';
 import { REVIEW_AGENT, removeInstructionFiles, writeReviewAgent } from './review-agent';
 
 const tmp = makeTempDirs();
-beforeAll(() => { isolateGit(); });
-afterAll(() => tmp.cleanup());
+let restoreGit: () => void = () => undefined;
+beforeAll(() => { restoreGit = isolateGit(); });
+// The git variables this suite isolated are process-wide: put them back for the suites that share the process.
+afterAll(() => { restoreGit(); tmp.cleanup(); });
 
 const PRIVATE = ['/runner/identity.json'];
 

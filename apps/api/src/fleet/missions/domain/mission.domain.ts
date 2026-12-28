@@ -83,11 +83,25 @@ export type CheckpointPatch = Partial<
 >;
 
 /**
- * `unprepared`: the write lands only while the checkpoint has neither a head nor an outcome.
- * `ciReadAtBefore`: the write lands only while the last read of CI is null or at or before that instant. It is the
- * claim on one read of the CI: two passes that hold the same checkpoint ask the forge once between them.
+ * The compare-and-set predicates of a checkpoint write: it lands only while the row still holds the values named and
+ * has no outcome. They fence the passes that hold a snapshot from before another pass wrote.
+ * `unprepared`: the checkpoint has no head yet; a pass that lost the race to prepare one writes nothing.
+ * `ciReadAtBefore`: the last read of CI is null or at or before that instant. It is the claim on one read of the CI:
+ * two passes that hold the same checkpoint ask the forge once between them.
+ * `waitSinceNull`: no wait for the forge has begun: only the first pass to store one decides when the wait began.
+ * `reviewAttempt`, `reviewJobId`, `reviewed`: the checkpoint's review is still the one the pass read, so a delayed
+ * attempt cannot overwrite a later one.
+ * `ciStateNull`: the CI is not settled yet: an ending by CI lands once.
  */
-export interface CheckpointUpdateOptions { unprepared?: boolean; ciReadAtBefore?: Date }
+export interface CheckpointUpdateOptions {
+  unprepared?: boolean;
+  ciReadAtBefore?: Date;
+  waitSinceNull?: boolean;
+  reviewAttempt?: number;
+  reviewJobId?: string | null;
+  reviewed?: boolean;
+  ciStateNull?: boolean;
+}
 
 export type CreateMission = Pick<MissionRecord,
   | 'projectId' | 'repoId' | 'name' | 'branch' | 'planPath' | 'model' | 'reviewModel' | 'costCapUsd' | 'maxPhases'
@@ -146,10 +160,9 @@ export interface IMissionRepository {
   /** Null when the number is already claimed. */
   claimCheckpoint(missionId: string, number: number, phaseNumber: number): Promise<CheckpointRecord | null>;
   /**
-   * Changes an open checkpoint only; false when it has an outcome. With `unprepared` it changes a checkpoint that
-   * still has no head only: a pass that loses the race to prepare one writes nothing (compare-and-set). With
-   * `ciReadAtBefore` it changes a checkpoint whose last read of CI is null or at or before that instant only: a pass
-   * whose read of the CI is not due yet writes nothing (compare-and-set).
+   * Changes an open checkpoint only; false when it has an outcome. Every option of `CheckpointUpdateOptions` is a
+   * compare-and-set predicate on another field of the row (the preparation head, the CI read time, the wait, the
+   * review attempt, job and verdict, the CI state): a pass whose snapshot another pass has changed writes nothing.
    */
   updateCheckpoint(id: string, patch: CheckpointPatch, options?: CheckpointUpdateOptions): Promise<boolean>;
   /** The job dispatched under this review key. */

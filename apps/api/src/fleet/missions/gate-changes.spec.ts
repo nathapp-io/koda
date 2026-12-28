@@ -24,4 +24,16 @@ describe('gateChanges', () => {
     expect(result.at(-1)).toMatchObject({ kind: 'more_changes', path: null, id: 'C30' });
   });
   it('AC-12: orders kinds before file order', () => expect(changes([file('package.json', 'modified'), file('src/a.spec.ts', 'removed')]).map(x => x.kind)).toEqual(['deleted_test', 'check_config']));
+  it('flags a named configuration renamed to an ordinary path', () => {
+    const renamed: ForgeChangedFile = { ...file('apps/web/notes.md', 'renamed'), previousPath: 'apps/web/package.json' };
+    expect(changes([renamed])).toEqual([{ id: 'C1', kind: 'check_config', path: 'apps/web/package.json' }]);
+  });
+  it('flags a .nax file renamed to an ordinary path', () => {
+    const renamed: ForgeChangedFile = { ...file('docs/review.md', 'renamed'), previousPath: '.nax/rules/review.md' };
+    expect(changes([renamed])).toEqual([{ id: 'C1', kind: 'check_config', path: '.nax/rules/review.md' }]);
+  });
+  it('flags a rename between two check configurations once', () => {
+    const renamed: ForgeChangedFile = { ...file('.nax/b.md', 'renamed'), previousPath: '.nax/a.md' };
+    expect(changes([renamed])).toEqual([{ id: 'C1', kind: 'check_config', path: '.nax/b.md' }]);
+  });
 });

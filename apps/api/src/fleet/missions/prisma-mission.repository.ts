@@ -175,6 +175,14 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
         ...(options?.unprepared ? { headSha: null } : {}),
         // `ciReadAtBefore` is the claim on one read of the CI: a pass whose read is not due yet writes nothing.
         ...(options?.ciReadAtBefore ? { OR: [{ ciReadAt: null }, { ciReadAt: { lte: options.ciReadAtBefore } }] } : {}),
+        // `waitSinceNull`: only the first pass to store a wait decides when it began.
+        ...(options?.waitSinceNull ? { waitSince: null } : {}),
+        // The review predicates fence a delayed attempt against one that has moved on.
+        ...(options?.reviewAttempt !== undefined ? { reviewAttempt: options.reviewAttempt } : {}),
+        ...(options?.reviewJobId !== undefined ? { reviewJobId: options.reviewJobId } : {}),
+        ...(options?.reviewed !== undefined ? { reviewed: options.reviewed } : {}),
+        // `ciStateNull`: a CI that has settled is not settled again.
+        ...(options?.ciStateNull ? { ciState: null } : {}),
       },
       // The patch is the domain shape: the JSON columns hold GateChange[] and CheckpointFinding[] as they are.
       data: { ...patch } as unknown as Prisma.FleetMissionCheckpointUpdateManyMutationInput,

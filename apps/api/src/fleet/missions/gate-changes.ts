@@ -54,7 +54,11 @@ export function gateChanges({ files, capped, protectedUnchecked }: Input): GateC
       if (removedCount > addedCount) add('fewer_tests', file.path);
     }
   }
-  for (const file of files) if (isCheckConfig(file.path)) add('check_config', file.path);
+  // A rename away from a check configuration removes it as surely as a change to one: both names count, once.
+  for (const file of files) {
+    const config = [file.path, file.previousPath].find((path): path is string => path !== null && isCheckConfig(path));
+    if (config !== undefined) add('check_config', config);
+  }
   const result: GateChange[] = [];
   const order: GateChangeKind[] = ['protected_unchecked', 'incomplete_list', 'deleted_test', 'skipped_test', 'fewer_tests', 'unreadable_diff', 'check_config'];
   for (const kind of order) for (const path of byKind.get(kind) ?? []) result.push({ id: `C${result.length + 1}`, kind, path });

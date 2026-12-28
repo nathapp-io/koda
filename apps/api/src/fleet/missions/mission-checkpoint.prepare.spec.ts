@@ -67,6 +67,13 @@ function harness(start: Partial<MissionRecord> = {}) {
       const checkpoint = checkpoints.find((candidate) => candidate.id === id);
       if (!checkpoint || checkpoint.outcome !== null) return false;
       if (options?.unprepared && checkpoint.headSha !== null) return false;
+      if (options?.waitSinceNull && checkpoint.waitSince !== null) return false;
+      if (options?.reviewAttempt !== undefined && checkpoint.reviewAttempt !== options.reviewAttempt) return false;
+      if (options?.reviewJobId !== undefined && checkpoint.reviewJobId !== options.reviewJobId) return false;
+      if (options?.reviewed !== undefined && checkpoint.reviewed !== options.reviewed) return false;
+      if (options?.ciStateNull && checkpoint.ciState !== null) return false;
+      if (options?.ciReadAtBefore && checkpoint.ciReadAt !== null
+        && checkpoint.ciReadAt.getTime() > options.ciReadAtBefore.getTime()) return false;
       Object.assign(checkpoint, patch);
       return true;
     }),
@@ -145,7 +152,7 @@ function harness(start: Partial<MissionRecord> = {}) {
   const ticker = new MissionTicker(repo as never, engine as never, { sweepEnabled: true, missionTickMs: 5000 });
 
   return {
-    repo, repos, forge, fleetJobs, audit, activity, tx, checkpoints, keys, access,
+    repo, repos, forge, fleetJobs, audit, activity, tx, checkpoints, keys, access, checkpointer,
     tick: (when = NOW) => ticker.tick(when),
     mission: () => record,
     set: (over: Partial<MissionRecord>) => { record = { ...record, ...over }; },
@@ -255,8 +262,41 @@ describe('MissionCheckpointService — preparing a checkpoint', () => {
     h.forge.findOpenPullRequest.mockResolvedValue({ number: 7, url: PR_URL, headSha: 'older' });
     h.checkpoints.push(openCheckpoint());
     await h.tick();
-    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', { waitSince: NOW }, { unprepared: true });
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', { waitSince: NOW },
+      { waitSinceNull: true, unprepared: true });
     expect(h.checkpoints[0]).toMatchObject({ headSha: null, outcome: null });
+  });
+
+  it('AC-8: keeps the first waitSince when a competing pass stores a later one', async () => {
+    const h = harness();
+    h.forge.findOpenPullRequest.mockResolvedValue({ number: 7, url: PR_URL, headSha: 'older' });
+    const snapshot = openCheckpoint();
+    h.checkpoints.push({ ...snapshot });
+    // Both passes hold a snapshot taken before either stored a wait.
+    expect(await h.checkpointer.advance(h.mission(), { ...snapshot }, NOW)).toBe('waiting');
+    expect(await h.checkpointer.advance(h.mission(), { ...snapshot }, at(30))).toBe('waiting');
+    expect(h.checkpoints[0]).toMatchObject({ waitSince: NOW, outcome: null });
+    expect(h.mission().state).toBe('RUNNING');
+  });
+
+  it('keeps a prepared checkpoint when a delayed preparation finds nothing to review', async () => {
+    const h = harness();
+    const snapshot = openCheckpoint();
+    h.checkpoints.push(openCheckpoint({ headSha: 'head1', baseSha: 'mb1', prNumber: 7, prUrl: PR_URL, preparedAt: NOW }));
+    h.forge.compareCommits.mockResolvedValue({ mergeBaseSha: 'mb1', aheadBy: 0 });
+    await h.checkpointer.advance(h.mission(), snapshot, at(30));
+    expect(h.checkpoints[0]).toMatchObject({ headSha: 'head1', outcome: null, detail: null });
+    expect(h.mission()).toMatchObject({ state: 'RUNNING', stopReason: null });
+  });
+
+  it('keeps a prepared checkpoint when a delayed preparation meets a permanent forge error', async () => {
+    const h = harness();
+    const snapshot = openCheckpoint();
+    h.checkpoints.push(openCheckpoint({ headSha: 'head1', baseSha: 'mb1', prNumber: 7, prUrl: PR_URL, preparedAt: NOW }));
+    h.forge.mintReviewToken.mockRejectedValue(h.failForge('app_permissions_insufficient'));
+    await h.checkpointer.advance(h.mission(), snapshot, at(30));
+    expect(h.checkpoints[0]).toMatchObject({ headSha: 'head1', outcome: null });
+    expect(h.mission()).toMatchObject({ state: 'RUNNING', stopReason: null });
   });
 
   it('AC-8: stores waitSince once, and keeps waiting before the ten minutes pass', async () => {
