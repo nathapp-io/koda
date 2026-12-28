@@ -108,9 +108,14 @@ export class GitHubAppClient {
     return this.mintScopedToken(installationId, repoName, { contents: 'read', metadata: 'read' });
   }
 
-  /** Missions: a PHASE job's push token — contents write and metadata read, nothing else. */
+  /**
+   * Missions: a PHASE job's push token — contents write, pull_requests write and metadata read. The merge of a
+   * mission's checkpoint needs pull_requests write (`PUT /repos/{owner}/{repo}/pulls/{n}/merge`), and it is the
+   * same token the runner is handed, which is why a runner asks for it only after all code of the repository
+   * has ended. Nothing else is granted: no checks, no statuses, no actions, no admin.
+   */
   async mintPushToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }> {
-    return this.mintScopedToken(installationId, repoName, { contents: 'write', metadata: 'read' });
+    return this.mintScopedToken(installationId, repoName, { contents: 'write', pull_requests: 'write', metadata: 'read' });
   }
 
   /** A REVIEW token can read repository contents and checks while posting PR comments. */

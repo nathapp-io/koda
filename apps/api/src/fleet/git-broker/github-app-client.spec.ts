@@ -122,9 +122,11 @@ describe('GitHubAppClient', () => {
   });
 
   describe('mintPushToken (missions)', () => {
-    it('asks for exactly contents write and metadata read', async () => {
+    it('asks for contents write, pull_requests write and metadata read, so that it can merge a pull request', async () => {
       forge.routes.set('POST /app/installations/42/access_tokens', (req) => {
-        expect(req.body).toEqual({ repositories: ['sandbox'], permissions: { contents: 'write', metadata: 'read' } });
+        expect(req.body).toEqual({
+          repositories: ['sandbox'], permissions: { contents: 'write', pull_requests: 'write', metadata: 'read' },
+        });
         return { status: 201, body: { token: 'push-value', expires_at: '2026-10-01T01:00:00Z' } };
       });
       await expect(client.mintPushToken(BigInt(42), 'sandbox')).resolves.toEqual({ token: 'push-value', expiresAt: new Date('2026-10-01T01:00:00Z') });
