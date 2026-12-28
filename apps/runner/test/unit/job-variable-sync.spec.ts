@@ -141,6 +141,8 @@ describe('a new job variable request wakes the sync loop', () => {
       if (!url.endsWith('/sync')) return new Response('nope', { status: 404 });
       const request = JSON.parse(String(init?.body)) as SyncRequest;
       syncs.push(request);
+      // The daemon does not abort a request with its disk report, and the server answers one at once (#800).
+      if (!request.variableRequests && request.housekeeping) return envelope(empty);
       if (!request.variableRequests) return held(init?.signal);
       return envelope({ ...empty, jobVariables: [{ jobId: 'j1', variables: [] }], jobVariableErrors: [] });
     };

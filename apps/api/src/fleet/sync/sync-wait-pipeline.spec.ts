@@ -136,4 +136,12 @@ describe('SyncService release-before-wait pipeline', () => {
     expect(response.threadCapacityPressure).toBeUndefined();
     expect(h.notifier.wait).not.toHaveBeenCalled();
   });
+
+  it('answers a sync that only carries a housekeeping report at once instead of long-polling it (#800)', async () => {
+    // As with a command ack, the runner cannot abort this request, so what a job asks for next would wait out the poll.
+    const h = harness({ syncWaitMs: 7_000 });
+    const response = await h.sync({ housekeeping: { removedWorktrees: [] } });
+    expect(response.commands).toEqual([]);
+    expect(h.notifier.wait).not.toHaveBeenCalled();
+  });
 });
