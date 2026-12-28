@@ -23,7 +23,7 @@ export function agentBlock(value: string, max: number): string {
 }
 
 /** The body of the last fenced block, found from the end: an output cut at its start may hold half a block. */
-function lastFencedBlock(output: string): string | null {
+export function lastFencedBlock(output: string): string | null {
   const lines = output.split('\n').map((line) => line.trim());
   const close = lines.lastIndexOf(FENCE);
   for (let open = close - 1; open >= 0; open -= 1) {
