@@ -8,7 +8,7 @@ import { FleetHttpClient } from './fleet-http-client';
 import { GitTokenBroker } from './git-token.broker';
 import { RepoCheckException, RepoCheckReason } from './repo-check.exception';
 import type { VcsPrStatus } from '../../vcs/types';
-import type { ForgeFile, ForgeTreeEntry } from './forge-tree';
+import type { ForgeChangedFile, ForgeFile, ForgeTreeEntry } from './forge-tree';
 import { AVAILABLE_PAGE_SIZE, MAX_INSTALLATION_PAGES, MAX_REPO_PAGES_PER_INSTALLATION } from './github-available-repos';
 import type { AvailableInstallation, AvailableRepoListing } from './github-available-repos';
 
@@ -357,6 +357,85 @@ export class GitHubAppClient {
     const path = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/issues/${number}/comments`;
     const res = await this.http.request('POST', `${this.api}${path}`, this.headers(token), { body });
     return res.status === 201;
+  }
+
+  async findOpenPullRequest(
+    token: string,
+    owner: string,
+    name: string,
+    input: { head: string; base: string },
+  ): Promise<{ number: number; url: string; headSha: string } | null> {
+    const query = new URLSearchParams({ state: 'open', head: `${owner}:${input.head}`, base: input.base });
+    const res = await this.http.request('GET', `${this.api}${this.repoPath(owner, name)}/pulls?${query.toString()}`, this.headers(token));
+    if (res.status === 403) throw new RepoCheckException('app_permissions_insufficient');
+    if (res.status === 404) throw new RepoCheckException('repo_not_found');
+    if (res.status !== 200 || !Array.isArray(res.body)) throw new RepoCheckException('provider_error');
+    for (const raw of res.body) {
+      const item = obj(raw);
+      const head = obj(item.head);
+      if (obj(head.repo).full_name !== `${owner}/${name}`) continue;
+      if (typeof item.number !== 'number' || typeof item.html_url !== 'string' || typeof head.sha !== 'string') {
+        throw new RepoCheckException('provider_error');
+      }
+      return { number: item.number, url: item.html_url, headSha: head.sha };
+    }
+    return null;
+  }
+
+  async createPullRequest(
+    token: string,
+    owner: string,
+    name: string,
+    input: { title: string; body: string; head: string; base: string },
+  ): Promise<{ kind: 'created'; number: number; url: string; headSha: string } | { kind: 'refused' }> {
+    const res = await this.http.request('POST', `${this.api}${this.repoPath(owner, name)}/pulls`, this.headers(token), { ...input, draft: false });
+    if (res.status === 422) return { kind: 'refused' };
+    if (res.status === 403) throw new RepoCheckException('app_permissions_insufficient');
+    if (res.status === 404) throw new RepoCheckException('repo_not_found');
+    if (res.status !== 201) throw new RepoCheckException('provider_error');
+    const item = obj(res.body);
+    const headSha = obj(item.head).sha;
+    if (typeof item.number !== 'number' || typeof item.html_url !== 'string' || typeof headSha !== 'string') {
+      throw new RepoCheckException('provider_error');
+    }
+    return { kind: 'created', number: item.number, url: item.html_url, headSha };
+  }
+
+  async compareCommits(token: string, owner: string, name: string, base: string, head: string): Promise<{ mergeBaseSha: string; aheadBy: number }> {
+    const url = `${this.api}${this.repoPath(owner, name)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`;
+    const res = await this.http.request('GET', url, this.headers(token));
+    if (res.status === 403) throw new RepoCheckException('app_permissions_insufficient');
+    if (res.status === 404) throw new RepoCheckException('repo_not_found');
+    if (res.status !== 200) throw new RepoCheckException('provider_error');
+    const body = obj(res.body);
+    const mergeBaseSha = obj(body.merge_base_commit).sha;
+    if (typeof mergeBaseSha !== 'string' || typeof body.ahead_by !== 'number') throw new RepoCheckException('provider_error');
+    return { mergeBaseSha, aheadBy: body.ahead_by };
+  }
+
+  async listPullRequestFiles(token: string, owner: string, name: string, number: number): Promise<{ files: ForgeChangedFile[]; capped: boolean }> {
+    const files: ForgeChangedFile[] = [];
+    for (let page = 1; page <= 30; page++) {
+      const query = new URLSearchParams({ per_page: '100', page: String(page) });
+      const res = await this.http.request('GET', `${this.api}${this.repoPath(owner, name)}/pulls/${number}/files?${query}`, this.headers(token));
+      if (res.status === 403) throw new RepoCheckException('app_permissions_insufficient');
+      if (res.status === 404) throw new RepoCheckException('repo_not_found');
+      if (res.status !== 200 || !Array.isArray(res.body)) throw new RepoCheckException('provider_error');
+      for (const raw of res.body) {
+        const item = obj(raw);
+        if (typeof item.filename !== 'string' || typeof item.status !== 'string') throw new RepoCheckException('provider_error');
+        const statuses = ['added', 'modified', 'removed', 'renamed'] as const;
+        const status = statuses.includes(item.status as (typeof statuses)[number]) ? item.status as ForgeChangedFile['status'] : 'other';
+        files.push({
+          path: item.filename,
+          previousPath: typeof item.previous_filename === 'string' ? item.previous_filename : null,
+          status,
+          patch: typeof item.patch === 'string' ? item.patch : null,
+        });
+      }
+      if (res.body.length < 100) return { files, capped: false };
+    }
+    return { files, capped: true };
   }
 
   /**
