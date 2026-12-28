@@ -3,7 +3,7 @@
   "feature": "missions-merge",
   "branchName": "feat/missions-merge",
   "createdAt": "2026-12-28T12:01:16.037Z",
-  "updatedAt": "2026-12-28T13:30:06.421Z",
+  "updatedAt": "2026-12-28T13:34:09.578Z",
   "userStories": [
     {
       "id": "US-001",
@@ -803,14 +803,20 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 6 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 6 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/cli/src/commands/fleet-mission-view.ts",
@@ -862,7 +868,8 @@
         },
         "costUsd": 0.000019026,
         "decidedAt": "2026-12-28T12:10:10.544Z"
-      }
+      },
+      "storyGitRef": "9aeecbd7843c508056c89284c0bc12a4b5b912d0"
     }
   ],
   "outOfScope": [
