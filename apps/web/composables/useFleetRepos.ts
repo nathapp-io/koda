@@ -139,6 +139,13 @@ export function useFleetRepos() {
     return { kind: 'saved', repo: data }
   }
 
+  async function setMissionMerge(id: string, body: { enabled: boolean }): Promise<AutoReviewResult> {
+    const data = await $api.patch<FleetRepo | ApprovalRequestSummary>(apiPath`/fleet/repos/${id}/mission-merge`, body)
+    if ('permissionKey' in data) return { kind: 'pending', request: data }
+    repos.value = repos.value.map((repo) => repo.id === id ? data : repo)
+    return { kind: 'saved', repo: data }
+  }
+
   async function getRuleOverride(id: string): Promise<FleetRuleOverride | null> {
     return await $api.get<FleetRuleOverride | null>(apiPath`/fleet/repos/${id}/rule-override`)
   }
@@ -164,5 +171,5 @@ export function useFleetRepos() {
     checks.value = Object.fromEntries(Object.entries(checks.value).filter(([key]) => key !== id))
   }
 
-  return { repos, hasMore, pending, checks, projects, load, loadProjects, check, checkAll, create, rotateGitlabCredentials, createGitlabWebhookSecret, getReviewSettings, setReviewSettings, setAutoReview, setFixChecks, setFixUnprotected, setCommentCommands, getRuleOverride, setRuleOverride, clearRuleOverride, remove }
+  return { repos, hasMore, pending, checks, projects, load, loadProjects, check, checkAll, create, rotateGitlabCredentials, createGitlabWebhookSecret, getReviewSettings, setReviewSettings, setAutoReview, setFixChecks, setFixUnprotected, setMissionMerge, setCommentCommands, getRuleOverride, setRuleOverride, clearRuleOverride, remove }
 }

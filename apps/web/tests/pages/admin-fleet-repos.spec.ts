@@ -83,6 +83,7 @@ function mountRepos(
         autoReview: 'enabled' in body ? body.enabled === true : current.autoReview,
         fixTrustDetectedChecks: 'trustDetectedChecks' in body ? body.trustDetectedChecks === true : current.fixTrustDetectedChecks,
         fixAllowUnprotected: 'allowUnprotected' in body ? body.allowUnprotected === true : current.fixAllowUnprotected,
+        missionMerge: 'enabled' in body ? body.enabled === true : current.missionMerge,
       }
     }),
     delete: jest.fn(async () => ({})),
@@ -115,7 +116,7 @@ function mountRepos(
     // Registered under the names Nuxt auto-imports them with: a components/ subdirectory prefixes the
     // file name, so `components/fleet/ReviewTimingCard.vue` is FleetReviewTimingCard and a page writing
     // `<ReviewTimingCard>` resolves nothing (which is how this page shipped a card that never mounted).
-    fleetComponents: ['FleetReviewTimingCard', 'FleetRepoReachabilityBadge', 'FleetRepoAutoReview', 'FleetRepoFixChecks', 'FleetRepoFixUnprotected', 'FleetRepoCommentCommands'],
+    fleetComponents: ['FleetReviewTimingCard', 'FleetRepoReachabilityBadge', 'FleetRepoAutoReview', 'FleetRepoFixChecks', 'FleetRepoFixUnprotected', 'FleetRepoMissionMerge', 'FleetRepoCommentCommands'],
     alias: {
       '~/composables/useApi': apiModule,
       // The row components ask the same composable the page uses, so a save replaces the page's
@@ -246,7 +247,7 @@ describe('Fleet admin Repos page (behaviour)', () => {
     unmount()
   })
 
-  test('GitLab FIX override mounts only for connected repos and keeps other controls GitHub-only (US-005 AC-1/2/3)', async () => {
+  test('AC-9/AC-10: mission merge mounts for installed GitHub only, not GitLab', async () => {
     const connected = repo('connected', {
       provider: 'gitlab', githubInstallationId: null,
       gitlab: { projectId: 42, readToken: { username: 'bot', expiresAt: null, status: 'ok' }, writeToken: { username: 'bot', expiresAt: null, status: 'ok', isBot: true }, warnings: [] },
@@ -256,7 +257,7 @@ describe('Fleet admin Repos page (behaviour)', () => {
     await settle()
     const labels = app.find('[data-stub="switch"]').map((node) => node.props['aria-label'])
     expect(labels).toEqual([
-      'Auto-review', 'Trust detected checks', 'Fix on unprotected branch', 'Comment commands',
+      'Auto-review', 'Trust detected checks', 'Fix on unprotected branch', 'Merge mission pull requests', 'Comment commands',
       'Auto-review', 'Trust detected checks', 'Fix on unprotected branch', 'Comment commands',
     ])
     const connectedRow = app.find('[data-testid="fleet-repo-acme-connected"]')[0]

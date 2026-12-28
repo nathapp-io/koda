@@ -13,7 +13,7 @@ function repo(id: string, name: string): Record<string, unknown> {
 async function flush(): Promise<void> {
   await Vue.nextTick(); await Promise.resolve(); await Vue.nextTick(); await Promise.resolve(); await Vue.nextTick()
 }
-function mountInteractive(options: { get: jest.Mock; route?: { params: { project: string } }; canRead: boolean; canCreate?: boolean }) {
+function mountInteractive(options: { get: jest.Mock; route?: { params: { project: string } }; canRead: boolean; canCreate?: boolean; globalKeys?: string[] }) {
   const route = options.route ?? Vue.reactive({ params: { project: 'koda' } })
   const projectScopes: string[] = []
   const app = mountSfc(webFile('pages', '[project]', 'repos.vue'), {
@@ -26,7 +26,7 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
         Vue.watch(getSlug, (slug) => projectScopes.push(slug), { immediate: true })
         return { permissions: Vue.computed(() => ({ has: (key: string) => key === 'fleet.repo.read' && options.canRead })) }
       },
-      useGlobalPermissions: () => ({ permissions: Vue.ref({ has: (key: string) => key === 'fleet.repo.create' && Boolean(options.canCreate) }) }),
+      useGlobalPermissions: () => ({ permissions: Vue.ref({ has: (key: string) => key === 'fleet.repo.create' ? Boolean(options.canCreate) : (options.globalKeys ?? []).includes(key) }) }),
       useApi: () => ({ $api: { get: options.get } }),
     },
     components: {
@@ -36,7 +36,7 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
       ErrorState: { setup: (_props: unknown, { attrs }: { attrs: Record<string, unknown> }) => () => Vue.h('error-state', { onRetry: attrs.onRetry }) },
       EmptyState: { props: ['message'], setup: (props: { message: string }, { slots }: { slots: Record<string, (() => unknown) | undefined> }) => () => Vue.h('empty-state', [props.message, slots.action?.()] as never) },
       FleetRepoReachabilityBadge: 'badge', FleetRepoAutoReview: 'review', FleetRepoFixChecks: 'checks',
-      FleetRepoCommentCommands: 'commands', FleetRepoFixUnprotected: 'unprotected',
+      FleetRepoCommentCommands: 'commands', FleetRepoFixUnprotected: 'unprotected', FleetRepoMissionMerge: 'mission-merge',
       Switch: 'switch',
       NuxtLink: { props: ['to'], setup: (props: { to: string }, { slots }: { slots: { default?: () => unknown } }) => () => Vue.h('a', { href: props.to }, slots.default?.() as never) },
       FleetAddRepoDialog: { props: ['open', 'projects', 'projectSlug'], setup: (props: { projectSlug: string; open: boolean }, { attrs }: { attrs: Record<string, unknown> }) => () => Vue.h('dialog-stub', { 'data-project-slug': props.projectSlug, 'data-open': String(props.open), onCreated: attrs.onCreated }) },
@@ -57,6 +57,18 @@ describe('project repositories page', () => {
     expect(get).toHaveBeenCalledTimes(1)
     expect(get).toHaveBeenCalledWith('/projects/koda/fleet/repos', expect.anything())
     app.unmount()
+  })
+
+  test('AC-11: the mission merge key alone opens automation and renders the merge switch', async () => {
+    const get = jest.fn().mockResolvedValue({ records: [{ ...repo('r1', 'app'), githubInstallationId: '7' }], hasNext: false })
+    const page = mountInteractive({ get, canRead: true, globalKeys: ['fleet.repo.mission.merge'] })
+    await flush()
+    const automation = page.app.find('button').find((button) => page.app.textOf(button) === 'fleet.repos.project.automation')
+    expect(automation).toBeDefined()
+    ;(automation?.props.onClick as () => void)()
+    await flush()
+    expect(page.app.find('mission-merge')).toHaveLength(1)
+    page.app.unmount()
   })
 
   test('AC-4 to AC-7: requests and renders project repos with their actions', async () => {

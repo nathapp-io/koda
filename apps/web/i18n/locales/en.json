@@ -3694,6 +3694,11 @@
         "hint": "Override: FIX jobs may push even though the default branch has no protection rule. Leave off unless the repository cannot be protected.",
         "hintGitlab": "Override: FIX jobs may push even when the bot account can push to the default branch (it has no protection rule, or the rule lets the bot push). Leave off unless the repository cannot be protected."
       },
+      "missionMerge": {
+        "label": "Merge mission pull requests",
+        "pending": "Approval is pending; the saved setting has not changed.",
+        "hint": "When enabled, koda merges reviewed mission pull requests without a person. A merge starts everything this repository runs on its default branch, such as a deploy. Switching this on does not affect running missions."
+      },
       "commentCommands": {
         "label": "Comment commands",
         "enabledAt": "Enabled {date}",
