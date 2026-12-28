@@ -438,6 +438,52 @@ export class GitHubAppClient {
     return { files, capped: true };
   }
 
+  /** Reads checks, suites and commit statuses with bounded pagination. */
+  async readCommitCi(token: string, owner: string, name: string, sha: string): Promise<{ state: 'none' | 'pending' | 'green' | 'red'; failed: string[] }> {
+    const path = `${this.api}${this.repoPath(owner, name)}/commits/${encodeURIComponent(sha)}`;
+    const readPages = async (endpoint: 'check-runs' | 'check-suites' | 'status', key: 'check_runs' | 'check_suites' | 'statuses'): Promise<Obj[]> => {
+      const entries: Obj[] = [];
+      for (let page = 1; page <= 10; page += 1) {
+        const url = `${path}/${endpoint}?per_page=100&page=${page}`;
+        const res = await this.http.request('GET', url, this.headers(token));
+        if (res.status === 403) throw new RepoCheckException('app_permissions_insufficient');
+        if (res.status === 404) throw new RepoCheckException('repo_not_found');
+        const rawEntries = endpoint === 'status' ? obj(res.body).statuses : obj(res.body)[key];
+        if (res.status !== 200 || !Array.isArray(rawEntries)) throw new RepoCheckException('provider_error');
+        const current = rawEntries.map(obj);
+        entries.push(...current);
+        if (current.length < 100) break;
+        if (page === 10) throw new RepoCheckException('provider_error');
+      }
+      return entries;
+    };
+
+    const checkRuns = await readPages('check-runs', 'check_runs');
+    const checkSuites = await readPages('check-suites', 'check_suites');
+    const statuses = await readPages('status', 'statuses');
+
+    const failed: string[] = [];
+    for (const run of checkRuns) {
+      if (run.status === 'completed' && !['success', 'neutral', 'skipped'].includes(String(run.conclusion))) {
+        failed.push(typeof run.name === 'string' ? run.name : 'check run');
+      }
+    }
+    for (const item of statuses) {
+      if (item.state === 'failure' || item.state === 'error') failed.push(typeof item.context === 'string' ? item.context : 'commit status');
+    }
+    for (const item of checkSuites) {
+      if (item.status === 'completed' && (item.conclusion === 'failure' || item.conclusion === 'startup_failure')) failed.push('check suite');
+    }
+    if (failed.length) return { state: 'red', failed: [...new Set(failed)] };
+
+    const pending = checkRuns.some((run) => run.status !== 'completed')
+      || statuses.some((item) => item.state === 'pending')
+      || checkSuites.some((item) => item.status !== 'completed' && typeof item.latest_check_runs_count === 'number' && item.latest_check_runs_count > 0);
+    if (pending) return { state: 'pending', failed: [] };
+    if (checkRuns.length || statuses.length) return { state: 'green', failed: [] };
+    return { state: 'none', failed: [] };
+  }
+
   /**
    * Fleet C9 §3.4: one PR's state, read with a repo-scoped installation token the caller minted
    * (one mint per repo per refresh pass, plan P1). Null when the PR does not exist.
