@@ -1,18 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, readFile, stat } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git as sh, isolateGit, makeOrigin } from '../../../test/helpers/git-fixture';
 import { makeTempDirs } from '../../../test/helpers/tmp';
 import { withEnv } from '../../../test/helpers/with-env';
 import { createGit, type Git, type GitOptions } from '../git';
 import { pushPhase } from './phase-push';
-import { withRemote, type PhaseRemote } from './phase-remote';
+import { sweepNoConfigFolders, withRemote, type PhaseRemote } from './phase-remote';
 
 const tmp = makeTempDirs();
 beforeAll(() => isolateGit());
 afterAll(() => tmp.cleanup());
 
 const URL_OVER_HTTP = 'http://remote.koda.invalid/app.git';
+const ensure = async (dir: string): Promise<string> => { await mkdir(dir, { recursive: true }); return dir; };
 const PROXY = 'http://someone:placeholder-pass@127.0.0.1:9';
 const AWKWARD = ' spaced "quoted" back\\slash #hash ;semi\ttab end\\';
 
@@ -91,5 +92,52 @@ describe('withRemote and the settings it keeps', () => {
     await w.asUser(async () => {
       expect(await withRemote(w.remote, async (run) => (await run(['ls-remote', '--get-url', URL_OVER_HTTP])).stdout.trim())).toBe(URL_OVER_HTTP);
     });
+  });
+});
+
+describe('sweepNoConfigFolders', () => {
+  test('removes the folders a killed daemon left, and nothing else, following no link', async () => {
+    const root = await tmp.make('phase-remote-sweep');
+    const mirrors = join(root, 'mirrors');
+    const outside = join(root, 'outside');
+    await mkdir(outside);
+    await writeFile(join(outside, 'kept'), 'x');
+    const left = await mkdtemp(join(await ensure(mirrors), '.no-config-'));
+    await writeFile(join(left, '.gitconfig'), '[http]\n');
+    await symlink(outside, join(left, 'link'));
+    await symlink(outside, join(mirrors, '.no-config-Link01'));
+    await ensure(join(mirrors, '.no-config-not-a-name-of-ours'));
+    await ensure(join(mirrors, '.trash'));
+    await writeFile(join(mirrors, '.no-config-File01'), 'x');
+    const warned: string[] = [];
+    await sweepNoConfigFolders(mirrors, (message) => warned.push(message));
+    expect((await readdir(mirrors)).sort()).toEqual(['.no-config-File01', '.no-config-Link01', '.no-config-not-a-name-of-ours', '.trash']);
+    expect(await readdir(outside)).toEqual(['kept']);
+    expect(warned).toEqual([]);
+  });
+
+  test('a root that is missing or a link is left alone', async () => {
+    const root = await tmp.make('phase-remote-sweep-link');
+    const target = await ensure(join(root, 'target', '.no-config-Abc123'));
+    await symlink(join(root, 'target'), join(root, 'link'));
+    const warned: string[] = [];
+    await sweepNoConfigFolders(join(root, 'link'), (message) => warned.push(message));
+    await sweepNoConfigFolders(join(root, 'absent'), (message) => warned.push(message));
+    expect((await stat(target)).isDirectory()).toBe(true);
+    expect(warned).toEqual([]);
+  });
+
+  test('a folder that cannot be removed is a warning', async () => {
+    const mirrors = await tmp.make('phase-remote-sweep-fail');
+    const held = await ensure(join(mirrors, '.no-config-Abc123', 'locked'));
+    await writeFile(join(held, 'f'), 'x');
+    await chmod(held, 0o500);
+    const warned: string[] = [];
+    try {
+      await sweepNoConfigFolders(mirrors, (message) => warned.push(message));
+    } finally {
+      await chmod(held, 0o700);
+    }
+    expect(warned).toHaveLength(1);
   });
 });

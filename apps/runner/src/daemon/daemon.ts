@@ -28,6 +28,7 @@ import type { JobExecutor } from '../executor/job-executor';
 import { sweepOrphanProfiles, readProfileMaskedNames } from '../executor/job-profile';
 import { runnerPrivatePaths } from '../executor/private-paths';
 import { phaseTrashDir, sweepPhaseClones } from '../executor/phase-job/phase-clone';
+import { sweepNoConfigFolders } from '../executor/phase-job/phase-remote';
 import { PHASE_MIRRORS_DIR } from '../executor/phase-job/phase-mirror';
 import { newBootId, type RunnerIdentityFile } from '../identity/identity-store';
 import { Journal } from '../journal/journal';
@@ -362,6 +363,7 @@ async function startOwnedDaemon(
   await new ForgeTokenFiles({ socketDir, runnerId: identity.runnerId, uid }).sweep(carried);
   await sweepLegacyTokens(config.workspaceRoot, carriedJobIds);
   await sweepPhaseClones(config.workspaceRoot, carriedJobIds, phaseTrashDir(join(home.dir, PHASE_MIRRORS_DIR)), (message) => log.warn(message));
+  await sweepNoConfigFolders(join(home.dir, PHASE_MIRRORS_DIR), (message) => log.warn(message));
   approvals.sweepOrphans(journal.activeJobs());
   // Home ownership excludes the prior daemon's cleanup. Retry its unfinished claims once, before accepting work.
   journal.rearmPruneCleanup();

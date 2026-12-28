@@ -1,5 +1,6 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { errorMessage } from '../../errors';
 import type { Git, GitResult } from '../git';
 import { transportEnv } from '../workspace';
 import { NO_REPLACE } from './protected-paths';
@@ -51,6 +52,10 @@ const configText = (settings: RemoteSettings): string =>
 
 const CONFIG_FILE = '.gitconfig';
 
+const HOME_PREFIX = '.no-config-';
+/** The prefix and the six characters `mkdtemp` adds. */
+const HOME_NAME = /^\.no-config-[A-Za-z0-9]{6}$/;
+
 /**
  * An environment in which git reads no config of the user or the system: a rewrite there (`url.*.insteadOf` to SSH,
  * say) would send the call elsewhere, with the person's own key. The one user config is the file in the temporary
@@ -69,7 +74,7 @@ const noUserConfig = (home: string): Readonly<Record<string, string>> => ({
 export async function withRemote<T>(remote: PhaseRemote, use: (run: RemoteGit) => Promise<T>): Promise<T> {
   const { git, mirrorDir, allowLocalCloneUrls, timeoutMs } = remote;
   const settings = remote.settings ?? await readRemoteSettings(remote);
-  const home = await mkdtemp(join(dirname(mirrorDir), '.no-config-'));
+  const home = await mkdtemp(join(dirname(mirrorDir), HOME_PREFIX));
   try {
     await writeFile(join(home, CONFIG_FILE), configText(settings), { mode: 0o600, flag: 'wx' });
     return await use((args, call = {}) => git.run(args, {
@@ -80,6 +85,28 @@ export async function withRemote<T>(remote: PhaseRemote, use: (run: RemoteGit) =
     }));
   } finally {
     await rm(home, { recursive: true, force: true });
+  }
+}
+
+/**
+ * At daemon start: the temporary HOMEs a killed daemon left beside the mirrors, which may hold a proxy password. No
+ * path to one is stored and every call makes its own, so no job, live ones included, uses one after a restart. Links
+ * are not followed; a failure is a warning.
+ */
+export async function sweepNoConfigFolders(mirrorRoot: string, warn: (message: string) => void): Promise<void> {
+  try {
+    const found = await lstat(mirrorRoot).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (found === null || !found.isDirectory()) return;
+    const entries = await readdir(mirrorRoot, { withFileTypes: true });
+    for (const entry of entries.filter((candidate) => candidate.isDirectory() && HOME_NAME.test(candidate.name))) {
+      await rm(join(mirrorRoot, entry.name), { recursive: true, force: true })
+        .catch((error: unknown) => warn(`a temporary git folder could not be removed: ${errorMessage(error)}`));
+    }
+  } catch (error) {
+    warn(`temporary git folders could not be swept: ${errorMessage(error)}`);
   }
 }
 
