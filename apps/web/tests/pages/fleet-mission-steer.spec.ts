@@ -14,11 +14,11 @@ const mission = (state: string, answer: string | null = null): MissionDetailDto 
 const STOP_BODY = 'A stopped mission cannot be resumed.'
 const t = (key: string): string => (key === 'fleet.missions.steer.stopBody' ? STOP_BODY : key)
 
-function mountSteer(value: MissionDetailDto, options: { requestStatus?: string; pending?: boolean; confirmResult?: boolean; held?: Record<string, { requestId: string; fingerprint: string }> } = {}) {
+function mountSteer(value: MissionDetailDto, options: { requestStatus?: string; pending?: boolean; confirmResult?: boolean; held?: Record<string, { requestId: string; fingerprint: string }>; pauseRequestId?: string; stopRequestId?: string } = {}) {
   const heldMap = shallowRef(new Map<string, { requestId: string; fingerprint: string }>(Object.entries(options.held ?? {})))
-  const pause = jest.fn(async () => options.pending ? { kind: 'pending', request: { id: 'r1' } } : { kind: 'done', value: {} })
+  const pause = jest.fn(async () => options.pending ? { kind: 'pending', request: { id: options.pauseRequestId ?? 'r1' } } : { kind: 'done', value: {} })
   const resume = jest.fn(async () => ({ kind: 'done', value: {} }))
-  const stop = jest.fn(async () => options.pending ? { kind: 'pending', request: { id: 'r1' } } : { kind: 'done', value: {} })
+  const stop = jest.fn(async () => options.pending ? { kind: 'pending', request: { id: options.stopRequestId ?? 'r1' } } : { kind: 'done', value: {} })
   let requestStatus = options.requestStatus ?? 'pending'
   const getRequest = jest.fn(async () => ({ status: requestStatus }))
   const refresh = jest.fn(async () => undefined)
@@ -105,6 +105,18 @@ describe('mission steering / answer behavior', () => {
     await (acceptedStop?.props.onClick as () => Promise<void>)()
     expect(accepted.stop).toHaveBeenCalledWith('m1')
     accepted.mounted.unmount()
+  })
+
+  test('pending pause and pending stop link each of their own requests', async () => {
+    const x = mountSteer(mission('RUNNING'), { pending: true, pauseRequestId: 'r1', stopRequestId: 'r2' })
+    const [pauseButton, stopButton] = x.mounted.find('button')
+    await (pauseButton?.props.onClick as () => Promise<void>)()
+    await (stopButton?.props.onClick as () => Promise<void>)()
+    expect(x.heldMap.value.get('fleet.mission.pause:m1')?.requestId).toBe('r1')
+    expect(x.heldMap.value.get('fleet.mission.stop:m1')?.requestId).toBe('r2')
+    const links = x.mounted.find('a')
+    expect(links.map(link => link.props.href)).toEqual(['/web/approvals?id=r1', '/web/approvals?id=r2'])
+    x.mounted.unmount()
   })
 
   test('AC-1: PENDING mission shows Stop', () => {

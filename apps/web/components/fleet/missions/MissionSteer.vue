@@ -20,16 +20,18 @@ const holdKey = (verb: (typeof VERBS)[number]) => missionSteerHoldKey(props.miss
 const hold = (verb: (typeof VERBS)[number]) => held.held(holdKey(verb))
 const disabled = (verb: (typeof VERBS)[number]) => busy.value || hold(verb) !== null
 /**
- * The request a pending steering write is waiting on, read from the tab's hold. Deriving it from the
- * hold (rather than a ref this component writes once) keeps the link after a remount, when the hold
- * outlives the component and no new write has happened.
+ * The requests pending steering writes are waiting on, read from the tab's holds. Deriving them from
+ * the holds (rather than a ref this component writes once) keeps the links after a remount, when the
+ * holds outlive the component and no new write has happened. A pause and a stop can both be waiting
+ * at once, so every distinct request is listed, not only the first verb's.
  */
-const approval = computed(() => {
+const approvals = computed(() => {
+  const ids: string[] = []
   for (const verb of VERBS) {
     const current = hold(verb)
-    if (current) return current.requestId
+    if (current && !ids.includes(current.requestId)) ids.push(current.requestId)
   }
-  return null
+  return ids
 })
 async function refreshHold(verb: (typeof VERBS)[number]) {
   const current = hold(verb)
@@ -51,4 +53,4 @@ async function run(verb: (typeof VERBS)[number]) {
   finally { await props.refresh(); await refreshHolds(); busy.value = false }
 }
 </script>
-<template><div v-if="canSteer && ['PENDING','RUNNING','PAUSED'].includes(mission.state)" class="flex flex-wrap items-center gap-2"><button v-if="mission.state==='RUNNING'" type="button" :disabled="disabled('pause')" @click="run('pause')">{{ t('fleet.missions.steer.pause') }}</button><button v-if="mission.state==='PAUSED'" type="button" :disabled="disabled('resume')" @click="run('resume')">{{ t('fleet.missions.steer.resume') }}</button><button type="button" :disabled="disabled('stop')" @click="run('stop')">{{ t('fleet.missions.steer.stop') }}</button><span v-if="waiting" class="text-sm text-muted-foreground">{{ t('fleet.missions.steer.answerFirst') }}</span><NuxtLink v-if="approval" class="underline" :to="inboxHref(slug, approval)">{{ t('fleet.missions.detail.openApprovals') }}</NuxtLink></div></template>
+<template><div v-if="canSteer && ['PENDING','RUNNING','PAUSED'].includes(mission.state)" class="flex flex-wrap items-center gap-2"><button v-if="mission.state==='RUNNING'" type="button" :disabled="disabled('pause')" @click="run('pause')">{{ t('fleet.missions.steer.pause') }}</button><button v-if="mission.state==='PAUSED'" type="button" :disabled="disabled('resume')" @click="run('resume')">{{ t('fleet.missions.steer.resume') }}</button><button type="button" :disabled="disabled('stop')" @click="run('stop')">{{ t('fleet.missions.steer.stop') }}</button><span v-if="waiting" class="text-sm text-muted-foreground">{{ t('fleet.missions.steer.answerFirst') }}</span><NuxtLink v-for="requestId in approvals" :key="requestId" class="underline" :to="inboxHref(slug, requestId)">{{ t('fleet.missions.detail.openApprovals') }}</NuxtLink></div></template>
