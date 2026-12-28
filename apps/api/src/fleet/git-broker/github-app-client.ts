@@ -109,8 +109,9 @@ export class GitHubAppClient {
   }
 
   /**
-   * Missions: a PHASE job's push token — contents write and metadata read, nothing else. It cannot touch pull
-   * requests: merging a mission's checkpoint uses `mintMergeToken`, which only the API holds.
+   * Missions: a PHASE job's push token — contents write and metadata read, nothing else. It cannot open or edit a
+   * pull request, but GitHub lists the merge call under contents write, so its holder can merge one that the default
+   * branch's rules let through. The runner therefore asks for it only after the repository's code has ended.
    */
   async mintPushToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }> {
     return this.mintScopedToken(installationId, repoName, { contents: 'write', metadata: 'read' });
@@ -119,8 +120,8 @@ export class GitHubAppClient {
   /**
    * Missions: the merge token of a checkpoint — contents write, pull_requests write and metadata read, and nothing
    * else (no checks, statuses, actions or admin). GitHub lists `PUT /repos/{owner}/{repo}/pulls/{n}/merge` under
-   * pull_requests write, and the merge commit writes contents. Only `MissionMergeService` mints it, and the token
-   * never leaves the API: it is not a credential the runner can ask for.
+   * contents write. Only `MissionMergeService` mints it, and the token never leaves the API: it is not a credential
+   * the runner can ask for.
    */
   async mintMergeToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }> {
     return this.mintScopedToken(installationId, repoName, { contents: 'write', pull_requests: 'write', metadata: 'read' });
