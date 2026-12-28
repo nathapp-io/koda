@@ -3,7 +3,7 @@
   "feature": "missions-checkpoint",
   "branchName": "feat/missions-checkpoint",
   "createdAt": "2026-12-28T07:06:15.496Z",
-  "updatedAt": "2026-12-28T08:19:38.885Z",
+  "updatedAt": "2026-12-28T08:33:36.961Z",
   "userStories": [
     {
       "id": "US-001",
@@ -720,14 +720,20 @@
         "US-001",
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
@@ -786,7 +792,8 @@
         },
         "costUsd": 0.000026145,
         "decidedAt": "2026-12-28T07:16:01.310Z"
-      }
+      },
+      "storyGitRef": "1edac3c274351c68b6fb050bdf78338f5e703008"
     },
     {
       "id": "US-009",
