@@ -3,6 +3,7 @@ import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-d
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { Prisma } from '../../generated/prisma/client';
+import type { MissionNotice } from '../../notifications/fleet/fleet-notification-events';
 import { PermissionService } from '../../permissions/permission.service';
 import { FleetActivityService } from '../activity/fleet-activity.service';
 import { BudgetPausedException } from '../budgets/budget.exceptions';
@@ -19,6 +20,7 @@ import {
 import { nextStep } from './mission-rules';
 import { budgetRefusal } from './budget-refusal';
 import { MissionCheckpointService } from './mission-checkpoint.service';
+import { MissionNotices } from './mission-notices';
 import { phaseEnding } from './phase-ending';
 import { agentLine } from './phase-report';
 import { composePhaseTask } from './phase-task';
@@ -33,8 +35,33 @@ const CREATOR_LOST: MissionStop = { reason: 'creator_lost_access', detail: 'miss
 const NEVER_RAN: PhaseResult = {
   outcome: 'failed', status: null, summary: null, unverified: [], progressed: false, headSha: null,
 };
+/** The share of the cap at which a mission tells its people what it has spent. */
+const BUDGET_WARN_SHARE = new Prisma.Decimal('0.8');
+/** The texts of the items a phase stored are one line of the notice. */
+const ITEMS_TEXT_MAX_CHARS = 500;
 
 const capReached = (mission: MissionRecord): boolean => Number(mission.spentUsd) >= Number(mission.costCapUsd);
+
+/**
+ * Whether the spend just stored is the first at or above 80% of the cap and still below it. Compared as decimals: a
+ * floating-point product misses the boundary (`2.4` of `3` is not `2.4000000000000004`).
+ */
+function reachedBudgetWarn(before: string, after: string, cap: string): boolean {
+  const capUsd = new Prisma.Decimal(cap);
+  const threshold = capUsd.times(BUDGET_WARN_SHARE);
+  return new Prisma.Decimal(before).lt(threshold) && new Prisma.Decimal(after).gte(threshold)
+    && new Prisma.Decimal(after).lt(capUsd);
+}
+
+/**
+ * The notice of a state koda's own step gave the mission. A pause with no `stop` is a person's cancel of a phase job;
+ * a pause, a resume or a stop a person asked for through a route writes the row itself and never comes here.
+ */
+function noticeOf(to: MissionState, stop?: MissionStop): MissionNotice | null {
+  if (to === 'PAUSED') return stop ? { kind: 'paused', reason: stop.reason, detail: stop.detail ?? null } : null;
+  if (to === 'STOPPED') return { kind: 'stopped', reason: stop?.reason ?? null, detail: stop?.detail ?? null };
+  return to === 'COMPLETED' ? { kind: 'completed' } : null;
+}
 
 /** `waiting`: a phase is claimed and was tried less than a minute ago. */
 export type AdvanceOutcome = 'done' | 'waiting';
@@ -60,6 +87,7 @@ export class MissionAdvanceService {
     private readonly activity: FleetActivityService,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly checkpoints: MissionCheckpointService,
+    private readonly notices: MissionNotices,
   ) {}
 
   async advance(missionId: string, now: Date): Promise<AdvanceOutcome> {
@@ -291,23 +319,33 @@ export class MissionAdvanceService {
       if (!mission || !phase || phase.outcome !== null) return;
       const { result, items, effect } = phaseEnding(phase, job);
       if (!(await this.missions.finishPhase(phase.id, result))) return;
-      await this.addNewItems(missionId, items);
+      const stored = await this.addNewItems(missionId, items);
       // An answer is delivered when the work of a phase that was given it was pushed.
       const pushed = result.outcome === 'green' || result.outcome === 'red';
       if (pushed && phase.givenItemIds.length > 0) await this.missions.markDelivered(phase.givenItemIds, phase.number);
       await this.note(mission, `phase ${phase.number} ${result.outcome}`, 'mission.phase_finished', {
         phase: phase.number, attempt: phase.attempt, outcome: result.outcome, jobId: job.id,
       });
-      if (effect?.kind === 'gates_unavailable' && (mission.state === 'RUNNING' || mission.state === 'PAUSED')) {
-        await this.end(mission, 'STOPPED', { reason: 'gates_unavailable', detail: effect.detail });
+      const gatesDetail = effect?.kind === 'gates_unavailable' ? effect.detail : null;
+      const live = mission.state === 'RUNNING' || mission.state === 'PAUSED';
+      const stopsHere = gatesDetail !== null && live;
+      // The items are asked before the state this pass gives the mission, so both notices of the pass are sent.
+      if (stored.length > 0 && live && !stopsHere) {
+        await this.notices.record(mission, {
+          kind: 'items', count: stored.length,
+          text: agentLine(stored.map((item) => item.text).join(' '), ITEMS_TEXT_MAX_CHARS),
+        });
+      }
+      if (stopsHere && gatesDetail !== null) {
+        await this.end(mission, 'STOPPED', { reason: 'gates_unavailable', detail: gatesDetail });
       }
       if (effect?.kind === 'pause' && mission.state === 'RUNNING') await this.end(mission, 'PAUSED');
     });
   }
 
-  /** A question that is already open, from an earlier attempt for one, is not asked twice. */
-  private async addNewItems(missionId: string, items: readonly NewMissionItem[]): Promise<void> {
-    if (items.length === 0) return;
+  /** A question that is already open, from an earlier attempt for one, is not asked twice. Answers the items it stored. */
+  private async addNewItems(missionId: string, items: readonly NewMissionItem[]): Promise<NewMissionItem[]> {
+    if (items.length === 0) return [];
     const open = new Set((await this.missions.items(missionId))
       .filter((item) => item.kind === 'question' && item.answer === null)
       .map((item) => item.text));
@@ -318,6 +356,7 @@ export class MissionAdvanceService {
       return true;
     });
     if (fresh.length > 0) await this.missions.addItems(fresh);
+    return fresh;
   }
 
   /** The mission under its lock, its spend brought up to what its jobs have cost by now (a late ingest raises one). */
@@ -327,6 +366,15 @@ export class MissionAdvanceService {
     const spentUsd = await this.missions.sumCost(missionId);
     if (spentUsd === mission.spentUsd) return mission;
     await bookkeeping('fleet.mission-bookkeeping', () => this.missions.setSpent(missionId, spentUsd));
+    const running = mission.state === 'RUNNING' || mission.state === 'PAUSED';
+    if (running && reachedBudgetWarn(mission.spentUsd, spentUsd, mission.costCapUsd)) {
+      // The outbox write is counted by the audit guard, so the entry of this step is written beside it.
+      await this.notices.record(mission, { kind: 'budget', spentUsd, costCapUsd: mission.costCapUsd });
+      await this.audit.record({
+        key: 'system.mission.advance', resourceType: 'mission', resourceId: mission.id, projectId: mission.projectId,
+        summary: 'mission reached 80% of its budget',
+      });
+    }
     return { ...mission, spentUsd };
   }
 
@@ -338,11 +386,13 @@ export class MissionAdvanceService {
     return access.exists && !access.disabled && keys.has(CREATOR_KEY);
   }
 
-  /** Moves a locked mission out of its state, with its audit and activity entries. */
+  /** Moves a locked mission out of its state, with its audit, activity and notice entries. */
   private async end(mission: MissionRecord, to: MissionState, stop?: MissionStop): Promise<void> {
     if (!(await this.missions.setState(mission.id, [mission.state], to, stop))) return;
     const verb = to.toLowerCase();
     await this.note(mission, `mission ${verb}`, `mission.${verb}`, { state: to, ...(stop ? { stopReason: stop.reason } : {}) });
+    const notice = noticeOf(to, stop);
+    if (notice) await this.notices.record(mission, notice);
   }
 
   private async note(mission: MissionRecord, summary: string, action: string, payload: Record<string, unknown>): Promise<void> {
