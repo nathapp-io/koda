@@ -3,19 +3,24 @@
 A mission takes a repository, a plan file and a budget, and builds the plan phase after phase on the branch
 `mission/<name>`. You approve it once. Each phase is one job with a fresh agent session on a runner: the agent takes
 the next small step of the plan and commits it, the runner runs the repository's gates and pushes the branch. Then the
-next phase starts from what was pushed.
+next phase starts from what was pushed. At [checkpoints](#checkpoints) koda opens a pull request, has a second model
+review it and reads its CI. The mission is complete only after a clean checkpoint.
 
 ## What this version does not do
 
-- **No pull request.** When you are ready, you open it yourself from `mission/<name>`.
-- **No review and no merge.** koda never writes to the default branch. A person reads the changes and merges them.
+- **No merge.** koda opens the pull request but never writes to the default branch. A person reads the changes and
+  merges them.
+- **No comments on the pull request.** The findings of a review are in `koda fleet mission show`, not on GitHub.
 - **No web page and no notification.** You follow a mission with the CLI. Only the approval is also on the web.
 - GitLab repositories, two live missions on one repository, and external agents (`acp:` models) are refused.
 
 ## Requirements
 
 - A **GitHub** repository registered in koda, with the GitHub App installed. The plan file must be on its default
-  branch.
+  branch. For checkpoints the App needs contents and pull requests (write), and checks, commit statuses and actions
+  (read).
+- **CI that runs on pull requests**, strongly advised. Without it a checkpoint waits 30 minutes for CI to appear, then
+  goes on with the review alone.
 - **Gates configured in the repository** (the quality commands of its nax config). Check that `nax gates run` passes on
   a clean checkout. Without gates the first phase stops the mission, after its commits are pushed unchecked.
 - A **protected default branch**, strongly advised. koda pushes only the mission branch, but the protection is what
@@ -24,10 +29,15 @@ next phase starts from what was pushed.
   process listing (`ps` and `lsof` on macOS, `ps` and `/proc` on Linux). Such a runner reports the `missions`
   capability, and only such a runner gets a phase. The capability does not include the sandbox: a runner whose sandbox
   does not work can still be given a phase. It refuses it before the agent starts (`capability mismatch: sandbox`).
-- A model that nax on that runner can use, written as `provider/model`.
+- Two models that nax on that runner can use: one builds, the other reviews. Write them as `provider/model`. They must
+  differ: `openai/x` and `openai/x[high]` count as one model.
 
-Upgrade the **API first** (this release adds database migrations), then the runners. An older runner never gets a
-phase; the job waits with the misfit `missions`.
+Upgrade the **API first** (this release adds database migrations), then the runners and the CLI. A runner without
+missions never gets a phase, and a v0.6.0 runner gets phases but no reviews: the job waits with the misfit `missions`.
+A v0.6.0 CLI cannot start a mission on a newer API, because it does not send a review model.
+
+A mission created before the upgrade has no review model. It goes on without checkpoints, and you open its pull request
+yourself.
 
 ## Write a plan that works
 
@@ -53,13 +63,15 @@ diff like the rest.
 
 ```bash
 koda fleet mission start --repo acme/app --name search --plan docs/PLAN.md \
-  --model <provider/model> --max-cost 10 --max-phases 20 --protect 'deploy/**'
+  --model <provider/model> --review-model <other-provider/model> --max-cost 10 --max-phases 20 --protect 'deploy/**'
 ```
 
 | Option | Meaning |
 |---|---|
 | `--name` | lower-case letters, digits and `-`, at most 48; a repository cannot use a name twice |
-| `--max-cost` | cap of the whole mission in USD, at most 1000 |
+| `--model` | builds the phases |
+| `--review-model` | reviews the checkpoints; required, and not the same model as `--model` |
+| `--max-cost` | cap of the whole mission in USD, reviews included, at most 1000 |
 | `--max-phases` | 1-200, default 50 |
 | `--phase-minutes` | time limit of one phase's agent, 5-240, default 60 |
 | `--protect` | one more protected pattern; repeat it for each |
@@ -76,7 +88,7 @@ Whoever started the mission must keep that right while it runs.
 
 ```bash
 koda fleet mission list
-koda fleet mission show <id>        # state, stop reason, spend, phases, open questions, what is unverified
+koda fleet mission show <id>        # state, stop reason, spend, phases, checkpoints, open questions, what is unverified
 koda fleet mission pause <id>
 koda fleet mission resume <id>
 koda fleet mission stop <id>
@@ -111,14 +123,77 @@ next phase that starts gets the answer. A "needs a person" item can be answered 
 - when a green phase reports `blocked` while a question is open (reason `waiting_for_answers`). Answer **every** open
   question, then `resume`: the next phase gets the answers. A resume with a question still open pauses again. When
   a stop rule below also applies (the cap, the last allowed phase, three phases without progress), the mission stops.
+- when a checkpoint fails (reason `checkpoint_failed`). See [when a checkpoint fails](#when-a-checkpoint-fails).
 
 Nothing resumes by itself, and no notification is sent, so look at `list` now and then. A paused mission still holds its
 repository: no other mission can start there until it is resumed and ends, or is stopped.
 
-**Stop** is for good. It cancels the running job. A push that already arrived stays on the branch.
+**Stop** is for good. It cancels the running job. A push that already arrived stays on the branch, and an open pull
+request stays open.
 
-**After a stop** there is no resume. Open a pull request for the mission branch and merge what you want to keep, then
-start a new mission with a **new name**: it starts from the default branch, with a new ledger.
+**After a stop** there is no resume. Take the mission's pull request, or open one when no checkpoint has done so, and
+merge what you want to keep. Then start a new mission with a **new name**: it starts from the default branch, with a new
+ledger.
+
+## Checkpoints
+
+A checkpoint is due after a green phase, when one of these holds:
+
+- the phase reported the plan complete;
+- five phases have been green since the last checkpoint;
+- the last checkpoint had findings to fix, so the fix is reviewed at once (not when the phase reported `blocked`
+  without progress).
+
+No phase runs during a checkpoint. koda does this:
+
+1. **Pull request.** It finds the open pull request from `mission/<name>` to the default branch, or opens one. It is
+   not a draft. When the branch holds nothing new, the checkpoint is `clean` with the detail `nothing to review`.
+2. **What can weaken a check.** koda lists deleted or skipped tests, files with fewer tests, and changes to check
+   settings (`.nax/`, `package.json`, linter and test configuration, `AGENTS.md` and the like). It also compares the
+   [protected paths](#protected-paths) on GitHub's own copy.
+3. **Review.** A job with the review model reads the whole difference from the default branch, the plan and the
+   mission's notes. It must rule on every listed change: justified, or weakening. It cannot change or push anything, and has 30
+   minutes. A review that fails or cannot be read is tried once more.
+4. **CI.** koda reads the checks and commit statuses of the reviewed commit, at most once a minute, until they settle.
+
+The checkpoint then ends as:
+
+| Outcome | When | What happens |
+|---|---|---|
+| `clean` | no blocker and no major finding | the mission goes on, or completes when the plan is done |
+| `findings` | at least one blocker or major finding | the next phases get the findings, to resolve before other work of the plan |
+| `failed` | koda could not finish the checkpoint | the mission pauses |
+
+A weakened check and red CI are major findings. A changed protected file is a blocker. Minor findings alone leave a
+checkpoint `clean`, and are then only shown. Three checkpoints in a row with findings stop the mission.
+
+`koda fleet mission show <id>` prints one line per checkpoint, with its findings below it (example):
+
+```
+Checkpoints
+  1  phase 5  findings  review done  CI red  https://github.com/acme/app/pull/12
+      major (review): src/search.ts: an empty query returns every row
+      major (ci): CI failed: test
+```
+
+`CI none` means that no CI was found for the commit. GitHub also runs no pull request workflow while the pull request
+has merge conflicts, so look at the pull request before you trust a `clean` checkpoint with `CI none`.
+
+### When a checkpoint fails
+
+The mission pauses with the reason `checkpoint_failed`, and `show` prints the detail. Fix the cause, then
+`koda fleet mission resume <id>`: a new checkpoint starts for the same phase.
+
+| Detail | Meaning | What to do |
+|---|---|---|
+| `pull request refused` | GitHub did not let koda open the pull request | open it yourself from the mission branch to the default branch; koda uses it |
+| `pull request does not follow the branch` | ten minutes after the push the pull request still had an older commit | look at the pull request and GitHub's status |
+| `review cancelled` | a person cancelled the review job | resume when you want the review |
+| `review job failed`, `review unreadable` | the second attempt failed too, or gave no usable verdict | `koda fleet job list --feature mission-<name>`, then `koda fleet job show <jobId>`. The review model of a mission cannot be changed |
+| `ci did not finish` | CI was still running two hours after koda first looked | look at the CI run; resume when it can finish |
+| `forge: app_permissions_insufficient`, `forge: app_not_installed`, `forge: repo_not_found` | koda's GitHub App cannot reach the repository, or lacks a permission | correct the App's installation or permissions |
+
+A review job cannot be requeued by hand: resume the mission instead.
 
 ## Protected paths
 
@@ -151,14 +226,18 @@ that other people merged in are not the agent's). Otherwise it is a violation, a
 On a violation the gates do not run and **nothing of the phase is pushed**. `show` lists a "needs a person" item with
 the paths and the diff. If the change is wanted, make it yourself on the default branch.
 
+A checkpoint checks the same paths again on GitHub's own copy, which also catches a change that did not come from a
+phase. A difference is a blocker for the next phase.
+
 ## Why a mission stops
 
 | Reason | When | What to do |
 |---|---|---|
-| `plan_complete` | a phase reports the plan done and its gates are green (state `COMPLETED`) | open the pull request, read it, merge it |
-| `budget` | the spend reached the cap | keep what was built; for the rest, start a new mission with its own cap |
+| `plan_complete` | a phase reports the plan done, its gates are green and its checkpoint is clean (state `COMPLETED`) | read the pull request, merge it |
+| `budget` | the spend reached the cap. A finished plan whose review can no longer be paid for stops here too, and does not complete | keep what was built; for the rest, start a new mission with its own cap |
 | `max_phases` | the last allowed phase has ended | check the plan and the size of its steps; start a new mission for the rest |
 | `red_phases` | three red phases in a row | look at the gates on the branch and fix the code or the gates. A new mission starts from the default branch, so get the fix, and the work worth keeping, there first |
+| `review_rounds` | three checkpoints in a row ended with findings | read the findings with `show`; fix them yourself on the pull request, or make the plan more concrete and start a new mission |
 | `no_progress` | three phases in a row changed nothing outside `docs/mission/<name>/`, gave no readable report, or were dropped for protected paths | read their summaries and items; make the plan more concrete, or do the protected change yourself |
 | `gates_unavailable` | the runner could not run the gates (none configured, nax could not answer, timeout); the phase's commits are pushed, never checked | read the detail; check those commits; make `nax gates run` work on a clean checkout |
 | `phase_failed` | a phase job and its one retry failed | `koda fleet job list --feature mission-<name>`, then `koda fleet job show <jobId>` for the reason |
@@ -170,9 +249,10 @@ the paths and the diff. If the change is wanted, make it yourself on the default
 ## Costs
 
 The cap is checked **between phases**. A running phase is not cut off by it, so one phase can take the spend past the
-cap; `--phase-minutes` bounds how much. A model for which nax knows no price reports no cost, and such a mission never
-reaches its cap: `--max-phases` is then the only fixed limit. Retries do not count against it, and the rules for red
-phases and no progress still apply.
+cap; `--phase-minutes` bounds how much. Reviews count too, so leave room for them: at least one for every five phases,
+one after each fix and one at the end. No review starts once the cap is reached. A model for which nax knows no price
+reports no cost, and such a mission never reaches its cap: `--max-phases` is then the only fixed limit. Retries do not
+count against it, and the rules for red phases and no progress still apply.
 
 ## Security
 
@@ -187,8 +267,13 @@ phases and no progress still apply.
   again, so a gate that changed them could route that one push, with its token, through a proxy of its choice.
 - The gates do not receive the job's variables. The agent's commands do, as in a run.
 - The **mission branch is not protected**. The agent can write code that does harm when run, or tests that prove
-  nothing. Read the changes before you merge. CI that runs on pushes to any branch runs this code as it arrives.
-- A repository's `.claude` agents, hooks, plugins and MCP servers are **ignored** in phases.
+  nothing. Read the changes before you merge. CI that runs on pushes to any branch, or on pull requests, runs this code
+  as it arrives.
+- **A clean checkpoint is not an approval.** The reviewer is a model that reads text written by another model. It can
+  miss things, and the code can try to mislead it. It lowers the risk; it does not replace your own reading.
+- The branch cannot choose its reviewer: the runner brings the review agent, and leaves out the repository's nax rules
+  and its `AGENTS.md`, `AGENTS.override.md` and `CLAUDE.md` files. The reviewer still sees changes to them in the diff.
+- A repository's `.claude` agents, hooks, plugins and MCP servers are **ignored** in phases and reviews.
 
 ## Limits
 
