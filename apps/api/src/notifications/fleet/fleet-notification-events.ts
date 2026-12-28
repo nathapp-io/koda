@@ -175,14 +175,16 @@ export function parseMissionNoticePayload(raw: unknown): FleetMissionNoticePaylo
       if (typeof notice.count !== 'number' || !Number.isInteger(notice.count) || typeof notice.text !== 'string') return null;
       valid = { kind: 'items', count: notice.count, text: notice.text }; break;
     case 'paused': case 'stopped':
-      if ((notice.reason !== null && typeof notice.reason !== 'string') || (notice.detail !== null && typeof notice.detail !== 'string')) return null;
+      if (!Object.prototype.hasOwnProperty.call(notice, 'reason') || !Object.prototype.hasOwnProperty.call(notice, 'detail')
+        || (notice.reason !== null && typeof notice.reason !== 'string') || (notice.detail !== null && typeof notice.detail !== 'string')) return null;
       valid = { kind: notice.kind, reason: typeof notice.reason === 'string' ? notice.reason : null, detail: typeof notice.detail === 'string' ? notice.detail : null }; break;
     case 'completed': valid = { kind: 'completed' }; break;
     case 'merged':
       if (typeof notice.prNumber !== 'number' || !Number.isInteger(notice.prNumber)) return null;
       valid = { kind: 'merged', prNumber: notice.prNumber }; break;
     case 'to_merge':
-      if (typeof notice.prNumber !== 'number' || !Number.isInteger(notice.prNumber) || (notice.reason !== null && typeof notice.reason !== 'string')) return null;
+      if (typeof notice.prNumber !== 'number' || !Number.isInteger(notice.prNumber) || !Object.prototype.hasOwnProperty.call(notice, 'reason')
+        || (notice.reason !== null && typeof notice.reason !== 'string')) return null;
       valid = { kind: 'to_merge', prNumber: notice.prNumber, reason: typeof notice.reason === 'string' ? notice.reason : null }; break;
     case 'budget':
       if (typeof notice.spentUsd !== 'string' || typeof notice.costCapUsd !== 'string') return null;

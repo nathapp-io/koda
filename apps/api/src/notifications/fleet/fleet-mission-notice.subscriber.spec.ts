@@ -19,6 +19,16 @@ describe('mission notice contract', () => {
   it('AC-1: parses each valid notice kind', () => {
     for (const notice of notices) expect(parseMissionNoticePayload(payload(notice))).toEqual(payload(notice));
   });
+  it('AC-2: rejects missing nullable reason and detail fields', () => {
+    expect(parseMissionNoticePayload(payload({ kind: 'paused', detail: 'detail' } as never))).toBeNull();
+    expect(parseMissionNoticePayload(payload({ kind: 'paused', reason: 'reason' } as never))).toBeNull();
+    expect(parseMissionNoticePayload(payload({ kind: 'stopped', detail: 'detail' } as never))).toBeNull();
+    expect(parseMissionNoticePayload(payload({ kind: 'stopped', reason: 'reason' } as never))).toBeNull();
+    expect(parseMissionNoticePayload(payload({ kind: 'to_merge', prNumber: 7 } as never))).toBeNull();
+    const inheritedPause = Object.assign(Object.create({ reason: 'reason', detail: 'detail' }) as object, { kind: 'paused' });
+    expect(parseMissionNoticePayload(payload(inheritedPause as never))).toBeNull();
+  });
+
   it('AC-2: rejects unknown kinds and malformed required fields', () => {
     expect(parseMissionNoticePayload(payload({ kind: 'other' } as never))).toBeNull();
     const { noticeId: _, ...missing } = payload(notices[0]);
