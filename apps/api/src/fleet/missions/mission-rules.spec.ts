@@ -89,6 +89,7 @@ describe('nextStep', () => {
   it('AC-2: waits until five green phases before checkpoint', () => {
     const history = phases('green', 'green', 'green', 'green');
     expect(nextStep(reviewedMission, history, 0, [])).toEqual(next(5));
+    expect(nextStep(reviewedMission, [...history, phase(5, 'green')], 0, [])).toEqual({ do: 'checkpoint', number: 1, phaseNumber: 5 });
   });
 
   it('AC-3: checkpoints a green plan-complete phase', () => {
@@ -96,11 +97,15 @@ describe('nextStep', () => {
   });
 
   it('AC-4: completes plan-complete phase covered by clean checkpoint', () => {
-    expect(nextStep(reviewedMission, [phase(1, 'green', { status: 'plan_complete' })], 0, [checkpoint(1, 1, 'clean')])).toEqual({ do: 'complete' });
+    const complete = [phase(1, 'green', { status: 'plan_complete' })];
+    expect(nextStep(reviewedMission, complete, 0, [checkpoint(1, 1, 'clean')])).toEqual({ do: 'complete' });
+    expect(nextStep(reviewedMission, complete, 0, [])).toEqual({ do: 'checkpoint', number: 1, phaseNumber: 1 });
   });
 
   it('AC-5: old mission completes without review model', () => {
-    expect(nextStep(mission, [phase(1, 'green', { status: 'plan_complete' })], 0, [])).toEqual({ do: 'complete' });
+    const complete = [phase(1, 'green', { status: 'plan_complete' })];
+    expect(nextStep(mission, complete, 0, [])).toEqual({ do: 'complete' });
+    expect(nextStep(reviewedMission, complete, 0, [])).toEqual({ do: 'checkpoint', number: 1, phaseNumber: 1 });
   });
 
   it('AC-6: budget takes precedence over an unpaid checkpoint', () => {
@@ -112,11 +117,17 @@ describe('nextStep', () => {
   });
 
   it('AC-8: red phase after findings proceeds to next phase', () => {
-    expect(nextStep(reviewedMission, [phase(1, 'green'), phase(2, 'red')], 0, [checkpoint(1, 1, 'findings')])).toEqual(next(3));
+    const findings = [checkpoint(1, 1, 'findings')];
+    expect(nextStep(reviewedMission, [phase(1, 'green'), phase(2, 'red')], 0, findings)).toEqual(next(3));
+    expect(nextStep(reviewedMission, [phase(1, 'green'), phase(2, 'red'), phase(3, 'green')], 0, findings))
+      .toEqual({ do: 'checkpoint', number: 2, phaseNumber: 3 });
   });
 
   it('AC-9: blocked green phase after findings pauses for answers', () => {
-    expect(nextStep(reviewedMission, [phase(1, 'green'), phase(2, 'green', { status: 'blocked', progressed: false })], 1, [checkpoint(1, 1, 'findings')])).toEqual(pause('waiting_for_answers'));
+    const findings = [checkpoint(1, 1, 'findings')];
+    expect(nextStep(reviewedMission, [phase(1, 'green'), phase(2, 'green', { status: 'blocked', progressed: false })], 1, findings)).toEqual(pause('waiting_for_answers'));
+    expect(nextStep(reviewedMission, [phase(1, 'green'), phase(2, 'green', { status: 'blocked', progressed: true })], 0, findings))
+      .toEqual({ do: 'checkpoint', number: 2, phaseNumber: 2 });
   });
 
   it('AC-10: stops after three consecutive findings checkpoints', () => {
@@ -124,7 +135,11 @@ describe('nextStep', () => {
   });
 
   it('AC-11: clean checkpoint covering last phase suppresses another review', () => {
-    expect(nextStep(reviewedMission, [phase(1, 'green'), phase(2, 'green')], 0, [checkpoint(1, 1, 'findings'), checkpoint(2, 2, 'clean'), checkpoint(3, 2, 'findings')])).toEqual(next(3));
+    const history = [phase(1, 'green'), phase(2, 'green')];
+    expect(nextStep(reviewedMission, history, 0, [checkpoint(1, 1, 'findings')]))
+      .toEqual({ do: 'checkpoint', number: 2, phaseNumber: 2 });
+    expect(nextStep(reviewedMission, history, 0, [checkpoint(1, 1, 'findings'), checkpoint(2, 2, 'clean')])).toEqual(next(3));
+    expect(nextStep(reviewedMission, history, 0, [checkpoint(1, 1, 'findings'), checkpoint(2, 2, 'clean'), checkpoint(3, 2, 'findings')])).toEqual(next(3));
   });
 
   it('AC-12: failed checkpoint is retried for the same phase with next number', () => {
