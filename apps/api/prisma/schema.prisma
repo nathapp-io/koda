@@ -1555,6 +1555,7 @@ model FleetJob {
   @@index([threadId])
   @@index([flowId, queuedAt])
   @@index([flowId, flowFeatureId, queuedAt]) // US-001: a flow's jobs are read per feature
+  @@index([missionId]) // missions: the engine sums and lists a mission's jobs on every tick
 }
 
 /// Fleet S5b §1 (US-002): the hash-only audit of one koda tool call a THREAD session made. The input is never stored,
