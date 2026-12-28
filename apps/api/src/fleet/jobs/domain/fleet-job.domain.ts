@@ -157,6 +157,11 @@ export class DuplicatePhaseJobError extends ConflictAppException {
   }
 }
 
+/** Missions: one review key may be dispatched only once, including after its job ends. */
+export class DuplicateMissionReviewError extends ConflictAppException {
+  constructor() { super({}, 'fleet.missionReviewExists'); }
+}
+
 /** S1b §1.2: one PRD user story as the runner reported it. */
 export interface FleetJobStory {
   id: string;
@@ -285,6 +290,7 @@ export interface FleetJobRecord {
   /** Missions: the mission and phase row a PHASE job was dispatched for; a phase has one job. */
   missionId?: string | null;
   missionPhaseId?: string | null;
+  missionReviewKey?: string | null;
   /**
    * US-003: the record of the chat run a handoff RUN took over. It is sent with the ASSIGN, so the
    * runner can restore it; null for every other job.
@@ -346,6 +352,7 @@ export interface NewFleetJob {
   phaseInput?: PhaseAssign | null;
   missionId?: string | null;
   missionPhaseId?: string | null;
+  missionReviewKey?: string | null;
   /** US-003: a handoff RUN job's record, written with the job and sent with the ASSIGN. */
   handoff?: HandoffRecordFile[] | null;
   /** US-004: a flow step's job carries the flow and its step from the insert, so a tick after a crash still sees it. */
@@ -550,6 +557,7 @@ export interface IFleetJobRepository {
   findActiveJobId(repoId: string, feature: string): Promise<string | null>;
   /** Missions: whether the phase already has its job. */
   hasPhaseJob(missionPhaseId: string): Promise<boolean>;
+  hasMissionReviewJob(key: string): Promise<boolean>;
   /** Oldest REVIEW job for this PR feature created within the inclusive claim-dispatch window. */
   findReviewJobIdBetween(repoId: string, prNumber: number, from: Date, to: Date): Promise<string | null>;
   /** Lock a thread row and return whether it has no active jobs; call inside the dispatch transaction. */

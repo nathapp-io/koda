@@ -13,6 +13,8 @@ export const PLAN_PATH_MAX_CHARS = 512;
 export const ANSWER_MAX_CHARS = 4_000;
 /** Native agents only (missions design). */
 const EXTERNAL_MODEL_PREFIX = 'acp:';
+/** The option part of a model name: `openai/x` and `openai/x[high]` are one model. */
+const MODEL_OPTION_RE = /\[[^[\]]*\]$/;
 
 /** What a caller sends to start a mission. */
 export interface StartMissionInput {
@@ -20,6 +22,7 @@ export interface StartMissionInput {
   name: string;
   planPath: string;
   model: string;
+  reviewModel: string;
   costCapUsd: number | string;
   maxPhases?: number;
   minutesPerPhase?: number;
@@ -32,6 +35,7 @@ export interface NormalizedMissionInput {
   branch: string;
   planPath: string;
   model: string;
+  reviewModel: string;
   costCapUsd: string;
   maxPhases: number;
   phaseTimeoutSec: number;
@@ -48,10 +52,27 @@ function wholeWithin(value: number | undefined, bounds: { min: number; max: numb
   return value;
 }
 
-function checkModel(model: string): string {
-  if (model.length === 0 || model.length > AGENT_MODEL_MAX_LENGTH || /\s/.test(model) || hasControlCharacter(model)) fail('model');
-  if (model.startsWith('-') || model.startsWith(EXTERNAL_MODEL_PREFIX)) fail('model');
+/** A native model name, refused with `reason`: the model of the phases and the review model share the rule. */
+function checkModel(model: string, reason: string): string {
+  if (typeof model !== 'string' || model.length === 0 || model.length > AGENT_MODEL_MAX_LENGTH || /\s/.test(model)
+    || hasControlCharacter(model)) fail(reason);
+  if (model.startsWith('-') || model.startsWith(EXTERNAL_MODEL_PREFIX)) fail(reason);
   return model;
+}
+
+function withoutOption(model: string): string {
+  return model.replace(MODEL_OPTION_RE, '');
+}
+
+/**
+ * The review comes from a model of its own: it names a provider with a `/` (a bare runner alias would hide which
+ * model it is), and it is not the model of the phases, the option part aside.
+ */
+function checkReviewModel(reviewModel: string, model: string): string {
+  checkModel(reviewModel, 'reviewModel');
+  if (!reviewModel.includes('/')) fail('reviewModel');
+  if (withoutOption(reviewModel) === withoutOption(model)) fail('reviewModel');
+  return reviewModel;
 }
 
 function extraPaths(paths: readonly string[]): readonly string[] {
@@ -73,12 +94,14 @@ export function normalizeMissionInput(input: StartMissionInput): NormalizedMissi
   if (!MISSION_NAME_RE.test(input.name)) fail('name');
   if (!isValidCostCapUsd(input.costCapUsd)) fail('costCapUsd');
   const protectedPaths = mergeProtectedPaths(extraPaths(input.protectedPaths ?? []));
+  const model = checkModel(input.model, 'model');
   return {
     repoId: input.repoId,
     name: input.name,
     branch: `mission/${input.name}`,
     planPath: checkPlanPath(input.planPath, protectedPaths),
-    model: checkModel(input.model),
+    model,
+    reviewModel: checkReviewModel(input.reviewModel, model),
     costCapUsd: Number(input.costCapUsd).toFixed(4),
     maxPhases: wholeWithin(input.maxPhases, MISSION_MAX_PHASES, 'maxPhases'),
     phaseTimeoutSec: wholeWithin(input.minutesPerPhase, MISSION_PHASE_MINUTES, 'minutesPerPhase') * 60,

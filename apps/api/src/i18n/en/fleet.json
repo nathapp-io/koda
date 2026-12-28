@@ -85,6 +85,8 @@
   "configRequeue": { "409": "This config edit failed with {outcome}; reopen the edits instead of requeueing" },
   "phaseJobExists": { "409": "This mission phase already has a job" },
   "phaseRequeue": { "409": "A mission phase cannot be requeued; the mission starts the next attempt itself" },
+  "missionReviewExists": { "409": "This mission review key has already been used" },
+  "missionReviewRequeue": { "409": "A mission review cannot be requeued; the mission engine starts another review" },
   "dispatch": { "422": "The pinned runner can never run this job: {reason}" },
   "dispatchOpenPr": { "409": "Ticket(s) already have an open pull request: {refs}" },
   "dispatchInput": { "-2": "Invalid dispatch: {reason}" },

@@ -37,6 +37,7 @@ import { PUSH_ATTEMPTED_FILE, pushJudgedPhase, type JudgedCommits, type PhasePus
 import { readPhaseReport, type PhaseReport } from './phase-job/phase-result';
 import { endLeftovers, type LeftoverOutcome } from './phase-job/leftover-processes';
 import { AGENT_TASK_FILE, removeAgentTask, writeAgentTask } from './agent-job/agent-task-file';
+import { REVIEW_AGENT, removeInstructionFiles, reviewRuleOverride, writeReviewAgent } from './agent-job/review-agent';
 import { prepareCheckout } from './checkout';
 import { reasonFromError, type Git } from './git';
 import { handoffRunIds, restoreHandoffRecord } from './handoff-restore';
@@ -180,6 +181,8 @@ export class HostExecutor implements JobExecutor {
     try {
       const { assign } = job;
       const phase = assign.command === 'PHASE';
+      // US-002: a mission review job is the runner's reviewer, not the repository's.
+      const reviewAgent = assign.command === 'AGENT' && assign.agent?.name === REVIEW_AGENT;
       const workspace = phase ? await this.startAttempt(job, cancelled) : await this.prepareWorkspace(job, cancelled);
       if (!workspace.ok) return workspace;
       const { repoDir, jobDir, outDir } = workspace;
@@ -187,6 +190,8 @@ export class HostExecutor implements JobExecutor {
         ? await this.checkoutPhase(job, jobDir, workspace.helper)
         : await prepareCheckout({ git: this.deps.git, repoDir, assign });
       if (!checkout.ok) return { ok: false, reason: checkout.reason };
+      // US-002: nax adds the checkout's instruction files to every session and no setting turns that off.
+      if (reviewAgent) await removeInstructionFiles(repoDir);
       // flow-handoff US-007: the record of the chat run the flow took over lives in a git-excluded folder, so it
       // travels with the assignment and is restored into the checkout before nax starts. The restore replaces the
       // whole workflow folder: `clean -ffd` keeps git-ignored files, so earlier jobs' run directories survive there.
@@ -208,12 +213,15 @@ export class HostExecutor implements JobExecutor {
       const modelAliases = assign.command === 'AGENT' ? assign.agent?.modelAliases : undefined;
       // fleet #370 (US-009): the repo's rule override is materialized into the job directory and named in the
       // profile, so every nax command this job runs (run, plan, bot review, bot fix, agents run) gets it.
-      const ruleContext = assign.ruleOverride === undefined ? undefined : await materializeRuleOverride(jobDir, assign.ruleOverride);
+      // US-002: the review job always replaces the checkout's rules, and gets an override of no rules when the
+      // assign has none.
+      const override = reviewAgent ? reviewRuleOverride(assign.ruleOverride) : assign.ruleOverride;
+      const ruleContext = override === undefined ? undefined : await materializeRuleOverride(jobDir, override);
       // flow-handoff US-007: a handoff RUN publishes the PR under koda's own forge identity. The job profile
       // deep-merges after the repo config, so this key wins whatever the repo's own `workflow.publish` says.
       const publishPr = assign.command === 'RUN' && assign.handoff !== undefined;
       const forceSandbox = requiresSandbox(assign.command);
-      const claudeCode = assign.command === 'PHASE' ? false as const : undefined;
+      const claudeCode = assign.command === 'PHASE' || reviewAgent ? false as const : undefined;
       const privatePaths = await this.deps.privatePaths();
       const denyRead = withPrivatePaths(verdict.denyRead ?? [], privatePaths);
       const written = verdict.allowWrite ?? [];   // judged whole by the rules check below
@@ -261,7 +269,11 @@ export class HostExecutor implements JobExecutor {
 
   /** The task text of the two `nax agents run` jobs, or undefined for every other. A PHASE's agent file goes with it. */
   private async agentTaskOf(job: JobRow, jobDir: string): Promise<string | undefined> {
-    if (job.command === 'AGENT') return job.assign.agent?.task;
+    if (job.command === 'AGENT') {
+      // US-002: the runner owns the reviewer, so a repository cannot shadow it with an agent file of its own.
+      if (job.assign.agent?.name === REVIEW_AGENT) await writeReviewAgent(this.deps.config.naxHome);
+      return job.assign.agent?.task;
+    }
     if (job.command !== 'PHASE') return undefined;
     const task = await this.phaseTask(job, jobDir);
     await writePhaseAgent(this.deps.config.naxHome);

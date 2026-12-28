@@ -11,6 +11,7 @@ const NOW = new Date('2026-12-28T00:00:00Z');
 const later = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
 const mission = (over: Partial<MissionRecord> = {}): MissionRecord => ({
   id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md', model: 'x/y',
+  reviewModel: null,
   costCapUsd: '5.0000', maxPhases: 50, phaseTimeoutSec: 3600, protectedPaths: ['.gitlab/**'], state: 'RUNNING',
   stopReason: null, stopDetail: null, spentUsd: '0.0000', createdByType: 'USER', createdById: 'u1',
   approvalRequestId: 'a1', ...over,
@@ -43,6 +44,7 @@ function harness(start: Partial<MissionRecord> = {}) {
     findById: async () => record,
     lockById: async () => record,
     phases: async () => phases.map((phase) => ({ ...phase })),
+    checkpoints: async (): Promise<never[]> => [],
     claimPhase: async (missionId: string, number: number, attempt: number) => {
       if (phases.some((p) => p.number === number && p.attempt === attempt)) return null;
       const phase: PhaseRecord = {
@@ -115,6 +117,7 @@ function harness(start: Partial<MissionRecord> = {}) {
   const engine = new MissionAdvanceService(
     repo as never, { findById: async (id: string) => jobs.get(id) ?? null } as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never,
+    { advance: async () => 'done' } as never,
   );
   /** The job of the last phase ends. */
   const end = (over: Partial<FleetJobRecord> = {}) => {

@@ -6,6 +6,17 @@ export const MISSION_REPOSITORY = Symbol('MISSION_REPOSITORY');
 export type MissionState = 'PENDING' | 'RUNNING' | 'PAUSED' | 'STOPPED' | 'COMPLETED';
 export type PhaseOutcome = 'green' | 'red' | 'protected_paths' | 'failed';
 
+export type CheckpointOutcome = 'clean' | 'findings' | 'failed';
+export type GateChangeKind =
+  | 'deleted_test' | 'skipped_test' | 'fewer_tests' | 'check_config' | 'unreadable_diff'
+  | 'protected_unchecked' | 'incomplete_list' | 'more_changes';
+export interface GateChange { id: string; kind: GateChangeKind; path: string | null }
+export interface CheckpointFinding {
+  severity: 'blocker' | 'major' | 'minor';
+  source: 'review' | 'ruling' | 'ci' | 'protected';
+  text: string;
+}
+
 export interface MissionRecord {
   id: string;
   projectId: string;
@@ -14,6 +25,8 @@ export interface MissionRecord {
   branch: string;
   planPath: string;
   model: string;
+  /** The model of the checkpoint's review; null for a mission created before checkpoints. */
+  reviewModel: string | null;
   costCapUsd: string;
   maxPhases: number;
   phaseTimeoutSec: number;
@@ -55,8 +68,43 @@ export interface MissionItem {
   deliveredPhase: number | null;
 }
 
+export interface CheckpointRecord {
+  id: string; missionId: string; number: number; phaseNumber: number;
+  headSha: string | null; baseSha: string | null; prNumber: number | null; prUrl: string | null;
+  changes: GateChange[]; violations: string[];
+  reviewAttempt: number; reviewJobId: string | null; reviewed: boolean;
+  findings: CheckpointFinding[]; ciState: 'green' | 'red' | 'none' | null;
+  preparedAt: Date | null; ciReadAt: Date | null; waitSince: Date | null;
+  outcome: CheckpointOutcome | null; detail: string | null; createdAt: Date; finishedAt: Date | null;
+}
+
+export type CheckpointPatch = Partial<
+  Omit<CheckpointRecord, 'id' | 'missionId' | 'number' | 'phaseNumber' | 'createdAt'>
+>;
+
+/**
+ * The compare-and-set predicates of a checkpoint write: it lands only while the row still holds the values named and
+ * has no outcome. They fence the passes that hold a snapshot from before another pass wrote.
+ * `unprepared`: the checkpoint has no head yet; a pass that lost the race to prepare one writes nothing.
+ * `ciReadAtBefore`: the last read of CI is null or at or before that instant. It is the claim on one read of the CI:
+ * two passes that hold the same checkpoint ask the forge once between them.
+ * `waitSinceNull`: no wait for the forge has begun: only the first pass to store one decides when the wait began.
+ * `reviewAttempt`, `reviewJobId`, `reviewed`: the checkpoint's review is still the one the pass read, so a delayed
+ * attempt cannot overwrite a later one.
+ * `ciStateNull`: the CI is not settled yet: an ending by CI lands once.
+ */
+export interface CheckpointUpdateOptions {
+  unprepared?: boolean;
+  ciReadAtBefore?: Date;
+  waitSinceNull?: boolean;
+  reviewAttempt?: number;
+  reviewJobId?: string | null;
+  reviewed?: boolean;
+  ciStateNull?: boolean;
+}
+
 export type CreateMission = Pick<MissionRecord,
-  | 'projectId' | 'repoId' | 'name' | 'branch' | 'planPath' | 'model' | 'costCapUsd' | 'maxPhases'
+  | 'projectId' | 'repoId' | 'name' | 'branch' | 'planPath' | 'model' | 'reviewModel' | 'costCapUsd' | 'maxPhases'
   | 'phaseTimeoutSec' | 'protectedPaths' | 'createdByType' | 'createdById'
 > & { approvalRequestId?: string | null };
 
@@ -107,6 +155,18 @@ export interface IMissionRepository {
   sumCost(missionId: string): Promise<string>;
   /** Finishes a phase that has no outcome yet; false when it has one. */
   finishPhase(phaseId: string, result: PhaseResult): Promise<boolean>;
+  /** Ordered by number. */
+  checkpoints(missionId: string): Promise<CheckpointRecord[]>;
+  /** Null when the number is already claimed. */
+  claimCheckpoint(missionId: string, number: number, phaseNumber: number): Promise<CheckpointRecord | null>;
+  /**
+   * Changes an open checkpoint only; false when it has an outcome. Every option of `CheckpointUpdateOptions` is a
+   * compare-and-set predicate on another field of the row (the preparation head, the CI read time, the wait, the
+   * review attempt, job and verdict, the CI state): a pass whose snapshot another pass has changed writes nothing.
+   */
+  updateCheckpoint(id: string, patch: CheckpointPatch, options?: CheckpointUpdateOptions): Promise<boolean>;
+  /** The job dispatched under this review key. */
+  reviewJobId(key: string): Promise<string | null>;
   setSpent(id: string, spentUsd: string): Promise<void>;
   /** Changes the state only from one of `from`; false when the mission was in none of them. */
   setState(id: string, from: MissionState[], to: MissionState, stop?: MissionStop): Promise<boolean>;

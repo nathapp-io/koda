@@ -1,6 +1,6 @@
 import { AGENT_TASK_MAX_LENGTH } from '../common/agent-jobs';
 import type { PhaseGate } from '../common/phase-jobs';
-import type { PhaseRecord } from './domain/mission.domain';
+import type { CheckpointFinding, PhaseRecord } from './domain/mission.domain';
 import { ANSWER_MAX_CHARS } from './mission-input';
 import { agentBlock, agentLine } from './phase-report';
 
@@ -16,6 +16,7 @@ export interface PhaseTaskInput {
   /** Oldest first. */
   answers: readonly { question: string; answer: string }[];
   protectedPaths: readonly string[];
+  findings: readonly CheckpointFinding[];
 }
 
 const QUESTION_MAX_CHARS = 500;
@@ -53,16 +54,28 @@ function aboutNames(what: string, names: readonly string[], then: string): strin
   return names.length === 0 ? [`${what}. ${then}`] : [`${what}:`, ...quotedNames(names), then];
 }
 
-function aboutPrevious({ previous, previousGates, previousViolations = [] }: PhaseTaskInput): string[] {
+function aboutPrevious({ previous, previousGates, previousViolations = [], findings }: PhaseTaskInput): string[] {
   if (previous?.outcome === 'red') {
     const broken = previousGates.filter((gate) => gate.status === 'failed' || gate.status === 'timed-out');
     const named = (broken.length > 0 ? broken : previousGates).map((gate) => gate.name);
-    return aboutNames('The gates are red', named, 'Your only task is to make them green.');
+    return aboutNames('The gates are red', named, findings.length > 0 ? 'Turn the red gates green first.' : 'Your only task is to make them green.');
   }
   if (previous?.outcome === 'protected_paths') {
     return aboutNames('The last phase was dropped because it changed protected files', previousViolations, 'Do not change them.');
   }
   return [];
+}
+
+function aboutFindings(findings: readonly CheckpointFinding[], omitted: number): string[] {
+  if (findings.length === 0 && omitted === 0) return [];
+  const urgent = findings.filter((finding) => finding.severity !== 'minor');
+  const minor = findings.filter((finding) => finding.severity === 'minor');
+  const lines = (items: readonly CheckpointFinding[]) => items.map((item) => `    > ${item.severity}: ${agentLine(item.text, 300)}`);
+  const result: string[] = [];
+  if (urgent.length > 0) result.push('Resolve all blockers and major findings before any other work of the plan. If a finding is wrong, explain why in the phase note.', ...lines(urgent));
+  if (minor.length > 0) result.push('Minor findings are optional:', ...lines(minor));
+  if (omitted > 0) result.push(`(${omitted} findings are left out to keep this task short.)`);
+  return result;
 }
 
 function aboutAnswers(blocks: readonly string[], omitted: number): string[] {
@@ -73,14 +86,15 @@ function aboutAnswers(blocks: readonly string[], omitted: number): string[] {
   return ['Answers from a person:', ...blocks, ...note];
 }
 
-function compose(input: PhaseTaskInput, blocks: readonly string[], omitted: number): string {
+function compose(input: PhaseTaskInput, blocks: readonly string[], omitted: number, findings: readonly CheckpointFinding[], omittedFindings: number): string {
   const folder = `docs/mission/${input.name}`;
   return [
     `You are building this repository one small step at a time. This is phase ${input.number} of mission "${input.name}".`,
     '',
     `Read \`${input.planPath}\` and, when it exists, \`${folder}/ledger.md\`.`,
     'Dependencies are not installed in this checkout. Install them before you run anything.',
-    ...aboutPrevious(input),
+    ...aboutPrevious({ ...input, findings }),
+    ...aboutFindings(findings, omittedFindings),
     ...aboutAnswers(blocks, omitted),
     'Otherwise take the next smallest useful step of the plan. Take open findings in the ledger first.',
     '',
@@ -102,11 +116,23 @@ function compose(input: PhaseTaskInput, blocks: readonly string[], omitted: numb
 /** The task, and how many of the oldest answers did not fit under the task limit. */
 export function composePhaseTask(input: PhaseTaskInput): { task: string; omitted: number } {
   const blocks = input.answers.map(answerBlock);
+  const priority = { blocker: 0, major: 1, minor: 2 } as const;
+  const ordered = input.findings.map((finding, index) => ({ finding, index }))
+    .sort((a, b) => priority[a.finding.severity] - priority[b.finding.severity] || a.index - b.index)
+    .map(({ finding }) => finding);
+  const listed = ordered.slice(0, 20);
   let omitted = 0;
-  let task = compose(input, blocks, omitted);
+  let omittedFindings = ordered.length - listed.length;
+  let task = compose(input, blocks, omitted, listed, omittedFindings);
   while (task.length >= AGENT_TASK_MAX_LENGTH && omitted < blocks.length) {
     omitted += 1;
-    task = compose(input, blocks.slice(omitted), omitted);
+    task = compose(input, blocks.slice(omitted), omitted, listed, omittedFindings);
+  }
+  let includedFindings = listed.length;
+  while (task.length >= AGENT_TASK_MAX_LENGTH && includedFindings > 0) {
+    includedFindings -= 1;
+    omittedFindings += 1;
+    task = compose(input, blocks.slice(omitted), omitted, listed.slice(0, includedFindings), omittedFindings);
   }
   return { task, omitted };
 }

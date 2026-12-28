@@ -14,7 +14,7 @@ import { FLEET_THREAD_OUTCOME, jobThreadNote } from '../common/thread-outcome-ev
 const isAgentRequested = (job: Pick<FleetJobRecord, 'requestedByType'>): boolean => job.requestedByType === 'AGENT';
 
 /** Missions: a phase job is a step of its mission, so it tells its requester nothing of its own. */
-const isMissionPhase = (job: Pick<FleetJobRecord, 'command'>): boolean => job.command === 'PHASE';
+const isMissionPhase = (job: Pick<FleetJobRecord, 'command' | 'missionReviewKey'>): boolean => job.command === 'PHASE' || !!job.missionReviewKey;
 
 /**
  * Fleet S4a §2.4 (D513): the enqueue side of `fleet_job_outcome`. Always called inside the caller's transaction,

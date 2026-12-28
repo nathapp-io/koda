@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, test } from '@jest/globals'
+import { afterEach, beforeAll, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { computed, defineComponent, h, nextTick, ref, watch } from 'vue'
 import type { Component } from 'vue'
@@ -449,6 +449,21 @@ afterEach(() => {
   delete g.useApi
   delete g.useAuth
 })
+
+/**
+ * The first mount of the real page compiles it and every module it imports, which is slow on a loaded machine (this
+ * suite runs beside the other packages' suites). The warm-up pays that cost in a hook with its own budget, so no
+ * test's own five seconds carries it.
+ */
+beforeAll(async () => {
+  const warm = mountPage({ real: true })
+  await warm.settle()
+  warm.app.unmount()
+  StubEventSource.instances = []
+  delete g.EventSource
+  delete g.useApi
+  delete g.useAuth
+}, 60_000)
 
 describe('US-008 workspace Start now permission and interaction', () => {
   const queued = () => workspaceThread({

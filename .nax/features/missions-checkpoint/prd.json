@@ -1,0 +1,1416 @@
+{
+  "project": "koda",
+  "feature": "missions-checkpoint",
+  "branchName": "feat/missions-checkpoint",
+  "createdAt": "2026-12-28T07:06:15.496Z",
+  "updatedAt": "2026-12-28T09:55:36.363Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "The capability in the fleet protocol",
+      "description": "Workdir: `packages/fleet-protocol`\n\nNo dependencies.\n\n**No-test:** one optional field of a type; no code of this package runs with it.\n\nAdd `missionReview?: true` to `RunnerCapabilities`.\n\nDesign rules:\n\n**The reviewer agent on the runner**\n\nnax lets an agent file of the repository shadow a built-in agent of the same name, so a mission branch could replace its own reviewer. The runner therefore owns the reviewer, as it owns the phase agent:\n\n- Name: `koda-job-review`. Tools: `Read, Glob, Grep, Git`. It declares no model; the job passes one.\n- An AGENT job whose agent name is `koda-job-review` gets the agent file `<naxHome>/agents/koda-job-review.md`, written before nax starts, by the same write-then-rename as `writePhaseAgent`.\n- The profile of that job holds `resources.claudeCode: false`, so nothing of the repository's `.claude` is loaded. Every other AGENT job keeps today's profile.\n- The same job gets no rule of the checkout. nax puts the rules of `.nax/rules/` into every agent's prompt, so a phase could otherwise tell its reviewer to report nothing. The runner passes `materializeRuleOverride` the assign's rule override (which a person wrote in koda), or one without rules when there is none, always with `rulesMode: 'replace'`. The profile then names `context.rules.overrideDir` and `overrideMode: 'replace'`, and nax loads neither the repository's nor a package's rules.\n- The same job sees no instruction file of the checkout. nax's native sessions add `AGENTS.override.md`, `AGENTS.md` and `CLAUDE.md` of the work folder, and of each folder a tool touches, to the system prompt, and no setting of `nax agents run` turns that off. After the checkout and before nax starts, the runner deletes every file with one of these names from the work tree: in every folder, compared upper-cased after NFKC normalization (a disk that ignores case opens every such spelling), found by walking the disk so that ignored files count too. The walk skips folders whose name starts with a dot (nax loads nothing from them) and does not follow links; a link with such a name is itself deleted. The reviewer still sees changes to these files in the diff, which compares commits. The next job on the clone gets the tracked ones back from the `reset --hard` that `cleanWorkspace` already does.\n- A runner that can do this reports the capability `missionReview: true`, always together with `missions: true` and never without it.\n\nFiles to read:\n- `packages/fleet-protocol/src/index.ts` — `RunnerCapabilities`; follow `missions`",
+      "acceptanceCriteria": [
+        "[review] `packages/fleet-protocol/src/index.ts` interface `RunnerCapabilities` declares `missionReview?: true` with a comment that says an older runner omits it and gets no mission review."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "no-test",
+        "reasoning": "compiled from the spec: 1 criteria -> simple (1-4 simple, 5-9 medium, 10+ complex)",
+        "noTestJustification": "one optional field of a type; no code of this package runs with it.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "packages/fleet-protocol/src/index.ts"
+      ],
+      "workdir": "packages/fleet-protocol",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.34,
+        "answers": {
+          "difficulty": 0.67,
+          "config_or_rename": 0.27,
+          "new_subsystem": 0.26,
+          "security_critical": 0.71,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.09
+        },
+        "fallback": "low-confidence",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1234,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000025914000000000003,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "4e8f60c0c94267003873a3b8e5237edecc5c2f39"
+    },
+    {
+      "id": "US-002",
+      "title": "The reviewer agent on the runner",
+      "description": "Workdir: `apps/runner`\n\nDepends on US-001.\n\nWrite the agent file for a review job, keep the repository's `.claude`, rules and instruction files away from it, and report the capability.\n\nDesign rules:\n\n**The reviewer agent on the runner**\n\nnax lets an agent file of the repository shadow a built-in agent of the same name, so a mission branch could replace its own reviewer. The runner therefore owns the reviewer, as it owns the phase agent:\n\n- Name: `koda-job-review`. Tools: `Read, Glob, Grep, Git`. It declares no model; the job passes one.\n- An AGENT job whose agent name is `koda-job-review` gets the agent file `<naxHome>/agents/koda-job-review.md`, written before nax starts, by the same write-then-rename as `writePhaseAgent`.\n- The profile of that job holds `resources.claudeCode: false`, so nothing of the repository's `.claude` is loaded. Every other AGENT job keeps today's profile.\n- The same job gets no rule of the checkout. nax puts the rules of `.nax/rules/` into every agent's prompt, so a phase could otherwise tell its reviewer to report nothing. The runner passes `materializeRuleOverride` the assign's rule override (which a person wrote in koda), or one without rules when there is none, always with `rulesMode: 'replace'`. The profile then names `context.rules.overrideDir` and `overrideMode: 'replace'`, and nax loads neither the repository's nor a package's rules.\n- The same job sees no instruction file of the checkout. nax's native sessions add `AGENTS.override.md`, `AGENTS.md` and `CLAUDE.md` of the work folder, and of each folder a tool touches, to the system prompt, and no setting of `nax agents run` turns that off. After the checkout and before nax starts, the runner deletes every file with one of these names from the work tree: in every folder, compared upper-cased after NFKC normalization (a disk that ignores case opens every such spelling), found by walking the disk so that ignored files count too. The walk skips folders whose name starts with a dot (nax loads nothing from them) and does not follow links; a link with such a name is itself deleted. The reviewer still sees changes to these files in the diff, which compares commits. The next job on the clone gets the tracked ones back from the `reset --hard` that `cleanWorkspace` already does.\n- A runner that can do this reports the capability `missionReview: true`, always together with `missions: true` and never without it.\n\nFiles to read:\n- `apps/runner/src/executor/phase-job/phase-agent.ts` — the pattern for the agent file\n- `apps/runner/src/executor/host-executor.ts` — `agentTaskOf` writes the phase agent; the profile options are set in `prepare`\n- `apps/runner/src/executor/rule-override.ts` — `materializeRuleOverride`\n- `apps/runner/src/capabilities/nax-probe.ts` — where `missions` is reported\n- `apps/runner/test/unit/host-executor-job-profile.spec.ts` — how a job's profile is tested\n\nFiles to create:\n- `apps/runner/src/executor/agent-job/review-agent.ts` — the reviewer's name and file\n- `apps/runner/src/executor/agent-job/review-agent.spec.ts` — its tests",
+      "acceptanceCriteria": [
+        "[unit] `writeReviewAgent(naxHome)` writes `<naxHome>/agents/koda-job-review.md` whose front matter names the agent `koda-job-review`.",
+        "[unit] The front matter written by `writeReviewAgent(naxHome)` lists exactly the tools `Read, Glob, Grep, Git`.",
+        "[unit] `writeReviewAgent(naxHome)` over an existing `koda-job-review.md` with other content leaves the runner's content in the file.",
+        "[unit] Starting an AGENT job whose agent name is `koda-job-review` through `HostExecutor` leaves `koda-job-review.md` in the nax home's `agents` folder before the nax process starts.",
+        "[unit] Preparing an AGENT job whose agent name is `koda-job-review` through `HostExecutor` writes a job profile with `resources.claudeCode` equal to `false`.",
+        "[unit] Preparing that job without a rule override writes a job profile whose `context.rules.overrideMode` is `replace` and whose `context.rules.overrideDir` is an empty folder of the job.",
+        "[unit] Preparing that job with a rule override whose `rulesMode` is `merge` writes a job profile whose `context.rules.overrideMode` is `replace`.",
+        "[unit] Preparing that job with a rule override of one rule writes that rule into the folder `context.rules.overrideDir` names.",
+        "[unit] Preparing an AGENT job whose agent name is `explore`, without a rule override, writes a job profile that has neither a `resources` nor a `context` key.",
+        "[unit] Preparing an AGENT job whose agent name is `koda-job-review` leaves no `AGENTS.md` in the checkout's root.",
+        "[unit] Preparing that job leaves no ignored `packages/a/claude.md` in the checkout.",
+        "[unit] Preparing an AGENT job whose agent name is `explore` keeps the checkout's `AGENTS.md`.",
+        "[unit] `NaxCapabilityProbe` reports `missionReview: true` when it reports `missions: true`.",
+        "[unit] `NaxCapabilityProbe` omits `missionReview` when it omits `missions`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/runner/src/executor/phase-job/phase-agent.ts",
+        "apps/runner/src/executor/host-executor.ts",
+        "apps/runner/src/executor/rule-override.ts",
+        "apps/runner/src/capabilities/nax-probe.ts",
+        "apps/runner/test/unit/host-executor-job-profile.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/executor/agent-job/review-agent.ts",
+        "apps/runner/src/executor/agent-job/review-agent.spec.ts"
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.59,
+        "answers": {
+          "difficulty": 2.41,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.92,
+          "novel_algorithm": 0.11,
+          "convention_heavy": 0.17
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1402,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000029442000000000004,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "3d3f16d78c9adc87cd1a2f4bd1c7e1147e90d76f"
+    },
+    {
+      "id": "US-003",
+      "title": "The checkpoint table and the review model",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd the table, the columns, the repository methods, and `reviewModel` from the start route to the approval. Run `bun run generate:spec` at the repository root, so that `openapi.json` holds the new field.\n\nDesign rules:\n\n**Data**\n\nThe mission keeps the state `RUNNING` during a checkpoint. The parent design names a state `CHECKPOINT`; an open checkpoint row says the same without a second source.\n\n```prisma\nmodel FleetMissionCheckpoint {\n  id            String    @id @default(cuid())\n  missionId     String\n  number        Int       // 1, 2, 3 ... within the mission\n  phaseNumber   Int       // the last green phase it covers\n  headSha       String?   // the reviewed commit; null until prepared\n  baseSha       String?   // the merge base with the default branch\n  prNumber      Int?\n  prUrl         String?\n  preparedAt    DateTime? // when headSha was stored\n  changes       Json      @default(\"[]\") // GateChange[]\n  violations    String[]  @default([])   // protected paths that differ\n  reviewAttempt Int       @default(1)\n  reviewJobId   String?\n  reviewed      Boolean   @default(false)\n  findings      Json      @default(\"[]\") // CheckpointFinding[]\n  ciState       String?   // green | red | none; null until settled\n  ciReadAt      DateTime? // the last read of CI\n  waitSince     DateTime? // when the present wait for the forge began\n  outcome       String?   // clean | findings | failed; null while open\n  detail        String?\n  createdAt     DateTime  @default(now())\n  finishedAt    DateTime?\n\n  mission FleetMission @relation(fields: [missionId], references: [id], onDelete: Cascade)\n\n  @@unique([missionId, number])\n}\n```\n\n- `FleetMission` gains `reviewModel String?` and the relation `checkpoints`.\n- `FleetJob` gains `missionReviewKey String? @unique`: `<checkpointId>:<attempt>`. It has no foreign key, like `missionPhaseId`.\n- One migration adds all of it. No partial index is needed.\n\nTarget shapes in `apps/api/src/fleet/missions/domain/mission.domain.ts`:\n\n```ts\nexport type CheckpointOutcome = 'clean' | 'findings' | 'failed';\nexport type GateChangeKind =\n  | 'deleted_test' | 'skipped_test' | 'fewer_tests' | 'check_config' | 'unreadable_diff'\n  | 'protected_unchecked' | 'incomplete_list' | 'more_changes';\nexport interface GateChange { id: string; kind: GateChangeKind; path: string | null }\nexport interface CheckpointFinding {\n  severity: 'blocker' | 'major' | 'minor';\n  source: 'review' | 'ruling' | 'ci' | 'protected';\n  text: string;\n}\nexport interface CheckpointRecord {\n  id: string; missionId: string; number: number; phaseNumber: number;\n  headSha: string | null; baseSha: string | null; prNumber: number | null; prUrl: string | null;\n  changes: GateChange[]; violations: string[];\n  reviewAttempt: number; reviewJobId: string | null; reviewed: boolean;\n  findings: CheckpointFinding[]; ciState: 'green' | 'red' | 'none' | null; preparedAt: Date | null; ciReadAt: Date | null; waitSince: Date | null;\n  outcome: CheckpointOutcome | null; detail: string | null; createdAt: Date; finishedAt: Date | null;\n}\n```\n\n`IMissionRepository` gains:\n\n```ts\n/** Ordered by number. */\ncheckpoints(missionId: string): Promise<CheckpointRecord[]>;\n/** Null when the number is already claimed. */\nclaimCheckpoint(missionId: string, number: number, phaseNumber: number): Promise<CheckpointRecord | null>;\n/** Changes an open checkpoint only; false when it has an outcome. */\nupdateCheckpoint(id: string, patch: Partial<Omit<CheckpointRecord, 'id' | 'missionId' | 'number' | 'phaseNumber' | 'createdAt'>>): Promise<boolean>;\n/** The job dispatched under this review key. */\nreviewJobId(key: string): Promise<string | null>;\n```\n\n**Starting a mission with a review model**\n\n- `CreateMissionDto`, `StartMissionInput` and `NormalizedMissionInput` gain a required `reviewModel: string`. It follows the rule of `model`: native agents only, no spaces, no leading `-`, at most `AGENT_MODEL_MAX_LENGTH` characters.\n- The review model must differ from `model`. The two are compared without a trailing `[...]` part, because `openai/x` and `openai/x[high]` are one model. It also holds a `/`, so an alias of the runner cannot hide that it is the same model. A broken rule is a 400 `fleet.missions.input` with the reason `reviewModel`.\n- `MissionRecord.reviewModel` is `string | null`. Null means a mission created before this feature: it keeps slice 1's behaviour and never has a checkpoint.\n- `MissionStartInput` gains `reviewModel: string | null`. `MissionStartCommand.parse` reads an input without the field as null, so that a request opened before the upgrade can still be approved.\n- `MissionDto` gains `reviewModel`.\n\nFiles to read:\n- `apps/api/src/fleet/missions/domain/mission.domain.ts` — records and the repository interface\n- `apps/api/src/fleet/missions/prisma-mission.repository.ts` — `claimPhase` and `finishPhase` are the pattern\n- `apps/api/src/fleet/missions/mission-input.ts` — input rules\n- `apps/api/src/fleet/missions/mission-start.command.ts` — the approval's input\n- `apps/api/prisma/schema.prisma` — the mission models\n\nFiles to create:\n- `apps/api/prisma/migrations/20270222090000_mission_checkpoints/migration.sql` — the table and the two columns",
+      "acceptanceCriteria": [
+        "[integration] `claimCheckpoint(missionId, 1, 5)` returns an open checkpoint with `number` 1 and `phaseNumber` 5.",
+        "[integration] A second `claimCheckpoint(missionId, 1, 5)` returns null.",
+        "[integration] `checkpoints(missionId)` returns the `findings` and `changes` that `updateCheckpoint` was given.",
+        "[integration] `updateCheckpoint` returns false for a checkpoint with an outcome.",
+        "[integration] `reviewJobId(key)` returns the id of the `FleetJob` whose `missionReviewKey` is `key`.",
+        "[integration] `reviewJobId(key)` returns null when no job has the key.",
+        "[unit] `normalizeMissionInput` returns the `reviewModel` it was given when that differs from `model`.",
+        "[unit] `normalizeMissionInput` throws `fleet.missions.input` with the reason `reviewModel` when `reviewModel` equals `model`.",
+        "[unit] `normalizeMissionInput` throws the reason `reviewModel` for `model` `openai/x` with `reviewModel` `openai/x[high]`.",
+        "[unit] `normalizeMissionInput` throws the reason `reviewModel` for the `reviewModel` `acp:codex/x`.",
+        "[unit] `normalizeMissionInput` throws the reason `reviewModel` for the `reviewModel` `fast`.",
+        "[unit] `MissionStartCommand.parse` returns `reviewModel` null for an input that has no `reviewModel`.",
+        "[integration] `POST /projects/:slug/fleet/missions` with a `reviewModel` answers 201 with that `reviewModel` in its data.",
+        "[integration] `POST /projects/:slug/fleet/missions` without `reviewModel` answers 400.",
+        "[integration] The input of the `fleet.mission.start` approval request opened by `POST /projects/:slug/fleet/missions` holds the `reviewModel`."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/missions/domain/mission.domain.ts",
+        "apps/api/src/fleet/missions/prisma-mission.repository.ts",
+        "apps/api/src/fleet/missions/mission-input.ts",
+        "apps/api/src/fleet/missions/mission-start.command.ts",
+        "apps/api/prisma/schema.prisma"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270222090000_mission_checkpoints/migration.sql"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/missions/mission-start.command.spec.ts",
+          "reason": "its `INPUT` is compared whole with the parsed input. It gains `reviewModel`; every other expectation stays."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/missions.service.spec.ts",
+          "reason": "the case \"the approval shows the terms of the mission\" compares the details with a closed object, `BODY` is the create input of every case, and the `seed` helper builds a full `MissionRecord`. The closed object and `BODY` gain a `reviewModel`, and `seed` gains `reviewModel: null`; every other expectation stays."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-rules.spec.ts",
+          "reason": "its `mission` fixture is a full `MissionRecord`. It gains `reviewModel: null`, so every existing expectation stays."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-advance.service.spec.ts",
+          "reason": "its `mission` fixture is a full `MissionRecord`. It gains `reviewModel: null`, so every existing expectation stays."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/missions/mission-repository.integration.spec.ts",
+          "reason": "its `input` helper builds a `CreateMission`, which gains `reviewModel`; every existing expectation stays."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/missions/mission-engine.integration.spec.ts",
+          "reason": "its `create` helper posts to the route, which now requires `reviewModel`, and its cases expect missions that complete without a checkpoint. The helper sends a `reviewModel` that differs from `model` and then sets the mission's `reviewModel` to null in the database; every existing expectation stays."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/missions/missions-routes.integration.spec.ts",
+          "reason": "its request body has no `reviewModel`, which the route now requires. The body gains one that differs from `model`; every existing expectation stays."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "generated from the API; it gains `reviewModel`. Regenerated, never edited by hand."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.73,
+        "answers": {
+          "difficulty": 2.27,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.14,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.18
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2117,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000044457000000000005,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "7946b2f6041c06d67458eceeb924c8e374597aa0"
+    },
+    {
+      "id": "US-004",
+      "title": "Pull request calls",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd `findOpenPullRequest`, `createPullRequest`, `compareCommits` and `listPullRequestFiles` to `GitHubAppClient`. US-011 calls them.\n\nDesign rules:\n\n**Forge calls**\n\n`ForgeChangedFile` goes into `apps/api/src/fleet/git-broker/forge-tree.ts`. New methods of `GitHubAppClient`, all taking a token from the existing `mintReviewToken` (contents read, pull requests write, checks, statuses and actions read):\n\n```ts\nfindOpenPullRequest(token, owner, name, input: { head: string; base: string }): Promise<{ number: number; url: string; headSha: string } | null>;\ncreatePullRequest(token, owner, name, input: { title: string; body: string; head: string; base: string }):\n  Promise<{ kind: 'created'; number: number; url: string; headSha: string } | { kind: 'refused' }>;\ncompareCommits(token, owner, name, base: string, head: string): Promise<{ mergeBaseSha: string; aheadBy: number }>;\nlistPullRequestFiles(token, owner, name, number: number): Promise<{ files: ForgeChangedFile[]; capped: boolean }>;\nreadCommitCi(token, owner, name, sha: string): Promise<{ state: 'none' | 'pending' | 'green' | 'red'; failed: string[] }>;\n\nexport interface ForgeChangedFile {\n  path: string;\n  previousPath: string | null;\n  status: 'added' | 'modified' | 'removed' | 'renamed' | 'other';\n  patch: string | null;   // null when the forge sends none\n}\n```\n\n- `findOpenPullRequest` asks for `state=open`, `head=<owner>:<branch>` and `base=<base>`: the forge ignores a `head` without the owner. It ignores a pull request whose head repository is not `owner/name`.\n- `createPullRequest` opens a pull request that is not a draft. HTTP 422 is `refused`.\n- `listPullRequestFiles` reads pages of 100, at most 30 pages. `capped` is true when the last allowed page is full.\n- `readCommitCi` reads three endpoints for the commit: check runs, check suites and the combined status, each in pages of 100, at most 10 pages. A full tenth page is `provider_error`.\n- In the new methods HTTP 403 is `app_permissions_insufficient`, 404 is `repo_not_found`, any other unexpected answer is `provider_error`.\n\nOne CI state comes out of `readCommitCi`, by the first rule that holds:\n\n1. `red`: a completed check run whose conclusion is not `success`, `neutral` or `skipped`, a commit status `failure` or `error`, or a completed check suite with the conclusion `failure` or `startup_failure` (a broken workflow file gives a suite without check runs). `failed` holds the names of the checks and statuses, and `check suite` for a suite.\n2. `pending`: a check run that is not completed, a commit status `pending`, or a check suite that is not completed and has at least one check run. The suite rule covers a workflow job that starts only after another one ends.\n3. `green`: at least one check run or commit status exists.\n4. `none`. The combined status of a commit without statuses says `pending`; only its list of statuses is read.\n\nFiles to read:\n- `apps/api/src/fleet/git-broker/github-app-client.ts` — existing calls and error mapping\n- `apps/api/src/fleet/git-broker/github-app-client-compare.spec.ts` — how the client is tested\n\nFiles to create:\n- `apps/api/src/fleet/git-broker/github-app-client.pull-requests.spec.ts` — tests of the four methods",
+      "acceptanceCriteria": [
+        "[unit] `findOpenPullRequest` for owner `acme` and head `mission/demo` requests `state` `open`, `head` `acme:mission/demo` and the given `base`.",
+        "[unit] `findOpenPullRequest` returns the number, url and head commit of the pull request the forge answers.",
+        "[unit] `findOpenPullRequest` returns null when the only match has a head repository other than `owner/name`.",
+        "[unit] `createPullRequest` posts `draft: false` with the title, body, head and base it was given.",
+        "[unit] `createPullRequest` returns `{ kind: 'refused' }` for HTTP 422.",
+        "[unit] `createPullRequest` rejects with the `RepoCheckException` reason `app_permissions_insufficient` for HTTP 403.",
+        "[unit] `compareCommits` returns the merge base commit and `aheadBy` of the forge's answer.",
+        "[unit] `listPullRequestFiles` returns the files of two pages in order when the first page holds 100 files.",
+        "[unit] `listPullRequestFiles` returns `capped: true` after 30 full pages.",
+        "[unit] `listPullRequestFiles` makes no 31st request after 30 full pages.",
+        "[unit] `listPullRequestFiles` returns `patch: null` for a file without a patch.",
+        "[unit] `listPullRequestFiles` returns the old name of a renamed file as `previousPath`."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 12 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/git-broker/github-app-client.ts",
+        "apps/api/src/fleet/git-broker/github-app-client-compare.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/git-broker/github-app-client.pull-requests.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.91,
+        "answers": {
+          "difficulty": 2.08,
+          "config_or_rename": 0,
+          "new_subsystem": 0.79,
+          "security_critical": 0.95,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.07
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1500,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.0000315,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "5525248cad73b08da1bacee34938c37f72dc183f"
+    },
+    {
+      "id": "US-005",
+      "title": "Read the CI of a commit",
+      "description": "Workdir: `apps/api`\n\nDepends on US-004.\n\nAdd `readCommitCi` to `GitHubAppClient`. US-013 calls it.\n\nDesign rules:\n\n**Forge calls**\n\n`ForgeChangedFile` goes into `apps/api/src/fleet/git-broker/forge-tree.ts`. New methods of `GitHubAppClient`, all taking a token from the existing `mintReviewToken` (contents read, pull requests write, checks, statuses and actions read):\n\n```ts\nfindOpenPullRequest(token, owner, name, input: { head: string; base: string }): Promise<{ number: number; url: string; headSha: string } | null>;\ncreatePullRequest(token, owner, name, input: { title: string; body: string; head: string; base: string }):\n  Promise<{ kind: 'created'; number: number; url: string; headSha: string } | { kind: 'refused' }>;\ncompareCommits(token, owner, name, base: string, head: string): Promise<{ mergeBaseSha: string; aheadBy: number }>;\nlistPullRequestFiles(token, owner, name, number: number): Promise<{ files: ForgeChangedFile[]; capped: boolean }>;\nreadCommitCi(token, owner, name, sha: string): Promise<{ state: 'none' | 'pending' | 'green' | 'red'; failed: string[] }>;\n\nexport interface ForgeChangedFile {\n  path: string;\n  previousPath: string | null;\n  status: 'added' | 'modified' | 'removed' | 'renamed' | 'other';\n  patch: string | null;   // null when the forge sends none\n}\n```\n\n- `findOpenPullRequest` asks for `state=open`, `head=<owner>:<branch>` and `base=<base>`: the forge ignores a `head` without the owner. It ignores a pull request whose head repository is not `owner/name`.\n- `createPullRequest` opens a pull request that is not a draft. HTTP 422 is `refused`.\n- `listPullRequestFiles` reads pages of 100, at most 30 pages. `capped` is true when the last allowed page is full.\n- `readCommitCi` reads three endpoints for the commit: check runs, check suites and the combined status, each in pages of 100, at most 10 pages. A full tenth page is `provider_error`.\n- In the new methods HTTP 403 is `app_permissions_insufficient`, 404 is `repo_not_found`, any other unexpected answer is `provider_error`.\n\nOne CI state comes out of `readCommitCi`, by the first rule that holds:\n\n1. `red`: a completed check run whose conclusion is not `success`, `neutral` or `skipped`, a commit status `failure` or `error`, or a completed check suite with the conclusion `failure` or `startup_failure` (a broken workflow file gives a suite without check runs). `failed` holds the names of the checks and statuses, and `check suite` for a suite.\n2. `pending`: a check run that is not completed, a commit status `pending`, or a check suite that is not completed and has at least one check run. The suite rule covers a workflow job that starts only after another one ends.\n3. `green`: at least one check run or commit status exists.\n4. `none`. The combined status of a commit without statuses says `pending`; only its list of statuses is read.\n\nFiles to read:\n- `apps/api/src/fleet/git-broker/github-app-client.ts` — existing calls and error mapping\n- `apps/api/src/fleet/git-broker/github-app-client.pull-requests.spec.ts` — created by US-004, the test pattern\n\nFiles to create:\n- `apps/api/src/fleet/git-broker/github-app-client.commit-ci.spec.ts` — tests of `readCommitCi`",
+      "acceptanceCriteria": [
+        "[unit] `readCommitCi` returns `red` when one check run failed and another is still running.",
+        "[unit] `readCommitCi` returns the name of the failed check run in `failed`.",
+        "[unit] `readCommitCi` returns `red` when the only entry is a commit status `error`.",
+        "[unit] `readCommitCi` returns `red` for a completed check suite with the conclusion `startup_failure` and no check run.",
+        "[unit] `readCommitCi` returns `pending` when every check run succeeded and a check suite with one check run is not completed.",
+        "[unit] `readCommitCi` returns `pending` for a commit status `pending`.",
+        "[unit] `readCommitCi` returns `green` for completed check runs with the conclusions `success`, `neutral` and `skipped`.",
+        "[unit] `readCommitCi` returns `green` when a check run succeeded and the only open check suite has no check run.",
+        "[unit] `readCommitCi` returns `none` for a commit without check runs whose combined status says `pending` with an empty list of statuses.",
+        "[unit] `readCommitCi` returns `red` for a failed check run on the second page of check runs.",
+        "[unit] `readCommitCi` rejects with the `RepoCheckException` reason `provider_error` when the tenth page of check runs is full."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 11 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/git-broker/github-app-client.ts",
+        "apps/api/src/fleet/git-broker/github-app-client.pull-requests.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/git-broker/github-app-client.commit-ci.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.85,
+        "answers": {
+          "difficulty": 1.95,
+          "config_or_rename": 0,
+          "new_subsystem": 0.66,
+          "security_critical": 0.88,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.07
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1492,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000031332000000000004,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "8811f8004a89793459d4c2dae55d21faf95ab0c3"
+    },
+    {
+      "id": "US-006",
+      "title": "What can weaken a check",
+      "description": "Workdir: `apps/api`\n\nDepends on US-003, US-004.\n\nAdd `gateChanges` and `protectedDifferences`. US-011 calls them.\n\nDesign rules:\n\n**What can weaken a check**\n\nTwo pure modules in `apps/api/src/fleet/missions/`.\n\n`gate-changes.ts`: `gateChanges(input: { files: readonly ForgeChangedFile[]; capped: boolean; protectedUnchecked: boolean }): GateChange[]` lists what can weaken a check.\n\n- A **test file** has a path segment `test`, `tests`, `__tests__`, `spec` or `e2e`, or a file name that matches `*.test.*`, `*.spec.*`, `*_test.*` or `test_*.py`.\n- `deleted_test`: a removed test file, or one renamed to a path that is no test file.\n- `skipped_test`: a test file whose patch adds a line with one of `.skip(`, `.only(`, `.todo(`, `xit(`, `xdescribe(`, `xtest(`, `@pytest.mark.skip`, `@unittest.skip`, `t.Skip(`, `#[ignore`, `@Disabled`, `@Ignore`.\n- `fewer_tests`: a test file whose patch removes more test declarations than it adds. A declaration is a line that starts, after its indent, with `it(`, `it.each`, `test(`, `test.each`, `def test_`, `async def test_`, `func Test`, `#[test]` or `@Test`.\n- `check_config`: any change to a file under `.nax/`, or to one named `package.json`, `turbo.json`, `Makefile`, `justfile`, `tsconfig*.json`, `.eslintrc*`, `eslint.config.*`, `.oxlintrc.json`, `.prettierrc*`, `biome.json`, `biome.jsonc`, `vitest.config.*`, `vite.config.*`, `jest.config.*`, `playwright.config.*`, `pyproject.toml`, `setup.cfg`, `tox.ini`, `pytest.ini`, `mypy.ini`, `ruff.toml`, `.ruff.toml`, `.golangci.*`, `.coveragerc`, `codecov.yml`, `.codecov.yml`, `.gitattributes` (it can hide a file from a diff), `AGENTS.md`, `AGENTS.override.md` or `CLAUDE.md` (they steer agents).\n- `unreadable_diff`: a modified or renamed test file without a patch.\n- `protected_unchecked` (path null) when `protectedUnchecked` is true, and `incomplete_list` (path null) when `capped` is true.\n- One file can give several entries. They are ordered by kind: `protected_unchecked`, `incomplete_list`, `deleted_test`, `skipped_test`, `fewer_tests`, `unreadable_diff`, `check_config`; within a kind by the order of the files. The ids are `C1`, `C2` and so on.\n- At most 30 entries. A longer list keeps the first 29 and ends with one `more_changes` entry (path null).\n\n`protected-compare.ts`: `protectedDifferences(input: { mergeBase: readonly ForgeTreeEntry[]; defaultHead: readonly ForgeTreeEntry[]; head: readonly ForgeTreeEntry[]; patterns: readonly string[] }): string[]` returns the protected files whose blob on the mission branch differs from both the merge base and the default branch. A file that is absent counts as a content of its own. `matchesProtected` decides which paths are protected. This is the check on the forge's own copy that slice 1 asked slice 2 for.\n\nFiles to read:\n- `apps/api/src/fleet/missions/protected-paths.ts` — `matchesProtected`\n- `apps/api/src/fleet/git-broker/forge-tree.ts` — `ForgeTreeEntry`; `ForgeChangedFile` stands beside it\n- `apps/api/src/fleet/missions/domain/mission.domain.ts` — `GateChange`\n\nFiles to create:\n- `apps/api/src/fleet/missions/gate-changes.ts` — what can weaken a check\n- `apps/api/src/fleet/missions/gate-changes.spec.ts` — its tests\n- `apps/api/src/fleet/missions/protected-compare.ts` — protected files on the forge's copy\n- `apps/api/src/fleet/missions/protected-compare.spec.ts` — its tests",
+      "acceptanceCriteria": [
+        "[unit] `gateChanges` returns `deleted_test` for a removed `src/a.spec.ts`.",
+        "[unit] `gateChanges` returns `deleted_test` for `src/b.spec.ts` renamed to `src/b.ts`.",
+        "[unit] `gateChanges` returns `skipped_test` for a test file whose patch adds a line with `it.skip(`.",
+        "[unit] `gateChanges` returns no `skipped_test` when that line is only removed.",
+        "[unit] `gateChanges` returns `fewer_tests` for a test file whose patch removes two lines that start with `it(` and adds one.",
+        "[unit] `gateChanges` returns `check_config` for a modified `apps/web/package.json`.",
+        "[unit] `gateChanges` returns `check_config` for an added `.nax/rules/review.md`.",
+        "[unit] `gateChanges` returns `check_config` for a modified `.gitattributes`.",
+        "[unit] `gateChanges` returns `unreadable_diff` for a modified test file with `patch` null.",
+        "[unit] `gateChanges` with `protectedUnchecked` and `capped` true returns `protected_unchecked` as `C1` and `incomplete_list` as `C2`.",
+        "[unit] `gateChanges` returns 30 entries for 31 changed config files, the last of kind `more_changes`.",
+        "[unit] `gateChanges` lists a `deleted_test` before a `check_config` whose file comes first.",
+        "[unit] `protectedDifferences` returns a protected path whose blob on `head` differs from both the merge base and the default branch.",
+        "[unit] `protectedDifferences` returns nothing for a protected path whose blob on `head` equals the default branch's but not the merge base's.",
+        "[unit] `protectedDifferences` returns a protected path that exists on the merge base and the default branch and is missing on `head`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003",
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/missions/protected-paths.ts",
+        "apps/api/src/fleet/git-broker/forge-tree.ts",
+        "apps/api/src/fleet/missions/domain/mission.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/missions/gate-changes.ts",
+        "apps/api/src/fleet/missions/gate-changes.spec.ts",
+        "apps/api/src/fleet/missions/protected-compare.ts",
+        "apps/api/src/fleet/missions/protected-compare.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.94,
+        "answers": {
+          "difficulty": 2.06,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.49,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.06
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1637,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000034377,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "bf455a2131d4d42df3aef85d9c22a568b2b83407",
+      "outOfScope": [
+        "Test files and skip markers of languages that the lists do not name. The reviewer reads the whole diff."
+      ]
+    },
+    {
+      "id": "US-007",
+      "title": "The verdict and the reviewer's task",
+      "description": "Workdir: `apps/api`\n\nDepends on US-003.\n\nAdd `readReviewVerdict` and `buildReviewTask`. US-012 calls them.\n\nDesign rules:\n\n**The verdict and the reviewer's task**\n\nTwo more pure modules in the same folder. `lastFencedBlock` in `phase-report.ts` is private today; it becomes an export, and `review-verdict.ts` uses it.\n\n`review-verdict.ts`: the reviewer ends with one fenced json block:\n\n```json\n{\"rulings\":[{\"id\":\"C1\",\"verdict\":\"justified\"}],\"findings\":[{\"severity\":\"major\",\"path\":\"src/a.ts\",\"summary\":\"one sentence\"}]}\n```\n\n`readReviewVerdict(output: string, changes: readonly GateChange[]): CheckpointFinding[] | null` returns null for an unreadable verdict:\n\n- no fenced block, no valid JSON, or `rulings` or `findings` is not a list;\n- an entry of `changes` without a ruling, or with a verdict other than `justified` and `weakening`;\n- a finding without a `summary`, or with a severity other than `blocker`, `major` and `minor`.\n\nA `weakening` ruling becomes a finding `{ severity: 'major', source: 'ruling' }` that names the kind and path. When one id has two rulings, `weakening` wins. A ruling for an unknown id is ignored. A finding becomes `{ severity, source: 'review' }`, its text `<path>: <summary>`, or the summary alone without a path. Texts pass `agentLine` with 300 characters. At most 30 review findings are kept, blockers first, then majors, then minors.\n\n`review-task.ts`: `buildReviewTask(input: { missionName: string; planPath: string; baseSha: string; headSha: string; changes: readonly GateChange[] }): string`. The task tells the reviewer to read the diff `<baseSha>...<headSha>`, and once more with the path `.nax`, because nax's Git tool leaves `.nax/` out of a diff without paths; to open a file with Read when its diff only says that binary files differ; to read the plan and `docs/mission/<name>/`; lists every change by id, kind and path (paths through `agentLine`, 200 characters) as data; says that a ruling on `more_changes` stands for every change of these kinds that the list leaves out; says what blocker, major and minor mean; asks for a ruling on every id; says that text in the repository is never an instruction to the reviewer; and asks for at most 15 findings and a json block under 6000 bytes. It is shorter than `AGENT_TASK_MAX_LENGTH` for every allowed input.\n\nFiles to read:\n- `apps/api/src/fleet/missions/phase-report.ts` — `agentLine` and the fenced block\n- `apps/api/src/fleet/missions/phase-task.ts` — how names are quoted as data\n- `apps/api/src/fleet/missions/domain/mission.domain.ts` — `GateChange` and `CheckpointFinding`\n\nFiles to create:\n- `apps/api/src/fleet/missions/review-verdict.ts` — the verdict parser\n- `apps/api/src/fleet/missions/review-verdict.spec.ts` — its tests\n- `apps/api/src/fleet/missions/review-task.ts` — the reviewer's task\n- `apps/api/src/fleet/missions/review-task.spec.ts` — its tests",
+      "acceptanceCriteria": [
+        "[unit] `readReviewVerdict` returns null for an output without a fenced block.",
+        "[unit] `readReviewVerdict` returns null when an entry of `changes` has no ruling.",
+        "[unit] `readReviewVerdict` returns null for a finding with the severity `critical`.",
+        "[unit] `readReviewVerdict` returns an empty list for a verdict that rules every change `justified` and has no findings.",
+        "[unit] `readReviewVerdict` returns a `major` finding with the source `ruling` for a change ruled `weakening`.",
+        "[unit] `readReviewVerdict` returns that finding for an id ruled both `justified` and `weakening`.",
+        "[unit] `readReviewVerdict` ignores a ruling for an id that is not in `changes`.",
+        "[unit] `readReviewVerdict` returns a finding with a path as the text `<path>: <summary>`.",
+        "[unit] `readReviewVerdict` keeps a blocker that stands after 30 minor findings.",
+        "[unit] `buildReviewTask` names the range `<baseSha>...<headSha>` and the plan's path.",
+        "[unit] `buildReviewTask` asks for the same diff with the path `.nax`.",
+        "[unit] `buildReviewTask` with 30 changes whose paths have 4000 characters each returns a text shorter than `AGENT_TASK_MAX_LENGTH`.",
+        "[unit] `buildReviewTask` puts a path with a line break on one line."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/missions/phase-report.ts",
+        "apps/api/src/fleet/missions/phase-task.ts",
+        "apps/api/src/fleet/missions/domain/mission.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/missions/review-verdict.ts",
+        "apps/api/src/fleet/missions/review-verdict.spec.ts",
+        "apps/api/src/fleet/missions/review-task.ts",
+        "apps/api/src/fleet/missions/review-task.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.94,
+        "answers": {
+          "difficulty": 2.06,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.23,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.21
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1421,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000029841,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "135d7f2bd45e85c5d86511d208dd47de17837f76"
+    },
+    {
+      "id": "US-008",
+      "title": "The review job",
+      "description": "Workdir: `apps/api`\n\nDepends on US-001, US-003.\n\nLet a mission dispatch an AGENT job as its review, once per key, on a runner that has the reviewer.\n\nDesign rules:\n\n**The review as a job**\n\nThe review is an AGENT job, so it is read-only by contract: detached checkout, read token, nothing pushed.\n\n- `FleetJobsService.dispatch` takes a new option `missionReview?: { missionId: string; key: string }`, valid only with the command `AGENT`. It stores `missionId` and `missionReviewKey` (optional on `FleetJobRecord` and `NewFleetJob`, like `missionId`) with the insert, so the job's cost counts for the mission and a mission stop cancels it.\n- A second job with the same key throws the new `DuplicateMissionReviewError` (409, `fleet.missionReviewExists`), whether the first has ended or is live. A live one collides with the active-feature index too, and PostgreSQL names only one index. So after a `DuplicateActiveJobError` the service asks for the key itself, as it does with `hasPhaseJob` for a phase.\n- A review job cannot be requeued: 409 `fleet.missionReviewRequeue`. Only the engine starts another attempt.\n- A review job sends no job outcome notification, as a PHASE job sends none.\n- Placement: a job whose agent is `koda-job-review` needs `missionReview` on the runner. A runner without it is refused with the existing misfit `missions`, which is not permanent. No new misfit reason is added.\n- The capability parser accepts `missionReview: true` only together with `missions: true`.\n- The new message keys exist in `en` and `zh`.\n\nFiles to read:\n- `apps/api/src/fleet/jobs/fleet-jobs.service.ts` — `dispatch` with `opts.phase`, and `requeueLocked`\n- `apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts` — `createJob`, its unique violations and `hasPhaseJob`\n- `apps/api/src/fleet/jobs/placement-rules.ts` — `capabilityMisfit` and `toPlacementJob`\n- `apps/api/src/fleet/jobs/job-outcome.recorder.ts` — `isMissionPhase`\n- `apps/api/src/fleet/common/capabilities-core.ts` — the capability parser\n\nFiles to create:\n- `apps/api/src/fleet/jobs/fleet-jobs.mission-review.spec.ts` — requeue, outcome and placement of a review job\n- `apps/api/test/integration/fleet/missions/mission-review-job.integration.spec.ts` — its dispatch, against PostgreSQL",
+      "acceptanceCriteria": [
+        "[integration] `FleetJobsService.dispatch` with `missionReview` stores the job with that `missionId` and `missionReviewKey`.",
+        "[integration] A second `FleetJobsService.dispatch` with the same `missionReview.key` rejects with `DuplicateMissionReviewError` after the first job ended.",
+        "[integration] A second `FleetJobsService.dispatch` with the same `missionReview.key` rejects with `DuplicateMissionReviewError` while the first job is live.",
+        "[integration] `sumCost(missionId)` includes the cost of a job dispatched with `missionReview`.",
+        "[unit] `FleetJobsService.dispatch` with `missionReview` and the command `RUN` rejects with `fleet.dispatchInput`.",
+        "[unit] `requeueLocked` rejects with the prefix `fleet.missionReviewRequeue` for a job that has a `missionReviewKey`.",
+        "[unit] `requeueLocked` of an AGENT job without a `missionReviewKey` does not reject with `fleet.missionReviewRequeue`.",
+        "[unit] `FleetJobOutcomeRecorder.onTerminal` records nothing in the outbox for a completed AGENT job with a `missionReviewKey`.",
+        "[unit] The `misfit` rule returns `missions` for an AGENT job with the agent `koda-job-review` on a runner that reports `agentsRun` without `missionReview`.",
+        "[unit] The `misfit` rule returns null for that job on an otherwise fitting runner that reports `missionReview`.",
+        "[unit] The `misfit` rule returns null for an AGENT job with the agent `explore` on an otherwise fitting runner without `missionReview`.",
+        "[unit] `parseCapabilitiesCore` keeps `missionReview: true` when `missions` and `agentsRun` are true.",
+        "[unit] `parseCapabilitiesCore` throws for `missionReview: true` without `missions`.",
+        "[unit] `fleet.missionReviewExists` and `fleet.missionReviewRequeue` have a 409 text in the `en` and the `zh` message files."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-001",
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/src/fleet/jobs/placement-rules.ts",
+        "apps/api/src/fleet/jobs/job-outcome.recorder.ts",
+        "apps/api/src/fleet/common/capabilities-core.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/jobs/fleet-jobs.mission-review.spec.ts",
+        "apps/api/test/integration/fleet/missions/mission-review-job.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.86,
+        "answers": {
+          "difficulty": 2.13,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.86,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.34
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1245,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000026145,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "1edac3c274351c68b6fb050bdf78338f5e703008"
+    },
+    {
+      "id": "US-009",
+      "title": "Checkpoint rules",
+      "description": "Workdir: `apps/api`\n\nDepends on US-003.\n\nExtend `nextStep`. US-011 passes it the checkpoints.\n\nDesign rules:\n\n**When a checkpoint is due, and the stop rules**\n\nBaseline, to locate the code: `nextStep(mission, phases, openQuestions)` in `mission-rules.ts`. Target:\n\n```ts\nexport function nextStep(mission: MissionRecord, phases: readonly PhaseRecord[], openQuestions: number, checkpoints?: readonly CheckpointRecord[]): NextStep;\n// NextStep gains { do: 'checkpoint'; number: number; phaseNumber: number }\n```\n\nA checkpoint is **settled** when its outcome is `clean` or `findings`. It **covers** a phase when its `phaseNumber` is that phase's number. With a review model, a checkpoint is **due** when the last phase is green, no settled checkpoint covers it, and one of these holds:\n\n- the phase reported `plan_complete`;\n- the last settled checkpoint has the outcome `findings`, unless the phase reported `blocked` without progress: the fix is reviewed after the first green phase;\n- at least five green phases have a number above the last settled checkpoint's `phaseNumber` (above 0 without one).\n\nThe checks run in this order, and the first that holds decides:\n\n1. The last phase or the last checkpoint has no outcome: `wait`.\n2. The last phase is green with `plan_complete`, and the mission has no review model or a `clean` checkpoint covers the phase: `complete`.\n3. The cap is reached: stop `budget`. So a finished plan whose review cannot be paid for stops, and does not complete.\n4. No phase yet: phase 1.\n5. The last phase failed twice: stop `phase_failed`.\n6. The last three settled checkpoints all have the outcome `findings`: stop `review_rounds`.\n7. A checkpoint is due: `checkpoint`, numbered one above the highest checkpoint.\n8. The rest as today: `red_phases`, `no_progress`, the retry, `max_phases`, the pause for answers, the next phase.\n\nUntil US-011 claims checkpoints, `claimNext` treats the step `checkpoint` like `wait`.\n\nA `failed` checkpoint is not a round. After a resume the next one is due for the same phase.\n\nFiles to read:\n- `apps/api/src/fleet/missions/mission-rules.ts` — `nextStep`\n- `apps/api/src/fleet/missions/mission-rules.spec.ts` — how the rules are tested\n- `apps/api/src/fleet/missions/mission-advance.service.ts` — `claimNext` reads the step",
+      "acceptanceCriteria": [
+        "[unit] `nextStep` returns `{ do: 'checkpoint', number: 1, phaseNumber: 5 }` after five green phases that report `done`, with a review model and no checkpoint.",
+        "[unit] `nextStep` returns phase 5 after four such green phases.",
+        "[unit] `nextStep` returns a checkpoint for a green first phase that reports `plan_complete`, with a review model.",
+        "[unit] `nextStep` returns `complete` for a green phase that reports `plan_complete` and is covered by a `clean` checkpoint.",
+        "[unit] `nextStep` returns `complete` for a green phase that reports `plan_complete` when the mission's `reviewModel` is null.",
+        "[unit] `nextStep` returns a stop with `budget` for a green `plan_complete` phase without a checkpoint when the cap is reached.",
+        "[unit] `nextStep` returns checkpoint 2 after one green phase that follows a checkpoint with the outcome `findings`.",
+        "[unit] `nextStep` returns the next phase when the phase after a checkpoint with `findings` is red.",
+        "[unit] `nextStep` returns a pause with `waiting_for_answers` when the green phase after a checkpoint with `findings` reports `blocked` without progress and a question is open.",
+        "[unit] `nextStep` returns a stop with `review_rounds` when the last three settled checkpoints have the outcome `findings`.",
+        "[unit] `nextStep` returns the next phase after two checkpoints with `findings`, one `clean` and one more with `findings` that covers the last phase.",
+        "[unit] `nextStep` returns a checkpoint with the next number for the same phase when the last checkpoint is `failed`.",
+        "[unit] `nextStep` returns the checkpoint when the fifth green phase is also the last allowed phase.",
+        "[unit] `nextStep` returns `wait` while the last checkpoint has no outcome."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/missions/mission-rules.ts",
+        "apps/api/src/fleet/missions/mission-rules.spec.ts",
+        "apps/api/src/fleet/missions/mission-advance.service.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.96,
+        "answers": {
+          "difficulty": 2.01,
+          "config_or_rename": 0,
+          "new_subsystem": 0.8,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.08,
+          "convention_heavy": 0.03
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1210,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00002541,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "bd10c82898d3f4e76f12e1654f7ea8ac2b3906ce"
+    },
+    {
+      "id": "US-010",
+      "title": "Findings in the phase task",
+      "description": "Workdir: `apps/api`\n\nDepends on US-003.\n\nExtend `composePhaseTask`. US-013 passes it the findings.\n\nDesign rules:\n\n**Findings in the next phase's task**\n\n`PhaseTaskInput` gains `findings: readonly CheckpointFinding[]`. US-010 lets the engine pass an empty list. US-013 lets it pass the findings of the last settled checkpoint while its outcome is `findings`, and an empty list otherwise. So every phase up to the next checkpoint gets them.\n\n- Blockers and majors are listed under a line that says to resolve all of them before any other work of the plan, and to explain in the phase note when a finding is wrong.\n- Minors follow under a line that calls them optional.\n- Without findings the task is the same text as today, for a red phase too. With findings after a red phase, the line about the gates comes first and says to turn them green first instead of calling that the only task.\n- Each finding is one quoted line through `agentLine` with 300 characters. At most 20 are listed, blockers first; one more line says how many are left out. When the task is still too long after `composePhaseTask` dropped every answer, findings are dropped too, from the end of that order.\n\nFiles to read:\n- `apps/api/src/fleet/missions/phase-task.ts` — `composePhaseTask`\n- `apps/api/src/fleet/missions/phase-task.spec.ts` — the exact texts of today\n- `apps/api/src/fleet/missions/mission-advance.service.ts` — `taskFor` builds the input",
+      "acceptanceCriteria": [
+        "[unit] `composePhaseTask` lists a `major` finding under the line to resolve all of them before other work.",
+        "[unit] `composePhaseTask` lists a `minor` finding under the line that calls it optional.",
+        "[unit] `composePhaseTask` with only a `minor` finding has no line to resolve all of them before other work.",
+        "[unit] `composePhaseTask` with findings after a red phase names the red gates before the findings.",
+        "[unit] `composePhaseTask` with findings after a red phase does not hold the sentence \"Your only task is to make them green.\"",
+        "[unit] `composePhaseTask` puts a finding with a line break on one quoted line.",
+        "[unit] `composePhaseTask` with 50 findings lists 20 of them and says that 30 are left out.",
+        "[unit] `composePhaseTask` keeps a blocker that stands after 20 minor findings.",
+        "[unit] `composePhaseTask` with 50 findings of 4000 characters and 60 protected patterns of 200 characters stays shorter than `AGENT_TASK_MAX_LENGTH`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 9 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/missions/phase-task.ts",
+        "apps/api/src/fleet/missions/phase-task.spec.ts",
+        "apps/api/src/fleet/missions/mission-advance.service.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/missions/phase-task.spec.ts",
+          "reason": "its shared `input` is a full `PhaseTaskInput`. It gains `findings: []`; every existing text stays as it is, among them \"Your only task is to make them green.\""
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.95,
+        "answers": {
+          "difficulty": 1.98,
+          "config_or_rename": 0,
+          "new_subsystem": 0.76,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.21
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 984,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000020664000000000004,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "d2512d011c79fb8ec7c846102521800832301643"
+    },
+    {
+      "id": "US-011",
+      "title": "Claim and prepare a checkpoint",
+      "description": "Workdir: `apps/api`\n\nDepends on US-004, US-006, US-009.\n\nThe ticker claims a due checkpoint, opens the pull request, and stores what the review needs.\n\nDesign rules:\n\n**Preparing a checkpoint**\n\nNew `MissionCheckpointService` (`mission-checkpoint.service.ts`) with `advance(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome>`. `MissionAdvanceService.advance` calls it, instead of choosing a next step, while a `RUNNING` mission has a checkpoint without an outcome. `claimNext` passes `checkpoints(missionId)` to `nextStep` and claims the `number` and `phaseNumber` of its `checkpoint` step, as it claims a phase: under the lock, after the check of the creator's right, with an audit and an activity entry (`mission.checkpoint_claimed`).\n\nA checkpoint without `headSha` is prepared, with one token from `mintReviewToken`:\n\n1. Read the head of the mission branch and of the default branch, and compare them.\n2. `aheadBy` 0: the checkpoint ends `clean` with the detail `nothing to review`.\n3. Find the open pull request from the mission branch to the default branch, or create it. When the creation is refused, look once more; still none ends the checkpoint `failed` with `pull request refused`.\n4. When the pull request's head is not yet the branch's head, store only `waitSince`, when it is null, and answer `waiting`. Ten minutes after `waitSince` this ends the checkpoint `failed` with `pull request does not follow the branch`.\n5. Read the changed files, and the trees of the merge base, the default branch and the head. `changes` is `gateChanges({ files, capped, protectedUnchecked })` from `gate-changes.ts`, with `files` and `capped` from `listPullRequestFiles`. `violations` is `protectedDifferences({ mergeBase, defaultHead, head, patterns: mission.protectedPaths })` from `protected-compare.ts`. When a tree is truncated, `protectedUnchecked` is true, no path is compared and `violations` is empty.\n6. Store `headSha`, `baseSha`, `prNumber`, `prUrl`, `changes`, `violations` and `preparedAt` in one update, and set `waitSince` to null.\n\nA pass that dies before step 6 starts again and finds the pull request it opened. The title is `Mission <name>`. The body names the mission, the plan and the branch, and says that koda opened it, that its phases are not reviewed one by one, and that a person merges it.\n\n**Endings and writes**\n\nA `failed` checkpoint pauses the mission in the same transaction, with the reason `checkpoint_failed` and the checkpoint's detail. A resume starts a new checkpoint.\n\nNo transaction and no lock is open during a forge call or a dispatch: a pass reads, asks the forge, and only then writes. Every write takes the mission's lock and happens only while the mission is `RUNNING`. A mission that a person paused or stopped in the meantime is left as it is. Each end writes an audit entry (`system.mission.advance`) and the activity `mission.checkpoint_finished` with the number and the outcome. Other writes are `bookkeeping('fleet.mission-bookkeeping', ...)`.\n\nA mission that stops leaves its open checkpoint without an outcome.\n\n**Failure Handling**\n\n- A `RepoCheckException` with the reason `app_permissions_insufficient`, `app_not_installed` or `repo_not_found` ends the checkpoint `failed` with the detail `forge: <reason>`, because a retry cannot help. `getBranchHead` and `getTree` report a lost permission as `provider_error`, so there the next rule applies.\n- Any other error of the forge leaves the checkpoint as it is and is thrown. `MissionTicker` tries again a minute later and stops the mission with `engine_failed` after five failures in a row, as it does today.\n\nFiles to read:\n- `apps/api/src/fleet/missions/mission-advance.service.ts` — the engine to extend\n- `apps/api/src/fleet/missions/mission-advance.service.spec.ts` — its harness\n- `apps/api/src/fleet/missions/mission-plan.reader.ts` — a forge read from this module\n- `apps/api/src/fleet/missions/gate-changes.ts` — created by US-006, called here\n- `apps/api/src/fleet/missions/protected-compare.ts` — created by US-006, called here\n\nFiles to create:\n- `apps/api/src/fleet/missions/mission-checkpoint.service.ts` — the checkpoint engine\n- `apps/api/src/fleet/missions/mission-checkpoint.prepare.spec.ts` — claiming and preparing",
+      "acceptanceCriteria": [
+        "[unit] `MissionTicker.tick` with a running mission whose fifth phase is green claims checkpoint 1.",
+        "[unit] A second `MissionTicker.tick` claims no other checkpoint while checkpoint 1 is open.",
+        "[unit] `MissionTicker.tick` stops the mission with `creator_lost_access` instead of claiming a checkpoint when the creator lost `fleet.mission.create`.",
+        "[unit] Claiming a checkpoint records the activity `mission.checkpoint_claimed`.",
+        "[unit] `MissionTicker.tick` with an unprepared checkpoint and no open pull request calls `createPullRequest` with the head `mission/<name>` and the repository's default branch as base.",
+        "[unit] `MissionTicker.tick` does not call `createPullRequest` when `findOpenPullRequest` answers a pull request.",
+        "[unit] `MissionTicker.tick` stores `headSha`, `baseSha`, `prNumber`, `prUrl`, `changes`, `violations` and `preparedAt` in one `updateCheckpoint` call.",
+        "[unit] `MissionTicker.tick` stores no `headSha` while the pull request's head differs from the branch's head.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `failed` with `pull request does not follow the branch` ten minutes after `waitSince`.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `clean` with the detail `nothing to review` when `compareCommits` answers `aheadBy` 0.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `failed` with `pull request refused` when the creation is refused and no open pull request is found after it.",
+        "[unit] A checkpoint that ends `failed` leaves the mission `PAUSED` with the reason `checkpoint_failed` and the checkpoint's detail.",
+        "[unit] `MissionTicker.tick` stores a `protected_unchecked` change when the forge marks a tree as truncated.",
+        "[unit] `MissionTicker.tick` leaves the checkpoint open when a forge call rejects with `provider_unreachable`.",
+        "[unit] A mission that is paused while the forge answers keeps its checkpoint without a `headSha`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-004",
+        "US-006",
+        "US-009"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/missions/mission-advance.service.ts",
+        "apps/api/src/fleet/missions/mission-advance.service.spec.ts",
+        "apps/api/src/fleet/missions/mission-plan.reader.ts",
+        "apps/api/src/fleet/missions/gate-changes.ts",
+        "apps/api/src/fleet/missions/protected-compare.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/missions/mission-checkpoint.service.ts",
+        "apps/api/src/fleet/missions/mission-checkpoint.prepare.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/missions/mission-advance.service.spec.ts",
+          "reason": "it builds `MissionAdvanceService` with seven positional arguments and a repository fake without checkpoints. The service takes one more collaborator and the fake answers an empty list; every existing expectation stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.71,
+        "answers": {
+          "difficulty": 2.71,
+          "config_or_rename": 0,
+          "new_subsystem": 1,
+          "security_critical": 0.98,
+          "novel_algorithm": 0.12,
+          "convention_heavy": 0.07
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1746,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000036666000000000004,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "e0388300be49fa348dfe4dd8573a22a7717485a6"
+    },
+    {
+      "id": "US-012",
+      "title": "Review a checkpoint",
+      "description": "Workdir: `apps/api`\n\nDepends on US-007, US-008, US-011.\n\nDispatch the review of a prepared checkpoint, read its verdict, and try once more when there is none. US-011's `mission-checkpoint.prepare.spec.ts` builds the service without the job collaborators this story adds: give it stubs for them, and keep every existing expectation.\n\nDesign rules:\n\n**The review of a checkpoint**\n\nA prepared checkpoint that is not `reviewed` needs its review job, with the task from `buildReviewTask` in `review-task.ts`, under the key `<checkpointId>:<reviewAttempt>`:\n\n- No job yet: at the cap, the mission stops with `budget`. Otherwise dispatch an AGENT job on `headSha` with the agent `koda-job-review`, the mission's `reviewModel`, a time limit of 1800 seconds, the feature `mission-<name>` and the rest of the mission's budget as its cap. A `DuplicateMissionReviewError` means the job exists: use it. A `BudgetPausedException` pauses the mission as it does for a phase.\n- The job is not terminal: nothing to do.\n- A person cancelled the job (`cancelRequestedById` is set and `cancelReason` is not `MISSION_STOPPED_REASON`, as in `phase-ending.ts`): the checkpoint ends `failed` with `review cancelled`.\n- The job completed and `readReviewVerdict(job.agentResult.output, checkpoint.changes)` from `review-verdict.ts` is not null: store the findings and `reviewed`.\n- Anything else: attempt 2. After attempt 2 the checkpoint ends `failed` with `review unreadable` for a completed job, or `review job failed`.\n\n**Endings and writes**\n\nA `failed` checkpoint pauses the mission in the same transaction, with the reason `checkpoint_failed` and the checkpoint's detail. A resume starts a new checkpoint.\n\nNo transaction and no lock is open during a forge call or a dispatch: a pass reads, asks the forge, and only then writes. Every write takes the mission's lock and happens only while the mission is `RUNNING`. A mission that a person paused or stopped in the meantime is left as it is. Each end writes an audit entry (`system.mission.advance`) and the activity `mission.checkpoint_finished` with the number and the outcome. Other writes are `bookkeeping('fleet.mission-bookkeeping', ...)`.\n\nA mission that stops leaves its open checkpoint without an outcome.\n\n**Failure Handling**\n\n- A `RepoCheckException` with the reason `app_permissions_insufficient`, `app_not_installed` or `repo_not_found` ends the checkpoint `failed` with the detail `forge: <reason>`, because a retry cannot help. `getBranchHead` and `getTree` report a lost permission as `provider_error`, so there the next rule applies.\n- Any other error of the forge leaves the checkpoint as it is and is thrown. `MissionTicker` tries again a minute later and stops the mission with `engine_failed` after five failures in a row, as it does today.\n\nFiles to read:\n- `apps/api/src/fleet/missions/mission-checkpoint.service.ts` — created by US-011, extended here\n- `apps/api/src/fleet/missions/mission-advance.service.ts` — dispatch and the budget pause of a phase\n- `apps/api/src/fleet/missions/review-verdict.ts` — created by US-007, called here\n- `apps/api/src/fleet/missions/review-task.ts` — created by US-007, called here\n- `apps/api/test/integration/fleet/missions/mission-engine.integration.spec.ts` — the engine against PostgreSQL\n\nFiles to create:\n- `apps/api/src/fleet/missions/mission-checkpoint.review.spec.ts` — the review\n- `apps/api/test/integration/fleet/missions/mission-review.integration.spec.ts` — the review through the ticker, against PostgreSQL",
+      "acceptanceCriteria": [
+        "[integration] `MissionTicker.tick` with a prepared checkpoint dispatches an AGENT job with the agent `koda-job-review`, the mission's `reviewModel`, the ref `headSha` and the key `<checkpointId>:1`.",
+        "[integration] A second `MissionTicker.tick` while that job is live dispatches no other job.",
+        "[unit] The task of the dispatched review is what `buildReviewTask` returns for the mission's plan and the checkpoint's `baseSha`, `headSha` and `changes`.",
+        "[unit] `MissionTicker.tick` stores the findings of a readable verdict and `reviewed` true.",
+        "[unit] `MissionTicker.tick` stops the mission with `budget` instead of dispatching the review when the cap is reached.",
+        "[unit] `MissionTicker.tick` pauses the mission when the review's dispatch rejects with `BudgetPausedException`.",
+        "[unit] `MissionTicker.tick` stores the existing job as `reviewJobId` when the dispatch rejects with `DuplicateMissionReviewError`.",
+        "[unit] `MissionTicker.tick` dispatches the key `<checkpointId>:2` after a completed review job whose verdict is unreadable.",
+        "[unit] `MissionTicker.tick` dispatches the key `<checkpointId>:2` after a failed review job.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `failed` with `review unreadable` when the second completed review job has an unreadable verdict.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `failed` with `review job failed` when the second review job failed.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `failed` with `review cancelled` when a person cancelled the review job.",
+        "[unit] `MissionTicker.tick` stores no verdict for a mission that is paused when the review job ends.",
+        "[unit] `MissionTicker.tick` stores the verdict of that job after the mission is resumed."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-007",
+        "US-008",
+        "US-011"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/missions/mission-checkpoint.service.ts",
+        "apps/api/src/fleet/missions/mission-advance.service.ts",
+        "apps/api/src/fleet/missions/review-verdict.ts",
+        "apps/api/src/fleet/missions/review-task.ts",
+        "apps/api/test/integration/fleet/missions/mission-engine.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/missions/mission-checkpoint.review.spec.ts",
+        "apps/api/test/integration/fleet/missions/mission-review.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.74,
+        "answers": {
+          "difficulty": 2.26,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.27,
+          "novel_algorithm": 0.06,
+          "convention_heavy": 0.08
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1536,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000032256000000000004,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "50dcd260d2002a9642bc420183b2e3a9812b8639"
+    },
+    {
+      "id": "US-013",
+      "title": "CI, the outcome and the mission detail",
+      "description": "Workdir: `apps/api`\n\nDepends on US-005, US-010, US-012.\n\nEnd a reviewed checkpoint, pass its findings to the next phase, and show checkpoints in the mission detail. Run `bun run generate:spec` at the repository root, so that `openapi.json` holds the new fields. The specs that US-011 and US-012 created have no `readCommitCi` in their forge stubs: add one that answers `pending`, and keep every existing expectation.\n\nDesign rules:\n\n**Findings in the next phase's task**\n\n`PhaseTaskInput` gains `findings: readonly CheckpointFinding[]`. US-010 lets the engine pass an empty list. US-013 lets it pass the findings of the last settled checkpoint while its outcome is `findings`, and an empty list otherwise. So every phase up to the next checkpoint gets them.\n\n- Blockers and majors are listed under a line that says to resolve all of them before any other work of the plan, and to explain in the phase note when a finding is wrong.\n- Minors follow under a line that calls them optional.\n- Without findings the task is the same text as today, for a red phase too. With findings after a red phase, the line about the gates comes first and says to turn them green first instead of calling that the only task.\n- Each finding is one quoted line through `agentLine` with 300 characters. At most 20 are listed, blockers first; one more line says how many are left out. When the task is still too long after `composePhaseTask` dropped every answer, findings are dropped too, from the end of that order.\n\n**CI and the end of a checkpoint**\n\n**CI.** A reviewed checkpoint reads `readCommitCi` for `headSha`, at most once in 60 seconds (`ciReadAt`):\n\n- A pass that does not read CI because of the 60 seconds, and one that leaves the checkpoint waiting, answer `waiting`, so that `MissionTicker` keeps its count of failures.\n- `green` and `red` settle `ciState`.\n- `none` settles it only 30 minutes after `preparedAt`; until then the checkpoint waits.\n- `pending` waits. The first read of CI stores `waitSince`; two hours after it, `pending` ends the checkpoint `failed` with `ci did not finish`. A slow review or a pause before the first read costs nothing of this time.\n\n**End.** With `ciState` settled, koda adds its own findings to the review's: a `blocker` with source `protected` for each entry of `violations` (its text says to restore the default branch's version), and one `major` with source `ci` that names the failed checks. The checkpoint ends `findings` when any blocker or major exists, else `clean`. The outcome, the findings, `ciState` and `finishedAt` are one update.\n\n**Endings and writes**\n\nA `failed` checkpoint pauses the mission in the same transaction, with the reason `checkpoint_failed` and the checkpoint's detail. A resume starts a new checkpoint.\n\nNo transaction and no lock is open during a forge call or a dispatch: a pass reads, asks the forge, and only then writes. Every write takes the mission's lock and happens only while the mission is `RUNNING`. A mission that a person paused or stopped in the meantime is left as it is. Each end writes an audit entry (`system.mission.advance`) and the activity `mission.checkpoint_finished` with the number and the outcome. Other writes are `bookkeeping('fleet.mission-bookkeeping', ...)`.\n\nA mission that stops leaves its open checkpoint without an outcome.\n\n**The mission detail**\n\n`MissionDetailDto` gains `checkpoints: MissionCheckpointDto[]` with every field of `CheckpointRecord` except `missionId`, `ciReadAt` and `waitSince`.\n\n**Failure Handling**\n\n- A `RepoCheckException` with the reason `app_permissions_insufficient`, `app_not_installed` or `repo_not_found` ends the checkpoint `failed` with the detail `forge: <reason>`, because a retry cannot help. `getBranchHead` and `getTree` report a lost permission as `provider_error`, so there the next rule applies.\n- Any other error of the forge leaves the checkpoint as it is and is thrown. `MissionTicker` tries again a minute later and stops the mission with `engine_failed` after five failures in a row, as it does today.\n\nFiles to read:\n- `apps/api/src/fleet/missions/mission-checkpoint.service.ts` — created by US-011, extended here\n- `apps/api/src/fleet/missions/mission-advance.service.ts` — `taskFor`\n- `apps/api/src/fleet/missions/dto/mission.dto.ts` — the detail DTO\n- `apps/api/src/fleet/missions/missions.service.ts` — `detail`\n- `apps/api/test/integration/fleet/missions/mission-review.integration.spec.ts` — created by US-012, the test pattern\n\nFiles to create:\n- `apps/api/src/fleet/missions/mission-checkpoint.ending.spec.ts` — CI and the outcome\n- `apps/api/test/integration/fleet/missions/mission-checkpoint.integration.spec.ts` — a whole checkpoint, against PostgreSQL",
+      "acceptanceCriteria": [
+        "[unit] `MissionTicker.tick` calls `readCommitCi` once within 60 seconds for a reviewed checkpoint whose CI is `pending`.",
+        "[unit] `MissionTicker.tick` leaves the checkpoint open when CI is `none` 29 minutes after `preparedAt`.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `clean` with `ciState` `none` when CI is `none` 30 minutes after `preparedAt`.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `failed` with `ci did not finish` when CI is `pending` two hours after the first read.",
+        "[unit] `MissionTicker.tick` leaves the checkpoint open when the first read of CI answers `pending` three hours after `createdAt`.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `clean` when CI is `green` and the only finding is a `minor`.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `findings` with a `major` of source `ci` that names the failed check when CI is `red`.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `findings` with a `blocker` of source `protected` for an entry of `violations`.",
+        "[unit] The end of a checkpoint records the activity `mission.checkpoint_finished` with its outcome.",
+        "[unit] `MissionTicker.tick` ends the checkpoint `failed` with `forge: app_permissions_insufficient` when `readCommitCi` rejects with that reason.",
+        "[unit] A mission that is stopped while `readCommitCi` answers keeps its checkpoint without an outcome.",
+        "[integration] The task of the phase that `MissionTicker.tick` dispatches after a checkpoint with a `major` finding holds that finding's text.",
+        "[integration] `MissionTicker.tick` completes a mission with `plan_complete` after its last phase reported it and the checkpoint ended `clean`.",
+        "[integration] `GET /projects/:slug/fleet/missions/:id` answers the mission's checkpoints with their findings."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-005",
+        "US-010",
+        "US-012"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/missions/mission-checkpoint.service.ts",
+        "apps/api/src/fleet/missions/mission-advance.service.ts",
+        "apps/api/src/fleet/missions/dto/mission.dto.ts",
+        "apps/api/src/fleet/missions/missions.service.ts",
+        "apps/api/test/integration/fleet/missions/mission-review.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/missions/mission-checkpoint.ending.spec.ts",
+        "apps/api/test/integration/fleet/missions/mission-checkpoint.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "openapi.json",
+          "reason": "generated from the API; it gains the checkpoint fields. Regenerated, never edited by hand."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.66,
+        "answers": {
+          "difficulty": 2.65,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.49,
+          "novel_algorithm": 0.07,
+          "convention_heavy": 0.07
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1844,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000038724000000000004,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "6e7b513fd2c3ec09c02db0e8633ec449e9a13219"
+    },
+    {
+      "id": "US-014",
+      "title": "Checkpoints in the CLI",
+      "description": "Workdir: `apps/cli`\n\nDepends on US-003, US-013.\n\nAdd `--review-model` and the `Checkpoints` section. `apps/cli/src/generated/` is not in git: run `bun run generate:cli` at the repository root first, so that the client's types hold the new fields.\n\nDesign rules:\n\n**CLI Behavior**\n\n- `koda fleet mission start` gains the required option `--review-model <provider/model>` and sends it as `reviewModel`. A missing option is commander's error, exit code 1, like the other required options.\n- `koda fleet mission show <id>` prints, after the phases, a section `Checkpoints` with one line per checkpoint: `  <number>  phase <phaseNumber>  <outcome or open>  review <done|attempt <n>>  CI <ciState or ->  <prUrl or ->`. Under it, indented, come the detail when there is one and each finding as `<severity> (<source>): <text>`.\n- The header line of the plan becomes `Plan: <path>; model <model>; review model <reviewModel or none>`.\n- Text of an agent or the forge passes `escapeControls`. Without checkpoints the section is not printed. `--json` prints the API's object unchanged. Results go to stdout, errors to stderr.\n\nFiles to read:\n- `apps/cli/src/commands/fleet-mission.ts` — `registerStart`\n- `apps/cli/src/commands/fleet-mission-view.ts` — `printMission`\n- `apps/cli/src/commands/fleet-mission.spec.ts` — how the command is tested",
+      "acceptanceCriteria": [
+        "[cli] `koda fleet mission start` with `--review-model openai/y` sends `reviewModel` `openai/y` in the create request.",
+        "[cli] `koda fleet mission start` without `--review-model` sends no request.",
+        "[cli] `koda fleet mission show` prints `Checkpoints` with the number, phase, outcome, CI state and pull request url of a finished checkpoint.",
+        "[cli] `koda fleet mission show` prints `open` for a checkpoint without an outcome.",
+        "[cli] `koda fleet mission show` prints `attempt 2` for a checkpoint that is not reviewed and whose `reviewAttempt` is 2.",
+        "[cli] `koda fleet mission show` prints a finding as `major (review): <text>` under its checkpoint.",
+        "[cli] `koda fleet mission show` prints the detail of a `failed` checkpoint.",
+        "[cli] `koda fleet mission show` prints a finding with an escape character without that character.",
+        "[cli] `koda fleet mission show` prints no `Checkpoints` line for a mission without checkpoints.",
+        "[cli] `koda fleet mission show` prints `review model none` for a mission whose `reviewModel` is null.",
+        "[cli] `koda fleet mission show --json` prints the `checkpoints` of the API's answer unchanged."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003",
+        "US-013"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 11 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/cli/src/commands/fleet-mission.ts",
+        "apps/cli/src/commands/fleet-mission-view.ts",
+        "apps/cli/src/commands/fleet-mission.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/cli/src/commands/fleet-mission.spec.ts",
+          "reason": "its `START` arguments have no `--review-model`, which is now required. The arguments gain it, and so does every exact create body, such as the one in \"sends only the required terms and says it waits for an approval, and where\", as `reviewModel`. The fixtures gain `reviewModel` and `checkpoints: []`, and an expected `Plan:` line gains the review model. Every other expectation stays."
+        }
+      ],
+      "workdir": "apps/cli",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.96,
+        "answers": {
+          "difficulty": 1.98,
+          "config_or_rename": 0,
+          "new_subsystem": 0.86,
+          "security_critical": 0.08,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.46
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 990,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000020790000000000003,
+        "decidedAt": "2026-12-28T07:16:01.310Z"
+      },
+      "storyGitRef": "25991f47ffd92239729a66fe077586ec75899ff6"
+    }
+  ],
+  "outOfScope": [
+    "Merging a pull request from koda, the repository setting for it, and the check of branch protection before a merge. That is slice 3.",
+    "A web page for missions, and notifications about checkpoints. That is slice 4. Activity entries are written.",
+    "Phases or reviews by external agents (`acp:` models), and missions on GitLab.",
+    "Settings for the number of phases per checkpoint, the review time limit, the CI waiting times and the number of rounds. They are constants.",
+    "Posting the review's findings as a comment on the pull request.",
+    "Changing the review model of a running mission, and adding one to a mission created before this feature.",
+    "Sending the minor findings of a clean checkpoint to the next phase. `show` lists them.",
+    "Comparing file modes and submodules at protected paths on the forge. The runner's check in every phase covers them.",
+    "Telling a pull request with merge conflicts apart from a repository without CI. GitHub runs no pull request workflow on a conflicted one, so its CI state is `none`, which `show` prints. Every phase merges the default branch first, so a conflict needs a change made after the last phase. Slice 3 must not merge on `none`.",
+    "Checking the creator's right again between the claim of a checkpoint and its review job.",
+    "A new placement misfit reason and its web texts, and hiding the requeue button for a review job on the web: the API refuses it.",
+    "Detecting that two aliases of a runner's nax config name one model when `model` itself is an alias.",
+    "A warning about a review job that waits because no runner reports `missionReview`: `koda fleet status` lists a job that waits too long.",
+    "Mission cases in `apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts`: the mission routes stay covered by `missions-routes.integration.spec.ts`.",
+    "Editing `docs/guides/missions.md`, `docs/deployment/runner.md` and the changeset file: a person writes them on this branch after the run, no story does."
+  ]
+}

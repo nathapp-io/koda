@@ -331,7 +331,8 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         // fleet-agent-job US-007: this machine's nax can run an unattended agent, so the API may place an AGENT job here.
         ...(builtinExplore ? { builtinExplore: true as const } : {}),
         ...(agentsRun ? { agentsRun: true as const } : {}),
-        ...(missions ? { missions: true as const } : {}),
+        // US-002: a runner with missions owns and isolates the mission reviewer, so it reports missionReview too.
+        ...(missions ? { missions: true as const, missionReview: true as const } : {}),
         ...(relaySupported(version) ? { approvals: { relay: true as const } } : {}),
         ...(base.check ? { interaction: base.check } : {}),
       });

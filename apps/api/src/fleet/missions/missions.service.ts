@@ -8,7 +8,8 @@ import { FleetActivityService } from '../activity/fleet-activity.service';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import {
-  MISSION_REPOSITORY, type IMissionRepository, type MissionItem, type MissionRecord, type MissionState, type PhaseRecord,
+  MISSION_REPOSITORY, type CheckpointRecord, type IMissionRepository, type MissionItem, type MissionRecord,
+  type MissionState, type PhaseRecord,
 } from './domain/mission.domain';
 import { checkAnswer, normalizeMissionInput, type NormalizedMissionInput, type StartMissionInput } from './mission-input';
 import { MissionPlanReader } from './mission-plan.reader';
@@ -19,7 +20,9 @@ export interface MissionActor { type: 'USER' | 'AGENT'; id: string }
 
 export interface CreatedMission { mission: MissionRecord; approvalRequestId: string }
 
-export interface MissionDetail { mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[] }
+export interface MissionDetail {
+  mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[]; checkpoints: CheckpointRecord[];
+}
 
 type ProjectRepo = NonNullable<Awaited<ReturnType<FleetReposService['findReviewRepo']>>>;
 
@@ -47,8 +50,10 @@ export class MissionsService {
 
   async detail(projectId: string, id: string): Promise<MissionDetail> {
     const mission = await this.get(projectId, id);
-    const [phases, items] = await Promise.all([this.missions.phases(id), this.missions.items(id)]);
-    return { mission, phases, items };
+    const [phases, items, checkpoints] = await Promise.all([
+      this.missions.phases(id), this.missions.items(id), this.missions.checkpoints(id),
+    ]);
+    return { mission, phases, items, checkpoints };
   }
 
   async create(projectId: string, input: StartMissionInput, creator: MissionActor, now = new Date()): Promise<CreatedMission> {

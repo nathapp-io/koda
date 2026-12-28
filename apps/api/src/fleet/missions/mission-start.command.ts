@@ -17,6 +17,8 @@ export interface MissionStartInput {
   branch: string;
   planPath: string;
   model: string;
+  /** Null for a request opened before review models: the mission keeps slice 1's behaviour. */
+  reviewModel: string | null;
   costCapUsd: string;
   maxPhases: number;
   minutesPerPhase: number;
@@ -38,6 +40,7 @@ export function missionStartInput(
     branch: mission.branch,
     planPath: mission.planPath,
     model: mission.model,
+    reviewModel: mission.reviewModel,
     costCapUsd: mission.costCapUsd,
     maxPhases: mission.maxPhases,
     minutesPerPhase: mission.phaseTimeoutSec / 60,
@@ -64,10 +67,12 @@ export class MissionStartCommand implements ApprovalCommand<MissionStartInput, M
   parse(input: unknown): MissionStartInput {
     if (!isStartInput(input)) throw new Error('invalid fleet mission start input');
     const {
-      missionId, repository, branch, planPath, model, costCapUsd, maxPhases, minutesPerPhase, protectedPaths, planNotice,
+      missionId, repository, branch, planPath, model, reviewModel, costCapUsd, maxPhases, minutesPerPhase, protectedPaths,
+      planNotice,
     } = input;
     return {
-      missionId, repository, branch, planPath, model, costCapUsd, maxPhases, minutesPerPhase,
+      missionId, repository, branch, planPath, model, reviewModel: reviewModel ?? null,
+      costCapUsd, maxPhases, minutesPerPhase,
       protectedPaths: [...protectedPaths],
       gatesRunOnRunnerHostOutsideSandbox: true,
       onePhaseCanOvershootCostCap: true,
@@ -133,8 +138,14 @@ function isStartInput(value: unknown): value is MissionStartInput {
   const input = value as Record<string, unknown>;
   return TEXT_FIELDS.every((field) => typeof input[field] === 'string' && input[field] !== '')
     && NUMBER_FIELDS.every((field) => Number.isInteger(input[field]))
+    && isReviewModel(input.reviewModel)
     && Array.isArray(input.protectedPaths) && input.protectedPaths.every((path) => typeof path === 'string')
     && isPlanNotice(input.planNotice);
+}
+
+/** A request opened before review models has no field: that is a request without one. */
+function isReviewModel(value: unknown): value is string | null | undefined {
+  return value === undefined || value === null || (typeof value === 'string' && value !== '');
 }
 
 function isPlanNotice(value: unknown): value is PlanNotice {

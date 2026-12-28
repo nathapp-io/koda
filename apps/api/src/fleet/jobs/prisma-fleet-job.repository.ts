@@ -30,7 +30,7 @@ import { parsePhaseResult, phaseInputOf } from '../common/phase-jobs';
 import type { FlowStep } from '../flows/flow-steps';
 import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
-  ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, DuplicatePhaseJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
+  ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, DuplicatePhaseJobError, DuplicateMissionReviewError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
   FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobPrAttempt, JobRuleOverrideSummary, NewFleetJob,
   ThreadAssignSource, PublishMockSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCandidate, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
@@ -365,6 +365,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       // (repoId, feature) index and, for a scheduled job, the one-QUEUED-job-per-schedule index (S1b §3.1) both mean
       // an active job already exists.
       if (isUniqueViolation(error, 'missionPhaseId')) throw new DuplicatePhaseJobError();
+      if (isUniqueViolation(error, 'missionReviewKey')) throw new DuplicateMissionReviewError();
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new DuplicateActiveJobError();
       // A dispatch raced the delete of its repo (FK on FleetRepo) or, for a scheduled job, of its schedule (FK on
       // JobSchedule). Both answer 404; the schedule ticker treats it as a vanished template (plan D199).
@@ -392,6 +393,10 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
 
   async hasPhaseJob(missionPhaseId: string): Promise<boolean> {
     return (await this.db.fleetJob.count({ where: { missionPhaseId } })) > 0;
+  }
+
+  async hasMissionReviewJob(key: string): Promise<boolean> {
+    return (await this.db.fleetJob.count({ where: { missionReviewKey: key } })) > 0;
   }
 
   async findActiveJobId(repoId: string, feature: string): Promise<string | null> {

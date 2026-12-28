@@ -1,7 +1,8 @@
-import type { MissionRecord, PhaseRecord } from './domain/mission.domain';
+import type { CheckpointRecord, MissionRecord, PhaseRecord } from './domain/mission.domain';
 
 export type NextStep =
   | { do: 'phase'; number: number; attempt: number }
+  | { do: 'checkpoint'; number: number; phaseNumber: number }
   | { do: 'stop'; reason: string }
   | { do: 'pause'; reason: string }
   | { do: 'complete' }
@@ -16,13 +17,44 @@ const MAX_ATTEMPTS = 2;
  * What a mission does next. `phases` are ordered by number, then attempt. When several reasons
  * hold, the order of the checks below decides.
  */
-export function nextStep(mission: MissionRecord, phases: readonly PhaseRecord[], openQuestions: number): NextStep {
+export function nextStep(
+  mission: MissionRecord,
+  phases: readonly PhaseRecord[],
+  openQuestions: number,
+  checkpoints: readonly CheckpointRecord[] = [],
+): NextStep {
   const last = phases.at(-1);
-  if (last && last.outcome === null) return { do: 'wait' };
-  if (last?.outcome === 'green' && last.status === 'plan_complete') return { do: 'complete' };
+  const lastCheckpoint = checkpoints.at(-1);
+  if ((last && last.outcome === null) || lastCheckpoint?.outcome === null) return { do: 'wait' };
+  const cleanCoverage = last?.outcome === 'green' && checkpoints.some(
+    (checkpoint) => checkpoint.outcome === 'clean' && checkpoint.phaseNumber === last.number,
+  );
+  if (last?.outcome === 'green' && last.status === 'plan_complete' && (mission.reviewModel === null || cleanCoverage)) {
+    return { do: 'complete' };
+  }
   if (Number(mission.spentUsd) >= Number(mission.costCapUsd)) return { do: 'stop', reason: 'budget' };
   if (!last) return { do: 'phase', number: 1, attempt: 1 };
   if (last.outcome === 'failed' && last.attempt >= MAX_ATTEMPTS) return { do: 'stop', reason: 'phase_failed' };
+
+  const settledCheckpoints = checkpoints.filter((checkpoint) => checkpoint.outcome === 'clean' || checkpoint.outcome === 'findings');
+  if (mission.reviewModel !== null && allOfLast(settledCheckpoints, 3, (checkpoint) => checkpoint.outcome === 'findings')) {
+    return { do: 'stop', reason: 'review_rounds' };
+  }
+  if (mission.reviewModel !== null && last.outcome === 'green') {
+    const covered = settledCheckpoints.some((checkpoint) => checkpoint.phaseNumber === last.number);
+    const lastSettled = settledCheckpoints.at(-1);
+    const greenAfter = lastAttempts(phases).filter((phase) => phase.outcome === 'green'
+      && phase.number > (lastSettled?.phaseNumber ?? 0));
+    const blockedWithoutProgress = last.status === 'blocked' && !last.progressed;
+    const failedCheckpointRetry = lastCheckpoint?.outcome === 'failed' && lastCheckpoint.phaseNumber === last.number;
+    const due = failedCheckpointRetry || (!covered && (last.status === 'plan_complete'
+      || (lastSettled?.outcome === 'findings' && !blockedWithoutProgress)
+      || greenAfter.length >= 5));
+    if (due) return {
+      do: 'checkpoint', number: Math.max(0, ...checkpoints.map((checkpoint) => checkpoint.number)) + 1,
+      phaseNumber: last.number,
+    };
+  }
 
   const settled = lastAttempts(phases);
   if (allOfLast(settled, RED_IN_A_ROW, (phase) => phase.outcome === 'red')) return { do: 'stop', reason: 'red_phases' };
@@ -46,6 +78,6 @@ function isIdle(phase: PhaseRecord): boolean {
   return phase.outcome === 'protected_paths' || (phase.outcome !== 'failed' && !phase.progressed);
 }
 
-function allOfLast(phases: readonly PhaseRecord[], count: number, matches: (phase: PhaseRecord) => boolean): boolean {
+function allOfLast<T>(phases: readonly T[], count: number, matches: (phase: T) => boolean): boolean {
   return phases.length >= count && phases.slice(-count).every(matches);
 }

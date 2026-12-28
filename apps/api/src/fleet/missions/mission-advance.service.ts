@@ -13,10 +13,12 @@ import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { isTerminal } from '../jobs/job-state';
 import { SYSTEM_ACTOR } from '../jobs/job-transitions.service';
 import {
-  MISSION_REPOSITORY, type IMissionRepository, type MissionRecord, type MissionState, type MissionStop,
-  type NewMissionItem, type OrphanedMissionJob, type PhaseRecord, type PhaseResult,
+  MISSION_REPOSITORY, type CheckpointFinding, type CheckpointRecord, type IMissionRepository, type MissionRecord,
+  type MissionState, type MissionStop, type NewMissionItem, type OrphanedMissionJob, type PhaseRecord, type PhaseResult,
 } from './domain/mission.domain';
 import { nextStep } from './mission-rules';
+import { budgetRefusal } from './budget-refusal';
+import { MissionCheckpointService } from './mission-checkpoint.service';
 import { phaseEnding } from './phase-ending';
 import { agentLine } from './phase-report';
 import { composePhaseTask } from './phase-task';
@@ -34,17 +36,18 @@ const NEVER_RAN: PhaseResult = {
 
 const capReached = (mission: MissionRecord): boolean => Number(mission.spentUsd) >= Number(mission.costCapUsd);
 
-function budgetRefusal(error: BudgetPausedException): string {
-  const { args } = error.getResponse() as { args?: { policyId?: string; scope?: string } };
-  return `refused by budget rule ${args?.policyId ?? 'unknown'} (${args?.scope ?? 'unknown scope'})`;
-}
-
 /** `waiting`: a phase is claimed and was tried less than a minute ago. */
 export type AdvanceOutcome = 'done' | 'waiting';
 
+/** What `claimNext` took under the mission's lock: a phase to dispatch, or a checkpoint to prepare. */
+type Claimed =
+  | { kind: 'phase'; mission: MissionRecord; phase: PhaseRecord }
+  | { kind: 'checkpoint'; mission: MissionRecord; checkpoint: CheckpointRecord };
+
 /**
- * Turns finished phase jobs into finished phases and starts the next one. Every decision that writes holds the
- * mission's row lock; no lock is held during a dispatch.
+ * Turns finished phase jobs into finished phases, starts the next one, and hands a checkpoint to
+ * `MissionCheckpointService`. Every decision that writes holds the mission's row lock; no lock is held during a
+ * dispatch or a forge call.
  */
 @Injectable()
 export class MissionAdvanceService {
@@ -56,6 +59,7 @@ export class MissionAdvanceService {
     private readonly audit: AuditRecorder,
     private readonly activity: FleetActivityService,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+    private readonly checkpoints: MissionCheckpointService,
   ) {}
 
   async advance(missionId: string, now: Date): Promise<AdvanceOutcome> {
@@ -69,8 +73,17 @@ export class MissionAdvanceService {
       if (!job || !isTerminal(job.state)) return 'done';
       await this.settle(missionId, open.id, job);
     }
+    // A checkpoint decides what happens next while it has no outcome: no step is chosen beside it.
+    const openCheckpoint = (await this.missions.checkpoints(missionId)).at(-1);
+    if (openCheckpoint && openCheckpoint.outcome === null) {
+      const mission = await this.missions.findById(missionId);
+      if (!mission || mission.state !== 'RUNNING') return 'done';
+      return this.checkpoints.advance(mission, openCheckpoint, now);
+    }
     const claimed = await this.claimNext(missionId);
-    if (claimed) await this.dispatch(claimed.mission, claimed.phase, now);
+    if (!claimed) return 'done';
+    if (claimed.kind === 'checkpoint') return this.checkpoints.advance(claimed.mission, claimed.checkpoint, now);
+    await this.dispatch(claimed.mission, claimed.phase, now);
     return 'done';
   }
 
@@ -150,30 +163,39 @@ export class MissionAdvanceService {
   }
 
   /** The next step under the mission's lock: an end of the mission is written here, a phase is claimed here. */
-  private claimNext(missionId: string): Promise<{ mission: MissionRecord; phase: PhaseRecord } | null> {
+  private claimNext(missionId: string): Promise<Claimed | null> {
     return this.txManager.run(async () => {
       const mission = await this.lockRefreshed(missionId);
       if (!mission || mission.state !== 'RUNNING') return null;
       const phases = await this.missions.phases(missionId);
+      const checkpoints = await this.missions.checkpoints(missionId);
       const openQuestions = (await this.missions.items(missionId))
         .filter((item) => item.kind === 'question' && item.answer === null).length;
-      const step = nextStep(mission, phases, openQuestions);
+      const step = nextStep(mission, phases, openQuestions, checkpoints);
       if (step.do === 'wait') return null;
-      if (step.do !== 'phase') {
+      if (step.do !== 'phase' && step.do !== 'checkpoint') {
         if (step.do === 'complete') await this.end(mission, 'COMPLETED', { reason: 'plan_complete' });
         else await this.end(mission, step.do === 'pause' ? 'PAUSED' : 'STOPPED', { reason: step.reason });
         return null;
       }
+      // A phase and a checkpoint both need the creator's right to propose the work that follows.
       if (!(await this.creatorMayRun(mission))) {
         await this.end(mission, 'STOPPED', CREATOR_LOST);
         return null;
+      }
+      if (step.do === 'checkpoint') {
+        const checkpoint = await this.missions.claimCheckpoint(missionId, step.number, step.phaseNumber);
+        if (!checkpoint) return null;
+        await this.note(mission, `checkpoint ${checkpoint.number} claimed for phase ${checkpoint.phaseNumber}`,
+          'mission.checkpoint_claimed', { checkpoint: checkpoint.number, phase: checkpoint.phaseNumber });
+        return { kind: 'checkpoint', mission, checkpoint };
       }
       const phase = await this.missions.claimPhase(missionId, step.number, step.attempt);
       if (!phase) return null;
       await this.note(mission, `phase ${phase.number} attempt ${phase.attempt} claimed`, 'mission.phase_claimed', {
         phase: phase.number, attempt: phase.attempt,
       });
-      return { mission, phase };
+      return { kind: 'phase', mission, phase };
     });
   }
 
@@ -227,9 +249,20 @@ export class MissionAdvanceService {
       name: mission.name, number: phase.number, planPath: mission.planPath, previous,
       previousGates: judged?.gates ?? [], previousViolations: judged?.violations ?? [],
       answers: answered.map((item) => ({ question: item.text, answer: item.answer ?? '' })),
-      protectedPaths: mission.protectedPaths,
+      protectedPaths: mission.protectedPaths, findings: await this.checkpointFindings(mission.id),
     });
     return { task, itemIds: answered.slice(omitted).map((item) => item.id) };
+  }
+
+  /**
+   * The findings of the last settled checkpoint, while it ended `findings`: every phase up to the next checkpoint
+   * gets them, and a `clean` one sends none.
+   */
+  private async checkpointFindings(missionId: string): Promise<readonly CheckpointFinding[]> {
+    const last = (await this.missions.checkpoints(missionId))
+      .filter((checkpoint) => checkpoint.outcome === 'clean' || checkpoint.outcome === 'findings')
+      .at(-1) ?? null;
+    return last?.outcome === 'findings' ? last.findings : [];
   }
 
   /**

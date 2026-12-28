@@ -2,7 +2,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize, IsArray, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min,
 } from 'class-validator';
-import type { MissionItem, MissionRecord, MissionState, PhaseOutcome, PhaseRecord } from '../domain/mission.domain';
+import type {
+  CheckpointFinding, CheckpointOutcome, CheckpointRecord, GateChange, MissionItem, MissionRecord, MissionState,
+  PhaseOutcome, PhaseRecord,
+} from '../domain/mission.domain';
 import { ANSWER_MAX_CHARS, MISSION_MAX_PHASES, MISSION_PHASE_MINUTES, PLAN_PATH_MAX_CHARS } from '../mission-input';
 import { PROTECTED_EXTRA_MAX_ENTRIES, PROTECTED_PATTERN_MAX_CHARS } from '../protected-paths';
 
@@ -22,6 +25,10 @@ export class CreateMissionDto {
   @ApiProperty({ description: 'The model of the phases; native agents only' })
   @IsString() @IsNotEmpty() @MaxLength(200)
   model!: string;
+
+  @ApiProperty({ description: 'The model of the review; native agents only and not the model of the phases' })
+  @IsString() @IsNotEmpty() @MaxLength(200)
+  reviewModel!: string;
 
   @ApiProperty({ description: 'USD, at most 1000 with four decimal places' })
   @IsNumber()
@@ -90,6 +97,39 @@ export class MissionItemDto {
   }
 }
 
+export class MissionCheckpointDto {
+  @ApiProperty() declare id: string;
+  @ApiProperty() declare number: number;
+  @ApiProperty() declare phaseNumber: number;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'The reviewed commit; null until prepared' })
+  declare headSha: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'The merge base with the default branch' })
+  declare baseSha: string | null;
+  @ApiPropertyOptional({ type: Number, nullable: true }) declare prNumber: number | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare prUrl: string | null;
+  @ApiProperty({ type: 'array', items: { type: 'object' }, description: 'What can weaken a check' })
+  declare changes: GateChange[];
+  @ApiProperty({ type: [String], description: 'Protected paths that differ' }) declare violations: string[];
+  @ApiProperty() declare reviewAttempt: number;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare reviewJobId: string | null;
+  @ApiProperty() declare reviewed: boolean;
+  @ApiProperty({ type: 'array', items: { type: 'object' }, description: "The review's findings and koda's own" })
+  declare findings: CheckpointFinding[];
+  @ApiPropertyOptional({ type: String, nullable: true, enum: ['green', 'red', 'none'] })
+  declare ciState: CheckpointRecord['ciState'];
+  @ApiPropertyOptional({ type: String, nullable: true, format: 'date-time' }) declare preparedAt: Date | null;
+  @ApiPropertyOptional({ type: String, nullable: true, enum: ['clean', 'findings', 'failed'] })
+  declare outcome: CheckpointOutcome | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare detail: string | null;
+  @ApiProperty({ type: String, format: 'date-time' }) declare createdAt: Date;
+  @ApiPropertyOptional({ type: String, nullable: true, format: 'date-time' }) declare finishedAt: Date | null;
+
+  static from(record: CheckpointRecord): MissionCheckpointDto {
+    const { missionId: _missionId, ciReadAt: _ciReadAt, waitSince: _waitSince, ...fields } = record;
+    return Object.assign(new MissionCheckpointDto(), fields);
+  }
+}
+
 export class MissionDto {
   @ApiProperty() declare id: string;
   @ApiProperty() declare projectId: string;
@@ -98,6 +138,8 @@ export class MissionDto {
   @ApiProperty() declare branch: string;
   @ApiProperty() declare planPath: string;
   @ApiProperty() declare model: string;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Null for a mission created before checkpoints' })
+  declare reviewModel: string | null;
   @ApiProperty({ type: String, description: 'Decimal as string' }) declare costCapUsd: string;
   @ApiProperty({ type: String, description: 'Decimal as string' }) declare spentUsd: string;
   @ApiProperty() declare maxPhases: number;
@@ -117,11 +159,15 @@ export class MissionDto {
 export class MissionDetailDto extends MissionDto {
   @ApiProperty({ type: () => [MissionPhaseDto] }) declare phases: MissionPhaseDto[];
   @ApiProperty({ type: () => [MissionItemDto] }) declare items: MissionItemDto[];
+  @ApiProperty({ type: () => [MissionCheckpointDto] }) declare checkpoints: MissionCheckpointDto[];
 
-  static of(detail: { mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[] }): MissionDetailDto {
+  static of(detail: {
+    mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[]; checkpoints: CheckpointRecord[];
+  }): MissionDetailDto {
     return Object.assign(new MissionDetailDto(), missionFields(detail.mission), {
       phases: detail.phases.map((phase) => MissionPhaseDto.from(phase)),
       items: detail.items.map((item) => MissionItemDto.from(item)),
+      checkpoints: detail.checkpoints.map((checkpoint) => MissionCheckpointDto.from(checkpoint)),
     });
   }
 }

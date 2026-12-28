@@ -1,8 +1,17 @@
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-/** Real git in tests, isolated from the developer's global and system config. */
-export function isolateGit(): void {
+const GIT_ENV_KEYS = [
+  'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_TERMINAL_PROMPT',
+  'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL',
+] as const;
+
+/**
+ * Real git in tests, isolated from the developer's global and system config. Answers a function that puts the
+ * variables back as they were: a suite that shares the process restores them in its `afterAll`.
+ */
+export function isolateGit(): () => void {
+  const before = GIT_ENV_KEYS.map((key) => [key, process.env[key]] as const);
   process.env['GIT_CONFIG_GLOBAL'] = '/dev/null';
   process.env['GIT_CONFIG_NOSYSTEM'] = '1';
   process.env['GIT_TERMINAL_PROMPT'] = '0';
@@ -10,6 +19,12 @@ export function isolateGit(): void {
   process.env['GIT_AUTHOR_EMAIL'] = 'fixture@koda.test';
   process.env['GIT_COMMITTER_NAME'] = 'Fixture';
   process.env['GIT_COMMITTER_EMAIL'] = 'fixture@koda.test';
+  return () => {
+    for (const [key, value] of before) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
 }
 
 export async function git(cwd: string, ...args: string[]): Promise<string> {
