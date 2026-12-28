@@ -25,8 +25,16 @@ function ciTargetPlace(params: NotificationDto['params'], i18n: NotificationI18n
   return i18n.t(i18n.te(key) ? key : 'notifications.ciTargetPlaces.unknown', { environment: params.environment })
 }
 
-/** A localized detail for flow stops; other notification kinds keep their API-provided body. */
+/** Localized details for flow and mission stops; other notification kinds keep their API-provided body. */
 export function notificationDetail(n: NotificationDto, i18n: NotificationI18n): string | null {
+  if (n.kind === 'mission_paused' || n.kind === 'mission_stopped') {
+    const reason = typeof n.params.reason === 'string' ? n.params.reason : ''
+    const detail = typeof n.params.detail === 'string' ? n.params.detail : ''
+    const reasonKey = `fleet.missions.stopReason.${reason}`
+    const reasonText = reason ? (i18n.te(reasonKey) ? i18n.t(reasonKey) : humanizeCode(reason)) : ''
+    if (reasonText && detail) return `${reasonText}: ${detail}`
+    return reasonText || detail || n.body
+  }
   if (n.kind !== 'flow_stopped' || typeof n.params.stopReason !== 'string') return n.body
   const key = `fleet.flows.stopReason.${n.params.stopReason}`
   return i18n.te(key) ? i18n.t(key) : humanizeCode(n.params.stopReason)

@@ -4796,6 +4796,13 @@
       "credential_expiring": "{runner} 上的 {provider} 凭据将于 {expiresAt} 过期",
       "flow_stopped": "流程 {feature} 已停止",
       "flow_questions": "流程 {feature} 需要 {count} 个回答",
+      "mission_items": "任务 {mission} 需要你的关注：有 {count} 个新事项",
+      "mission_paused": "任务 {mission} 已暂停",
+      "mission_stopped": "任务 {mission} 已停止",
+      "mission_completed": "任务 {mission} 已完成",
+      "mission_merged": "任务 {mission}：koda 已合并拉取请求 #{prNumber}",
+      "mission_to_merge": "任务 {mission}：拉取请求 #{prNumber} 等待人工合并",
+      "mission_budget": "任务 {mission} 已花费 {spentUsd}，共 {costCapUsd} USD",
       "ci_target_added": "机密 {name} 现在会复制到 {repo}（{place}）"
     },
     "categories": {
@@ -4813,7 +4820,7 @@
       },
       "FLEET_NEEDS_YOU": {
         "label": "集群需要你",
-        "description": "你发起的集群任务异常结束或创建了 PR；审批请求（管理员）。"
+        "description": "需要你处理的集群任务和任务通知，以及审批请求（管理员）。"
       },
       "FLEET_HEALTH": {
         "label": "集群健康",

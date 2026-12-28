@@ -4814,6 +4814,13 @@
       "credential_expiring": "{provider} credential on {runner} expires {expiresAt}",
       "flow_stopped": "Flow {feature} stopped",
       "flow_questions": "Flow {feature} needs {count} answer(s)",
+      "mission_items": "Mission {mission} needs you: {count} new item(s)",
+      "mission_paused": "Mission {mission} is paused",
+      "mission_stopped": "Mission {mission} stopped",
+      "mission_completed": "Mission {mission} is complete",
+      "mission_merged": "Mission {mission}: koda merged pull request #{prNumber}",
+      "mission_to_merge": "Mission {mission}: pull request #{prNumber} waits for a person to merge it",
+      "mission_budget": "Mission {mission} has spent {spentUsd} of {costCapUsd} USD",
       "ci_target_added": "Secret {name} is now copied to {repo} ({place})"
     },
     "categories": {
@@ -4831,7 +4838,7 @@
       },
       "FLEET_NEEDS_YOU": {
         "label": "Fleet needs you",
-        "description": "Your fleet jobs finish badly or open a PR; approval asks (admins)."
+        "description": "Fleet jobs and missions that need you, plus approval asks (admins)."
       },
       "FLEET_HEALTH": {
         "label": "Fleet health",
