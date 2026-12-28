@@ -82,8 +82,8 @@ function harness() {
   return {
     service, repo, repos, forge,
     /** The attempt, with a mission and a reviewed checkpoint that every fact of is in order. */
-    run: (checkpoint: Partial<CheckpointRecord> = {}) =>
-      service.attempt(missionRecord(), reviewedCheckpoint(checkpoint)),
+    run: (checkpoint: Partial<CheckpointRecord> = {}, mission: Partial<MissionRecord> = {}) =>
+      service.attempt(missionRecord(mission), reviewedCheckpoint(checkpoint)),
     setMission: (patch: Partial<MissionRecord>) => { stored = { ...stored, ...patch }; },
     fail: (reason: RepoCheckReason) => new RepoCheckException(reason),
   };
@@ -214,6 +214,24 @@ describe('MissionMergeService.attempt', () => {
     const h = harness();
     h.forge.mergePullRequest.mockRejectedValue(h.fail('provider_unreachable'));
     await expect(h.run()).rejects.toMatchObject({ reason: 'provider_unreachable' });
+  });
+
+  it('blocks a mission whose own term does not allow merging, even when the repository does', async () => {
+    const h = harness();
+    await expect(h.run({}, { mergeAllowed: false })).resolves.toEqual({
+      kind: 'blocked', reason: 'merging is off for this repository',
+    });
+    expect(h.forge.mintPushToken).not.toHaveBeenCalled();
+    expect(h.forge.mergePullRequest).not.toHaveBeenCalled();
+  });
+
+  it('blocks a mission whose term does not allow merging when the setting is switched on later', async () => {
+    const h = harness();
+    h.repos.findMissionRepo.mockResolvedValue(repoFacts({ missionMerge: true }));
+    await expect(h.run({}, { mergeAllowed: false })).resolves.toEqual({
+      kind: 'blocked', reason: 'merging is off for this repository',
+    });
+    expect(h.forge.findOpenPullRequest).not.toHaveBeenCalled();
   });
 
   it('blocks with forge: repo_not_found when the repository has no installation', async () => {

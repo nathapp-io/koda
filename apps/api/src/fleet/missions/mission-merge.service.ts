@@ -62,6 +62,10 @@ export class MissionMergeService {
     const { headSha, prNumber } = checkpoint;
     // A checkpoint the engine has not prepared has no pull request to merge.
     if (headSha === null || prNumber === null) return { kind: 'blocked', reason: PULL_REQUEST_NOT_FOUND };
+    // Two things allow a merge and both must hold: the mission's own term, fixed when it was created, and the
+    // repository's setting, which this pass reads again. A mission started while merging was off never merges,
+    // whatever the setting says now, so the term is checked here before any forge call.
+    if (!mission.mergeAllowed) return { kind: 'blocked', reason: MERGING_OFF };
 
     const repo = await this.repos.findMissionRepo(mission.repoId);
     if (!repo || repo.githubInstallationId === null) return { kind: 'blocked', reason: 'forge: repo_not_found' };
@@ -97,7 +101,8 @@ export class MissionMergeService {
       },
       // The open pull request from the mission branch must still be this checkpoint's pull request.
       targetsDefault: open !== null && open.number === prNumber,
-      settingOn: repo.missionMerge,
+      // Both terms are required: the mission's own and the repository's setting.
+      settingOn: repo.missionMerge && mission.mergeAllowed,
       treesTruncated: mergeBase.truncated || defaultTree.truncated || head.truncated,
       violations: protectedDifferences({
         mergeBase: mergeBase.entries, defaultHead: defaultTree.entries, head: head.entries,
@@ -117,7 +122,7 @@ export class MissionMergeService {
     if (!current || current.state !== 'RUNNING') return { kind: 'held' };
     if (!repoNow || repoNow.githubInstallationId === null) return { kind: 'blocked', reason: 'forge: repo_not_found' };
     if (repoNow.projectDeleted) return { kind: 'blocked', reason: PROJECT_DELETED };
-    if (!repoNow.missionMerge) return { kind: 'blocked', reason: MERGING_OFF };
+    if (!repoNow.missionMerge || !mission.mergeAllowed) return { kind: 'blocked', reason: MERGING_OFF };
 
     // The merge call names the commit but not the target branch, so the target is the fact read last.
     const openNow = await this.github.findOpenPullRequest(token, repoNow.owner, repoNow.name, {
