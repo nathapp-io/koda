@@ -1,0 +1,362 @@
+import type { FleetJobRecord } from '../jobs/domain/fleet-job.domain';
+import { RepoCheckException, type RepoCheckReason } from '../git-broker/repo-check.exception';
+import type { ForgeChangedFile, ForgeTreeEntry } from '../git-broker/forge-tree';
+import type { CheckpointRecord, MissionRecord, PhaseRecord } from './domain/mission.domain';
+import { MissionAdvanceService } from './mission-advance.service';
+import { MissionCheckpointService } from './mission-checkpoint.service';
+import { MissionTicker } from './mission.ticker';
+
+const NOW = new Date('2026-12-28T00:00:00Z');
+const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
+
+const missionRecord = (over: Partial<MissionRecord> = {}): MissionRecord => ({
+  id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
+  model: 'x/y', reviewModel: 'x/reviewer', costCapUsd: '5.0000', maxPhases: 50, phaseTimeoutSec: 3600,
+  protectedPaths: ['.gitlab/**'], state: 'RUNNING', stopReason: null, stopDetail: null, spentUsd: '0.0000',
+  createdByType: 'USER', createdById: 'u1', approvalRequestId: 'a1', ...over,
+});
+
+/** Five green phases, which is what makes a checkpoint due. */
+const greenPhases = (): PhaseRecord[] => Array.from({ length: 5 }, (_, index) => ({
+  id: `ph${index + 1}-1`, missionId: 'm1', number: index + 1, attempt: 1, jobId: null, outcome: 'green',
+  status: 'done', summary: 'built', unverified: [], progressed: true, headSha: `sha${index + 1}`, givenItemIds: [],
+}));
+
+const openCheckpoint = (over: Partial<CheckpointRecord> = {}): CheckpointRecord => ({
+  id: 'cp1', missionId: 'm1', number: 1, phaseNumber: 5,
+  headSha: null, baseSha: null, prNumber: null, prUrl: null, changes: [], violations: [],
+  reviewAttempt: 1, reviewJobId: null, reviewed: false, findings: [], ciState: null,
+  preparedAt: null, ciReadAt: null, waitSince: null, outcome: null, detail: null, createdAt: NOW, finishedAt: null,
+  ...over,
+});
+
+const CHANGED_FILES: ForgeChangedFile[] = [
+  { path: 'src/a.ts', previousPath: null, status: 'modified', patch: '+const a = 1;' },
+  { path: 'src/a.spec.ts', previousPath: null, status: 'removed', patch: null },
+];
+const PR_URL = 'https://github.com/o/r/pull/7';
+
+function harness(start: Partial<MissionRecord> = {}) {
+  let record = missionRecord(start);
+  const phases = greenPhases();
+  const checkpoints: CheckpointRecord[] = [];
+  const keys = new Set(['fleet.mission.create']);
+  const access = { exists: true, disabled: false };
+
+  const repo = {
+    findById: async () => record,
+    lockById: async () => record,
+    listAdvanceable: vi.fn(async (): Promise<MissionRecord[]> => [record]),
+    listUnapproved: vi.fn(async (): Promise<{ id: string }[]> => []),
+    listOrphanedJobs: vi.fn(async (): Promise<object[]> => []),
+    phases: async () => phases.map((phase) => ({ ...phase })),
+    checkpoints: async () => checkpoints.map((checkpoint) => ({ ...checkpoint })),
+    claimCheckpoint: vi.fn(async (missionId: string, number: number, phaseNumber: number) => {
+      if (checkpoints.some((checkpoint) => checkpoint.number === number)) return null;
+      const claimed = openCheckpoint({ id: `cp${number}`, missionId, number, phaseNumber });
+      checkpoints.push(claimed);
+      return { ...claimed };
+    }),
+    updateCheckpoint: vi.fn(async (
+      id: string,
+      patch: Partial<Omit<CheckpointRecord, 'id' | 'missionId' | 'number' | 'phaseNumber' | 'createdAt'>>,
+    ) => {
+      const checkpoint = checkpoints.find((candidate) => candidate.id === id);
+      if (!checkpoint || checkpoint.outcome !== null) return false;
+      Object.assign(checkpoint, patch);
+      return true;
+    }),
+    claimPhase: async () => null,
+    phaseClaimedBefore: async () => false,
+    phaseJobId: async () => null,
+    renewClaim: async () => undefined,
+    setGivenItems: async () => undefined,
+    setPhaseJob: async () => undefined,
+    finishPhase: async () => false,
+    sumCost: async () => record.spentUsd,
+    setSpent: async (_id: string, spentUsd: string) => { record = { ...record, spentUsd }; },
+    setState: vi.fn(async (_id: string, from: string[], to: MissionRecord['state'], stop?: { reason: string | null; detail?: string | null }) => {
+      if (!from.includes(record.state)) return false;
+      record = { ...record, state: to, stopReason: stop?.reason ?? null, stopDetail: stop?.detail ?? null };
+      return true;
+    }),
+    addItems: async () => undefined,
+    items: async () => [],
+    undeliveredAnswers: async () => [],
+    markDelivered: async () => undefined,
+    creatorAccess: async () => access,
+    askClosedWithoutApproval: vi.fn(async () => true),
+  };
+
+  const fleetJobs = {
+    dispatch: vi.fn(async (): Promise<{ job: { id: string } }> => { throw new Error('no phase job is dispatched here'); }),
+    cancelForMissionStop: vi.fn(async () => ({ cancelled: [], requested: [], live: [], wake: [] })),
+    publishCancellation: vi.fn(),
+  };
+
+  const forge = {
+    mintReviewToken: vi.fn(async () => ({ token: 'review-token', expiresAt: at(3600) })),
+    getBranchHead: vi.fn(async (_token: string, _owner: string, _name: string, branch: string) => (
+      branch === 'mission/demo' ? 'head1' : 'base1'
+    )),
+    compareCommits: vi.fn(async () => ({ mergeBaseSha: 'mb1', aheadBy: 3 })),
+    findOpenPullRequest: vi.fn(async (
+      _token: string, _owner: string, _name: string, _query: { head: string; base: string },
+    ): Promise<{ number: number; url: string; headSha: string } | null> => null),
+    createPullRequest: vi.fn(async (
+      _token: string, _owner: string, _name: string,
+      _input: { title: string; body: string; head: string; base: string },
+    ): Promise<{ kind: 'created'; number: number; url: string; headSha: string } | { kind: 'refused' }> => ({
+      kind: 'created', number: 7, url: PR_URL, headSha: 'head1',
+    })),
+    listPullRequestFiles: vi.fn(async () => ({ files: CHANGED_FILES, capped: false })),
+    getTree: vi.fn(async (_token: string, _owner: string, _name: string, treeish: string) => ({
+      entries: [{ path: '.gitlab/ci.yml', type: 'blob', sha: treeish === 'head1' ? 'new' : 'old', size: 1 }] as ForgeTreeEntry[],
+      truncated: false,
+    })),
+  };
+
+  const repos = {
+    findReviewRepo: vi.fn(async () => ({
+      id: 'r1', projectId: 'p1', owner: 'o', name: 'r', defaultBranch: 'main', githubInstallationId: 42n,
+      provider: 'github',
+    })),
+  };
+
+  const audit = { record: vi.fn(async () => undefined) };
+  const activity = { record: vi.fn(async () => undefined) };
+  const tx = { run: vi.fn(async <T>(fn: () => Promise<T>) => await fn()) };
+
+  const checkpointer = new MissionCheckpointService(
+    repo as never, repos as never, forge as never, audit as never, activity as never, tx as never,
+  );
+  const engine = new MissionAdvanceService(
+    repo as never, { findById: async (_id: string) => null as FleetJobRecord | null } as never, fleetJobs as never,
+    { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never, checkpointer,
+  );
+  const ticker = new MissionTicker(repo as never, engine as never, { sweepEnabled: true, missionTickMs: 5000 });
+
+  return {
+    repo, repos, forge, fleetJobs, audit, activity, tx, checkpoints, keys, access,
+    tick: (when = NOW) => ticker.tick(when),
+    mission: () => record,
+    set: (over: Partial<MissionRecord>) => { record = { ...record, ...over }; },
+    failForge: (reason: RepoCheckReason) => new RepoCheckException(reason),
+  };
+}
+
+describe('MissionCheckpointService — preparing a checkpoint', () => {
+  it('AC-1: claims checkpoint 1 for a running mission whose fifth phase is green', async () => {
+    const h = harness();
+    await h.tick();
+    expect(h.repo.claimCheckpoint).toHaveBeenCalledWith('m1', 1, 5);
+    expect(h.checkpoints).toEqual([expect.objectContaining({ number: 1, phaseNumber: 5 })]);
+  });
+
+  it('AC-2: a second tick claims no other checkpoint while checkpoint 1 is open', async () => {
+    const h = harness();
+    await h.tick();
+    await h.tick(at(60));
+    expect(h.repo.claimCheckpoint).toHaveBeenCalledTimes(1);
+    expect(h.checkpoints).toHaveLength(1);
+  });
+
+  it('AC-3: stops the mission with creator_lost_access instead of claiming a checkpoint', async () => {
+    const h = harness();
+    h.keys.clear();
+    await h.tick();
+    expect(h.mission()).toMatchObject({
+      state: 'STOPPED', stopReason: 'creator_lost_access', stopDetail: 'mission creator lost access',
+    });
+    expect(h.repo.claimCheckpoint).not.toHaveBeenCalled();
+    expect(h.checkpoints).toEqual([]);
+  });
+
+  it('AC-4: claiming a checkpoint records the activity mission.checkpoint_claimed', async () => {
+    const h = harness();
+    await h.tick();
+    expect(h.activity.record).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'mission.checkpoint_claimed', entityType: 'mission', entityId: 'm1',
+      payload: expect.objectContaining({ missionId: 'm1', checkpoint: 1 }),
+    }));
+  });
+
+  it('AC-5: opens a pull request from the mission branch to the default branch', async () => {
+    const h = harness();
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.forge.createPullRequest).toHaveBeenCalledWith('review-token', 'o', 'r', expect.objectContaining({
+      title: 'Mission demo', head: 'mission/demo', base: 'main',
+    }));
+    const body = h.forge.createPullRequest.mock.calls[0][3].body;
+    expect(body).toContain('demo');
+    expect(body).toContain('docs/plan.md');
+    expect(body).toContain('mission/demo');
+    expect(body).toContain('koda');
+  });
+
+  it('AC-6: does not call createPullRequest when findOpenPullRequest answers a pull request', async () => {
+    const h = harness();
+    h.forge.findOpenPullRequest.mockResolvedValue({ number: 7, url: PR_URL, headSha: 'head1' });
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.forge.createPullRequest).not.toHaveBeenCalled();
+    expect(h.checkpoints[0]).toMatchObject({ prNumber: 7, prUrl: PR_URL, headSha: 'head1' });
+  });
+
+  it('AC-7: stores headSha, baseSha, prNumber, prUrl, changes, violations and preparedAt in one update', async () => {
+    const h = harness();
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledTimes(1);
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', {
+      headSha: 'head1', baseSha: 'mb1', prNumber: 7, prUrl: PR_URL,
+      changes: [{ id: 'C1', kind: 'deleted_test', path: 'src/a.spec.ts' }],
+      violations: ['.gitlab/ci.yml'], preparedAt: NOW, waitSince: null,
+    });
+  });
+
+  it('AC-8: stores no headSha while the pull request head differs from the branch head', async () => {
+    const h = harness();
+    h.forge.findOpenPullRequest.mockResolvedValue({ number: 7, url: PR_URL, headSha: 'older' });
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', { waitSince: NOW });
+    expect(h.checkpoints[0]).toMatchObject({ headSha: null, outcome: null });
+  });
+
+  it('AC-8: stores waitSince once, and keeps waiting before the ten minutes pass', async () => {
+    const h = harness();
+    h.forge.findOpenPullRequest.mockResolvedValue({ number: 7, url: PR_URL, headSha: 'older' });
+    h.checkpoints.push(openCheckpoint({ waitSince: at(-30) }));
+    await h.tick();
+    expect(h.repo.updateCheckpoint).not.toHaveBeenCalled();
+    expect(h.checkpoints[0]).toMatchObject({ waitSince: at(-30), outcome: null });
+  });
+
+  it('AC-9: ends the checkpoint failed ten minutes after waitSince', async () => {
+    const h = harness();
+    h.forge.findOpenPullRequest.mockResolvedValue({ number: 7, url: PR_URL, headSha: 'older' });
+    h.checkpoints.push(openCheckpoint({ waitSince: at(-600) }));
+    await h.tick();
+    expect(h.checkpoints[0]).toMatchObject({
+      outcome: 'failed', detail: 'pull request does not follow the branch', finishedAt: NOW,
+    });
+  });
+
+  it('AC-10: ends the checkpoint clean when the mission branch is not ahead', async () => {
+    const h = harness();
+    h.forge.compareCommits.mockResolvedValue({ mergeBaseSha: 'mb1', aheadBy: 0 });
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.checkpoints[0]).toMatchObject({ outcome: 'clean', detail: 'nothing to review', finishedAt: NOW });
+    expect(h.forge.findOpenPullRequest).not.toHaveBeenCalled();
+    expect(h.mission().state).toBe('RUNNING');
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'system.mission.advance', resourceType: 'mission', resourceId: 'm1',
+    }));
+    expect(h.activity.record).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'mission.checkpoint_finished', entityType: 'mission', entityId: 'm1',
+      payload: expect.objectContaining({ missionId: 'm1', checkpoint: 1, outcome: 'clean' }),
+    }));
+  });
+
+  it('AC-11: ends the checkpoint failed when the creation is refused and no open pull request is found', async () => {
+    const h = harness();
+    h.forge.createPullRequest.mockResolvedValue({ kind: 'refused' });
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.checkpoints[0]).toMatchObject({ outcome: 'failed', detail: 'pull request refused' });
+    expect(h.forge.findOpenPullRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it('AC-12: a failed checkpoint leaves the mission paused with checkpoint_failed and the checkpoint detail', async () => {
+    const h = harness();
+    h.forge.createPullRequest.mockResolvedValue({ kind: 'refused' });
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.mission()).toMatchObject({
+      state: 'PAUSED', stopReason: 'checkpoint_failed', stopDetail: 'pull request refused',
+    });
+    expect(h.activity.record).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'mission.checkpoint_finished', entityType: 'mission', entityId: 'm1',
+      payload: expect.objectContaining({ missionId: 'm1', checkpoint: 1, outcome: 'failed' }),
+    }));
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'system.mission.advance', resourceType: 'mission', resourceId: 'm1',
+    }));
+  });
+
+  it('AC-13: stores a protected_unchecked change when the forge marks a tree as truncated', async () => {
+    const h = harness();
+    h.forge.getTree.mockImplementation(async (_token: string, _owner: string, _name: string, treeish: string) => ({
+      entries: [{ path: '.gitlab/ci.yml', type: 'blob', sha: treeish === 'head1' ? 'new' : 'old', size: 1 }] as ForgeTreeEntry[],
+      truncated: treeish === 'head1',
+    }));
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.checkpoints[0].changes).toContainEqual(
+      expect.objectContaining({ kind: 'protected_unchecked', path: null }),
+    );
+    expect(h.checkpoints[0].violations).toEqual([]);
+  });
+
+  it('AC-14: leaves the checkpoint open when a forge call rejects with provider_unreachable', async () => {
+    const h = harness();
+    h.forge.compareCommits.mockRejectedValueOnce(h.failForge('provider_unreachable'));
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.checkpoints[0]).toMatchObject({ outcome: null, headSha: null, detail: null });
+    expect(h.repo.updateCheckpoint).not.toHaveBeenCalled();
+    expect(h.mission()).toMatchObject({ state: 'RUNNING', stopReason: null });
+    // The forge answering again, the next pass prepares the same checkpoint.
+    await h.tick(at(60));
+    expect(h.checkpoints[0]).toMatchObject({ headSha: 'head1', prNumber: 7 });
+  });
+
+  it('AC-15: keeps the checkpoint without a headSha when the mission is paused while the forge answers', async () => {
+    const h = harness();
+    h.checkpoints.push(openCheckpoint());
+    h.forge.listPullRequestFiles.mockImplementationOnce(async () => {
+      h.set({ state: 'PAUSED' });
+      return { files: CHANGED_FILES, capped: false };
+    });
+    await h.tick();
+    expect(h.checkpoints[0]).toMatchObject({ headSha: null, outcome: null });
+    expect(h.repo.updateCheckpoint).not.toHaveBeenCalled();
+    // A resume prepares the checkpoint that was left unprepared.
+    h.set({ state: 'RUNNING' });
+    await h.tick(at(60));
+    expect(h.checkpoints[0]).toMatchObject({ headSha: 'head1', prNumber: 7 });
+  });
+
+  it('ends the checkpoint failed on a forge refusal a retry cannot fix', async () => {
+    const h = harness();
+    h.forge.mintReviewToken.mockRejectedValue(h.failForge('app_permissions_insufficient'));
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.checkpoints[0]).toMatchObject({
+      outcome: 'failed', detail: 'forge: app_permissions_insufficient',
+    });
+    expect(h.mission()).toMatchObject({
+      state: 'PAUSED', stopReason: 'checkpoint_failed', stopDetail: 'forge: app_permissions_insufficient',
+    });
+  });
+
+  it('leaves a checkpoint open when the mission was stopped before the answer is written', async () => {
+    const h = harness();
+    h.checkpoints.push(openCheckpoint());
+    h.forge.listPullRequestFiles.mockImplementationOnce(async () => {
+      h.set({ state: 'STOPPED', stopReason: 'stopped_by_person' });
+      return { files: CHANGED_FILES, capped: false };
+    });
+    await h.tick();
+    expect(h.checkpoints[0]).toMatchObject({ headSha: null, outcome: null });
+    expect(h.repo.updateCheckpoint).not.toHaveBeenCalled();
+    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'stopped_by_person' });
+    // A mission that is stopped again is not touched, and one that resumes is.
+    h.set({ state: 'RUNNING', stopReason: null });
+    await h.tick(at(60));
+    expect(h.checkpoints[0]).toMatchObject({ headSha: 'head1', prNumber: 7 });
+  });
+});

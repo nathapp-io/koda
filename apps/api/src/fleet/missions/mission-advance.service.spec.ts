@@ -44,6 +44,7 @@ function harness(start: Partial<MissionRecord> = {}) {
     findById: async () => record,
     lockById: async () => record,
     phases: async () => phases.map((phase) => ({ ...phase })),
+    checkpoints: async (): Promise<never[]> => [],
     claimPhase: async (missionId: string, number: number, attempt: number) => {
       if (phases.some((p) => p.number === number && p.attempt === attempt)) return null;
       const phase: PhaseRecord = {
@@ -116,6 +117,7 @@ function harness(start: Partial<MissionRecord> = {}) {
   const engine = new MissionAdvanceService(
     repo as never, { findById: async (id: string) => jobs.get(id) ?? null } as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never,
+    { advance: async () => 'done' } as never,
   );
   /** The job of the last phase ends. */
   const end = (over: Partial<FleetJobRecord> = {}) => {
