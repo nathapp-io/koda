@@ -1939,8 +1939,30 @@
         "page": "Page {page}"
       },
       "detail": {
-        "title": "Mission"
-      }
+        "title": "Mission",
+        "loadFailed": "Could not load this mission.",
+        "notFound": "Mission not found.",
+        "why": "Why it ended",
+        "repository": "Repository",
+        "plan": "Plan",
+        "buildsWith": "Builds with",
+        "reviewsWith": "Reviews with",
+        "spend": "Spend / cap",
+        "limits": "{phases} phases of {minutes} minutes each",
+        "merging": "Merging",
+        "mergeAllowed": "koda merges clean checkpoints with green CI",
+        "mergeManual": "A person merges pull requests",
+        "items": "Items",
+        "checkpoints": "Checkpoints",
+        "phases": "Phases",
+        "openApprovals": "Open approvals"
+      },
+      "stopReason": {
+        "plan_complete": "Plan complete", "budget": "Budget limit reached", "max_phases": "Maximum phases reached", "red_phases": "Too many failed phases", "review_rounds": "Review rounds exhausted", "no_progress": "No progress", "gates_unavailable": "Required checks unavailable", "phase_failed": "Phase failed", "engine_failed": "Mission engine failed", "approval_rejected": "Approval rejected", "stopped_by_person": "Stopped by a person", "creator_lost_access": "Creator lost access", "waiting_for_answers": "Waiting for answers", "checkpoint_failed": "Checkpoint failed"
+      },
+      "items": { "open": "Open items", "answered": "Answered", "phase": "Phase {phase}", "inProgress": "In progress", "nextPhase": "The next phase gets this answer" },
+      "checkpoints": { "title": "Checkpoint {number}", "phase": "Phase {phase}", "inProgress": "In progress", "ci": "CI: {state}", "pullRequest": "Pull request #{number}", "mergedAs": "merged as {sha}", "notMerged": "not merged: {detail}", "finding": "{severity} ({source}): {text}" },
+      "phases": { "title": "Phase {number}, attempt {attempt}", "inProgress": "In progress", "notVerified": "Not verified: {text}", "job": "Job" }
     },
     "flows": {
       "mocks": {
