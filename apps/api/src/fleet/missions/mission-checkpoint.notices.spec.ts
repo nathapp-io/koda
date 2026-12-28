@@ -89,8 +89,10 @@ describe('MissionCheckpointService notices', () => {
     const h = harness({spentUsd:'1.0000'}, {reviewed:false, reviewJobId:null, ciState:null});
     const { BudgetPausedException } = await import('../budgets/budget.exceptions');
     h.merger.attempt.mockClear();
-    h.jobs.dispatch.mockRejectedValue(new BudgetPausedException('budget paused'));
-    await h.tick(); expect(h.notices.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({kind:'paused'}));
+    h.jobs.dispatch.mockRejectedValue(new BudgetPausedException({id:'budget-policy-1', scopeType:'project', scopeId:'p1', scopeKey:'project:p1'}));
+    await h.tick(); expect(h.notices.record).toHaveBeenCalledWith(expect.anything(), {
+      kind:'paused', reason:null, detail:'refused by budget rule budget-policy-1 (project:p1)',
+    });
   });
   it('AC-10: records no notice when checkpoint end compare-and-set returns false', async () => {
     const h = harness(); h.repo.updateCheckpoint.mockResolvedValue(false); h.merger.attempt.mockResolvedValue({kind:'merged',sha:'merge1'});
