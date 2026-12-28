@@ -1121,6 +1121,10 @@ model FleetRepo {
   /// Fleet FIX override: let a FIX mint write credentials when the default branch has no protection
   /// (no ruleset `pull_request`/`update` rule and no classic protection). Off by default; audited.
   fixAllowUnprotected Boolean @default(false)
+  /// Missions merge (US-002): allow koda to merge a mission's checkpoint when every other gate is
+  /// met. Read again for every merge, so switching it off stops merges at once. Off by default;
+  /// audited. Missions are GitHub only, so enabling it needs a GitHub App installation.
+  missionMerge Boolean @default(false)
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 

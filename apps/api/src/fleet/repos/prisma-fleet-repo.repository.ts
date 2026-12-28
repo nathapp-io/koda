@@ -198,7 +198,7 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
         : null };
   }
 
-  async create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord> {
+  async create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'missionMerge' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord> {
     try {
       return this.toDomain(await this.db.fleetRepo.create({ data }));
     } catch (error) {
@@ -221,6 +221,11 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
   /** The one-column write behind `PATCH /fleet/repos/:id/fix-unprotected`. */
   async updateFixUnprotected(id: string, value: boolean): Promise<FleetRepoRecord> {
     return this.toDomain(await this.db.fleetRepo.update({ where: { id }, data: { fixAllowUnprotected: value }, include: REPO_WRITE_INCLUDE }));
+  }
+
+  /** US-002 (missions merge): the one-column write behind `PATCH /fleet/repos/:id/mission-merge`. */
+  async updateMissionMerge(id: string, value: boolean): Promise<FleetRepoRecord> {
+    return this.toDomain(await this.db.fleetRepo.update({ where: { id }, data: { missionMerge: value }, include: REPO_WRITE_INCLUDE }));
   }
 
   /**

@@ -11100,6 +11100,82 @@
         ]
       }
     },
+    "/api/fleet/repos/{id}/mission-merge": {
+      "patch": {
+        "operationId": "FleetReposController_configureMissionMerge",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMissionMergeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetRepoDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid: { enabled } is required and must be a boolean"
+          },
+          "403": {
+            "description": "fleet.repo.mission.merge is missing globally"
+          },
+          "404": {
+            "description": "No such repo"
+          },
+          "422": {
+            "description": "Mission merging cannot be allowed for this repo: { reason }"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Allow koda to merge a mission's checkpoint for a registered repo (fleet.repo.mission.merge, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/repos/{id}/gitlab-credentials": {
       "patch": {
         "operationId": "FleetReposController_rotateGitlabCredentials",
@@ -30689,6 +30765,10 @@
             "type": "boolean",
             "description": "Allow FIX to push although the default branch is unprotected (override, default off)"
           },
+          "missionMerge": {
+            "type": "boolean",
+            "description": "Whether koda may merge a mission's checkpoint for this repo when the mission's other gates are met (default off)"
+          },
           "commentCommands": {
             "type": "boolean",
             "description": "Whether this repo accepts `/koda review` and `/koda fix` in its pull request comments (its own switch, default off)"
@@ -30744,6 +30824,7 @@
           "gitlabWebhookSecretSet",
           "fixTrustDetectedChecks",
           "fixAllowUnprotected",
+          "missionMerge",
           "commentCommands"
         ]
       },
@@ -30868,6 +30949,18 @@
         },
         "required": [
           "allowUnprotected"
+        ]
+      },
+      "UpdateMissionMergeDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Allow koda to merge a mission's checkpoint when the mission's other gates are met"
+          }
+        },
+        "required": [
+          "enabled"
         ]
       },
       "UpdateGitlabCredentialsDto": {

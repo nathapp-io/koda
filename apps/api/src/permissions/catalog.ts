@@ -171,6 +171,9 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // FIX on an unprotected default branch: its own key so grants and approval policies for the other
   // repo toggles never reach it.
   'fleet.repo.fix.unprotected': 'global',
+  // missions merge US-002: the repo's mission-merge switch. Its own key — critical, so an agent's
+  // request always waits for a person — because it lets koda merge into the default branch.
+  'fleet.repo.mission.merge': 'global',
   // #370: the per-repo rule override. Its own key, so a grant for the other repo toggles never
   // reaches the rules a repo's jobs run with.
   'fleet.repo.rules.configure': 'global',
@@ -575,6 +578,9 @@ function classifyRisk(key: string): PermissionRisk {
   if (key === 'fleet.thread.preapprove') return 'critical';
   if (key === 'fleet.flow.start') return 'critical';
   if (key === 'fleet.mission.start') return 'critical';
+  // missions merge US-002: merging a mission's checkpoint into the default branch is critical, so an
+  // agent's request is floored at a person and no policy can lower it.
+  if (key === 'fleet.repo.mission.merge') return 'critical';
   if (ROLE_GRANT_KEYS.has(key) || key.startsWith('role.') || key.startsWith('approval.policy.')) return 'critical';
   if (SPEND_AND_ACCOUNT_WRITE_KEYS.has(key)) return 'high';
   if (isReadKey(key)) return 'low';

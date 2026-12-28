@@ -84,9 +84,10 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // 174 after approving a mock version and withdrawing the approval (mock-approval-manage).
   // The OpenAPI contract pins the same operations.
   // 175 after sending a workspace mock's comments (mock-workspace-threads); 176 after the retry of a flow's failed step
-  // (flow-retry-step); 181 after the create, pause, resume, stop and answer of a mission.
-  it('AC-12 (US-007): collects exactly 181 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(181);
+  // (flow-retry-step); 181 after the create, pause, resume, stop and answer of a mission;
+  // 182 after the per-repo mission-merge switch (missions merge US-002).
+  it('AC-12 (US-007): collects exactly 182 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(182);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

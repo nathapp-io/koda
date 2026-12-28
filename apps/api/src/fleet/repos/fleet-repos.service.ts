@@ -7,6 +7,7 @@ import { RESERVED_PROFILE_PREFIX } from '../jobs/dispatch-input';
 import { AutoReviewException } from './auto-review.exception';
 import { FixChecksException } from './fix-checks.exception';
 import { FixUnprotectedException } from './fix-unprotected.exception';
+import { MissionMergeException } from './mission-merge.exception';
 import type { AutoReviewPatch, CommentCommandPatch } from './domain/fleet-repo.domain';
 import { PermissionService } from '../../permissions/permission.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
@@ -36,6 +37,7 @@ import { ruleOverrideSha256, validateRuleOverride } from './rule-override';
 import { UpdateAutoReviewDto } from './dto/update-auto-review.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import type { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
+import type { UpdateMissionMergeDto } from './dto/update-mission-merge.dto';
 import { UpdateCommentCommandsDto } from './dto/update-comment-commands.dto';
 import { assertRotationGiven, type UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { RepoCheckResultDto } from './dto/repo-check-result.dto';
@@ -72,6 +74,19 @@ export type FlowRepo = Pick<FleetRepoRecord,
   'id' | 'projectId' | 'owner' | 'name' | 'githubInstallationId' | 'defaultBranch' | 'provider' | 'host' | 'fixAllowUnprotected'>
   /** The repo rows of a soft-deleted project stay: a caller that writes to the forge checks this. */
   & { projectDeleted: boolean };
+
+/**
+ * The repository facts a mission reads (`findMissionRepo`): the review projection plus the
+ * `missionMerge` switch and the owning project's soft delete. `missionMerge` is always a boolean —
+ * an absent column reads as off — so the mission's `mergeAllowed` copies a value and never undefined.
+ */
+export type MissionRepo = Pick<FleetRepoRecord,
+  'id' | 'projectId' | 'owner' | 'name' | 'githubInstallationId' | 'defaultBranch' | 'provider' | 'host'>
+  & {
+    missionMerge: boolean;
+    /** The repo rows of a soft-deleted project stay: the mission engine checks this before it writes. */
+    projectDeleted: boolean;
+  };
 
 @Injectable()
 export class FleetReposService {
@@ -352,6 +367,32 @@ export class FleetReposService {
       await this.audit.record({
         key: 'fleet.repo.fix.unprotected', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId,
         summary: dto.allowUnprotected ? 'fix on unprotected default branch allowed' : 'fix on unprotected default branch disallowed',
+      });
+      return FleetRepoDto.from(updated);
+    });
+  }
+
+  /**
+   * US-002 (missions merge): the repo-level `missionMerge` switch (default off). It follows
+   * `configureFixUnprotected` — the write and its audit share one transaction — except that missions
+   * are GitHub only: enabling needs a GitHub repo with an App installation, and every other repo
+   * (a GitLab one included) is refused with the same `github app required` reason. Disabling is
+   * always allowed.
+   *
+   * The principal is part of the signature because the approval engine re-enters this method as the
+   * requesting actor; the switch records no attribution, so it only ever reads the value.
+   */
+  async configureMissionMerge(principal: UserPrincipal | AgentPrincipal, id: string, dto: UpdateMissionMergeDto): Promise<FleetRepoDto> {
+    return this.txManager.run(async () => {
+      const row = await this.repo.findById(id);
+      if (!row) throw new NotFoundAppException({}, 'fleet.repos');
+      if (dto.enabled && (row.provider !== 'github' || row.githubInstallationId === null)) {
+        throw new MissionMergeException('github app required');
+      }
+      const updated = await this.repo.updateMissionMerge(id, dto.enabled);
+      await this.audit.record({
+        key: 'fleet.repo.mission.merge', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId,
+        summary: dto.enabled ? 'mission merge allowed' : 'mission merge disallowed',
       });
       return FleetRepoDto.from(updated);
     });
@@ -786,6 +827,24 @@ export class FleetReposService {
     return {
       id: row.id, projectId, owner, name, githubInstallationId, defaultBranch, provider, host, fixAllowUnprotected,
       projectDeleted,
+    };
+  }
+
+  /**
+   * US-002 (missions merge): the repository facts a mission reads — the review projection, the
+   * `missionMerge` switch the mission copies into `mergeAllowed`, and the owning project's soft
+   * delete. The rows of a soft-deleted project stay in the table, so `projectDeleted` is the answer
+   * the caller checks (the same one `findFlowRepo` gives) rather than a hidden row.
+   */
+  async findMissionRepo(id: string): Promise<MissionRepo | null> {
+    const row = await this.repo.findById(id);
+    if (!row) return null;
+    const { projectId, owner, name, githubInstallationId, defaultBranch, provider, host } = row;
+    return {
+      id: row.id, projectId, owner, name, githubInstallationId, defaultBranch, provider, host,
+      // The column defaults to off, so a row that carries no value reads as off, never as undefined.
+      missionMerge: row.missionMerge === true,
+      projectDeleted: row.project?.deleted === true,
     };
   }
 
