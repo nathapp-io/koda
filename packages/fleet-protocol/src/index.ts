@@ -144,6 +144,8 @@ export interface RunnerCapabilities {
   agentsRun?: true;
   /** Missions: the runner runs PHASE jobs. Absent on older runners, which never get one. */
   missions?: true;
+  /** Mission review: an older runner omits this and gets no mission review. */
+  missionReview?: true;
   /** agents run resolves explore without any installed agents. */
   builtinExplore?: true;
   /** The runner sets job variables on the job process it starts. Absent on older runners. */
