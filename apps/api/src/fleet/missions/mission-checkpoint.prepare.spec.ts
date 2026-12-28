@@ -131,8 +131,11 @@ function harness(start: Partial<MissionRecord> = {}) {
   const activity = { record: vi.fn(async () => undefined) };
   const tx = { run: vi.fn(async <T>(fn: () => Promise<T>) => await fn()) };
 
+  // The review's collaborators: these cases only prepare a checkpoint, so no review job is read or dispatched.
+  const jobRows = { findById: async (_id: string): Promise<FleetJobRecord | null> => null };
   const checkpointer = new MissionCheckpointService(
     repo as never, repos as never, forge as never, audit as never, activity as never, tx as never,
+    jobRows as never, fleetJobs as never,
   );
   const engine = new MissionAdvanceService(
     repo as never, { findById: async (_id: string) => null as FleetJobRecord | null } as never, fleetJobs as never,

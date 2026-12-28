@@ -17,6 +17,7 @@ import {
   type NewMissionItem, type OrphanedMissionJob, type PhaseRecord, type PhaseResult,
 } from './domain/mission.domain';
 import { nextStep } from './mission-rules';
+import { budgetRefusal } from './budget-refusal';
 import { MissionCheckpointService } from './mission-checkpoint.service';
 import { phaseEnding } from './phase-ending';
 import { agentLine } from './phase-report';
@@ -34,11 +35,6 @@ const NEVER_RAN: PhaseResult = {
 };
 
 const capReached = (mission: MissionRecord): boolean => Number(mission.spentUsd) >= Number(mission.costCapUsd);
-
-function budgetRefusal(error: BudgetPausedException): string {
-  const { args } = error.getResponse() as { args?: { policyId?: string; scope?: string } };
-  return `refused by budget rule ${args?.policyId ?? 'unknown'} (${args?.scope ?? 'unknown scope'})`;
-}
 
 /** `waiting`: a phase is claimed and was tried less than a minute ago. */
 export type AdvanceOutcome = 'done' | 'waiting';

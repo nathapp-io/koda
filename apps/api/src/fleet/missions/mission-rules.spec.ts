@@ -1,4 +1,4 @@
-import type { MissionRecord, PhaseOutcome, PhaseRecord } from './domain/mission.domain';
+import type { CheckpointOutcome, CheckpointRecord, MissionRecord, PhaseOutcome, PhaseRecord } from './domain/mission.domain';
 import { nextStep } from './mission-rules';
 
 const mission: MissionRecord = {
@@ -22,9 +22,14 @@ const idle = (...outcomes: PhaseOutcome[]): PhaseRecord[] => phases(...outcomes)
 const next = (number: number, attempt = 1) => ({ do: 'phase', number, attempt });
 const stop = (reason: string) => ({ do: 'stop', reason });
 const pause = (reason: string) => ({ do: 'pause', reason });
-const checkpoint = (number: number, phaseNumber: number, outcome: 'clean' | 'findings' | 'failed' | null) => ({
+const checkpoint = (
+  number: number, phaseNumber: number, outcome: CheckpointOutcome | null,
+): CheckpointRecord => ({
   id: `cp${number}`, missionId: 'm1', number, phaseNumber, outcome,
-} as const);
+  headSha: null, baseSha: null, prNumber: null, prUrl: null, changes: [], violations: [],
+  reviewAttempt: 1, reviewJobId: null, reviewed: false, findings: [], ciState: null,
+  preparedAt: null, ciReadAt: null, waitSince: null, detail: null, createdAt: new Date(0), finishedAt: null,
+});
 const reviewedMission = { ...mission, reviewModel: 'provider/reviewer' };
 
 describe('nextStep', () => {

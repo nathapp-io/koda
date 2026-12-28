@@ -1,9 +1,7 @@
 import { GitHubAppClient } from './github-app-client';
-import type { FleetHttpClient } from './fleet-http-client';
-import { RepoCheckException } from './repo-check.exception';
 
 function build(responses: Array<{ status: number; body: unknown }> = []) {
-  const http = { request: vi.fn<FleetHttpClient['request']>(async () => responses.shift() ?? { status: 200, body: [] }) };
+  const http = { request: vi.fn(async () => responses.shift() ?? { status: 200, body: [] }) };
   return { client: new GitHubAppClient({} as never, { githubApiUrl: 'https://forge.test' }, http as never, {} as never), http };
 }
 const run = (name: string, status: string, conclusion: string | null = null) => ({ name, status, conclusion });
@@ -61,6 +59,6 @@ describe('GitHubAppClient readCommitCi', () => {
   });
   it('AC-11 rejects a full tenth check-runs page as provider_error', async () => {
     const { client } = build(Array.from({ length: 10 }, () => ({ status: 200, body: { check_runs: Array.from({ length: 100 }, () => run('ok', 'completed', 'success')) } })));
-    await expect(read(client)).rejects.toMatchObject<Partial<RepoCheckException>>({ reason: 'provider_error' });
+    await expect(read(client)).rejects.toMatchObject({ reason: 'provider_error' });
   });
 });

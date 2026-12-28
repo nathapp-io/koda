@@ -2,17 +2,27 @@ import { Inject, Injectable } from '@nestjs/common';
 import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { Prisma } from '../../generated/prisma/client';
 import { FleetActivityService } from '../activity/fleet-activity.service';
+import { BudgetPausedException } from '../budgets/budget.exceptions';
 import { GitHubAppClient } from '../git-broker/github-app-client';
 import { RepoCheckException, type RepoCheckReason } from '../git-broker/repo-check.exception';
-import { FleetReposService } from '../repos/fleet-repos.service';
 import {
-  MISSION_REPOSITORY, type CheckpointOutcome, type CheckpointPatch, type CheckpointRecord, type IMissionRepository,
-  type MissionRecord,
+  DuplicateMissionReviewError, FLEET_JOB_REPOSITORY, type FleetJobRecord, type IFleetJobRepository,
+} from '../jobs/domain/fleet-job.domain';
+import { FleetJobsService, MISSION_STOPPED_REASON } from '../jobs/fleet-jobs.service';
+import { isTerminal } from '../jobs/job-state';
+import { FleetReposService } from '../repos/fleet-repos.service';
+import { budgetRefusal } from './budget-refusal';
+import {
+  MISSION_REPOSITORY, type CheckpointOutcome, type CheckpointPatch, type CheckpointRecord, type CheckpointUpdateOptions,
+  type IMissionRepository, type MissionRecord, type MissionState, type MissionStop,
 } from './domain/mission.domain';
 import { gateChanges } from './gate-changes';
 import type { AdvanceOutcome } from './mission-advance.service';
 import { protectedDifferences } from './protected-compare';
+import { buildReviewTask } from './review-task';
+import { readReviewVerdict } from './review-verdict';
 
 /** A pull request that has not taken the branch's head after this long will not. */
 const PULL_REQUEST_WAIT_MS = 10 * 60_000;
@@ -24,6 +34,16 @@ const NOTHING_TO_REVIEW = 'nothing to review';
 const PULL_REQUEST_REFUSED = 'pull request refused';
 const PULL_REQUEST_STALE = 'pull request does not follow the branch';
 const CHECKPOINT_FAILED = 'checkpoint_failed';
+/** The reviewer's agent file in the runner. */
+const REVIEW_AGENT = 'koda-job-review';
+/** How long a review may take. */
+const REVIEW_TIMEOUT_SEC = 1_800;
+/** The first review attempt and its one retry. */
+const MAX_REVIEW_ATTEMPTS = 2;
+const REVIEW_CANCELLED = 'review cancelled';
+const REVIEW_UNREADABLE = 'review unreadable';
+const REVIEW_JOB_FAILED = 'review job failed';
+const BUDGET_STOP = 'budget';
 
 /** An ending: the checkpoint's outcome, its detail and the moment it ended. */
 interface CheckpointEnd { outcome: CheckpointOutcome; detail: string; finishedAt: Date }
@@ -32,8 +52,9 @@ interface Forge { token: string; owner: string; name: string; base: string }
 interface PullRequest { number: number; url: string; headSha: string }
 
 /**
- * A checkpoint of a mission: koda opens the mission's pull request and stores what its review reads. A pass reads,
- * asks the forge, and only then writes: no transaction and no lock is open during a forge call.
+ * A checkpoint of a mission: koda opens the mission's pull request, stores what the pull request holds and reviews
+ * it. A pass reads, asks the forge, and only then writes: no transaction and no lock is open during a forge call or
+ * a dispatch.
  */
 @Injectable()
 export class MissionCheckpointService {
@@ -44,11 +65,16 @@ export class MissionCheckpointService {
     private readonly audit: AuditRecorder,
     private readonly activity: FleetActivityService,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+    @Inject(FLEET_JOB_REPOSITORY) private readonly jobRows: Pick<IFleetJobRepository, 'findById'>,
+    private readonly jobs: FleetJobsService,
   ) {}
 
-  /** Prepares the checkpoint while it has no head. A refusal the forge will repeat ends it. */
+  /**
+   * Prepares the checkpoint while it has no head, then reviews it. A refusal the forge will repeat ends the
+   * preparation.
+   */
   async advance(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
-    if (checkpoint.headSha !== null) return 'done';
+    if (checkpoint.headSha !== null) return this.review(mission, checkpoint, now);
     try {
       return await this.prepare(mission, checkpoint, now);
     } catch (error) {
@@ -101,7 +127,7 @@ export class MissionCheckpointService {
     await this.write(mission.id, checkpoint.id, {
       headSha, baseSha: ahead.mergeBaseSha, prNumber: pullRequest.number, prUrl: pullRequest.url,
       changes, violations, preparedAt: now, waitSince: null,
-    });
+    }, { unprepared: true });
     return 'done';
   }
 
@@ -126,21 +152,135 @@ export class MissionCheckpointService {
       await this.end(mission, checkpoint, { outcome: 'failed', detail: PULL_REQUEST_STALE, finishedAt: now });
       return 'done';
     }
-    if (checkpoint.waitSince === null) await this.write(mission.id, checkpoint.id, { waitSince: now });
+    if (checkpoint.waitSince === null) await this.write(mission.id, checkpoint.id, { waitSince: now }, { unprepared: true });
     return 'waiting';
   }
 
   /**
-   * A write of an unprepared checkpoint, while the mission still runs. The mission's lock serializes the passes, and
-   * the write itself lands only while the checkpoint still has no head: a pass that lost the race to prepare it
+   * The review of a prepared checkpoint: one job per attempt, keyed `<checkpointId>:<reviewAttempt>`. A readable
+   * verdict is stored; a second attempt that ends with nothing to read ends the checkpoint.
+   */
+  private async review(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
+    if (checkpoint.reviewed) return 'done';
+    if (checkpoint.reviewJobId === null) {
+      await this.dispatchReview(mission, checkpoint, checkpoint.reviewAttempt);
+      return 'done';
+    }
+    const job = await this.jobRows.findById(checkpoint.reviewJobId);
+    if (!job || !isTerminal(job.state)) return 'done';
+    const next = await this.judgeReview(mission, checkpoint, job, now);
+    if (next !== null) await this.dispatchReview(mission, checkpoint, next);
+    return 'done';
+  }
+
+  /** What the end of a review job does to its checkpoint. Answers the attempt to dispatch next, or null. */
+  private async judgeReview(
+    mission: MissionRecord, checkpoint: CheckpointRecord, job: FleetJobRecord, now: Date,
+  ): Promise<number | null> {
+    if (personCancelled(job)) {
+      await this.end(mission, checkpoint, { outcome: 'failed', detail: REVIEW_CANCELLED, finishedAt: now });
+      return null;
+    }
+    const verdict = job.state === 'COMPLETED'
+      ? readReviewVerdict(job.agentResult?.output ?? '', checkpoint.changes)
+      : null;
+    if (verdict !== null) {
+      await this.write(mission.id, checkpoint.id, { findings: verdict, reviewed: true });
+      return null;
+    }
+    if (checkpoint.reviewAttempt >= MAX_REVIEW_ATTEMPTS) {
+      const detail = job.state === 'COMPLETED' ? REVIEW_UNREADABLE : REVIEW_JOB_FAILED;
+      await this.end(mission, checkpoint, { outcome: 'failed', detail, finishedAt: now });
+      return null;
+    }
+    const attempt = checkpoint.reviewAttempt + 1;
+    const shifted = await this.write(mission.id, checkpoint.id, { reviewAttempt: attempt, reviewJobId: null });
+    return shifted ? attempt : null;
+  }
+
+  /** Dispatches one review attempt under its key, or adopts the job another pass dispatched under it. */
+  private async dispatchReview(mission: MissionRecord, checkpoint: CheckpointRecord, attempt: number): Promise<void> {
+    if (await this.stopAtCap(mission)) return;
+    const key = `${checkpoint.id}:${attempt}`;
+    const remaining = new Prisma.Decimal(mission.costCapUsd).minus(mission.spentUsd).toNumber();
+    let jobId: string;
+    try {
+      const result = await this.jobs.dispatch(mission.createdById, mission.projectId, {
+        repoId: mission.repoId, command: 'AGENT', ref: checkpoint.headSha ?? '', feature: `mission-${mission.name}`,
+        bashMode: 'raw', maxCostUsd: remaining,
+        agent: {
+          name: REVIEW_AGENT,
+          task: buildReviewTask({
+            missionName: mission.name, planPath: mission.planPath,
+            baseSha: checkpoint.baseSha ?? '', headSha: checkpoint.headSha ?? '', changes: checkpoint.changes,
+          }),
+          ...(mission.reviewModel !== null ? { model: mission.reviewModel } : {}),
+          timeoutSec: REVIEW_TIMEOUT_SEC,
+        },
+      }, {
+        auditKey: 'system.mission.advance',
+        missionReview: { missionId: mission.id, key },
+      });
+      jobId = result.job.id;
+    } catch (error) {
+      if (error instanceof BudgetPausedException) {
+        await this.pauseForBudget(mission.id, error);
+        return;
+      }
+      if (!(error instanceof DuplicateMissionReviewError)) throw error;
+      const existing = await this.missions.reviewJobId(key);
+      if (existing === null) throw error;
+      jobId = existing;
+    }
+    await this.write(mission.id, checkpoint.id, { reviewJobId: jobId });
+  }
+
+  /** At the mission's cap, it stops for budget and no review is dispatched. True when nothing may be dispatched. */
+  private stopAtCap(mission: MissionRecord): Promise<boolean> {
+    return this.txManager.run(async () => {
+      const current = await this.missions.lockById(mission.id);
+      if (!current || current.state !== 'RUNNING') return true;
+      if (Number(current.spentUsd) < Number(current.costCapUsd)) return false;
+      await this.changeState(current, 'STOPPED', { reason: BUDGET_STOP });
+      return true;
+    });
+  }
+
+  /** A budget rule holds the mission: it pauses on the dispatch refusal, as it does for a phase. */
+  private async pauseForBudget(missionId: string, error: BudgetPausedException): Promise<void> {
+    await this.txManager.run(async () => {
+      const current = await this.missions.lockById(missionId);
+      if (current?.state === 'RUNNING') await this.changeState(current, 'PAUSED', { reason: null, detail: budgetRefusal(error) });
+    });
+  }
+
+  /** Moves a locked mission out of its state, with its audit and activity entries. */
+  private async changeState(mission: MissionRecord, to: MissionState, stop?: MissionStop): Promise<void> {
+    if (!(await this.missions.setState(mission.id, [mission.state], to, stop))) return;
+    const verb = to.toLowerCase();
+    await this.audit.record({
+      key: 'system.mission.advance', resourceType: 'mission', resourceId: mission.id, projectId: mission.projectId,
+      summary: `mission ${verb}`,
+    });
+    await this.activity.record({
+      actorType: 'SYSTEM', actorId: 'mission', action: `mission.${verb}`, entityType: 'mission', entityId: mission.id,
+      projectId: mission.projectId, payload: { missionId: mission.id, state: to, ...(stop ? { stopReason: stop.reason } : {}) },
+    });
+  }
+
+  /**
+   * A write of an open checkpoint, while the mission still runs. The mission's lock serializes the passes. With
+   * `unprepared` the write lands only while the checkpoint still has no head: a pass that lost the race to prepare it
    * writes nothing, so the preparation that won stands. A paused or stopped mission is left alone.
    */
-  private write(missionId: string, checkpointId: string, patch: CheckpointPatch): Promise<boolean> {
+  private write(
+    missionId: string, checkpointId: string, patch: CheckpointPatch, options?: CheckpointUpdateOptions,
+  ): Promise<boolean> {
     return this.txManager.run(async () => {
       const mission = await this.missions.lockById(missionId);
       if (!mission || mission.state !== 'RUNNING') return false;
       return bookkeeping('fleet.mission-bookkeeping', () =>
-        this.missions.updateCheckpoint(checkpointId, patch, { unprepared: true }));
+        options ? this.missions.updateCheckpoint(checkpointId, patch, options) : this.missions.updateCheckpoint(checkpointId, patch));
     });
   }
 
@@ -185,4 +325,9 @@ function pullRequestBody(mission: MissionRecord): string {
     'koda opened this pull request. koda reviews the work at checkpoints, not phase by phase, so the commits',
     'pushed to it are the mission\'s own work in progress. A person merges it.',
   ].join('\n');
+}
+
+/** A person asked for the cancel: a cancel the mission's own stop issued is not theirs. */
+function personCancelled(job: FleetJobRecord): boolean {
+  return Boolean(job.cancelRequestedById) && job.cancelReason !== MISSION_STOPPED_REASON;
 }
