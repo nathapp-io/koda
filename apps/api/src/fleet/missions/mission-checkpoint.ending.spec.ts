@@ -12,7 +12,7 @@ const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
 
 const missionRecord = (over: Partial<MissionRecord> = {}): MissionRecord => ({
   id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
-  model: 'x/y', reviewModel: 'x/reviewer', costCapUsd: '5.0000', maxPhases: 50, phaseTimeoutSec: 3600,
+  model: 'x/y', reviewModel: 'x/reviewer', mergeAllowed: false, costCapUsd: '5.0000', maxPhases: 50, phaseTimeoutSec: 3600,
   protectedPaths: ['.gitlab/**'], state: 'RUNNING', stopReason: null, stopDetail: null, spentUsd: '0.0000',
   createdByType: 'USER', createdById: 'u1', approvalRequestId: 'a1', ...over,
 });
@@ -27,7 +27,7 @@ const reviewed = (over: Partial<CheckpointRecord> = {}): CheckpointRecord => ({
   headSha: 'head1', baseSha: 'mb1', prNumber: 7, prUrl: 'https://github.com/o/r/pull/7',
   changes: CHANGES, violations: [], reviewAttempt: 1, reviewJobId: 'j1', reviewed: true, findings: [],
   ciState: null, preparedAt: NOW, ciReadAt: null, waitSince: null, outcome: null, detail: null,
-  createdAt: NOW, finishedAt: null, ...over,
+  createdAt: NOW, finishedAt: null, mergeOutcome: null, mergeSha: null, ...over,
 });
 
 type CiAnswer = { state: 'none' | 'pending' | 'green' | 'red'; failed: string[] };

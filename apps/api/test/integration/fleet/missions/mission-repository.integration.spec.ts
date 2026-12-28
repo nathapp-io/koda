@@ -38,7 +38,7 @@ describeDb('PrismaMissionRepository', () => {
     const { projectId, repoId, adminId } = await seedFleetBase(prisma);
     return {
       projectId, repoId, name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md', model: 'provider/model',
-      reviewModel: 'provider/reviewer',
+      reviewModel: 'provider/reviewer', mergeAllowed: false,
       costCapUsd: '4.25', maxPhases: 50, phaseTimeoutSec: 3600, protectedPaths: ['.github/**'],
       createdByType: 'USER', createdById: adminId, ...overrides,
     };
