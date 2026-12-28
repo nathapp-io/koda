@@ -66,12 +66,16 @@ function openItemLines(m: MissionDetailDto): string[] {
     return items.length === 0 ? [] : ['', title, ...items.flatMap((item) => itemLines(item, phases))];
   };
   const hint = open.length > 0 && LIVE_STATES.includes(m.state)
-    ? [
-        '', `Answer with: koda fleet mission answer ${m.id} <itemId> --text "..."`,
-        ...(m.state === 'PAUSED' && m.stopReason === 'waiting_for_answers' ? [`Then go on with: koda fleet mission resume ${m.id}`] : []),
-      ]
+    ? ['', `Answer with: koda fleet mission answer ${m.id} <itemId> --text "..."`]
     : [];
   return [...section('Open questions', 'question'), ...section('Needs a person', 'needs_person'), ...hint];
+}
+
+/** Nothing resumes by itself, so this stays after the last answer. */
+function resumeLines(m: MissionDetailDto): string[] {
+  if (m.state !== 'PAUSED' || m.stopReason !== 'waiting_for_answers') return [];
+  const open = m.items.some((item) => item.kind === 'question' && !item.answer);
+  return [`${open ? 'Once every question is answered, go' : 'Go'} on with: koda fleet mission resume ${m.id}`];
 }
 
 function unverifiedLines(phases: readonly MissionPhaseDto[]): string[] {
@@ -88,6 +92,7 @@ export function printMission(slug: string, m: MissionDetailDto, repo: string, jo
     ...m.phases.flatMap(phaseLines),
     ...openPhaseLines(m.phases.at(-1), job),
     ...openItemLines(m),
+    ...resumeLines(m),
     ...unverifiedLines(m.phases),
   ];
   for (const line of lines) console.log(line);

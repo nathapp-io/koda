@@ -93,7 +93,7 @@ function registerList(mission: Command): void {
           console.log(JSON.stringify(page, null, 2));
         } else {
           const repos = await repoNamesOrEmpty(slug);
-          table(['ID', 'Name', 'Repo', 'State', 'Stop reason', 'Cost'], page.records.map((m) => [
+          table(['ID', 'Name', 'Repo', 'State', 'Reason', 'Cost'], page.records.map((m) => [
             m.id, escapeControls(m.name), repos.get(m.repoId) ?? m.repoId, m.state, escapeControls(m.stopReason ?? '-'),
             `${m.spentUsd}/${m.costCapUsd}`,
           ]));

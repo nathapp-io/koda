@@ -109,8 +109,8 @@ next phase that starts gets the answer. A "needs a person" item can be answered 
   already the second attempt, the mission stops with `phase_failed`.
 - when a budget rule of the fleet refuses the next phase. `show` names the rule. Lift it, then `resume`.
 - when a green phase reports `blocked` while a question is open (reason `waiting_for_answers`). Answer **every** open
-  question, then `resume`: the next phase gets the answers. A resume with a question still open pauses again. If the
-  phase was the last one allowed, the mission stops with `max_phases` instead.
+  question, then `resume`: the next phase gets the answers. A resume with a question still open pauses again. When
+  a stop rule below also applies (the cap, the last allowed phase, three phases without progress), the mission stops.
 
 Nothing resumes by itself, and no notification is sent, so look at `list` now and then. A paused mission still holds its
 repository: no other mission can start there until it is resumed and ends, or is stopped.
