@@ -13,7 +13,7 @@ describe('fleetCommand', () => {
     const program = new Command();
     fleetCommand(program);
     const fleet = program.commands.find((c) => c.name() === 'fleet');
-    expect(fleet?.commands.map((c) => c.name()).sort()).toEqual(['analytics', 'budget', 'dispatch', 'drift-check', 'ingest', 'job', 'nax-files', 'repo', 'runner', 'schedule', 'status']);
+    expect(fleet?.commands.map((c) => c.name()).sort()).toEqual(['analytics', 'budget', 'dispatch', 'drift-check', 'ingest', 'job', 'mission', 'nax-files', 'repo', 'runner', 'schedule', 'status']);
   });
 
   it('rejects fleet approval as an unknown command', () => {

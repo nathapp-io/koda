@@ -199,13 +199,35 @@ serves secrets.
 
 Limits:
 
-- RUN, REVIEW, FIX and AGENT jobs always run sandboxed. A PLAN job does unless its nax config turns the sandbox off.
+- RUN, REVIEW, FIX, AGENT and PHASE (mission) jobs always run sandboxed. A PLAN job does unless its nax config turns the sandbox off.
   Where the sandbox is off or does not work, nothing is closed. A thread with an external agent runs without it.
 - The list is made when a job or session starts. A file created in the runner home afterwards is closed from the next
   start.
 - Code that nax runs on the host, such as tests and gates, runs as the runner's user and can read what that user can.
 - A job whose sandbox rules cannot be read or named does not start (`sandbox rules not readable`): its nax
   config does not resolve, or the path of a runner home or of the socket folder has one of `* ? [ ] { }`.
+
+## Missions
+
+A runner reports the `missions` capability when its nax is **0.96.26** or newer, has `nax agents run` and
+`nax gates run --json`, and it can list processes (`ps` and `lsof` on macOS, `ps` and `/proc` on Linux). Only such a
+runner gets the phases of a [mission](../guides/missions.md). There is nothing to configure. Upgrade the **API first**,
+then the runners.
+
+A phase does not use the repository's shared clone. It keeps:
+
+| What | Where | For how long |
+|---|---|---|
+| a mirror of the repository, one each | `<runner home>/.phase-mirrors/<hash>` | kept after the mission ends |
+| a throwaway clone, one per phase job | `<workspaceRoot>/.phase/<job id>` | removed when the job ends; leftovers at the next start or phase |
+| clones being removed | `<runner home>/.phase-mirrors/.trash` | until deleted |
+
+Plan disk for one extra copy of each mission repository, and for a full checkout with its dependencies for each phase
+that runs. Sandboxed commands cannot read the mirrors, like the rest of the runner home outside the folders listed
+under [Private files](#private-files).
+
+The gates of a phase run on the host, outside the sandbox, as the runner's user, and nobody watches. See the
+[security notes](../guides/missions.md#security).
 
 ## Install the service
 
@@ -486,6 +508,7 @@ koda fleet schedule add --repo acme/app --feature login --cron "0 9 * * 1-5" --t
 koda fleet schedule list                            # next fire, or disabled (completed / no_progress / ...)
 koda fleet schedule show <scheduleId>               # the template and the last 10 jobs it dispatched
 koda fleet schedule disable <scheduleId>
+koda fleet mission list                             # missions; see the missions guide
 koda fleet analytics spend --group-by stage         # where the money goes; --bucket, --from/--to, --all-projects (admin)
 koda fleet analytics quality                        # first pass, attempts, reviews, finish outcomes, escalation reasons
 koda fleet analytics stories --sort attempts        # most looping stories; jobs = most expensive jobs with ledger drift
