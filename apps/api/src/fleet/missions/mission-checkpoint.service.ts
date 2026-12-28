@@ -25,6 +25,7 @@ import { agentLine } from './phase-report';
 import { protectedDifferences } from './protected-compare';
 import { buildReviewTask } from './review-task';
 import { readReviewVerdict } from './review-verdict';
+import { MissionNotices } from './mission-notices';
 
 /** A pull request that has not taken the branch's head after this long will not. */
 const PULL_REQUEST_WAIT_MS = 10 * 60_000;
@@ -95,6 +96,7 @@ export class MissionCheckpointService {
     @Inject(FLEET_JOB_REPOSITORY) private readonly jobRows: Pick<IFleetJobRepository, 'findById'>,
     private readonly jobs: FleetJobsService,
     private readonly merger: MissionMergeService,
+    private readonly notices: MissionNotices,
   ) {}
 
   /**
@@ -439,6 +441,12 @@ export class MissionCheckpointService {
   /** Moves a locked mission out of its state, with its audit and activity entries. */
   private async changeState(mission: MissionRecord, to: MissionState, stop?: MissionStop): Promise<void> {
     if (!(await this.missions.setState(mission.id, [mission.state], to, stop))) return;
+    if (to === 'STOPPED') {
+      await this.notices.record(mission, { kind: 'stopped', reason: stop?.reason ?? null, detail: stop?.detail ?? null });
+    }
+    if (to === 'PAUSED') {
+      await this.notices.record(mission, { kind: 'paused', reason: stop?.reason ?? null, detail: stop?.detail ?? null });
+    }
     const verb = to.toLowerCase();
     await this.audit.record({
       key: 'system.mission.advance', resourceType: 'mission', resourceId: mission.id, projectId: mission.projectId,
@@ -486,6 +494,7 @@ export class MissionCheckpointService {
           reason: CHECKPOINT_FAILED, detail: finish.detail,
         });
         if (paused) {
+          await this.notices.record(current, { kind: 'paused', reason: CHECKPOINT_FAILED, detail: finish.detail });
           await this.activity.record({
             actorType: 'SYSTEM', actorId: 'mission', action: 'mission.paused', entityType: 'mission', entityId: current.id,
             projectId: current.projectId, payload: { missionId: current.id, state: 'PAUSED', stopReason: CHECKPOINT_FAILED },
@@ -497,6 +506,7 @@ export class MissionCheckpointService {
         summary: `checkpoint ${checkpoint.number} ${finish.outcome}`,
       });
       if (merged) {
+        await this.notices.record(current, { kind: 'merged', prNumber: checkpoint.prNumber! });
         await this.audit.record({
           key: 'system.mission.advance', resourceType: 'mission', resourceId: current.id, projectId: current.projectId,
           summary: mergedSummary(checkpoint.number, finish.mergeSha ?? null),
@@ -508,6 +518,11 @@ export class MissionCheckpointService {
             missionId: current.id, checkpoint: checkpoint.number, prNumber: checkpoint.prNumber,
             mergeSha: finish.mergeSha ?? null,
           },
+        });
+      } else if (finish.outcome === 'clean' && finish.detail !== NOTHING_TO_REVIEW && checkpoint.prNumber !== null) {
+        await this.notices.record(current, {
+          kind: 'to_merge', prNumber: checkpoint.prNumber,
+          reason: finish.mergeOutcome === 'blocked' ? finish.detail : null,
         });
       }
       await this.activity.record({
