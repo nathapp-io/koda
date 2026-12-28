@@ -47,7 +47,11 @@ const phase = (over: Record<string, unknown> = {}) => ({
 const item = (over: Record<string, unknown> = {}) => ({
   id: 'it1', phaseId: 'ph1', kind: 'question', text: 'Which database?', answer: null, answeredById: null, deliveredPhase: null, ...over,
 });
-const detail = (over: Record<string, unknown> = {}) => ({ ...mission(), phases: [], items: [], ...over });
+const detail = (over: Record<string, unknown> = {}) => ({ ...mission(), reviewModel: 'openai/y', checkpoints: [], phases: [], items: [], ...over });
+const checkpoint = (over: Record<string, unknown> = {}) => ({
+  id: 'cp1', number: 1, phaseNumber: 5, reviewAttempt: 1, reviewed: true, findings: [], changes: [], violations: [],
+  outcome: 'clean', ciState: 'green', prUrl: 'https://github.com/acme/app/pull/7', detail: null, ...over,
+});
 
 describe('koda fleet mission', () => {
   let program: Command;
@@ -57,7 +61,7 @@ describe('koda fleet mission', () => {
   const run = (...args: string[]) => program.parseAsync(['node', 'koda', 'fleet', 'mission', ...args]);
   const out = () => logSpy.mock.calls.flat().join('\n');
   const err = () => errorSpy.mock.calls.flat().join('\n');
-  const START = ['start', '--repo', 'acme/app', '--name', 'demo', '--plan', 'docs/PLAN.md', '--model', 'openai/gpt-x', '--max-cost', '5'];
+  const START = ['start', '--repo', 'acme/app', '--name', 'demo', '--plan', 'docs/PLAN.md', '--model', 'openai/gpt-x', '--review-model', 'openai/y', '--max-cost', '5'];
 
   beforeEach(() => {
     program = new Command();
@@ -77,7 +81,7 @@ describe('koda fleet mission', () => {
       await run(...START);
       expect(projectMissionsControllerCreate).toHaveBeenCalledWith({
         path: { slug: 'web' },
-        body: { repoId: 'fr1', name: 'demo', planPath: 'docs/PLAN.md', model: 'openai/gpt-x', costCapUsd: 5 },
+        body: { repoId: 'fr1', name: 'demo', planPath: 'docs/PLAN.md', model: 'openai/gpt-x', reviewModel: 'openai/y', costCapUsd: 5 },
       });
       expect(out()).toContain('m1');
       expect(out()).toContain("waits for a person's approval");
@@ -85,6 +89,11 @@ describe('koda fleet mission', () => {
       expect(out()).toContain('koda approval approve ap1');
       expect(out()).toContain('/web/approvals');
       expect(exitSpy).toHaveBeenCalledWith(0);
+    });
+
+    it('requires --review-model and sends no request when it is missing', async () => {
+      await expect(run('start', '--repo', 'acme/app', '--name', 'demo', '--plan', 'docs/PLAN.md', '--model', 'openai/gpt-x', '--max-cost', '5')).rejects.toThrow();
+      expect(projectMissionsControllerCreate).not.toHaveBeenCalled();
     });
 
     it('sends the optional limits and every --protect pattern', async () => {
@@ -106,7 +115,7 @@ describe('koda fleet mission', () => {
     });
 
     it('refuses an unknown repository before the request', async () => {
-      await run('start', '--repo', 'acme/nope', '--name', 'demo', '--plan', 'p.md', '--model', 'a/b', '--max-cost', '1');
+      await run('start', '--repo', 'acme/nope', '--name', 'demo', '--plan', 'p.md', '--model', 'a/b', '--review-model', 'openai/y', '--max-cost', '1');
       expect(exitSpy).toHaveBeenCalledWith(3);
       expect(projectMissionsControllerCreate).not.toHaveBeenCalled();
     });
@@ -148,6 +157,40 @@ describe('koda fleet mission', () => {
         item({ id: 'it2', kind: 'needs_person', phaseId: 'ph2', text: 'Paths:\n- .github/workflows/ci.yml' }),
         item({ id: 'it3', text: 'Already answered?', answer: 'yes' }),
       ],
+    });
+
+    it('prints checkpoints, open/review attempt state, findings, and failed details safely', async () => {
+      const badText = `unsafe${String.fromCharCode(27)}text`;
+      (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail({
+        reviewModel: null,
+        checkpoints: [
+          checkpoint({ outcome: 'clean', ciState: 'green' }),
+          checkpoint({ id: 'cp2', number: 2, outcome: null, reviewed: false, reviewAttempt: 2, ciState: null, prUrl: null }),
+          checkpoint({ id: 'cp3', number: 3, outcome: 'failed', detail: 'forge failed', findings: [{ severity: 'major', source: 'review', text: badText }] }),
+        ],
+      })));
+      await run('show', 'm1');
+      expect(out()).toContain('Plan: docs/PLAN.md; model openai/gpt-x; review model none');
+      expect(out()).toContain('  1  phase 5  clean  review done  CI green  https://github.com/acme/app/pull/7');
+      expect(out()).toContain('  2  phase 5  open  review attempt 2  CI -  -');
+      expect(out()).toContain('  3  phase 5  failed');
+      expect(out()).toContain('forge failed');
+      expect(out()).toContain('major (review): unsafe\\x1btext');
+      // eslint-disable-next-line no-control-regex
+      expect(out()).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+    });
+
+    it('prints no checkpoint section when there are no checkpoints', async () => {
+      (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail()));
+      await run('show', 'm1');
+      expect(out()).not.toContain('Checkpoints');
+    });
+
+    it('--json preserves the API checkpoints unchanged', async () => {
+      const checkpoints = [checkpoint({ findings: [{ severity: 'major', source: 'review', text: 'raw' }] })];
+      (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail({ checkpoints })));
+      await run('show', 'm1', '--json');
+      expect(JSON.parse(out()).checkpoints).toEqual(checkpoints);
     });
 
     it('prints what a person needs without the web', async () => {

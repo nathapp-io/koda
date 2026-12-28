@@ -1,4 +1,4 @@
-import type { FleetJobDto, MissionDetailDto, MissionItemDto, MissionPhaseDto } from '../generated';
+import type { FleetJobDto, MissionCheckpointDto, MissionDetailDto, MissionItemDto, MissionPhaseDto } from '../generated';
 import { escapeControls } from './fleet-job-logs';
 
 const COMMIT_CHARS = 12;
@@ -27,9 +27,26 @@ function headerLines(slug: string, m: MissionDetailDto, repo: string): string[] 
     ...(m.stopDetail ? [`Detail: ${escapeControls(m.stopDetail)}`] : []),
     ...(m.state === 'PENDING' ? approvalLines(slug, m.approvalRequestId) : []),
     `Branch: ${escapeControls(m.branch)}`,
-    `Plan: ${escapeControls(m.planPath)}; model ${escapeControls(m.model)}`,
+    `Plan: ${escapeControls(m.planPath)}; model ${escapeControls(m.model)}; review model ${escapeControls(m.reviewModel ?? 'none')}`,
     `Spent: $${m.spentUsd} of $${m.costCapUsd}; at most ${m.maxPhases} phases of ${m.minutesPerPhase} minutes`,
   ];
+}
+
+function checkpointLines(checkpoints: readonly MissionCheckpointDto[]): string[] {
+  if (checkpoints.length === 0) return [];
+  return ['', 'Checkpoints', ...checkpoints.flatMap((checkpoint) => {
+    const review = checkpoint.reviewed ? 'done' : `attempt ${checkpoint.reviewAttempt}`;
+    const ci = checkpoint.ciState ? escapeControls(checkpoint.ciState) : '-';
+    const pr = checkpoint.prUrl ? escapeControls(checkpoint.prUrl) : '-';
+    const lines = [`  ${checkpoint.number}  phase ${checkpoint.phaseNumber}  ${escapeControls(checkpoint.outcome ?? 'open')}  review ${review}  CI ${ci}  ${pr}`];
+    if (checkpoint.detail) lines.push(`      ${escapeControls(checkpoint.detail)}`);
+    for (const raw of checkpoint.findings) {
+      const finding = raw as { severity?: unknown; source?: unknown; text?: unknown };
+      if (typeof finding.text !== 'string') continue;
+      lines.push(`      ${escapeControls(String(finding.severity ?? ''))} (${escapeControls(String(finding.source ?? ''))}): ${escapeControls(finding.text)}`);
+    }
+    return lines;
+  })];
 }
 
 function phaseLines(p: MissionPhaseDto): string[] {
@@ -90,6 +107,7 @@ export function printMission(slug: string, m: MissionDetailDto, repo: string, jo
     '',
     m.phases.length === 0 ? 'No phase yet' : 'Phases (number.attempt, outcome, report, commit)',
     ...m.phases.flatMap(phaseLines),
+    ...checkpointLines(m.checkpoints),
     ...openPhaseLines(m.phases.at(-1), job),
     ...openItemLines(m),
     ...resumeLines(m),

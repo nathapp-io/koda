@@ -34,12 +34,12 @@ const withCommonOptions = (command: Command): Command => command
   .option('--json', 'Output as JSON');
 
 interface StartOptions extends CommonOptions {
-  repo: string; name: string; plan: string; model: string; maxCost: number; maxPhases?: number; phaseMinutes?: number; protect: string[];
+  repo: string; name: string; plan: string; model: string; reviewModel: string; maxCost: number; maxPhases?: number; phaseMinutes?: number; protect: string[];
 }
 
 function startBody(repoId: string, o: StartOptions): CreateMissionDto {
   return {
-    repoId, name: o.name, planPath: o.plan, model: o.model, costCapUsd: o.maxCost,
+    repoId, name: o.name, planPath: o.plan, model: o.model, reviewModel: o.reviewModel, costCapUsd: o.maxCost,
     ...(o.maxPhases !== undefined ? { maxPhases: o.maxPhases } : {}),
     ...(o.phaseMinutes !== undefined ? { minutesPerPhase: o.phaseMinutes } : {}),
     ...(o.protect.length > 0 ? { protectedPaths: o.protect } : {}),
@@ -54,6 +54,7 @@ function registerStart(mission: Command): void {
     .requiredOption('--name <name>', 'Mission name: lower-case letters, digits and -, at most 48; never used before in the repo')
     .requiredOption('--plan <path>', 'Plan file on the default branch')
     .requiredOption('--model <provider/model>', 'Model of the phases (native agents only)')
+    .requiredOption('--review-model <provider/model>', 'Model that reviews checkpoints (native agents only)')
     .requiredOption('--max-cost <usd>', 'Cap of the whole mission in USD, at most 1000; checked between phases', parseUsd)
     .option('--max-phases <n>', 'Most phases to run (1-200, default 50)', parsePositiveInt)
     .option('--phase-minutes <n>', 'Time limit of one phase (5-240, default 60)', parsePositiveInt)
