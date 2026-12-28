@@ -506,7 +506,9 @@ export class MissionCheckpointService {
         summary: `checkpoint ${checkpoint.number} ${finish.outcome}`,
       });
       if (merged) {
-        await this.notices.record(current, { kind: 'merged', prNumber: checkpoint.prNumber! });
+        if (checkpoint.prNumber !== null) {
+          await this.notices.record(current, { kind: 'merged', prNumber: checkpoint.prNumber });
+        }
         await this.audit.record({
           key: 'system.mission.advance', resourceType: 'mission', resourceId: current.id, projectId: current.projectId,
           summary: mergedSummary(checkpoint.number, finish.mergeSha ?? null),
