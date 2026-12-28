@@ -143,9 +143,14 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
   const activity = { record: vi.fn(async () => undefined) };
   const tx = { run: vi.fn(async <T>(fn: () => Promise<T>) => await fn()) };
 
+  // The merge step is the merge spec's: no attempt is expected of these cases.
+  const merger = {
+    attempt: vi.fn(async (): Promise<never> => { throw new Error('no merge is attempted here'); }),
+  };
+
   const checkpointer = new MissionCheckpointService(
     repo as never, repos as never, forge as never, audit as never, activity as never, tx as never,
-    jobRows as never, fleetJobs as never,
+    jobRows as never, fleetJobs as never, merger as never,
   );
   const engine = new MissionAdvanceService(
     repo as never, jobRows as never, fleetJobs as never,

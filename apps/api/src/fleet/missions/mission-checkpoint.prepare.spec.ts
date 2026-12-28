@@ -141,9 +141,13 @@ function harness(start: Partial<MissionRecord> = {}) {
 
   // The review's collaborators: these cases only prepare a checkpoint, so no review job is read or dispatched.
   const jobRows = { findById: async (_id: string): Promise<FleetJobRecord | null> => null };
+  // The merge step is the merge spec's: no attempt is expected of these cases.
+  const merger = {
+    attempt: vi.fn(async (): Promise<never> => { throw new Error('no merge is attempted here'); }),
+  };
   const checkpointer = new MissionCheckpointService(
     repo as never, repos as never, forge as never, audit as never, activity as never, tx as never,
-    jobRows as never, fleetJobs as never,
+    jobRows as never, fleetJobs as never, merger as never,
   );
   const engine = new MissionAdvanceService(
     repo as never, { findById: async (_id: string) => null as FleetJobRecord | null } as never, fleetJobs as never,

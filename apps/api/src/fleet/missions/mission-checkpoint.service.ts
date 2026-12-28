@@ -20,6 +20,7 @@ import {
 } from './domain/mission.domain';
 import { gateChanges } from './gate-changes';
 import type { AdvanceOutcome } from './mission-advance.service';
+import { MissionMergeService } from './mission-merge.service';
 import { agentLine } from './phase-report';
 import { protectedDifferences } from './protected-compare';
 import { buildReviewTask } from './review-task';
@@ -52,6 +53,10 @@ const CI_NONE_SETTLE_MS = 30 * 60_000;
 /** CI that is still pending after this long from the first read of it will not finish. */
 const CI_PENDING_WAIT_MS = 2 * 60 * 60_000;
 const CI_NOT_FINISHED = 'ci did not finish';
+/** A pull request with no CI of its own never merges: a conflicted one runs no workflow either. */
+const NO_CI_FOR_COMMIT = 'no CI for the reviewed commit';
+/** Retries of the merge step block the checkpoint after this long, wall time, from the first one. */
+const MERGE_RETRY_WAIT_MS = 10 * 60_000;
 /** A finding's text is one bounded line of the phase task it is handed to. */
 const FINDING_TEXT_MAX_CHARS = 300;
 
@@ -65,15 +70,18 @@ interface CheckpointEnd {
   /** The review's findings and koda's own, when CI settled them. */
   findings?: CheckpointFinding[];
   ciState?: CiState;
+  /** Set by a merge step; null for every checkpoint koda did not try to merge. */
+  mergeOutcome?: CheckpointRecord['mergeOutcome'];
+  mergeSha?: string | null;
 }
 
 interface Forge { token: string; owner: string; name: string; base: string }
 interface PullRequest { number: number; url: string; headSha: string }
 
 /**
- * A checkpoint of a mission: koda opens the mission's pull request, stores what the pull request holds and reviews
- * it. A pass reads, asks the forge, and only then writes: no transaction and no lock is open during a forge call or
- * a dispatch.
+ * A checkpoint of a mission: koda opens the mission's pull request, stores what the pull request holds, reviews it,
+ * and — for a mission that may merge — lets `MissionMergeService` merge a clean checkpoint with green CI. A pass
+ * reads, asks the forge, and only then writes: no transaction and no lock is open during a forge call or a dispatch.
  */
 @Injectable()
 export class MissionCheckpointService {
@@ -86,6 +94,7 @@ export class MissionCheckpointService {
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     @Inject(FLEET_JOB_REPOSITORY) private readonly jobRows: Pick<IFleetJobRepository, 'findById'>,
     private readonly jobs: FleetJobsService,
+    private readonly merger: MissionMergeService,
   ) {}
 
   /**
@@ -216,11 +225,13 @@ export class MissionCheckpointService {
   }
 
   /**
-   * The CI of a reviewed checkpoint and the end it decides. The read is claimed under the mission's lock, and the
-   * forge is asked outside any transaction, at most once in `CI_READ_INTERVAL_MS`: a pass that must not ask, and one
-   * that leaves the checkpoint waiting, answer `waiting` so that `MissionTicker` keeps its count of failures.
+   * The CI of a reviewed checkpoint and the end it decides. A checkpoint whose CI is settled is in the merge step:
+   * the merge is attempted instead, and the CI is not read again. The read is claimed under the mission's lock, and
+   * the forge is asked outside any transaction, at most once in `CI_READ_INTERVAL_MS`: a pass that must not ask, and
+   * one that leaves the checkpoint waiting, answer `waiting` so that `MissionTicker` keeps its count of failures.
    */
   private async finish(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
+    if (checkpoint.ciState !== null) return this.mergeStep(mission, checkpoint, now);
     if (!ciReadDue(checkpoint, now)) return 'waiting';
     if (!(await this.claimCiRead(mission.id, checkpoint.id, now))) return 'waiting';
     const forge = await this.forgeOf(mission);
@@ -248,7 +259,8 @@ export class MissionCheckpointService {
 
   /**
    * CI that is still pending waits from the first read that left it waiting, not from the preparation or the review:
-   * a slow review and a pause before that read cost the wait nothing.
+   * a slow review and a pause before that read cost the wait nothing. The wait demands a CI that is not settled, so a
+   * pass the merge step has overtaken cannot start the ten minutes of its retries.
    */
   private async waitForCi(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
     if (checkpoint.waitSince !== null && now.getTime() - checkpoint.waitSince.getTime() >= CI_PENDING_WAIT_MS) {
@@ -256,13 +268,54 @@ export class MissionCheckpointService {
         stageOptions(checkpoint));
       return 'done';
     }
-    await this.startWait(mission, checkpoint, now);
+    await this.startWait(mission, checkpoint, now, { ciStateNull: true });
     return 'waiting';
   }
 
   /**
+   * The merge step: the CI of the reviewed commit is green and the checkpoint has no blocker or major finding. One
+   * attempt is claimed through `ciReadAt`, under the mission's lock and at most once in `CI_READ_INTERVAL_MS`; then
+   * the merge is attempted outside every transaction and lock. A merge that happened is recorded whatever the mission
+   * is doing, a refusal blocks the checkpoint, and a retry blocks it after `MERGE_RETRY_WAIT_MS` of wall time: a
+   * mission resumed after a pause still gets the attempt above before that decides.
+   */
+  private async mergeStep(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
+    if (!ciReadDue(checkpoint, now)) return 'waiting';
+    if (!(await this.claimCiRead(mission.id, checkpoint.id, now))) return 'waiting';
+    const attempt = await this.merger.attempt(mission, checkpoint);
+    if (attempt.kind === 'merged') {
+      await this.end(mission, checkpoint, {
+        outcome: 'clean', detail: null, finishedAt: now, mergeOutcome: 'merged', mergeSha: attempt.sha,
+      }, stageOptions(checkpoint));
+      return 'done';
+    }
+    if (attempt.kind === 'blocked') {
+      await this.endBlocked(mission, checkpoint, attempt.reason, now);
+      return 'done';
+    }
+    if (attempt.kind === 'held') return 'waiting';
+    if (checkpoint.waitSince !== null && now.getTime() - checkpoint.waitSince.getTime() >= MERGE_RETRY_WAIT_MS) {
+      await this.endBlocked(mission, checkpoint, attempt.reason, now);
+      return 'done';
+    }
+    await this.startWait(mission, checkpoint, now);
+    return 'waiting';
+  }
+
+  /** A merge that will not happen the checkpoint's way: it ends `clean`, with the reason and what became of it. */
+  private endBlocked(
+    mission: MissionRecord, checkpoint: CheckpointRecord, reason: string, now: Date,
+  ): Promise<void> {
+    return this.end(mission, checkpoint, {
+      outcome: 'clean', detail: reason, finishedAt: now, mergeOutcome: 'blocked',
+    }, stageOptions(checkpoint));
+  }
+
+  /**
    * The CI is settled: koda adds its own findings to the review's and ends the checkpoint `findings` when any blocker
-   * or major is among them, `clean` otherwise. The outcome, the findings, `ciState` and `finishedAt` are one update.
+   * or major is among them, `clean` otherwise. A mission that may merge keeps a clean checkpoint open for the merge
+   * step, once its CI is green; with no CI at all it blocks instead, as nothing would ever merge it. The outcome, the
+   * findings, `ciState` and `finishedAt` are one update.
    */
   private async conclude(
     mission: MissionRecord, checkpoint: CheckpointRecord,
@@ -270,6 +323,20 @@ export class MissionCheckpointService {
   ): Promise<AdvanceOutcome> {
     const findings = [...checkpoint.findings, ...ownFindings(checkpoint, ci.ciState, ci.failed)];
     const urgent = findings.some((finding) => finding.severity !== 'minor');
+    if (!urgent && mission.mergeAllowed) {
+      if (ci.ciState === 'none') {
+        await this.end(mission, checkpoint, {
+          outcome: 'clean', detail: NO_CI_FOR_COMMIT, finishedAt: ci.now, findings, ciState: 'none',
+          mergeOutcome: 'blocked',
+        }, stageOptions(checkpoint));
+        return 'done';
+      }
+      // The CI and the findings are settled, and the waits of the CI are over: the merge step claims its own.
+      await this.write(mission.id, checkpoint.id, {
+        ciState: ci.ciState, findings, ciReadAt: null, waitSince: null,
+      }, stageOptions(checkpoint));
+      return 'done';
+    }
     await this.end(mission, checkpoint, {
       outcome: urgent ? 'findings' : 'clean', detail: null, finishedAt: ci.now, findings, ciState: ci.ciState,
     }, stageOptions(checkpoint));
@@ -403,14 +470,16 @@ export class MissionCheckpointService {
    * Ends the checkpoint once, with its audit and activity entries. The ending lands only while the checkpoint is
    * still in the stage the pass found it in (`options`): a delayed pass cannot close a checkpoint another pass has
    * since prepared, reviewed or settled. A failed one pauses the mission in the same transaction: a resume starts a
-   * new checkpoint.
+   * new checkpoint. A merged one is written whatever the mission is doing, and leaves its state alone: the default
+   * branch has changed, and that is recorded.
    */
   private async end(
     mission: MissionRecord, checkpoint: CheckpointRecord, finish: CheckpointEnd, options?: CheckpointUpdateOptions,
   ): Promise<void> {
+    const merged = finish.mergeOutcome === 'merged';
     await this.txManager.run(async () => {
       const current = await this.missions.lockById(mission.id);
-      if (!current || current.state !== 'RUNNING') return;
+      if (!current || (!merged && current.state !== 'RUNNING')) return;
       if (!(await this.missions.updateCheckpoint(checkpoint.id, finish, options))) return;
       if (finish.outcome === 'failed') {
         const paused = await this.missions.setState(current.id, ['RUNNING'], 'PAUSED', {
@@ -427,13 +496,35 @@ export class MissionCheckpointService {
         key: 'system.mission.advance', resourceType: 'mission', resourceId: current.id, projectId: current.projectId,
         summary: `checkpoint ${checkpoint.number} ${finish.outcome}`,
       });
+      if (merged) {
+        await this.audit.record({
+          key: 'system.mission.advance', resourceType: 'mission', resourceId: current.id, projectId: current.projectId,
+          summary: mergedSummary(checkpoint.number, finish.mergeSha ?? null),
+        });
+        await this.activity.record({
+          actorType: 'SYSTEM', actorId: 'mission', action: 'mission.merged', entityType: 'mission',
+          entityId: current.id, projectId: current.projectId,
+          payload: {
+            missionId: current.id, checkpoint: checkpoint.number, prNumber: checkpoint.prNumber,
+            mergeSha: finish.mergeSha ?? null,
+          },
+        });
+      }
       await this.activity.record({
         actorType: 'SYSTEM', actorId: 'mission', action: 'mission.checkpoint_finished', entityType: 'mission',
         entityId: current.id, projectId: current.projectId,
-        payload: { missionId: current.id, checkpoint: checkpoint.number, outcome: finish.outcome },
+        payload: {
+          missionId: current.id, checkpoint: checkpoint.number, outcome: finish.outcome,
+          merge: finish.mergeOutcome ?? null,
+        },
       });
     });
   }
+}
+
+/** The audit entry of a merge, with the merge commit when the forge named one. */
+function mergedSummary(number: number, mergeSha: string | null): string {
+  return mergeSha === null ? `checkpoint ${number} merged` : `checkpoint ${number} merged as ${mergeSha}`;
 }
 
 /** The body says who opened the pull request and who merges it: its phases are not reviewed one by one. */
@@ -456,13 +547,18 @@ function personCancelled(job: FleetJobRecord): boolean {
 /**
  * The compare-and-set predicates of the stage a pass found the checkpoint in. An ending or a write that a delayed
  * pass makes lands only while the checkpoint is still in that stage: an unprepared checkpoint another pass has
- * prepared, a review attempt another pass has advanced or finished, a CI another pass has settled.
+ * prepared, a review attempt another pass has advanced or finished, a CI another pass has settled. A snapshot that
+ * has not settled its CI also demands that the row has not, so that the update entering the merge step — and an
+ * ending a delayed CI pass would make — cannot land on a checkpoint that is already in the merge step. A snapshot in
+ * the merge step demands its review alone: with the CI still demanded null no ending of a merged checkpoint would
+ * match the row.
  */
 function stageOptions(checkpoint: CheckpointRecord): CheckpointUpdateOptions {
   if (checkpoint.headSha === null) return { unprepared: true };
   if (!checkpoint.reviewed) {
     return { reviewed: false, reviewAttempt: checkpoint.reviewAttempt, reviewJobId: checkpoint.reviewJobId };
   }
+  if (checkpoint.ciState !== null) return { reviewed: true };
   return { reviewed: true, ciStateNull: true };
 }
 
