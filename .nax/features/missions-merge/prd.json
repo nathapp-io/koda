@@ -3,7 +3,7 @@
   "feature": "missions-merge",
   "branchName": "feat/missions-merge",
   "createdAt": "2026-12-28T12:01:16.037Z",
-  "updatedAt": "2026-12-28T12:45:59.562Z",
+  "updatedAt": "2026-12-28T13:09:30.111Z",
   "userStories": [
     {
       "id": "US-001",
@@ -488,14 +488,20 @@
         "US-002",
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/fleet/missions/mission-checkpoint.service.ts",
@@ -555,6 +561,7 @@
         "costUsd": 0.000037611,
         "decidedAt": "2026-12-28T12:10:10.544Z"
       },
+      "storyGitRef": "df64bc23047db44664e459111e7da18a70d8cbdd",
       "outOfScope": [
         "US-005 only: a case for a refusal without a message, and one for the 200 characters of `agentLine`, which its own tests pin."
       ]
