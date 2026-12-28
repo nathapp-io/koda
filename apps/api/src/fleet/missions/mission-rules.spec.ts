@@ -21,6 +21,7 @@ const phases = (...outcomes: PhaseOutcome[]): PhaseRecord[] => outcomes.map((out
 const idle = (...outcomes: PhaseOutcome[]): PhaseRecord[] => phases(...outcomes).map((p) => ({ ...p, progressed: false }));
 const next = (number: number, attempt = 1) => ({ do: 'phase', number, attempt });
 const stop = (reason: string) => ({ do: 'stop', reason });
+const pause = (reason: string) => ({ do: 'pause', reason });
 
 describe('nextStep', () => {
   it('starts with phase 1', () => {
@@ -84,8 +85,8 @@ describe('nextStep', () => {
     expect(nextStep(mission, [phase(1, 'red', { status: 'plan_complete' })], 0)).toEqual(next(2));
   });
 
-  it('stops to wait for answers when blocked with an open question', () => {
-    expect(nextStep(mission, [phase(1, 'green', { status: 'blocked' })], 1)).toEqual(stop('waiting_for_answers'));
+  it('pauses to wait for answers when blocked with an open question', () => {
+    expect(nextStep(mission, [phase(1, 'green', { status: 'blocked' })], 1)).toEqual(pause('waiting_for_answers'));
   });
 
   it('goes on when blocked with no open question', () => {
@@ -125,8 +126,8 @@ describe('nextStep', () => {
       expect(nextStep(mission, history, 1)).toEqual(stop('no_progress'));
     });
 
-    it('waiting_for_answers before max_phases', () => {
-      expect(nextStep({ ...mission, maxPhases: 1 }, [phase(1, 'green', { status: 'blocked' })], 1)).toEqual(stop('waiting_for_answers'));
+    it('max_phases before waiting_for_answers: no phase is left to read an answer', () => {
+      expect(nextStep({ ...mission, maxPhases: 1 }, [phase(1, 'green', { status: 'blocked' })], 1)).toEqual(stop('max_phases'));
     });
   });
 });

@@ -165,12 +165,26 @@ describe('koda fleet mission', () => {
 
     it('prints the stop reason of a stopped mission and offers no answer', async () => {
       (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail({
-        state: 'STOPPED', stopReason: 'waiting_for_answers', phases: [phase()], items: [item()],
+        state: 'STOPPED', stopReason: 'red_phases', phases: [phase()], items: [item()],
       })));
       await run('show', 'm1');
-      expect(out()).toContain('waiting_for_answers');
+      expect(out()).toContain('Stop reason: red_phases');
       expect(out()).toContain('Which database?');
       expect(out()).not.toContain('koda fleet mission answer');
+    });
+
+    it.each([
+      ['waiting_for_answers', true],
+      [null, false],
+    ])('a mission paused with reason %s offers the resume after the answer: %s', async (stopReason, offered) => {
+      (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail({
+        state: 'PAUSED', stopReason, phases: [phase({ status: 'blocked' })], items: [item()],
+      })));
+      await run('show', 'm1');
+      expect(out()).not.toContain('Stop reason');
+      expect(out()).toContain('koda fleet mission answer m1');
+      expect(out().includes('Pause reason: waiting_for_answers')).toBe(offered);
+      expect(out().includes('Then go on with: koda fleet mission resume m1')).toBe(offered);
     });
 
     it('says where to approve a pending mission', async () => {

@@ -113,7 +113,7 @@ The API checks the same rule again before a merge, against the default branch.
 | `red_phases` | three red phases in a row |
 | `review_rounds` | three rounds without a clean result |
 | `no_progress` | three phases in a row that change nothing outside `docs/mission/<name>` |
-| `waiting_for_answers` | a phase ends `blocked` with nothing else to do |
+| `waiting_for_answers` | a phase ends `blocked` with nothing else to do. A pause, not a stop (owner, 2026-12-28): the person answers and resumes |
 | `gates_unavailable` | step 6 cannot run the gates |
 | `phase_failed` | a phase job fails or stalls, and so does its one retry |
 | `stopped_by_person` | |

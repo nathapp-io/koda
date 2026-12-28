@@ -3,6 +3,7 @@ import type { MissionRecord, PhaseRecord } from './domain/mission.domain';
 export type NextStep =
   | { do: 'phase'; number: number; attempt: number }
   | { do: 'stop'; reason: string }
+  | { do: 'pause'; reason: string }
   | { do: 'complete' }
   | { do: 'wait' };
 
@@ -12,7 +13,7 @@ const IDLE_IN_A_ROW = 3;
 const MAX_ATTEMPTS = 2;
 
 /**
- * What a mission does next. `phases` are ordered by number, then attempt. When several stop reasons
+ * What a mission does next. `phases` are ordered by number, then attempt. When several reasons
  * hold, the order of the checks below decides.
  */
 export function nextStep(mission: MissionRecord, phases: readonly PhaseRecord[], openQuestions: number): NextStep {
@@ -26,12 +27,13 @@ export function nextStep(mission: MissionRecord, phases: readonly PhaseRecord[],
   const settled = lastAttempts(phases);
   if (allOfLast(settled, RED_IN_A_ROW, (phase) => phase.outcome === 'red')) return { do: 'stop', reason: 'red_phases' };
   if (allOfLast(settled, IDLE_IN_A_ROW, isIdle)) return { do: 'stop', reason: 'no_progress' };
-  if (last.outcome === 'green' && last.status === 'blocked' && openQuestions > 0) {
-    return { do: 'stop', reason: 'waiting_for_answers' };
-  }
   // A retry reuses its number, so it is not held back by the maximum.
   if (last.outcome === 'failed') return { do: 'phase', number: last.number, attempt: last.attempt + 1 };
   if (last.number >= mission.maxPhases) return { do: 'stop', reason: 'max_phases' };
+  // A pause, not a stop: the answers reach the phase that starts after the resume.
+  if (last.outcome === 'green' && last.status === 'blocked' && openQuestions > 0) {
+    return { do: 'pause', reason: 'waiting_for_answers' };
+  }
   return { do: 'phase', number: last.number + 1, attempt: 1 };
 }
 

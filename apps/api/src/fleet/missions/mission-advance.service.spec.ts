@@ -227,6 +227,28 @@ describe('MissionAdvanceService', () => {
     expect(h.items().map((item) => item.text)).toEqual(['Which port?', 'Which host?']);
   });
 
+  it('pauses while a blocked phase waits for an answer, and pauses again when resumed without one', async () => {
+    const h = harness();
+    await h.advance();
+    h.end({ phaseResult: result({ output: report({ status: 'blocked', questions: ['Which port?'] }) }) });
+    await h.advance(later(10));
+    expect(h.mission()).toMatchObject({ state: 'PAUSED', stopReason: 'waiting_for_answers' });
+    expect(h.activity.record).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'mission.paused', payload: expect.objectContaining({ stopReason: 'waiting_for_answers' }),
+    }));
+
+    h.set({ state: 'RUNNING', stopReason: null });
+    await h.advance(later(20));
+    expect(h.mission()).toMatchObject({ state: 'PAUSED', stopReason: 'waiting_for_answers' });
+    expect(h.dispatched).toHaveLength(1);
+
+    h.setItems(h.items().map((item) => ({ ...item, answer: '8080', answeredById: 'u1' })));
+    h.set({ state: 'RUNNING', stopReason: null });
+    await h.advance(later(30));
+    expect(h.mission().state).toBe('RUNNING');
+    expect(h.dispatched[1].task).toContain('8080');
+  });
+
   it('asks again once the first item was answered', async () => {
     const h = harness();
     h.setItems([answered('8080')]);

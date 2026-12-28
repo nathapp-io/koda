@@ -108,6 +108,12 @@ next phase that starts gets the answer. A "needs a person" item can be answered 
 - when a person cancels a phase job. `resume` then starts the second attempt of that phase; if the cancelled job was
   already the second attempt, the mission stops with `phase_failed`.
 - when a budget rule of the fleet refuses the next phase. `show` names the rule. Lift it, then `resume`.
+- when a green phase reports `blocked` while a question is open (reason `waiting_for_answers`). Answer **every** open
+  question, then `resume`: the next phase gets the answers. A resume with a question still open pauses again. If the
+  phase was the last one allowed, the mission stops with `max_phases` instead.
+
+Nothing resumes by itself, and no notification is sent, so look at `list` now and then. A paused mission still holds its
+repository: no other mission can start there until it is resumed and ends, or is stopped.
 
 **Stop** is for good. It cancels the running job. A push that already arrived stays on the branch.
 
@@ -154,7 +160,6 @@ the paths and the diff. If the change is wanted, make it yourself on the default
 | `max_phases` | the last allowed phase has ended | check the plan and the size of its steps; start a new mission for the rest |
 | `red_phases` | three red phases in a row | look at the gates on the branch and fix the code or the gates. A new mission starts from the default branch, so get the fix, and the work worth keeping, there first |
 | `no_progress` | three phases in a row changed nothing outside `docs/mission/<name>/`, gave no readable report, or were dropped for protected paths | read their summaries and items; make the plan more concrete, or do the protected change yourself |
-| `waiting_for_answers` | a green phase reports `blocked` while a question is open | decide, write the decision into the plan, start a new mission |
 | `gates_unavailable` | the runner could not run the gates (none configured, nax could not answer, timeout); the phase's commits are pushed, never checked | read the detail; check those commits; make `nax gates run` work on a clean checkout |
 | `phase_failed` | a phase job and its one retry failed | `koda fleet job list --feature mission-<name>`, then `koda fleet job show <jobId>` for the reason |
 | `engine_failed` | koda failed five times in a row to move the mission on | read the detail and the API log |

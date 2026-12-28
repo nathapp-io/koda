@@ -183,6 +183,27 @@ describeIntegration('mission engine (PG)', () => {
     expect((await phasesOf(mission.id)).map((p) => [p.number, p.attempt])).toEqual([[1, 1], [1, 2]]);
   });
 
+  it('pauses for an answer, takes it while paused, and goes on with it after a resume', async () => {
+    const mission = await running();
+    await tick();
+    await runPhase({ to: 'COMPLETED', result: judged({ output: output({ status: 'blocked', summary: 'stuck', questions: ['Which port?'] }) }) });
+    await tick();
+    await tick();
+    expect(await missionRow(mission.id)).toMatchObject({ state: 'PAUSED', stopReason: 'waiting_for_answers' });
+    expect(await jobsOf(mission.id)).toHaveLength(1);
+
+    const item = await db.fleetMissionItem.findFirstOrThrow({ where: { missionId: mission.id } });
+    await request(server()).post(`${base}/${mission.id}/items/${item.id}/answer`).set(auth(world.tokens.dev))
+      .send({ answer: '8080' }).expect(200);
+    await tick();
+    expect((await missionRow(mission.id)).state).toBe('PAUSED');
+    await request(server()).post(`${base}/${mission.id}/resume`).set(auth(world.tokens.dev)).expect(200);
+    expect(await missionRow(mission.id)).toMatchObject({ state: 'RUNNING', stopReason: null });
+    await tick();
+    const second = await runPhase({ to: 'COMPLETED', result: judged({}) });
+    expect(second.task).toContain('- Which port? ->\n    > 8080\n');
+  });
+
   it('settles the phase of a mission a person stopped', async () => {
     const mission = await running();
     await tick();

@@ -23,7 +23,7 @@ function headerLines(slug: string, m: MissionDetailDto, repo: string): string[] 
   return [
     `Mission ${m.id}: ${escapeControls(m.name)} on ${escapeControls(repo)}`,
     `State: ${m.state}`,
-    ...(m.stopReason ? [`Stop reason: ${escapeControls(m.stopReason)}`] : []),
+    ...(m.stopReason ? [`${m.state === 'PAUSED' ? 'Pause' : 'Stop'} reason: ${escapeControls(m.stopReason)}`] : []),
     ...(m.stopDetail ? [`Detail: ${escapeControls(m.stopDetail)}`] : []),
     ...(m.state === 'PENDING' ? approvalLines(slug, m.approvalRequestId) : []),
     `Branch: ${escapeControls(m.branch)}`,
@@ -66,7 +66,10 @@ function openItemLines(m: MissionDetailDto): string[] {
     return items.length === 0 ? [] : ['', title, ...items.flatMap((item) => itemLines(item, phases))];
   };
   const hint = open.length > 0 && LIVE_STATES.includes(m.state)
-    ? ['', `Answer with: koda fleet mission answer ${m.id} <itemId> --text "..."`]
+    ? [
+        '', `Answer with: koda fleet mission answer ${m.id} <itemId> --text "..."`,
+        ...(m.state === 'PAUSED' && m.stopReason === 'waiting_for_answers' ? [`Then go on with: koda fleet mission resume ${m.id}`] : []),
+      ]
     : [];
   return [...section('Open questions', 'question'), ...section('Needs a person', 'needs_person'), ...hint];
 }

@@ -160,8 +160,8 @@ export class MissionAdvanceService {
       const step = nextStep(mission, phases, openQuestions);
       if (step.do === 'wait') return null;
       if (step.do !== 'phase') {
-        await this.end(mission, step.do === 'complete' ? 'COMPLETED' : 'STOPPED',
-          { reason: step.do === 'complete' ? 'plan_complete' : step.reason });
+        if (step.do === 'complete') await this.end(mission, 'COMPLETED', { reason: 'plan_complete' });
+        else await this.end(mission, step.do === 'pause' ? 'PAUSED' : 'STOPPED', { reason: step.reason });
         return null;
       }
       if (!(await this.creatorMayRun(mission))) {
