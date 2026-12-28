@@ -269,7 +269,7 @@ describeDb('PrismaMissionRepository', () => {
       headSha: null, baseSha: null, prNumber: null, prUrl: null,
       changes: [], violations: [], reviewAttempt: 1, reviewJobId: null, reviewed: false, findings: [],
       ciState: null, preparedAt: null, ciReadAt: null, waitSince: null,
-      outcome: null, detail: null, createdAt: expect.any(Date), finishedAt: null,
+      outcome: null, detail: null, mergeOutcome: null, mergeSha: null, createdAt: expect.any(Date), finishedAt: null,
     });
   });
 

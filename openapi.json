@@ -39872,6 +39872,9 @@
             "nullable": true,
             "description": "Null for a mission created before checkpoints"
           },
+          "mergeAllowed": {
+            "type": "boolean"
+          },
           "costCapUsd": {
             "type": "string",
             "description": "Decimal as string"
@@ -39926,6 +39929,7 @@
           "branch",
           "planPath",
           "model",
+          "mergeAllowed",
           "costCapUsd",
           "spentUsd",
           "maxPhases",
@@ -40157,6 +40161,18 @@
             "type": "string",
             "nullable": true
           },
+          "mergeOutcome": {
+            "enum": [
+              "merged",
+              "blocked"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "mergeSha": {
+            "type": "string",
+            "nullable": true
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -40207,6 +40223,9 @@
             "type": "string",
             "nullable": true,
             "description": "Null for a mission created before checkpoints"
+          },
+          "mergeAllowed": {
+            "type": "boolean"
           },
           "costCapUsd": {
             "type": "string",
@@ -40280,6 +40299,7 @@
           "branch",
           "planPath",
           "model",
+          "mergeAllowed",
           "costCapUsd",
           "spentUsd",
           "maxPhases",

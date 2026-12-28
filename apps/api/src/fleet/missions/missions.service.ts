@@ -129,7 +129,9 @@ export class MissionsService {
     if (repo.defaultBranch !== defaultBranch) {
       throw new ConflictAppException({}, 'fleet.missions.defaultBranchChanged');
     }
-    const created = await this.missions.create({ ...terms, projectId, createdByType: creator.type, createdById: creator.id });
+    const created = await this.missions.create({
+      ...terms, mergeAllowed: repo.missionMerge, projectId, createdByType: creator.type, createdById: creator.id,
+    });
     const outcome = await this.asks.open({
       key: 'fleet.mission.start', projectId, component: 'mission',
       onBehalfOf: { type: creator.type, id: creator.id }, origin: 'system',

@@ -442,7 +442,9 @@ function pullRequestBody(mission: MissionRecord): string {
     `Mission \`${mission.name}\` builds \`${mission.planPath}\` on \`${mission.branch}\`.`,
     '',
     'koda opened this pull request. koda reviews the work at checkpoints, not phase by phase, so the commits',
-    'pushed to it are the mission\'s own work in progress. A person merges it.',
+    `pushed to it are the mission's own work in progress. ${mission.mergeAllowed
+      ? 'koda merges it after a clean checkpoint with green CI.'
+      : 'A person merges it.'}`,
   ].join('\n');
 }
 

@@ -6,7 +6,7 @@ const INPUT: MissionStartInput = {
   missionId: 'm1', repository: 'acme/app', branch: 'mission/demo', planPath: 'docs/plan.md', model: 'provider/model',
   reviewModel: 'provider/reviewer',
   costCapUsd: '20.0000', maxPhases: 50, minutesPerPhase: 60, protectedPaths: ['.gitlab/**'],
-  gatesRunOnRunnerHostOutsideSandbox: true, onePhaseCanOvershootCostCap: true,
+  gatesRunOnRunnerHostOutsideSandbox: true, onePhaseCanOvershootCostCap: true, kodaMayMerge: false,
   planNotice: { en: 'The plan is read in every phase.', zh: '每个阶段都会读取计划。' },
 };
 
@@ -61,6 +61,14 @@ describe('MissionStartCommand', () => {
     for (const bad of [null, {}, { ...INPUT, missionId: '' }, { ...INPUT, protectedPaths: 'x' }, { ...INPUT, maxPhases: '5' }, { ...INPUT, planNotice: undefined }, { ...INPUT, planNotice: { en: 'x' } }, { ...INPUT, reviewModel: 7 }]) {
       expect(() => h.command.parse(bad)).toThrow('invalid fleet mission start input');
     }
+  });
+
+  it('defaults old approval input to kodaMayMerge false and accepts true', () => {
+    const h = harness();
+    const { kodaMayMerge: _kodaMayMerge, ...older } = INPUT;
+    expect(h.command.parse(older).kodaMayMerge).toBe(false);
+    expect(h.command.parse({ ...INPUT, kodaMayMerge: true }).kodaMayMerge).toBe(true);
+    expect(() => h.command.parse({ ...INPUT, kodaMayMerge: 'yes' })).toThrow('invalid fleet mission start input');
   });
 
   it('reads a request opened before review models as one with none', () => {

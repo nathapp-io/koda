@@ -168,7 +168,7 @@ describeIntegration('mission checkpoint (PG)', () => {
       findings: FINDINGS, ciState: 'red', outcome: 'findings', detail: null,
     });
     expect(Object.keys(detail.checkpoints[0]).sort()).toEqual([
-      'baseSha', 'changes', 'ciState', 'createdAt', 'detail', 'findings', 'finishedAt', 'headSha', 'id', 'number',
+      'baseSha', 'changes', 'ciState', 'createdAt', 'detail', 'findings', 'finishedAt', 'headSha', 'id', 'mergeOutcome', 'mergeSha', 'number',
       'outcome', 'phaseNumber', 'prNumber', 'prUrl', 'preparedAt', 'reviewAttempt', 'reviewJobId', 'reviewed',
       'violations',
     ]);
