@@ -22,7 +22,10 @@ const tmp = makeTempDirs();
 let restoreGit: () => void = () => undefined;
 beforeAll(() => { restoreGit = isolateGit(); });
 // The git variables this suite isolated are process-wide: put them back for the suites that share the process.
-afterAll(() => { restoreGit(); tmp.cleanup(); });
+afterAll(() => {
+  restoreGit();
+  return tmp.cleanup();
+});
 
 const PRIVATE = ['/runner/identity.json'];
 

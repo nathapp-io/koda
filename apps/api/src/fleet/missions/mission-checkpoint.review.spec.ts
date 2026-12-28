@@ -213,8 +213,11 @@ describe('MissionCheckpointService — reviewing a checkpoint', () => {
 
   it('AC-7: stores the existing job as reviewJobId when the dispatch rejects with DuplicateMissionReviewError', async () => {
     const h = harness({}, {}, [reviewJob({ id: 'j9', missionReviewKey: 'cp1:1', state: 'QUEUED', agentResult: null })]);
+    // Another pass creates j9 between the initial lookup and dispatch.
+    h.repo.reviewJobId.mockResolvedValueOnce(null);
     h.fleetJobs.dispatch.mockRejectedValueOnce(new DuplicateMissionReviewError());
     await h.tick();
+    expect(h.fleetJobs.dispatch).toHaveBeenCalledTimes(1);
     expect(h.checkpoints[0].reviewJobId).toBe('j9');
     expect(h.checkpoints[0].reviewAttempt).toBe(1);
   });
