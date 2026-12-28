@@ -108,9 +108,22 @@ export class GitHubAppClient {
     return this.mintScopedToken(installationId, repoName, { contents: 'read', metadata: 'read' });
   }
 
-  /** Missions: a PHASE job's push token — contents write and metadata read, nothing else. */
+  /**
+   * Missions: a PHASE job's push token — contents write and metadata read, nothing else. It cannot touch pull
+   * requests: merging a mission's checkpoint uses `mintMergeToken`, which only the API holds.
+   */
   async mintPushToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }> {
     return this.mintScopedToken(installationId, repoName, { contents: 'write', metadata: 'read' });
+  }
+
+  /**
+   * Missions: the merge token of a checkpoint — contents write, pull_requests write and metadata read, and nothing
+   * else (no checks, statuses, actions or admin). GitHub lists `PUT /repos/{owner}/{repo}/pulls/{n}/merge` under
+   * pull_requests write, and the merge commit writes contents. Only `MissionMergeService` mints it, and the token
+   * never leaves the API: it is not a credential the runner can ask for.
+   */
+  async mintMergeToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }> {
+    return this.mintScopedToken(installationId, repoName, { contents: 'write', pull_requests: 'write', metadata: 'read' });
   }
 
   /** A REVIEW token can read repository contents and checks while posting PR comments. */
@@ -399,6 +412,32 @@ export class GitHubAppClient {
       throw new RepoCheckException('provider_error');
     }
     return { kind: 'created', number: item.number, url: item.html_url, headSha };
+  }
+
+  async mergePullRequest(
+    token: string,
+    owner: string,
+    name: string,
+    number: number,
+    input: { sha: string; title: string },
+  ): Promise<{ kind: 'merged'; sha: string } | { kind: 'refused'; message: string | null } | { kind: 'head_moved' }> {
+    const res = await this.http.request(
+      'PUT',
+      `${this.api}${this.repoPath(owner, name)}/pulls/${number}/merge`,
+      this.headers(token),
+      { sha: input.sha, merge_method: 'merge', commit_title: input.title },
+    );
+    if (res.status === 405 || res.status === 422) {
+      const message = obj(res.body).message;
+      return { kind: 'refused', message: typeof message === 'string' ? message : null };
+    }
+    if (res.status === 409) return { kind: 'head_moved' };
+    if (res.status === 403) throw new RepoCheckException('app_permissions_insufficient');
+    if (res.status === 404) throw new RepoCheckException('repo_not_found');
+    if (res.status !== 200) throw new RepoCheckException('provider_error');
+    const body = obj(res.body);
+    if (body.merged !== true || typeof body.sha !== 'string') throw new RepoCheckException('provider_error');
+    return { kind: 'merged', sha: body.sha };
   }
 
   async compareCommits(token: string, owner: string, name: string, base: string, head: string): Promise<{ mergeBaseSha: string; aheadBy: number }> {

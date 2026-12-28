@@ -37,6 +37,7 @@
   "webhookUrlUnset": { "-2": "No public webhook URL is configured (FLEET_WEBHOOK_PUBLIC_URL)" },
   "fixChecks": { "422": "Detected checks cannot be trusted: {reason}." },
   "fixUnprotected": { "422": "FIX on an unprotected default branch cannot be allowed: {reason}." },
+  "missionMerge": { "422": "Merging a mission's checkpoint cannot be allowed: {reason}." },
   "ruleOverride": { "-2": "Invalid rule override: {reason}", "400": "Invalid rule override: {reason}" },
   "rulings": {
     "notDraft": { "409": "Only draft RUN jobs with a pull or merge request can be ruled" },

@@ -12,6 +12,7 @@ import { FleetReposModule } from '../repos/fleet-repos.module';
 import { MISSION_REPOSITORY } from './domain/mission.domain';
 import { MissionAdvanceService } from './mission-advance.service';
 import { MissionCheckpointService } from './mission-checkpoint.service';
+import { MissionMergeService } from './mission-merge.service';
 import { MissionTicker } from './mission.ticker';
 import { MissionPlanReader } from './mission-plan.reader';
 import { MissionRouteCommands } from './mission-route.commands';
@@ -33,6 +34,7 @@ import { ProjectMissionsController } from './project-missions.controller';
     MissionsService,
     MissionAdvanceService,
     MissionCheckpointService,
+    MissionMergeService,
     MissionTicker,
   ],
   exports: [MISSION_REPOSITORY, MissionsService],

@@ -1121,6 +1121,10 @@ model FleetRepo {
   /// Fleet FIX override: let a FIX mint write credentials when the default branch has no protection
   /// (no ruleset `pull_request`/`update` rule and no classic protection). Off by default; audited.
   fixAllowUnprotected Boolean @default(false)
+  /// Missions merge (US-002): allow koda to merge a mission's checkpoint when every other gate is
+  /// met. Read again for every merge, so switching it off stops merges at once. Off by default;
+  /// audited. Missions are GitHub only, so enabling it needs a GitHub App installation.
+  missionMerge Boolean @default(false)
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
@@ -2789,6 +2793,7 @@ model FleetMission {
   model             String
   /// The model of the checkpoint's review; null for a mission created before checkpoints.
   reviewModel       String?
+  mergeAllowed      Boolean  @default(false)
   costCapUsd        Decimal  @db.Decimal(12, 4)
   spentUsd          Decimal  @default(0) @db.Decimal(12, 4)
   maxPhases         Int      @default(50)
@@ -2879,6 +2884,8 @@ model FleetMissionCheckpoint {
   waitSince     DateTime? // when the present wait for the forge began
   outcome       String? // clean | findings | failed; null while open
   detail        String?
+  mergeOutcome  String? // merged | blocked
+  mergeSha      String?
   createdAt     DateTime  @default(now())
   finishedAt    DateTime?
 

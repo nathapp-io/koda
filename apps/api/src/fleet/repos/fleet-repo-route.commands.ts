@@ -15,6 +15,7 @@ import { UpdateAutoReviewDto } from './dto/update-auto-review.dto';
 import { UpdateCommentCommandsDto } from './dto/update-comment-commands.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
+import { UpdateMissionMergeDto } from './dto/update-mission-merge.dto';
 import { UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { validateRuleOverride } from './rule-override';
@@ -28,6 +29,8 @@ export const FLEET_REPO_ROUTE_VARIANTS = {
   commentCommands: 'rest:fleet-repos.comment-commands',
   fixChecks: 'rest:fleet-repos.fix-checks',
   fixUnprotected: 'rest:fleet-repos.fix-unprotected',
+  /** US-002 (missions merge): the repo's mission-merge switch, under its own critical key. */
+  missionMerge: 'rest:fleet-repos.mission-merge',
   gitlabCredentials: 'rest:fleet-repos.gitlab-credentials',
   /** US-006: the GitLab webhook secret, whose redemption is the one answer that carries it. */
   gitlabWebhookSecret: 'rest:fleet-repos.gitlab-webhook-secret',
@@ -68,6 +71,12 @@ interface FixChecksInput {
 interface FixUnprotectedInput {
   id: string;
   patch: UpdateFixUnprotectedDto;
+}
+
+/** The same `{ id, patch }` shape for the mission-merge route (missions merge US-002). */
+interface MissionMergeInput {
+  id: string;
+  patch: UpdateMissionMergeDto;
 }
 
 /** The same `{ id, patch }` shape for the GitLab credential rotation (US-005). */
@@ -162,6 +171,18 @@ export class FleetRepoRouteCommands implements OnModuleInit {
         return { id, patch: parseBody(UpdateFixUnprotectedDto, (input as { patch?: unknown }).patch) };
       },
       run: (principal, input) => this.repos.configureFixUnprotected(principal, input.id, input.patch),
+      toResult: (result) => result,
+    }, this.loader));
+    // US-002 (missions merge): the repo's mission-merge switch. It holds its own critical key — no
+    // grant or policy for the other repo toggles can reach it — under its own variant, so an approval
+    // frozen for one repo write never runs another.
+    this.commands.register(routeCommand<MissionMergeInput, FleetRepoDto>({
+      key: 'fleet.repo.mission.merge', variant: FLEET_REPO_ROUTE_VARIANTS.missionMerge,
+      parse: (input) => {
+        const { id } = parseRouteInput(input, ['id']);
+        return { id, patch: parseBody(UpdateMissionMergeDto, (input as { patch?: unknown }).patch) };
+      },
+      run: (principal, input) => this.repos.configureMissionMerge(principal, input.id, input.patch),
       toResult: (result) => result,
     }, this.loader));
     this.commands.register(routeCommand<RuleOverrideSetInput, FleetRepoDto>({

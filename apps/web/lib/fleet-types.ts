@@ -236,6 +236,8 @@ export interface FleetRepo {
   fixTrustDetectedChecks: boolean
   /** FIX may push although the default branch is unprotected (audited override, default off). */
   fixAllowUnprotected: boolean
+  /** Reviewed mission pull requests may be merged automatically; absent means off. */
+  missionMerge?: boolean
   ruleOverride: FleetRuleOverrideSummary | null
   /** Null for a GitHub repo and for a GitLab repo with no stored credentials. */
   gitlab: FleetRepoGitlab | null

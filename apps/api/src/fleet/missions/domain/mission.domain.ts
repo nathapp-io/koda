@@ -27,6 +27,7 @@ export interface MissionRecord {
   model: string;
   /** The model of the checkpoint's review; null for a mission created before checkpoints. */
   reviewModel: string | null;
+  mergeAllowed: boolean;
   costCapUsd: string;
   maxPhases: number;
   phaseTimeoutSec: number;
@@ -76,6 +77,7 @@ export interface CheckpointRecord {
   findings: CheckpointFinding[]; ciState: 'green' | 'red' | 'none' | null;
   preparedAt: Date | null; ciReadAt: Date | null; waitSince: Date | null;
   outcome: CheckpointOutcome | null; detail: string | null; createdAt: Date; finishedAt: Date | null;
+  mergeOutcome: 'merged' | 'blocked' | null; mergeSha: string | null;
 }
 
 export type CheckpointPatch = Partial<
@@ -105,7 +107,7 @@ export interface CheckpointUpdateOptions {
 
 export type CreateMission = Pick<MissionRecord,
   | 'projectId' | 'repoId' | 'name' | 'branch' | 'planPath' | 'model' | 'reviewModel' | 'costCapUsd' | 'maxPhases'
-  | 'phaseTimeoutSec' | 'protectedPaths' | 'createdByType' | 'createdById'
+  | 'phaseTimeoutSec' | 'protectedPaths' | 'mergeAllowed' | 'createdByType' | 'createdById'
 > & { approvalRequestId?: string | null };
 
 export type PhaseResult = Pick<PhaseRecord, 'status' | 'summary' | 'unverified' | 'progressed' | 'headSha'> & {

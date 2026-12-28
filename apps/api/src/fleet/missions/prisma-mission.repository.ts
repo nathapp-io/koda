@@ -43,6 +43,7 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
       costCapUsd: row.costCapUsd.toFixed(4),
       spentUsd: row.spentUsd.toFixed(4),
       state: row.state as MissionState,
+      mergeAllowed: row.mergeAllowed,
       createdByType: row.createdByType as MissionRecord['createdByType'],
     };
   }
@@ -64,6 +65,7 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
       findings: row.findings as unknown as CheckpointFinding[],
       ciState: row.ciState as CheckpointRecord['ciState'],
       outcome: row.outcome as CheckpointRecord['outcome'],
+      mergeOutcome: row.mergeOutcome as CheckpointRecord['mergeOutcome'],
     };
   }
 

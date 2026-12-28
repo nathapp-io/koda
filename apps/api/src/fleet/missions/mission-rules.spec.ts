@@ -3,7 +3,7 @@ import { nextStep } from './mission-rules';
 
 const mission: MissionRecord = {
   id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
-  model: 'provider/model', reviewModel: null, costCapUsd: '10.0000', maxPhases: 50, phaseTimeoutSec: 3600, protectedPaths: [],
+  model: 'provider/model', reviewModel: null, mergeAllowed: false, costCapUsd: '10.0000', maxPhases: 50, phaseTimeoutSec: 3600, protectedPaths: [],
   state: 'RUNNING', stopReason: null, stopDetail: null, spentUsd: '1.0000',
   createdByType: 'USER', createdById: 'u1', approvalRequestId: null,
 };
@@ -29,6 +29,7 @@ const checkpoint = (
   headSha: null, baseSha: null, prNumber: null, prUrl: null, changes: [], violations: [],
   reviewAttempt: 1, reviewJobId: null, reviewed: false, findings: [], ciState: null,
   preparedAt: null, ciReadAt: null, waitSince: null, detail: null, createdAt: new Date(0), finishedAt: null,
+  mergeOutcome: null, mergeSha: null,
 });
 const reviewedMission = { ...mission, reviewModel: 'provider/reviewer' };
 

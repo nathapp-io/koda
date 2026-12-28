@@ -176,6 +176,17 @@ describe('useFleetRepos', () => {
     expect(fleet.repos.value[0]).toEqual(saved)
   })
 
+  test('AC-8: setMissionMerge patches the mission merge endpoint with its body', async () => {
+    const patch = jest.fn(async () => ({ ...repo('a'), missionMerge: true }))
+    withApi({ get: jest.fn(async () => pageOf([repo('a')])), patch })
+    const { useFleetRepos } = await import(composablePath)
+    const fleet = useFleetRepos()
+    await fleet.load()
+
+    expect(await fleet.setMissionMerge('a', { enabled: true })).toEqual({ kind: 'saved', repo: { ...repo('a'), missionMerge: true } })
+    expect(patch).toHaveBeenCalledWith('/fleet/repos/a/mission-merge', { enabled: true })
+  })
+
   test('setFixUnprotected returns a pending request without changing repos, then saves and replaces the repo', async () => {
     const original = { ...repo('a'), fixAllowUnprotected: false }
     const approval = { id: 'ap3', permissionKey: 'fleet.repo.review.configure' }

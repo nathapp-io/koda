@@ -93,6 +93,12 @@ export interface FleetRepoRecord {
    */
   fixAllowUnprotected?: boolean;
   /**
+   * Missions merge (US-002): whether koda may merge a mission's checkpoint for this repo. Optional so
+   * older fixtures stay valid; absent means `false` (the migration default). It is read again for
+   * every merge, so switching it off stops merges at once.
+   */
+  missionMerge?: boolean;
+  /**
    * US-002 (PR comment commands): whether this repo accepts `/koda review` and `/koda fix` in its PR
    * comments. Optional so a fixture written before the column stays valid; absent means `false` (the
    * migration default). It is its own switch — never derived from `autoReview`.
@@ -174,7 +180,7 @@ export type CommentCommandPatch = Partial<Pick<FleetRepoRecord,
 export interface IFleetRepoRepository {
   findProject(slug: string): Promise<{ id: string; slug: string } | null>;
   /** Throws ConflictAppException(fleet.repos) on a duplicate (provider, owner, name). */
-  create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'commentCommands' | 'commentCommandsEnabledById' | 'commentCommandsEnabledByType' | 'commentCommandsEnabledAt' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord>;
+  create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'missionMerge' | 'commentCommands' | 'commentCommandsEnabledById' | 'commentCommandsEnabledByType' | 'commentCommandsEnabledAt' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord>;
   findById(id: string): Promise<FleetRepoRecord | null>;
   /**
    * US-002: the repo, only while its owning project is live. A repo whose project was soft-deleted
@@ -219,6 +225,8 @@ export interface IFleetRepoRepository {
   updateFixChecks(id: string, value: boolean): Promise<FleetRepoRecord>;
   /** The FIX unprotected-branch override: one boolean column, answered as the updated record. */
   updateFixUnprotected(id: string, value: boolean): Promise<FleetRepoRecord>;
+  /** Missions merge (US-002): the mission-merge switch, one boolean column, answered as the updated record. */
+  updateMissionMerge(id: string, value: boolean): Promise<FleetRepoRecord>;
   /**
    * US-002: writes the comment-command columns in one statement — the switch together with the
    * enabler's id, type and time on enable, and the switch alone with three nulls on disable — and

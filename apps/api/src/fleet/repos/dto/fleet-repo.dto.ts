@@ -156,6 +156,10 @@ export class FleetRepoDto {
   @ApiProperty({ description: 'Allow FIX to push although the default branch is unprotected (override, default off)' })
   declare fixAllowUnprotected: boolean;
   @ApiProperty({
+    description: 'Whether koda may merge a mission\'s checkpoint for this repo when the mission\'s other gates are met (default off)',
+  })
+  declare missionMerge: boolean;
+  @ApiProperty({
     description: 'Whether this repo accepts `/koda review` and `/koda fix` in its pull request comments (its own switch, default off)',
   })
   declare commentCommands: boolean;
@@ -185,6 +189,8 @@ export class FleetRepoDto {
       gitlabWebhookSecretSet: r.gitlabCredential?.webhookSecretSet === true,
       fixTrustDetectedChecks: r.fixTrustDetectedChecks === true,
       fixAllowUnprotected: r.fixAllowUnprotected === true,
+      // Missions merge (US-002): the column's default is off, so an absent value reads as off.
+      missionMerge: r.missionMerge === true,
       // PR comment commands US-002: its own switch, never derived from autoReview, and the moment it was
       // switched on — the answer the admin page renders beside the toggle.
       commentCommands: r.commentCommands === true,

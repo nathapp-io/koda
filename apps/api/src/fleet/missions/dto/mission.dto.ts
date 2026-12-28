@@ -121,6 +121,9 @@ export class MissionCheckpointDto {
   @ApiPropertyOptional({ type: String, nullable: true, enum: ['clean', 'findings', 'failed'] })
   declare outcome: CheckpointOutcome | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare detail: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, enum: ['merged', 'blocked'] })
+  declare mergeOutcome: CheckpointRecord['mergeOutcome'];
+  @ApiPropertyOptional({ type: String, nullable: true }) declare mergeSha: string | null;
   @ApiProperty({ type: String, format: 'date-time' }) declare createdAt: Date;
   @ApiPropertyOptional({ type: String, nullable: true, format: 'date-time' }) declare finishedAt: Date | null;
 
@@ -140,6 +143,7 @@ export class MissionDto {
   @ApiProperty() declare model: string;
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Null for a mission created before checkpoints' })
   declare reviewModel: string | null;
+  @ApiProperty() declare mergeAllowed: boolean;
   @ApiProperty({ type: String, description: 'Decimal as string' }) declare costCapUsd: string;
   @ApiProperty({ type: String, description: 'Decimal as string' }) declare spentUsd: string;
   @ApiProperty() declare maxPhases: number;

@@ -155,6 +155,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.job.shell.escalate': 'project',
   'fleet.budget.override': 'any',
   'fleet.repo.fix.unprotected': 'global',
+  // missions merge US-002: the repo's mission-merge switch.
+  'fleet.repo.mission.merge': 'global',
   'fleet.repo.rules.configure': 'global',
   'runner.image.read': 'any',
   // mock-publish: the runner reads an approved mock.
@@ -317,6 +319,8 @@ function expectedRisk(key: string): CatalogRisk {
   ) return 'high';
   if (key === 'fleet.flow.start') return 'critical';
   if (key === 'fleet.mission.start') return 'critical';
+  // missions merge US-002: merging into the default branch is critical.
+  if (key === 'fleet.repo.mission.merge') return 'critical';
   if (ROLE_GRANT_KEYS.has(key) || key.startsWith('role.') || key.startsWith('approval.policy.')) return 'critical';
   const last = key.slice(key.lastIndexOf('.') + 1);
   if (last === 'read' || READ_ACTION_KEYS.has(key)) return 'low';
@@ -863,7 +867,7 @@ describe('catalog approval metadata', () => {
       .map((entry) => entry.key);
 
     expect(new Set(elsewhere)).toEqual(
-      new Set([...ROLE_GRANT_KEYS, 'fleet.flow.start', 'fleet.mission.start', 'fleet.thread.preapprove']),
+      new Set([...ROLE_GRANT_KEYS, 'fleet.flow.start', 'fleet.mission.start', 'fleet.thread.preapprove', 'fleet.repo.mission.merge']),
     );
   });
 
@@ -896,6 +900,25 @@ describe('fleet.repo.review.configure', () => {
 
   it('AC-12: is approvable', () => {
     expect(findCatalogEntry('fleet.repo.review.configure')?.approval.approvable).toBe(true);
+  });
+});
+
+/**
+ * missions merge US-002: the repo-level `missionMerge` switch is a global, critical repo write. It
+ * lets koda merge into the default branch, so an agent's request is floored at a person and no
+ * policy can lower that.
+ */
+describe('fleet.repo.mission.merge', () => {
+  it('AC-12: is a global role key with critical risk', () => {
+    expect(findCatalogEntry('fleet.repo.mission.merge')).toMatchObject({
+      key: 'fleet.repo.mission.merge', access: 'role', scope: 'global', risk: 'critical',
+    });
+  });
+
+  it('is approvable with a human floor and a human default, so an agent always waits for a person', () => {
+    expect(findCatalogEntry('fleet.repo.mission.merge')?.approval).toEqual({
+      approvable: true, floor: 'human', default: 'human',
+    });
   });
 });
 

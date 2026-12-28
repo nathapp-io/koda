@@ -31,7 +31,7 @@ function harness(repoOver: Record<string, unknown> = {}) {
   let inTransaction = false;
   const repo = {
     id: 'r1', projectId: 'p1', provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'trunk',
-    githubInstallationId: 77n, ...repoOver,
+    githubInstallationId: 77n, missionMerge: false, ...repoOver,
   };
   const change = (id: string, patch: Partial<MissionRecord>) => {
     missions = missions.map((m) => (m.id === id ? { ...m, ...patch } : m));
@@ -98,7 +98,7 @@ function harness(repoOver: Record<string, unknown> = {}) {
     seed: (state: MissionState) => {
       missions = [{
         id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
-        model: 'provider/model', reviewModel: null, costCapUsd: '20.0000', maxPhases: 50, phaseTimeoutSec: 3600,
+        model: 'provider/model', reviewModel: null, mergeAllowed: false, costCapUsd: '20.0000', maxPhases: 50, phaseTimeoutSec: 3600,
         protectedPaths: [...DEFAULT_PROTECTED_PATHS], state, stopReason: null, stopDetail: null, spentUsd: '0.0000',
         createdByType: 'USER', createdById: 'u1', approvalRequestId: 'ask-1',
       }];
@@ -208,6 +208,16 @@ describe('MissionsService.create', () => {
     expect(await code(create(h))).toMatchObject({ status: 404, prefix: 'fleet.missions.repoNotFound' });
   });
 
+  it('copies the repository merge setting into the mission and approval terms', async () => {
+    const h = harness({ missionMerge: true });
+    const { mission } = await create(h);
+    expect(mission.mergeAllowed).toBe(true);
+    const [ask] = h.asks.open.mock.calls[0] as unknown as [{ input: Record<string, unknown> }];
+    expect(ask.input.kodaMayMerge).toBe(true);
+    h.repo.missionMerge = false;
+    expect((await h.service.get('p1', mission.id)).mergeAllowed).toBe(true);
+  });
+
   it('the approval shows the terms of the mission', async () => {
     const h = harness();
     await create(h, { protectedPaths: ['deploy/**'] });
@@ -220,7 +230,7 @@ describe('MissionsService.create', () => {
       planPath: 'docs/plan.md', model: 'provider/model', reviewModel: 'provider/reviewer',
       costCapUsd: '20.0000', maxPhases: 50, minutesPerPhase: 60,
       protectedPaths: [...DEFAULT_PROTECTED_PATHS, 'deploy/**'],
-      gatesRunOnRunnerHostOutsideSandbox: true, onePhaseCanOvershootCostCap: true,
+      gatesRunOnRunnerHostOutsideSandbox: true, onePhaseCanOvershootCostCap: true, kodaMayMerge: false,
       planNotice: {
         en: 'The plan is read from the repository in every phase, so later edits of the plan change what is built.',
         zh: '每个阶段都会从仓库重新读取计划，因此之后对计划的修改会改变构建内容。',

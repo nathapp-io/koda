@@ -13,7 +13,7 @@ const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
 
 const missionRecord = (over: Partial<MissionRecord> = {}): MissionRecord => ({
   id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
-  model: 'x/y', reviewModel: 'x/reviewer', costCapUsd: '5.0000', maxPhases: 50, phaseTimeoutSec: 3600,
+  model: 'x/y', reviewModel: 'x/reviewer', mergeAllowed: false, costCapUsd: '5.0000', maxPhases: 50, phaseTimeoutSec: 3600,
   protectedPaths: ['.gitlab/**'], state: 'RUNNING', stopReason: null, stopDetail: null, spentUsd: '0.0000',
   createdByType: 'USER', createdById: 'u1', approvalRequestId: 'a1', ...over,
 });
@@ -29,7 +29,7 @@ const openCheckpoint = (over: Partial<CheckpointRecord> = {}): CheckpointRecord 
   headSha: null, baseSha: null, prNumber: null, prUrl: null, changes: [], violations: [],
   reviewAttempt: 1, reviewJobId: null, reviewed: false, findings: [], ciState: null,
   preparedAt: null, ciReadAt: null, waitSince: null, outcome: null, detail: null, createdAt: NOW, finishedAt: null,
-  ...over,
+  mergeOutcome: null, mergeSha: null, ...over,
 });
 
 const CHANGED_FILES: ForgeChangedFile[] = [
@@ -141,9 +141,13 @@ function harness(start: Partial<MissionRecord> = {}) {
 
   // The review's collaborators: these cases only prepare a checkpoint, so no review job is read or dispatched.
   const jobRows = { findById: async (_id: string): Promise<FleetJobRecord | null> => null };
+  // The merge step is the merge spec's: no attempt is expected of these cases.
+  const merger = {
+    attempt: vi.fn(async (): Promise<never> => { throw new Error('no merge is attempted here'); }),
+  };
   const checkpointer = new MissionCheckpointService(
     repo as never, repos as never, forge as never, audit as never, activity as never, tx as never,
-    jobRows as never, fleetJobs as never,
+    jobRows as never, fleetJobs as never, merger as never,
   );
   const engine = new MissionAdvanceService(
     repo as never, { findById: async (_id: string) => null as FleetJobRecord | null } as never, fleetJobs as never,
@@ -208,6 +212,26 @@ describe('MissionCheckpointService — preparing a checkpoint', () => {
     expect(body).toContain('docs/plan.md');
     expect(body).toContain('mission/demo');
     expect(body).toContain('koda');
+  });
+
+  it('AC-10: the PR body says koda merges when mergeAllowed is true', async () => {
+    const h = harness({ mergeAllowed: true });
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.forge.createPullRequest.mock.calls[0][3].body).toContain(
+      'koda merges it after a clean checkpoint with green CI.',
+    );
+    expect(h.forge.createPullRequest.mock.calls[0][3].body).not.toContain('A person merges it.');
+  });
+
+  it('AC-11: the PR body says a person merges when mergeAllowed is false', async () => {
+    const h = harness({ mergeAllowed: false });
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.forge.createPullRequest.mock.calls[0][3].body).toContain('A person merges it.');
+    expect(h.forge.createPullRequest.mock.calls[0][3].body).not.toContain(
+      'koda merges it after a clean checkpoint with green CI.',
+    );
   });
 
   it('AC-6: does not call createPullRequest when findOpenPullRequest answers a pull request', async () => {

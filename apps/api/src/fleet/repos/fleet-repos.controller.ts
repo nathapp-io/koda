@@ -18,6 +18,7 @@ import { UpdateAutoReviewDto } from './dto/update-auto-review.dto';
 import { UpdateCommentCommandsDto } from './dto/update-comment-commands.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
+import { UpdateMissionMergeDto } from './dto/update-mission-merge.dto';
 import { assertRotationGiven, UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { validateRuleOverride } from './rule-override';
@@ -203,6 +204,34 @@ export class FleetReposController {
     const outcome = await this.routeGate.run<FleetRepoDto>({
       key: 'fleet.repo.fix.unprotected',
       variant: FLEET_REPO_ROUTE_VARIANTS.fixUnprotected,
+      projectId: null,
+      input: { id, patch: dto },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
+  /**
+   * US-002 (missions merge): the repo's mission-merge switch — whether koda may merge a mission's
+   * checkpoint when every other gate is met. Off by default and read again for every merge, so
+   * switching it off stops merges at once. It holds its own critical key, so an agent's request waits
+   * for a person whatever policy the agent has.
+   */
+  @Patch(':id/mission-merge')
+  @HttpCode(200)
+  @UseGuards(RequiresGuard)
+  @Requires('fleet.repo.mission.merge')
+  @ApprovalGated()
+  @ApiOperation({ summary: 'Allow koda to merge a mission\'s checkpoint for a registered repo (fleet.repo.mission.merge, global)' })
+  @ApiResponse({ status: 200, type: FleetRepoDto })
+  @ApiResponse({ status: 400, description: 'The body is not valid: { enabled } is required and must be a boolean' })
+  @ApiResponse({ status: 403, description: 'fleet.repo.mission.merge is missing globally' })
+  @ApiResponse({ status: 404, description: 'No such repo' })
+  @ApiResponse({ status: 422, description: 'Mission merging cannot be allowed for this repo: { reason }' })
+  async configureMissionMerge(@Param('id') id: string, @Body() dto: UpdateMissionMergeDto) {
+    const outcome = await this.routeGate.run<FleetRepoDto>({
+      key: 'fleet.repo.mission.merge',
+      variant: FLEET_REPO_ROUTE_VARIANTS.missionMerge,
       projectId: null,
       input: { id, patch: dto },
     });

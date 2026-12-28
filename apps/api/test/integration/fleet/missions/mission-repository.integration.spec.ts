@@ -38,7 +38,7 @@ describeDb('PrismaMissionRepository', () => {
     const { projectId, repoId, adminId } = await seedFleetBase(prisma);
     return {
       projectId, repoId, name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md', model: 'provider/model',
-      reviewModel: 'provider/reviewer',
+      reviewModel: 'provider/reviewer', mergeAllowed: false,
       costCapUsd: '4.25', maxPhases: 50, phaseTimeoutSec: 3600, protectedPaths: ['.github/**'],
       createdByType: 'USER', createdById: adminId, ...overrides,
     };
@@ -269,7 +269,7 @@ describeDb('PrismaMissionRepository', () => {
       headSha: null, baseSha: null, prNumber: null, prUrl: null,
       changes: [], violations: [], reviewAttempt: 1, reviewJobId: null, reviewed: false, findings: [],
       ciState: null, preparedAt: null, ciReadAt: null, waitSince: null,
-      outcome: null, detail: null, createdAt: expect.any(Date), finishedAt: null,
+      outcome: null, detail: null, mergeOutcome: null, mergeSha: null, createdAt: expect.any(Date), finishedAt: null,
     });
   });
 
@@ -292,6 +292,16 @@ describeDb('PrismaMissionRepository', () => {
     const listed = await repo.checkpoints(mission.id);
     expect(listed.map((checkpoint) => checkpoint.number)).toEqual([1, 2]);
     expect(listed[0]).toMatchObject({ changes, findings });
+  });
+
+  it('AC-8: returns merge outcome and SHA written to an open checkpoint', async () => {
+    const mission = await newMission();
+    const checkpoint = await repo.claimCheckpoint(mission.id, 1, 5);
+    if (!checkpoint) throw new Error('checkpoint not claimed');
+    expect(await repo.updateCheckpoint(checkpoint.id, { mergeOutcome: 'merged', mergeSha: 'merge-commit-sha' })).toBe(true);
+    expect(await repo.checkpoints(mission.id)).toEqual([expect.objectContaining({
+      id: checkpoint.id, mergeOutcome: 'merged', mergeSha: 'merge-commit-sha',
+    })]);
   });
 
   it('changes an open checkpoint only', async () => {
