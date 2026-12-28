@@ -3,6 +3,8 @@ import { FleetJobsService } from './fleet-jobs.service';
 import type { FleetJobRecord } from './domain/fleet-job.domain';
 import { FleetJobOutcomeRecorder } from './job-outcome.recorder';
 import { parseCapabilitiesCore } from '../common/capabilities-core';
+import enFleet from '../../i18n/en/fleet.json';
+import zhFleet from '../../i18n/zh/fleet.json';
 
 const now = new Date('2026-10-01T00:00:00.000Z');
 const baseJob = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
@@ -28,6 +30,20 @@ const buildService = (current: FleetJobRecord) => {
 };
 
 describe('mission review AGENT jobs', () => {
+  it('AC-5: rejects missionReview metadata on a RUN dispatch', async () => {
+    const repo = { findRepo: vi.fn().mockResolvedValue({ id: 'r', projectId: 'p', defaultBranch: 'main' }) };
+    const service = new FleetJobsService(repo as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, {} as never, {} as never);
+    await expect(service.dispatch('u', 'p', { repoId: 'r', command: 'RUN', feature: 'f', maxCostUsd: 1 } as never,
+      { missionReview: { missionId: 'm', key: 'checkpoint:1' } })).rejects.toMatchObject({ prefix: 'fleet.dispatchInput' });
+  });
+
+  it('AC-14: both mission review errors have 409 messages in English and Chinese', () => {
+    for (const catalog of [enFleet, zhFleet]) {
+      expect(catalog.missionReviewExists['409']).toEqual(expect.any(String));
+      expect(catalog.missionReviewRequeue['409']).toEqual(expect.any(String));
+    }
+  });
   it('AC-6: refuses requeue for a review key', async () => {
     const { service, transitions } = buildService(baseJob({ missionReviewKey: 'checkpoint:1' }));
     await expect(service.requeueLocked('u', 'p', 'j', {}, now)).rejects.toMatchObject({ prefix: 'fleet.missionReviewRequeue' });
