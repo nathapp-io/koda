@@ -31,7 +31,7 @@ import { JobTransitionsService, SYSTEM_ACTOR, type TransitionActorRef } from './
 import { RunnerNotifier } from './runner-notifier';
 import { lacksBuiltinExplore, PERMANENT_MISFITS, toPlacementJob } from './placement-rules';
 import { PlacementService } from './placement.service';
-import { DuplicateActiveJobError, DuplicatePhaseJobError, FLEET_JOB_REPOSITORY, FleetJobFilters, FleetJobRecord, IFleetJobRepository } from './domain/fleet-job.domain';
+import { DuplicateActiveJobError, DuplicatePhaseJobError, DuplicateMissionReviewError, FLEET_JOB_REPOSITORY, FleetJobFilters, FleetJobRecord, IFleetJobRepository } from './domain/fleet-job.domain';
 import { FleetApprovalAskStore } from '../approvals/fleet-approval-ask.store';
 import { DispatchFleetJobDto } from './dto/dispatch-fleet-job.dto';
 import { DispatchResultDto, FleetJobDto } from './dto/fleet-job.dto';
@@ -104,10 +104,11 @@ export class FleetJobsService {
   ) {}
 
   /** Spec §5.1: validate, insert QUEUED (409 on an active duplicate), record, place. */
-  async dispatch(actorId: string, projectId: string, dto: DispatchInput, opts: { phase?: { missionId: string; phaseId: string; input: PhaseAssign }; scheduleId?: string; ticketActor?: TicketActor; threadId?: string; originThreadId?: string; flowId?: string; flowStep?: FlowStep; flowFeatureId?: string; handoff?: HandoffRecordFile[]; auditKey?: 'fleet.job.dispatch' | 'thread.plan' | 'thread.run' | 'system.schedule.dispatch' | 'system.pr-review.dispatch' | 'system.pr-fix.follow-up' | 'system.flow.advance' | 'system.thread-pr-review.dispatch' | 'system.pr-command.dispatch' | 'system.mission.advance'; fence?: (jobId: string) => Promise<void> } = {}): Promise<DispatchResultDto> {
+  async dispatch(actorId: string, projectId: string, dto: DispatchInput, opts: { phase?: { missionId: string; phaseId: string; input: PhaseAssign }; missionReview?: { missionId: string; key: string }; scheduleId?: string; ticketActor?: TicketActor; threadId?: string; originThreadId?: string; flowId?: string; flowStep?: FlowStep; flowFeatureId?: string; handoff?: HandoffRecordFile[]; auditKey?: 'fleet.job.dispatch' | 'thread.plan' | 'thread.run' | 'system.schedule.dispatch' | 'system.pr-review.dispatch' | 'system.pr-fix.follow-up' | 'system.flow.advance' | 'system.thread-pr-review.dispatch' | 'system.pr-command.dispatch' | 'system.mission.advance'; fence?: (jobId: string) => Promise<void> } = {}): Promise<DispatchResultDto> {
     const repo = await this.repo.findRepo(dto.repoId);
     if (!repo || repo.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.repos');
     const input = normalizeDispatch(dto, repo.defaultBranch, opts.phase?.input);
+    if (opts.missionReview && input.command !== FleetJobKind.AGENT) throw new ValidationAppException({}, 'fleet.dispatchInput');
     const tickets = await this.fleetTickets.resolveForDispatch(projectId, dto.ticketRefs); // C9 D450
 
     // C9 follow-up (#231): a RUN on a ticket that already has an open VCS PR
@@ -162,6 +163,7 @@ export class FleetJobsService {
           ...input, projectId, requestedById: actorId, requestedByType: actorTypeFor(actorId),
           ...(opts.scheduleId ? { scheduleId: opts.scheduleId } : {}),
           ...(opts.phase ? { missionId: opts.phase.missionId, missionPhaseId: opts.phase.phaseId } : {}),
+          ...(opts.missionReview ? { missionId: opts.missionReview.missionId, missionReviewKey: opts.missionReview.key } : {}),
           ...(opts.threadId ? { threadId: opts.threadId } : {}),
           // US-003: the thread that started the job, recorded on the row without binding the job to it: it is
           // stored by this insert alone — no idle-thread lock, no foreign key — so the thread keeps its own turn.
@@ -205,6 +207,7 @@ export class FleetJobsService {
       // Missions: a second dispatch of one phase collides with the active feature too, and PostgreSQL names only one
       // of the two indexes, so the phase is asked for itself.
       if (opts.phase && await this.repo.hasPhaseJob(opts.phase.phaseId)) throw new DuplicatePhaseJobError();
+      if (opts.missionReview && await this.repo.hasMissionReviewJob(opts.missionReview.key)) throw new DuplicateMissionReviewError();
       const activeJobId = await this.repo.findActiveJobId(repo.id, input.feature);
       throw new ConflictAppException({ activeJobId: activeJobId ?? 'unknown' }, 'fleet.jobs');
     }
@@ -621,6 +624,7 @@ export class FleetJobsService {
     if (isThreadKind(current.command)) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
     // Missions: a PHASE job is never requeued; only the mission engine starts another attempt, as a new job.
     if (current.command === FleetJobKind.PHASE) throw new ConflictAppException({}, 'fleet.phaseRequeue');
+    if (current.missionReviewKey) throw new ConflictAppException({}, 'fleet.missionReviewRequeue');
     // US-003 R1: a config edit that ended in conflict or invalid repeats the same failure on requeue (its baseSha is pinned),
     // so the job is refused before any transition. Only mode 'edit'; regenerate and drift stay requeueable.
     if (isConfigKind(current.command)) await this.refuseUnrecoverableConfigEdit(jobId, current);

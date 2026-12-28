@@ -85,6 +85,8 @@
   "configRequeue": { "409": "此配置编辑因 {outcome} 失败；请重新打开编辑，而不是重新排队" },
   "phaseJobExists": { "409": "此任务阶段已有对应的作业" },
   "phaseRequeue": { "409": "任务阶段无法重新排队；下一次尝试由任务自行发起" },
+  "missionReviewExists": { "409": "此任务审查键已被使用" },
+  "missionReviewRequeue": { "409": "任务审查无法重新排队；下一次审查由任务引擎发起" },
   "dispatch": { "422": "指定的执行器无法运行此任务：{reason}" },
   "dispatchOpenPr": { "409": "工单已有打开的拉取请求：{refs}" },
   "dispatchInput": { "-2": "无效的派发请求：{reason}" },

@@ -890,8 +890,19 @@ describe('PHASE placement (missions)', () => {
     expect(misfit(phaseJob, runner({ capabilities: caps({ missions: true }) }))).toBeNull();
   });
 
+  it('AC-9..11: mission review agents alone need the missionReview runner capability', () => {
+    const review = job({ command: 'AGENT', agentInputName: 'koda-job-review', profiles: [], selectorLabels: [] });
+    const withoutReview = runner({ capabilities: caps({ agentsRun: true }) });
+    const withReview = runner({ capabilities: caps({ agentsRun: true, missions: true, missionReview: true }) });
+    expect(misfit(review, withoutReview)).toBe('missions');
+    expect(misfit(review, withReview)).toBeNull();
+    expect(misfit({ ...review, agentInputName: 'explore' }, withoutReview)).toBeNull();
+  });
+
   it('keeps the capability from a runner report', () => {
     expect(parseCapabilitiesCore({ ...caps(), missions: true }).missions).toBe(true);
+    expect(parseCapabilitiesCore({ ...caps(), missions: true, agentsRun: true, missionReview: true }).missionReview).toBe(true);
+    expect(() => parseCapabilitiesCore({ ...caps(), missionReview: true })).toThrow();
     expect(parseCapabilitiesCore(caps())).not.toHaveProperty('missions');
     expect(() => parseCapabilitiesCore({ ...caps(), missions: 'yes' })).toThrow();
   });

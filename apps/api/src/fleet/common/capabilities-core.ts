@@ -259,7 +259,7 @@ function parseCredential(c: unknown, i: number): RunnerCredential {
 export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropReporter): RunnerCapabilities {
   if (!isObj(raw)) fail('not an object');
   if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > MAX_CAPABILITIES_BYTES) fail('too large');
-  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadMcpComposer, threadMcpOAuth, threadPublishPr, threadMocks, threadSteer, workspaceThreads, worktreeCleanup, botReview, botFix, botRulings, providerVault, agentsRun, builtinExplore, missions } = raw;
+  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadMcpComposer, threadMcpOAuth, threadPublishPr, threadMocks, threadSteer, workspaceThreads, worktreeCleanup, botReview, botFix, botRulings, providerVault, agentsRun, builtinExplore, missions, missionReview } = raw;
 
   if (
     !isObj(nax) || !isStr(nax.version) || !Array.isArray(nax.protocols) || nax.protocols.length === 0 ||
@@ -314,6 +314,7 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
   // and a runner that cannot run agents simply omits the key.
   if (agentsRun !== undefined && agentsRun !== true) fail('agentsRun');
   if (missions !== undefined && missions !== true) fail('missions');
+  if (missionReview !== undefined && (missionReview !== true || missions !== true)) fail('missionReview');
   if (builtinExplore !== undefined && (builtinExplore !== true || agentsRun !== true)) fail('builtinExplore');
 
   const parsedCredentials = credentials.map(parseCredential);
@@ -366,6 +367,7 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
     ...(builtinExplore === true ? { builtinExplore: true as const } : {}),
     ...(agentsRun === true ? { agentsRun: true as const } : {}),
     ...(missions === true ? { missions: true as const } : {}),
+    ...(missionReview === true ? { missionReview: true as const } : {}),
     // C10 US-007: absent on a runner without the provider helper; any value other than the literal
     // `true` is dropped (never fatal), exactly like `threadModes` above.
     ...(providerVault === true ? { providerVault: true as const } : {}),

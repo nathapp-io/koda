@@ -54,6 +54,7 @@ export interface PlacementJob {
   /** Only explicit FIX jobs with a non-empty ruling snapshot need this capability. */
   needsBotRulings?: true;
   needsBuiltinExplore?: true;
+  agentInputName?: string;
   /** The job receives job variables and its scope holds at least one, so the runner must deliver them. */
   needsJobVariables?: true;
   /**
@@ -142,6 +143,7 @@ function capabilityMisfit(job: PlacementJob, caps: RunnerCapabilities): MisfitRe
   // runner upgrade clears it), so an unfit runner leaves the job QUEUED — never a terminal refusal.
   if (job.command === 'AGENT') {
     if (caps.agentsRun !== true) return 'agents_run';
+    if (job.agentInputName === 'koda-job-review' && caps.missionReview !== true) return 'missions';
     if (job.needsBuiltinExplore && caps.builtinExplore !== true) return 'builtin_explore';
   }
   // Missions: only a runner that reports them can run a phase. Recoverable, like agents_run.
@@ -397,6 +399,7 @@ export const toPlacementJob = (
 ): PlacementJob => ({
   command: job.command, repoId: job.repoId, projectId: repo.projectId, provider: repo.provider, profiles: job.profiles, selectorLabels: job.selectorLabels, pinnedRunnerId: job.pinnedRunnerId, bashMode: job.bashMode,
   // `flowStep` outlives the flow link: a step requeued after its flow stopped needs the same runner.
+  ...(job.agentInput ? { agentInputName: job.agentInput.name } : {}),
   ...((job.flowId || job.flowStep) && job.agentInput?.name === 'explore' ? { needsBuiltinExplore: true as const } : {}),
   ...(thread ? { thread } : {}),
   ...(job.command === 'FIX' && job.prRulings && 'rulings' in job.prRulings && job.prRulings.rulings.length > 0 ? { needsBotRulings: true as const } : {}),
