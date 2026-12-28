@@ -1,6 +1,6 @@
 import { BODY_MAX, NotificationDraft, TITLE_MAX, truncate } from '../notification.types';
 import type {
-  FleetBudgetIncidentPayload, FleetCiTargetAddedPayload, FleetFlowQuestionsPayload, FleetFlowStoppedPayload, FleetHealthAlertPayload, FleetJobOutcomePayload,
+  FleetBudgetIncidentPayload, FleetCiTargetAddedPayload, FleetFlowQuestionsPayload, FleetFlowStoppedPayload, FleetHealthAlertPayload, FleetJobOutcomePayload, FleetMissionNoticePayload,
 } from './fleet-notification-events';
 
 /** Fleet S4a contract "Kinds, links and params": pure builders, English fallback titles (D510: no command text). */
@@ -23,6 +23,22 @@ export function jobOutcomeDraft(p: FleetJobOutcomePayload, slug: string): Notifi
     params: pr ? { repo: p.repo, feature: p.feature, prUrl: p.resultPrUrl ?? '' } : { repo: p.repo, feature: p.feature, state: p.outcome },
     sourceType: 'fleet_job', sourceId: `${p.jobId}:${p.leaseEpoch}`,
   });
+}
+
+export function missionNoticeDraft(p: FleetMissionNoticePayload, slug: string, userId: string): NotificationDraft {
+  const n = p.notice;
+  let title: string;
+  let body: string | null = null;
+  let params: NotificationDraft['params'] = { missionId: p.missionId, mission: p.mission };
+  switch (n.kind) {
+    case 'items': title = `Mission ${p.mission} needs you: ${n.count} new item(s)`; body = n.text; params = { ...params, count: n.count }; break;
+    case 'paused': case 'stopped': title = n.kind === 'paused' ? `Mission ${p.mission} is paused` : `Mission ${p.mission} stopped`; body = n.detail || n.reason || null; params = { ...params, reason: n.reason ?? '', detail: n.detail ?? '' }; break;
+    case 'completed': title = `Mission ${p.mission} is complete`; break;
+    case 'merged': title = `Mission ${p.mission}: koda merged pull request #${n.prNumber}`; params = { ...params, prNumber: n.prNumber }; break;
+    case 'to_merge': title = `Mission ${p.mission}: pull request #${n.prNumber} waits for a person to merge it`; body = n.reason; params = { ...params, prNumber: n.prNumber, reason: n.reason ?? '' }; break;
+    case 'budget': title = `Mission ${p.mission} has spent $${usd(n.spentUsd)} of $${usd(n.costCapUsd)}`; params = { ...params, spentUsd: usd(n.spentUsd), costCapUsd: usd(n.costCapUsd) }; break;
+  }
+  return { userId, projectId: p.projectId, category: 'FLEET_NEEDS_YOU', kind: `mission_${n.kind}`, title: truncate(title, TITLE_MAX), body: body === null ? null : truncate(body, BODY_MAX), link: `/${slug}/missions/${p.missionId}`, params, sourceType: 'fleet_mission', sourceId: p.noticeId, actorId: null };
 }
 
 export function flowStoppedDraft(p: FleetFlowStoppedPayload, slug: string, userId: string): NotificationDraft {

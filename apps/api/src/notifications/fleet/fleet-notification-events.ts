@@ -15,6 +15,20 @@ export const FLEET_HEALTH_ALERT = 'fleet_health_alert';
 export const FLEET_FLOW_STOPPED = 'fleet_flow_stopped';
 export const FLEET_FLOW_QUESTIONS = 'fleet_flow_questions';
 export const FLEET_CI_TARGET_ADDED = 'fleet_ci_target_added';
+export const FLEET_MISSION_NOTICE = 'fleet_mission_notice';
+
+export type MissionNotice =
+  | { kind: 'items'; count: number; text: string }
+  | { kind: 'paused'; reason: string | null; detail: string | null }
+  | { kind: 'stopped'; reason: string | null; detail: string | null }
+  | { kind: 'completed' }
+  | { kind: 'merged'; prNumber: number }
+  | { kind: 'to_merge'; prNumber: number; reason: string | null }
+  | { kind: 'budget'; spentUsd: string; costCapUsd: string };
+export interface FleetMissionNoticePayload {
+  noticeId: string; missionId: string; projectId: string; mission: string;
+  approvalRequestId: string | null; creatorType: 'USER' | 'AGENT'; creatorId: string; notice: MissionNotice;
+}
 
 export const JOB_OUTCOMES = ['escalated', 'failed', 'crashed', 'pr_opened'] as const;
 export type JobOutcome = (typeof JOB_OUTCOMES)[number];
@@ -147,6 +161,35 @@ export function parseHealthAlertPayload(raw: unknown): FleetHealthAlertPayload |
   const { alertId, kind, runner, provider, expiresAt } = raw;
   if (!isText(alertId) || !oneOf(HEALTH_ALERT_KINDS, kind) || !isText(runner)) return null;
   return { alertId, kind, runner, provider: textOrNull(provider), expiresAt: textOrNull(expiresAt) };
+}
+
+export function parseMissionNoticePayload(raw: unknown): FleetMissionNoticePayload | null {
+  if (!isObject(raw) || !isObject(raw.notice)) return null;
+  const { noticeId, missionId, projectId, mission, approvalRequestId, creatorType, creatorId, notice } = raw;
+  if (!isText(noticeId) || !isText(missionId) || !isText(projectId) || typeof mission !== 'string'
+    || (approvalRequestId !== null && !isText(approvalRequestId))
+    || (creatorType !== 'USER' && creatorType !== 'AGENT') || !isText(creatorId)) return null;
+  let valid: MissionNotice;
+  switch (notice.kind) {
+    case 'items':
+      if (typeof notice.count !== 'number' || !Number.isInteger(notice.count) || typeof notice.text !== 'string') return null;
+      valid = { kind: 'items', count: notice.count, text: notice.text }; break;
+    case 'paused': case 'stopped':
+      if ((notice.reason !== null && typeof notice.reason !== 'string') || (notice.detail !== null && typeof notice.detail !== 'string')) return null;
+      valid = { kind: notice.kind, reason: typeof notice.reason === 'string' ? notice.reason : null, detail: typeof notice.detail === 'string' ? notice.detail : null }; break;
+    case 'completed': valid = { kind: 'completed' }; break;
+    case 'merged':
+      if (typeof notice.prNumber !== 'number' || !Number.isInteger(notice.prNumber)) return null;
+      valid = { kind: 'merged', prNumber: notice.prNumber }; break;
+    case 'to_merge':
+      if (typeof notice.prNumber !== 'number' || !Number.isInteger(notice.prNumber) || (notice.reason !== null && typeof notice.reason !== 'string')) return null;
+      valid = { kind: 'to_merge', prNumber: notice.prNumber, reason: typeof notice.reason === 'string' ? notice.reason : null }; break;
+    case 'budget':
+      if (typeof notice.spentUsd !== 'string' || typeof notice.costCapUsd !== 'string') return null;
+      valid = { kind: 'budget', spentUsd: notice.spentUsd, costCapUsd: notice.costCapUsd }; break;
+    default: return null;
+  }
+  return { noticeId, missionId, projectId, mission, approvalRequestId: typeof approvalRequestId === 'string' ? approvalRequestId : null, creatorType, creatorId, notice: valid };
 }
 
 export function parseCiTargetAddedPayload(raw: unknown): FleetCiTargetAddedPayload | null {

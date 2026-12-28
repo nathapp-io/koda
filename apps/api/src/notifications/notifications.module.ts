@@ -30,6 +30,7 @@ import { FleetHealthAlertsRepository } from './fleet/fleet-health-alerts.reposit
 import { FleetHealthDetector } from './fleet/fleet-health.detector';
 import { FleetJobOutcomeSubscriber } from './fleet/fleet-job-outcome.subscriber';
 import { FleetFlowStoppedSubscriber } from './fleet/fleet-flow-stopped.subscriber';
+import { FleetMissionNoticeSubscriber } from './fleet/fleet-mission-notice.subscriber';
 import { FleetNotificationReader } from './fleet/fleet-notification.reader';
 
 /**
@@ -62,6 +63,7 @@ import { FleetNotificationReader } from './fleet/fleet-notification.reader';
     FleetHealthAlertsRepository,
     FleetJobOutcomeSubscriber,
     FleetFlowStoppedSubscriber,
+    FleetMissionNoticeSubscriber,
     FleetBudgetIncidentSubscriber,
     FleetCiTargetAddedSubscriber,
     FleetHealthDetector,

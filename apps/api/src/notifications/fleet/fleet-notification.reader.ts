@@ -11,6 +11,11 @@ export class FleetNotificationReader {
     return this.prisma.client;
   }
 
+  async approverOf(approvalRequestId: string): Promise<string | null> {
+    const request = await this.db.approvalRequest.findUnique({ where: { id: approvalRequestId }, select: { approverId: true, approverType: true } });
+    return request?.approverType === 'USER' ? request.approverId : null;
+  }
+
   async projectSlug(projectId: string): Promise<string | null> {
     const p = await this.db.project.findUnique({ where: { id: projectId }, select: { slug: true, deletedAt: true } });
     return p && !p.deletedAt ? p.slug : null;
