@@ -45,7 +45,12 @@ export class MissionsService {
   async list(projectId: string, page: IPageOption): Promise<MissionPage> {
     const result = await this.missions.list(projectId, page);
     const overviews = await this.missions.overviews(result.records.map(({ id }) => id));
-    return { ...result, records: result.records.map((mission) => ({ mission, overview: overviews.get(mission.id)! })) };
+    const records = result.records.map((mission) => {
+      const overview = overviews.get(mission.id);
+      if (!overview) throw new Error(`Mission overview missing for ${mission.id}`);
+      return { mission, overview };
+    });
+    return { ...result, records };
   }
 
   async get(projectId: string, id: string): Promise<MissionRecord> {
