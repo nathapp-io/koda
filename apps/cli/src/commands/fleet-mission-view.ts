@@ -28,6 +28,7 @@ function headerLines(slug: string, m: MissionDetailDto, repo: string): string[] 
     ...(m.state === 'PENDING' ? approvalLines(slug, m.approvalRequestId) : []),
     `Branch: ${escapeControls(m.branch)}`,
     `Plan: ${escapeControls(m.planPath)}; model ${escapeControls(m.model)}; review model ${escapeControls(m.reviewModel ?? 'none')}`,
+    ...(m.mergeAllowed ? ['Merge: koda merges clean checkpoints with green CI'] : []),
     `Spent: $${m.spentUsd} of $${m.costCapUsd}; at most ${m.maxPhases} phases of ${m.minutesPerPhase} minutes`,
   ];
 }
@@ -39,7 +40,13 @@ function checkpointLines(checkpoints: readonly MissionCheckpointDto[]): string[]
     const ci = checkpoint.ciState ? escapeControls(checkpoint.ciState) : '-';
     const pr = checkpoint.prUrl ? escapeControls(checkpoint.prUrl) : '-';
     const lines = [`  ${checkpoint.number}  phase ${checkpoint.phaseNumber}  ${escapeControls(checkpoint.outcome ?? 'open')}  review ${review}  CI ${ci}  ${pr}`];
-    if (checkpoint.detail) lines.push(`      ${escapeControls(checkpoint.detail)}`);
+    if (checkpoint.mergeOutcome === 'merged') {
+      lines.push(`      merged${checkpoint.mergeSha ? ` as ${escapeControls(checkpoint.mergeSha.slice(0, COMMIT_CHARS))}` : ''}`);
+    }
+    if (checkpoint.detail) {
+      const detail = escapeControls(checkpoint.detail);
+      lines.push(checkpoint.mergeOutcome === 'blocked' ? `      not merged: ${detail}` : `      ${detail}`);
+    }
     for (const raw of checkpoint.findings) {
       const finding = raw as { severity?: unknown; source?: unknown; text?: unknown };
       if (typeof finding.text !== 'string') continue;

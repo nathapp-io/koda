@@ -180,6 +180,55 @@ describe('koda fleet mission', () => {
       expect(out()).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
     });
 
+    it('AC-1: prints merge term when merging is allowed', async () => {
+      (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail({ mergeAllowed: true })));
+      await run('show', 'm1');
+      expect(out()).toContain('Merge: koda merges clean checkpoints with green CI');
+      expect(out().indexOf('Merge:')).toBeGreaterThan(out().indexOf('Plan:'));
+    });
+
+    it('AC-2: omits merge term when merging is not allowed', async () => {
+      (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail({ mergeAllowed: false })));
+      await run('show', 'm1');
+      expect(out().split('\n').some((line) => line.startsWith('Merge:'))).toBe(false);
+    });
+
+    it('AC-3: prints merged checkpoint SHA abbreviated to 12 characters', async () => {
+      (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail({
+        checkpoints: [checkpoint({ mergeOutcome: 'merged', mergeSha: 'abcdef0123456789abcdef' })],
+      })));
+      await run('show', 'm1');
+      expect(out()).toContain('      merged as abcdef012345');
+    });
+
+    it('AC-4: prefixes blocked checkpoint detail with not merged', async () => {
+      (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail({
+        checkpoints: [checkpoint({ mergeOutcome: 'blocked', detail: 'the default branch is not protected' })],
+      })));
+      await run('show', 'm1');
+      expect(out()).toContain('      not merged: the default branch is not protected');
+    });
+
+    it('AC-5: prints blocked checkpoint detail only once', async () => {
+      const detailText = 'the default branch is not protected';
+      (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail({
+        checkpoints: [checkpoint({ mergeOutcome: 'blocked', detail: detailText })],
+      })));
+      await run('show', 'm1');
+      expect(out().split(`not merged: ${detailText}`)).toHaveLength(2);
+      expect(out().split(`      ${detailText}`).length).toBe(1);
+    });
+
+    it('AC-6: escapes control characters in blocked checkpoint detail', async () => {
+      (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail({
+        checkpoints: [checkpoint({ mergeOutcome: 'blocked', detail: `unsafe${String.fromCharCode(27)}text` })],
+      })));
+      await run('show', 'm1');
+      expect(out()).toContain('not merged: unsafe\\x1btext');
+      // eslint-disable-next-line no-control-regex
+      expect(out()).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+    });
+
     it('prints no checkpoint section when there are no checkpoints', async () => {
       (projectMissionsControllerGet as jest.Mock).mockResolvedValue(ok(detail()));
       await run('show', 'm1');
