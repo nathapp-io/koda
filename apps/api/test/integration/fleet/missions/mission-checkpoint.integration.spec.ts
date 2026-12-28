@@ -2,8 +2,11 @@ import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { PrismaClient } from '../../../../src/generated/prisma/client';
 import { GitHubAppClient } from '../../../../src/fleet/git-broker/github-app-client';
+import {
+  MISSION_REPOSITORY, type CheckpointPatch, type IMissionRepository,
+} from '../../../../src/fleet/missions/domain/mission.domain';
 import { MissionTicker } from '../../../../src/fleet/missions/mission.ticker';
-import { fixtureDb } from '../../../helpers/action-context';
+import { fixtureDb, withTestActor } from '../../../helpers/action-context';
 import { FleetHttpWorld, seedFleetHttpWorld } from '../../../helpers/fleet-fixtures';
 import { bootHttpApp, data, resetThrottle } from '../../../helpers/http-app';
 import { resetDb } from '../../../helpers/reset-db';
@@ -30,6 +33,8 @@ describeIntegration('mission checkpoint (PG)', () => {
   let app: NathApplication;
   let db: PrismaClient;
   let world: FleetHttpWorld;
+  /** How many times the forge was asked for the CI: once a pass or two must not make it twice. */
+  let ciReads = 0;
   const server = () => app.getHttpServer();
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
   const base = '/api/projects/web/fleet/missions';
@@ -87,6 +92,7 @@ describeIntegration('mission checkpoint (PG)', () => {
   afterEach(() => vi.restoreAllMocks());
   beforeEach(async () => {
     resetThrottle(app);
+    ciReads = 0;
     const github = app.get(GitHubAppClient);
     vi.spyOn(github, 'mintReadOnlyToken').mockImplementation(async () => ({ token: 'read-only', expiresAt: new Date() }));
     vi.spyOn(github, 'mintReviewToken').mockImplementation(async () => ({ token: 'review-token', expiresAt: new Date() }));
@@ -101,7 +107,7 @@ describeIntegration('mission checkpoint (PG)', () => {
     }));
     vi.spyOn(github, 'listPullRequestFiles').mockImplementation(async () => ({ files: [], capped: false }));
     vi.spyOn(github, 'getTree').mockImplementation(async () => ({ entries: [], truncated: false }));
-    vi.spyOn(github, 'readCommitCi').mockImplementation(async () => ({ state: 'green', failed: [] }));
+    vi.spyOn(github, 'readCommitCi').mockImplementation(async () => { ciReads += 1; return { state: 'green', failed: [] }; });
     await db.fleetCommand.deleteMany();
     await db.fleetMission.deleteMany();
     await db.fleetJob.deleteMany();
@@ -169,5 +175,43 @@ describeIntegration('mission checkpoint (PG)', () => {
     const [stored] = detail.checkpoints;
     expect(stored.preparedAt).toEqual(expect.any(String));
     expect(stored.finishedAt).toEqual(expect.any(String));
+  });
+
+  it('AC-1: claims one read of the CI, so that only one pass between the reads of it lands', async () => {
+    const mission = await runningMission();
+    const repo = app.get<IMissionRepository>(MISSION_REPOSITORY);
+    const checkpoint = await db.fleetMissionCheckpoint.create({
+      data: { missionId: mission.id, number: 1, phaseNumber: 1, headSha: HEAD, preparedAt: new Date(), reviewed: true },
+    });
+    const claim = (patch: CheckpointPatch, ciReadAtBefore: Date) =>
+      withTestActor({ type: 'USER', id: world.ids.dev }, () => repo.updateCheckpoint(checkpoint.id, patch, { ciReadAtBefore }));
+    const cutoff = new Date(Date.now() - 60_000);
+
+    // A checkpoint whose CI was never read is claimed once: the second pass of the same minute writes nothing.
+    expect(await claim({ ciReadAt: new Date() }, cutoff)).toBe(true);
+    expect(await claim({ waitSince: new Date() }, cutoff)).toBe(false);
+    expect(await db.fleetMissionCheckpoint.findUniqueOrThrow({ where: { id: checkpoint.id } }))
+      .toMatchObject({ waitSince: null });
+    // A read a minute old is due again, and the pass right after it is not.
+    const later = new Date(Date.now() + 60_000);
+    expect(await claim({ ciReadAt: later }, later)).toBe(true);
+    expect(await claim({ detail: 'late' }, new Date(later.getTime() - 60_000))).toBe(false);
+    expect(await db.fleetMissionCheckpoint.findUniqueOrThrow({ where: { id: checkpoint.id } }))
+      .toMatchObject({ detail: null, ciReadAt: later });
+  });
+
+  it('AC-1: two ticks at once read the CI of a checkpoint once', async () => {
+    const mission = await runningMission();
+    await db.fleetMissionCheckpoint.create({
+      data: {
+        missionId: mission.id, number: 1, phaseNumber: 1, headSha: HEAD, baseSha: BASE, prNumber: 7, prUrl: PR_URL,
+        preparedAt: new Date(), changes: CHANGES, reviewed: true,
+      },
+    });
+
+    await Promise.all([tick(), tick()]);
+
+    expect(ciReads).toBe(1);
+    expect(await checkpointOf(mission.id)).toMatchObject({ outcome: 'clean', ciState: 'green' });
   });
 });

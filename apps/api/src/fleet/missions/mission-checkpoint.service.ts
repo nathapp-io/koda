@@ -65,8 +65,6 @@ interface CheckpointEnd {
   /** The review's findings and koda's own, when CI settled them. */
   findings?: CheckpointFinding[];
   ciState?: CiState;
-  /** The read that settled the CI, when one did. */
-  ciReadAt?: Date;
 }
 
 interface Forge { token: string; owner: string; name: string; base: string }
@@ -203,25 +201,35 @@ export class MissionCheckpointService {
   }
 
   /**
-   * The CI of a reviewed checkpoint and the end it decides. The forge is asked outside any transaction, at most once
-   * in `CI_READ_INTERVAL_MS`: a pass that must not ask, and one that leaves the checkpoint waiting, answer `waiting`
-   * so that `MissionTicker` keeps its count of failures.
+   * The CI of a reviewed checkpoint and the end it decides. The read is claimed under the mission's lock, and the
+   * forge is asked outside any transaction, at most once in `CI_READ_INTERVAL_MS`: a pass that must not ask, and one
+   * that leaves the checkpoint waiting, answer `waiting` so that `MissionTicker` keeps its count of failures.
    */
   private async finish(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
     if (!ciReadDue(checkpoint, now)) return 'waiting';
+    if (!(await this.claimCiRead(mission.id, checkpoint.id, now))) return 'waiting';
     const forge = await this.forgeOf(mission);
     const ci = await this.github.readCommitCi(forge.token, forge.owner, forge.name, checkpoint.headSha ?? '');
     if (ci.state === 'green' || ci.state === 'red') {
       return this.conclude(mission, checkpoint, { ciState: ci.state, failed: ci.failed, now });
     }
     if (ci.state === 'none') {
-      if (!ciNoneSettled(checkpoint, now)) {
-        await this.write(mission.id, checkpoint.id, { ciReadAt: now });
-        return 'waiting';
-      }
-      return this.conclude(mission, checkpoint, { ciState: 'none', failed: [], now });
+      return ciNoneSettled(checkpoint, now)
+        ? this.conclude(mission, checkpoint, { ciState: 'none', failed: [], now })
+        : 'waiting';
     }
     return this.waitForCi(mission, checkpoint, now);
+  }
+
+  /**
+   * Claims the one read of the CI in `CI_READ_INTERVAL_MS`, under the mission's lock and before the forge is asked:
+   * two passes that hold the same checkpoint cannot both ask. False when the read is not due, another pass has it, or
+   * the mission no longer runs. The claim stands when the read fails, so that the next try waits out the interval.
+   */
+  private claimCiRead(missionId: string, checkpointId: string, now: Date): Promise<boolean> {
+    return this.write(missionId, checkpointId, { ciReadAt: now }, {
+      ciReadAtBefore: new Date(now.getTime() - CI_READ_INTERVAL_MS),
+    });
   }
 
   /**
@@ -231,12 +239,10 @@ export class MissionCheckpointService {
   private async waitForCi(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
     const waitSince = checkpoint.waitSince ?? now;
     if (now.getTime() - waitSince.getTime() >= CI_PENDING_WAIT_MS) {
-      await this.end(mission, checkpoint, {
-        outcome: 'failed', detail: CI_NOT_FINISHED, finishedAt: now, ciReadAt: now,
-      });
+      await this.end(mission, checkpoint, { outcome: 'failed', detail: CI_NOT_FINISHED, finishedAt: now });
       return 'done';
     }
-    await this.write(mission.id, checkpoint.id, { ciReadAt: now, waitSince });
+    await this.write(mission.id, checkpoint.id, { waitSince });
     return 'waiting';
   }
 
@@ -251,8 +257,7 @@ export class MissionCheckpointService {
     const findings = [...checkpoint.findings, ...ownFindings(checkpoint, ci.ciState, ci.failed)];
     const urgent = findings.some((finding) => finding.severity !== 'minor');
     await this.end(mission, checkpoint, {
-      outcome: urgent ? 'findings' : 'clean', detail: null, finishedAt: ci.now, findings,
-      ciState: ci.ciState, ciReadAt: ci.now,
+      outcome: urgent ? 'findings' : 'clean', detail: null, finishedAt: ci.now, findings, ciState: ci.ciState,
     });
     return 'done';
   }

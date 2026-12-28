@@ -44,12 +44,14 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
     listUnapproved: vi.fn(async (): Promise<{ id: string }[]> => []),
     listOrphanedJobs: vi.fn(async (): Promise<object[]> => []),
     phases: async () => [],
-    checkpoints: async () => checkpoints.map((candidate) => ({ ...candidate })),
+    checkpoints: async (_missionId: string) => checkpoints.map((candidate) => ({ ...candidate })),
     claimCheckpoint: vi.fn(async () => null),
     updateCheckpoint: vi.fn(async (id: string, patch: CheckpointPatch, options?: CheckpointUpdateOptions) => {
       const checkpoint = checkpoints.find((candidate) => candidate.id === id);
       if (!checkpoint || checkpoint.outcome !== null) return false;
       if (options?.unprepared && checkpoint.headSha !== null) return false;
+      if (options?.ciReadAtBefore && checkpoint.ciReadAt !== null
+        && checkpoint.ciReadAt.getTime() > options.ciReadAtBefore.getTime()) return false;
       Object.assign(checkpoint, patch);
       return true;
     }),
@@ -112,13 +114,17 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
   const ticker = new MissionTicker(repo as never, engine as never, { sweepEnabled: true, missionTickMs: 5000 });
 
   return {
-    repo, forge, repos, audit, activity, tx, checkpoints, engine,
+    repo, forge, repos, audit, activity, tx, checkpoints, engine, checkpointer,
     tick: (when = NOW) => ticker.tick(when),
     mission: () => record,
     set: (over: Partial<MissionRecord>) => { record = { ...record, ...over }; },
     failForge: (reason: RepoCheckReason) => new RepoCheckException(reason),
   };
 }
+
+/** The updates that carry an outcome: an ending is one of them, whatever the claim wrote before it. */
+const endings = (h: ReturnType<typeof harness>) =>
+  h.repo.updateCheckpoint.mock.calls.filter(([, patch]) => patch.outcome !== undefined);
 
 describe('MissionCheckpointService — the CI and the end of a checkpoint', () => {
   it('AC-1: reads the CI once within 60 seconds for a reviewed checkpoint whose CI is pending', async () => {
@@ -129,6 +135,30 @@ describe('MissionCheckpointService — the CI and the end of a checkpoint', () =
     expect(h.forge.readCommitCi).toHaveBeenCalledTimes(1);
     expect(h.forge.readCommitCi).toHaveBeenCalledWith('review-token', 'o', 'r', 'head1');
     expect(h.checkpoints[0]).toMatchObject({ outcome: null, ciState: null, ciReadAt: NOW, waitSince: NOW });
+  });
+
+  it('AC-1: asks the forge once when two passes hold the same checkpoint snapshot', async () => {
+    const h = harness();
+    const snapshot = (await h.repo.checkpoints('m1'))[0];
+    let reads = 0;
+    let release: () => void = () => undefined;
+    const parked = new Promise<void>((resolve) => { release = resolve; });
+    h.forge.readCommitCi.mockImplementation(async () => {
+      reads += 1;
+      await parked;
+      return { state: 'pending', failed: [] };
+    });
+
+    const first = h.checkpointer.advance(h.mission(), snapshot, NOW);
+    await vi.waitFor(() => expect(reads).toBe(1));
+    // The second pass took its snapshot before the first reserved the read of the CI.
+    const second = h.checkpointer.advance(h.mission(), snapshot, at(1));
+    release();
+    await first;
+
+    expect(await second).toBe('waiting');
+    expect(h.forge.readCommitCi).toHaveBeenCalledTimes(1);
+    expect(h.checkpoints[0]).toMatchObject({ outcome: null, ciReadAt: NOW, waitSince: NOW });
   });
 
   it('reads the CI again a minute after the last read', async () => {
@@ -160,7 +190,7 @@ describe('MissionCheckpointService — the CI and the end of a checkpoint', () =
     expect(h.checkpoints[0]).toMatchObject({
       outcome: 'clean', ciState: 'none', findings: [], detail: null, finishedAt: NOW,
     });
-    expect(h.repo.updateCheckpoint).toHaveBeenCalledTimes(1);
+    expect(endings(h)).toHaveLength(1);
     expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', expect.objectContaining({
       outcome: 'clean', ciState: 'none', finishedAt: NOW,
     }));
@@ -199,7 +229,7 @@ describe('MissionCheckpointService — the CI and the end of a checkpoint', () =
     expect(h.checkpoints[0]).toMatchObject({
       outcome: 'clean', ciState: 'green', findings: [MINOR_FINDING], finishedAt: NOW,
     });
-    expect(h.repo.updateCheckpoint).toHaveBeenCalledTimes(1);
+    expect(endings(h)).toHaveLength(1);
     expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', expect.objectContaining({
       outcome: 'clean', findings: [MINOR_FINDING], ciState: 'green', finishedAt: NOW,
     }));
@@ -262,11 +292,14 @@ describe('MissionCheckpointService — the CI and the end of a checkpoint', () =
     });
     await h.tick();
     expect(h.checkpoints[0]).toMatchObject({ outcome: null, ciState: null });
-    expect(h.repo.updateCheckpoint).not.toHaveBeenCalled();
+    expect(endings(h)).toEqual([]);
+    // The claim on the read is the only write: the read happened before the stop was seen.
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledTimes(1);
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', { ciReadAt: NOW }, { ciReadAtBefore: at(-60) });
     expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'stopped_by_person' });
   });
 
-  it('writes nothing for a mission that is paused while the CI of a pending read is written', async () => {
+  it('writes no wait for a mission that is paused while the CI of a pending read answers', async () => {
     const h = harness();
     h.forge.readCommitCi.mockImplementation(async () => {
       h.set({ state: 'PAUSED' });
@@ -274,20 +307,31 @@ describe('MissionCheckpointService — the CI and the end of a checkpoint', () =
     });
     await h.tick();
     expect(h.forge.readCommitCi).toHaveBeenCalledTimes(1);
-    expect(h.checkpoints[0]).toMatchObject({ outcome: null, ciReadAt: null, waitSince: null });
-    expect(h.repo.updateCheckpoint).not.toHaveBeenCalled();
+    expect(h.checkpoints[0]).toMatchObject({ outcome: null, ciReadAt: NOW, waitSince: null });
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledTimes(1);
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', { ciReadAt: NOW }, { ciReadAtBefore: at(-60) });
   });
 
-  it('raises a forge failure a retry may fix, and leaves the checkpoint as it is', async () => {
+  it('raises a forge failure a retry may fix, and leaves the checkpoint open for the next try', async () => {
     const h = harness();
     h.forge.readCommitCi.mockRejectedValue(h.failForge('provider_error'));
     await h.tick();
-    expect(h.checkpoints[0]).toMatchObject({ outcome: null, ciState: null, ciReadAt: null });
-    expect(h.repo.updateCheckpoint).not.toHaveBeenCalled();
+    expect(h.checkpoints[0]).toMatchObject({ outcome: null, ciState: null, ciReadAt: NOW });
+    expect(endings(h)).toEqual([]);
     expect(h.mission()).toMatchObject({ state: 'RUNNING', stopReason: null });
-    // The forge answering again, the next pass reads the CI of the same checkpoint.
+    // The forge answering again, the next pass after the interval reads the CI of the same checkpoint.
     h.forge.readCommitCi.mockResolvedValue({ state: 'green', failed: [] });
     await h.tick(at(60));
     expect(h.checkpoints[0]).toMatchObject({ outcome: 'clean', ciState: 'green' });
+  });
+
+  it('does not read the CI again within the interval of a read the forge failed', async () => {
+    const h = harness();
+    h.forge.readCommitCi.mockRejectedValue(h.failForge('provider_error'));
+    await h.tick();
+    h.forge.readCommitCi.mockResolvedValue({ state: 'green', failed: [] });
+    await h.tick(at(30));
+    expect(h.forge.readCommitCi).toHaveBeenCalledTimes(1);
+    expect(h.checkpoints[0]).toMatchObject({ outcome: null, ciState: null, ciReadAt: NOW });
   });
 });

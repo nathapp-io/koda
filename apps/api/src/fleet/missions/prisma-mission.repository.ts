@@ -168,8 +168,14 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
   }
   async updateCheckpoint(id: string, patch: CheckpointPatch, options?: CheckpointUpdateOptions): Promise<boolean> {
     const { count } = await this.prisma.client.fleetMissionCheckpoint.updateMany({
-      // `unprepared` is the compare-and-set of preparation: a pass that loses the race writes nothing.
-      where: { id, outcome: null, ...(options?.unprepared ? { headSha: null } : {}) },
+      where: {
+        id,
+        outcome: null,
+        // `unprepared` is the compare-and-set of preparation: a pass that loses the race writes nothing.
+        ...(options?.unprepared ? { headSha: null } : {}),
+        // `ciReadAtBefore` is the claim on one read of the CI: a pass whose read is not due yet writes nothing.
+        ...(options?.ciReadAtBefore ? { OR: [{ ciReadAt: null }, { ciReadAt: { lte: options.ciReadAtBefore } }] } : {}),
+      },
       // The patch is the domain shape: the JSON columns hold GateChange[] and CheckpointFinding[] as they are.
       data: { ...patch } as unknown as Prisma.FleetMissionCheckpointUpdateManyMutationInput,
     });
