@@ -178,6 +178,8 @@ phases and no progress still apply.
   reach the push token. This is one more reason to give the runner a user of its own.
 - The **gates run on the runner's host as its user, outside the sandbox**. Agent-written tests run there, unattended,
   so they can reach whatever that user can reach. Give the runner a user of its own with nothing else to reach.
+- git's proxy and CA settings are read before the agent starts. If the runner restarts after the gates ran, they are read
+  again, so a gate that changed them could route that one push, with its token, through a proxy of its choice.
 - The gates do not receive the job's variables. The agent's commands do, as in a run.
 - The **mission branch is not protected**. The agent can write code that does harm when run, or tests that prove
   nothing. Read the changes before you merge. CI that runs on pushes to any branch runs this code as it arrives.
