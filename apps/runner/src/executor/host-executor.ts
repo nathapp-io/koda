@@ -48,6 +48,7 @@ import { PS_PROCESS_INFO, reapNaxPids, type ProcessInfo } from './pid-registry';
 import { writePhaseAgent } from './phase-job/phase-agent';
 import { phaseCloneDir, phaseTrashDir, removePhaseClone } from './phase-job/phase-clone';
 import { phaseMirrorDir } from './phase-job/phase-mirror';
+import { readRemoteSettings, type RemoteSettings } from './phase-job/phase-remote';
 import { preparePhaseWork } from './phase-job/phase-start';
 import { PHASE_STATE_FILE, readPhaseState } from './phase-job/phase-state';
 import { commitAndPushPlan, stashPlanOutputs } from './plan-commit';
@@ -130,6 +131,8 @@ async function moveAside(from: string, to: string): Promise<void> {
 export class HostExecutor implements JobExecutor {
   /** The commits this daemon judged, by job attempt: what a phase's push is held to. */
   private readonly judged = new Map<string, JudgedCommits>();
+  /** By job attempt, read before the agent ran: the gates are host code and can write the user's git config. */
+  private readonly remoteSettings = new Map<string, RemoteSettings>();
 
   constructor(private readonly deps: HostExecutorDeps) {}
 
@@ -224,12 +227,21 @@ export class HostExecutor implements JobExecutor {
     }
   }
 
-  private checkoutPhase(job: JobRow, jobDir: string, credentialHelper: string | null): Promise<{ ok: true; branch: string } | { ok: false; reason: string }> {
-    return preparePhaseWork({
+  private async checkoutPhase(job: JobRow, jobDir: string, credentialHelper: string | null): Promise<{ ok: true; branch: string } | { ok: false; reason: string }> {
+    const work = await preparePhaseWork({
       git: this.deps.git, assign: job.assign, workspaceRoot: this.deps.config.workspaceRoot, jobDir, mirrorDir: this.mirrorDirOf(job), credentialHelper,
       allowLocalCloneUrls: this.deps.allowLocalCloneUrls === true, liveJobIds: this.deps.liveJobIds?.(),
       warn: (message) => this.deps.log.warn(message, { jobId: job.jobId }),
     });
+    if (work.ok) await this.keepRemoteSettings(job);
+    return work;
+  }
+
+  /** Once per attempt and daemon: a later daemon, whose memory is empty, reads them anew. */
+  private async keepRemoteSettings(job: JobRow): Promise<void> {
+    if (this.remoteSettings.has(attemptOf(job))) return;
+    const settings = await readRemoteSettings({ git: this.deps.git, mirrorDir: this.mirrorDirOf(job), cloneUrl: job.assign.repo.cloneUrl });
+    this.remoteSettings.set(attemptOf(job), settings);
   }
 
   private mirrorDirOf(job: JobRow): string {
@@ -528,6 +540,7 @@ export class HostExecutor implements JobExecutor {
     const binDir = acquired.ok ? acquired.credentials.binDir : null;
     const inherited = process.env['PATH'] ?? '';
     const env = composeNaxEnv({}, { NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome, PATH: binDir ? `${binDir}${delimiter}${inherited}` : inherited });
+    await this.keepRemoteSettings(job);   // for a daemon started while the agent ran
     return startGateStep({
       git: this.deps.git, repoDir, jobDir, mirrorDir: this.mirrorDirOf(job), assign: job.assign, naxCommand: this.deps.config.naxCommand, env,
       spawn: (argv, options) => this.startNax(argv, options), nowMs: this.deps.nowMs, isCancelled,
@@ -554,7 +567,7 @@ export class HostExecutor implements JobExecutor {
     const { git, credentials, log, sleep } = this.deps;
     return pushJudgedPhase({
       git, credentials, log, job, jobDir: this.dirs(job).jobDir, mirrorDir: this.mirrorDirOf(job),
-      allowLocalCloneUrls: this.deps.allowLocalCloneUrls === true, judged: this.judged.get(attemptOf(job)), ...stops, ...(sleep ? { sleep } : {}),
+      allowLocalCloneUrls: this.deps.allowLocalCloneUrls === true, judged: this.judged.get(attemptOf(job)), settings: this.remoteSettings.get(attemptOf(job)), ...stops, ...(sleep ? { sleep } : {}),
     });
   }
 
@@ -759,6 +772,7 @@ export class HostExecutor implements JobExecutor {
   async cleanup(job: JobRow): Promise<void> {
     const { jobDir } = this.dirs(job);
     this.judged.delete(attemptOf(job));
+    this.remoteSettings.delete(attemptOf(job));
     try {
       await deleteJobProfile(this.deps.config.naxHome, job.jobId);
     } finally {

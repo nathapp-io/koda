@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git as sh, isolateGit, makeOrigin, pushCommit } from '../../../test/helpers/git-fixture';
 import { makeTempDirs } from '../../../test/helpers/tmp';
+import { withEnv } from '../../../test/helpers/with-env';
 import { createGit } from '../git';
 import { pushPhase, type PhasePushInput } from './phase-push';
 import { endProcessesNaming, startStalledServer } from '../../../test/helpers/stalled-server';
@@ -98,23 +99,6 @@ describe('pushPhase', () => {
     expect(waited.length).toBeGreaterThan(0);
   });
 });
-
-/** Sets variables of this process for one test; git in the runner inherits them as a daemon's would. */
-async function withEnv(set: Record<string, string | undefined>, fn: () => Promise<void>): Promise<void> {
-  const saved = Object.fromEntries(Object.keys(set).map((key) => [key, process.env[key]]));
-  const apply = (values: Record<string, string | undefined>) => {
-    for (const [key, value] of Object.entries(values)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  };
-  apply(set);
-  try {
-    await fn();
-  } finally {
-    apply(saved);
-  }
-}
 
 describe('pushPhase and a server that never answers', () => {
   async function stalled(over: (startedAt: number) => Partial<PhasePushInput>) {

@@ -11,7 +11,7 @@ import { PLAN_PUSH_BACKOFF_MS } from '../plan-commit';
 import { assertCloneUrl } from '../workspace';
 import { addsLfsFiles, LFS_NOT_SUPPORTED } from './phase-lfs';
 import { resetMirrorSettings } from './phase-mirror';
-import { remoteHolds, withRemote, type RemoteGit } from './phase-remote';
+import { remoteHolds, withRemote, type RemoteGit, type RemoteSettings } from './phase-remote';
 import { readPhaseState } from './phase-state';
 import { NO_REPLACE, protectedPathViolations } from './protected-paths';
 
@@ -38,6 +38,7 @@ export interface PhasePushInput extends PhasePushStops {
   readonly allowLocalCloneUrls: boolean;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly timeoutMs?: number;
+  readonly settings?: RemoteSettings;
   /** Runs before each attempt, so that a later daemon knows the remote may hold the commit. */
   readonly beforeSend?: () => Promise<void>;
 }
@@ -128,6 +129,8 @@ export interface JudgedPushInput extends PhasePushStops {
   readonly timeoutMs?: number;
   /** Absent after a restart: the job folder's state is what is left. */
   readonly judged?: JudgedCommits;
+  /** Read before the agent ran. Absent after a restart: they are read again. */
+  readonly settings?: RemoteSettings;
 }
 
 /** Why no push token came; a wait that a closing daemon ended is a halt. */
@@ -161,7 +164,7 @@ async function attemptPush(input: JudgedPushInput, phase: PhaseAssign, commits: 
     if (!granted.ok) return refusal(granted.reason, input);
     const pushed = await pushPhase({
       git, mirrorDir, gatedSha, branch: phase.branch, defaultBranch: job.assign.repo.defaultBranch, cloneUrl: job.assign.repo.cloneUrl,
-      credentialHelper: granted.helper, allowLocalCloneUrls, isCancelled: input.isCancelled, isHalted: input.isHalted,
+      credentialHelper: granted.helper, allowLocalCloneUrls, isCancelled: input.isCancelled, isHalted: input.isHalted, settings: input.settings,
       beforeSend: () => writeFile(join(jobDir, PUSH_ATTEMPTED_FILE), '', { mode: 0o600 }),
       ...(input.sleep ? { sleep: input.sleep } : {}), ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
     });
@@ -173,13 +176,13 @@ async function attemptPush(input: JudgedPushInput, phase: PhaseAssign, commits: 
 
 /** With a read token only, after whatever token the job held was dropped. A question that fails answers no. */
 async function askRemote(input: JudgedPushInput, branch: string, gatedSha: string): Promise<boolean> {
-  const { git, credentials, job, mirrorDir, allowLocalCloneUrls, timeoutMs } = input;
+  const { git, credentials, job, mirrorDir, allowLocalCloneUrls, timeoutMs, settings } = input;
   await release(input);
   try {
     const acquired = await credentials.acquire(job, { wait: true, isCancelled: () => input.isHalted?.() === true });
     if (!acquired.ok) return false;
     await resetMirrorSettings(git, mirrorDir);
-    const remote = { git, mirrorDir, cloneUrl: job.assign.repo.cloneUrl, allowLocalCloneUrls, ...(timeoutMs === undefined ? {} : { timeoutMs }) };
+    const remote = { git, mirrorDir, cloneUrl: job.assign.repo.cloneUrl, allowLocalCloneUrls, settings, ...(timeoutMs === undefined ? {} : { timeoutMs }) };
     // Ended by a halt only: after a cancel this question still decides how the job ended.
     return await untilStopped({ isHalted: input.isHalted }, (signal) => remoteHolds(remote, branch, gatedSha, { credentialHelper: acquired.credentials.helper, signal }));
   } catch (error) {
