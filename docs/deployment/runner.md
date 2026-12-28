@@ -214,6 +214,20 @@ A runner reports the `missions` capability when its nax is **0.96.26** or newer,
 runner gets the phases of a [mission](../guides/missions.md). There is nothing to configure. Upgrade the **API first**,
 then the runners.
 
+Such a runner also reports `missionReview` and gets the reviews of a mission's
+[checkpoints](../guides/missions.md#checkpoints). A v0.6.0 runner has `missions` only: it gets phases, and a review
+waits with the misfit `missions` until a newer runner is online. nax on the runner needs access to the review model as well as
+the model of the phases.
+
+A review is a read-only agent job in the repository's shared clone. For that job the runner:
+
+- writes its own agent file, `<naxHome>/agents/koda-job-review.md`, at every start. Do not edit it, and do not use the
+  name `koda-job-review` for an agent of your own;
+- loads nothing from the repository's `.claude`, and replaces its nax rules with the rule override set in koda, or with
+  no rules;
+- deletes every `AGENTS.md`, `AGENTS.override.md` and `CLAUDE.md` from the checkout, except in folders whose name starts
+  with a dot. The next job on the clone gets the tracked ones back.
+
 A phase does not use the repository's shared clone. It keeps:
 
 | What | Where | For how long |
