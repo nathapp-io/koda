@@ -3,7 +3,7 @@
   "feature": "missions-web",
   "branchName": "feat/missions-web",
   "createdAt": "2026-12-28T14:48:55.036Z",
-  "updatedAt": "2026-12-28T15:57:03.727Z",
+  "updatedAt": "2026-12-28T16:07:27.245Z",
   "userStories": [
     {
       "id": "US-001",
@@ -571,14 +571,20 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         ".nax/features/missions-web/mocks/mission.html",
@@ -640,7 +646,8 @@
         },
         "costUsd": 0.000039417,
         "decidedAt": "2026-12-28T14:55:01.051Z"
-      }
+      },
+      "storyGitRef": "ce185286792121fa93b9ebfd42e04b5182ecd4d4"
     },
     {
       "id": "US-007",
