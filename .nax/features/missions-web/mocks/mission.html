@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Missions: list and detail</title>
+<style>
+:root{--bg:hsl(220 23% 97%);--fg:hsl(224 32% 11%);--card:#fff;--muted:hsl(220 20% 94%);--mfg:hsl(220 13% 38%);--border:hsl(220 16% 89%);--link:hsl(243 75% 55%);--todo:hsl(220 9% 46%);--active:hsl(243 75% 55%);--review:hsl(38 92% 40%);--done:hsl(152 60% 32%);--rej:hsl(0 72% 50%)}
+@media(prefers-color-scheme:dark){:root{--bg:hsl(224 10% 7%);--fg:hsl(220 20% 94%);--card:hsl(224 8% 10%);--muted:hsl(224 6% 14%);--mfg:hsl(220 14% 68%);--border:hsl(224 6% 18%);--link:hsl(243 80% 74%);--todo:hsl(220 12% 62%);--active:hsl(238 90% 74%);--review:hsl(40 92% 58%);--done:hsl(152 55% 52%);--rej:hsl(0 72% 65%)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px 64px}
+section{margin-top:28px}
+h1{font-size:20px;margin:0}h2{font-size:14px;margin:0 0 8px}
+p{margin:0}a{color:var(--link)}
+.sub,.m{color:var(--mfg)}.mono{font:12px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+.head{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.box{background:var(--card);border:1px solid var(--border);border-radius:8px}
+.box>*{padding:12px 14px}.box>*+*{border-top:1px solid var(--border)}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--border);background:var(--card);border-radius:6px;padding:2px 8px;font-size:12px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--todo)}
+.active{background:var(--active)}.review{background:var(--review)}.done{background:var(--done)}.rej{background:var(--rej)}
+button,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--border);border-radius:6px}
+button{padding:6px 12px;cursor:pointer}textarea{width:100%;min-height:64px;padding:8px;margin:8px 0}
+button:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 12px;white-space:nowrap}
+th{font-size:12px;color:var(--mfg);font-weight:500;background:var(--muted)}tbody tr{border-top:1px solid var(--border)}
+.scroll{overflow-x:auto}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 24px;margin:0}dt{color:var(--mfg)}dd{margin:0;overflow-wrap:anywhere}
+ul{margin:6px 0 0;padding-left:18px}
+hr{border:0;border-top:2px dashed var(--border);margin:48px 0}
+</style>
+</head>
+<body>
+<main>
+<p class="m">Page 1: /acme/missions</p>
+<div class="head"><h1>Missions</h1></div>
+<section class="box scroll"><table>
+<thead><tr><th>State</th><th>Name</th><th>Repository</th><th>Spend / cap</th><th>Open items</th><th>Created</th></tr></thead>
+<tbody id="list"></tbody></table></section>
+
+<hr>
+
+<p class="m">Page 2: /acme/missions/m1</p>
+<div class="head">
+  <div><h1>search</h1><p class="sub mono">mission/search</p></div>
+  <div class="row"><span class="chip"><span class="dot review"></span>Paused</span><button>Resume</button><button>Stop</button></div>
+</div>
+<p class="m" style="margin-top:8px">Every open question needs an answer before the mission can go on.</p>
+
+<section><h2>Why it is paused</h2><div class="box"><p>Waiting for answers</p></div></section>
+
+<section><h2>Needs you (2)</h2><div class="box">
+  <div><p class="m">Question, phase 4</p><p>Should an empty query return every row or none?</p>
+    <label class="m" for="a1">Your answer</label><textarea id="a1"></textarea><button>Send answer</button></div>
+  <div><p class="m">Needs a person, phase 3</p><p>The phase changed a protected path and was not pushed: .github/workflows/ci.yml</p>
+    <label class="m" for="a2">Your answer</label><textarea id="a2"></textarea><button>Send answer</button></div>
+</div></section>
+
+<section><h2>Answered</h2><div class="box"><div><p>Which database do the tests use?</p><p><strong>PostgreSQL</strong></p><p class="m">Dana Lee, given to phase 3</p></div></div></section>
+
+<section><h2>Terms</h2><div class="box"><dl>
+  <div><dt>Repository</dt><dd>acme/app</dd></div><div><dt>Plan</dt><dd class="mono">docs/PLAN.md</dd></div>
+  <div><dt>Builds with</dt><dd class="mono">provider/model-a</dd></div><div><dt>Reviews with</dt><dd class="mono">provider/model-b</dd></div>
+  <div><dt>Spend / cap</dt><dd>$3.20 / $10.00</dd></div><div><dt>Limits</dt><dd>20 phases of 60 minutes</dd></div>
+  <div><dt>Merging</dt><dd>koda merges clean checkpoints with green CI</dd></div>
+</dl></div></section>
+
+<section><h2>Checkpoints</h2><div class="box">
+  <div><div class="row"><strong>Checkpoint 2</strong><span class="m">phase 4</span><span class="chip"><span class="dot active"></span>In progress</span><a href="#">Pull request #15</a></div></div>
+  <div><div class="row"><strong>Checkpoint 1</strong><span class="m">phase 3</span><span class="chip"><span class="dot done"></span>Clean</span><span class="m">CI green</span><a href="#">Pull request #12</a></div>
+    <p class="mono">merged as 3f2a9c1b7d4e</p><ul><li><span class="m">minor (review)</span> src/search.ts: the limit is a bare number</li></ul></div>
+</div></section>
+
+<section><h2>Phases</h2><div class="box" id="phases"></div></section>
+</main>
+<script type="application/json" id="mock-data">
+{"missions":[
+ {"state":"Paused","dot":"review","name":"search","repo":"acme/app","spend":"$3.20 / $10.00","open":2,"at":"28 Dec 2026, 10:14"},
+ {"state":"Running","dot":"active","name":"billing-export","repo":"acme/billing","spend":"$1.05 / $5.00","open":0,"at":"27 Dec 2026, 22:40"},
+ {"state":"Completed","dot":"done","name":"cleanup","repo":"acme/app","spend":"$0.92 / $5.00","open":0,"at":"26 Dec 2026, 09:02"},
+ {"state":"Stopped","dot":"","name":"import","repo":"acme/app","spend":"$5.00 / $5.00","open":0,"at":"25 Dec 2026, 18:31"}],
+ "phases":[
+ {"n":"Phase 4","dot":"done","o":"Green","s":"Added the search index. One question is open.","u":"The index was not measured on a large table."},
+ {"n":"Phase 3, attempt 2","dot":"done","o":"Green","s":"Added the query parser with its tests."},
+ {"n":"Phase 3","dot":"rej","o":"Protected path","s":"Changed the CI workflow to run the new tests."},
+ {"n":"Phase 2","dot":"rej","o":"Red","s":"Added the search route. One test fails."},
+ {"n":"Phase 1","dot":"done","o":"Green","s":"Added the search module."}]}
+</script>
+<script>
+const d=JSON.parse(document.getElementById('mock-data').textContent);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+const chip=(dot,t)=>{const c=el('span','chip');c.append(el('span','dot '+dot),t);return c};
+for(const m of d.missions){const r=el('tr');const s=el('td');s.append(chip(m.dot,m.state));const n=el('td');const a=el('a','',m.name);a.href='#';n.append(a);r.append(s,n,el('td','',m.repo),el('td','mono',m.spend),el('td','',m.open||''),el('td','m',m.at));document.getElementById('list').append(r)}
+for(const p of d.phases){const b=el('div');const h=el('div','row');const a=el('a','','Job');a.href='#';h.append(el('strong','',p.n),chip(p.dot,p.o),a);b.append(h,el('p','',p.s));if(p.u)b.append(el('p','m','Not verified: '+p.u));document.getElementById('phases').append(b)}
+</script>
+</body>
+</html>
