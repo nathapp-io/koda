@@ -1,5 +1,5 @@
 import { AGENT_TASK_MAX_LENGTH } from '../common/agent-jobs';
-import type { PhaseRecord } from './domain/mission.domain';
+import type { CheckpointFinding, PhaseRecord } from './domain/mission.domain';
 import { answerBlock, buildPhaseTask, composePhaseTask } from './phase-task';
 
 const phase = (over: Partial<PhaseRecord>): PhaseRecord => ({
@@ -8,7 +8,7 @@ const phase = (over: Partial<PhaseRecord>): PhaseRecord => ({
 });
 const input = {
   name: 'demo', number: 3, planPath: 'docs/plan.md', previous: null, previousGates: [], answers: [],
-  protectedPaths: ['.github/workflows/**', '.gitlab-ci.yml'],
+  protectedPaths: ['.github/workflows/**', '.gitlab-ci.yml'], findings: [],
 };
 
 const head = [
@@ -34,7 +34,58 @@ const tail = [
   '{"status":"done | blocked | plan_complete","summary":"one sentence","questions":[],"unverified":[]}',
 ];
 
+const finding = (severity: CheckpointFinding['severity'], text: string): CheckpointFinding => ({ severity, source: 'review', text });
+
 describe('buildPhaseTask', () => {
+  it('puts major findings under the mandatory resolution instruction', () => {
+    const task = buildPhaseTask({ ...input, findings: [finding('major', 'Major issue')] });
+    expect(task.indexOf('Resolve all blockers and major findings before any other work of the plan.')).toBeLessThan(task.indexOf('    > major: Major issue'));
+  });
+
+  it('puts minor findings under the optional instruction', () => {
+    const task = buildPhaseTask({ ...input, findings: [finding('minor', 'Minor issue')] });
+    expect(task.indexOf('Minor findings are optional:')).toBeLessThan(task.indexOf('    > minor: Minor issue'));
+  });
+
+  it('does not make minor-only findings mandatory', () => {
+    const task = buildPhaseTask({ ...input, findings: [finding('minor', 'Minor issue')] });
+    expect(task).toContain('    > minor: Minor issue');
+    expect(task).not.toContain('Resolve all blockers and major findings before any other work of the plan.');
+  });
+
+  it('names red gates before findings and does not call them the only task', () => {
+    const task = buildPhaseTask({ ...input, previous: phase({ outcome: 'red' }), previousGates: [{ name: 'tests', status: 'failed' }], findings: [finding('major', 'Issue')] });
+    expect(task.indexOf('The gates are red:')).toBeLessThan(task.indexOf('Issue'));
+    expect(task).toContain('Turn the red gates green first.');
+    expect(task).not.toContain('Your only task is to make them green.');
+  });
+
+  it('keeps a multiline finding on one quoted line', () => {
+    const task = buildPhaseTask({ ...input, findings: [finding('major', 'line one\nline two')] });
+    expect(task).toContain('    > major: line one line two');
+  });
+
+  it('caps findings at 20, reporting the rest', () => {
+    const findings = Array.from({ length: 50 }, (_, i) => finding('major', `finding-${i}`));
+    const task = buildPhaseTask({ ...input, findings });
+    expect((task.match(/    > major: finding-/g) ?? []).length).toBe(20);
+    expect(task).toContain('(30 findings are left out to keep this task short.)');
+  });
+
+  it('keeps blockers ahead of earlier minor findings', () => {
+    const findings = [...Array.from({ length: 20 }, (_, i) => finding('minor', `minor-${i}`)), finding('blocker', 'last blocker')];
+    expect(buildPhaseTask({ ...input, findings })).toContain('    > blocker: last blocker');
+  });
+
+  it('drops findings from the end to stay below the task limit', () => {
+    const findings = Array.from({ length: 49 }, (_, i) => finding('major', `finding-${i}-${'x'.repeat(4000)}`));
+    findings.push(finding('blocker', `blocker-${'b'.repeat(4000)}`));
+    const task = buildPhaseTask({ ...input, findings, protectedPaths: Array.from({ length: 60 }, (_, i) => `p${i}-${'x'.repeat(200)}`) });
+    expect(task.length).toBeLessThan(AGENT_TASK_MAX_LENGTH);
+    expect(task).toContain('Never change:');
+    expect(task).toContain('findings are left out');
+  });
+
   it('gives the fixed text when nothing else applies', () => {
     expect(buildPhaseTask(input)).toBe([...head, ...tail].join('\n'));
   });

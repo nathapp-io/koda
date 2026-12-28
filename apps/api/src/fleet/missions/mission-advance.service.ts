@@ -227,7 +227,7 @@ export class MissionAdvanceService {
       name: mission.name, number: phase.number, planPath: mission.planPath, previous,
       previousGates: judged?.gates ?? [], previousViolations: judged?.violations ?? [],
       answers: answered.map((item) => ({ question: item.text, answer: item.answer ?? '' })),
-      protectedPaths: mission.protectedPaths,
+      protectedPaths: mission.protectedPaths, findings: [],
     });
     return { task, itemIds: answered.slice(omitted).map((item) => item.id) };
   }
