@@ -14,7 +14,7 @@ import type { ProjectContext } from '../../projects/project-context';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { MissionItem, MissionRecord } from './domain/mission.domain';
 import {
-  AnswerMissionItemDto, CreateMissionDto, MissionDetailDto, MissionDto, MissionItemDto, MissionPageDto,
+  AnswerMissionItemDto, CreateMissionDto, MissionDetailDto, MissionDto, MissionItemDto, MissionListItemDto, MissionPageDto,
 } from './dto/mission.dto';
 import { assertPerson, MISSION_ROUTE_VARIANTS } from './mission-route.commands';
 import { MissionsService, type CreatedMission } from './missions.service';
@@ -57,7 +57,8 @@ export class ProjectMissionsController {
   async list(@Query() rawQuery: KodaPageQuery, @CurrentProject() ctx: ProjectContext) {
     const { current, size } = parseQuery(KodaPageQuery, rawQuery);
     const page = await this.missions.list(ctx.project.id, { current, size });
-    return JsonResponse.Ok(toPageResult(remapPage(page, (mission) => MissionDto.from(mission))));
+    return JsonResponse.Ok(toPageResult(remapPage(page, ({ mission, overview }) =>
+      Object.assign(new MissionListItemDto(), MissionDto.from(mission), overview))));
   }
 
   @Get(':id')

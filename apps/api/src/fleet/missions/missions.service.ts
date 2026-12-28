@@ -8,7 +8,7 @@ import { FleetActivityService } from '../activity/fleet-activity.service';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import {
-  MISSION_REPOSITORY, type CheckpointRecord, type IMissionRepository, type MissionItem, type MissionRecord,
+  MISSION_REPOSITORY, type CheckpointRecord, type IMissionRepository, type MissionItem, type MissionOverview, type MissionRecord,
   type MissionState, type PhaseRecord,
 } from './domain/mission.domain';
 import { checkAnswer, normalizeMissionInput, type NormalizedMissionInput, type StartMissionInput } from './mission-input';
@@ -21,8 +21,10 @@ export interface MissionActor { type: 'USER' | 'AGENT'; id: string }
 export interface CreatedMission { mission: MissionRecord; approvalRequestId: string }
 
 export interface MissionDetail {
-  mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[]; checkpoints: CheckpointRecord[];
+  mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[]; checkpoints: CheckpointRecord[]; overview: MissionOverview;
 }
+export interface MissionListItem { mission: MissionRecord; overview: MissionOverview }
+export interface MissionPage { total: number; current: number; size: number; hasNext: boolean; hasPrev: boolean; records: MissionListItem[] }
 
 type ProjectRepo = NonNullable<Awaited<ReturnType<FleetReposService['findReviewRepo']>>>;
 
@@ -40,8 +42,10 @@ export class MissionsService {
     private readonly i18n: I18nWrapper,
   ) {}
 
-  list(projectId: string, page: IPageOption): Promise<IPageResult<MissionRecord>> {
-    return this.missions.list(projectId, page);
+  async list(projectId: string, page: IPageOption): Promise<MissionPage> {
+    const result = await this.missions.list(projectId, page);
+    const overviews = await this.missions.overviews(result.records.map(({ id }) => id));
+    return { ...result, records: result.records.map((mission) => ({ mission, overview: overviews.get(mission.id)! })) };
   }
 
   async get(projectId: string, id: string): Promise<MissionRecord> {
@@ -53,7 +57,9 @@ export class MissionsService {
     const [phases, items, checkpoints] = await Promise.all([
       this.missions.phases(id), this.missions.items(id), this.missions.checkpoints(id),
     ]);
-    return { mission, phases, items, checkpoints };
+    const overview = (await this.missions.overviews([id])).get(id);
+    if (!overview) throw new NotFoundAppException({}, 'fleet.missions.notFound');
+    return { mission, phases, items, checkpoints, overview };
   }
 
   async create(projectId: string, input: StartMissionInput, creator: MissionActor, now = new Date()): Promise<CreatedMission> {
