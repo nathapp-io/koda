@@ -3,7 +3,7 @@
   "feature": "missions-web",
   "branchName": "feat/missions-web",
   "createdAt": "2026-12-28T14:48:55.036Z",
-  "updatedAt": "2026-12-28T15:42:25.045Z",
+  "updatedAt": "2026-12-28T15:57:03.727Z",
   "userStories": [
     {
       "id": "US-001",
@@ -467,14 +467,20 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/web/pages/[project]/flows/index.vue",
@@ -537,7 +543,8 @@
         },
         "costUsd": 0.0000399,
         "decidedAt": "2026-12-28T14:55:01.051Z"
-      }
+      },
+      "storyGitRef": "b2403f0ed1ac572313d4547cff8aae405e7d3e17"
     },
     {
       "id": "US-006",
