@@ -3,7 +3,7 @@
   "feature": "missions-web",
   "branchName": "feat/missions-web",
   "createdAt": "2026-12-28T14:48:55.036Z",
-  "updatedAt": "2026-12-28T15:30:15.872Z",
+  "updatedAt": "2026-12-28T15:42:25.045Z",
   "userStories": [
     {
       "id": "US-001",
@@ -362,14 +362,20 @@
       ],
       "tags": [],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 7 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 7 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/fleet/missions/dto/mission.dto.ts",
@@ -433,7 +439,8 @@
         },
         "costUsd": 0.000022890000000000003,
         "decidedAt": "2026-12-28T14:55:01.051Z"
-      }
+      },
+      "storyGitRef": "229362c7c720b0d7488479d59fb13629dbc18d5e"
     },
     {
       "id": "US-005",
