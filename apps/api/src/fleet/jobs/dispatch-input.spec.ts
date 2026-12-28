@@ -1,7 +1,9 @@
 import { ValidationAppException } from '@nathapp/nestjs-common';
 import { isModelAliasTarget } from '../common/agent-jobs';
-import { GIT_REF_RE, normalizeDispatch } from './dispatch-input';
-import type { DispatchFleetJobDto } from './dto/dispatch-fleet-job.dto';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { GIT_REF_RE, normalizeDispatch, type DispatchInput } from './dispatch-input';
+import { DispatchFleetJobDto } from './dto/dispatch-fleet-job.dto';
 
 const dto = (over: Partial<DispatchFleetJobDto> = {}): DispatchFleetJobDto =>
   Object.assign({ repoId: 'repo-1', command: 'RUN', feature: 'auth-flow', maxCostUsd: 5 }, over) as DispatchFleetJobDto;
@@ -207,5 +209,40 @@ describe('bashMode and approvalTimeoutSec (S1.5 §1.6)', () => {
   });
   it('stores the timeout of a raw job too (unused)', () => {
     expect(normalizeDispatch({ ...run, approvalTimeoutSec: 45 }, 'main').approvalTimeoutSec).toBe(45);
+  });
+});
+
+describe('normalizeDispatch for PHASE (missions)', () => {
+  const phase = {
+    branch: 'mission/demo', missionName: 'demo', number: 1, task: 'Do the next step', model: 'provider/model',
+    timeoutSec: 3600, protectedPaths: ['.github/workflows/**'],
+  };
+  const phaseDto = (over: Record<string, unknown> = {}): DispatchInput =>
+    ({ repoId: 'repo-1', command: 'PHASE', feature: 'mission-demo', maxCostUsd: 5, ...over }) as DispatchInput;
+
+  it('the public dispatch route refuses PHASE', () => {
+    const errors = validateSync(plainToInstance(DispatchFleetJobDto, { repoId: 'repo-1', command: 'PHASE', feature: 'x', maxCostUsd: 5 }));
+    expect(errors.map((e) => e.property)).toContain('command');
+  });
+
+  it('refuses a PHASE command that has no phase from the caller', () => {
+    expect(() => normalizeDispatch(phaseDto(), 'main')).toThrow(ValidationAppException);
+  });
+
+  it('refuses a phase on another command', () => {
+    expect(() => normalizeDispatch(dto(), 'main', phase)).toThrow(ValidationAppException);
+  });
+
+  it('creates a PHASE job from the phase, on its branch', () => {
+    expect(normalizeDispatch(phaseDto(), 'main', phase)).toEqual(expect.objectContaining({
+      command: 'PHASE', ref: 'mission/demo', feature: 'mission-demo', planFrom: null, bashMode: 'raw', agentInput: null, phaseInput: phase,
+    }));
+  });
+
+  it.each([
+    ['ref', { ref: 'main' }], ['planFrom', { planFrom: 'docs/plan.md' }], ['prNumber', { prNumber: 3 }],
+    ['bashMode', { bashMode: 'gated' }], ['agent', { agent: { name: 'a', task: 't' } }], ['ticketRefs', { ticketRefs: ['A-1'] }],
+  ])('refuses %s on a PHASE job', (_name, over) => {
+    expect(() => normalizeDispatch(phaseDto(over), 'main', phase)).toThrow(ValidationAppException);
   });
 });

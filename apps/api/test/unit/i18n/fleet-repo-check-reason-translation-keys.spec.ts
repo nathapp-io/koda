@@ -17,6 +17,7 @@ const REASONS = [
   'gitlab_read_token_writable',
   'gitlab_read_token_no_access',
   'gitlab_project_mismatch',
+  'push_not_supported',
 ];
 
 describe('fleet repo check reason translation keys', () => {

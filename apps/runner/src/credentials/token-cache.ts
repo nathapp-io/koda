@@ -27,6 +27,8 @@ interface Entry {
   readonly error: string | null;
   readonly coolUntilMs: number;
   readonly minRemainingMs: number;
+  /** Missions: this job's requests ask for the token that can push. */
+  readonly push?: true;
 }
 
 /** The server accepts at most 64 token requests per sync (apps/api/src/fleet/sync/sync-request.parser.ts). */
@@ -73,6 +75,16 @@ export class TokenCache {
     for (const listener of this.listeners) listener();
   }
 
+  /**
+   * Missions: forgets the job's read token and marks its requests with `push: true` from now on. The answer to a read
+   * request already on its way is ignored.
+   */
+  requirePush(jobId: string, leaseEpoch: number): void {
+    const entry: Entry = { jobId, leaseEpoch, push: true, token: null, error: null, coolUntilMs: 0, minRemainingMs: 0 };
+    this.entries = new Map([...this.entries, [keyOf(jobId, leaseEpoch), entry]]);
+    for (const listener of this.listeners) listener();
+  }
+
   /** Return the stored server error even if a live token still takes precedence in state(). */
   error(jobId: string, leaseEpoch: number, repoId?: string): string | null {
     return this.entries.get(keyOf(jobId, leaseEpoch, repoId))?.error ?? null;
@@ -106,18 +118,24 @@ export class TokenCache {
         jobId: entry.jobId,
         leaseEpoch: entry.leaseEpoch,
         ...(entry.repoId === undefined ? {} : { repoId: entry.repoId }),
+        ...(entry.push === true ? { push: true as const } : {}),
         ...(entry.repoId === undefined && entry.minRemainingMs > 0 && this.remaining(entry.token?.expiresAt, nowMs) < entry.minRemainingMs ? { fresh: true as const } : {}),
       }));
   }
 
   /** A GitToken names its job and optional repository: it belongs to the epoch this sync asked for (D81). */
   apply(requested: readonly TokenRequest[], tokens: readonly GitToken[], errors: readonly GitTokenError[], nowMs: number): void {
-    const epochOf = new Map(requested.map((r) => [scopeOf(r.jobId, r.repoId), r.leaseEpoch] as const));
+    const asked = new Map(requested.map((r) => [scopeOf(r.jobId, r.repoId), r] as const));
     const next = new Map(this.entries);
+    /** The entry an answer belongs to: the one of the request, unless it has asked for more since. */
+    const entryOf = (jobId: string, repoId?: string): Entry | undefined => {
+      const request = asked.get(scopeOf(jobId, repoId));
+      const entry = request === undefined ? undefined : next.get(keyOf(jobId, request.leaseEpoch, repoId));
+      return entry?.push === request?.push ? entry : undefined;
+    };
     const cool = nowMs + this.timing.cooldownMs;
     for (const token of tokens) {
-      const epoch = epochOf.get(scopeOf(token.jobId, token.repoId));
-      const entry = epoch === undefined ? undefined : next.get(keyOf(token.jobId, epoch, token.repoId));
+      const entry = entryOf(token.jobId, token.repoId);
       if (!entry) continue;
       const cached: CachedToken = { token: token.token, username: token.username, expiresAt: token.expiresAt };
       const remaining = this.remaining(token.expiresAt, nowMs);
@@ -133,8 +151,7 @@ export class TokenCache {
       });
     }
     for (const error of errors) {
-      const epoch = epochOf.get(scopeOf(error.jobId, error.repoId));
-      const entry = epoch === undefined ? undefined : next.get(keyOf(error.jobId, epoch, error.repoId));
+      const entry = entryOf(error.jobId, error.repoId);
       if (entry) next.set(keyOf(entry.jobId, entry.leaseEpoch, entry.repoId), { ...entry, error: error.reason, coolUntilMs: cool });
     }
     this.entries = next;

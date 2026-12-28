@@ -66,7 +66,7 @@ export class FleetJobDto {
   @ApiProperty() declare projectId: string;
   @ApiProperty() declare repoId: string;
   @ApiProperty() declare ref: string;
-  @ApiProperty({ enum: ['RUN', 'PLAN', 'CONFIG_EDIT', 'CONFIG_DRIFT', 'THREAD', 'REVIEW', 'FIX', 'AGENT'] }) declare command: 'RUN' | 'PLAN' | 'CONFIG_EDIT' | 'CONFIG_DRIFT' | 'THREAD' | 'REVIEW' | 'FIX' | 'AGENT';
+  @ApiProperty({ enum: ['RUN', 'PLAN', 'CONFIG_EDIT', 'CONFIG_DRIFT', 'THREAD', 'REVIEW', 'FIX', 'AGENT', 'PHASE'] }) declare command: 'RUN' | 'PLAN' | 'CONFIG_EDIT' | 'CONFIG_DRIFT' | 'THREAD' | 'REVIEW' | 'FIX' | 'AGENT' | 'PHASE';
   @ApiProperty() declare feature: string;
   @ApiPropertyOptional({ type: String, nullable: true }) declare planFrom: string | null;
   @ApiProperty({ type: [String] }) declare profiles: string[];
@@ -176,7 +176,7 @@ export class FleetJobDto {
 export class PlacementMisfitDto {
   @ApiProperty() declare runnerId: string;
   @ApiProperty() declare name: string;
-  @ApiProperty({ enum: ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'thread_worktrees', 'threads_disabled', 'thread_images', 'thread_write', 'project_threads', 'workspace_threads', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'builtin_explore', 'job_variables'] })
+  @ApiProperty({ enum: ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'thread_worktrees', 'threads_disabled', 'thread_images', 'thread_write', 'project_threads', 'workspace_threads', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'builtin_explore', 'job_variables', 'missions'] })
   declare reason: MisfitReason;
 }
 

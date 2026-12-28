@@ -91,7 +91,7 @@ export function buildSyncRequest(input: BuildInput): SyncRequest {
       ? {}
       : { idleThreadSessions: Math.min(IDLE_THREAD_SESSIONS_MAX, Math.max(0, Math.floor(input.idleThreadSessions))) }),
     commandAcks,
-    tokenRequests: (input.tokenRequests ?? []).slice(0, SYNC_LIMITS.tokenRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, ...(r.repoId === undefined ? {} : { repoId: r.repoId }), ...(r.fresh === true ? { fresh: true as const } : {}) })),
+    tokenRequests: (input.tokenRequests ?? []).slice(0, SYNC_LIMITS.tokenRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, ...(r.repoId === undefined ? {} : { repoId: r.repoId }), ...(r.fresh === true ? { fresh: true as const } : {}), ...(r.push === true ? { push: true as const } : {}) })),
     providerRequests: (input.providerRequests ?? []).slice(0, SYNC_LIMITS.providerRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, providerId: r.providerId, ...(r.refusedFingerprint === undefined ? {} : { refusedFingerprint: r.refusedFingerprint }) })),
     // Omitted when empty: an API without job variables sees no new field unless there is something to ask.
     ...((input.variableRequests?.length ?? 0) === 0

@@ -1,3 +1,5 @@
+import { ConflictAppException } from '../../../common/exceptions/conflict-app.exception';
+import type { PhaseAssign, PhaseJobResult } from '../../common/phase-jobs';
 import type { ReviewDecision, HandoffRecordFile, ThreadMockRef } from '@nathapp/fleet-protocol';
 import type { ChatThreadKind } from '../../common/thread-jobs';
 import type { ThreadVariableScope } from '../../common/thread-variables';
@@ -148,6 +150,13 @@ export class DuplicateActiveJobError extends Error {
   }
 }
 
+/** Missions: the phase already has its job (`FleetJob.missionPhaseId` is unique). */
+export class DuplicatePhaseJobError extends ConflictAppException {
+  constructor() {
+    super({}, 'fleet.phaseJobExists');
+  }
+}
+
 /** S1b §1.2: one PRD user story as the runner reported it. */
 export interface FleetJobStory {
   id: string;
@@ -270,6 +279,12 @@ export interface FleetJobRecord {
   /** US-003: an AGENT job's immutable dispatch input, and the latest attempt's result (cleared on requeue). */
   agentInput?: AgentJobInput | null;
   agentResult?: AgentJobResult | null;
+  /** Missions: a PHASE job's immutable assignment, and the latest attempt's result (cleared on requeue). */
+  phaseInput?: PhaseAssign | null;
+  phaseResult?: PhaseJobResult | null;
+  /** Missions: the mission and phase row a PHASE job was dispatched for; a phase has one job. */
+  missionId?: string | null;
+  missionPhaseId?: string | null;
   /**
    * US-003: the record of the chat run a handoff RUN took over. It is sent with the ASSIGN, so the
    * runner can restore it; null for every other job.
@@ -327,6 +342,10 @@ export interface NewFleetJob {
   originThreadId?: string | null;
   scheduleId?: string | null;
   agentInput?: AgentJobInput | null;
+  /** Missions: set for a PHASE job only, from `FleetJobsService.dispatch`'s `opts.phase`. */
+  phaseInput?: PhaseAssign | null;
+  missionId?: string | null;
+  missionPhaseId?: string | null;
   /** US-003: a handoff RUN job's record, written with the job and sent with the ASSIGN. */
   handoff?: HandoffRecordFile[] | null;
   /** US-004: a flow step's job carries the flow and its step from the insert, so a tick after a crash still sees it. */
@@ -344,7 +363,7 @@ type Mutable =
   | 'resultBranch' | 'resultSha' | 'resultPrUrl' | 'wipPush' | 'stories' | 'storiesTruncated' | 'postRun' | 'ackedRunnerSeq'
   // attention-resolved-failures US-001: the PR state the refresher writes, and the dismissal US-005/US-006 write and undo.
   | 'prState' | 'prRefreshedAt' | 'attentionDismissedAt' | 'attentionDismissedById' | 'attentionDismissedByType'
-  | 'configResult' | 'fixOutcome' | 'fixReady' | 'prRulings' | 'agentResult' | 'originThreadId'
+  | 'configResult' | 'fixOutcome' | 'fixReady' | 'prRulings' | 'agentResult' | 'phaseResult' | 'originThreadId'
   // A retried flow step gets what is left of its flow's cap, and its time starts again.
   | 'maxCostUsd' | 'queuedAt';
 
@@ -526,9 +545,11 @@ export interface IFleetJobRepository {
    * names any repository the project holds, not only the ones the bounded mirror listing carries.
    */
   findProjectRepoByName(projectId: string, owner: string, name: string): Promise<FleetRepoRef | null>;
-  /** @throws DuplicateActiveJobError */
+  /** @throws DuplicateActiveJobError, DuplicatePhaseJobError */
   createJob(data: NewFleetJob): Promise<FleetJobRecord>;
   findActiveJobId(repoId: string, feature: string): Promise<string | null>;
+  /** Missions: whether the phase already has its job. */
+  hasPhaseJob(missionPhaseId: string): Promise<boolean>;
   /** Oldest REVIEW job for this PR feature created within the inclusive claim-dispatch window. */
   findReviewJobIdBetween(repoId: string, prNumber: number, from: Date, to: Date): Promise<string | null>;
   /** Lock a thread row and return whether it has no active jobs; call inside the dispatch transaction. */
@@ -573,6 +594,8 @@ export interface IFleetJobRepository {
    * excluded (a finished step's upload is left to complete), as is every terminal state.
    */
   findFlowLiveJobs(flowId: string): Promise<FleetJobRecord[]>;
+  /** Missions: the mission's QUEUED, ASSIGNED and RUNNING jobs, in job-id order. */
+  findMissionLiveJobs(missionId: string): Promise<FleetJobRecord[]>;
   /** Jobs held by a runner whose lastSeenAt is before the cutoff. */
   findSilentHeldIds(runnerSeenBefore: Date): Promise<string[]>;
   /**

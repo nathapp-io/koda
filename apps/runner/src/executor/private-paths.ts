@@ -2,6 +2,7 @@ import { mkdir, readdir, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { RunnerFolders } from '../config/runner-config';
 import { neighbourPaths } from './neighbour-config';
+import { PHASE_MIRRORS_DIR } from './phase-job/phase-mirror';
 import { THREADS_DIR, THREAD_RECORDS_DIR, isMovedRecordName, isThreadRecordName, threadRecordsRoot } from '../thread/thread-paths';
 
 /**
@@ -53,7 +54,7 @@ const openFolders = (home: string): Promise<string[]> =>
   Promise.all(OPEN_FOLDERS.map(async (name) => (await realOrNull(join(home, name))) ?? join(home, name)));
 
 /** Folders of a home that are private even where its folders are otherwise clones. */
-const PRIVATE_FOLDERS: readonly string[] = ['private', THREAD_RECORDS_DIR];
+const PRIVATE_FOLDERS: readonly string[] = ['private', THREAD_RECORDS_DIR, PHASE_MIRRORS_DIR];
 
 /** Records still inside a thread folder, where an older layout kept them: the folder itself stays readable. */
 async function unmovedRecords(home: string, kept: readonly string[]): Promise<string[]> {
@@ -141,6 +142,8 @@ export async function runnerPrivatePaths(input: PrivatePathsInput): Promise<read
   if (PATTERN_CHARS.test(home) || PATTERN_CHARS.test(socketDir)) throw unnameable('the runner home or socket folder path');
   // A list holds only what exists: the record folder is there before the first record, so later ones are covered.
   await mkdir(threadRecordsRoot(home), { recursive: true, mode: 0o700 });
+  // Likewise the mirrors: a job that started before the first phase of this home has them closed to it too.
+  await mkdir(join(home, PHASE_MIRRORS_DIR), { recursive: true, mode: 0o700 });
   const own = await homePrivatePaths(home, await readdir(home), workspaceRoot, socketDir);
   const parents = [...new Set([dirname(home), dirname(resolve(input.homeDir))])];
   const siblings = await siblingHomes(parents, home);

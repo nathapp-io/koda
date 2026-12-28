@@ -27,6 +27,9 @@ import { assertMinGitVersion, createGit, type Git } from '../executor/git';
 import type { JobExecutor } from '../executor/job-executor';
 import { sweepOrphanProfiles, readProfileMaskedNames } from '../executor/job-profile';
 import { runnerPrivatePaths } from '../executor/private-paths';
+import { phaseTrashDir, sweepPhaseClones } from '../executor/phase-job/phase-clone';
+import { sweepNoConfigFolders } from '../executor/phase-job/phase-remote';
+import { PHASE_MIRRORS_DIR } from '../executor/phase-job/phase-mirror';
 import { newBootId, type RunnerIdentityFile } from '../identity/identity-store';
 import { Journal } from '../journal/journal';
 import { createConsoleLogger, type Logger } from '../logger';
@@ -359,6 +362,8 @@ async function startOwnedDaemon(
   await sweepOrphanProfiles(config.naxHome, carriedJobIds);
   await new ForgeTokenFiles({ socketDir, runnerId: identity.runnerId, uid }).sweep(carried);
   await sweepLegacyTokens(config.workspaceRoot, carriedJobIds);
+  await sweepPhaseClones(config.workspaceRoot, carriedJobIds, phaseTrashDir(join(home.dir, PHASE_MIRRORS_DIR)), (message) => log.warn(message));
+  await sweepNoConfigFolders(join(home.dir, PHASE_MIRRORS_DIR), (message) => log.warn(message));
   approvals.sweepOrphans(journal.activeJobs());
   // Home ownership excludes the prior daemon's cleanup. Retry its unfinished claims once, before accepting work.
   journal.rearmPruneCleanup();
@@ -478,7 +483,7 @@ async function startOwnedDaemon(
   // does not refuse a vault-only job for a key koda holds (branch review B1).
   // #406: a check that only timed out (a busy host) is asked again before the job fails.
   // Review B2: in static mode (D104) nax is asked for the job's config alone, but the job profile still forces the sandbox
-  // on for RUN, REVIEW, FIX and AGENT, so the machine's own configured report must satisfy that before nax spawns.
+  // on for RUN, REVIEW, FIX, AGENT and PHASE, so the machine's own configured report must satisfy that before nax spawns.
   const singleCheck: JobCheck = naxMode
     ? new NaxJobCheck({
       nax, capabilities: () => reporter.latest(), timeoutMs: tuning.jobCheckTimeoutMs,
@@ -496,6 +501,8 @@ async function startOwnedDaemon(
     git, log, nowMs: () => now().getTime(), sleep, credentials: broker, approvals, jobCheck, rulesCheck, privatePaths, capabilities: () => reporter.latest(),
     // review-1118 US-001: test-only; unset in production, where a job clones over https only.
     allowLocalCloneUrls: options.allowLocalCloneUrls === true,
+    phaseMirrorRoot: join(home.dir, PHASE_MIRRORS_DIR),
+    liveJobIds: () => new Set(journal.activeJobs().map((job) => job.jobId)),
   });
   const uploader: BundleUploader = {
     upload: (job, file, rebuild) => uploadWithRetry({

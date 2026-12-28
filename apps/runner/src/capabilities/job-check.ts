@@ -52,7 +52,7 @@ export const NO_JOB_CHECK: JobCheck = { check: async () => UNRESOLVED };
  * The kinds whose job profile forces nax's OS sandbox on (spec ruling 3, US-001). `jobProfileContent` writes
  * `execution.sandbox.enabled: true` for exactly these, so only these require a working sandbox probe.
  */
-export const FORCED_SANDBOX_COMMANDS: readonly string[] = ['RUN', 'REVIEW', 'FIX', 'AGENT'];
+export const FORCED_SANDBOX_COMMANDS: readonly string[] = ['RUN', 'REVIEW', 'FIX', 'AGENT', 'PHASE'];
 
 /** Is `command` one of the kinds `jobProfileContent` sandboxes? */
 export function requiresSandbox(command: string): boolean {
@@ -182,7 +182,7 @@ export interface StaticJobCheckDeps {
 /**
  * D95 static mode (`runner.json` carries the capabilities): nax is never probed, so trust and the job's needs are not
  * checked here. The one requirement this mode can still honour is the sandbox the job profile itself forces on
- * (review B2): placement does not require a sandbox for RUN, REVIEW, FIX and AGENT, so without this check an otherwise
+ * (review B2): placement does not require a sandbox for RUN, REVIEW, FIX, AGENT and PHASE, so without this check an otherwise
  * compatible job reaches a nax run on a host whose own report says there is no sandbox. The job's config is still
  * resolved, because the job profile must hold the repository's own read denies and writable paths.
  */

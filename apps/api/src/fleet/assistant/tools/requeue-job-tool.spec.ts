@@ -189,6 +189,15 @@ describe('koda_requeue_job preview (US-004)', () => {
     expect(await previewReasonOf(tool, tool.parse({ jobId: 'j1' }))).toBe('command');
   });
 
+  it('a PHASE job refuses with reason command and says why', async () => {
+    const { tool } = harness({ job: { ...JOB, command: 'PHASE' } as FleetJobDto });
+
+    const failure = await failureOf(() => previewOf(tool, tool.parse({ jobId: 'j1' }))) as ToolInputError;
+
+    expect(failure.reason).toBe('command');
+    expect(failure.detail).toBe('a PHASE job cannot be requeued; its mission starts the next attempt');
+  });
+
   it('AC-6: reads the job through FleetJobsService.get with the context project', async () => {
     const { get, tool } = harness();
 

@@ -4,6 +4,7 @@ import type { FleetJobPatch, FleetJobPostRun, FleetJobStory } from '../jobs/doma
 import { parseApprovalRequest } from './approval-request-payload';
 import { parseConfigResult } from '../repo-config/config-result';
 import { parseAgentResult } from './agent-result';
+import { parsePhaseResult } from '../common/phase-jobs';
 
 export type EventEffect =
   | { kind: 'transition'; to: FleetJobState; reason: string | null; exitCode: number | null }
@@ -121,6 +122,7 @@ function mirror(p: Obj): FleetJobPatch {
     // D495: dormant for nax jobs (configEditFor gates on isConfigKind) — mirror() never sees the command to guard with.
     ['configResult', configResult],
     ['agentResult', p.agentResult === undefined ? undefined : parseAgentResult(p.agentResult) ?? undefined],
+    ['phaseResult', p.phaseResult === undefined ? undefined : parsePhaseResult(p.phaseResult) ?? undefined],
   ];
   return Object.fromEntries(entries.filter(([, v]) => v !== undefined)) as FleetJobPatch;
 }

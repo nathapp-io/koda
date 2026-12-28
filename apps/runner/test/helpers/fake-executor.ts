@@ -1,3 +1,9 @@
+import type { LeftoverOutcome } from '../../src/executor/phase-job/leftover-processes';
+import type { PhaseJobResult } from '@nathapp/fleet-protocol';
+import type { PhasePush, PhasePushStops } from '../../src/executor/phase-job/phase-push';
+import type { PhaseReport } from '../../src/executor/phase-job/phase-result';
+import type { GateExit } from '../../src/executor/phase-job/gates';
+import type { GateStepStart } from '../../src/executor/phase-job/gate-step';
 import type { BundleFile } from '../../src/bundle/build-bundle';
 import type { ConfigJobContext, ConfigJobRun, JobExecutor, JobWatcher, FinishPlanOptions, PlanPushOutcome, PrepareOptions, PrepareOutcome, PushProgressOptions, SpawnHandle, SpawnOptions, WatchOptions } from '../../src/executor/job-executor';
 import type { ProgressPushOutcome } from '../../src/executor/progress-push';
@@ -211,6 +217,67 @@ export class FakeExecutor implements JobExecutor {
 
   async releaseApprovals(job: JobRow): Promise<void> {
     this.calls.push(`releaseApprovals:${job.jobId}`);
+  }
+
+  leftovers: LeftoverOutcome = { ok: true, ended: 0 };
+
+  readonly leftoverGroups: (number | null)[] = [];
+
+  async endLeftovers(job: JobRow): Promise<LeftoverOutcome> {
+    this.note('endLeftovers', job);
+    this.leftoverGroups.push(job.pgid);
+    return this.leftovers;
+  }
+
+  gateStarted = false;
+  gateStepStartedAtMs: number | null = null;
+  gateStep: GateStepStart = { kind: 'started', handle: { pid: 4444, pgid: 4444 } };
+  gateStepError: Error | null = null;
+  readonly gateExits: GateExit[] = [];
+
+  async hasGateStep(): Promise<boolean> {
+    return this.gateStarted;
+  }
+
+  async gateStartedAt(): Promise<number | null> {
+    return this.gateStepStartedAtMs;
+  }
+
+  async spawnGateStep(job: JobRow): Promise<GateStepStart> {
+    this.note('spawnGateStep', job);
+    if (this.gateStepError) throw this.gateStepError;
+    if (this.gateStep.kind === 'started') {
+      this.gateStarted = true;
+      this.alive = this.aliveAfterSpawn;
+    }
+    return this.gateStep;
+  }
+
+  async recordGateExit(_job: JobRow, exit: GateExit): Promise<void> {
+    this.calls.push(`recordGateExit:${_job.jobId}`);
+    this.gateExits.push(exit);
+  }
+
+  phaseResult: PhaseJobResult = { outcome: 'green', gates: [{ name: 'test', status: 'passed' }], violations: [], progressed: true, output: 'done', costUsd: '0.2500' };
+  phaseReport: PhaseReport | null = null;
+  phasePush: PhasePush = { kind: 'pushed', sha: 'f'.repeat(40) };
+  onReadPhaseReport: () => void = () => undefined;
+
+  async readPhaseReport(job: JobRow): Promise<PhaseReport> {
+    this.note('readPhaseReport', job);
+    this.onReadPhaseReport();
+    return this.phaseReport ?? { kind: 'judged', unavailable: null, result: this.phaseResult };
+  }
+
+  /** Pushes that were sent: a cancelled job sends none, and hears `phasePush` only when the remote already holds it. */
+  pushed = 0;
+  remoteHolds = false;
+
+  async pushPhase(job: JobRow, stops: PhasePushStops = {}): Promise<PhasePush> {
+    this.note('pushPhase', job);
+    if (stops.isCancelled?.() === true) return this.remoteHolds ? this.phasePush : { kind: 'cancelled' };
+    this.pushed += 1;
+    return this.phasePush;
   }
 
   configPrepare: PrepareOutcome = { ok: true, branch: null };

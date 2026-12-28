@@ -5,6 +5,7 @@ import { REVIEW_FEATURE_PREFIX, reviewFeature } from '../common/review-jobs';
 import type { BashMode } from '../common/protocol';
 import { AGENT_MODEL_ALIAS_KEY_RE, AGENT_MODEL_ALIAS_MAX_ENTRIES, AGENT_MODEL_MAX_LENGTH, AGENT_NAME_RE, AGENT_TASK_MAX_LENGTH, AGENT_TIMEOUT_MAX_SEC, AGENT_TIMEOUT_MIN_SEC, hasNul, isModelAliasTarget } from '../common/agent-jobs';
 import type { AgentJobInput } from '../common/agent-jobs';
+import type { PhaseAssign } from '../common/phase-jobs';
 import type { NewFleetJob } from './domain/fleet-job.domain';
 import type { DispatchFleetJobDto } from './dto/dispatch-fleet-job.dto';
 
@@ -25,8 +26,22 @@ function checkPlanFrom(path: string): string {
   return path;
 }
 
+/** What `FleetJobsService.dispatch` takes: the public DTO, or a mission's PHASE request, which no route accepts. */
+export type DispatchInput = Omit<DispatchFleetJobDto, 'command'> & { command: DispatchFleetJobDto['command'] | 'PHASE' };
+
+/** A PHASE job exists only with the phase its mission passed, and takes nothing else a caller could choose. */
+function checkPhase(dto: DispatchInput, phase: PhaseAssign | undefined): void {
+  if ((dto.command === 'PHASE') !== (phase !== undefined)) fail('PHASE is only for a mission');
+  if (phase === undefined) return;
+  if (dto.ref !== undefined) fail('ref is the mission branch for PHASE');
+  if (dto.prNumber !== undefined) fail('prNumber is only for REVIEW and FIX');
+  if (dto.bashMode !== undefined && dto.bashMode !== 'raw') fail('bashMode must be raw for PHASE');
+  if ((dto.ticketRefs?.length ?? 0) > 0) fail('ticketRefs is not for PHASE');
+}
+
 /** Spec §5.1 checks the DTO decorators cannot express; returns the insertable fields. */
-export function normalizeDispatch(dto: DispatchFleetJobDto, defaultBranch: string): Omit<NewFleetJob, 'projectId' | 'requestedById'> {
+export function normalizeDispatch(dto: DispatchInput, defaultBranch: string, phase?: PhaseAssign): Omit<NewFleetJob, 'projectId' | 'requestedById'> {
+  checkPhase(dto, phase);
   if (dto.agent !== undefined && dto.command !== 'AGENT') fail('agent is only for AGENT');
   if (dto.command === 'AGENT' && dto.agent == null) fail('agent required for AGENT');
   if (dto.command === 'AGENT' && dto.bashMode !== undefined && dto.bashMode !== 'raw') fail('bashMode must be raw for AGENT');
@@ -67,7 +82,7 @@ export function normalizeDispatch(dto: DispatchFleetJobDto, defaultBranch: strin
     if (!FEATURE_RE.test(feature) || feature.includes('..')) fail('feature');
     if (dto.command === 'PLAN' && !dto.planFrom) fail('planFrom required for PLAN');
     if (dto.planFrom !== undefined && dto.command !== 'PLAN') fail('planFrom is only for PLAN');
-    ref = dto.ref ?? defaultBranch;
+    ref = phase?.branch ?? dto.ref ?? defaultBranch;
   }
   const profiles = dto.profiles ?? [];
   if (profiles.some((p) => !PROFILE_NAME_RE.test(p) || p.startsWith(RESERVED_PROFILE_PREFIX))) fail('profiles');
@@ -91,5 +106,6 @@ export function normalizeDispatch(dto: DispatchFleetJobDto, defaultBranch: strin
     selectorLabels: [...new Set(dto.selectorLabels ?? [])].sort(),
     pinnedRunnerId: dto.pinnedRunnerId ?? null,
     agentInput,
+    ...(phase ? { phaseInput: phase } : {}),
   };
 }

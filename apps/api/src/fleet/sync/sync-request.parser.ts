@@ -73,11 +73,13 @@ function parseTokenRequest(v: unknown): TokenRequest {
   if (!isObj(v) || !isStr(v.jobId, 64) || !isInt(v.leaseEpoch, 0)) fail('tokenRequest');
   if ('repoId' in v && !isStr(v.repoId, 64)) fail('tokenRequest');
   if ('fresh' in v && v.fresh !== true && v.fresh !== false) fail('tokenRequest');
+  if ('push' in v && v.push !== true && v.push !== false) fail('tokenRequest');
   return {
     jobId: v.jobId as string,
     leaseEpoch: v.leaseEpoch as number,
     ...('repoId' in v ? { repoId: v.repoId as string } : {}),
     ...(v.fresh === true ? { fresh: true as const } : {}),
+    ...(v.push === true ? { push: true as const } : {}),
   };
 }
 

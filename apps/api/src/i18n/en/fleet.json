@@ -12,6 +12,7 @@
   "repoBusy": { "409": "The repository has unfinished jobs" },
   "repoCheck": { "422": "Repository check failed: {reason}" },
   "repoCheckReason": {
+    "push_not_supported": "Mission phases can push to GitHub repositories only",
     "gitlab_credentials_missing": "This GitLab repository has no stored credentials",
     "gitlab_host_invalid": "The GitLab host is not a valid https address",
     "gitlab_host_blocked": "The GitLab host resolves to an address inside this deployment",
@@ -82,6 +83,8 @@
   "jobs": { "404": "Fleet job not found", "409": "An active job already runs this feature: {activeJobId}" },
   "jobState": { "409": "The job is {state}; this action is not allowed" },
   "configRequeue": { "409": "This config edit failed with {outcome}; reopen the edits instead of requeueing" },
+  "phaseJobExists": { "409": "This mission phase already has a job" },
+  "phaseRequeue": { "409": "A mission phase cannot be requeued; the mission starts the next attempt itself" },
   "dispatch": { "422": "The pinned runner can never run this job: {reason}" },
   "dispatchOpenPr": { "409": "Ticket(s) already have an open pull request: {refs}" },
   "dispatchInput": { "-2": "Invalid dispatch: {reason}" },
@@ -174,5 +177,22 @@
       "refused:budget_paused": "koda: {command} not started — the budget for this repository or project is paused.",
       "failed:dispatch": "koda: {command} could not be started due to a dispatch error."
     }
+  },
+  "missions": {
+    "planReadEveryPhase": "The plan is read from the repository in every phase, so later edits of the plan change what is built.",
+    "input": { "-2": "Invalid mission: {reason}" },
+    "notFound": { "404": "Mission not found" },
+    "repoNotFound": { "404": "This fleet repository is not part of this project" },
+    "itemNotFound": { "404": "This mission has no such item" },
+    "githubOnly": { "409": "Missions work with GitHub repositories only for now" },
+    "repoNotConnected": { "409": "Koda cannot read this repository yet: connect the GitHub App to it" },
+    "planNotFound": { "422": "The plan is not on the default branch: {path}" },
+    "planUnreadable": { "503": "The forge could not be asked for the plan; the mission was not created" },
+    "defaultBranchChanged": { "409": "The default branch of the repository changed; start the mission again" },
+    "state": { "409": "The mission is {state}; this action is not allowed" },
+    "answered": { "409": "This item is already answered" },
+    "answerHumanOnly": { "40003": "Only a human can answer a mission's questions" },
+    "liveExists": { "409": "This repository already has a live mission" },
+    "nameTaken": { "409": "A mission with this name already exists in this repository" }
   }
 }

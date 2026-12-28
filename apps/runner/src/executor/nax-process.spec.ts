@@ -254,3 +254,20 @@ describe('AGENT argv (fleet-agent-job US-008)', () => {
     );
   });
 });
+
+describe('buildNaxArgv PHASE (missions design §4)', () => {
+  const phase = { branch: 'mission/demo', missionName: 'demo', number: 1, task: 't', model: 'provider/model', timeoutSec: 1800, protectedPaths: [] };
+  const phaseAssign = (over: Partial<AssignPayload> = {}) => assign({ command: 'PHASE', jobId: 'j1', feature: 'demo', profiles: ['p1'], phase, ...over });
+
+  test('runs the phase agent on the task file with the phase model and time limit, and no --max-cost', () => {
+    expect(buildNaxArgv(['nax'], phaseAssign(), { agentTaskPath: '/jobs/j1/agent-task.md' })).toEqual([
+      'nax', 'agents', 'run', 'koda-job-phase', '--task-file', '/jobs/j1/agent-task.md', '--json',
+      '--profile', 'p1,koda-job-j1', '--model', 'provider/model', '--timeout', '1800',
+    ]);
+  });
+
+  test('throws without a task file or a phase block', () => {
+    expect(() => buildNaxArgv(['nax'], phaseAssign())).toThrow(Error);
+    expect(() => buildNaxArgv(['nax'], phaseAssign({ phase: undefined }), { agentTaskPath: '/t' })).toThrow(Error);
+  });
+});

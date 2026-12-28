@@ -326,8 +326,8 @@ export class Supervisor {
     if (row.pid === null) return this.reject(row, 'no process recorded', finalize);
     const alive = this.deps.executor.isAlive(row.pid);
     // fleet-agent-job US-007: an AGENT writes no status.json and has no nax run id, so it resumes exactly like PLAN,
-    // REVIEW and FIX — a live process of ours is watched, a gone one finishes.
-    if (row.command === 'PLAN' || row.command === 'REVIEW' || row.command === 'FIX' || row.command === 'AGENT') {
+    // REVIEW and FIX; a PHASE is the same kind of run — a live process of ours is watched, a gone one finishes.
+    if (row.command === 'PLAN' || row.command === 'REVIEW' || row.command === 'FIX' || row.command === 'AGENT' || row.command === 'PHASE') {
       const ours = alive && (await this.deps.executor.matchesProcess(row));
       this.begin(row, ours ? 'watch' : 'finish');
       return OK;

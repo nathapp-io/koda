@@ -14,7 +14,8 @@ import { FleetActivityService } from '../activity/fleet-activity.service';
 import { addUsd } from '../budgets/money';
 import { BudgetGate } from '../budgets/budget-gate';
 import { budgetReason, jobGateKeys } from '../budgets/budget-rules';
-import { normalizeDispatch } from './dispatch-input';
+import { normalizeDispatch, type DispatchInput } from './dispatch-input';
+import type { PhaseAssign } from '../common/phase-jobs';
 import { actorTypeFor } from '../../action-context/action-context';
 import { responsibleUserOf } from '../common/responsible-user';
 import { isConfigKind } from '../common/config-jobs';
@@ -30,7 +31,7 @@ import { JobTransitionsService, SYSTEM_ACTOR, type TransitionActorRef } from './
 import { RunnerNotifier } from './runner-notifier';
 import { lacksBuiltinExplore, PERMANENT_MISFITS, toPlacementJob } from './placement-rules';
 import { PlacementService } from './placement.service';
-import { DuplicateActiveJobError, FLEET_JOB_REPOSITORY, FleetJobFilters, FleetJobRecord, IFleetJobRepository } from './domain/fleet-job.domain';
+import { DuplicateActiveJobError, DuplicatePhaseJobError, FLEET_JOB_REPOSITORY, FleetJobFilters, FleetJobRecord, IFleetJobRepository } from './domain/fleet-job.domain';
 import { FleetApprovalAskStore } from '../approvals/fleet-approval-ask.store';
 import { DispatchFleetJobDto } from './dto/dispatch-fleet-job.dto';
 import { DispatchResultDto, FleetJobDto } from './dto/fleet-job.dto';
@@ -67,6 +68,8 @@ export const PROJECT_DELETED_REASON = 'project_deleted';
 export const RUNNER_DISABLED_REASON = 'runner_disabled';
 /** US-003: the cancelReason (and stateReason) of a step job a stopped flow asked to end. */
 export const FLOW_STOPPED_REASON = 'flow stopped';
+/** Missions: the cancelReason (and stateReason) of a phase job a stopped mission asked to end. */
+export const MISSION_STOPPED_REASON = 'mission stopped';
 
 /** What a project-delete quiesce did: the ids it ended, and the live events to publish after the commit. */
 export interface ProjectQuiesceResult {
@@ -101,10 +104,10 @@ export class FleetJobsService {
   ) {}
 
   /** Spec §5.1: validate, insert QUEUED (409 on an active duplicate), record, place. */
-  async dispatch(actorId: string, projectId: string, dto: DispatchFleetJobDto, opts: { scheduleId?: string; ticketActor?: TicketActor; threadId?: string; originThreadId?: string; flowId?: string; flowStep?: FlowStep; flowFeatureId?: string; handoff?: HandoffRecordFile[]; auditKey?: 'fleet.job.dispatch' | 'thread.plan' | 'thread.run' | 'system.schedule.dispatch' | 'system.pr-review.dispatch' | 'system.pr-fix.follow-up' | 'system.flow.advance' | 'system.thread-pr-review.dispatch' | 'system.pr-command.dispatch'; fence?: (jobId: string) => Promise<void> } = {}): Promise<DispatchResultDto> {
+  async dispatch(actorId: string, projectId: string, dto: DispatchInput, opts: { phase?: { missionId: string; phaseId: string; input: PhaseAssign }; scheduleId?: string; ticketActor?: TicketActor; threadId?: string; originThreadId?: string; flowId?: string; flowStep?: FlowStep; flowFeatureId?: string; handoff?: HandoffRecordFile[]; auditKey?: 'fleet.job.dispatch' | 'thread.plan' | 'thread.run' | 'system.schedule.dispatch' | 'system.pr-review.dispatch' | 'system.pr-fix.follow-up' | 'system.flow.advance' | 'system.thread-pr-review.dispatch' | 'system.pr-command.dispatch' | 'system.mission.advance'; fence?: (jobId: string) => Promise<void> } = {}): Promise<DispatchResultDto> {
     const repo = await this.repo.findRepo(dto.repoId);
     if (!repo || repo.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.repos');
-    const input = normalizeDispatch(dto, repo.defaultBranch);
+    const input = normalizeDispatch(dto, repo.defaultBranch, opts.phase?.input);
     const tickets = await this.fleetTickets.resolveForDispatch(projectId, dto.ticketRefs); // C9 D450
 
     // C9 follow-up (#231): a RUN on a ticket that already has an open VCS PR
@@ -158,6 +161,7 @@ export class FleetJobsService {
           ...(reviewDecisions !== undefined ? { reviewDecisions } : {}),
           ...input, projectId, requestedById: actorId, requestedByType: actorTypeFor(actorId),
           ...(opts.scheduleId ? { scheduleId: opts.scheduleId } : {}),
+          ...(opts.phase ? { missionId: opts.phase.missionId, missionPhaseId: opts.phase.phaseId } : {}),
           ...(opts.threadId ? { threadId: opts.threadId } : {}),
           // US-003: the thread that started the job, recorded on the row without binding the job to it: it is
           // stored by this insert alone — no idle-thread lock, no foreign key — so the thread keeps its own turn.
@@ -198,6 +202,9 @@ export class FleetJobsService {
     } catch (error) {
       if (!(error instanceof DuplicateActiveJobError)) throw error;
       // The failed insert aborted that transaction; look the winner up outside it.
+      // Missions: a second dispatch of one phase collides with the active feature too, and PostgreSQL names only one
+      // of the two indexes, so the phase is asked for itself.
+      if (opts.phase && await this.repo.hasPhaseJob(opts.phase.phaseId)) throw new DuplicatePhaseJobError();
       const activeJobId = await this.repo.findActiveJobId(repo.id, input.feature);
       throw new ConflictAppException({ activeJobId: activeJobId ?? 'unknown' }, 'fleet.jobs');
     }
@@ -407,7 +414,7 @@ export class FleetJobsService {
   async cancelForRunnerDisabled(runnerId: string, responsibleUserId: string, now = new Date()): Promise<BudgetCancelResult> {
     const result: BudgetCancelResult = { cancelled: [], requested: [], live: [], wake: [] };
     const cancellableCommands = new Set<FleetJobKind>([
-      FleetJobKind.RUN, FleetJobKind.PLAN, FleetJobKind.REVIEW, FleetJobKind.FIX, FleetJobKind.THREAD, FleetJobKind.AGENT,
+      FleetJobKind.RUN, FleetJobKind.PLAN, FleetJobKind.REVIEW, FleetJobKind.FIX, FleetJobKind.THREAD, FleetJobKind.AGENT, FleetJobKind.PHASE,
     ]);
     const held = await this.repo.findRunnerHeld(runnerId);
     const candidates = held.filter((candidate) => cancellableCommands.has(candidate.command));
@@ -464,6 +471,17 @@ export class FleetJobsService {
   }
 
   /**
+   * Missions: ends the live phase job of a stopping mission, in the caller's transaction, with the rules of
+   * `cancelForFlowStop`: whatever the job's state before its upload. The actor is the person who stopped, or the
+   * system when the mission engine ends a job the stop did not see. Publish with `publishCancellation` after commit.
+   */
+  async cancelForMissionStop(missionId: string, actor: TransitionActorRef, now: Date): Promise<BudgetCancelResult> {
+    const candidates = await this.repo.findMissionLiveJobs(missionId);
+    const ids = candidates.map((candidate) => candidate.id);
+    return this.cancelOwnedJobs(ids, (job) => job.missionId === missionId, MISSION_STOPPED_REASON, actor, now);
+  }
+
+  /**
    * #721: ends one step job a stopped flow's advance pass dispatched, in the caller's transaction. The stop read
    * the flow's live jobs before this job's insert committed, so it never saw it; the pass's record transaction
    * finds the flow stopped and calls this. Same rules as `cancelForFlowStop`, with the system as the actor: no
@@ -473,11 +491,16 @@ export class FleetJobsService {
     return this.cancelFlowJobs(flowId, [jobId], SYSTEM_ACTOR, now);
   }
 
-  /** The shared body of the flow-stop cancels: each job re-read under its row lock, in job-id order. */
-  private async cancelFlowJobs(
+  private cancelFlowJobs(
     flowId: string, jobIds: readonly string[], actor: TransitionActorRef, now: Date,
   ): Promise<BudgetCancelResult> {
-    const reason = FLOW_STOPPED_REASON;
+    return this.cancelOwnedJobs(jobIds, (job) => job.flowId === flowId, FLOW_STOPPED_REASON, actor, now);
+  }
+
+  /** The shared body of the flow-stop and mission-stop cancels: each job re-read under its row lock, in job-id order. */
+  private async cancelOwnedJobs(
+    jobIds: readonly string[], owns: (job: FleetJobRecord) => boolean, reason: string, actor: TransitionActorRef, now: Date,
+  ): Promise<BudgetCancelResult> {
     const result: BudgetCancelResult = { cancelled: [], requested: [], live: [], wake: [] };
     // Only a person or agent is stored as the requester; a system cancel leaves those columns empty.
     const requester = actor.type === 'USER' || actor.type === 'AGENT'
@@ -486,7 +509,7 @@ export class FleetJobsService {
     const locked = await this.lockJobs(jobIds);
     for (const jobId of jobIds) {
       const job = locked.get(jobId) ?? null;
-      if (!job || job.flowId !== flowId || job.cancelRequestedAt) continue;
+      if (!job || !owns(job) || job.cancelRequestedAt) continue;
       const unacked = job.state === FleetJobState.ASSIGNED
         && (await this.repo.findPendingCommand({ jobId: job.id, type: FleetCommandType.ASSIGN, leaseEpoch: job.leaseEpoch })) !== null;
       if (job.state === FleetJobState.QUEUED || unacked) {
@@ -596,6 +619,8 @@ export class FleetJobsService {
     if (!canTransition(current.state, FleetJobState.QUEUED, 'server')) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
     // S5a: a THREAD job is never requeued; a new session goes through the send route, which applies the cost cap and runner checks.
     if (isThreadKind(current.command)) throw new ConflictAppException({ state: current.state }, 'fleet.jobState');
+    // Missions: a PHASE job is never requeued; only the mission engine starts another attempt, as a new job.
+    if (current.command === FleetJobKind.PHASE) throw new ConflictAppException({}, 'fleet.phaseRequeue');
     // US-003 R1: a config edit that ended in conflict or invalid repeats the same failure on requeue (its baseSha is pinned),
     // so the job is refused before any transition. Only mode 'edit'; regenerate and drift stay requeueable.
     if (isConfigKind(current.command)) await this.refuseUnrecoverableConfigEdit(jobId, current);
@@ -626,6 +651,8 @@ export class FleetJobsService {
         configResult: null, fixOutcome: null, fixReady: null, ackedRunnerSeq: 0, bumpEpoch: true,
         // US-003: the new attempt reports its own agent result; the AGENT input is dispatch-time and stays.
         agentResult: null,
+        // Missions: likewise the phase result; the assignment stays.
+        phaseResult: null,
         // US-003: a requeue from a thread re-points the origin at that thread — never clearing it, so the
         // thread that started the job keeps hearing about later attempts. Absent keeps the value as it is.
         ...(opts.originThreadId ? { originThreadId: opts.originThreadId } : {}),

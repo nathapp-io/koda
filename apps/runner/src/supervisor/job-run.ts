@@ -5,8 +5,9 @@ import { CANCELLED_REASON } from '../credentials/broker';
 import { errorMessage } from '../errors';
 import { readDiagnosticTail, sanitizeDiagnostic } from '../diagnostics';
 import { fitConfigResult } from '../executor/config-job/result-fit';
-import { fitAgentResult, readAgentResult } from '../executor/agent-job/agent-result';
-import type { ConfigJobRun, JobExecutor, JobWatcher, SpawnOptions } from '../executor/job-executor';
+import { finishPhase, fitPhaseSnapshot, judgeAgentRun } from '../executor/phase-job/phase-finish';
+import { GateWatch } from '../executor/phase-job/gate-watch';
+import type { ConfigJobRun, JobExecutor, JobWatcher, SpawnHandle, SpawnOptions } from '../executor/job-executor';
 import { wipPushValue, type ProgressPushOutcome } from '../executor/progress-push';
 import type { Journal } from '../journal/journal';
 import type { JobRow } from '../journal/types';
@@ -41,6 +42,7 @@ export interface JobRunTuning {
   readonly configJobTimeoutMs?: number;
   /** S3 §3, D483: how often a RUNNING config job stamps `heartbeatAt`. */
   readonly configHeartbeatMs?: number;
+  readonly gateTimeoutMs?: number;
 }
 
 export interface JobRunDeps {
@@ -95,9 +97,13 @@ export class JobRun {
   private fixChainAttempted = false;
   private fixSpawnFailure: string | undefined;
   private spawnedHere = false;
+  private readonly gates: GateWatch;
 
   constructor(private readonly deps: JobRunDeps, readonly jobId: string, readonly leaseEpoch: number) {
     this.events = new JobEvents(deps.journal, jobId, leaseEpoch, deps.log);
+    this.gates = new GateWatch({ executor: deps.executor, nowMs: () => deps.now().getTime(), warn: (message) => { if (!this.halted) this.events.lifecycle('warn', message); },
+      isStopped: () => this.spawnStopped(), isHalted: () => this.halted, spawnOptions: () => this.spawnOptions(),
+    });
   }
 
   private row(): JobRow | null {
@@ -154,7 +160,7 @@ export class JobRun {
       await this.resumeCredentials();
       await this.resumeApprovals();
     }
-    if (from !== 'finish') await this.watchUntilExit();
+    if (from !== 'finish' || (this.mustRow().state === 'RUNNING' && this.watchNext(await this.gates.next(this.mustRow())))) await this.watchUntilExit();   // a PHASE may still owe its gates
     if (this.halted) return;
     await this.finish();
   }
@@ -270,6 +276,7 @@ export class JobRun {
         return;
       }
       await this.deps.executor.reap(row, new Date(row.createdAt));
+      await this.gates.sweep(row);
       await this.deps.executor.cleanup(row);
     } catch (error) {
       this.deps.log.warn('abandon cleanup failed', { jobId: this.jobId, error: errorMessage(error) });
@@ -450,6 +457,11 @@ export class JobRun {
       this.fixSpawnFailure = errorMessage(error);
       return false;
     }
+    return this.watchNext(handle);
+  }
+
+  private watchNext(handle: SpawnHandle | null): boolean {
+    if (handle === null) return false;
     // Ownership must be durable BEFORE observing a halt/cancel that landed during spawn.
     this.deps.journal.updateJob(this.jobId, this.leaseEpoch, { pid: handle.pid, pgid: handle.pgid });
     this.cancelSentAtMs = null;
@@ -471,23 +483,25 @@ export class JobRun {
       onRunIds: (ids) => { this.deps.journal.updateJob(this.jobId, this.leaseEpoch, { naxRunId: ids.naxRunId, logPath: ids.logPath }); },
     });
     if (start.cancelRequestedAt !== null && start.state === 'RUNNING' && this.spawnedHere) this.sendTerm(start);
+    await this.gates.adopt(start);
     for (;;) {
       await this.tick(watcher, false);
       if (this.halted) return;
       const row = this.mustRow();
       const alive = row.pid !== null && this.deps.executor.isAlive(row.pid);
-      const identity = alive && !this.spawnedHere ? await this.deps.executor.processIdentity(row) : 'ours';
+      const identity = alive && !this.spawnedHere && !this.gates.spawned ? await this.deps.executor.processIdentity(row) : 'ours';
       // A halt (abandon, daemon stop) that lands while the probe is in flight must win: the stop contract says a
       // halted run signals nothing, so it is re-read before the journal and before any SIGTERM/SIGKILL.
       if (this.halted) return;
       if (!alive || identity === 'other') {
-        const chained = await this.chainFixStep(row, this.spawnedHere);
+        const chained = await this.chainFixStep(row, this.spawnedHere) || this.watchNext(await this.gates.next(row));
         if (this.halted) return;
         if (chained) continue;
         break;
       }
       if (this.spawnedHere || identity === 'ours') {
         if (!this.spawnedHere && this.cancelRequested()) this.sendTerm(row);
+        if (this.gates.expired(this.deps.tuning.gateTimeoutMs)) this.sendTerm(row);
         this.escalateKill(row);
       }
       await this.deps.sleep(this.deps.tuning.statusPollMs);
@@ -504,25 +518,7 @@ export class JobRun {
       const costSpentUsd = await this.deps.executor.readPlanCost(row);
       return { verdict: planVerdict({ cancelRequested: cancelled, check }), snapshot: costSpentUsd === undefined ? {} : { costSpentUsd }, workflow: undefined };
     }
-    if (row.command === 'AGENT') {
-      const read = await readAgentResult(row.jobDir);
-      if (read.ok) {
-        const agentResult = fitAgentResult(read.result);
-        const snapshot: SnapshotEventPayload = {
-          agentResult,
-          ...(agentResult.costUsd !== undefined ? { costSpentUsd: agentResult.costUsd } : {}),
-        };
-        if (cancelled) return { verdict: { state: 'CANCELLED', reason: null }, snapshot, workflow: undefined };
-        if (agentResult.status === 'completed') return { verdict: { state: 'COMPLETED', reason: null }, snapshot, workflow: undefined };
-        return { verdict: { state: 'FAILED', reason: `agent ${agentResult.status}` }, snapshot, workflow: undefined };
-      }
-      return {
-        verdict: cancelled
-          ? { state: 'CANCELLED', reason: null }
-          : { state: 'FAILED', reason: `agent result unreadable${read.stderrLine ? `: ${read.stderrLine}` : ''}` },
-        snapshot: {}, workflow: undefined,
-      };
-    }
+    if (row.command === 'AGENT' || row.command === 'PHASE') return judgeAgentRun(row, cancelled, this.gates.failure);
     if (row.command === 'REVIEW') {
       const costSpentUsd = await this.deps.executor.readPlanCost(row);
       if (cancelled) {
@@ -621,7 +617,12 @@ export class JobRun {
     let verdict = judged.verdict;
     let result = { branch: row.resultBranch, sha: row.resultSha };
     let wipPush: string | undefined;
-    if (row.command === 'PLAN' && verdict.state === 'COMPLETED' && row.resultSha === null) {
+    let report = judged.snapshot;
+    if (row.command === 'PHASE' && verdict.state === 'COMPLETED') {
+      const phase = await finishPhase({ row, executor: this.deps.executor, journal: this.deps.journal, gates: this.gates, isCancelled: () => this.cancelRequested(), isHalted: () => this.halted });
+      if (phase === null) return;
+      ({ verdict, result, snapshot: report = report } = phase);
+    } else if (row.command === 'PLAN' && verdict.state === 'COMPLETED' && row.resultSha === null) {
       // The same probe prepare got: a cancel or halt during the push's first-token wait must not hold the repo mutex
       // for tokenWaitMs. A cancelled push is CANCELLED (the verdict planVerdict itself gives), not FAILED.
       const pushed = await this.deps.executor.finishPlan(row, { isCancelled: () => this.cancelRequested() || this.halted });
@@ -697,10 +698,10 @@ export class JobRun {
       await this.cleanup();
       return;
     }
-    const snapshot: SnapshotEventPayload = {
-      ...judged.snapshot, ...(result.branch ? { resultBranch: result.branch } : {}), ...(result.sha ? { resultSha: result.sha } : {}),
+    const snapshot: SnapshotEventPayload = fitPhaseSnapshot({
+      ...report, ...(result.branch ? { resultBranch: result.branch } : {}), ...(result.sha ? { resultSha: result.sha } : {}),
       ...(wipPush ? { wipPush } : {}),
-    };
+    });
     if (Object.keys(snapshot).length > 0) this.events.snapshot(snapshot);
     this.events.transition(verdict.state, terminalReason(verdict, outcome));
     await this.cleanup();
@@ -800,7 +801,7 @@ export class JobRun {
         await killIfOurs(this.deps.executor, row, this.deps.log);
         // BUG-4: when the run never spawned (pid is null), a stale `.nax-pids` from a previous attempt at this
         // jobDir would still be inside `since = createdAt`, so reap could SIGKILL someone else's pid. Skip it.
-        if (row.pid !== null) await this.reapQuietly(row);
+        if (row.pid !== null) await this.reapQuietly(row).then(() => this.gates.sweep(row));
       }
       // Plan D327: no bundle follows a runner error, so whatever nax wrote must reach the server now.
       if (this.events.currentState() === 'RUNNING') {

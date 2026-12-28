@@ -4,6 +4,11 @@ import type { JobLogSources } from '../logs/types';
 import type { JobRow } from '../journal/types';
 import type { FixOutcome } from '../verdict/fix-result';
 import type { PlanCheck } from '../verdict/plan-verdict';
+import type { GateStepStart } from './phase-job/gate-step';
+import type { GateExit } from './phase-job/gates';
+import type { LeftoverOutcome } from './phase-job/leftover-processes';
+import type { PhasePush, PhasePushStops } from './phase-job/phase-push';
+import type { PhaseReport } from './phase-job/phase-result';
 import type { StatusView } from '../verdict/status-view';
 import type { WorkflowResult } from '../verdict/workflow-result';
 import type { WatcherSink } from '../watcher/watcher';
@@ -36,6 +41,8 @@ export interface PushProgressOptions {
 export interface SpawnHandle {
   readonly pid: number;
   readonly pgid: number;
+  /** The exit code, for the daemon that started the process; only the gate step reads it. */
+  readonly exited?: Promise<number>;
 }
 
 export interface WatchOptions {
@@ -75,6 +82,19 @@ export interface JobExecutor {
   spawn(job: JobRow, options?: SpawnOptions): Promise<SpawnHandle>;
   /** US-009: starts FIX's second nax process with its own output files and current brokered token. */
   spawnFixStep(job: JobRow, options?: SpawnOptions): Promise<SpawnHandle>;
+  /** Missions §4 step 4: ends what the job left in its process group or working inside the clone. */
+  endLeftovers(job: JobRow): Promise<LeftoverOutcome>;
+  /** True when the gate step was started: its stdout file exists. */
+  hasGateStep(job: JobRow): Promise<boolean>;
+  gateStartedAt(job: JobRow): Promise<number | null>;
+  /** Commits what the agent left, judges the protected paths, and starts `nax gates run` unless one was changed. */
+  spawnGateStep(job: JobRow, options?: SpawnOptions): Promise<GateStepStart>;
+  /** How the gate process ended, kept for the phase result; the first record stays. */
+  recordGateExit(job: JobRow, exit: GateExit): Promise<void>;
+  /** Missions: the result of a phase whose agent completed, from the job folder and the runner's mirror. */
+  readPhaseReport(job: JobRow): Promise<PhaseReport>;
+  /** Missions §4 step 7: asks for the token that can push, pushes the judged commit, and drops the token. */
+  pushPhase(job: JobRow, stops?: PhasePushStops): Promise<PhasePush>;
   isAlive(pid: number): boolean;
   processIdentity(job: JobRow): Promise<'ours' | 'other' | 'unknown'>;
   matchesProcess(job: JobRow): Promise<boolean>;

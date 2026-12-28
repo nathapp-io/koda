@@ -10,7 +10,7 @@ import type { FleetJobKind } from '../../common/enums';
  * never carry one (the designer's call, 2026-11-10): a thread turn is not a nax run of its own, and a
  * config job edits configuration instead of running nax.
  */
-const RULE_OVERRIDE_COMMANDS: readonly FleetJobKind[] = ['RUN', 'PLAN', 'REVIEW', 'FIX', 'AGENT'];
+const RULE_OVERRIDE_COMMANDS: readonly FleetJobKind[] = ['RUN', 'PLAN', 'REVIEW', 'FIX', 'AGENT', 'PHASE'];
 
 /** The commands a repo's rule override travels with; placement reads the override for these only. */
 export function carriesRuleOverride(command: FleetJobKind): boolean {
@@ -55,6 +55,9 @@ export function buildAssignPayload(
   const isAgent = job.command === 'AGENT';
   if (isAgent && !job.agentInput) throw new Error('invalid agent input');
   const agentInput = job.agentInput;
+  // Missions: a PHASE job likewise carries only the `phase` block its mission wrote.
+  const isPhase = job.command === 'PHASE';
+  if (isPhase && !job.phaseInput) throw new Error('invalid phase input');
   return {
     jobId: job.id,
     command: job.command,
@@ -82,6 +85,7 @@ export function buildAssignPayload(
     } : {}),
     ...(thread ? { thread } : {}),
     ...(isAgent ? { agent: { ...agentInput } } : {}),
+    ...(isPhase ? { phase: { ...job.phaseInput, protectedPaths: [...job.phaseInput.protectedPaths] } } : {}),
     // US-008 (#370): the repo's rule override, read when the job was assigned. Only a nax job carries
     // one, and only when the repo has an override at all.
     ...(ruleOverride !== null && ruleOverride !== undefined && carriesRuleOverride(job.command)

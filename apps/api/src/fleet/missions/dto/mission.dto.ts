@@ -1,0 +1,146 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  ArrayMaxSize, IsArray, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min,
+} from 'class-validator';
+import type { MissionItem, MissionRecord, MissionState, PhaseOutcome, PhaseRecord } from '../domain/mission.domain';
+import { ANSWER_MAX_CHARS, MISSION_MAX_PHASES, MISSION_PHASE_MINUTES, PLAN_PATH_MAX_CHARS } from '../mission-input';
+import { PROTECTED_EXTRA_MAX_ENTRIES, PROTECTED_PATTERN_MAX_CHARS } from '../protected-paths';
+
+export class CreateMissionDto {
+  @ApiProperty({ maxLength: 64 })
+  @IsString() @IsNotEmpty() @MaxLength(64)
+  repoId!: string;
+
+  @ApiProperty({ pattern: '^[a-z0-9][a-z0-9-]{0,47}$', description: 'The mission builds the branch mission/<name>' })
+  @IsString() @IsNotEmpty() @MaxLength(48)
+  name!: string;
+
+  @ApiProperty({ maxLength: PLAN_PATH_MAX_CHARS, description: 'A file of the default branch' })
+  @IsString() @IsNotEmpty() @MaxLength(PLAN_PATH_MAX_CHARS)
+  planPath!: string;
+
+  @ApiProperty({ description: 'The model of the phases; native agents only' })
+  @IsString() @IsNotEmpty() @MaxLength(200)
+  model!: string;
+
+  @ApiProperty({ description: 'USD, at most 1000 with four decimal places' })
+  @IsNumber()
+  costCapUsd!: number;
+
+  @ApiPropertyOptional({ minimum: MISSION_MAX_PHASES.min, maximum: MISSION_MAX_PHASES.max, default: MISSION_MAX_PHASES.default })
+  @IsOptional() @IsInt() @Min(MISSION_MAX_PHASES.min) @Max(MISSION_MAX_PHASES.max)
+  maxPhases?: number;
+
+  @ApiPropertyOptional({ minimum: MISSION_PHASE_MINUTES.min, maximum: MISSION_PHASE_MINUTES.max, default: MISSION_PHASE_MINUTES.default })
+  @IsOptional() @IsInt() @Min(MISSION_PHASE_MINUTES.min) @Max(MISSION_PHASE_MINUTES.max)
+  minutesPerPhase?: number;
+
+  @ApiPropertyOptional({
+    type: [String], maxItems: PROTECTED_EXTRA_MAX_ENTRIES,
+    description: 'Patterns a phase may not change, added to the default list',
+  })
+  @IsOptional() @IsArray() @ArrayMaxSize(PROTECTED_EXTRA_MAX_ENTRIES)
+  @IsString({ each: true }) @MaxLength(PROTECTED_PATTERN_MAX_CHARS, { each: true })
+  protectedPaths?: string[];
+}
+
+export class AnswerMissionItemDto {
+  @ApiProperty({ maxLength: ANSWER_MAX_CHARS })
+  @IsString() @IsNotEmpty() @MaxLength(ANSWER_MAX_CHARS)
+  answer!: string;
+}
+
+export class MissionCreatorDto {
+  @ApiProperty({ enum: ['USER', 'AGENT'] }) declare type: 'USER' | 'AGENT';
+  @ApiProperty() declare id: string;
+}
+
+export class MissionPhaseDto {
+  @ApiProperty() declare id: string;
+  @ApiProperty() declare number: number;
+  @ApiProperty() declare attempt: number;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare jobId: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, enum: ['green', 'red', 'protected_paths', 'failed'] })
+  declare outcome: PhaseOutcome | null;
+  @ApiPropertyOptional({ type: String, nullable: true, enum: ['done', 'blocked', 'plan_complete'] })
+  declare status: PhaseRecord['status'];
+  @ApiPropertyOptional({ type: String, nullable: true }) declare summary: string | null;
+  @ApiProperty({ type: [String] }) declare unverified: string[];
+  @ApiProperty() declare progressed: boolean;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare headSha: string | null;
+
+  static from(record: PhaseRecord): MissionPhaseDto {
+    const { missionId: _missionId, givenItemIds: _givenItemIds, ...fields } = record;
+    return Object.assign(new MissionPhaseDto(), fields);
+  }
+}
+
+export class MissionItemDto {
+  @ApiProperty() declare id: string;
+  @ApiProperty() declare phaseId: string;
+  @ApiProperty({ enum: ['question', 'needs_person'] }) declare kind: MissionItem['kind'];
+  @ApiProperty() declare text: string;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare answer: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare answeredById: string | null;
+  @ApiPropertyOptional({ type: Number, nullable: true }) declare deliveredPhase: number | null;
+
+  static from(record: MissionItem): MissionItemDto {
+    const { missionId: _missionId, ...fields } = record;
+    return Object.assign(new MissionItemDto(), fields);
+  }
+}
+
+export class MissionDto {
+  @ApiProperty() declare id: string;
+  @ApiProperty() declare projectId: string;
+  @ApiProperty() declare repoId: string;
+  @ApiProperty() declare name: string;
+  @ApiProperty() declare branch: string;
+  @ApiProperty() declare planPath: string;
+  @ApiProperty() declare model: string;
+  @ApiProperty({ type: String, description: 'Decimal as string' }) declare costCapUsd: string;
+  @ApiProperty({ type: String, description: 'Decimal as string' }) declare spentUsd: string;
+  @ApiProperty() declare maxPhases: number;
+  @ApiProperty() declare minutesPerPhase: number;
+  @ApiProperty({ type: [String] }) declare protectedPaths: string[];
+  @ApiProperty({ enum: ['PENDING', 'RUNNING', 'PAUSED', 'STOPPED', 'COMPLETED'] }) declare state: MissionState;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare stopReason: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare stopDetail: string | null;
+  @ApiProperty({ type: MissionCreatorDto }) declare createdBy: MissionCreatorDto;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare approvalRequestId: string | null;
+
+  static from(record: MissionRecord): MissionDto {
+    return Object.assign(new MissionDto(), missionFields(record));
+  }
+}
+
+export class MissionDetailDto extends MissionDto {
+  @ApiProperty({ type: () => [MissionPhaseDto] }) declare phases: MissionPhaseDto[];
+  @ApiProperty({ type: () => [MissionItemDto] }) declare items: MissionItemDto[];
+
+  static of(detail: { mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[] }): MissionDetailDto {
+    return Object.assign(new MissionDetailDto(), missionFields(detail.mission), {
+      phases: detail.phases.map((phase) => MissionPhaseDto.from(phase)),
+      items: detail.items.map((item) => MissionItemDto.from(item)),
+    });
+  }
+}
+
+export class MissionPageDto {
+  @ApiProperty({ type: () => [MissionDto] }) declare records: MissionDto[];
+  @ApiProperty() declare total: number;
+  @ApiProperty() declare current: number;
+  @ApiProperty() declare size: number;
+  @ApiProperty() declare hasNext: boolean;
+  @ApiProperty() declare hasPrev: boolean;
+}
+
+function missionFields(record: MissionRecord) {
+  const { phaseTimeoutSec, createdByType, createdById, protectedPaths, ...fields } = record;
+  return {
+    ...fields,
+    protectedPaths: [...protectedPaths],
+    minutesPerPhase: phaseTimeoutSec / 60,
+    createdBy: { type: createdByType, id: createdById },
+  };
+}

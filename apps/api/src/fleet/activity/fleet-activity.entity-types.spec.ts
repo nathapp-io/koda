@@ -13,8 +13,8 @@ describe('fleet activity entity types', () => {
     'runner', 'enrollment', 'repo', 'job', 'budget', 'schedule', 'approval', 'ingest', 'analytics',
   ];
 
-  it('US-001 AC-12/14: keeps every existing entity type in order, then appends provider_credential, flow and secret', () => {
-    expect(FLEET_ENTITY_TYPES).toEqual([...PRE_EXISTING, 'provider_credential', 'flow', 'secret']);
+  it('US-001 AC-12/14: keeps every existing entity type in order, then appends provider_credential, flow, secret and mission', () => {
+    expect(FLEET_ENTITY_TYPES).toEqual([...PRE_EXISTING, 'provider_credential', 'flow', 'secret', 'mission']);
   });
 
   it('AC-15: record stores each pre-existing entity type exactly as named', async () => {

@@ -45,13 +45,14 @@ export function requeueJobTool(fleetJobs: FleetJobsService, knowledge: Knowledge
     /**
      * 2b2-D4/D5: the text the user approves — the job, the state it is in now and its cost cap — the whole text
      * masked. The job is read through `get`, so one of another project is `not_found` and never previewed; a THREAD
-     * job is refused before the state check, so it answers `command` in any state; a state the server cannot move to
+     * or PHASE job is refused before the state check, so it answers `command` in any state; a state the server cannot move to
      * QUEUED is refused as `state`. The repository is named `owner/name` when it still resolves and by the job's own
      * `repoId` when it does not.
      */
     async preview(ctx: ToolContext, input: RequeueJobInput): Promise<string> {
       const job = await fleetJobs.get(ctx.projectId, input.jobId, ctx.actor.id);
       if (isThreadKind(job.command)) throw new ToolInputError('command', `a ${job.command} job cannot be requeued with this tool`);
+      if (job.command === 'PHASE') throw new ToolInputError('command', 'a PHASE job cannot be requeued; its mission starts the next attempt');
       if (!canTransition(job.state, 'QUEUED', 'server')) {
         throw new ToolInputError('state', `the job is ${job.state}; only a ${orList(REQUEUEABLE)} job can be requeued`);
       }

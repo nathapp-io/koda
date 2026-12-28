@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { readSocketToken } from './socket-token';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { ProviderKeyGrant } from '@nathapp/fleet-protocol';
 import { isNaxSandboxed } from '../../test/helpers/test-environment';
 import { within } from '../../test/helpers/deadline';
@@ -463,6 +463,21 @@ describe.skipIf(isNaxSandboxed())('CredentialBroker provider-key socket (US-008)
       expect(w.cache.state('j1', 1, 'openrouter', Date.now()), 'the release must drop the cached grant').toEqual({ kind: 'pending' });
       expect(w.cache.requests(), 'the release must leave nothing queued').toEqual([]);
     } finally {
+      await w.broker.closeAll();
+    }
+  });
+
+  test('a release that cannot close the socket fails, with the grants already dropped', async () => {
+    const w = await socketWorld();
+    let folder: string | undefined;
+    try {
+      const path = await within(w.broker.serveProviderKeys(w.row), 'the provider-key socket listen');
+      folder = dirname(path);
+      await chmod(folder, 0o500);
+      await expect(within(w.broker.releaseProviderKeys(w.row), 'the provider-key release')).rejects.toThrow();
+      expect(w.cache.requests()).toEqual([]);
+    } finally {
+      if (folder !== undefined) await chmod(folder, 0o700);
       await w.broker.closeAll();
     }
   });

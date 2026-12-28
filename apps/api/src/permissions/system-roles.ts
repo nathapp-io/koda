@@ -87,6 +87,10 @@ export const SYSTEM_ROLES: readonly RoleSeed[] = [
       'fleet.flow.start',
       'fleet.thread.preapprove',
       'fleet.flow.answer',
+      'fleet.mission.create',
+      'fleet.mission.start',
+      'fleet.mission.steer',
+      'fleet.mission.answer',
       // Schedule edits stay owner-or-admin (P1d ruling): a developer administers only its own
       // schedules; `project-admin` holds the any-row keys through `*`.
       'fleet.schedule.read',

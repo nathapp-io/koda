@@ -265,4 +265,46 @@ describe('GitTokenBroker job purposes', () => {
       expect(credentials.resolve).toHaveBeenLastCalledWith(gitlab, 'read');
     });
   });
+
+  describe('push purpose (missions)', () => {
+    const read = { jobId: 'j1', leaseEpoch: 1, repo, purpose: 'read' as const };
+    const push = { jobId: 'j1', leaseEpoch: 1, repo, purpose: 'push' as const };
+    const mintPushToken = vi.fn();
+
+    beforeEach(() => {
+      mintPushToken.mockReset();
+      mintPushToken.mockResolvedValue({ token: 'push-value', expiresAt: minted.expiresAt });
+      Object.assign(github, { mintPushToken });
+    });
+
+    it('mints a push token and never the wider installation token', async () => {
+      await expect(broker.mint(push, NOW)).resolves.toMatchObject({ ok: true, token: { token: 'push-value' } });
+      expect(mintPushToken).toHaveBeenCalledExactlyOnceWith(repo.githubInstallationId, repo.name);
+      expect(github.mintInstallationToken).not.toHaveBeenCalled();
+    });
+
+    it('a cached read token never answers a push', async () => {
+      await broker.mint(read, NOW);
+      await expect(broker.mint(push, NOW)).resolves.toMatchObject({ token: { token: 'push-value' } });
+      await expect(broker.mint(read, NOW)).resolves.toMatchObject({ token: { token: 'readonly' } });
+      expect(mintPushToken).toHaveBeenCalledTimes(1);
+      expect(github.mintReadOnlyToken).toHaveBeenCalledTimes(1);
+    });
+
+    it('a cached push token never answers a read, or a purpose-less write', async () => {
+      await broker.mint(push, NOW);
+      await expect(broker.mint(read, NOW)).resolves.toMatchObject({ token: { token: 'readonly' } });
+      await expect(broker.mint({ jobId: 'j1', leaseEpoch: 1, repo }, NOW)).resolves.toMatchObject({ token: { token: 'minted' } });
+      await expect(broker.mint(push, NOW)).resolves.toMatchObject({ token: { token: 'push-value' } });
+      expect(mintPushToken).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses push on GitLab without reading a stored credential, and keeps read', async () => {
+      await expect(broker.mint({ ...push, repo: gitlab }, NOW)).resolves.toEqual({ ok: false, error: { jobId: 'j1', reason: 'push_not_supported' } });
+      expect(credentials.resolve).not.toHaveBeenCalled();
+      expect(credentials.call).not.toHaveBeenCalled();
+      await expect(broker.mint({ ...read, repo: gitlab }, NOW)).resolves.toMatchObject({ ok: true });
+      expect(credentials.resolve).toHaveBeenCalledExactlyOnceWith(gitlab, 'read');
+    });
+  });
 });

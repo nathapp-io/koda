@@ -81,6 +81,7 @@ export interface IFleetConfig {
   flowMergePollMs: number;
   flowPrWaitMs: number;
   flowReviewAgent: string;
+  missionTickMs: number;
 }
 
 export class FleetConfigSchema {
@@ -130,6 +131,7 @@ export class FleetConfigSchema {
   @IsOptional() @IsString() FLEET_FLOW_MERGE_POLL_MS: string;
   @IsOptional() @IsString() FLEET_FLOW_PR_WAIT_MS: string;
   @IsOptional() @IsString() FLEET_FLOW_REVIEW_AGENT: string;
+  @IsOptional() @IsString() FLEET_MISSION_TICK_MS: string;
 }
 
 const int = (key: string, fallback: number): number => Number.parseInt(process.env[key] ?? String(fallback), 10);
@@ -212,6 +214,7 @@ export const fleetConfig = registerAs(FLEET_CFG, (): IFleetConfig => {
     flowMergePollMs: Number(process.env['FLEET_FLOW_MERGE_POLL_MS'] ?? 120_000),
     flowPrWaitMs: Number(process.env['FLEET_FLOW_PR_WAIT_MS'] ?? 1_800_000),
     flowReviewAgent: process.env['FLEET_FLOW_REVIEW_AGENT'] ?? 'explore',
+    missionTickMs: Number(process.env['FLEET_MISSION_TICK_MS'] ?? 5_000),
   };
 });
 

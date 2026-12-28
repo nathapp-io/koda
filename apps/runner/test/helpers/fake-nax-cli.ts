@@ -27,6 +27,8 @@ export interface NaxAnswers {
   botFix?: NaxResult;
   /** fleet-agent-job US-007: result for `agents run --help` (default: unknown command). */
   agentsRun?: NaxResult;
+  /** Missions: result for `gates run --help` (default: unknown command). */
+  gatesRun?: NaxResult;
   explore?: NaxResult;
   missingAgent?: NaxResult;
   /** Keyed by the `--profile` value as passed (a chain keeps its commas; no flag is `default`, which answers DEFAULT_CONFIG unless set). */
@@ -70,6 +72,7 @@ export class FakeNaxCli implements NaxCli {
     if (args[0] === 'bot' && args[1] === 'review' && args[2] === '--help') return a.botReview ?? naxError('UNKNOWN_COMMAND');
     if (args[0] === 'bot' && args[1] === 'fix' && args[2] === '--help') return a.botFix ?? naxError('UNKNOWN_COMMAND');
     if (args[0] === 'agents' && args[1] === 'run' && args[2] === '--help') return a.agentsRun ?? naxError('UNKNOWN_COMMAND');
+    if (args[0] === 'gates' && args[1] === 'run' && args[2] === '--help') return a.gatesRun ?? naxError('UNKNOWN_COMMAND');
     if (args.join(' ') === 'agents run explore --json' && a.explore) return a.explore;
     if (args.join(' ') === 'agents run koda-probe-missing --json' && a.missingAgent) return a.missingAgent;
     if (command === 'config') {

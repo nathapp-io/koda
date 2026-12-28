@@ -1,6 +1,7 @@
 import type { AssignPayload } from '@nathapp/fleet-protocol';
 import { PathError, assertFeature, assertRelativePath } from '../paths/safe-segment';
 import { jobProfileName } from './job-profile';
+import { PHASE_AGENT } from './phase-job/phase-agent';
 
 /** Same rule as the server's profile names (apps/api/src/fleet/common/capabilities.ts PROFILE_NAME_RE). */
 export const PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -53,6 +54,17 @@ export function buildNaxArgv(naxCommand: readonly string[], assign: AssignPayloa
       '--timeout', String(agent.timeoutSec ?? AGENT_DEFAULT_TIMEOUT_SEC),
     ];
   }
+  // Missions: a PHASE is koda's own agent on the task file, with the mission's model and time limit, and like AGENT it
+  // has no --max-cost.
+  if (assign.command === 'PHASE') {
+    const phase = assign.phase;
+    if (phase === undefined) throw new Error('phase required for PHASE');
+    if (opts.agentTaskPath === undefined) throw new Error('agent task file required for PHASE');
+    return [
+      ...naxCommand, 'agents', 'run', PHASE_AGENT, '--task-file', opts.agentTaskPath, '--json', '--profile', chain,
+      '--model', phase.model, '--timeout', String(phase.timeoutSec),
+    ];
+  }
   if (!COST_RE.test(assign.maxCostUsd)) throw new PathError('invalid maxCostUsd');
   // flow-handoff US-007: a handoff RUN publishes the record the flow took over instead of running the PRD's stories
   // again. nax's `--publish-only` reads the restored record and pushes the PR under koda's own forge identity.
@@ -83,13 +95,13 @@ export interface SpawnNaxOptions {
  * Detached: its own session and process group on macOS and Linux, so it survives a daemon restart; output goes to
  * files (a pipe would die with the daemon). pgid equals pid for a new session leader.
  */
-export function spawnNax(argv: readonly string[], options: SpawnNaxOptions): { pid: number; pgid: number } {
+export function spawnNax(argv: readonly string[], options: SpawnNaxOptions): { pid: number; pgid: number; exited: Promise<number> } {
   const proc = Bun.spawn([...argv], {
     cwd: options.cwd, env: options.env, stdin: 'ignore', detached: true,
     stdout: Bun.file(options.stdoutPath), stderr: Bun.file(options.stderrPath),
   });
   proc.unref();
-  return { pid: proc.pid, pgid: proc.pid };
+  return { pid: proc.pid, pgid: proc.pid, exited: proc.exited };
 }
 
 export function isProcessAlive(pid: number, kill: (pid: number, signal: 0) => void = process.kill): boolean {

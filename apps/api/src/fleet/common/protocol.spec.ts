@@ -9,11 +9,13 @@ import {
   HANDOFF_RECORD_MAX_BYTES as PACKAGE_HANDOFF_RECORD_MAX_BYTES,
   HANDOFF_RUN_ID_RE as PACKAGE_HANDOFF_RUN_ID_RE,
   isStorableRecordText as PACKAGE_IS_STORABLE_RECORD_TEXT,
+  PHASE_RESULT_LIMITS,
 } from '@nathapp/fleet-protocol';
 import type { FleetCommandTypeName, FleetJobKindName, FleetJobStateName } from '@nathapp/fleet-protocol';
 import { APPROVAL_TEXT_MAX_BYTES, DEFAULT_APPROVAL_TIMEOUT_SEC, SUPPORTED_FLEET_PROTOCOL_VERSIONS, isSupportedProtocolVersion } from './protocol';
 import { FleetCommandType, FleetJobKind, FleetJobState } from '../../common/enums';
 import { AGENT_RESULT_LIMITS as API_AGENT_RESULT_LIMITS } from './agent-jobs';
+import { PHASE_RESULT_LIMITS as API_PHASE_RESULT_LIMITS } from './phase-jobs';
 import { isStorableRecordText } from './handoff-record';
 import {
   HANDOFF_MAX_RUNS,
@@ -37,6 +39,11 @@ describe('fleet protocol', () => {
     const expected = { budgetBytes: 12_288, maxOutputBytes: 8_192, maxDeniedAsks: 10, maxAskChars: 500, maxToolChars: 128, maxModelChars: 200 };
     expect(AGENT_RESULT_LIMITS).toEqual(expected);
     expect(API_AGENT_RESULT_LIMITS).toEqual(AGENT_RESULT_LIMITS);
+  });
+
+  it('pins the API phase result limits to the protocol package', () => {
+    expect(API_PHASE_RESULT_LIMITS).toEqual(PHASE_RESULT_LIMITS);
+    expect(PHASE_RESULT_LIMITS).toEqual(expect.objectContaining({ maxViolations: 50, maxDiffBytes: 16_384 }));
   });
 
   it('supports the package protocol version', () => {
@@ -100,7 +107,7 @@ describe('API enums match the protocol unions', () => {
     QUEUED: true, ASSIGNED: true, RUNNING: true, UPLOADING: true, COMPLETED: true,
     FAILED: true, ESCALATED: true, CRASHED: true, CANCELLED: true,
   };
-  const kinds: Record<FleetJobKindName, true> = { RUN: true, PLAN: true, CONFIG_EDIT: true, CONFIG_DRIFT: true, THREAD: true, REVIEW: true, FIX: true, AGENT: true };
+  const kinds: Record<FleetJobKindName, true> = { RUN: true, PLAN: true, CONFIG_EDIT: true, CONFIG_DRIFT: true, THREAD: true, REVIEW: true, FIX: true, AGENT: true, PHASE: true };
   const commands: Record<FleetCommandTypeName, true> = {
     ASSIGN: true, CANCEL: true, READOPT: true, ABANDON: true, APPROVAL_ANSWER: true,
     THREAD_INPUT: true, THREAD_ANSWER: true, THREAD_STOP_TURN: true, THREAD_CLOSE: true, THREAD_PUBLISH: true,

@@ -17,6 +17,7 @@ import type { ThreadVariableScope } from '../common/thread-variables';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
 import { readPublishMockSource } from '../mocks/publish-mock-source.query';
 import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
+import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { prNumberOfReviewFeature, reviewFeature } from '../common/review-jobs';
 import { prNumberFor } from '../sync/pr-attribution.service';
 import { bookkeeping } from '../../action-context/audit-coverage';
@@ -25,10 +26,11 @@ import { requestOutcomeNote } from '../assistant/requests/request-outcome-note';
 import { THREAD_QUEUED_INPUT_LIMIT } from '../threads/thread-send-rules';
 import { handoffRecordOf } from '../common/handoff-record';
 import type { ConfigJobResult } from '../common/config-jobs';
+import { parsePhaseResult, phaseInputOf } from '../common/phase-jobs';
 import type { FlowStep } from '../flows/flow-steps';
 import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
-  ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
+  ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, DuplicatePhaseJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
   FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobPrAttempt, JobRuleOverrideSummary, NewFleetJob,
   ThreadAssignSource, PublishMockSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCandidate, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
@@ -133,6 +135,8 @@ const toJob = (r: JobRow): FleetJobRecord => ({
   // US-003: both agent columns are unconstrained JSON, so they are mapped through their shape guards.
   agentInput: agentInputOf(r.agentInput),
   agentResult: agentResultOf(r.agentResult),
+  phaseInput: phaseInputOf(r.phaseInput),
+  phaseResult: parsePhaseResult(r.phaseResult),
   // US-003: the handoff record is unconstrained JSON too, so it is mapped through its shape guard.
   handoff: handoffRecordOf(r.handoff),
   // US-008: the summary of the rule override this job was assigned, through its own shape guard.
@@ -341,7 +345,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
   }
 
   async createJob(data: NewFleetJob): Promise<FleetJobRecord> {
-    const { reviewDecisions, prRulings, agentInput, handoff, ...rest } = data;
+    const { reviewDecisions, prRulings, agentInput, phaseInput, handoff, ...rest } = data;
     try {
       // US-002: a job with no requester type in its input was requested by a user (every caller before agents could dispatch).
       return toJob(await this.db.fleetJob.create({
@@ -349,6 +353,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
           ...rest, requestedByType: data.requestedByType ?? 'USER', maxCostUsd: new Prisma.Decimal(data.maxCostUsd),
           // US-003: an absent agent input is SQL null, so a non-AGENT job keeps the column empty (as it does for its result).
           agentInput: agentInput == null ? Prisma.DbNull : (agentInput as unknown as Prisma.InputJsonValue),
+          phaseInput: phaseInput == null ? Prisma.DbNull : (phaseInput as unknown as Prisma.InputJsonValue),
           // US-003: a handoff RUN job's record; a job without one keeps the column empty.
           handoff: handoff == null ? Prisma.DbNull : (handoff as unknown as Prisma.InputJsonValue),
           ...(prRulings !== undefined ? { prRulings: prRulings === null ? Prisma.DbNull : (prRulings as unknown as Prisma.InputJsonValue) } : {}),
@@ -356,8 +361,10 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
         },
       }));
     } catch (error) {
-      // The unique constraints a new row can hit are the active (repoId, feature) index and, for a scheduled job, the
-      // one-QUEUED-job-per-schedule index (S1b §3.1); both mean an active job already exists.
+      // A new row can hit three unique constraints. `missionPhaseId` means the phase already has its job. The active
+      // (repoId, feature) index and, for a scheduled job, the one-QUEUED-job-per-schedule index (S1b §3.1) both mean
+      // an active job already exists.
+      if (isUniqueViolation(error, 'missionPhaseId')) throw new DuplicatePhaseJobError();
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new DuplicateActiveJobError();
       // A dispatch raced the delete of its repo (FK on FleetRepo) or, for a scheduled job, of its schedule (FK on
       // JobSchedule). Both answer 404; the schedule ticker treats it as a vanished template (plan D199).
@@ -381,6 +388,10 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     const rows = await this.db.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "Project" WHERE "id" = ${projectId} AND "deletedAt" IS NULL FOR SHARE`;
     return rows.length > 0;
+  }
+
+  async hasPhaseJob(missionPhaseId: string): Promise<boolean> {
+    return (await this.db.fleetJob.count({ where: { missionPhaseId } })) > 0;
   }
 
   async findActiveJobId(repoId: string, feature: string): Promise<string | null> {
@@ -494,7 +505,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
   }
 
   async update(id: string, patch: FleetJobPatch): Promise<FleetJobRecord> {
-    const { bumpEpoch, maxCostUsd, costSpentUsd, costCarriedUsd, progress, stories, postRun, workflow, configResult, fixReady, prRulings, agentResult, ...rest } = patch;
+    const { bumpEpoch, maxCostUsd, costSpentUsd, costCarriedUsd, progress, stories, postRun, workflow, configResult, fixReady, prRulings, agentResult, phaseResult, ...rest } = patch;
     const data: Prisma.FleetJobUpdateInput = {
       ...rest,
       ...(maxCostUsd !== undefined ? { maxCostUsd: new Prisma.Decimal(maxCostUsd) } : {}),
@@ -509,6 +520,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       ...(fixReady !== undefined ? { fixReady: fixReady === null ? Prisma.DbNull : (fixReady as unknown as Prisma.InputJsonValue) } : {}),
       // US-003: the mirror's result; `null` clears the column (SQL null) on requeue rather than storing JSON null.
       ...(agentResult !== undefined ? { agentResult: agentResult === null ? Prisma.DbNull : (agentResult as unknown as Prisma.InputJsonValue) } : {}),
+      ...(phaseResult !== undefined ? { phaseResult: phaseResult === null ? Prisma.DbNull : (phaseResult as unknown as Prisma.InputJsonValue) } : {}),
       ...(bumpEpoch ? { leaseEpoch: { increment: 1 } } : {}),
     };
     try {
@@ -567,6 +579,14 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
   async findFlowLiveJobs(flowId: string): Promise<FleetJobRecord[]> {
     const rows = await this.db.fleetJob.findMany({
       where: { flowId, state: { in: [FleetJobState.QUEUED, FleetJobState.ASSIGNED, FleetJobState.RUNNING] } },
+      orderBy: { id: 'asc' },
+    });
+    return rows.map(toJob);
+  }
+
+  async findMissionLiveJobs(missionId: string): Promise<FleetJobRecord[]> {
+    const rows = await this.db.fleetJob.findMany({
+      where: { missionId, state: { in: [FleetJobState.QUEUED, FleetJobState.ASSIGNED, FleetJobState.RUNNING] } },
       orderBy: { id: 'asc' },
     });
     return rows.map(toJob);

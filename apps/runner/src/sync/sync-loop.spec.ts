@@ -1081,7 +1081,11 @@ describe('the isolated capability probe (US-003)', () => {
     const running = f.loop.run();
     try {
       await waitFor(() => f.ex.calls.includes('cleanup:jA'));
-      await waitFor(() => f.requests.some((r) => r.commandAcks.some((a) => a.commandId === 'aA')));
+      // And one request after it: the last one is checked below.
+      await waitFor(() => {
+        const sent = f.requests.findIndex((r) => r.commandAcks.some((a) => a.commandId === 'aA'));
+        return sent !== -1 && f.requests.length > sent + 1;
+      });
     } finally {
       f.loop.stop();
       await running;

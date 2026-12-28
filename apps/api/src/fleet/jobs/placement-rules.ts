@@ -12,7 +12,7 @@ import type { FleetJobRecord, FleetRepoRef } from './domain/fleet-job.domain';
 export type MisfitReason =
   | 'disabled' | 'offline' | 'budget_paused' | 'labels' | 'executor' | 'protocol' | 'provider_missing'
   | 'provider_unavailable' | 'sandbox' | 'interaction' | 'tools' | 'approvals_relay' | 'busy_repo' | 'capacity'
-  | 'config_jobs' | 'bot_review' | 'bot_fix' | 'bot_rulings' | 'agents_run' | 'builtin_explore' | 'job_variables' | 'trust_domain' | 'thread_capacity' | 'thread_backend' | 'thread_modes' | 'thread_worktrees' | 'threads_disabled' | 'thread_images' | 'thread_write' | 'project_threads' | 'workspace_threads';
+  | 'config_jobs' | 'bot_review' | 'bot_fix' | 'bot_rulings' | 'agents_run' | 'builtin_explore' | 'missions' | 'job_variables' | 'trust_domain' | 'thread_capacity' | 'thread_backend' | 'thread_modes' | 'thread_worktrees' | 'threads_disabled' | 'thread_images' | 'thread_write' | 'project_threads' | 'workspace_threads';
 
 // budget_paused is not permanent either: it clears on resume or month rollover (S1b §2.3).
 // provider_unavailable is not permanent: a later probe may fix it, so the job queues and a
@@ -144,6 +144,8 @@ function capabilityMisfit(job: PlacementJob, caps: RunnerCapabilities): MisfitRe
     if (caps.agentsRun !== true) return 'agents_run';
     if (job.needsBuiltinExplore && caps.builtinExplore !== true) return 'builtin_explore';
   }
+  // Missions: only a runner that reports them can run a phase. Recoverable, like agents_run.
+  if (job.command === 'PHASE' && caps.missions !== true) return 'missions';
   return variableMisfit(job, caps, hostingMisfit(job, caps));
 }
 

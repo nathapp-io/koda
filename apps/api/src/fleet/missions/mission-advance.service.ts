@@ -1,0 +1,324 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
+import { bookkeeping } from '../../action-context/audit-coverage';
+import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { Prisma } from '../../generated/prisma/client';
+import { PermissionService } from '../../permissions/permission.service';
+import { FleetActivityService } from '../activity/fleet-activity.service';
+import { BudgetPausedException } from '../budgets/budget.exceptions';
+import {
+  DuplicatePhaseJobError, FLEET_JOB_REPOSITORY, type FleetJobRecord, type IFleetJobRepository,
+} from '../jobs/domain/fleet-job.domain';
+import { FleetJobsService } from '../jobs/fleet-jobs.service';
+import { isTerminal } from '../jobs/job-state';
+import { SYSTEM_ACTOR } from '../jobs/job-transitions.service';
+import {
+  MISSION_REPOSITORY, type IMissionRepository, type MissionRecord, type MissionState, type MissionStop,
+  type NewMissionItem, type OrphanedMissionJob, type PhaseRecord, type PhaseResult,
+} from './domain/mission.domain';
+import { nextStep } from './mission-rules';
+import { phaseEnding } from './phase-ending';
+import { agentLine } from './phase-report';
+import { composePhaseTask } from './phase-task';
+
+/** A claimed phase without a job this long was left behind by its pass. */
+const CLAIM_LOST_AFTER_MS = 60_000;
+/** The right to propose the mission; the approver's right to start it was checked at the approval. */
+const CREATOR_KEY = 'fleet.mission.create';
+const DETAIL_MAX_CHARS = 2_000;
+const CREATOR_LOST: MissionStop = { reason: 'creator_lost_access', detail: 'mission creator lost access' };
+/** A claimed phase that no job will ever run. */
+const NEVER_RAN: PhaseResult = {
+  outcome: 'failed', status: null, summary: null, unverified: [], progressed: false, headSha: null,
+};
+
+const capReached = (mission: MissionRecord): boolean => Number(mission.spentUsd) >= Number(mission.costCapUsd);
+
+function budgetRefusal(error: BudgetPausedException): string {
+  const { args } = error.getResponse() as { args?: { policyId?: string; scope?: string } };
+  return `refused by budget rule ${args?.policyId ?? 'unknown'} (${args?.scope ?? 'unknown scope'})`;
+}
+
+/** `waiting`: a phase is claimed and was tried less than a minute ago. */
+export type AdvanceOutcome = 'done' | 'waiting';
+
+/**
+ * Turns finished phase jobs into finished phases and starts the next one. Every decision that writes holds the
+ * mission's row lock; no lock is held during a dispatch.
+ */
+@Injectable()
+export class MissionAdvanceService {
+  constructor(
+    @Inject(MISSION_REPOSITORY) private readonly missions: IMissionRepository,
+    @Inject(FLEET_JOB_REPOSITORY) private readonly jobRows: Pick<IFleetJobRepository, 'findById'>,
+    private readonly jobs: FleetJobsService,
+    private readonly permissions: PermissionService,
+    private readonly audit: AuditRecorder,
+    private readonly activity: FleetActivityService,
+    @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+  ) {}
+
+  async advance(missionId: string, now: Date): Promise<AdvanceOutcome> {
+    if (!(await this.txManager.run(() => this.lockRefreshed(missionId)))) return 'done';
+    const open = (await this.missions.phases(missionId)).at(-1);
+    if (open && open.outcome === null) {
+      const jobId = open.jobId ?? await this.missions.phaseJobId(open.id);
+      if (jobId === null) return this.recoverClaim(missionId, open, now);
+      if (open.jobId === null) await this.record(missionId, open.id, jobId, now);
+      const job = await this.jobRows.findById(jobId);
+      if (!job || !isTerminal(job.state)) return 'done';
+      await this.settle(missionId, open.id, job);
+    }
+    const claimed = await this.claimNext(missionId);
+    if (claimed) await this.dispatch(claimed.mission, claimed.phase, now);
+    return 'done';
+  }
+
+  async stopFailedMission(missionId: string, detail: string, now: Date): Promise<boolean> {
+    const stopped = await this.txManager.run(async () => {
+      const mission = await this.missions.lockById(missionId);
+      if (!mission || (mission.state !== 'RUNNING' && mission.state !== 'PAUSED')) return null;
+      await this.end(mission, 'STOPPED', { reason: 'engine_failed', detail: agentLine(detail, DETAIL_MAX_CHARS) || 'internal error' });
+      return this.jobs.cancelForMissionStop(missionId, SYSTEM_ACTOR, now);
+    });
+    if (stopped) this.jobs.publishCancellation(stopped);
+    return stopped !== null;
+  }
+
+  /** A pending mission whose request closed without approval frees its repository. */
+  async stopUnapproved(missionId: string): Promise<void> {
+    await this.txManager.run(async () => {
+      const mission = await this.missions.lockById(missionId);
+      if (!mission || mission.state !== 'PENDING' || !(await this.missions.askClosedWithoutApproval(missionId))) return;
+      await this.end(mission, 'STOPPED', { reason: 'approval_rejected' });
+    });
+  }
+
+  /** Ends a live job whose mission has stopped, and links it to its phase so that its end is still judged. */
+  async cancelOrphanedJob(job: OrphanedMissionJob, now: Date): Promise<void> {
+    const cancellation = await this.txManager.run(async () => {
+      if ((await this.missions.lockById(job.missionId))?.state !== 'STOPPED') return null;
+      const phase = (await this.missions.phases(job.missionId)).find((candidate) => candidate.id === job.missionPhaseId);
+      if (phase && phase.jobId === null) await this.missions.setPhaseJob(phase.id, job.id);
+      const result = await this.jobs.cancelForMissionStop(job.missionId, SYSTEM_ACTOR, now);
+      await this.audit.record({
+        key: 'system.mission.advance', resourceType: 'fleet-job', resourceId: job.id, projectId: job.projectId,
+        summary: `cancelled a job left by stopped mission ${job.missionId}`,
+      });
+      return result;
+    });
+    if (cancellation) this.jobs.publishCancellation(cancellation);
+  }
+
+  /**
+   * A claim without a job: its pass died, or its dispatch failed. Once it is a minute old, a running mission tries it
+   * again and a stopped one closes it.
+   */
+  private async recoverClaim(missionId: string, phase: PhaseRecord, now: Date): Promise<AdvanceOutcome> {
+    const lostBefore = new Date(now.getTime() - CLAIM_LOST_AFTER_MS);
+    if (!(await this.missions.phaseClaimedBefore(phase.id, lostBefore))) return 'waiting';
+    const mission = await this.txManager.run(async () => {
+      const current = await this.lockRefreshed(missionId);
+      // Read again under the lock: another process may have taken this try.
+      if (!current || !(await this.missions.phaseClaimedBefore(phase.id, lostBefore))) return null;
+      if (await this.missions.phaseJobId(phase.id) !== null) return null;
+      if (current.state === 'STOPPED') {
+        await this.closeUnrun(current, phase);
+        return null;
+      }
+      if (current.state !== 'RUNNING') return null;
+      if (capReached(current)) {
+        await this.end(current, 'STOPPED', { reason: 'budget' });
+        return null;
+      }
+      if (!(await this.creatorMayRun(current))) {
+        await this.end(current, 'STOPPED', CREATOR_LOST);
+        return null;
+      }
+      await bookkeeping('fleet.mission-bookkeeping', () => this.missions.renewClaim(phase.id, now));
+      return current;
+    });
+    if (mission) await this.dispatch(mission, phase, now);
+    return 'done';
+  }
+
+  private async closeUnrun(mission: MissionRecord, phase: PhaseRecord): Promise<void> {
+    if (!(await this.missions.finishPhase(phase.id, NEVER_RAN))) return;
+    await this.note(mission, `phase ${phase.number} never ran`, 'mission.phase_finished', {
+      phase: phase.number, attempt: phase.attempt, outcome: NEVER_RAN.outcome,
+    });
+  }
+
+  /** The next step under the mission's lock: an end of the mission is written here, a phase is claimed here. */
+  private claimNext(missionId: string): Promise<{ mission: MissionRecord; phase: PhaseRecord } | null> {
+    return this.txManager.run(async () => {
+      const mission = await this.lockRefreshed(missionId);
+      if (!mission || mission.state !== 'RUNNING') return null;
+      const phases = await this.missions.phases(missionId);
+      const openQuestions = (await this.missions.items(missionId))
+        .filter((item) => item.kind === 'question' && item.answer === null).length;
+      const step = nextStep(mission, phases, openQuestions);
+      if (step.do === 'wait') return null;
+      if (step.do !== 'phase') {
+        if (step.do === 'complete') await this.end(mission, 'COMPLETED', { reason: 'plan_complete' });
+        else await this.end(mission, step.do === 'pause' ? 'PAUSED' : 'STOPPED', { reason: step.reason });
+        return null;
+      }
+      if (!(await this.creatorMayRun(mission))) {
+        await this.end(mission, 'STOPPED', CREATOR_LOST);
+        return null;
+      }
+      const phase = await this.missions.claimPhase(missionId, step.number, step.attempt);
+      if (!phase) return null;
+      await this.note(mission, `phase ${phase.number} attempt ${phase.attempt} claimed`, 'mission.phase_claimed', {
+        phase: phase.number, attempt: phase.attempt,
+      });
+      return { mission, phase };
+    });
+  }
+
+  private async dispatch(mission: MissionRecord, phase: PhaseRecord, now: Date): Promise<void> {
+    const { task, itemIds } = await this.taskFor(mission, phase);
+    const remaining = new Prisma.Decimal(mission.costCapUsd).minus(mission.spentUsd).toNumber();
+    let jobId: string;
+    try {
+      const result = await this.jobs.dispatch(mission.createdById, mission.projectId, {
+        repoId: mission.repoId, command: 'PHASE', feature: `mission-${mission.name}`, maxCostUsd: remaining,
+      }, {
+        auditKey: 'system.mission.advance',
+        // In the job's own transaction, so the items recorded are those of the job that exists.
+        fence: () => bookkeeping('fleet.mission-bookkeeping', () => this.missions.setGivenItems(phase.id, itemIds)),
+        phase: {
+          missionId: mission.id, phaseId: phase.id,
+          input: {
+            branch: mission.branch, missionName: mission.name, number: phase.number, task, model: mission.model,
+            timeoutSec: mission.phaseTimeoutSec, protectedPaths: [...mission.protectedPaths],
+          },
+        },
+      });
+      jobId = result.job.id;
+    } catch (error) {
+      if (error instanceof BudgetPausedException) {
+        await this.pauseForBudget(mission.id, error);
+        return;
+      }
+      if (!(error instanceof DuplicatePhaseJobError)) throw error;
+      const existing = await this.missions.phaseJobId(phase.id);
+      if (existing === null) throw error;
+      jobId = existing;
+    }
+    await this.record(mission.id, phase.id, jobId, now);
+  }
+
+  /** The claimed phase stays, and is dispatched after a resume. */
+  private async pauseForBudget(missionId: string, error: BudgetPausedException): Promise<void> {
+    await this.txManager.run(async () => {
+      const mission = await this.missions.lockById(missionId);
+      if (mission?.state === 'RUNNING') await this.end(mission, 'PAUSED', { reason: null, detail: budgetRefusal(error) });
+    });
+  }
+
+  private async taskFor(mission: MissionRecord, phase: PhaseRecord): Promise<{ task: string; itemIds: string[] }> {
+    const previous = (await this.missions.phases(mission.id))
+      .filter((candidate) => candidate.outcome !== null && candidate.outcome !== 'failed').at(-1) ?? null;
+    const judged = previous?.jobId ? (await this.jobRows.findById(previous.jobId))?.phaseResult ?? null : null;
+    const answered = await this.missions.undeliveredAnswers(mission.id);
+    const { task, omitted } = composePhaseTask({
+      name: mission.name, number: phase.number, planPath: mission.planPath, previous,
+      previousGates: judged?.gates ?? [], previousViolations: judged?.violations ?? [],
+      answers: answered.map((item) => ({ question: item.text, answer: item.answer ?? '' })),
+      protectedPaths: mission.protectedPaths,
+    });
+    return { task, itemIds: answered.slice(omitted).map((item) => item.id) };
+  }
+
+  /**
+   * Stores the job of a phase. The mission is read again: a stop that landed during the dispatch did not see this job,
+   * so it is cancelled here. A pause lets it run.
+   */
+  private async record(missionId: string, phaseId: string, jobId: string, now: Date): Promise<void> {
+    const cancellation = await this.txManager.run(async () => {
+      const mission = await this.missions.lockById(missionId);
+      if (!mission) return null;
+      await this.missions.setPhaseJob(phaseId, jobId);
+      await this.audit.record({
+        key: 'system.mission.advance', resourceType: 'mission', resourceId: missionId, projectId: mission.projectId,
+        summary: `mission phase job ${jobId}`,
+      });
+      return mission.state === 'STOPPED' ? this.jobs.cancelForMissionStop(missionId, SYSTEM_ACTOR, now) : null;
+    });
+    if (cancellation) this.jobs.publishCancellation(cancellation);
+  }
+
+  /** Finishes a phase once, with its items and delivered answers, in one transaction. */
+  private async settle(missionId: string, phaseId: string, job: FleetJobRecord): Promise<void> {
+    await this.txManager.run(async () => {
+      const mission = await this.lockRefreshed(missionId);
+      const phase = (await this.missions.phases(missionId)).find((candidate) => candidate.id === phaseId);
+      if (!mission || !phase || phase.outcome !== null) return;
+      const { result, items, effect } = phaseEnding(phase, job);
+      if (!(await this.missions.finishPhase(phase.id, result))) return;
+      await this.addNewItems(missionId, items);
+      // An answer is delivered when the work of a phase that was given it was pushed.
+      const pushed = result.outcome === 'green' || result.outcome === 'red';
+      if (pushed && phase.givenItemIds.length > 0) await this.missions.markDelivered(phase.givenItemIds, phase.number);
+      await this.note(mission, `phase ${phase.number} ${result.outcome}`, 'mission.phase_finished', {
+        phase: phase.number, attempt: phase.attempt, outcome: result.outcome, jobId: job.id,
+      });
+      if (effect?.kind === 'gates_unavailable' && (mission.state === 'RUNNING' || mission.state === 'PAUSED')) {
+        await this.end(mission, 'STOPPED', { reason: 'gates_unavailable', detail: effect.detail });
+      }
+      if (effect?.kind === 'pause' && mission.state === 'RUNNING') await this.end(mission, 'PAUSED');
+    });
+  }
+
+  /** A question that is already open, from an earlier attempt for one, is not asked twice. */
+  private async addNewItems(missionId: string, items: readonly NewMissionItem[]): Promise<void> {
+    if (items.length === 0) return;
+    const open = new Set((await this.missions.items(missionId))
+      .filter((item) => item.kind === 'question' && item.answer === null)
+      .map((item) => item.text));
+    const fresh = items.filter((item) => {
+      if (item.kind !== 'question') return true;
+      if (open.has(item.text)) return false;
+      open.add(item.text);
+      return true;
+    });
+    if (fresh.length > 0) await this.missions.addItems(fresh);
+  }
+
+  /** The mission under its lock, its spend brought up to what its jobs have cost by now (a late ingest raises one). */
+  private async lockRefreshed(missionId: string): Promise<MissionRecord | null> {
+    const mission = await this.missions.lockById(missionId);
+    if (!mission) return null;
+    const spentUsd = await this.missions.sumCost(missionId);
+    if (spentUsd === mission.spentUsd) return mission;
+    await bookkeeping('fleet.mission-bookkeeping', () => this.missions.setSpent(missionId, spentUsd));
+    return { ...mission, spentUsd };
+  }
+
+  private async creatorMayRun(mission: MissionRecord): Promise<boolean> {
+    const access = await this.missions.creatorAccess(mission);
+    const keys = await this.permissions.effectiveKeys(
+      { type: mission.createdByType, id: mission.createdById }, { projectId: mission.projectId },
+    );
+    return access.exists && !access.disabled && keys.has(CREATOR_KEY);
+  }
+
+  /** Moves a locked mission out of its state, with its audit and activity entries. */
+  private async end(mission: MissionRecord, to: MissionState, stop?: MissionStop): Promise<void> {
+    if (!(await this.missions.setState(mission.id, [mission.state], to, stop))) return;
+    const verb = to.toLowerCase();
+    await this.note(mission, `mission ${verb}`, `mission.${verb}`, { state: to, ...(stop ? { stopReason: stop.reason } : {}) });
+  }
+
+  private async note(mission: MissionRecord, summary: string, action: string, payload: Record<string, unknown>): Promise<void> {
+    await this.audit.record({
+      key: 'system.mission.advance', resourceType: 'mission', resourceId: mission.id, projectId: mission.projectId, summary,
+    });
+    await this.activity.record({
+      actorType: 'SYSTEM', actorId: 'mission', action, entityType: 'mission', entityId: mission.id,
+      projectId: mission.projectId, payload: { missionId: mission.id, ...payload },
+    });
+  }
+}

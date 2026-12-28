@@ -201,10 +201,17 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.flow.start': 'project',
   'fleet.flow.stop': 'project',
   'fleet.flow.answer': 'project',
+  // missions: the keys of a mission, scoped as the flow keys are.
+  'fleet.mission.read': 'project',
+  'fleet.mission.create': 'project',
+  'fleet.mission.start': 'project',
+  'fleet.mission.steer': 'project',
+  'fleet.mission.answer': 'project',
   'fleet.thread.preapprove': 'project',
   'system.flow.respec': 'any',
   'system.flow.advance': 'any',
   'system.flow.ticket': 'any',
+  'system.mission.advance': 'any',
   'system.thread-pr-review.dispatch': 'any',
   // pr-commands-and-review-fixes US-004: the comment-command acceptance seam's system key.
   'system.pr-command.dispatch': 'any',
@@ -309,6 +316,7 @@ function expectedRisk(key: string): CatalogRisk {
     ['fleet.job.dispatch', 'fleet.job.config.edit', 'fleet.schedule.create', 'user.update'].includes(key)
   ) return 'high';
   if (key === 'fleet.flow.start') return 'critical';
+  if (key === 'fleet.mission.start') return 'critical';
   if (ROLE_GRANT_KEYS.has(key) || key.startsWith('role.') || key.startsWith('approval.policy.')) return 'critical';
   const last = key.slice(key.lastIndexOf('.') + 1);
   if (last === 'read' || READ_ACTION_KEYS.has(key)) return 'low';
@@ -855,7 +863,7 @@ describe('catalog approval metadata', () => {
       .map((entry) => entry.key);
 
     expect(new Set(elsewhere)).toEqual(
-      new Set([...ROLE_GRANT_KEYS, 'fleet.flow.start', 'fleet.thread.preapprove']),
+      new Set([...ROLE_GRANT_KEYS, 'fleet.flow.start', 'fleet.mission.start', 'fleet.thread.preapprove']),
     );
   });
 

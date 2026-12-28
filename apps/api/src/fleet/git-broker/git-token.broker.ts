@@ -12,9 +12,10 @@ export type MintResult = { ok: true; token: GitToken } | { ok: false; error: Git
 
 /**
  * US-005: a mint's purpose. `review` and `fix` are the PR-job credentials; `read` is the AGENT job's read-only
- * default-repository credential, which is cached under its own key so it can never answer a write request.
+ * default-repository credential, which is cached under its own key so it can never answer a write request. `push` is a
+ * PHASE job's write credential, asked for after its code has stopped running; a PHASE job otherwise uses `read`.
  */
-export type GitTokenPurpose = 'review' | 'fix' | 'read';
+export type GitTokenPurpose = 'review' | 'fix' | 'read' | 'push';
 
 /** The broker's request shape; `readOnly` (the PROJECT per-repository grant) is not a purpose. */
 export interface MintRequest {
@@ -32,7 +33,7 @@ export interface MintRequest {
  */
 const cacheKey = (req: Pick<MintRequest, 'jobId' | 'leaseEpoch' | 'repo' | 'purpose'>, readOnly: boolean): string => {
   const scope = `${req.jobId}:${req.leaseEpoch}`;
-  if (req.purpose === 'review' || req.purpose === 'read') return `${scope}:${req.purpose}`;
+  if (req.purpose === 'review' || req.purpose === 'read' || req.purpose === 'push') return `${scope}:${req.purpose}`;
   // A THREAD job can write several repositories. Never reuse one repository's write token for another.
   return readOnly ? `${scope}:ro:${req.repo.id}` : `${scope}:write:${req.repo.id}`;
 };
@@ -157,6 +158,13 @@ export class GitTokenBroker {
         const { token, expiresAt } = await this.github.mintReadOnlyToken(repo.githubInstallationId, repo.name);
         return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString() };
       }
+      // Missions: contents write and metadata read. This token CAN merge a pull request: GitHub lists
+      // `PUT /repos/{owner}/{repo}/pulls/{n}/merge` under contents write. That is why the runner asks for it only
+      // after all code of the repository has ended.
+      if (purpose === 'push') {
+        const { token, expiresAt } = await this.github.mintPushToken(repo.githubInstallationId, repo.name);
+        return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString() };
+      }
       // A repo-level, audited override (fixAllowUnprotected) skips the protection check for FIX only.
       if (purpose === 'fix' && fixNeedsProtectedBranch(repo)) {
         const allowed = await githubBranchAllowsFix(this.github, { ...repo, githubInstallationId: repo.githubInstallationId });
@@ -167,6 +175,8 @@ export class GitTokenBroker {
         : await this.github.mintInstallationToken(repo.githubInstallationId, repo.name);
       return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString(), ...(readOnly ? { repoId: repo.id } : {}) };
     }
+    // Missions are GitHub only for now: refused before the stored write credential is read.
+    if (purpose === 'push') throw new RepoCheckException('push_not_supported');
     const write = purpose !== 'read' && !readOnly;
     if (purpose === 'fix' && fixNeedsProtectedBranch(repo)) {
       // GitLab reports whether this token's own user can push, incorporating inherited and wildcard rules.

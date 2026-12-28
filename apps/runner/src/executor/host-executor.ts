@@ -30,6 +30,12 @@ import { hostsOf, planMasks, writeMasks, type MaskOverlay } from './masked-varia
 import { prepareConfigCheckout } from './config-job/checkout';
 import { configBranchName } from './config-job/commit-push';
 import { runConfigJob } from './config-job/config-job';
+import { GATE_STEP_FILES, gateStartedAt, hasGateStep, recordGateExit, startGateStep, type GateStepStart } from './phase-job/gate-step';
+import { isGateCommand, type GateExit } from './phase-job/gates';
+import { PhaseStepError } from './phase-job/phase-step-error';
+import { PUSH_ATTEMPTED_FILE, pushJudgedPhase, type JudgedCommits, type PhasePush, type PhasePushStops } from './phase-job/phase-push';
+import { readPhaseReport, type PhaseReport } from './phase-job/phase-result';
+import { endLeftovers, type LeftoverOutcome } from './phase-job/leftover-processes';
 import { AGENT_TASK_FILE, removeAgentTask, writeAgentTask } from './agent-job/agent-task-file';
 import { prepareCheckout } from './checkout';
 import { reasonFromError, type Git } from './git';
@@ -39,6 +45,12 @@ import { deleteJobProfile, jobProfileName, projectNameFor, readProfileAllowWrite
 import { composeNaxEnv } from './nax-env';
 import { buildFixArgv, buildNaxArgv, isProcessAlive, signalGroup, spawnNax, type SpawnNaxOptions } from './nax-process';
 import { PS_PROCESS_INFO, reapNaxPids, type ProcessInfo } from './pid-registry';
+import { writePhaseAgent } from './phase-job/phase-agent';
+import { phaseCloneDir, phaseTrashDir, removePhaseClone } from './phase-job/phase-clone';
+import { phaseMirrorDir } from './phase-job/phase-mirror';
+import { readRemoteSettings, type RemoteSettings } from './phase-job/phase-remote';
+import { preparePhaseWork } from './phase-job/phase-start';
+import { PHASE_STATE_FILE, readPhaseState } from './phase-job/phase-state';
 import { commitAndPushPlan, stashPlanOutputs } from './plan-commit';
 import { repoProfilesRefusal } from './profile-guard';
 import { releaseProviderSocket, serveProviderSocket } from './provider-socket';
@@ -81,16 +93,21 @@ export interface HostExecutorDeps {
    * leaves it unset, so `ensureClone` refuses such a URL before any git call and the clone refuses the file transport.
    */
   readonly allowLocalCloneUrls?: boolean;
+  /** Where the mirrors of PHASE jobs live, in the runner's home. The daemon sets it; without it no phase runs. */
+  readonly phaseMirrorRoot?: string;
+  /** The jobs live in the journal, whose phase clones stay. Absent: only the job's own clone is removed. */
+  readonly liveJobIds?: () => ReadonlySet<string>;
 }
 
 // D53: a new attempt (including a requeue, which is a new lease epoch over the same job dir, D77) starts from none of these.
 // US-008: `forge-token` is a token file an older runner left here; no attempt starts with it.
-// fleet-agent-job US-008: `agent-task.md` is an AGENT job's task; a retry writes its own.
-const ATTEMPT_FILES = ['nax-out', 'nax.stdout', 'nax.stderr', 'fix.stdout', 'fix.stderr', 'pre-plan', 'plan-out', 'plan-out.tmp', 'plan-logs', 'plan-logs.tmp', 'bundle.tar.gz', 'bundle.list', 'bundle-manifest.json', 'workflow', LEGACY_TOKEN_FILE, REVIEW_DECISIONS_FILE, REVIEW_RULINGS_FILE, AGENT_TASK_FILE];
+// fleet-agent-job US-008: `agent-task.md` is an AGENT or PHASE job's task; a retry writes its own.
+const ATTEMPT_FILES = ['nax-out', 'nax.stdout', 'nax.stderr', 'fix.stdout', 'fix.stderr', 'pre-plan', 'plan-out', 'plan-out.tmp', 'plan-logs', 'plan-logs.tmp', 'bundle.tar.gz', 'bundle.list', 'bundle-manifest.json', 'workflow', LEGACY_TOKEN_FILE, REVIEW_DECISIONS_FILE, REVIEW_RULINGS_FILE, AGENT_TASK_FILE, PHASE_STATE_FILE, PUSH_ATTEMPTED_FILE, ...GATE_STEP_FILES];
 interface VariablesForStart {
   readonly variables: Readonly<Record<string, string>>;
   readonly masked: readonly MaskedVariable[];
 }
+const attemptOf = (job: JobRow): string => `${job.jobId}:${job.leaseEpoch}`;
 const NO_VARIABLES: VariablesForStart = { variables: {}, masked: [] };
 const CANCELLED = { ok: false, reason: 'cancelled', cancelled: true } as const satisfies PrepareOutcome;
 /** The entries held already, as written and in their order, then each of the others once. */
@@ -112,6 +129,11 @@ async function moveAside(from: string, to: string): Promise<void> {
 
 /** Design §2, run on the machine that owns the checkout. Every step is idempotent, so a resumed job may repeat it. */
 export class HostExecutor implements JobExecutor {
+  /** The commits this daemon judged, by job attempt: what a phase's push is held to. */
+  private readonly judged = new Map<string, JudgedCommits>();
+  /** By job attempt, read before the agent ran: the gates are host code and can write the user's git config. */
+  private readonly remoteSettings = new Map<string, RemoteSettings>();
+
   constructor(private readonly deps: HostExecutorDeps) {}
 
   /** Unset means `ps` (PS_PROCESS_INFO); a spec injects its own lookups and never spawns `ps`. */
@@ -122,11 +144,13 @@ export class HostExecutor implements JobExecutor {
   private dirs(job: JobRow): { repoDir: string; jobDir: string; outDir: string } {
     const { workspaceRoot } = this.deps.config;
     const jobDir = assertInside(join(workspaceRoot, '.jobs'), job.jobDir);
-    return { repoDir: repoDirFor(workspaceRoot, job.assign.repo.owner, job.assign.repo.name), jobDir, outDir: join(jobDir, 'nax-out') };
+    // A PHASE has a clone of its own, and never touches the shared one.
+    const repoDir = job.command === 'PHASE' ? phaseCloneDir(workspaceRoot, job.jobId) : repoDirFor(workspaceRoot, job.assign.repo.owner, job.assign.repo.name);
+    return { repoDir, jobDir, outDir: join(jobDir, 'nax-out') };
   }
 
-  /** Design §2 steps 1-2, shared by nax jobs and config jobs (D480): attempt files wiped, credentials, clone, clean. */
-  private async prepareWorkspace(job: JobRow, cancelled: () => boolean): Promise<{ ok: true; repoDir: string; jobDir: string; outDir: string } | { ok: false; reason: string; cancelled?: true }> {
+  /** A new attempt: no files of an earlier one, and the job's git credentials. */
+  private async startAttempt(job: JobRow, cancelled: () => boolean): Promise<{ ok: true; repoDir: string; jobDir: string; outDir: string; helper: string | null } | { ok: false; reason: string; cancelled?: true }> {
     const { repoDir, jobDir, outDir } = this.dirs(job);
     if (cancelled()) return CANCELLED;
     await Promise.all(ATTEMPT_FILES.map((name) => rm(join(jobDir, name), { recursive: true, force: true })));
@@ -135,23 +159,33 @@ export class HostExecutor implements JobExecutor {
     await this.deps.credentials.forgeTokens?.removeAttempts(job);
     const acquired = await this.deps.credentials.acquire(job, { wait: true, isCancelled: cancelled });
     if (!acquired.ok) return acquired.cancelled ? CANCELLED : { ok: false, reason: acquired.reason };
-    const { helper } = acquired.credentials;
+    return { ok: true, repoDir, jobDir, outDir, helper: acquired.credentials.helper };
+  }
+
+  /** Design §2 steps 1-2, shared by nax jobs and config jobs (D480): the shared clone, cleaned. */
+  private async prepareWorkspace(job: JobRow, cancelled: () => boolean): Promise<{ ok: true; repoDir: string; jobDir: string; outDir: string; helper: string | null } | { ok: false; reason: string; cancelled?: true }> {
+    const attempt = await this.startAttempt(job, cancelled);
+    if (!attempt.ok) return attempt;
+    const { repoDir, helper } = attempt;
     const local = { allowLocalCloneUrls: this.deps.allowLocalCloneUrls === true };
     await ensureClone(this.deps.git, { repoDir, cloneUrl: job.assign.repo.cloneUrl, identity: job.assign.gitIdentity, credentialHelper: helper, ...local });
     if (cancelled()) return CANCELLED;
     await cleanWorkspace(this.deps.git, repoDir, helper, local);
     if (cancelled()) return CANCELLED;
-    return { ok: true, repoDir, jobDir, outDir };
+    return attempt;
   }
 
   async prepare(job: JobRow, options: PrepareOptions = {}): Promise<PrepareOutcome> {
     const cancelled = (): boolean => options.isCancelled?.() === true;   // D66: polled at every step boundary
     try {
-      const workspace = await this.prepareWorkspace(job, cancelled);
+      const { assign } = job;
+      const phase = assign.command === 'PHASE';
+      const workspace = phase ? await this.startAttempt(job, cancelled) : await this.prepareWorkspace(job, cancelled);
       if (!workspace.ok) return workspace;
       const { repoDir, jobDir, outDir } = workspace;
-      const { assign } = job;
-      const checkout = await prepareCheckout({ git: this.deps.git, repoDir, assign });
+      const checkout = phase
+        ? await this.checkoutPhase(job, jobDir, workspace.helper)
+        : await prepareCheckout({ git: this.deps.git, repoDir, assign });
       if (!checkout.ok) return { ok: false, reason: checkout.reason };
       // flow-handoff US-007: the record of the chat run the flow took over lives in a git-excluded folder, so it
       // travels with the assignment and is restored into the checkout before nax starts. The restore replaces the
@@ -179,17 +213,59 @@ export class HostExecutor implements JobExecutor {
       // deep-merges after the repo config, so this key wins whatever the repo's own `workflow.publish` says.
       const publishPr = assign.command === 'RUN' && assign.handoff !== undefined;
       const forceSandbox = requiresSandbox(assign.command);
+      const claudeCode = assign.command === 'PHASE' ? false as const : undefined;
       const privatePaths = await this.deps.privatePaths();
       const denyRead = withPrivatePaths(verdict.denyRead ?? [], privatePaths);
       const written = verdict.allowWrite ?? [];   // judged whole by the rules check below
       const allowWrite = writesBesideClone(written);   // what the profile holds, and nax uses
-      await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), { denyRead, allowWrite, relay, botCostLimitUsd, modelAliases, context: ruleContext, publishPr, sandbox: forceSandbox });
+      await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), { denyRead, allowWrite, relay, botCostLimitUsd, modelAliases, context: ruleContext, publishPr, claudeCode, sandbox: forceSandbox });
       const unapplied = await this.unappliedRules(job, repoDir, { denyRead: privatePaths, sandbox: forceSandbox, guard: this.writeGuard(privatePaths), written }, cancelled);
       if (cancelled()) return CANCELLED;
       return unapplied === null ? { ok: true, branch: checkout.branch } : { ok: false, reason: unapplied };
     } catch (error) {
       return { ok: false, reason: reasonFromError(error) };
     }
+  }
+
+  private async checkoutPhase(job: JobRow, jobDir: string, credentialHelper: string | null): Promise<{ ok: true; branch: string } | { ok: false; reason: string }> {
+    const work = await preparePhaseWork({
+      git: this.deps.git, assign: job.assign, workspaceRoot: this.deps.config.workspaceRoot, jobDir, mirrorDir: this.mirrorDirOf(job), credentialHelper,
+      allowLocalCloneUrls: this.deps.allowLocalCloneUrls === true, liveJobIds: this.deps.liveJobIds?.(),
+      warn: (message) => this.deps.log.warn(message, { jobId: job.jobId }),
+    });
+    if (work.ok) await this.keepRemoteSettings(job);
+    return work;
+  }
+
+  /** Once per attempt and daemon: a later daemon, whose memory is empty, reads them anew. */
+  private async keepRemoteSettings(job: JobRow): Promise<void> {
+    if (this.remoteSettings.has(attemptOf(job))) return;
+    const settings = await readRemoteSettings({ git: this.deps.git, mirrorDir: this.mirrorDirOf(job), cloneUrl: job.assign.repo.cloneUrl });
+    this.remoteSettings.set(attemptOf(job), settings);
+  }
+
+  private mirrorDirOf(job: JobRow): string {
+    const root = this.deps.phaseMirrorRoot;
+    if (root === undefined) throw new Error('phase mirror not configured');
+    return phaseMirrorDir(root, job.assign.repo);
+  }
+
+  /** The task a PHASE agent starts on, with the merge it has to finish first. */
+  private async phaseTask(job: JobRow, jobDir: string): Promise<string> {
+    const state = await readPhaseState(jobDir);
+    const phase = job.assign.phase;
+    if (state === null || phase === undefined) throw new Error('phase state not readable');
+    if (!state.mergeConflict) return phase.task;
+    return `First merge \`origin/${job.assign.repo.defaultBranch}\` into this branch and resolve the conflicts.\n\n${phase.task}`;
+  }
+
+  /** The task text of the two `nax agents run` jobs, or undefined for every other. A PHASE's agent file goes with it. */
+  private async agentTaskOf(job: JobRow, jobDir: string): Promise<string | undefined> {
+    if (job.command === 'AGENT') return job.assign.agent?.task;
+    if (job.command !== 'PHASE') return undefined;
+    const task = await this.phaseTask(job, jobDir);
+    await writePhaseAgent(this.deps.config.naxHome);
+    return task;
   }
 
   async prepareConfigJob(job: JobRow, options: PrepareOptions = {}): Promise<PrepareOutcome> {
@@ -225,12 +301,12 @@ export class HostExecutor implements JobExecutor {
   async spawn(job: JobRow, spawnOptions: SpawnOptions = {}): Promise<SpawnHandle> {
     const { repoDir, jobDir } = this.dirs(job);
     // Asked before anything is written or started. PLAN, REVIEW and FIX's review step get none.
-    const { variables, masked } = job.command === 'RUN' || job.command === 'AGENT' ? await this.jobVariables(job, spawnOptions) : NO_VARIABLES;
+    const { variables, masked } = job.command === 'RUN' || job.command === 'AGENT' || job.command === 'PHASE' ? await this.jobVariables(job, spawnOptions) : NO_VARIABLES;
     const masks = await this.decideMasks(job, repoDir, masked, spawnOptions);
-    // fleet-agent-job US-008: an AGENT job's task goes on a 0600 file, never in argv (it is up to 16 KiB and would be
+    // fleet-agent-job US-008: an AGENT or PHASE job's task goes on a 0600 file, never in argv (it is up to 16 KiB and would be
     // visible in the process list). A write that fails rejects the spawn before anything is started or written.
-    const agent = job.command === 'AGENT' ? job.assign.agent : undefined;
-    const agentTaskPath = agent === undefined ? undefined : await writeAgentTask(jobDir, agent.task);
+    const task = await this.agentTaskOf(job, jobDir);
+    const agentTaskPath = task === undefined ? undefined : await writeAgentTask(jobDir, task);
     const reviewJob = job.command === 'REVIEW' || job.command === 'FIX';
     const decisions = reviewJob ? job.assign.review?.decisions : undefined;
     const decisionsPath = decisions !== undefined && decisions.length > 0 ? await writeReviewDecisions(jobDir, decisions) : undefined;
@@ -440,6 +516,61 @@ export class HostExecutor implements JobExecutor {
     return { NAX_FORGE_IDENTITY: 'login-only', NAX_FORGE_LOGIN: job.assign.gitIdentity.name };
   }
 
+  endLeftovers(job: JobRow): Promise<LeftoverOutcome> {
+    return endLeftovers({ repoDir: this.dirs(job).repoDir, pgid: job.pgid, selfPid: process.pid });
+  }
+
+  hasGateStep(job: JobRow): Promise<boolean> {
+    return hasGateStep(this.dirs(job).jobDir);
+  }
+
+  gateStartedAt(job: JobRow): Promise<number | null> {
+    return gateStartedAt(this.dirs(job).jobDir);
+  }
+
+  recordGateExit(job: JobRow, exit: GateExit): Promise<void> {
+    return recordGateExit(this.dirs(job).jobDir, exit);
+  }
+
+  /** The gates get the job's environment without its variables; its provider-key socket is closed first. */
+  async spawnGateStep(job: JobRow, { isCancelled }: SpawnOptions = {}): Promise<GateStepStart> {
+    const { repoDir, jobDir } = this.dirs(job);
+    await this.closeProviderKeys(job);
+    const acquired = await this.deps.credentials.acquire(job, { wait: false });
+    const binDir = acquired.ok ? acquired.credentials.binDir : null;
+    const inherited = process.env['PATH'] ?? '';
+    const env = composeNaxEnv({}, { NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome, PATH: binDir ? `${binDir}${delimiter}${inherited}` : inherited });
+    await this.keepRemoteSettings(job);   // for a daemon started while the agent ran
+    return startGateStep({
+      git: this.deps.git, repoDir, jobDir, mirrorDir: this.mirrorDirOf(job), assign: job.assign, naxCommand: this.deps.config.naxCommand, env,
+      spawn: (argv, options) => this.startNax(argv, options), nowMs: this.deps.nowMs, isCancelled,
+      onJudged: (commits) => { this.judged.set(attemptOf(job), commits); },
+    });
+  }
+
+  /** The gates are the repository's code, on the host: the agent's provider keys must be out of reach by then. */
+  private async closeProviderKeys(job: JobRow): Promise<void> {
+    try {
+      await this.deps.credentials.releaseProviderKeys?.(job);
+    } catch (error) {
+      this.deps.log.warn('provider-key socket could not be released', { jobId: job.jobId, error: errorMessage(error) });
+      throw new PhaseStepError('provider socket: still open');
+    }
+  }
+
+  async readPhaseReport(job: JobRow): Promise<PhaseReport> {
+    const missionName = job.assign.phase?.missionName ?? '';
+    return readPhaseReport({ git: this.deps.git, jobDir: this.dirs(job).jobDir, mirrorDir: this.mirrorDirOf(job), missionName, judged: this.judged.get(attemptOf(job)) });
+  }
+
+  async pushPhase(job: JobRow, stops: PhasePushStops = {}): Promise<PhasePush> {
+    const { git, credentials, log, sleep } = this.deps;
+    return pushJudgedPhase({
+      git, credentials, log, job, jobDir: this.dirs(job).jobDir, mirrorDir: this.mirrorDirOf(job),
+      allowLocalCloneUrls: this.deps.allowLocalCloneUrls === true, judged: this.judged.get(attemptOf(job)), settings: this.remoteSettings.get(attemptOf(job)), ...stops, ...(sleep ? { sleep } : {}),
+    });
+  }
+
   isAlive(pid: number): boolean {
     return isProcessAlive(pid);
   }
@@ -456,7 +587,7 @@ export class HostExecutor implements JobExecutor {
     // Keep the identity rule in one place so READOPT and watch-time checks cannot drift.
     const matches = isConfigKind(job.command)
       ? command.includes(this.dirs(job).repoDir) || command.includes(configBranchName(job.jobId))
-      : command.includes(jobProfileName(job.jobId));
+      : command.includes(jobProfileName(job.jobId)) || (job.command === 'PHASE' && isGateCommand(command, this.dirs(job).repoDir));
     return matches ? 'ours' : 'other';
   }
 
@@ -640,6 +771,8 @@ export class HostExecutor implements JobExecutor {
 
   async cleanup(job: JobRow): Promise<void> {
     const { jobDir } = this.dirs(job);
+    this.judged.delete(attemptOf(job));
+    this.remoteSettings.delete(attemptOf(job));
     try {
       await deleteJobProfile(this.deps.config.naxHome, job.jobId);
     } finally {
@@ -654,6 +787,12 @@ export class HostExecutor implements JobExecutor {
             await this.dropForgeToken(job, jobDir);
           } finally {
             await removeAgentTask(jobDir);
+            // Last: what Task 5 needs is in the job folder and the mirror.
+            if (job.command === 'PHASE') {
+              const root = this.deps.phaseMirrorRoot;
+              await removePhaseClone(this.deps.config.workspaceRoot, job.jobId, root === undefined ? null : phaseTrashDir(root),
+                (message) => this.deps.log.warn(message, { jobId: job.jobId }));
+            }
           }
         }
       }
@@ -675,6 +814,8 @@ export class HostExecutor implements JobExecutor {
   /** D90: a readopted job keeps its deterministic provider-key socket path, so the running nax helper finds it again. */
   async resumeCredentials(job: JobRow): Promise<void> {
     await this.deps.credentials.acquire(job, { wait: false });
+    // A PHASE whose gates started has had its socket closed for good.
+    if (job.command === 'PHASE' && await this.hasGateStep(job)) return;
     await serveProviderSocket(this.deps.credentials, job, this.deps.log);
   }
 

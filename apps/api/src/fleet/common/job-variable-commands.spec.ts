@@ -1,5 +1,5 @@
 import type { PlacementThread } from '../jobs/placement-rules';
-import { everyRunnerDelivers, jobVariableScopesOf, variableCapabilityOf, variableScopeOf } from './job-variable-commands';
+import { everyRunnerDelivers, jobVariableScopesOf, takesJobVariables, variableCapabilityOf, variableScopeOf } from './job-variable-commands';
 import { providerScopeLookupKey } from '../provider-credentials/provider-credential.domain';
 
 const thread = (over: Partial<PlacementThread> = {}): PlacementThread =>
@@ -23,6 +23,14 @@ describe('variableScopeOf', () => {
   it('names the capability by command', () => {
     expect(variableCapabilityOf('THREAD')).toBe('threadVariables');
     expect(['RUN', 'FIX', 'AGENT'].map(variableCapabilityOf)).toEqual(['jobVariables', 'jobVariables', 'jobVariables']);
+  });
+});
+
+describe('PHASE jobs (missions)', () => {
+  it('take job variables and masked variables like a RUN job', () => {
+    expect(takesJobVariables('PHASE')).toBe(true);
+    expect(variableScopeOf({ command: 'PHASE', projectId: 'p1', repoId: 'a' })).toEqual({ projectId: 'p1', repoId: 'a' });
+    expect(variableCapabilityOf('PHASE')).toBe('jobVariables');
   });
 });
 

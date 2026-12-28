@@ -46,6 +46,7 @@ export function testFleetConfig(overrides: Partial<IFleetConfig> = {}): IFleetCo
     prReviewMaxDispatch: 10,
     prReviewDispatchWindowMs: 60_000,
     flowTickMs: 30_000,
+    missionTickMs: 5_000,
     flowMergePollMs: 0,
     flowPrWaitMs: 1_800_000,
     flowReviewAgent: 'explore',

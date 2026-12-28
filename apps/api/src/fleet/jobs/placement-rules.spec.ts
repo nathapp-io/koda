@@ -876,3 +876,23 @@ describe('job variables placement misfit', () => {
     expect(MISFIT_REASONS).toContain('job_variables');
   });
 });
+
+describe('PHASE placement (missions)', () => {
+  const phaseJob = job({ command: 'PHASE', profiles: [] });
+
+  it('a runner without missions is the recoverable misfit missions', () => {
+    expect(misfit(phaseJob, runner())).toBe('missions');
+    expect(PERMANENT_MISFITS.has('missions')).toBe(false);
+    expect(MISFIT_REASONS).toContain('missions');
+  });
+
+  it('fits a runner with missions', () => {
+    expect(misfit(phaseJob, runner({ capabilities: caps({ missions: true }) }))).toBeNull();
+  });
+
+  it('keeps the capability from a runner report', () => {
+    expect(parseCapabilitiesCore({ ...caps(), missions: true }).missions).toBe(true);
+    expect(parseCapabilitiesCore(caps())).not.toHaveProperty('missions');
+    expect(() => parseCapabilitiesCore({ ...caps(), missions: 'yes' })).toThrow();
+  });
+});

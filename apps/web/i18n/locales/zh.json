@@ -2806,6 +2806,7 @@
       "unknown": "未知"
     },
     "command": {
+      "PHASE": "任务阶段",
       "AGENT": "代理任务",
       "RUN": "运行",
       "PLAN": "规划",
@@ -2907,6 +2908,7 @@
       "bot_review": "此运行器上的 nax 无法执行 PR 评审",
       "bot_fix": "此运行器上的 nax 无法执行 PR 修复",
       "agents_run": "此运行器上的 nax 无法执行代理任务",
+      "missions": "此运行器无法执行任务阶段",
       "builtin_explore": "此运行器上的 nax 没有内置 explore 智能体（请升级 nax 和 koda-runner）",
       "job_variables": "此任务有需要提供的机密，但执行机版本过旧，无法提供（请升级执行机）",
       "trust_domain": "执行机正在运行其他项目的任务（隔离）",
@@ -2934,6 +2936,7 @@
       "gitlab_token_invalid": "已保存的 GitLab 令牌无效",
       "gitlab_access_insufficient": "GitLab 令牌无法推送到此仓库",
       "gitlab_scope_missing": "GitLab 令牌缺少必需的权限范围",
+      "push_not_supported": "任务阶段目前只能推送到 GitHub 仓库",
       "gitlab_credentials_missing": "该 GitLab 仓库没有保存的凭证",
       "gitlab_host_invalid": "该 GitLab 主机不是有效的 https 地址",
       "gitlab_host_blocked": "该 GitLab 主机解析到本部署内部的地址",

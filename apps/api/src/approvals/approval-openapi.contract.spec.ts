@@ -210,6 +210,12 @@ const gatedOperations = [
   ['delete', '/api/projects/{slug}/mcp-servers/{serverId}'],
   ['post', '/api/admin/users/{id}/2fa/reset'],
   ['post', '/api/admin/users/{id}/remove-passkeys'],
+  // missions: starting one and steering it.
+  ['post', '/api/projects/{slug}/fleet/missions'],
+  ['post', '/api/projects/{slug}/fleet/missions/{id}/pause'],
+  ['post', '/api/projects/{slug}/fleet/missions/{id}/resume'],
+  ['post', '/api/projects/{slug}/fleet/missions/{id}/stop'],
+  ['post', '/api/projects/{slug}/fleet/missions/{id}/items/{itemId}/answer'],
 ] as const;
 
 /** Existing `gate-secret` redeem pilots, as [method, path] pairs. */
@@ -238,7 +244,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 176 gated operations', () => {
+describe('OpenAPI contract for 181 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -345,9 +351,9 @@ describe('OpenAPI contract for 176 gated operations', () => {
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 176 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 181 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(176);
+    expect(expected).toHaveLength(181);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });
