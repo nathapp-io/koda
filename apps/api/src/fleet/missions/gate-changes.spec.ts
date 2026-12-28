@@ -9,6 +9,7 @@ describe('gateChanges', () => {
   it('AC-1: reports a removed test file', () => expect(changes([file('src/a.spec.ts', 'removed')])).toMatchObject([{ kind: 'deleted_test', path: 'src/a.spec.ts', id: 'C1' }]));
   it('AC-2: reports a test renamed to a non-test path', () => expect(changes([{ ...file('src/b.ts', 'renamed'), previousPath: 'src/b.spec.ts' }])).toMatchObject([{ kind: 'deleted_test', path: 'src/b.ts' }]));
   it('AC-3: reports an added skip marker', () => expect(changes([file('src/a.spec.ts', 'modified', "+it.skip('x', () => {});")]).map(x => x.kind)).toContain('skipped_test'));
+  it('recognizes test filenames with multi-dot suffixes', () => expect(changes([file('src/a.test.d.ts', 'modified', "+it.skip('x', () => {});")]).map(x => x.kind)).toContain('skipped_test'));
   it('AC-4: ignores a removed skip marker', () => expect(changes([file('src/a.spec.ts', 'modified', "-it.skip('x', () => {});")]).map(x => x.kind)).not.toContain('skipped_test'));
   it('AC-5: reports fewer test declarations', () => expect(changes([file('src/a.spec.ts', 'modified', "-it('a');\n-it('b');\n+it('c');")]).map(x => x.kind)).toContain('fewer_tests'));
   it('AC-6: flags package.json', () => expect(changes([file('apps/web/package.json', 'modified')]).map(x => x.kind)).toContain('check_config'));

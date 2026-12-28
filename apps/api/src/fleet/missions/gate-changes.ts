@@ -9,7 +9,7 @@ const isTestFile = (path: string): boolean => {
   const parts = normalized.split('/');
   const name = parts.at(-1) ?? '';
   return parts.slice(0, -1).some((part) => TEST_SEGMENTS.has(part))
-    || /^[^/]+\.(?:test|spec)\.[^.]+$/.test(name)
+    || /^[^/]+\.(?:test|spec)\..+$/.test(name)
     || /_test\.[^/]+$/.test(name)
     || /^test_.+\.py$/.test(name);
 };
