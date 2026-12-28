@@ -8,6 +8,7 @@ describe('readReviewVerdict', () => {
   it('AC-1 returns null without a fenced block', () => expect(readReviewVerdict('{"rulings":[],"findings":[]}', changes)).toBeNull());
   it('AC-2 returns null when a change has no ruling', () => expect(readReviewVerdict(verdict({ rulings: [], findings: [] }), changes)).toBeNull());
   it('AC-3 rejects critical findings', () => expect(readReviewVerdict(verdict({ rulings: [{ id: 'C1', verdict: 'justified' }], findings: [{ severity: 'critical', summary: 'x' }] }), changes)).toBeNull());
+  it('rejects a non-object finding entry without a summary', () => expect(readReviewVerdict(verdict({ rulings: [{ id: 'C1', verdict: 'justified' }], findings: [null] }), changes)).toBeNull());
   it('AC-4 returns no findings for justified changes', () => expect(readReviewVerdict(verdict({ rulings: [{ id: 'C1', verdict: 'justified' }], findings: [] }), changes)).toEqual([]));
   it('AC-5 creates a major ruling finding naming kind and path', () => expect(readReviewVerdict(verdict({ rulings: [{ id: 'C1', verdict: 'weakening' }], findings: [] }), changes)).toEqual([{ severity: 'major', source: 'ruling', text: expect.stringContaining('deleted_test') }]));
   it('AC-6 weakening wins when an id has both rulings', () => expect(readReviewVerdict(verdict({ rulings: [{ id: 'C1', verdict: 'justified' }, { id: 'C1', verdict: 'weakening' }], findings: [] }), changes)?.[0].source).toBe('ruling'));

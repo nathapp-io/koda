@@ -32,7 +32,7 @@ export function readReviewVerdict(output: string, changes: readonly GateChange[]
   }
   const reviewFindings: { severity: ReviewSeverity; finding: CheckpointFinding }[] = [];
   for (const value of record.findings) {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
     const item = value as Record<string, unknown>;
     if (typeof item.summary !== 'string' || !severities.includes(item.severity as ReviewSeverity)) return null;
     const path = typeof item.path === 'string' && item.path !== '' ? `${item.path}: ` : '';
