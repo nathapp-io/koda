@@ -122,7 +122,7 @@ describe('GitHubAppClient', () => {
   });
 
   describe('mintPushToken (missions)', () => {
-    it('asks for exactly contents write and metadata read, so that pushing cannot touch pull requests', async () => {
+    it('asks for exactly contents write and metadata read', async () => {
       forge.routes.set('POST /app/installations/42/access_tokens', (req) => {
         expect(req.body).toEqual({ repositories: ['sandbox'], permissions: { contents: 'write', metadata: 'read' } });
         return { status: 201, body: { token: 'push-value', expires_at: '2026-10-01T01:00:00Z' } };

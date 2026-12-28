@@ -4,14 +4,16 @@ A mission takes a repository, a plan file and a budget, and builds the plan phas
 `mission/<name>`. You approve it once. Each phase is one job with a fresh agent session on a runner: the agent takes
 the next small step of the plan and commits it, the runner runs the repository's gates and pushes the branch. Then the
 next phase starts from what was pushed. At [checkpoints](#checkpoints) koda opens a pull request, has a second model
-review it and reads its CI. The mission is complete only after a clean checkpoint.
+review it and reads its CI. The mission is complete only after a clean checkpoint. A person merges the pull request, or
+koda does when you [switch that on](#let-koda-merge) for the repository.
 
 ## What this version does not do
 
-- **No merge.** koda opens the pull request but never writes to the default branch. A person reads the changes and
-  merges them.
+- **No merge unless you allow it.** By default koda opens the pull request and a person reads and merges it. See
+  [let koda merge](#let-koda-merge).
 - **No comments on the pull request.** The findings of a review are in `koda fleet mission show`, not on GitHub.
-- **No web page and no notification.** You follow a mission with the CLI. Only the approval is also on the web.
+- **No web page and no notification**, also not for a merge. You follow a mission with the CLI. On the web are only the
+  approval and the repository's merge switch.
 - GitLab repositories, two live missions on one repository, and external agents (`acp:` models) are refused.
 
 ## Requirements
@@ -23,8 +25,8 @@ review it and reads its CI. The mission is complete only after a clean checkpoin
   goes on with the review alone.
 - **Gates configured in the repository** (the quality commands of its nax config). Check that `nax gates run` passes on
   a clean checkout. Without gates the first phase stops the mission, after its commits are pushed unchecked.
-- A **protected default branch**, strongly advised. koda pushes only the mission branch, but the protection is what
-  holds if something goes wrong.
+- A **protected default branch**, strongly advised, and required when koda merges. koda pushes only the mission branch,
+  but the protection is what holds if something goes wrong.
 - A **runner** of this release or newer, with **nax 0.96.26** or newer, a working sandbox, git 2.30 or newer, and a
   process listing (`ps` and `lsof` on macOS, `ps` and `/proc` on Linux). Such a runner reports the `missions`
   capability, and only such a runner gets a phase. The capability does not include the sandbox: a runner whose sandbox
@@ -37,7 +39,7 @@ missions never gets a phase, and a v0.6.0 runner gets phases but no reviews: the
 A v0.6.0 CLI cannot start a mission on a newer API, because it does not send a review model.
 
 A mission created before the upgrade has no review model. It goes on without checkpoints, and you open its pull request
-yourself.
+yourself. koda never merges for it.
 
 ## Write a plan that works
 
@@ -146,8 +148,8 @@ A checkpoint is due after a green phase, when one of these holds:
 
 No phase runs during a checkpoint. koda does this:
 
-1. **Pull request.** It finds the open pull request from `mission/<name>` to the default branch, or opens one. It is
-   not a draft. When the branch holds nothing new, the checkpoint is `clean` with the detail `nothing to review`.
+1. **Pull request.** It finds the open pull request from `mission/<name>` to the default branch, or opens one. One that
+   koda opens is not a draft. When the branch holds nothing new, the checkpoint is `clean` with the detail `nothing to review`.
 2. **What can weaken a check.** koda lists deleted or skipped tests, files with fewer tests, and changes to check
    settings (`.nax/`, `package.json`, linter and test configuration, `AGENTS.md` and the like). It also compares the
    [protected paths](#protected-paths) on GitHub's own copy.
@@ -155,6 +157,7 @@ No phase runs during a checkpoint. koda does this:
    mission's notes. It must rule on every listed change: justified, or weakening. It cannot change or push anything, and has 30
    minutes. A review that fails or cannot be read is tried once more.
 4. **CI.** koda reads the checks and commit statuses of the reviewed commit, at most once a minute, until they settle.
+5. **Merge**, only when [koda may merge](#let-koda-merge), and only without a blocker or major finding.
 
 The checkpoint then ends as:
 
@@ -178,6 +181,74 @@ Checkpoints
 
 `CI none` means that no CI was found for the commit. GitHub also runs no pull request workflow while the pull request
 has merge conflicts, so look at the pull request before you trust a `clean` checkpoint with `CI none`.
+
+### Let koda merge
+
+Off by default. When it is on, koda merges the pull request of a clean checkpoint without a person, and the mission goes
+on from there.
+
+> **A merge starts whatever the repository runs on its default branch, deploys included.** Nobody looks at the change
+> first. Do not switch this on for a repository whose default branch deploys to production, unless you want exactly that.
+
+**Switch it on** per repository, on the web: *Merge mission pull requests*, on the admin repositories page or under the
+automation settings of the project's repositories page. It takes the global permission `fleet.repo.mission.merge`, which
+is `critical`: a request by an agent always waits for a person. There is no CLI command and no start option for it.
+
+Two things must both be true for a merge:
+
+- **The mission's own term.** It is copied from the setting when the mission is started, shown in the approval as
+  `kodaMayMerge`, and never changes. Switching the setting on does nothing for missions that already exist.
+- **The repository's setting.** It is read again for each merge, so switching it off stops merging for running missions
+  too. A merge that koda has already asked GitHub for cannot be called back.
+
+koda merges **the commit that was reviewed**, with a merge commit, and only when all of this holds:
+
+- the CI of that commit is green. `CI none` never merges;
+- the default branch is protected, by a ruleset that restricts updates or requires pull requests, or by classic branch
+  protection;
+- the pull request is open, is not a draft, still targets the default branch, and nothing was pushed since the review;
+- no [protected path](#protected-paths) differs, and koda could list and compare all changes.
+
+**Set the protection so that koda can merge.** koda does not go around your rules. Require a pull request and your CI
+checks, and allow merge commits. If you require an approving review, every merge is refused, because koda does not
+approve its own pull requests. Merge queues are not supported.
+
+**To hold one merge**, turn the pull request into a draft, or pause the mission.
+
+When koda may not merge, the checkpoint stays `clean`, the mission **goes on**, and the pull request grows until the next
+clean checkpoint, or until you merge it. `koda fleet mission show <id>` prints
+`Merge: koda merges clean checkpoints with green CI` for a mission that may merge, and the result under each checkpoint
+(example):
+
+```
+Checkpoints
+  1  phase 5  clean  review done  CI green  https://github.com/acme/app/pull/12
+      merged as 3f2a9c1b7d4e
+  2  phase 10  clean  review done  CI none  https://github.com/acme/app/pull/15
+      not merged: no CI for the reviewed commit
+```
+
+| `not merged:` | What to do |
+|---|---|
+| `no CI for the reviewed commit` | make CI run on pull requests; look for merge conflicts, which keep GitHub from running it |
+| `CI is not green for the reviewed commit` | a check changed after koda first read it; look at the CI run |
+| `CI is still running` | a check started again and did not finish within ten minutes; look at the CI run |
+| `the default branch is not protected` | protect it |
+| `branch protection could not be read` | GitHub did not say within ten minutes; look at the App's access and GitHub's status |
+| `GitHub refused the merge: <message>` | a rule of the repository, or a conflict, stood in the way for ten minutes; the message is GitHub's |
+| `the branch moved after the review` | somebody pushed to the mission branch; the next checkpoint reviews it |
+| `the pull request is a draft`, `pull request closed`, `the pull request no longer targets the default branch` | somebody changed the pull request; merge it yourself or put it back |
+| `pull request merged at another commit` | somebody merged it with commits that were not reviewed |
+| `protected path differs: <path>` | read that change; if it is wanted, make it yourself on the default branch |
+| `the changes could not be listed completely`, `protected paths could not be compared` | the change or the repository is too large for koda to check; read and merge it yourself |
+| `merging is off for this repository` | the setting was switched off after the mission started |
+| `forge: <reason>` | as in the table [below](#when-a-checkpoint-fails) |
+
+koda does not come back to a checkpoint that ended as `not merged`. Merge the pull request yourself, or let the next
+clean checkpoint take it along. After the last checkpoint there is no next one: the mission is `COMPLETED`, merged or
+not, so look at `show`.
+
+koda does not watch the default branch after a merge, does not revert, and does not delete the mission branch.
 
 ### When a checkpoint fails
 
@@ -233,7 +304,7 @@ phase. A difference is a blocker for the next phase.
 
 | Reason | When | What to do |
 |---|---|---|
-| `plan_complete` | a phase reports the plan done, its gates are green and its checkpoint is clean (state `COMPLETED`) | read the pull request, merge it |
+| `plan_complete` | a phase reports the plan done, its gates are green and its checkpoint is clean (state `COMPLETED`) | read the pull request and merge it, unless `show` says that koda merged it |
 | `budget` | the spend reached the cap. A finished plan whose review can no longer be paid for stops here too, and does not complete | keep what was built; for the rest, start a new mission with its own cap |
 | `max_phases` | the last allowed phase has ended | check the plan and the size of its steps; start a new mission for the rest |
 | `red_phases` | three red phases in a row | look at the gates on the branch and fix the code or the gates. A new mission starts from the default branch, so get the fix, and the work worth keeping, there first |
@@ -261,16 +332,22 @@ count against it, and the rules for red phases and no progress still apply.
 - **Not every process is ended.** The runner ends the job's process group, everything still working inside the clone,
   and what nax registered. A process that a gate detaches from all three survives, runs as the runner's user, and could
   reach the push token. This is one more reason to give the runner a user of its own.
+- **The push token can do more than push the mission branch.** It is limited to the one repository, but GitHub has no
+  permission for a single branch, and it counts merging a pull request as writing contents. So whoever holds the token
+  can also push to an unprotected default branch, and merge a pull request that your rules let through, also when koda's
+  merging is off. koda itself uses it only to push the mission branch. What limits it is the protection of the default
+  branch: a required approving review stops such a merge, but koda's own merges too.
 - The **gates run on the runner's host as its user, outside the sandbox**. Agent-written tests run there, unattended,
   so they can reach whatever that user can reach. Give the runner a user of its own with nothing else to reach.
 - git's proxy and CA settings are read before the agent starts. If the runner restarts after the gates ran, they are read
   again, so a gate that changed them could route that one push, with its token, through a proxy of its choice.
 - The gates do not receive the job's variables. The agent's commands do, as in a run.
 - The **mission branch is not protected**. The agent can write code that does harm when run, or tests that prove
-  nothing. Read the changes before you merge. CI that runs on pushes to any branch, or on pull requests, runs this code
+  nothing. Read the changes before you merge, or know that nobody does when [koda merges](#let-koda-merge). CI that runs on pushes to any branch, or on pull requests, runs this code
   as it arrives.
 - **A clean checkpoint is not an approval.** The reviewer is a model that reads text written by another model. It can
-  miss things, and the code can try to mislead it. It lowers the risk; it does not replace your own reading.
+  miss things, and the code can try to mislead it. It lowers the risk; it does not replace your own reading. When koda
+  merges, that review and your CI are all that stands between the agent's code and the default branch.
 - The branch cannot choose its reviewer: the runner brings the review agent, and leaves out the repository's nax rules
   and its `AGENTS.md`, `AGENTS.override.md` and `CLAUDE.md` files. The reviewer still sees changes to them in the diff.
 - A repository's `.claude` agents, hooks, plugins and MCP servers are **ignored** in phases and reviews.

@@ -121,7 +121,7 @@ Its constructor takes `(missions: IMissionRepository, repos: FleetReposService, 
 2. Mint one token with `mintReviewToken` and read `getPullRequest`; a missing head is null. When the pull request is merged at `headSha`, the answer is `merged` at once, without another forge call, so that no later failure hides a merge that happened. Otherwise gather the other facts: `findOpenPullRequest` from the mission branch to the default branch, whose number must be the checkpoint's `prNumber`; the head of the default branch; `compareCommits` of that head with `headSha`; the trees of the merge base, the default head and `headSha`; `readCommitCi` for `headSha`; `isBranchProtected` for the default branch, whose `RepoCheckException` becomes null. `violations` comes from `protectedDifferences` with the mission's `protectedPaths`.
 3. Ask `mergeDecision`. Anything but `ready` is the answer.
 4. Read the mission, the repository and `findOpenPullRequest` once more. When the mission is not `RUNNING`, the answer is `held`. Then the first that holds blocks it: the project was deleted (`the project was deleted`), the setting is off (`merging is off for this repository`), the open pull request has another number (`the pull request no longer targets the default branch`), or its head is not `headSha` (`the branch moved after the review`). The merge call names the commit but not the target branch, so the target is read last. When no open pull request is found any more, `getPullRequest` is read once more: merged at `headSha` is `merged`, because a person was faster; anything else is blocked with `the pull request no longer targets the default branch`.
-5. Mint a token with `mintPushToken` and call `mergePullRequest` with `headSha` and the title `Merge mission <name>, checkpoint <number> (#<prNumber>)`. The token never leaves the API.
+5. Mint a token with `mintMergeToken` (contents and pull requests write, metadata read; new) and call `mergePullRequest` with `headSha` and the title `Merge mission <name>, checkpoint <number> (#<prNumber>)`. The token never leaves the API.
 6. `merged` is the answer with its commit. `head_moved` is blocked with `the branch moved after the review`. `refused` is a retry with `GitHub refused the merge: <message>`, the message through `agentLine` with 200 characters, or `GitHub refused the merge` without one.
 
 A `RepoCheckException` with the reason `app_permissions_insufficient`, `app_not_installed` or `repo_not_found`, from any step, is blocked with `forge: <reason>`. Any other error is thrown.
@@ -192,7 +192,7 @@ Symbols this feature changes. The baseline is stated only to locate the code; it
 - **`MissionCheckpointService`** — `apps/api/src/fleet/missions/mission-checkpoint.service.ts`. Baseline: eight constructor parameters, the last is `jobs: FleetJobsService`. Target: a ninth, `merger: MissionMergeService`.
 - **`missionStartInput`** — `apps/api/src/fleet/missions/mission-start.command.ts`. Target: the same parameters, and a result with `kodaMayMerge`.
 
-Read only: `MissionTicker`, `nextStep`, `protectedDifferences`, `agentLine`, `GitHubAppClient.getPullRequest`, `findOpenPullRequest`, `getBranchHead`, `compareCommits`, `getTree`, `readCommitCi`, `isBranchProtected`, `mintReviewToken` and `mintPushToken`.
+Read only: `MissionTicker`, `nextStep`, `protectedDifferences`, `agentLine`, `GitHubAppClient.getPullRequest`, `findOpenPullRequest`, `getBranchHead`, `compareCommits`, `getTree`, `readCommitCi`, `isBranchProtected` and `mintReviewToken`.
 
 ## Out of Scope
 
@@ -467,7 +467,7 @@ Show the merge term and each checkpoint's merge in `mission show`. `apps/cli/src
 
 ### US-005
 
-1. [unit] `MissionMergeService.attempt` calls `mergePullRequest` with the token of `mintPushToken`, the checkpoint's `prNumber`, its `headSha` and the title `Merge mission demo, checkpoint 1 (#7)` when every fact is in order.
+1. [unit] `MissionMergeService.attempt` calls `mergePullRequest` with the token of `mintMergeToken`, the checkpoint's `prNumber`, its `headSha` and the title `Merge mission demo, checkpoint 1 (#7)` when every fact is in order.
 2. [unit] `MissionMergeService.attempt` returns `merged` with the merge commit that `mergePullRequest` answers.
 3. [unit] `MissionMergeService.attempt` returns blocked with `pull request not found` when `getPullRequest` answers null.
 4. [unit] `MissionMergeService.attempt` returns `merged` for a pull request that is merged at `headSha`, also when `readCommitCi` would reject.
@@ -479,7 +479,7 @@ Show the merge term and each checkpoint's merge in `mission show`. `apps/cli/src
 10. [unit] `MissionMergeService.attempt` returns a retry with `GitHub refused the merge: Merge commits are not allowed` when `mergePullRequest` answers `refused` with that message.
 11. [unit] `MissionMergeService.attempt` returns blocked with `the project was deleted` when `findMissionRepo` answers `projectDeleted` true.
 12. [unit] `MissionMergeService.attempt` returns blocked with `the branch moved after the review` when `mergePullRequest` answers `head_moved`.
-13. [unit] `MissionMergeService.attempt` returns blocked with `forge: <reason>` when `mintPushToken` rejects with each of the reasons `app_permissions_insufficient` and `app_not_installed`.
+13. [unit] `MissionMergeService.attempt` returns blocked with `forge: <reason>` when `mintMergeToken` rejects with each of the reasons `app_permissions_insufficient` and `app_not_installed`.
 14. [unit] `MissionMergeService.attempt` returns blocked with `forge: repo_not_found` when `findMissionRepo` answers null.
 15. [unit] `MissionMergeService.attempt` rejects with `provider_unreachable` when `mergePullRequest` rejects with that reason.
 
