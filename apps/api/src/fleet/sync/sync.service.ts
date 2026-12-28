@@ -217,6 +217,9 @@ export class SyncService {
       // the loop to report its idle session — the release would be delayed by the whole poll. Answering at once
       // lets the runner's next request be the abortable idle poll the completion can wake.
       req.commandAcks.length === 0 &&
+      // #800: a housekeeping report likewise: the runner does not abort a request that carries one, so a token or a
+      // secret a job asks for meanwhile would wait out the poll.
+      req.housekeeping === undefined &&
       tokens.gitTokens.length === 0 && tokens.gitTokenErrors.length === 0 && tokens.unknownJobIds.length === 0 &&
       // US-006: a grant or a refusal is an answer, so the runner must not wait out the long poll for it.
       provider.providerKeys.length === 0 && provider.providerKeyErrors.length === 0 && provider.unknownJobIds.length === 0 &&

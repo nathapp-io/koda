@@ -223,7 +223,7 @@ describe('release during a wait', () => {
 describe('masked values through the daemon', () => {
   const envelope = (data: unknown): Response =>
     new Response(JSON.stringify({ ret: 0, data }), { status: 200, headers: { 'content-type': 'application/json' } });
-  // Every sync with nothing to ask for is held until the daemon aborts it: only a woken loop can send a request.
+  // Every sync with nothing to ask for or report is held until the daemon aborts it: only a woken loop can send a request.
   const held = (signal: AbortSignal | null | undefined): Promise<Response> =>
     new Promise((_resolve, reject) => { signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true }); });
 
@@ -235,7 +235,9 @@ describe('masked values through the daemon', () => {
       if (!url.endsWith('/sync')) return new Response('nope', { status: 404 });
       const request = JSON.parse(String(init?.body)) as SyncRequest;
       syncs.push(request);
-      return request.maskedValueRequests ? envelope(answer) : held(init?.signal);
+      if (request.maskedValueRequests) return envelope(answer);
+      // The daemon does not abort a request with its disk report, and the server answers one at once (#800).
+      return request.housekeeping ? envelope(EMPTY) : held(init?.signal);
     };
     const base = await mkdtemp(join(tmpdir(), 'mv-d-'));
     dirs.push(base);
