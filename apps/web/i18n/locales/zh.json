@@ -353,6 +353,7 @@
     "sectionFleet": "集群",
     "threads": "线程",
     "flows": "流程",
+    "missions": "任务",
     "myThreads": "所有线程",
     "newProjectThread": "新建项目线程",
     "newPersonalThread": "新建个人线程",
@@ -1912,6 +1913,33 @@
         "pageOf": "第 {page} 页，共 {pages} 页",
         "previous": "上一页",
         "next": "下一页"
+      }
+    },
+    "missions": {
+      "state": {
+        "PENDING": "待审批",
+        "RUNNING": "运行中",
+        "PAUSED": "已暂停",
+        "STOPPED": "已停止",
+        "COMPLETED": "已完成"
+      },
+      "list": {
+        "title": "任务",
+        "empty": "暂无任务。用 koda fleet mission start 启动一个。",
+        "state": "状态",
+        "rowLabel": "{state}：{name}",
+        "name": "名称",
+        "repository": "代码仓库",
+        "spend": "花费 / 上限",
+        "openItems": "待处理项",
+        "createdAt": "创建时间",
+        "previous": "上一页",
+        "next": "下一页",
+        "pagination": "任务分页",
+        "page": "第 {page} 页"
+      },
+      "detail": {
+        "title": "任务"
       }
     },
     "flows": {

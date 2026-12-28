@@ -353,6 +353,7 @@
     "sectionFleet": "Fleet",
     "threads": "Threads",
     "flows": "Flows",
+    "missions": "Missions",
     "myThreads": "All threads",
     "newProjectThread": "New project thread",
     "newPersonalThread": "New personal thread",
@@ -1912,6 +1913,33 @@
         "pageOf": "Page {page} of {pages}",
         "previous": "Previous",
         "next": "Next"
+      }
+    },
+    "missions": {
+      "state": {
+        "PENDING": "Pending approval",
+        "RUNNING": "Running",
+        "PAUSED": "Paused",
+        "STOPPED": "Stopped",
+        "COMPLETED": "Completed"
+      },
+      "list": {
+        "title": "Missions",
+        "empty": "No missions yet. Start one with koda fleet mission start.",
+        "state": "State",
+        "rowLabel": "{state}: {name}",
+        "name": "Name",
+        "repository": "Repository",
+        "spend": "Spend / cap",
+        "openItems": "Open items",
+        "createdAt": "Created",
+        "previous": "Previous",
+        "next": "Next",
+        "pagination": "Mission pages",
+        "page": "Page {page}"
+      },
+      "detail": {
+        "title": "Mission"
       }
     },
     "flows": {
