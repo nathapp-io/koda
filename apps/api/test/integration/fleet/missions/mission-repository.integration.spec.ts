@@ -294,6 +294,16 @@ describeDb('PrismaMissionRepository', () => {
     expect(listed[0]).toMatchObject({ changes, findings });
   });
 
+  it('AC-8: returns merge outcome and SHA written to an open checkpoint', async () => {
+    const mission = await newMission();
+    const checkpoint = await repo.claimCheckpoint(mission.id, 1, 5);
+    if (!checkpoint) throw new Error('checkpoint not claimed');
+    expect(await repo.updateCheckpoint(checkpoint.id, { mergeOutcome: 'merged', mergeSha: 'merge-commit-sha' })).toBe(true);
+    expect(await repo.checkpoints(mission.id)).toEqual([expect.objectContaining({
+      id: checkpoint.id, mergeOutcome: 'merged', mergeSha: 'merge-commit-sha',
+    })]);
+  });
+
   it('changes an open checkpoint only', async () => {
     const mission = await newMission();
     const checkpoint = await repo.claimCheckpoint(mission.id, 1, 5);

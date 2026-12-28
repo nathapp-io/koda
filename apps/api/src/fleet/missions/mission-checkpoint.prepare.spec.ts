@@ -210,6 +210,26 @@ describe('MissionCheckpointService — preparing a checkpoint', () => {
     expect(body).toContain('koda');
   });
 
+  it('AC-10: the PR body says koda merges when mergeAllowed is true', async () => {
+    const h = harness({ mergeAllowed: true });
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.forge.createPullRequest.mock.calls[0][3].body).toContain(
+      'koda merges it after a clean checkpoint with green CI.',
+    );
+    expect(h.forge.createPullRequest.mock.calls[0][3].body).not.toContain('A person merges it.');
+  });
+
+  it('AC-11: the PR body says a person merges when mergeAllowed is false', async () => {
+    const h = harness({ mergeAllowed: false });
+    h.checkpoints.push(openCheckpoint());
+    await h.tick();
+    expect(h.forge.createPullRequest.mock.calls[0][3].body).toContain('A person merges it.');
+    expect(h.forge.createPullRequest.mock.calls[0][3].body).not.toContain(
+      'koda merges it after a clean checkpoint with green CI.',
+    );
+  });
+
   it('AC-6: does not call createPullRequest when findOpenPullRequest answers a pull request', async () => {
     const h = harness();
     h.forge.findOpenPullRequest.mockResolvedValue({ number: 7, url: PR_URL, headSha: 'head1' });

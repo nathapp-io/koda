@@ -22,7 +22,7 @@ const describeIntegration = canRunDbTests() ? describe : describe.skip;
 
 interface Mission {
   id: string; state: string; stopReason: string | null; approvalRequestId: string; protectedPaths: string[];
-  reviewModel: string | null;
+  reviewModel: string | null; mergeAllowed: boolean;
 }
 
 describeIntegration('project mission routes (PG)', () => {
@@ -123,6 +123,26 @@ describeIntegration('project mission routes (PG)', () => {
     expect(await stateOf(other.id)).toBe('RUNNING');
     expect(data<{ records: unknown[] }>(await get('', token).expect(200)).records).toEqual([]);
     await post('', token, { ...body(), repoId: world.foreignRepoId }).expect(404);
+  });
+
+  it('AC-1 to AC-4: snapshots missionMerge through HTTP and approval input', async () => {
+    await db.fleetRepo.update({ where: { id: world.repoId }, data: { missionMerge: true } });
+    const enabled = await start();
+    expect(enabled.mergeAllowed).toBe(true);
+    const enabledAsk = await db.approvalRequest.findUniqueOrThrow({ where: { id: enabled.approvalRequestId } });
+    expect(enabledAsk.input).toMatchObject({ kodaMayMerge: true });
+
+    await post(`/${enabled.id}/stop`, world.tokens.dev).expect(200);
+    await db.fleetRepo.update({ where: { id: world.repoId }, data: { missionMerge: false } });
+    const disabled = await start({ name: 'disabled' });
+    expect(disabled.mergeAllowed).toBe(false);
+    const disabledAsk = await db.approvalRequest.findUniqueOrThrow({ where: { id: disabled.approvalRequestId } });
+    expect(disabledAsk.input).toMatchObject({ kodaMayMerge: false });
+
+    await post(`/${disabled.id}/stop`, world.tokens.dev).expect(200);
+    const laterEnabled = await start({ name: 'later-enabled' });
+    await db.fleetRepo.update({ where: { id: world.repoId }, data: { missionMerge: true } });
+    expect((data<Mission>(await get(`/${laterEnabled.id}`, world.tokens.dev).expect(200))).mergeAllowed).toBe(false);
   });
 
   it('answers 201 with the review model of the new mission', async () => {
