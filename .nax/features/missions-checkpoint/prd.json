@@ -3,7 +3,7 @@
   "feature": "missions-checkpoint",
   "branchName": "feat/missions-checkpoint",
   "createdAt": "2026-12-28T07:06:15.496Z",
-  "updatedAt": "2026-12-28T07:19:22.184Z",
+  "updatedAt": "2026-12-28T07:39:01.027Z",
   "userStories": [
     {
       "id": "US-001",
@@ -104,14 +104,20 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/runner/src/executor/phase-job/phase-agent.ts",
@@ -170,7 +176,8 @@
         },
         "costUsd": 0.000029442000000000004,
         "decidedAt": "2026-12-28T07:16:01.310Z"
-      }
+      },
+      "storyGitRef": "3d3f16d78c9adc87cd1a2f4bd1c7e1147e90d76f"
     },
     {
       "id": "US-003",
