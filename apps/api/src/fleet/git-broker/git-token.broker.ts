@@ -158,9 +158,9 @@ export class GitTokenBroker {
         const { token, expiresAt } = await this.github.mintReadOnlyToken(repo.githubInstallationId, repo.name);
         return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString() };
       }
-      // Missions: contents write, pull_requests write and metadata read. This token CAN merge a pull request:
-      // GitHub lists `PUT /repos/{owner}/{repo}/pulls/{n}/merge` under pull_requests write, and the merge commit
-      // also writes contents. That is why the runner asks for it only after all code of the repository has ended.
+      // Missions: contents write and metadata read — no pull_requests write, so this token cannot touch pull
+      // requests; merging a checkpoint uses the API's own merge token. That is why the runner asks for it only
+      // after all code of the repository has ended.
       if (purpose === 'push') {
         const { token, expiresAt } = await this.github.mintPushToken(repo.githubInstallationId, repo.name);
         return { jobId: req.jobId, token, username: 'x-access-token', expiresAt: expiresAt.toISOString() };

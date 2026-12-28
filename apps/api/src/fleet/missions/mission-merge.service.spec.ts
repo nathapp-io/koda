@@ -48,6 +48,7 @@ function harness() {
   const forge = {
     mintReviewToken: vi.fn(async (_id: bigint, _name: string) => ({ token: 'review-token', expiresAt: NOW })),
     mintPushToken: vi.fn(async (_id: bigint, _name: string) => ({ token: 'push-token', expiresAt: NOW })),
+    mintMergeToken: vi.fn(async (_id: bigint, _name: string) => ({ token: 'merge-token', expiresAt: NOW })),
     getPullRequest: vi.fn(async (
       _token: string, _owner: string, _name: string, _number: number,
     ): Promise<VcsPrStatus | null> => prStatus()),
@@ -90,11 +91,13 @@ function harness() {
 }
 
 describe('MissionMergeService.attempt', () => {
-  it('AC-1: merges with a push token, the reviewed commit and the naming title', async () => {
+  it('AC-1: merges with a merge token, the reviewed commit and the naming title', async () => {
     const h = harness();
     await h.run();
-    expect(h.forge.mintPushToken).toHaveBeenCalledWith(42n, 'r');
-    expect(h.forge.mergePullRequest).toHaveBeenCalledWith('push-token', 'o', 'r', 7, {
+    expect(h.forge.mintMergeToken).toHaveBeenCalledWith(42n, 'r');
+    // The runner's push token grants contents write only: the merge mints its own token.
+    expect(h.forge.mintPushToken).not.toHaveBeenCalled();
+    expect(h.forge.mergePullRequest).toHaveBeenCalledWith('merge-token', 'o', 'r', 7, {
       sha: 'head1', title: 'Merge mission demo, checkpoint 1 (#7)',
     });
   });
@@ -159,7 +162,7 @@ describe('MissionMergeService.attempt', () => {
     });
     await expect(h.run()).resolves.toEqual({ kind: 'held' });
     expect(h.forge.mergePullRequest).not.toHaveBeenCalled();
-    expect(h.forge.mintPushToken).not.toHaveBeenCalled();
+    expect(h.forge.mintMergeToken).not.toHaveBeenCalled();
   });
 
   it('AC-9: blocks when only the second repository read answers merging off', async () => {
@@ -195,9 +198,9 @@ describe('MissionMergeService.attempt', () => {
   });
 
   it.each(['app_permissions_insufficient', 'app_not_installed'] as const)(
-    'AC-13: blocks with forge: %s when the push token is refused', async (reason) => {
+    'AC-13: blocks with forge: %s when the merge token is refused', async (reason) => {
       const h = harness();
-      h.forge.mintPushToken.mockRejectedValue(h.fail(reason));
+      h.forge.mintMergeToken.mockRejectedValue(h.fail(reason));
       await expect(h.run()).resolves.toEqual({ kind: 'blocked', reason: `forge: ${reason}` });
       expect(h.forge.mergePullRequest).not.toHaveBeenCalled();
     },
@@ -222,6 +225,7 @@ describe('MissionMergeService.attempt', () => {
       kind: 'blocked', reason: 'merging is off for this repository',
     });
     expect(h.forge.mintPushToken).not.toHaveBeenCalled();
+    expect(h.forge.mintMergeToken).not.toHaveBeenCalled();
     expect(h.forge.mergePullRequest).not.toHaveBeenCalled();
   });
 

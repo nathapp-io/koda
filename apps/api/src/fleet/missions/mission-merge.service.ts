@@ -137,9 +137,10 @@ export class MissionMergeService {
     if (openNow.number !== prNumber) return { kind: 'blocked', reason: NOT_THE_TARGET };
     if (openNow.headSha !== headSha) return { kind: 'blocked', reason: BRANCH_MOVED };
 
-    // The push token is minted for the merge alone and never leaves the API.
-    const push = await this.github.mintPushToken(repoNow.githubInstallationId, repoNow.name);
-    const answer = await this.github.mergePullRequest(push.token, repoNow.owner, repoNow.name, prNumber, {
+    // The merge token is minted for the merge alone and never leaves the API: the runner's push token grants
+    // contents write only and cannot touch pull requests.
+    const merge = await this.github.mintMergeToken(repoNow.githubInstallationId, repoNow.name);
+    const answer = await this.github.mergePullRequest(merge.token, repoNow.owner, repoNow.name, prNumber, {
       sha: headSha, title: `Merge mission ${mission.name}, checkpoint ${checkpoint.number} (#${prNumber})`,
     });
     return mergeAnswer(answer);
