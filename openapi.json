@@ -39976,6 +39976,116 @@
           "text"
         ]
       },
+      "MissionCheckpointDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "number"
+          },
+          "phaseNumber": {
+            "type": "number"
+          },
+          "headSha": {
+            "type": "string",
+            "nullable": true,
+            "description": "The reviewed commit; null until prepared"
+          },
+          "baseSha": {
+            "type": "string",
+            "nullable": true,
+            "description": "The merge base with the default branch"
+          },
+          "prNumber": {
+            "type": "number",
+            "nullable": true
+          },
+          "prUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What can weaken a check"
+          },
+          "violations": {
+            "description": "Protected paths that differ",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reviewAttempt": {
+            "type": "number"
+          },
+          "reviewJobId": {
+            "type": "string",
+            "nullable": true
+          },
+          "reviewed": {
+            "type": "boolean"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "The review's findings and koda's own"
+          },
+          "ciState": {
+            "enum": [
+              "green",
+              "red",
+              "none"
+            ],
+            "type": "string",
+            "nullable": true
+          },
+          "preparedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "outcome": {
+            "nullable": true,
+            "enum": [
+              "clean",
+              "findings",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "phaseNumber",
+          "changes",
+          "violations",
+          "reviewAttempt",
+          "reviewed",
+          "findings",
+          "createdAt"
+        ]
+      },
       "MissionDetailDto": {
         "type": "object",
         "properties": {
@@ -40061,6 +40171,12 @@
             "items": {
               "$ref": "#/components/schemas/MissionItemDto"
             }
+          },
+          "checkpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissionCheckpointDto"
+            }
           }
         },
         "required": [
@@ -40079,7 +40195,8 @@
           "state",
           "createdBy",
           "phases",
-          "items"
+          "items",
+          "checkpoints"
         ]
       },
       "AnswerMissionItemDto": {

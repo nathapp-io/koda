@@ -118,6 +118,7 @@ function harness(start: Partial<MissionRecord> = {}) {
       entries: [{ path: '.gitlab/ci.yml', type: 'blob', sha: treeish === 'head1' ? 'new' : 'old', size: 1 }] as ForgeTreeEntry[],
       truncated: false,
     })),
+    readCommitCi: vi.fn(async (): Promise<{ state: 'pending'; failed: string[] }> => ({ state: 'pending', failed: [] })),
   };
 
   const repos = {

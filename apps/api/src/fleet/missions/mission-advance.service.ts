@@ -13,8 +13,8 @@ import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { isTerminal } from '../jobs/job-state';
 import { SYSTEM_ACTOR } from '../jobs/job-transitions.service';
 import {
-  MISSION_REPOSITORY, type CheckpointRecord, type IMissionRepository, type MissionRecord, type MissionState, type MissionStop,
-  type NewMissionItem, type OrphanedMissionJob, type PhaseRecord, type PhaseResult,
+  MISSION_REPOSITORY, type CheckpointFinding, type CheckpointRecord, type IMissionRepository, type MissionRecord,
+  type MissionState, type MissionStop, type NewMissionItem, type OrphanedMissionJob, type PhaseRecord, type PhaseResult,
 } from './domain/mission.domain';
 import { nextStep } from './mission-rules';
 import { budgetRefusal } from './budget-refusal';
@@ -249,9 +249,20 @@ export class MissionAdvanceService {
       name: mission.name, number: phase.number, planPath: mission.planPath, previous,
       previousGates: judged?.gates ?? [], previousViolations: judged?.violations ?? [],
       answers: answered.map((item) => ({ question: item.text, answer: item.answer ?? '' })),
-      protectedPaths: mission.protectedPaths, findings: [],
+      protectedPaths: mission.protectedPaths, findings: await this.checkpointFindings(mission.id),
     });
     return { task, itemIds: answered.slice(omitted).map((item) => item.id) };
+  }
+
+  /**
+   * The findings of the last settled checkpoint, while it ended `findings`: every phase up to the next checkpoint
+   * gets them, and a `clean` one sends none.
+   */
+  private async checkpointFindings(missionId: string): Promise<readonly CheckpointFinding[]> {
+    const last = (await this.missions.checkpoints(missionId))
+      .filter((checkpoint) => checkpoint.outcome === 'clean' || checkpoint.outcome === 'findings')
+      .at(-1) ?? null;
+    return last?.outcome === 'findings' ? last.findings : [];
   }
 
   /**

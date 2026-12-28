@@ -15,11 +15,12 @@ import { isTerminal } from '../jobs/job-state';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { budgetRefusal } from './budget-refusal';
 import {
-  MISSION_REPOSITORY, type CheckpointOutcome, type CheckpointPatch, type CheckpointRecord, type CheckpointUpdateOptions,
-  type IMissionRepository, type MissionRecord, type MissionState, type MissionStop,
+  MISSION_REPOSITORY, type CheckpointFinding, type CheckpointOutcome, type CheckpointPatch, type CheckpointRecord,
+  type CheckpointUpdateOptions, type IMissionRepository, type MissionRecord, type MissionState, type MissionStop,
 } from './domain/mission.domain';
 import { gateChanges } from './gate-changes';
 import type { AdvanceOutcome } from './mission-advance.service';
+import { agentLine } from './phase-report';
 import { protectedDifferences } from './protected-compare';
 import { buildReviewTask } from './review-task';
 import { readReviewVerdict } from './review-verdict';
@@ -44,9 +45,29 @@ const REVIEW_CANCELLED = 'review cancelled';
 const REVIEW_UNREADABLE = 'review unreadable';
 const REVIEW_JOB_FAILED = 'review job failed';
 const BUDGET_STOP = 'budget';
+/** At most one read of the CI in this time, however many passes run. */
+const CI_READ_INTERVAL_MS = 60_000;
+/** A repository without CI is only told apart from CI that has not started yet after this long. */
+const CI_NONE_SETTLE_MS = 30 * 60_000;
+/** CI that is still pending after this long from the first read of it will not finish. */
+const CI_PENDING_WAIT_MS = 2 * 60 * 60_000;
+const CI_NOT_FINISHED = 'ci did not finish';
+/** A finding's text is one bounded line of the phase task it is handed to. */
+const FINDING_TEXT_MAX_CHARS = 300;
 
-/** An ending: the checkpoint's outcome, its detail and the moment it ended. */
-interface CheckpointEnd { outcome: CheckpointOutcome; detail: string; finishedAt: Date }
+type CiState = NonNullable<CheckpointRecord['ciState']>;
+
+/** An ending: what the checkpoint ended with, and the one update that writes it. */
+interface CheckpointEnd {
+  outcome: CheckpointOutcome;
+  detail: string | null;
+  finishedAt: Date;
+  /** The review's findings and koda's own, when CI settled them. */
+  findings?: CheckpointFinding[];
+  ciState?: CiState;
+  /** The read that settled the CI, when one did. */
+  ciReadAt?: Date;
+}
 
 interface Forge { token: string; owner: string; name: string; base: string }
 interface PullRequest { number: number; url: string; headSha: string }
@@ -70,13 +91,14 @@ export class MissionCheckpointService {
   ) {}
 
   /**
-   * Prepares the checkpoint while it has no head, then reviews it. A refusal the forge will repeat ends the
-   * preparation.
+   * Prepares the checkpoint while it has no head, then reviews it and ends it by what the CI of its head answers. A
+   * refusal the forge will repeat ends the checkpoint, whichever step met it.
    */
   async advance(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
-    if (checkpoint.headSha !== null) return this.review(mission, checkpoint, now);
     try {
-      return await this.prepare(mission, checkpoint, now);
+      return checkpoint.headSha === null
+        ? await this.prepare(mission, checkpoint, now)
+        : await this.review(mission, checkpoint, now);
     } catch (error) {
       if (error instanceof RepoCheckException && UNFIXABLE.has(error.reason)) {
         await this.end(mission, checkpoint, { outcome: 'failed', detail: `forge: ${error.reason}`, finishedAt: now });
@@ -87,17 +109,11 @@ export class MissionCheckpointService {
   }
 
   private async prepare(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
-    const repo = await this.repos.findReviewRepo(mission.repoId);
-    if (!repo || repo.githubInstallationId === null) {
-      await this.end(mission, checkpoint, { outcome: 'failed', detail: 'forge: repo_not_found', finishedAt: now });
-      return 'done';
-    }
-    const { token } = await this.github.mintReviewToken(repo.githubInstallationId, repo.name);
-    const forge: Forge = { token, owner: repo.owner, name: repo.name, base: repo.defaultBranch };
+    const forge = await this.forgeOf(mission);
     const [headSha, defaultHeadSha, ahead] = await Promise.all([
-      this.github.getBranchHead(token, repo.owner, repo.name, mission.branch),
-      this.github.getBranchHead(token, repo.owner, repo.name, repo.defaultBranch),
-      this.github.compareCommits(token, repo.owner, repo.name, repo.defaultBranch, mission.branch),
+      this.github.getBranchHead(forge.token, forge.owner, forge.name, mission.branch),
+      this.github.getBranchHead(forge.token, forge.owner, forge.name, forge.base),
+      this.github.compareCommits(forge.token, forge.owner, forge.name, forge.base, mission.branch),
     ]);
     if (ahead.aheadBy === 0) {
       await this.end(mission, checkpoint, { outcome: 'clean', detail: NOTHING_TO_REVIEW, finishedAt: now });
@@ -112,10 +128,10 @@ export class MissionCheckpointService {
     if (pullRequest.headSha !== headSha) return this.waitForPullRequest(mission, checkpoint, now);
 
     const [{ files, capped }, mergeBase, defaultTree, head] = await Promise.all([
-      this.github.listPullRequestFiles(token, repo.owner, repo.name, pullRequest.number),
-      this.github.getTree(token, repo.owner, repo.name, ahead.mergeBaseSha, true),
-      this.github.getTree(token, repo.owner, repo.name, defaultHeadSha, true),
-      this.github.getTree(token, repo.owner, repo.name, headSha, true),
+      this.github.listPullRequestFiles(forge.token, forge.owner, forge.name, pullRequest.number),
+      this.github.getTree(forge.token, forge.owner, forge.name, ahead.mergeBaseSha, true),
+      this.github.getTree(forge.token, forge.owner, forge.name, defaultHeadSha, true),
+      this.github.getTree(forge.token, forge.owner, forge.name, headSha, true),
     ]);
     // A truncated tree says nothing about a path: no path is compared, and the review is told so.
     const protectedUnchecked = mergeBase.truncated || defaultTree.truncated || head.truncated;
@@ -129,6 +145,14 @@ export class MissionCheckpointService {
       changes, violations, preparedAt: now, waitSince: null,
     }, { unprepared: true });
     return 'done';
+  }
+
+  /** One review token for the mission's repository, outside any transaction. A missing installation is a refusal. */
+  private async forgeOf(mission: MissionRecord): Promise<Forge> {
+    const repo = await this.repos.findReviewRepo(mission.repoId);
+    if (!repo || repo.githubInstallationId === null) throw new RepoCheckException('repo_not_found');
+    const { token } = await this.github.mintReviewToken(repo.githubInstallationId, repo.name);
+    return { token, owner: repo.owner, name: repo.name, base: repo.defaultBranch };
   }
 
   /**
@@ -156,12 +180,17 @@ export class MissionCheckpointService {
     return 'waiting';
   }
 
+  /** A prepared checkpoint: its review while it has no verdict, and its CI and its end after that. */
+  private async review(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
+    if (checkpoint.reviewed) return this.finish(mission, checkpoint, now);
+    return this.reviewJob(mission, checkpoint, now);
+  }
+
   /**
    * The review of a prepared checkpoint: one job per attempt, keyed `<checkpointId>:<reviewAttempt>`. A readable
    * verdict is stored; a second attempt that ends with nothing to read ends the checkpoint.
    */
-  private async review(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
-    if (checkpoint.reviewed) return 'done';
+  private async reviewJob(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
     if (checkpoint.reviewJobId === null) {
       await this.dispatchReview(mission, checkpoint, checkpoint.reviewAttempt);
       return 'done';
@@ -170,6 +199,61 @@ export class MissionCheckpointService {
     if (!job || !isTerminal(job.state)) return 'done';
     const next = await this.judgeReview(mission, checkpoint, job, now);
     if (next !== null) await this.dispatchReview(mission, checkpoint, next);
+    return 'done';
+  }
+
+  /**
+   * The CI of a reviewed checkpoint and the end it decides. The forge is asked outside any transaction, at most once
+   * in `CI_READ_INTERVAL_MS`: a pass that must not ask, and one that leaves the checkpoint waiting, answer `waiting`
+   * so that `MissionTicker` keeps its count of failures.
+   */
+  private async finish(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
+    if (!ciReadDue(checkpoint, now)) return 'waiting';
+    const forge = await this.forgeOf(mission);
+    const ci = await this.github.readCommitCi(forge.token, forge.owner, forge.name, checkpoint.headSha ?? '');
+    if (ci.state === 'green' || ci.state === 'red') {
+      return this.conclude(mission, checkpoint, { ciState: ci.state, failed: ci.failed, now });
+    }
+    if (ci.state === 'none') {
+      if (!ciNoneSettled(checkpoint, now)) {
+        await this.write(mission.id, checkpoint.id, { ciReadAt: now });
+        return 'waiting';
+      }
+      return this.conclude(mission, checkpoint, { ciState: 'none', failed: [], now });
+    }
+    return this.waitForCi(mission, checkpoint, now);
+  }
+
+  /**
+   * Pending CI waits from the first read of it, not from the preparation or the review: a slow review and a pause
+   * before that read cost the wait nothing.
+   */
+  private async waitForCi(mission: MissionRecord, checkpoint: CheckpointRecord, now: Date): Promise<AdvanceOutcome> {
+    const waitSince = checkpoint.waitSince ?? now;
+    if (now.getTime() - waitSince.getTime() >= CI_PENDING_WAIT_MS) {
+      await this.end(mission, checkpoint, {
+        outcome: 'failed', detail: CI_NOT_FINISHED, finishedAt: now, ciReadAt: now,
+      });
+      return 'done';
+    }
+    await this.write(mission.id, checkpoint.id, { ciReadAt: now, waitSince });
+    return 'waiting';
+  }
+
+  /**
+   * The CI is settled: koda adds its own findings to the review's and ends the checkpoint `findings` when any blocker
+   * or major is among them, `clean` otherwise. The outcome, the findings, `ciState` and `finishedAt` are one update.
+   */
+  private async conclude(
+    mission: MissionRecord, checkpoint: CheckpointRecord,
+    ci: { ciState: CiState; failed: readonly string[]; now: Date },
+  ): Promise<AdvanceOutcome> {
+    const findings = [...checkpoint.findings, ...ownFindings(checkpoint, ci.ciState, ci.failed)];
+    const urgent = findings.some((finding) => finding.severity !== 'minor');
+    await this.end(mission, checkpoint, {
+      outcome: urgent ? 'findings' : 'clean', detail: null, finishedAt: ci.now, findings,
+      ciState: ci.ciState, ciReadAt: ci.now,
+    });
     return 'done';
   }
 
@@ -330,4 +414,27 @@ function pullRequestBody(mission: MissionRecord): string {
 /** A person asked for the cancel: a cancel the mission's own stop issued is not theirs. */
 function personCancelled(job: FleetJobRecord): boolean {
   return Boolean(job.cancelRequestedById) && job.cancelReason !== MISSION_STOPPED_REASON;
+}
+
+/** The CI is read at most once in `CI_READ_INTERVAL_MS`, however often the ticker comes round. */
+function ciReadDue(checkpoint: CheckpointRecord, now: Date): boolean {
+  return checkpoint.ciReadAt === null || now.getTime() - checkpoint.ciReadAt.getTime() >= CI_READ_INTERVAL_MS;
+}
+
+/** A repository without CI may still start one: `none` only settles `CI_NONE_SETTLE_MS` after the preparation. */
+function ciNoneSettled(checkpoint: CheckpointRecord, now: Date): boolean {
+  if (checkpoint.preparedAt === null) return false;
+  return now.getTime() - checkpoint.preparedAt.getTime() >= CI_NONE_SETTLE_MS;
+}
+
+/** koda's own findings at the end of a checkpoint: the protected files that differ, and the CI that failed. */
+function ownFindings(checkpoint: CheckpointRecord, ciState: CiState, failed: readonly string[]): CheckpointFinding[] {
+  const protectedOnes: CheckpointFinding[] = checkpoint.violations.map((path) => ({
+    severity: 'blocker',
+    source: 'protected',
+    text: agentLine(`Restore the default branch's version of ${path}.`, FINDING_TEXT_MAX_CHARS),
+  }));
+  if (ciState !== 'red') return protectedOnes;
+  const named = failed.length > 0 ? `CI failed: ${failed.join(', ')}` : 'CI failed.';
+  return [...protectedOnes, { severity: 'major', source: 'ci', text: agentLine(named, FINDING_TEXT_MAX_CHARS) }];
 }

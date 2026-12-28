@@ -120,12 +120,24 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
     publishCancellation: vi.fn(),
   };
 
+  // The forge of the end of a checkpoint: these cases stop at the review, where CI is still pending.
+  const forge = {
+    mintReviewToken: vi.fn(async () => ({ token: 'review-token', expiresAt: at(3600) })),
+    readCommitCi: vi.fn(async (): Promise<{ state: 'pending'; failed: string[] }> => ({ state: 'pending', failed: [] })),
+  };
+  const repos = {
+    findReviewRepo: vi.fn(async () => ({
+      id: 'r1', projectId: 'p1', owner: 'o', name: 'r', defaultBranch: 'main', githubInstallationId: 42n,
+      provider: 'github',
+    })),
+  };
+
   const audit = { record: vi.fn(async () => undefined) };
   const activity = { record: vi.fn(async () => undefined) };
   const tx = { run: vi.fn(async <T>(fn: () => Promise<T>) => await fn()) };
 
   const checkpointer = new MissionCheckpointService(
-    repo as never, {} as never, {} as never, audit as never, activity as never, tx as never,
+    repo as never, repos as never, forge as never, audit as never, activity as never, tx as never,
     jobRows as never, fleetJobs as never,
   );
   const engine = new MissionAdvanceService(
@@ -313,7 +325,8 @@ describe('MissionCheckpointService — reviewing a checkpoint', () => {
   });
 
   it('does nothing for a checkpoint that is already reviewed', async () => {
-    const h = harness({}, { reviewJobId: 'j1', reviewed: true, findings: [MINOR_FINDING] }, [reviewJob()]);
+    // Its CI was read a moment ago, so no read of it is due yet (US-013 reads it once a minute).
+    const h = harness({}, { reviewJobId: 'j1', reviewed: true, findings: [MINOR_FINDING], ciReadAt: NOW }, [reviewJob()]);
     await h.tick();
     expect(h.fleetJobs.dispatch).not.toHaveBeenCalled();
     expect(h.repo.updateCheckpoint).not.toHaveBeenCalled();
