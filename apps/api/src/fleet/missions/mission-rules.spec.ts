@@ -12,7 +12,7 @@ function phase(number: number, outcome: PhaseOutcome | null, over: Partial<Phase
   return {
     id: `ph${number}-${over.attempt ?? 1}`, missionId: 'm1', number, attempt: 1, jobId: null, outcome,
     status: outcome === null || outcome === 'failed' ? null : 'done', summary: null, unverified: [],
-    progressed: outcome !== null && outcome !== 'failed', headSha: null, ...over,
+    progressed: outcome !== null && outcome !== 'failed', headSha: null, givenItemIds: [], ...over,
   };
 }
 

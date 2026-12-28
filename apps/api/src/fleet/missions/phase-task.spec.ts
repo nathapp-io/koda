@@ -4,7 +4,7 @@ import { answerBlock, buildPhaseTask, composePhaseTask } from './phase-task';
 
 const phase = (over: Partial<PhaseRecord>): PhaseRecord => ({
   id: 'p', missionId: 'm', number: 2, attempt: 1, jobId: 'j', outcome: 'green', status: 'done', summary: 's',
-  unverified: [], progressed: true, headSha: null, ...over,
+  unverified: [], progressed: true, headSha: null, givenItemIds: [], ...over,
 });
 const input = {
   name: 'demo', number: 3, planPath: 'docs/plan.md', previous: null, previousGates: [], answers: [],
