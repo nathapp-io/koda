@@ -401,6 +401,32 @@ export class GitHubAppClient {
     return { kind: 'created', number: item.number, url: item.html_url, headSha };
   }
 
+  async mergePullRequest(
+    token: string,
+    owner: string,
+    name: string,
+    number: number,
+    input: { sha: string; title: string },
+  ): Promise<{ kind: 'merged'; sha: string } | { kind: 'refused'; message: string | null } | { kind: 'head_moved' }> {
+    const res = await this.http.request(
+      'PUT',
+      `${this.api}${this.repoPath(owner, name)}/pulls/${number}/merge`,
+      this.headers(token),
+      { sha: input.sha, merge_method: 'merge', commit_title: input.title },
+    );
+    if (res.status === 405 || res.status === 422) {
+      const message = obj(res.body).message;
+      return { kind: 'refused', message: typeof message === 'string' ? message : null };
+    }
+    if (res.status === 409) return { kind: 'head_moved' };
+    if (res.status === 403) throw new RepoCheckException('app_permissions_insufficient');
+    if (res.status === 404) throw new RepoCheckException('repo_not_found');
+    if (res.status !== 200) throw new RepoCheckException('provider_error');
+    const body = obj(res.body);
+    if (body.merged !== true || typeof body.sha !== 'string') throw new RepoCheckException('provider_error');
+    return { kind: 'merged', sha: body.sha };
+  }
+
   async compareCommits(token: string, owner: string, name: string, base: string, head: string): Promise<{ mergeBaseSha: string; aheadBy: number }> {
     const url = `${this.api}${this.repoPath(owner, name)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`;
     const res = await this.http.request('GET', url, this.headers(token));
