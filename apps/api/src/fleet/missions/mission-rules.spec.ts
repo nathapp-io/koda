@@ -22,6 +22,10 @@ const idle = (...outcomes: PhaseOutcome[]): PhaseRecord[] => phases(...outcomes)
 const next = (number: number, attempt = 1) => ({ do: 'phase', number, attempt });
 const stop = (reason: string) => ({ do: 'stop', reason });
 const pause = (reason: string) => ({ do: 'pause', reason });
+const checkpoint = (number: number, phaseNumber: number, outcome: 'clean' | 'findings' | 'failed' | null) => ({
+  id: `cp${number}`, missionId: 'm1', number, phaseNumber, outcome,
+} as const);
+const reviewedMission = { ...mission, reviewModel: 'provider/reviewer' };
 
 describe('nextStep', () => {
   it('starts with phase 1', () => {
@@ -75,6 +79,65 @@ describe('nextStep', () => {
   it('counts only the last attempt of each number', () => {
     const history = [phase(1, 'red'), phase(2, 'red'), phase(3, 'failed'), phase(3, 'red', { attempt: 2 })];
     expect(nextStep(mission, history, 0)).toEqual(stop('red_phases'));
+  });
+
+  it('AC-1: checkpoints after five green done phases', () => {
+    const history = phases('green', 'green', 'green', 'green', 'green');
+    expect(nextStep(reviewedMission, history, 0, [])).toEqual({ do: 'checkpoint', number: 1, phaseNumber: 5 });
+  });
+
+  it('AC-2: waits until five green phases before checkpoint', () => {
+    const history = phases('green', 'green', 'green', 'green');
+    expect(nextStep(reviewedMission, history, 0, [])).toEqual(next(5));
+  });
+
+  it('AC-3: checkpoints a green plan-complete phase', () => {
+    expect(nextStep(reviewedMission, [phase(1, 'green', { status: 'plan_complete' })], 0, [])).toEqual({ do: 'checkpoint', number: 1, phaseNumber: 1 });
+  });
+
+  it('AC-4: completes plan-complete phase covered by clean checkpoint', () => {
+    expect(nextStep(reviewedMission, [phase(1, 'green', { status: 'plan_complete' })], 0, [checkpoint(1, 1, 'clean')])).toEqual({ do: 'complete' });
+  });
+
+  it('AC-5: old mission completes without review model', () => {
+    expect(nextStep(mission, [phase(1, 'green', { status: 'plan_complete' })], 0, [])).toEqual({ do: 'complete' });
+  });
+
+  it('AC-6: budget takes precedence over an unpaid checkpoint', () => {
+    expect(nextStep({ ...reviewedMission, spentUsd: '10.0000' }, [phase(1, 'green', { status: 'plan_complete' })], 0, [])).toEqual(stop('budget'));
+  });
+
+  it('AC-7: schedules another checkpoint after findings', () => {
+    expect(nextStep(reviewedMission, [phase(1, 'green'), phase(2, 'green')], 0, [checkpoint(1, 1, 'findings')])).toEqual({ do: 'checkpoint', number: 2, phaseNumber: 2 });
+  });
+
+  it('AC-8: red phase after findings proceeds to next phase', () => {
+    expect(nextStep(reviewedMission, [phase(1, 'green'), phase(2, 'red')], 0, [checkpoint(1, 1, 'findings')])).toEqual(next(3));
+  });
+
+  it('AC-9: blocked green phase after findings pauses for answers', () => {
+    expect(nextStep(reviewedMission, [phase(1, 'green'), phase(2, 'green', { status: 'blocked', progressed: false })], 1, [checkpoint(1, 1, 'findings')])).toEqual(pause('waiting_for_answers'));
+  });
+
+  it('AC-10: stops after three consecutive findings checkpoints', () => {
+    expect(nextStep(reviewedMission, [phase(1, 'green')], 0, [checkpoint(1, 1, 'findings'), checkpoint(2, 1, 'findings'), checkpoint(3, 1, 'findings')])).toEqual(stop('review_rounds'));
+  });
+
+  it('AC-11: clean checkpoint covering last phase suppresses another review', () => {
+    expect(nextStep(reviewedMission, [phase(1, 'green'), phase(2, 'green')], 0, [checkpoint(1, 1, 'findings'), checkpoint(2, 2, 'clean'), checkpoint(3, 2, 'findings')])).toEqual(next(3));
+  });
+
+  it('AC-12: failed checkpoint is retried for the same phase with next number', () => {
+    expect(nextStep(reviewedMission, [phase(1, 'green')], 0, [checkpoint(1, 1, 'failed')])).toEqual({ do: 'checkpoint', number: 2, phaseNumber: 1 });
+  });
+
+  it('AC-13: checkpoint takes precedence at max phase count', () => {
+    const history = phases('green', 'green', 'green', 'green', 'green');
+    expect(nextStep({ ...reviewedMission, maxPhases: 5 }, history, 0, [])).toEqual({ do: 'checkpoint', number: 1, phaseNumber: 5 });
+  });
+
+  it('AC-14: waits while latest checkpoint is unsettled', () => {
+    expect(nextStep(reviewedMission, [phase(1, 'green')], 0, [checkpoint(1, 1, null)])).toEqual({ do: 'wait' });
   });
 
   it('completes on a green phase that reports the plan complete', () => {

@@ -158,7 +158,7 @@ export class MissionAdvanceService {
       const openQuestions = (await this.missions.items(missionId))
         .filter((item) => item.kind === 'question' && item.answer === null).length;
       const step = nextStep(mission, phases, openQuestions);
-      if (step.do === 'wait') return null;
+      if (step.do === 'wait' || step.do === 'checkpoint') return null;
       if (step.do !== 'phase') {
         if (step.do === 'complete') await this.end(mission, 'COMPLETED', { reason: 'plan_complete' });
         else await this.end(mission, step.do === 'pause' ? 'PAUSED' : 'STOPPED', { reason: step.reason });
