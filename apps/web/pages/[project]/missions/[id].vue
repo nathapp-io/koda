@@ -6,7 +6,7 @@ import { useFleetMissions } from '~/composables/useFleetMissions'
 import { inboxHref } from '~/lib/approval-requests'
 import { formatUsd } from '~/lib/fleet-jobs'
 import { humanizeCode } from '~/lib/humanize-code'
-import { isLiveMission, missionStateKey, type MissionDetailDto } from '~/lib/fleet-missions'
+import { isLiveMission, missionAnswerHoldKey, missionStateKey, type MissionDetailDto } from '~/lib/fleet-missions'
 import MissionItems from '~/components/fleet/missions/MissionItems.vue'
 import MissionCheckpoints from '~/components/fleet/missions/MissionCheckpoints.vue'
 import MissionPhases from '~/components/fleet/missions/MissionPhases.vue'
@@ -17,14 +17,30 @@ const { permissions } = useProjectPermissions(slug)
 const canSteer = computed(() => permissions.value.has('fleet.mission.steer'))
 const canAnswer = computed(() => permissions.value.has('fleet.mission.answer'))
 const { t, te } = useI18n(), missions = useFleetMissions(slug)
+const held = useHeldRequests(), inbox = useApprovalInbox()
 const mission = ref<MissionDetailDto | null>(null), pending = ref(true), failure = ref<'notFound' | 'loadFailed' | null>(null)
 let mounted = false
 const polling = useVisiblePolling(refresh, 15_000)
 const stateLabel = (state: string) => { const key = missionStateKey(state); return key ? t(key) : state }
 function reasonLabel(reason: string) { const key = `fleet.missions.stopReason.${reason}`; return te(key) ? t(key) : humanizeCode(reason) }
 function notFound(err: unknown) { return err instanceof ApiError && (err.code === 404 || err.code === 40004) }
-async function refresh() { try { const result = await missions.get(id); mission.value = result; if (!isLiveMission(result.state)) polling.stop() } catch { /* Poll failures deliberately preserve the last successful detail. */ } }
-async function load() { pending.value = true; failure.value = null; try { const result = await missions.get(id); mission.value = result; if (!isLiveMission(result.state)) polling.stop() } catch (err: unknown) { mission.value = null; failure.value = notFound(err) ? 'notFound' : 'loadFailed'; polling.stop() } finally { pending.value = false } }
+/**
+ * Releases the answer holds this read settles. The answered item's form unmounts with its item (an
+ * answered item leaves the open list), so no surviving component can reconcile its hold: the page
+ * does it on every successful read, the first one included. A hold whose item is still open is kept
+ * while its approval request is pending, and released once that request is settled.
+ */
+async function releaseSettledAnswerHolds(result: MissionDetailDto) {
+  for (const item of result.items) {
+    const key = missionAnswerHoldKey(result.id, item.id)
+    const current = held.held(key)
+    if (!current) continue
+    if (item.answer) { held.release(key); continue }
+    try { const request = await inbox.get(current.requestId); if (request.status !== 'pending') held.release(key) } catch { /* Keep the hold on a failed read. */ }
+  }
+}
+async function refresh() { try { const result = await missions.get(id); mission.value = result; if (!isLiveMission(result.state)) polling.stop(); void releaseSettledAnswerHolds(result) } catch { /* Poll failures deliberately preserve the last successful detail. */ } }
+async function load() { pending.value = true; failure.value = null; try { const result = await missions.get(id); mission.value = result; if (!isLiveMission(result.state)) polling.stop(); void releaseSettledAnswerHolds(result) } catch (err: unknown) { mission.value = null; failure.value = notFound(err) ? 'notFound' : 'loadFailed'; polling.stop() } finally { pending.value = false } }
 onMounted(() => { mounted = true; void load().then(() => { if (mounted && mission.value && isLiveMission(mission.value.state) && !failure.value) polling.start() }) })
 onBeforeUnmount(() => { mounted = false; polling.stop() })
 </script>

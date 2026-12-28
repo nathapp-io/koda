@@ -10,8 +10,12 @@ function required<T>(value: T | undefined, label: string): T {
 const item = (answer: string | null = null): MissionItemDto => ({ id: 'i1', phaseId: 'p1', kind: 'question', text: 'Question?', answer, answeredById: null, deliveredPhase: null })
 const mission = (state: string, answer: string | null = null): MissionDetailDto => ({ id: 'm1', projectId: 'p1', repoId: 'r1', name: 'Mission', branch: 'b', planPath: 'PLAN.md', model: 'm', reviewModel: null, mergeAllowed: true, costCapUsd: '10', spentUsd: '1', maxPhases: 4, minutesPerPhase: 30, protectedPaths: [], state, stopReason: state === 'PAUSED' ? 'waiting_for_answers' : null, stopDetail: null, createdBy: { type: 'USER', id: 'u1' }, approvalRequestId: null, createdAt: '', repository: 'repo', openItems: answer ? 0 : 1, phases: [], checkpoints: [], items: [item(answer)] })
 
-function mountSteer(value: MissionDetailDto, options: { requestStatus?: string; pending?: boolean } = {}) {
-  const heldMap = shallowRef(new Map<string, { requestId: string; fingerprint: string }>())
+/** The words of `fleet.missions.steer.stopBody`, so a test sees the text a person would read. */
+const STOP_BODY = 'A stopped mission cannot be resumed.'
+const t = (key: string): string => (key === 'fleet.missions.steer.stopBody' ? STOP_BODY : key)
+
+function mountSteer(value: MissionDetailDto, options: { requestStatus?: string; pending?: boolean; confirmResult?: boolean; held?: Record<string, { requestId: string; fingerprint: string }> } = {}) {
+  const heldMap = shallowRef(new Map<string, { requestId: string; fingerprint: string }>(Object.entries(options.held ?? {})))
   const pause = jest.fn(async () => options.pending ? { kind: 'pending', request: { id: 'r1' } } : { kind: 'done', value: {} })
   const resume = jest.fn(async () => ({ kind: 'done', value: {} }))
   const stop = jest.fn(async () => options.pending ? { kind: 'pending', request: { id: 'r1' } } : { kind: 'done', value: {} })
@@ -19,8 +23,10 @@ function mountSteer(value: MissionDetailDto, options: { requestStatus?: string; 
   const getRequest = jest.fn(async () => ({ status: requestStatus }))
   const refresh = jest.fn(async () => undefined)
   const toastError = jest.fn()
-  const mounted = mountSfc(webFile('components', 'fleet', 'missions', 'MissionSteer.vue'), { props: { mission: value, slug: 'web', canSteer: true, refresh }, globals: { useFleetMissions: () => ({ pause, resume, stop }), useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ error: toastError }), useConfirm: () => ({ confirm: async () => true }), useHeldRequests: () => ({ held: (key: string) => heldMap.get(key) ?? null, hold: (key: string, hold: { requestId: string; fingerprint: string }) => heldMap.set(key, hold), release: (key: string) => heldMap.delete(key) }), useApprovalInbox: () => ({ get: getRequest }) }, alias: { '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: getRequest }) }, '~/composables/useApi': { extractApiError: (error: unknown) => error instanceof Error ? error.message : 'error' }, '~/composables/useHeldRequests': { requestFingerprint: () => '{}', useHeldRequests: () => ({ held: (key: string) => heldMap.value.get(key) ?? null, hold: (key: string, hold: { requestId: string; fingerprint: string }) => { heldMap.value.set(key, hold); triggerRef(heldMap) }, release: (key: string) => { heldMap.value.delete(key); triggerRef(heldMap) } }) } }, components: { NuxtLink: { template: '<a><slot/></a>' } } })
-  return { mounted, pause, resume, stop, getRequest, refresh, toastError, heldMap, setRequestStatus: (status: string) => { requestStatus = status } }
+  const confirm = jest.fn(async () => options.confirmResult ?? true)
+  const held = { held: (key: string) => heldMap.value.get(key) ?? null, hold: (key: string, hold: { requestId: string; fingerprint: string }) => { heldMap.value.set(key, hold); triggerRef(heldMap) }, release: (key: string) => { heldMap.value.delete(key); triggerRef(heldMap) } }
+  const mounted = mountSfc(webFile('components', 'fleet', 'missions', 'MissionSteer.vue'), { props: { mission: value, slug: 'web', canSteer: true, refresh }, globals: { useFleetMissions: () => ({ pause, resume, stop }), useI18n: () => ({ t }), useAppToast: () => ({ error: toastError }), useConfirm: () => ({ confirm: (opts: unknown) => confirm(opts) }), useHeldRequests: () => held, useApprovalInbox: () => ({ get: getRequest }) }, alias: { '~/composables/useApprovalInbox': { useApprovalInbox: () => ({ get: getRequest }) }, '~/composables/useApi': { extractApiError: (error: unknown) => error instanceof Error ? error.message : 'error' }, '~/composables/useHeldRequests': { requestFingerprint: () => '{}', useHeldRequests: () => held } }, components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot/></a>' } } })
+  return { mounted, pause, resume, stop, getRequest, refresh, toastError, heldMap, confirm, setRequestStatus: (status: string) => { requestStatus = status } }
 }
 
 describe('mission steering / answer behavior', () => {
@@ -57,8 +63,48 @@ describe('mission steering / answer behavior', () => {
     await (stopButton?.props.onClick as () => Promise<void>)()
     expect(x.stop).toHaveBeenCalledWith('m1')
     expect(x.heldMap.value.has('fleet.mission.stop:m1')).toBe(true)
-    expect(x.mounted.find('a')).toHaveLength(1)
+    const links = x.mounted.find('a')
+    expect(links).toHaveLength(1)
+    expect(links[0]?.props.href).toBe('/web/approvals?id=r1')
     x.mounted.unmount()
+  })
+
+  test('AC-6: a remounted page keeps the pending stop disabled and still links its request', async () => {
+    const first = mountSteer(mission('RUNNING'), { pending: true })
+    const stopButton = first.mounted.find('button')[1]
+    await (stopButton?.props.onClick as () => Promise<void>)()
+    const heldEntries = { 'fleet.mission.stop:m1': required(first.heldMap.value.get('fleet.mission.stop:m1'), 'stop hold') }
+    first.mounted.unmount()
+
+    const remounted = mountSteer(mission('RUNNING'), { held: heldEntries })
+    await Promise.resolve(); await Promise.resolve()
+    const buttons = remounted.mounted.find('button')
+    expect(buttons).toHaveLength(2)
+    expect(buttons[1]?.props.disabled).toBe(true)
+    const links = remounted.mounted.find('a')
+    expect(links).toHaveLength(1)
+    expect(links[0]?.props.href).toBe('/web/approvals?id=r1')
+    remounted.mounted.unmount()
+  })
+
+  test('AC-5: Stop asks for confirmation with the translated warning and writes only when accepted', async () => {
+    const refused = mountSteer(mission('RUNNING'), { confirmResult: false })
+    const refusedStop = refused.mounted.find('button')[1]
+    await (refusedStop?.props.onClick as () => Promise<void>)()
+    expect(refused.confirm).toHaveBeenCalledWith({
+      title: 'fleet.missions.steer.stop',
+      body: STOP_BODY,
+      confirmLabel: 'fleet.missions.steer.stop',
+      destructive: true,
+    })
+    expect(refused.stop).not.toHaveBeenCalled()
+    refused.mounted.unmount()
+
+    const accepted = mountSteer(mission('RUNNING'))
+    const acceptedStop = accepted.mounted.find('button')[1]
+    await (acceptedStop?.props.onClick as () => Promise<void>)()
+    expect(accepted.stop).toHaveBeenCalledWith('m1')
+    accepted.mounted.unmount()
   })
 
   test('AC-1: PENDING mission shows Stop', () => {

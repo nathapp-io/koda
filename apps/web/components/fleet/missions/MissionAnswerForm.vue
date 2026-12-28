@@ -6,6 +6,7 @@ import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { extractApiError } from '~/composables/useApi'
 import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
+import { missionAnswerHoldKey } from '~/lib/fleet-missions'
 import type { MissionItemDto } from '~/lib/fleet-missions'
 const props = defineProps<{ missionId: string; item: MissionItemDto; slug: string; blocked?: boolean; refresh: () => Promise<void> }>()
 const { t } = useI18n()
@@ -13,7 +14,7 @@ const api = useFleetMissions(props.slug)
 const toast = useAppToast()
 const held = useHeldRequests()
 const inbox = useApprovalInbox()
-const holdKey = `fleet.mission.answer:${props.missionId}:${props.item.id}`
+const holdKey = missionAnswerHoldKey(props.missionId, props.item.id)
 const heldRequest = computed(() => held.held(holdKey))
 const requestId = computed(() => heldRequest.value?.requestId ?? null)
 const blockedByApproval = computed(() => heldRequest.value !== null)

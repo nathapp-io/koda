@@ -7,7 +7,6 @@ import type { PhaseAssign } from '../../../../src/fleet/common/phase-jobs';
 import type { SyncRequest, SyncResponse } from '../../../../src/fleet/common/protocol';
 import { GitHubAppClient } from '../../../../src/fleet/git-broker/github-app-client';
 import { FleetJobsService } from '../../../../src/fleet/jobs/fleet-jobs.service';
-import { PrismaMissionRepository } from '../../../../src/fleet/missions/prisma-mission.repository';
 import { DEFAULT_PROTECTED_PATHS } from '../../../../src/fleet/missions/protected-paths';
 import { PermissionCache } from '../../../../src/permissions/permission-cache';
 import { fixtureDb, withTestActor } from '../../../helpers/action-context';
@@ -351,8 +350,8 @@ describeIntegration('project mission routes (PG)', () => {
     await db.fleetMissionItem.create({ data: {
       missionId: mission.id, phaseId: stoppedPhase.id, kind: 'question', text: 'Stopped open question',
     } });
-    const stoppedOverview = await app.get(PrismaMissionRepository).overviews([mission.id]);
-    expect(stoppedOverview.get(mission.id)?.openItems).toBe(0);
+    const stoppedList = data<{ records: { id: string; openItems: number }[] }>(await get('', world.tokens.dev).expect(200));
+    expect(stoppedList.records.find(({ id }) => id === mission.id)).toMatchObject({ openItems: 0 });
   });
 
   it('keeps one live mission per repository', async () => {

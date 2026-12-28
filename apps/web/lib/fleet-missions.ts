@@ -166,3 +166,13 @@ export function missionStateKey(state: string): string | null {
 export function isPendingMissionWrite(data: unknown): data is ApprovalRequestSummary {
   return typeof data === 'object' && data !== null && 'permissionKey' in data
 }
+
+/** The `useHeldRequests` key of one steering action of one mission: `fleet.mission.<verb>:<id>`. */
+export function missionSteerHoldKey(missionId: string, verb: 'pause' | 'resume' | 'stop'): string {
+  return `fleet.mission.${verb}:${missionId}`
+}
+
+/** The `useHeldRequests` key of one item's answer: it blocks that item's form only. */
+export function missionAnswerHoldKey(missionId: string, itemId: string): string {
+  return `fleet.mission.answer:${missionId}:${itemId}`
+}

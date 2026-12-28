@@ -4,6 +4,7 @@ import { extractApiError } from '~/composables/useApi'
 import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
 import { inboxHref } from '~/lib/approval-requests'
+import { missionSteerHoldKey } from '~/lib/fleet-missions'
 import type { MissionDetailDto } from '~/lib/fleet-missions'
 import type { MissionWrite } from '~/composables/useFleetMissions'
 const props = defineProps<{ mission: MissionDetailDto; slug: string; canSteer: boolean; refresh: () => Promise<void> }>()
@@ -14,26 +15,37 @@ const confirm = useConfirm()
 const held = useHeldRequests()
 const inbox = useApprovalInbox()
 const busy = ref(false)
-const approval = ref<string | null>(null)
-const holdKey = (verb: string) => `fleet.mission.${verb}:${props.mission.id}`
-const hold = (verb: string) => held.held(holdKey(verb))
-const disabled = (verb: string) => busy.value || hold(verb) !== null
-async function refreshHold(verb: string) {
+const VERBS = ['pause', 'resume', 'stop'] as const
+const holdKey = (verb: (typeof VERBS)[number]) => missionSteerHoldKey(props.mission.id, verb)
+const hold = (verb: (typeof VERBS)[number]) => held.held(holdKey(verb))
+const disabled = (verb: (typeof VERBS)[number]) => busy.value || hold(verb) !== null
+/**
+ * The request a pending steering write is waiting on, read from the tab's hold. Deriving it from the
+ * hold (rather than a ref this component writes once) keeps the link after a remount, when the hold
+ * outlives the component and no new write has happened.
+ */
+const approval = computed(() => {
+  for (const verb of VERBS) {
+    const current = hold(verb)
+    if (current) return current.requestId
+  }
+  return null
+})
+async function refreshHold(verb: (typeof VERBS)[number]) {
   const current = hold(verb)
   if (!current) return
   const state = props.mission.state
   if ((verb === 'pause' && state !== 'RUNNING') || (verb === 'resume' && state !== 'PAUSED') || (verb === 'stop' && !['RUNNING','PAUSED','PENDING'].includes(state))) { held.release(holdKey(verb)); return }
   try { const request = await inbox.get(current.requestId); if (request.status !== 'pending') held.release(holdKey(verb)) } catch { /* Keep the hold on a failed read. */ }
 }
-async function refreshHolds() { for (const action of ['pause', 'resume', 'stop']) await refreshHold(action) }
-watch(() => props.mission, () => { void refreshHolds() })
+async function refreshHolds() { for (const verb of VERBS) await refreshHold(verb) }
+watch(() => props.mission, () => { void refreshHolds() }, { immediate: true })
 const waiting = computed(() => props.mission.state === 'PAUSED' && props.mission.stopReason === 'waiting_for_answers' && props.mission.items.some(item => !item.answer))
-async function run(verb: 'pause'|'resume'|'stop') {
-  if (verb === 'stop' && !await confirm.confirm({ title: 'fleet.missions.steer.stop', body: 'fleet.missions.steer.stopBody', confirmLabel: t('fleet.missions.steer.stop'), destructive: true })) return
+async function run(verb: (typeof VERBS)[number]) {
+  if (verb === 'stop' && !await confirm.confirm({ title: t('fleet.missions.steer.stop'), body: t('fleet.missions.steer.stopBody'), confirmLabel: t('fleet.missions.steer.stop'), destructive: true })) return
   busy.value = true
   try {
     const result = await api[verb](props.mission.id) as MissionWrite<unknown>
-    approval.value = result.kind === 'pending' ? result.request.id : null
     if (result.kind === 'pending') held.hold(holdKey(verb), { requestId: result.request.id, fingerprint: requestFingerprint({}) })
   } catch (err: unknown) { toast.error(extractApiError(err)) }
   finally { await props.refresh(); await refreshHolds(); busy.value = false }
