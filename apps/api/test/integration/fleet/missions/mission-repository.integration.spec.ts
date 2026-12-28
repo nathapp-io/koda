@@ -305,6 +305,22 @@ describeDb('PrismaMissionRepository', () => {
     expect((await repo.checkpoints(mission.id))[0]).toMatchObject({ outcome: 'clean', finishedAt, detail: 'all quiet' });
   });
 
+  it('prepares a checkpoint once: an unprepared write lands only while there is no head', async () => {
+    const mission = await newMission();
+    const checkpoint = await repo.claimCheckpoint(mission.id, 1, 5);
+    if (!checkpoint) throw new Error('checkpoint not claimed');
+    const preparedAt = new Date();
+    expect(await repo.updateCheckpoint(checkpoint.id, { waitSince: preparedAt }, { unprepared: true })).toBe(true);
+    expect(await repo.updateCheckpoint(checkpoint.id, { headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), preparedAt }))
+      .toBe(true);
+    // A pass that lost the race to prepare it stores nothing, and the preparation that won stands.
+    expect(await repo.updateCheckpoint(checkpoint.id, { headSha: 'c'.repeat(40), waitSince: null }, { unprepared: true }))
+      .toBe(false);
+    expect((await repo.checkpoints(mission.id))[0]).toMatchObject({
+      headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), preparedAt, outcome: null,
+    });
+  });
+
   it('finds the job dispatched under a review key', async () => {
     const mission = await newMission();
     const checkpoint = await repo.claimCheckpoint(mission.id, 1, 5);

@@ -1,7 +1,9 @@
 import type { FleetJobRecord } from '../jobs/domain/fleet-job.domain';
 import { RepoCheckException, type RepoCheckReason } from '../git-broker/repo-check.exception';
 import type { ForgeChangedFile, ForgeTreeEntry } from '../git-broker/forge-tree';
-import type { CheckpointRecord, MissionRecord, PhaseRecord } from './domain/mission.domain';
+import type {
+  CheckpointPatch, CheckpointRecord, CheckpointUpdateOptions, MissionRecord, PhaseRecord,
+} from './domain/mission.domain';
 import { MissionAdvanceService } from './mission-advance.service';
 import { MissionCheckpointService } from './mission-checkpoint.service';
 import { MissionTicker } from './mission.ticker';
@@ -59,10 +61,12 @@ function harness(start: Partial<MissionRecord> = {}) {
     }),
     updateCheckpoint: vi.fn(async (
       id: string,
-      patch: Partial<Omit<CheckpointRecord, 'id' | 'missionId' | 'number' | 'phaseNumber' | 'createdAt'>>,
+      patch: CheckpointPatch,
+      options?: CheckpointUpdateOptions,
     ) => {
       const checkpoint = checkpoints.find((candidate) => candidate.id === id);
       if (!checkpoint || checkpoint.outcome !== null) return false;
+      if (options?.unprepared && checkpoint.headSha !== null) return false;
       Object.assign(checkpoint, patch);
       return true;
     }),
@@ -213,7 +217,33 @@ describe('MissionCheckpointService — preparing a checkpoint', () => {
       headSha: 'head1', baseSha: 'mb1', prNumber: 7, prUrl: PR_URL,
       changes: [{ id: 'C1', kind: 'deleted_test', path: 'src/a.spec.ts' }],
       violations: ['.gitlab/ci.yml'], preparedAt: NOW, waitSince: null,
+    }, { unprepared: true });
+  });
+
+  it('a pass that loses the race to prepare a checkpoint leaves the preparation that won', async () => {
+    const h = harness();
+    h.checkpoints.push(openCheckpoint());
+    let bases = 0;
+    h.forge.compareCommits.mockImplementation(async () => ({ mergeBaseSha: `mb${(bases += 1)}`, aheadBy: 3 }));
+    let release: () => void = () => undefined;
+    const parked = new Promise<void>((resolve) => { release = resolve; });
+    let listed = 0;
+    h.forge.listPullRequestFiles.mockImplementation(async () => {
+      listed += 1;
+      if (listed === 1) await parked;
+      return { files: CHANGED_FILES, capped: false };
     });
+
+    const slower = h.tick(NOW);
+    await vi.waitFor(() => expect(listed).toBe(1));
+    // The second pass reaches its write while the first is still waiting for the forge.
+    await h.tick(at(1));
+    release();
+    await slower;
+
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledTimes(2);
+    expect(h.repo.updateCheckpoint.mock.calls[1][1]).toMatchObject({ baseSha: 'mb1', preparedAt: NOW });
+    expect(h.checkpoints[0]).toMatchObject({ headSha: 'head1', baseSha: 'mb2', preparedAt: at(1) });
   });
 
   it('AC-8: stores no headSha while the pull request head differs from the branch head', async () => {
@@ -221,7 +251,7 @@ describe('MissionCheckpointService — preparing a checkpoint', () => {
     h.forge.findOpenPullRequest.mockResolvedValue({ number: 7, url: PR_URL, headSha: 'older' });
     h.checkpoints.push(openCheckpoint());
     await h.tick();
-    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', { waitSince: NOW });
+    expect(h.repo.updateCheckpoint).toHaveBeenCalledWith('cp1', { waitSince: NOW }, { unprepared: true });
     expect(h.checkpoints[0]).toMatchObject({ headSha: null, outcome: null });
   });
 

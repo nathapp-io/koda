@@ -7,7 +7,8 @@ import { GitHubAppClient } from '../git-broker/github-app-client';
 import { RepoCheckException, type RepoCheckReason } from '../git-broker/repo-check.exception';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import {
-  MISSION_REPOSITORY, type CheckpointOutcome, type CheckpointRecord, type IMissionRepository, type MissionRecord,
+  MISSION_REPOSITORY, type CheckpointOutcome, type CheckpointPatch, type CheckpointRecord, type IMissionRepository,
+  type MissionRecord,
 } from './domain/mission.domain';
 import { gateChanges } from './gate-changes';
 import type { AdvanceOutcome } from './mission-advance.service';
@@ -23,11 +24,6 @@ const NOTHING_TO_REVIEW = 'nothing to review';
 const PULL_REQUEST_REFUSED = 'pull request refused';
 const PULL_REQUEST_STALE = 'pull request does not follow the branch';
 const CHECKPOINT_FAILED = 'checkpoint_failed';
-
-/** What one write of an open checkpoint changes. */
-type CheckpointPatch = Partial<
-  Omit<CheckpointRecord, 'id' | 'missionId' | 'number' | 'phaseNumber' | 'createdAt'>
->;
 
 /** An ending: the checkpoint's outcome, its detail and the moment it ended. */
 interface CheckpointEnd { outcome: CheckpointOutcome; detail: string; finishedAt: Date }
@@ -134,12 +130,17 @@ export class MissionCheckpointService {
     return 'waiting';
   }
 
-  /** A write that changes an open checkpoint, while the mission still runs. A paused or stopped mission is left alone. */
+  /**
+   * A write of an unprepared checkpoint, while the mission still runs. The mission's lock serializes the passes, and
+   * the write itself lands only while the checkpoint still has no head: a pass that lost the race to prepare it
+   * writes nothing, so the preparation that won stands. A paused or stopped mission is left alone.
+   */
   private write(missionId: string, checkpointId: string, patch: CheckpointPatch): Promise<boolean> {
     return this.txManager.run(async () => {
       const mission = await this.missions.lockById(missionId);
       if (!mission || mission.state !== 'RUNNING') return false;
-      return bookkeeping('fleet.mission-bookkeeping', () => this.missions.updateCheckpoint(checkpointId, patch));
+      return bookkeeping('fleet.mission-bookkeeping', () =>
+        this.missions.updateCheckpoint(checkpointId, patch, { unprepared: true }));
     });
   }
 

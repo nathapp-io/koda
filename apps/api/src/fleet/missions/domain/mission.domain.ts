@@ -78,6 +78,13 @@ export interface CheckpointRecord {
   outcome: CheckpointOutcome | null; detail: string | null; createdAt: Date; finishedAt: Date | null;
 }
 
+export type CheckpointPatch = Partial<
+  Omit<CheckpointRecord, 'id' | 'missionId' | 'number' | 'phaseNumber' | 'createdAt'>
+>;
+
+/** `unprepared`: the write lands only while the checkpoint has neither a head nor an outcome. */
+export interface CheckpointUpdateOptions { unprepared?: boolean }
+
 export type CreateMission = Pick<MissionRecord,
   | 'projectId' | 'repoId' | 'name' | 'branch' | 'planPath' | 'model' | 'reviewModel' | 'costCapUsd' | 'maxPhases'
   | 'phaseTimeoutSec' | 'protectedPaths' | 'createdByType' | 'createdById'
@@ -134,11 +141,11 @@ export interface IMissionRepository {
   checkpoints(missionId: string): Promise<CheckpointRecord[]>;
   /** Null when the number is already claimed. */
   claimCheckpoint(missionId: string, number: number, phaseNumber: number): Promise<CheckpointRecord | null>;
-  /** Changes an open checkpoint only; false when it has an outcome. */
-  updateCheckpoint(
-    id: string,
-    patch: Partial<Omit<CheckpointRecord, 'id' | 'missionId' | 'number' | 'phaseNumber' | 'createdAt'>>,
-  ): Promise<boolean>;
+  /**
+   * Changes an open checkpoint only; false when it has an outcome. With `unprepared` it changes a checkpoint that
+   * still has no head only: a pass that loses the race to prepare one writes nothing (compare-and-set).
+   */
+  updateCheckpoint(id: string, patch: CheckpointPatch, options?: CheckpointUpdateOptions): Promise<boolean>;
   /** The job dispatched under this review key. */
   reviewJobId(key: string): Promise<string | null>;
   setSpent(id: string, spentUsd: string): Promise<void>;

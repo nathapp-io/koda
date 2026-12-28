@@ -13,8 +13,9 @@ import {
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import type {
-  CheckpointFinding, CheckpointRecord, CreateMission, GateChange, IMissionRepository, MissionItem, MissionRecord,
-  MissionState, MissionStop, NewMissionItem, OrphanedMissionJob, PhaseRecord, PhaseResult,
+  CheckpointFinding, CheckpointPatch, CheckpointRecord, CheckpointUpdateOptions, CreateMission, GateChange,
+  IMissionRepository, MissionItem, MissionRecord, MissionState, MissionStop, NewMissionItem, OrphanedMissionJob,
+  PhaseRecord, PhaseResult,
 } from './domain/mission.domain';
 
 const PAGE_SIZE_MAX = 100;
@@ -165,12 +166,10 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
     });
     return row ? this.toCheckpoint(row) : null;
   }
-  async updateCheckpoint(
-    id: string,
-    patch: Partial<Omit<CheckpointRecord, 'id' | 'missionId' | 'number' | 'phaseNumber' | 'createdAt'>>,
-  ): Promise<boolean> {
+  async updateCheckpoint(id: string, patch: CheckpointPatch, options?: CheckpointUpdateOptions): Promise<boolean> {
     const { count } = await this.prisma.client.fleetMissionCheckpoint.updateMany({
-      where: { id, outcome: null },
+      // `unprepared` is the compare-and-set of preparation: a pass that loses the race writes nothing.
+      where: { id, outcome: null, ...(options?.unprepared ? { headSha: null } : {}) },
       // The patch is the domain shape: the JSON columns hold GateChange[] and CheckpointFinding[] as they are.
       data: { ...patch } as unknown as Prisma.FleetMissionCheckpointUpdateManyMutationInput,
     });
