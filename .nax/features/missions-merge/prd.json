@@ -3,7 +3,7 @@
   "feature": "missions-merge",
   "branchName": "feat/missions-merge",
   "createdAt": "2026-12-28T12:01:16.037Z",
-  "updatedAt": "2026-12-28T13:21:20.581Z",
+  "updatedAt": "2026-12-28T13:30:06.421Z",
   "userStories": [
     {
       "id": "US-001",
@@ -702,14 +702,20 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 12 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 12 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/web/components/fleet/RepoFixUnprotected.vue",
@@ -778,7 +784,8 @@
         },
         "costUsd": 0.000022533,
         "decidedAt": "2026-12-28T12:10:10.544Z"
-      }
+      },
+      "storyGitRef": "ceb972c5d7341383136ec796dd4cfb7d0d4ee996"
     },
     {
       "id": "US-008",
