@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { AlertTriangle, ClipboardList, ShieldCheck } from 'lucide-vue-next'
+import { AlertTriangle, ClipboardList, ShieldCheck, Compass } from 'lucide-vue-next'
 import { inboxHref, requestKeyLabel } from '~/lib/approval-requests'
 import { formatUsd } from '~/lib/fleet-jobs'
 import { jobFeatureLabel } from '~/lib/fleet-job-labels'
 import { TICKET_CHIP_CLASS, TICKET_DOT_CLASS, priorityDotClass, statusDotClass } from '~/lib/ticket-chips'
-import type { HomeNeedsYou } from '~/lib/home-types'
+import type { HomeMission, HomeNeedsYou } from '~/lib/home-types'
+import { missionStateDotClass, missionStateKey } from '~/lib/fleet-missions'
+import { humanizeCode } from '~/lib/humanize-code'
 import { extractApiError } from '~/composables/useApi'
 import { requestFingerprint } from '~/composables/useHeldRequests'
 import { pendingApproval } from '~/lib/approval-requests'
@@ -73,9 +75,24 @@ async function dismiss(job: HomeNeedsYou['jobs'][number]): Promise<void> {
 
 const chipClass = TICKET_CHIP_CLASS
 
+const missions = computed(() => props.needsYou.missions ?? [])
+const missionsTotal = computed(() => props.needsYou.missionsTotal ?? 0)
 const anythingTodo = computed(
-  () => props.needsYou.ticketsTotal > 0 || props.needsYou.approvalsTotal > 0 || props.needsYou.jobsTotal > 0,
+  () => props.needsYou.ticketsTotal > 0 || props.needsYou.approvalsTotal > 0 || props.needsYou.jobsTotal > 0 || missionsTotal.value > 0,
 )
+
+function missionReason(mission: HomeMission): string | null {
+  if (mission.reason) {
+    const key = `fleet.missions.stopReason.${mission.reason}`
+    return te(key) ? t(key) : humanizeCode(mission.reason)
+  }
+  return mission.detail
+}
+
+function missionStateLabel(state: string): string {
+  const key = missionStateKey(state)
+  return key ? t(key) : humanizeCode(state)
+}
 
 function approvalTarget(a: HomeNeedsYou['approvals'][number]): string {
   return inboxHref(a.projectSlug, a.id)
@@ -88,7 +105,7 @@ function approvalLabel(a: HomeNeedsYou['approvals'][number]): string {
 </script>
 
 <template>
-  <div v-if="anythingTodo" class="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+  <div v-if="anythingTodo" class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
     <Card class="shadow-none">
       <CardHeader class="pb-2">
         <CardTitle class="flex items-center gap-2 text-base">
@@ -172,6 +189,30 @@ function approvalLabel(a: HomeNeedsYou['approvals'][number]): string {
             </div>
             <p v-if="dismissHold(job.id)" class="mt-1 text-xs text-muted-foreground" role="status">{{ t('home.jobs.dismissPending', { id: dismissHold(job.id)?.requestId }) }}</p>
             <p v-if="errors[job.id]" class="mt-1 text-xs text-status-rejected" role="alert">{{ errors[job.id] }}</p>
+          </li>
+        </ul>
+      </CardContent>
+    </Card>
+
+    <Card class="shadow-none">
+      <CardHeader class="pb-2">
+        <CardTitle class="flex items-center gap-2 text-base">
+          <Compass class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          {{ t('home.missions.title') }}
+          <span class="font-normal text-muted-foreground">{{ missionsTotal }}</span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent class="p-0">
+        <p v-if="missions.length === 0" class="px-6 pb-4 text-sm text-muted-foreground">{{ t('home.missions.empty') }}</p>
+        <ul v-else class="divide-y divide-border">
+          <li v-for="mission in missions" :key="mission.id">
+            <NuxtLink :to="`/${mission.projectSlug}/missions/${mission.id}`" class="flex items-center gap-2 px-6 py-2.5 text-sm hover:bg-accent/40">
+              <span class="min-w-0 flex-1 truncate font-medium">{{ mission.name }}</span>
+              <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ mission.projectSlug }}</span>
+              <MissionChip :dot-class="missionStateDotClass(mission.state)" :label="missionStateLabel(mission.state)" />
+              <span v-if="missionReason(mission)" class="min-w-0 truncate text-xs text-muted-foreground">{{ missionReason(mission) }}</span>
+              <span v-if="mission.openItems > 0" class="shrink-0 text-xs text-muted-foreground">{{ t('home.missions.openItems', { count: mission.openItems }) }}</span>
+            </NuxtLink>
           </li>
         </ul>
       </CardContent>

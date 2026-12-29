@@ -1706,6 +1706,11 @@
       "title": "审批",
       "empty": "没有待审批项"
     },
+    "missions": {
+      "title": "任务计划",
+      "empty": "没有需要你关注的任务计划",
+      "openItems": "{count} 个待处理项"
+    },
     "jobs": {
       "title": "异常任务",
       "empty": "近 7 天没有失败或受阻的任务",

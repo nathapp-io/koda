@@ -1706,6 +1706,11 @@
       "title": "Approvals",
       "empty": "No pending approvals"
     },
+    "missions": {
+      "title": "Missions",
+      "empty": "No missions need your attention",
+      "openItems": "{count} open items"
+    },
     "jobs": {
       "title": "Attention jobs",
       "empty": "No failed or blocked jobs in the last 7 days",

@@ -4,6 +4,9 @@ import { ref, computed } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { uiStubs, enI18n } from '../helpers/fleet-harness'
 import type { HomeNeedsYou } from '../../lib/home-types'
+import { missionStateDotClass } from '../../lib/fleet-missions'
+import enLocale from '../../i18n/locales/en.json'
+import zhLocale from '../../i18n/locales/zh.json'
 
 const needsYou = webFile('components', 'home', 'HomeNeedsYou.vue')
 
@@ -29,6 +32,11 @@ const fixture = (over: Partial<HomeNeedsYou> = {}): HomeNeedsYou => ({
   ...over,
 })
 
+const missionRow = (over: Partial<NonNullable<HomeNeedsYou['missions']>[number]> = {}) => ({
+  id: 'm1', projectSlug: 'acme', name: 'Build the feature', state: 'RUNNING', reason: null, detail: null, openItems: 0,
+  ...over,
+})
+
 /** One approval row of the home card, as `GET /home` sends it. */
 const approvalRow = (over: Partial<HomeNeedsYou['approvals'][number]> = {}): HomeNeedsYou['approvals'][number] => ({
   id: 'r1', permissionKey: 'label.create', type: null, projectId: null, projectSlug: null, jobId: null,
@@ -40,6 +48,13 @@ function mount(data: HomeNeedsYou, globals: Record<string, unknown> = {}) {
   return mountSfc(needsYou, {
     components: {
       ...uiStubs,
+      MissionChip: {
+        name: 'StubMissionChip',
+        props: ['dotClass', 'label'],
+        setup(props: { dotClass?: string; label?: string }) {
+          return () => Vue.h('x-stub-stub', { 'data-stub': 'mission-chip', 'data-dot-class': props.dotClass }, props.label ?? '')
+        },
+      },
       FleetJobStateBadge: {
         name: 'StubFleetJobStateBadge',
         props: ['state'],
@@ -232,6 +247,88 @@ describe('HomeNeedsYou', () => {
   test('AC-2: does not offer dismissal when the home row cannot dismiss', () => {
     const app = mount(fixture())
     expect(app.find('button').some(node => app.textOf(node).includes('Dismiss'))).toBe(false)
+    app.unmount()
+  })
+
+  test('AC-1: mission name links to its project mission page', () => {
+    const app = mount(fixture({ tickets: [], ticketsTotal: 0, approvals: [], approvalsTotal: 0, jobs: [], jobsTotal: 0, missions: [missionRow()], missionsTotal: 1 }))
+    const link = app.find('[data-stub="nuxt-link"]').find(node => app.textOf(node).includes('Build the feature'))
+    expect(link?.props.to).toBe('/acme/missions/m1')
+    app.unmount()
+  })
+
+  test('AC-2: displays the translated mission reason', () => {
+    const app = mount(fixture({ missions: [missionRow({ reason: 'budget' })], missionsTotal: 1 }))
+    expect(app.text()).toContain('Budget limit reached')
+    app.unmount()
+  })
+
+  test('AC-3: humanizes a mission reason with no translation', () => {
+    const app = mount(fixture({ missions: [missionRow({ reason: 'future_reason' })], missionsTotal: 1 }), {
+      useI18n: () => ({ ...enI18n(), te: (key: string) => key !== 'fleet.missions.stopReason.future_reason' }),
+    })
+    expect(app.text()).toContain('Future reason')
+    app.unmount()
+  })
+
+  test('AC-4: displays detail when a mission has no reason', () => {
+    const app = mount(fixture({ missions: [missionRow({ detail: 'Waiting for a repository rule' })], missionsTotal: 1 }))
+    expect(app.text()).toContain('Waiting for a repository rule')
+    app.unmount()
+  })
+
+  test('AC-5: reason and positive open-item count appear together, zero is omitted', () => {
+    const app = mount(fixture({ missions: [missionRow({ reason: 'budget', openItems: 2 }), missionRow({ id: 'm2', openItems: 0 })], missionsTotal: 2 }))
+    expect(app.text()).toContain('Budget limit reached')
+    expect(app.text()).toContain('2 open items')
+    expect(app.text()).not.toContain('0 open items')
+    app.unmount()
+  })
+
+  test('AC-6: total is shown beside title when larger than returned rows', () => {
+    const app = mount(fixture({ missions: [missionRow()], missionsTotal: 9 }))
+    expect(app.text()).toContain('Missions')
+    expect(app.text()).toContain('9')
+    app.unmount()
+  })
+
+  test('AC-7: missions alone count as needing attention', () => {
+    const app = mount(fixture({ tickets: [], ticketsTotal: 0, approvals: [], approvalsTotal: 0, jobs: [], jobsTotal: 0, missions: [missionRow()], missionsTotal: 1 }))
+    expect(app.text()).not.toContain('Nothing needs you right now')
+    expect(app.text()).toContain('Build the feature')
+    app.unmount()
+  })
+
+  test('AC-8: old API data without mission fields shows the empty missions card', () => {
+    const app = mount(fixture())
+    expect(app.text()).toContain('No missions need your attention')
+    expect(app.text()).toContain('Attention jobs')
+    app.unmount()
+  })
+
+  test('AC-9: English and Chinese mission card translations exist', () => {
+    // Locale parity is verified against the bundle keys rather than translated wording.
+    for (const locale of [enLocale, zhLocale]) {
+      expect(locale.home.missions.title).toBeTruthy()
+      expect(locale.home.missions.empty).toBeTruthy()
+      expect(locale.home.missions.openItems).toBeTruthy()
+    }
+  })
+
+  test('AC-10: paused row shows project and MissionChip state label and dot class', () => {
+    const app = mount(fixture({ missions: [missionRow({ state: 'PAUSED' })], missionsTotal: 1 }))
+    expect(app.text()).toContain('acme')
+    const chip = app.find('[data-stub="mission-chip"]')[0]
+    expect(app.text()).toContain('Paused')
+    expect(chip?.props['data-dot-class']).toBe(missionStateDotClass('PAUSED'))
+    app.unmount()
+  })
+
+  test('AC-11: cards use two columns at large widths', () => {
+    const app = mount(fixture())
+    const grid = app.find('div').find(node => String(node.props.class ?? '').includes('grid-cols-'))
+    expect(String(grid?.props.class ?? '')).toContain('lg:grid-cols-2')
+    expect(String(grid?.props.class ?? '')).not.toContain('lg:grid-cols-3')
     app.unmount()
   })
 
