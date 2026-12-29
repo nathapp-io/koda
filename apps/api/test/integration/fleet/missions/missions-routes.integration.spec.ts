@@ -384,8 +384,11 @@ describeIntegration('project mission routes (PG)', () => {
     } });
     const twoRepoList = data<{ records: { id: string; repository: string }[] }>(await get('', world.tokens.dev).expect(200));
     expect(twoRepoList.records.find(({ id }) => id === otherMission.id)?.repository).toBe('another-owner/different-repo');
-    expect(data<{ createdAt: string; repository: string; openItems: number }>(await get(`/${mission.id}`, world.tokens.dev).expect(200)))
-      .toMatchObject({ createdAt: stored.createdAt.toISOString(), repository: `${repo.owner}/${repo.name}`, openItems: 2 });
+    expect(data<{ createdAt: string; repository: string; openItems: number; limitReached: 'budget' | 'max_phases' | null }>(
+      await get(`/${mission.id}`, world.tokens.dev).expect(200),
+    )).toMatchObject({
+      createdAt: stored.createdAt.toISOString(), repository: `${repo.owner}/${repo.name}`, openItems: 2, limitReached: null,
+    });
     const paused = data<Record<string, unknown>>(await post(`/${mission.id}/pause`, world.tokens.dev).expect(200));
     expect(paused).not.toHaveProperty('openItems');
 

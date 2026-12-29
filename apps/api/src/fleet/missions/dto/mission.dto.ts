@@ -210,6 +210,7 @@ export class MissionDetailDto extends MissionListItemDto {
       phases: detail.phases.map((phase) => MissionPhaseDto.from(phase)),
       items: detail.items.map((item) => MissionItemDto.from(item)),
       checkpoints: detail.checkpoints.map((checkpoint) => MissionCheckpointDto.from(checkpoint)),
+      limitReached: detail.limitReached,
     });
   }
 }
