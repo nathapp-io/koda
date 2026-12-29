@@ -14,7 +14,7 @@ import { ConflictAppException } from '../../common/exceptions/conflict-app.excep
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import type {
   CheckpointFinding, CheckpointPatch, CheckpointRecord, CheckpointUpdateOptions, CreateMission, GateChange,
-  IMissionRepository, MissionItem, MissionRecord, MissionState, MissionStop, NewMissionItem, OrphanedMissionJob,
+  IMissionRepository, MissionItem, MissionOverview, MissionRecord, MissionState, MissionStop, NewMissionItem, OrphanedMissionJob,
   PhaseRecord, PhaseResult,
 } from './domain/mission.domain';
 
@@ -96,6 +96,22 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
     const { current, size } = resolvePageOption(page, PAGE_SIZE_MAX);
     const result = await Paginate(this.prisma.client.fleetMission, { current, size }, { where: { projectId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
     return result.remap((row) => this.toDomain(row));
+  }
+  async overviews(missionIds: readonly string[]): Promise<ReadonlyMap<string, MissionOverview>> {
+    if (missionIds.length === 0) return new Map();
+    const rows = await this.prisma.client.fleetMission.findMany({
+      where: { id: { in: [...missionIds] } },
+      select: {
+        id: true, state: true, createdAt: true,
+        repo: { select: { owner: true, name: true } },
+        items: { where: { answer: null }, select: { id: true } },
+      },
+    });
+    return new Map(rows.map((row) => [row.id, {
+      createdAt: row.createdAt,
+      repository: `${row.repo.owner}/${row.repo.name}`,
+      openItems: row.state === 'STOPPED' || row.state === 'COMPLETED' ? 0 : row.items.length,
+    }]));
   }
   async listAdvanceable(limit: number, afterId: string | null): Promise<MissionRecord[]> {
     // A job names its phase before the phase names its job, and no relation says so: the join is written out.

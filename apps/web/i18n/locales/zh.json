@@ -353,6 +353,7 @@
     "sectionFleet": "集群",
     "threads": "线程",
     "flows": "流程",
+    "missions": "任务",
     "myThreads": "所有线程",
     "newProjectThread": "新建项目线程",
     "newPersonalThread": "新建个人线程",
@@ -1913,6 +1914,39 @@
         "previous": "上一页",
         "next": "下一页"
       }
+    },
+    "missions": {
+      "state": {
+        "PENDING": "待审批",
+        "RUNNING": "运行中",
+        "PAUSED": "已暂停",
+        "STOPPED": "已停止",
+        "COMPLETED": "已完成"
+      },
+      "list": {
+        "title": "任务",
+        "empty": "暂无任务。用 koda fleet mission start 启动一个。",
+        "state": "状态",
+        "rowLabel": "{state}：{name}",
+        "name": "名称",
+        "repository": "代码仓库",
+        "spend": "花费 / 上限",
+        "openItems": "待处理项",
+        "createdAt": "创建时间",
+        "previous": "上一页",
+        "next": "下一页",
+        "pagination": "任务分页",
+        "page": "第 {page} 页"
+      },
+      "detail": {
+        "title": "任务", "loadFailed": "无法加载此任务。", "notFound": "未找到任务。", "why": "结束原因", "repository": "代码库", "plan": "计划", "buildsWith": "构建模型", "reviewsWith": "评审模型", "spend": "已用 / 上限", "limits": "每阶段 {minutes} 分钟，最多 {phases} 个阶段", "merging": "合并", "mergeAllowed": "koda 合并检查通过且 CI 绿色的检查点", "mergeManual": "由人工合并拉取请求", "items": "事项", "checkpoints": "检查点", "phases": "阶段", "openApprovals": "查看审批"
+      },
+      "stopReason": { "plan_complete": "计划完成", "budget": "达到预算上限", "max_phases": "达到阶段上限", "red_phases": "失败阶段过多", "review_rounds": "评审轮次耗尽", "no_progress": "没有进展", "gates_unavailable": "必需检查不可用", "phase_failed": "阶段失败", "engine_failed": "任务引擎失败", "approval_rejected": "审批被拒绝", "stopped_by_person": "由人工停止", "creator_lost_access": "创建者失去访问权限", "waiting_for_answers": "等待回答", "checkpoint_failed": "检查点失败" },
+      "items": { "open": "未处理事项", "answered": "已回答", "phase": "阶段 {phase}", "inProgress": "进行中", "nextPhase": "下一阶段将收到此回答" },
+      "steer": { "pause": "暂停", "resume": "恢复", "stop": "停止", "stopBody": "停止的任务无法恢复。", "answerFirst": "请先回答所有未处理的问题。" },
+      "answer": { "label": "你的回答", "submit": "提交回答", "required": "请输入回答。", "tooLong": "回答不能超过 4000 个字符。", "success": "回答已提交。", "approvalRequested": "已请求审批。" },
+      "checkpoints": { "title": "检查点 {number}", "phase": "阶段 {phase}", "inProgress": "进行中", "ci": "CI：{state}", "pullRequest": "拉取请求 #{number}", "mergedAs": "已合并为 {sha}", "notMerged": "未合并：{detail}", "finding": "{severity}（{source}）：{text}" },
+      "phases": { "title": "阶段 {number}，尝试 {attempt}", "inProgress": "进行中", "notVerified": "未验证：{text}", "job": "任务" }
     },
     "flows": {
       "mocks": {
@@ -4762,6 +4796,13 @@
       "credential_expiring": "{runner} 上的 {provider} 凭据将于 {expiresAt} 过期",
       "flow_stopped": "流程 {feature} 已停止",
       "flow_questions": "流程 {feature} 需要 {count} 个回答",
+      "mission_items": "任务 {mission} 需要你的关注：有 {count} 个新事项",
+      "mission_paused": "任务 {mission} 已暂停",
+      "mission_stopped": "任务 {mission} 已停止",
+      "mission_completed": "任务 {mission} 已完成",
+      "mission_merged": "任务 {mission}：koda 已合并拉取请求 #{prNumber}",
+      "mission_to_merge": "任务 {mission}：拉取请求 #{prNumber} 等待人工合并",
+      "mission_budget": "任务 {mission} 已花费 {spentUsd}，共 {costCapUsd} USD",
       "ci_target_added": "机密 {name} 现在会复制到 {repo}（{place}）"
     },
     "categories": {
@@ -4779,7 +4820,7 @@
       },
       "FLEET_NEEDS_YOU": {
         "label": "集群需要你",
-        "description": "你发起的集群任务异常结束或创建了 PR；审批请求（管理员）。"
+        "description": "需要你处理的集群任务和任务通知，以及审批请求（管理员）。"
       },
       "FLEET_HEALTH": {
         "label": "集群健康",

@@ -313,6 +313,47 @@ describeIntegration('project mission routes (PG)', () => {
     expect(await db.approvalRequest.count()).toBe(0);
   });
 
+  it('returns overview fields on list and detail but not pause responses', async () => {
+    const mission = await running();
+    const phase = await db.fleetMissionPhase.create({ data: { missionId: mission.id, number: 1, attempt: 1, unverified: [] } });
+    await db.fleetMissionItem.createMany({ data: [
+      { missionId: mission.id, phaseId: phase.id, kind: 'question', text: 'Open question' },
+      { missionId: mission.id, phaseId: phase.id, kind: 'needs_person', text: 'Open person item' },
+      { missionId: mission.id, phaseId: phase.id, kind: 'question', text: 'Answered question', answer: 'yes', answeredById: world.ids.dev },
+    ] });
+    const stored = await db.fleetMission.findUniqueOrThrow({ where: { id: mission.id } });
+    const repo = await db.fleetRepo.findUniqueOrThrow({ where: { id: world.repoId } });
+    const listed = data<{ records: { id: string; createdAt: string; repository: string; openItems: number }[] }>(
+      await get('', world.tokens.dev).expect(200),
+    );
+    expect(listed.records.find(({ id }) => id === mission.id)).toMatchObject({
+      createdAt: stored.createdAt.toISOString(), repository: `${repo.owner}/${repo.name}`, openItems: 2,
+    });
+    const otherRepo = await db.fleetRepo.create({ data: {
+      projectId: world.projectId, provider: 'github', owner: 'another-owner', name: 'different-repo',
+      defaultBranch: 'main', createdById: world.ids.dev,
+    } });
+    const otherMission = await db.fleetMission.create({ data: {
+      projectId: world.projectId, repoId: otherRepo.id, name: 'other-repo', branch: 'mission/other-repo',
+      planPath: 'docs/plan.md', model: 'deepseek/model', costCapUsd: 5, protectedPaths: [],
+      createdByType: 'USER', createdById: world.ids.dev,
+    } });
+    const twoRepoList = data<{ records: { id: string; repository: string }[] }>(await get('', world.tokens.dev).expect(200));
+    expect(twoRepoList.records.find(({ id }) => id === otherMission.id)?.repository).toBe('another-owner/different-repo');
+    expect(data<{ createdAt: string; repository: string; openItems: number }>(await get(`/${mission.id}`, world.tokens.dev).expect(200)))
+      .toMatchObject({ createdAt: stored.createdAt.toISOString(), repository: `${repo.owner}/${repo.name}`, openItems: 2 });
+    const paused = data<Record<string, unknown>>(await post(`/${mission.id}/pause`, world.tokens.dev).expect(200));
+    expect(paused).not.toHaveProperty('openItems');
+
+    await db.fleetMission.update({ where: { id: mission.id }, data: { state: 'STOPPED' } });
+    const stoppedPhase = await db.fleetMissionPhase.findFirstOrThrow({ where: { missionId: mission.id } });
+    await db.fleetMissionItem.create({ data: {
+      missionId: mission.id, phaseId: stoppedPhase.id, kind: 'question', text: 'Stopped open question',
+    } });
+    const stoppedList = data<{ records: { id: string; openItems: number }[] }>(await get('', world.tokens.dev).expect(200));
+    expect(stoppedList.records.find(({ id }) => id === mission.id)).toMatchObject({ openItems: 0 });
+  });
+
   it('keeps one live mission per repository', async () => {
     await start();
     await post('', world.tokens.dev, { ...body(), name: 'second' }).expect(409);

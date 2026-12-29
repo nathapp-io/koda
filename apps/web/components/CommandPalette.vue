@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, Send, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox, KeyRound, KeySquare, Lock, CalendarClock, Wallet, FolderGit2, LayoutTemplate } from 'lucide-vue-next'
+import { Search, Send, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox, KeyRound, KeySquare, Lock, CalendarClock, Wallet, FolderGit2, LayoutTemplate, Target } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
@@ -132,6 +132,7 @@ const commands = computed<Command[]>(() => {
       { id: 'memory', label: t('nav.memory'), hint, icon: Brain, run: go(`/${slug}/memory`) },
       { id: 'code-intel', label: t('nav.codeIntel'), hint, icon: Code2, run: go(`/${slug}/code-intel`) },
       { id: 'flows', label: t('nav.flows'), hint, icon: Rocket, run: go(`/${slug}/flows`) },
+      { id: 'missions', label: t('nav.missions'), hint, icon: Target, run: go(`/${slug}/missions`) },
       { id: 'fleet-overview', label: t('nav.fleetOverview'), hint, icon: Gauge, run: go(`/${slug}/fleet/overview`) },
       { id: 'analytics', label: t('nav.fleetAnalytics'), hint, icon: BarChart3, run: go(`/${slug}/fleet/analytics`) },
       { id: 'fleet-schedules', label: t('nav.fleetSchedules'), hint, icon: CalendarClock, run: go(`/${slug}/fleet/schedules`) },

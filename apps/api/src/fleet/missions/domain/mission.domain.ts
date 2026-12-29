@@ -17,6 +17,8 @@ export interface CheckpointFinding {
   text: string;
 }
 
+export interface MissionOverview { createdAt: Date; repository: string; openItems: number }
+
 export interface MissionRecord {
   id: string;
   projectId: string;
@@ -137,6 +139,7 @@ export interface IMissionRepository {
   setApprovalRequestId(id: string, approvalRequestId: string): Promise<MissionRecord>;
   lockById(id: string): Promise<MissionRecord | null>;
   list(projectId: string, page: IPageOption): Promise<IPageResult<MissionRecord>>;
+  overviews(missionIds: readonly string[]): Promise<ReadonlyMap<string, MissionOverview>>;
   /**
    * What the engine has to look at, ordered by id, starting after `afterId`: the running missions, the paused ones
    * whose open phase has a job, and the stopped ones with an open phase. A job counts whether or not the phase says it.

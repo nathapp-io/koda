@@ -53,6 +53,9 @@ const ENUMS: Record<string, string[]> = {
   'fleet.budgets.banner': ['paused', 'warning', 'more', 'view', 'review'],
   'fleet.schedules.status': ['enabled', 'completed', 'finish_failed', 'no_progress', 'owner_lost_access', 'template_invalid', 'manual'],
   'fleet.flows.state': ['PENDING', 'APPROVED', 'RUNNING', 'WAITING_MERGE', 'WAITING_ANSWER', 'COMPLETED', 'STOPPED'],
+  // missions-web US-005: the mission state chip renders `fleet.missions.state.<STATE>` through a dynamic
+  // key, which used-keys-exist.spec cannot see. The set is the API's `MissionState` values.
+  'fleet.missions.state': ['PENDING', 'RUNNING', 'PAUSED', 'STOPPED', 'COMPLETED'],
   'fleet.flows.featureState': ['PENDING', 'RUNNING', 'WAITING_ANSWER', 'READY', 'MERGED', 'COMPLETED', 'STOPPED'],
   'fleet.flows.step': ['SPEC_REVIEW', 'PLAN', 'PRD_REVIEW', 'RUN', 'REVIEW', 'RULE', 'FIX'],
   // thread-spec-panel-flow US-006/US-009: a bundle approval starts the flows of several repositories at once.

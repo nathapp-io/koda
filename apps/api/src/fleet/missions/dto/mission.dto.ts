@@ -160,15 +160,22 @@ export class MissionDto {
   }
 }
 
-export class MissionDetailDto extends MissionDto {
+export class MissionListItemDto extends MissionDto {
+  @ApiProperty({ type: String, format: 'date-time' }) declare createdAt: Date;
+  @ApiProperty() declare repository: string;
+  @ApiProperty() declare openItems: number;
+}
+
+export class MissionDetailDto extends MissionListItemDto {
   @ApiProperty({ type: () => [MissionPhaseDto] }) declare phases: MissionPhaseDto[];
   @ApiProperty({ type: () => [MissionItemDto] }) declare items: MissionItemDto[];
   @ApiProperty({ type: () => [MissionCheckpointDto] }) declare checkpoints: MissionCheckpointDto[];
 
   static of(detail: {
     mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[]; checkpoints: CheckpointRecord[];
+    overview: { createdAt: Date; repository: string; openItems: number };
   }): MissionDetailDto {
-    return Object.assign(new MissionDetailDto(), missionFields(detail.mission), {
+    return Object.assign(new MissionDetailDto(), missionFields(detail.mission), detail.overview, {
       phases: detail.phases.map((phase) => MissionPhaseDto.from(phase)),
       items: detail.items.map((item) => MissionItemDto.from(item)),
       checkpoints: detail.checkpoints.map((checkpoint) => MissionCheckpointDto.from(checkpoint)),
@@ -177,7 +184,7 @@ export class MissionDetailDto extends MissionDto {
 }
 
 export class MissionPageDto {
-  @ApiProperty({ type: () => [MissionDto] }) declare records: MissionDto[];
+  @ApiProperty({ type: () => [MissionListItemDto] }) declare records: MissionListItemDto[];
   @ApiProperty() declare total: number;
   @ApiProperty() declare current: number;
   @ApiProperty() declare size: number;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, KeySquare, Lock, ChevronDown, X, LayoutTemplate } from 'lucide-vue-next'
+import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, KeySquare, Lock, ChevronDown, X, LayoutTemplate, Target } from 'lucide-vue-next'
 import { mockCrumb } from '~/lib/mock-crumb'
 import { defaultNavGroupOpen, projectNavGroup, projectNavParent } from '~/lib/nav-groups'
 
@@ -286,6 +286,17 @@ const breadcrumbItems = computed(() => {
       projectBase,
       { label: t('nav.flows'), to: `/${project}/flows` },
       { label: t('fleet.flows.detail.title') },
+    ]
+  }
+  if (path === `/${project}/missions`) {
+    return [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.missions') }]
+  }
+  if (path.startsWith(`/${project}/missions/`)) {
+    return [
+      { label: 'Koda', to: '/' },
+      projectBase,
+      { label: t('nav.missions'), to: `/${project}/missions` },
+      { label: t('fleet.missions.detail.title') },
     ]
   }
   if (path === `/${project}/mocks`) {
@@ -580,6 +591,14 @@ const backTo = computed(() => {
               >
                 <Rocket class="h-4 w-4 shrink-0" />
                 {{ t('nav.flows') }}
+              </NuxtLink>
+              <NuxtLink
+                :to="`/${projectSlug}/missions`"
+                :class="[navLinkClass, activeParent === 'missions' && activeClass]"
+                :active-class="activeClass"
+              >
+                <Target class="h-4 w-4 shrink-0" />
+                {{ t('nav.missions') }}
               </NuxtLink>
               <NuxtLink
                 :to="`/${projectSlug}/fleet/overview`"

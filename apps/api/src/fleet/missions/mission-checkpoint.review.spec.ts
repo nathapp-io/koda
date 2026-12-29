@@ -150,11 +150,12 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
 
   const checkpointer = new MissionCheckpointService(
     repo as never, repos as never, forge as never, audit as never, activity as never, tx as never,
-    jobRows as never, fleetJobs as never, merger as never,
+    jobRows as never, fleetJobs as never, merger as never, { record: vi.fn(async () => undefined) } as never,
   );
   const engine = new MissionAdvanceService(
     repo as never, jobRows as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never, checkpointer,
+    { record: vi.fn(async () => undefined) } as never,
   );
   const ticker = new MissionTicker(repo as never, engine as never, { sweepEnabled: true, missionTickMs: 5000 });
 

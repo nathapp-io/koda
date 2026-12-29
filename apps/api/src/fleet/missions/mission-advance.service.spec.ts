@@ -117,7 +117,7 @@ function harness(start: Partial<MissionRecord> = {}) {
   const engine = new MissionAdvanceService(
     repo as never, { findById: async (id: string) => jobs.get(id) ?? null } as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never,
-    { advance: async () => 'done' } as never,
+    { advance: async () => 'done' } as never, { record: vi.fn(async () => undefined) } as never,
   );
   /** The job of the last phase ends. */
   const end = (over: Partial<FleetJobRecord> = {}) => {

@@ -39939,13 +39939,122 @@
           "createdBy"
         ]
       },
+      "MissionListItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "repoId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "planPath": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null for a mission created before checkpoints"
+          },
+          "mergeAllowed": {
+            "type": "boolean"
+          },
+          "costCapUsd": {
+            "type": "string",
+            "description": "Decimal as string"
+          },
+          "spentUsd": {
+            "type": "string",
+            "description": "Decimal as string"
+          },
+          "maxPhases": {
+            "type": "number"
+          },
+          "minutesPerPhase": {
+            "type": "number"
+          },
+          "protectedPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "state": {
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "PAUSED",
+              "STOPPED",
+              "COMPLETED"
+            ],
+            "type": "string"
+          },
+          "stopReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "stopDetail": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/MissionCreatorDto"
+          },
+          "approvalRequestId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "openItems": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "repoId",
+          "name",
+          "branch",
+          "planPath",
+          "model",
+          "mergeAllowed",
+          "costCapUsd",
+          "spentUsd",
+          "maxPhases",
+          "minutesPerPhase",
+          "protectedPaths",
+          "state",
+          "createdBy",
+          "createdAt",
+          "repository",
+          "openItems"
+        ]
+      },
       "MissionPageDto": {
         "type": "object",
         "properties": {
           "records": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/MissionDto"
+              "$ref": "#/components/schemas/MissionListItemDto"
             }
           },
           "total": {
@@ -40272,6 +40381,16 @@
             "type": "string",
             "nullable": true
           },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "openItems": {
+            "type": "number"
+          },
           "phases": {
             "type": "array",
             "items": {
@@ -40307,6 +40426,9 @@
           "protectedPaths",
           "state",
           "createdBy",
+          "createdAt",
+          "repository",
+          "openItems",
           "phases",
           "items",
           "checkpoints"

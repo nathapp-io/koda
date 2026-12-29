@@ -5,6 +5,7 @@ import type { AssignPayload, SyncRequest, SyncResponse } from '../../../../src/f
 import type { PhaseJobResult } from '../../../../src/fleet/common/phase-jobs';
 import { GitHubAppClient } from '../../../../src/fleet/git-broker/github-app-client';
 import { MissionTicker } from '../../../../src/fleet/missions/mission.ticker';
+import { parseMissionNoticePayload } from '../../../../src/notifications/fleet/fleet-notification-events';
 import { fixtureDb } from '../../../helpers/action-context';
 import { enrollRunner, FLEET_CAPS, FleetHttpWorld, seedFleetHttpWorld, syncBody } from '../../../helpers/fleet-fixtures';
 import { bootHttpApp, data, resetThrottle } from '../../../helpers/http-app';
@@ -32,18 +33,18 @@ describeIntegration('mission engine (PG)', () => {
   const tick = (at = new Date()) => app.get(MissionTicker).tick(at);
   const sync = async (over: Partial<SyncRequest> = {}) => data<SyncResponse>(await request(server())
     .post('/api/fleet/runner/sync').set(auth(runner.apiKey)).send(syncBody(over)).expect(200));
-  const create = async (name = 'demo') => {
+  const create = async (name = 'demo', costCapUsd = 5) => {
     const mission = data<Mission>(await request(server()).post(base).set(auth(world.tokens.dev))
       .send({
         repoId: world.repoId, name, planPath: 'docs/plan.md', model: 'deepseek/model', reviewModel: 'deepseek/reviewer',
-        costCapUsd: 5,
+        costCapUsd,
       }).expect(201));
     // These cases expect a mission that completes without a checkpoint, as one created before checkpoints does.
     await db.fleetMission.update({ where: { id: mission.id }, data: { reviewModel: null } });
     return mission;
   };
-  const running = async () => {
-    const mission = await create();
+  const running = async (name = 'demo', costCapUsd = 5) => {
+    const mission = await create(name, costCapUsd);
     await request(server()).post(`/api/approvals/${mission.approvalRequestId}/decisions`).set(auth(world.tokens.root))
       .send({ decision: 'approve' }).expect(200);
     return mission;
@@ -277,5 +278,42 @@ describeIntegration('mission engine (PG)', () => {
     await tick();
     expect(await missionRow(mission.id)).toMatchObject({ state: 'STOPPED', stopReason: 'approval_rejected' });
     await create('second');
+  });
+
+  it('AC-14: leaves one budget notice and its audit entry when the spend of a running phase passes 80% of the cap', async () => {
+    const mission = await running('demo', 3);
+    await tick();
+    const [job] = await jobsOf(mission.id);
+    await db.fleetJob.update({ where: { id: job.id }, data: { costSpentUsd: '1.0000' } });
+    await tick();
+    expect(await db.outboxEvent.count({ where: { type: 'fleet_mission_notice' } })).toBe(0);
+
+    // The job is still running: only what it has cost so far has come in.
+    await db.fleetJob.update({ where: { id: job.id }, data: { costSpentUsd: '2.4000' } });
+    await tick();
+
+    const events = await db.outboxEvent.findMany({ where: { type: 'fleet_mission_notice' } });
+    expect(events).toHaveLength(1);
+    expect(parseMissionNoticePayload(JSON.parse(events[0].payload))).toMatchObject({
+      noticeId: `${mission.id}:budget`, missionId: mission.id, projectId: world.projectId, mission: 'demo',
+      creatorType: 'USER', creatorId: world.ids.dev,
+      notice: { kind: 'budget', spentUsd: '2.4000', costCapUsd: '3.0000' },
+    });
+    expect(events[0]).toMatchObject({ eventId: `${mission.id}:budget`, projectId: world.projectId });
+    expect(await db.auditEntry.findMany({
+      where: { resourceId: mission.id, summary: 'mission reached 80% of its budget' },
+    })).toHaveLength(1);
+    // The phase is still open: the job it dispatched has not ended.
+    expect((await phasesOf(mission.id)).map((phase) => phase.outcome)).toEqual([null]);
+  });
+
+  it('AC-15: leaves no fleet_mission_notice for a mission a person stops through the route', async () => {
+    const mission = await running();
+    await tick();
+    await request(server()).post(`${base}/${mission.id}/stop`).set(auth(world.tokens.dev)).expect(200);
+    await tick();
+    await tick();
+    expect(await missionRow(mission.id)).toMatchObject({ state: 'STOPPED', stopReason: 'stopped_by_person' });
+    expect(await db.outboxEvent.count({ where: { type: 'fleet_mission_notice' } })).toBe(0);
   });
 });
