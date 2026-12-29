@@ -15,6 +15,8 @@ koda does when you [switch that on](#let-koda-merge) for the repository.
   `koda fleet mission show`, not on GitHub.
 - **No start from a thread in the CLI.** The web starts a mission from a plan file or
   [from a thread](#from-a-thread); the CLI only from a plan file.
+- **No change of limits in the CLI.** The budget, the number of phases and the models of a mission
+  [change on the web](#change-the-limits).
 - GitLab repositories, two live missions on one repository, and external agents (`acp:` models) are refused.
 
 ## Requirements
@@ -83,8 +85,8 @@ koda fleet mission start --repo acme/app --name search --plan docs/PLAN.md \
 | `--name` | lower-case letters, digits and `-`, at most 48; a repository cannot use a name twice |
 | `--model` | builds the phases |
 | `--review-model` | reviews the checkpoints; required, and not the same model as `--model` |
-| `--max-cost` | cap of the whole mission in USD, reviews included, at most 1000 |
-| `--max-phases` | 1-200, default 50 |
+| `--max-cost` | cap of the whole mission in USD, reviews included, at most 1000; the mission pauses there |
+| `--max-phases` | 1-200, default 50; the mission pauses after the last one |
 | `--phase-minutes` | time limit of one phase's agent, 5-240, default 60 |
 | `--protect` | one more protected pattern; repeat it for each |
 
@@ -123,9 +125,10 @@ Whoever started the mission must keep that right while it runs.
 
 **On the web**, *Missions* in the project's fleet menu lists the missions, newest first. A mission's page shows why it
 paused or ended, its questions, its terms, its checkpoints with findings and merges, and its phases with a link to each
-job. While the mission is live the page reads it again every 15 seconds. It has the buttons *Pause*, *Resume* and
-*Stop*, and an answer field for each open item, for people who hold the permission. When an approval policy asks
-somebody else first, the button or the field stays blocked and the page links to the request.
+job. While the mission is live the page reads it again every 15 seconds. It has the buttons *Pause*, *Resume*, *Stop*
+and [*Change limits*](#change-the-limits), and an answer field for each open item, for people who hold the permission.
+When an approval policy asks somebody else first, the button or the field stays blocked and the page links to the
+request.
 
 **With the CLI:**
 
@@ -163,12 +166,15 @@ answer too.
 
 **Pause** lets the running phase finish and starts no other. A mission also pauses:
 
+- when the spend reaches the cap (reason `budget`), or the last allowed phase has ended and the plan is not done (reason
+  `max_phases`). [Raise the limit](#change-the-limits), then resume. Until then a resume is refused.
 - when a person cancels a phase job. `resume` then starts the second attempt of that phase; if the cancelled job was
   already the second attempt, the mission stops with `phase_failed`.
 - when a budget rule of the fleet refuses the next phase. `show` names the rule. Lift it, then `resume`.
 - when a green phase reports `blocked` while a question is open (reason `waiting_for_answers`). Answer **every** open
-  question, then `resume`: the next phase gets the answers. A resume with a question still open pauses again. When
-  a stop rule below also applies (the cap, the last allowed phase, three phases without progress), the mission stops.
+  question, then `resume`: the next phase gets the answers. A resume with a question still open pauses again. At the
+  cap or the last allowed phase the reason is that limit instead, and after three phases without progress the mission
+  stops.
 - when a checkpoint fails (reason `checkpoint_failed`). See [when a checkpoint fails](#when-a-checkpoint-fails).
 
 Nothing resumes by itself. koda [notifies](#notifications) you of a pause that it made itself. A paused mission still
@@ -181,6 +187,45 @@ request stays open.
 merge what you want to keep. Then start a new mission with a **new name**: it starts from the default branch, with a new
 ledger.
 
+### Change the limits
+
+The budget, the number of phases, the build model and the review model of a `RUNNING` or `PAUSED` mission can change. On
+the mission's page, *Change limits* opens a form with the present values. It shows for people who may steer missions
+(`fleet.mission.steer`). There is no CLI command; `koda fleet mission show` prints the present values.
+
+- **A lower budget or fewer phases apply at once.** The budget cannot go below what is spent, nor the phases below the
+  last phase that started. At exactly that value the mission pauses at its next step.
+- **A higher budget, more phases or another model need an approval.** One of them is enough for the change as a whole. The
+  request shows the old and the new values, and until it is approved the mission keeps the old ones. A person decides it
+  like [the start](#approval), and needs `fleet.mission.extend`, which project developers and admins hold. An agent can
+  ask, but not approve.
+- **Only one raise can wait.** A second one is refused. A lower limit that is applied meanwhile cancels the waiting raise:
+  ask again.
+- **The review model must still differ from the build model**, as both are after the change. A mission without a review
+  model cannot get one.
+
+**An approved raise does not resume the mission.** When it paused at a limit, the page says that the limit was raised;
+press *Resume*, or use `koda fleet mission resume <id>`. A mission that also meets a rule that
+[stops it](#why-a-mission-stops), such as three red phases in a row, stops after that resume, so look at its phases
+before you raise a limit.
+
+**New values hold from the next phase or review.** A job that is already queued or running keeps the model and the budget it
+was given.
+
+The page lists the changes, newest first, with who asked, who approved and the outcome:
+
+| Outcome | Meaning |
+|---|---|
+| Waiting for approval | nobody has decided the request yet; the page links to it |
+| Applied | the mission has the new values |
+| Superseded | a lower limit was applied while this raise waited |
+| Terms changed | the mission's values were no longer the ones that the request showed |
+| Mission ended | the mission had stopped or completed before the approval |
+| Minimum passed | the mission had meanwhile spent more, or started more phases, than the new value allows |
+| Not approved | the request was rejected, expired or cancelled |
+
+Only *Applied* changed the mission. An approval that comes too late changes nothing, and its result says so.
+
 ### Notifications
 
 koda notifies the user who started the mission and the person who approved it. Somebody who is both gets one
@@ -192,7 +237,7 @@ notification. It links to the mission's page.
 | the mission paused, stopped or completed | a pause and a stop give the reason |
 | koda merged a pull request | |
 | a clean checkpoint's pull request waits for a person to merge it | with the reason when koda may merge but could not |
-| the spend reached 80% of the cap | once for each mission |
+| the spend passed 80% of the cap and is still below it | once for each cap: a raised budget can give it again. A phase that goes past the cap gives only the pause |
 
 What a person does gives no notification: pause, resume, stop, a rejected start, a cancelled phase job. A start request
 that expired does give one. The notifications belong to the category *Fleet needs you*. Whoever switches that off gets
@@ -322,7 +367,7 @@ The mission pauses with the reason `checkpoint_failed`, and `show` prints the de
 | `pull request refused` | GitHub did not let koda open the pull request | open it yourself from the mission branch to the default branch; koda uses it |
 | `pull request does not follow the branch` | ten minutes after the push the pull request still had an older commit | look at the pull request and GitHub's status |
 | `review cancelled` | a person cancelled the review job | resume when you want the review |
-| `review job failed`, `review unreadable` | the second attempt failed too, or gave no usable verdict | `koda fleet job list --feature mission-<name>`, then `koda fleet job show <jobId>`. The review model of a mission cannot be changed |
+| `review job failed`, `review unreadable` | the second attempt failed too, or gave no usable verdict | `koda fleet job list --feature mission-<name>`, then `koda fleet job show <jobId>`. If the review model is the cause, [change it](#change-the-limits) before you resume |
 | `ci did not finish` | CI was still running two hours after koda first looked | look at the CI run; resume when it can finish |
 | `forge: app_permissions_insufficient`, `forge: app_not_installed`, `forge: repo_not_found` | koda's GitHub App cannot reach the repository, or lacks a permission | correct the App's installation or permissions |
 
@@ -364,11 +409,13 @@ phase. A difference is a blocker for the next phase.
 
 ## Why a mission stops
 
+The cap and the last allowed phase are not in this list: a mission [pauses there](#change-the-limits). Only a mission that
+reached one of them before this version has stopped with `budget` or `max_phases`, and stays stopped: start a new mission
+for the rest.
+
 | Reason | When | What to do |
 |---|---|---|
 | `plan_complete` | a phase reports the plan done, its gates are green and its checkpoint is clean (state `COMPLETED`) | read the pull request and merge it, unless `show` says that koda merged it |
-| `budget` | the spend reached the cap. A finished plan whose review can no longer be paid for stops here too, and does not complete | keep what was built; for the rest, start a new mission with its own cap |
-| `max_phases` | the last allowed phase has ended | check the plan and the size of its steps; start a new mission for the rest |
 | `red_phases` | three red phases in a row | look at the gates on the branch and fix the code or the gates. A new mission starts from the default branch, so get the fix, and the work worth keeping, there first |
 | `review_rounds` | three checkpoints in a row ended with findings | read the findings with `show`; fix them yourself on the pull request, or make the plan more concrete and start a new mission |
 | `no_progress` | three phases in a row changed nothing outside `docs/mission/<name>/`, gave no readable report, or were dropped for protected paths | read their summaries and items; make the plan more concrete, or do the protected change yourself |
@@ -384,8 +431,9 @@ phase. A difference is a blocker for the next phase.
 
 The cap is checked **between phases**. A running phase is not cut off by it, so one phase can take the spend past the
 cap; `--phase-minutes` bounds how much. Reviews count too, so leave room for them: at least one for every five phases,
-one after each fix and one at the end. No review starts once the cap is reached. A model for which nax knows no price
-reports no cost, and such a mission never reaches its cap: `--max-phases` is then the only fixed limit. Retries do not
+one after each fix and one at the end. No review starts once the cap is reached: a finished plan whose last review can no
+longer be paid for pauses with `budget`, and completes only after a raise, a resume and a clean checkpoint. A model for which nax knows no price
+reports no cost, and such a mission never reaches its cap: the number of phases is then the only fixed limit. Retries do not
 count against it, and the rules for red phases and no progress still apply.
 
 ## Security
