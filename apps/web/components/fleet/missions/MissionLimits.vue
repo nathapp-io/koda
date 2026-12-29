@@ -37,18 +37,21 @@ const entered = computed<MissionLimitsValues>(() => {
 const different = computed(() => snapshot.value !== null && Object.keys(toMissionLimitsBody(entered.value,snapshot.value)).length > 0)
 const ask = computed(() => snapshot.value !== null && limitsNeedApproval(entered.value,snapshot.value))
 const formErrors = computed(() => form.errors.value)
-/** The values the schema accepted, or null with the messages of what it refused. */
+/** The values the schema accepted, or null with the first message for each field, as vee-validate shows it. */
 function validateLocalizedValues(): MissionLimitsValues | null {
   if (!snapshot.value) return null
   const result = buildMissionLimitsSchema(t, snapshot.value).safeParse(entered.value)
-  validationErrors.value = result.success ? {} : Object.fromEntries(result.error.issues.map(issue => [String(issue.path[0] ?? ''), issue.message]))
+  validationErrors.value = result.success ? {} : Object.fromEntries([...result.error.issues].reverse().map(issue => [String(issue.path[0] ?? ''), issue.message]))
   return result.success ? result.data : null
 }
-watch(locale, () => { if (Object.keys(validationErrors.value).length) validateLocalizedValues() })
+// A message shown while typing is vee-validate's own and keeps its language, so either kind is checked again.
+watch(locale, () => { if (Object.keys(validationErrors.value).length || Object.keys(formErrors.value).length) validateLocalizedValues() })
 /** While an error shows, a changed field checks the form again: a corrected value clears its alert. */
 function revalidate() { if (Object.keys(validationErrors.value).length) validateLocalizedValues() }
 function open() { snapshot.value=props.mission; form.resetForm({ values:initial(props.mission) }); validationErrors.value={}; refusal.value=''; pendingId.value=''; editing.value=true }
 function close() { editing.value=false; snapshot.value=null; validationErrors.value={}; refusal.value='' }
+/** The highest phase that started: a retried phase has two rows with one number. */
+const startedPhases = computed(() => (snapshot.value?.phases ?? []).reduce((highest, phase) => Math.max(highest, phase.number), 0))
 function actor(id: string) { return members.nameOf(id) ?? id }
 function setNumber(field: 'costCapUsd' | 'maxPhases', event: Event) { form.setFieldValue(field, Number((event.target as HTMLInputElement).value)); revalidate() }
 function setText(field: 'model' | 'reviewModel', event: Event) { form.setFieldValue(field, (event.target as HTMLInputElement).value); revalidate() }
@@ -87,7 +90,7 @@ async function submit() {
       <label class="space-y-1 text-sm">{{ t('fleet.missions.limits.buildModel') }}<input :value="form.values.model" @input="setText('model',$event)" data-testid="mission-build-model" class="w-full rounded-md border border-input bg-background px-3 py-2"><span v-if="validationErrors.model || formErrors.model" role="alert">{{ validationErrors.model || formErrors.model }}</span></label>
       <label v-if="snapshot?.reviewModel !== null" class="space-y-1 text-sm">{{ t('fleet.missions.limits.reviewModel') }}<input :value="form.values.reviewModel" @input="setText('reviewModel',$event)" data-testid="mission-review-model" class="w-full rounded-md border border-input bg-background px-3 py-2"><span v-if="validationErrors.reviewModel || formErrors.reviewModel" role="alert">{{ validationErrors.reviewModel || formErrors.reviewModel }}</span></label>
     </div>
-    <p class="text-sm text-muted-foreground">{{ t('fleet.missions.limits.note', { spent: snapshot?.spentUsd, phases: snapshot?.phases.length }) }}</p>
+    <p class="text-sm text-muted-foreground">{{ t('fleet.missions.limits.note', { spent: snapshot?.spentUsd, phases: startedPhases }) }}</p>
     <p v-if="refusal" role="alert" class="text-sm text-status-rejected">{{ refusal }}</p>
     <div v-if="pendingId" class="text-sm"><NuxtLink class="underline" :to="inboxHref(slug,pendingId)">{{ t('fleet.missions.limits.approvalLink') }}</NuxtLink></div>
     <div class="flex justify-end gap-2"><button type="button" :class="MISSION_BUTTON_CLASS" @click="close">{{ t('common.cancel') }}</button><button type="submit" :class="MISSION_BUTTON_CLASS" :disabled="!different || busy">{{ t(ask ? 'fleet.missions.limits.ask' : 'fleet.missions.limits.save') }}</button></div>
