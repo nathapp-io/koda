@@ -207,6 +207,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.mission.read': 'project',
   'fleet.mission.create': 'project',
   'fleet.mission.start': 'project',
+  // missions-limits US-002: changing the limits of a mission.
+  'fleet.mission.extend': 'project',
   'fleet.mission.steer': 'project',
   'fleet.mission.answer': 'project',
   'fleet.thread.preapprove': 'project',
@@ -319,6 +321,8 @@ function expectedRisk(key: string): CatalogRisk {
   ) return 'high';
   if (key === 'fleet.flow.start') return 'critical';
   if (key === 'fleet.mission.start') return 'critical';
+  // missions-limits US-002: changing a mission's limits is critical.
+  if (key === 'fleet.mission.extend') return 'critical';
   // missions merge US-002: merging into the default branch is critical.
   if (key === 'fleet.repo.mission.merge') return 'critical';
   if (ROLE_GRANT_KEYS.has(key) || key.startsWith('role.') || key.startsWith('approval.policy.')) return 'critical';
@@ -867,7 +871,10 @@ describe('catalog approval metadata', () => {
       .map((entry) => entry.key);
 
     expect(new Set(elsewhere)).toEqual(
-      new Set([...ROLE_GRANT_KEYS, 'fleet.flow.start', 'fleet.mission.start', 'fleet.thread.preapprove', 'fleet.repo.mission.merge']),
+      new Set([
+        ...ROLE_GRANT_KEYS, 'fleet.flow.start', 'fleet.mission.start', 'fleet.mission.extend',
+        'fleet.thread.preapprove', 'fleet.repo.mission.merge',
+      ]),
     );
   });
 
@@ -1168,5 +1175,25 @@ describe('secret keys', () => {
     for (const key of [...writes, 'fleet.secret.read', 'project.secret.read']) {
       expect(PENDING_SURFACE_KEYS.has(key)).toBe(false);
     }
+  });
+});
+
+/**
+ * missions-limits US-002: asking to change the limits of a mission is a project, critical write. Its
+ * request is raised by the system and decided by a person, so the key waits for a surface and no
+ * policy can lower its floor.
+ */
+describe('fleet.mission.extend', () => {
+  it('AC-13: is a project role key with critical risk and a human floor', () => {
+    expect(findCatalogEntry('fleet.mission.extend')).toMatchObject({
+      key: 'fleet.mission.extend', access: 'role', scope: 'project', risk: 'critical',
+    });
+    expect(findCatalogEntry('fleet.mission.extend')?.approval).toEqual({
+      approvable: true, floor: 'human', default: 'human',
+    });
+  });
+
+  it('waits for a surface, because the system raises the request and no route declares the key', () => {
+    expect(PENDING_SURFACE_KEYS.has('fleet.mission.extend')).toBe(true);
   });
 });

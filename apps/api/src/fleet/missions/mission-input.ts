@@ -62,8 +62,11 @@ function wholeWithin(value: number | undefined, bounds: { min: number; max: numb
   return value;
 }
 
-/** A native model name, refused with `reason`: the model of the phases and the review model share the rule. */
-function checkModel(model: string, reason: string): string {
+/**
+ * A native model name, refused with `reason`: the model of the phases and the review model share the rule.
+ * `mission-limits.ts` reuses it for a change to the limits of a running mission.
+ */
+export function checkModel(model: string, reason: string): string {
   if (typeof model !== 'string' || model.length === 0 || model.length > AGENT_MODEL_MAX_LENGTH || /\s/.test(model)
     || hasControlCharacter(model)) fail(reason);
   if (model.startsWith('-') || model.startsWith(EXTERNAL_MODEL_PREFIX)) fail(reason);
@@ -78,7 +81,7 @@ function withoutOption(model: string): string {
  * The review comes from a model of its own: it names a provider with a `/` (a bare runner alias would hide which
  * model it is), and it is not the model of the phases, the option part aside.
  */
-function checkReviewModel(reviewModel: string, model: string): string {
+export function checkReviewModel(reviewModel: string, model: string): string {
   checkModel(reviewModel, 'reviewModel');
   if (!reviewModel.includes('/')) fail('reviewModel');
   if (withoutOption(reviewModel) === withoutOption(model)) fail('reviewModel');
