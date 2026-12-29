@@ -125,7 +125,8 @@ your commit; a refused second attempt stops the mission with `phase_failed`.
 **Questions.** An agent that needs a decision asks and goes on with other work. `show` lists the open questions with
 their item ids. Only a person can answer: on the mission's page, or in the CLI with a user access token
 (`KODA_API_KEY=<token>`), not an agent key. The next phase that starts gets the answer. A "needs a person" item can be
-answered the same way.
+answered the same way. An agent can ask an open question again in other words: that is a second item, and it needs an
+answer too.
 
 **Pause** lets the running phase finish and starts no other. A mission also pauses:
 
@@ -154,7 +155,7 @@ notification. It links to the mission's page.
 
 | When | Note |
 |---|---|
-| a phase left new open items | with the text of the items; an item that is already open is not sent again |
+| a phase left new open items | with the text of the items; an item that is already open in the same words is not sent again |
 | the mission paused, stopped or completed | a pause and a stop give the reason |
 | koda merged a pull request | |
 | a clean checkpoint's pull request waits for a person to merge it | with the reason when koda may merge but could not |
