@@ -169,6 +169,20 @@ describe('MissionAdvanceService', () => {
     expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ key: 'system.mission.advance', resourceType: 'mission' }));
   });
 
+  it('US-004 AC-12: the next phase dispatch uses the approved mission model and remaining budget', async () => {
+    const h = harness();
+    h.set({ model: 'provider/approved', costCapUsd: '12.0000', spentUsd: '2.5000' });
+    h.jobs.set('job-earlier', { costSpentUsd: '2.5', costCarriedUsd: '0' } as FleetJobRecord);
+
+    await h.advance();
+
+    expect(h.dispatched[0]).toMatchObject({ maxCostUsd: 9.5 });
+    expect(h.fleetJobs.dispatch.mock.calls[0][2]).toMatchObject({ maxCostUsd: 9.5 });
+    expect(h.fleetJobs.dispatch.mock.calls[0][3]).toMatchObject({
+      phase: { input: expect.objectContaining({ model: 'provider/approved' }) },
+    });
+  });
+
   it('waits while the phase job is live', async () => {
     const h = harness();
     await h.advance();

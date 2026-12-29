@@ -50,6 +50,7 @@ describe('MissionExtendCommand', () => {
 
   it.each([
     ['stopped mission', 'STOPPED', LIMITS, 'mission_ended'],
+    ['stopped mission with changed terms', 'STOPPED', { ...LIMITS, model: 'provider/changed' }, 'mission_ended'],
     ['changed terms', 'RUNNING', { ...LIMITS, model: 'provider/new' }, 'terms_changed'],
     ['spend beyond new cap', 'RUNNING', LIMITS, 'floor_passed'],
   ] as const)('US-004: %s settles without changing limits', async (_label, state, liveLimits, outcome) => {

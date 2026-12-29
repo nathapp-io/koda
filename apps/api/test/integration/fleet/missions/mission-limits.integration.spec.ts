@@ -7,7 +7,7 @@ import { grantKeys } from '../../../../src/approvals/test-helpers/approval-fixtu
 import { PermissionCache } from '../../../../src/permissions/permission-cache';
 import { fixtureDb } from '../../../helpers/action-context';
 import { apiSentence } from '../../../helpers/api-sentence';
-import { seedFleetHttpWorld, type FleetHttpWorld } from '../../../helpers/fleet-fixtures';
+import { seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../../../helpers/fleet-fixtures';
 import { bootHttpApp, data, resetThrottle } from '../../../helpers/http-app';
 import { resetDb } from '../../../helpers/reset-db';
 import { canRunDbTests } from '../../../helpers/test-environment';
@@ -50,6 +50,8 @@ describeIntegration('project mission limits routes (PG)', () => {
       .then((rows) => rows.filter((row) => (row.input as { missionId?: string }).missionId === missionId));
   const reject = (requestId: string) => request(server())
     .post(`/api/approvals/${requestId}/decisions`).set(auth(world.tokens.root)).send({ decision: 'reject' }).expect(200);
+  const approve = (requestId: string, token = world.tokens.root) => request(server())
+    .post(`/api/approvals/${requestId}/decisions`).set(auth(token)).send({ decision: 'approve' });
   const actionsOf = async (missionId: string) =>
     (await db.fleetActivity.findMany({
       where: { entityType: 'mission', entityId: missionId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -240,6 +242,77 @@ describeIntegration('project mission limits routes (PG)', () => {
     expect(await db.fleetMissionChange.count()).toBe(0);
     expect(await db.approvalRequest.count()).toBe(0);
     expect((await limitsOf(seeded.id)).costCapUsd.toFixed(4)).toBe('5.0000');
+  });
+
+  it('US-004 AC-1/10: approving a raise persists limits, settlement, approver, audit and activity', async () => {
+    const seeded = await seedMission();
+    const requested = data<LimitsResult>(await mission(seeded.id, world.tokens.dev, { costCapUsd: 20 }).expect(200));
+
+    await approve(requested.change.approvalRequestId as string).expect(200);
+
+    const stored = await limitsOf(seeded.id);
+    const change = (await changes(seeded.id))[0];
+    const ask = await db.approvalRequest.findUniqueOrThrow({ where: { id: requested.change.approvalRequestId as string } });
+    expect(stored.costCapUsd.toFixed(4)).toBe('20.0000');
+    expect(change).toMatchObject({ outcome: 'applied', approvedById: world.ids.root, settledAt: expect.any(Date) });
+    expect(ask).toMatchObject({ status: 'executed', result: { applied: true, outcome: 'applied' } });
+    expect(await db.auditEntry.findFirst({ where: { resourceType: 'mission', resourceId: seeded.id, key: 'fleet.mission.extend' } }))
+      .not.toBeNull();
+    expect(await db.fleetActivity.findFirst({ where: { entityId: seeded.id, action: 'mission.limits_changed', actorId: world.ids.root } }))
+      .not.toBeNull();
+  });
+
+  it('US-004 AC-2: approval leaves a budget-paused mission paused and it can resume', async () => {
+    const seeded = await seedMission({ state: 'PAUSED', stopReason: 'budget' });
+    const requested = data<LimitsResult>(await mission(seeded.id, world.tokens.dev, { costCapUsd: 20 }).expect(200));
+
+    await approve(requested.change.approvalRequestId as string).expect(200);
+    expect((await limitsOf(seeded.id)).state).toBe('PAUSED');
+    await request(server()).post(`${base}/${seeded.id}/resume`).set(auth(world.tokens.dev)).send({}).expect(200);
+    expect((await limitsOf(seeded.id)).state).toBe('RUNNING');
+  });
+
+  it('US-004 AC-3: an agent cannot decide the human-only request or change mission limits', async () => {
+    const seeded = await seedMission();
+    const requested = data<LimitsResult>(await mission(seeded.id, world.tokens.dev, { costCapUsd: 20 }).expect(200));
+    const agent = await seedFleetHttpAgent(server(), world.tokens.root);
+    await grantKeys(db, { type: 'AGENT', id: agent.id }, [
+      'fleet.mission.extend', 'approval.decide@fleet.mission.extend', 'project.read',
+    ], world.projectId);
+    await app.get(PermissionCache).invalidate();
+
+    await approve(requested.change.approvalRequestId as string, agent.apiKey).expect(403);
+    expect((await limitsOf(seeded.id)).costCapUsd.toFixed(4)).toBe('5.0000');
+    expect((await changes(seeded.id))[0]).toMatchObject({ outcome: null, approvedById: null });
+  });
+
+  it('US-004 AC-9: a late approval executes with mission_ended and settles the change without applying it', async () => {
+    const seeded = await seedMission();
+    const requested = data<LimitsResult>(await mission(seeded.id, world.tokens.dev, { costCapUsd: 20 }).expect(200));
+    await db.fleetMission.update({ where: { id: seeded.id }, data: { state: 'STOPPED', stopReason: 'stopped_by_person' } });
+
+    await approve(requested.change.approvalRequestId as string).expect(200);
+
+    expect(await db.approvalRequest.findUniqueOrThrow({ where: { id: requested.change.approvalRequestId as string } }))
+      .toMatchObject({ status: 'executed', result: { applied: false, outcome: 'mission_ended' } });
+    expect((await limitsOf(seeded.id)).costCapUsd.toFixed(4)).toBe('5.0000');
+    expect((await changes(seeded.id))[0]).toMatchObject({ outcome: 'mission_ended', approvedById: world.ids.root });
+  });
+
+  it('US-004 AC-11: mission detail maps all changes newest first', async () => {
+    const seeded = await seedMission();
+    const first = data<LimitsResult>(await mission(seeded.id, world.tokens.dev, { costCapUsd: 20 }).expect(200));
+    await reject(first.change.approvalRequestId as string);
+    const second = data<LimitsResult>(await mission(seeded.id, world.tokens.dev, { model: 'provider/other' }).expect(200));
+    await approve(second.change.approvalRequestId as string).expect(200);
+
+    const detail = data<{ changes: Change[] }>(await request(server()).get(`${base}/${seeded.id}`)
+      .set(auth(world.tokens.dev)).expect(200));
+    expect(detail.changes.map(({ id }) => id)).toEqual([second.change.id, first.change.id]);
+    expect(detail.changes[0]).toMatchObject({
+      before: { model: 'provider/model' }, after: { model: 'provider/other' },
+      askedBy: { type: 'USER', id: world.ids.dev }, approvedById: world.ids.root, outcome: 'applied',
+    });
   });
 
   it('AC-13: each accepted change writes its activity and an audit entry under fleet.mission.steer', async () => {
