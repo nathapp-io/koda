@@ -1939,14 +1939,14 @@
         "page": "第 {page} 页"
       },
       "detail": {
-        "title": "任务", "loadFailed": "无法加载此任务。", "notFound": "未找到任务。", "why": "结束原因", "repository": "代码库", "plan": "计划", "buildsWith": "构建模型", "reviewsWith": "评审模型", "spend": "已用 / 上限", "limits": "每阶段 {minutes} 分钟，最多 {phases} 个阶段", "merging": "合并", "mergeAllowed": "koda 合并检查通过且 CI 绿色的检查点", "mergeManual": "由人工合并拉取请求", "items": "事项", "checkpoints": "检查点", "phases": "阶段", "openApprovals": "查看审批"
+        "title": "任务", "loadFailed": "无法加载此任务。", "notFound": "未找到任务。", "why": "结束原因", "whyPaused": "暂停原因", "repository": "代码库", "plan": "计划", "buildsWith": "构建模型", "reviewsWith": "评审模型", "spend": "已用 / 上限", "limitsLabel": "限制", "limits": "每阶段 {minutes} 分钟，最多 {phases} 个阶段", "merging": "合并", "mergeAllowed": "koda 合并检查通过且 CI 绿色的检查点", "mergeManual": "由人工合并拉取请求", "items": "事项", "checkpoints": "检查点", "phases": "阶段", "openApprovals": "查看审批"
       },
       "stopReason": { "plan_complete": "计划完成", "budget": "达到预算上限", "max_phases": "达到阶段上限", "red_phases": "失败阶段过多", "review_rounds": "评审轮次耗尽", "no_progress": "没有进展", "gates_unavailable": "必需检查不可用", "phase_failed": "阶段失败", "engine_failed": "任务引擎失败", "approval_rejected": "审批被拒绝", "stopped_by_person": "由人工停止", "creator_lost_access": "创建者失去访问权限", "waiting_for_answers": "等待回答", "checkpoint_failed": "检查点失败" },
       "items": { "open": "未处理事项", "answered": "已回答", "phase": "阶段 {phase}", "inProgress": "进行中", "nextPhase": "下一阶段将收到此回答" },
       "steer": { "pause": "暂停", "resume": "恢复", "stop": "停止", "stopBody": "停止的任务无法恢复。", "answerFirst": "请先回答所有未处理的问题。" },
       "answer": { "label": "你的回答", "submit": "提交回答", "required": "请输入回答。", "tooLong": "回答不能超过 4000 个字符。", "success": "回答已提交。", "approvalRequested": "已请求审批。" },
-      "checkpoints": { "title": "检查点 {number}", "phase": "阶段 {phase}", "inProgress": "进行中", "ci": "CI：{state}", "pullRequest": "拉取请求 #{number}", "mergedAs": "已合并为 {sha}", "notMerged": "未合并：{detail}", "finding": "{severity}（{source}）：{text}" },
-      "phases": { "title": "阶段 {number}，尝试 {attempt}", "inProgress": "进行中", "notVerified": "未验证：{text}", "job": "任务" }
+      "checkpoints": { "title": "检查点 {number}", "notFinished": "未完成", "phase": "阶段 {phase}", "inProgress": "进行中", "ci": "CI：{state}", "pullRequest": "拉取请求 #{number}", "mergedAs": "已合并为 {sha}", "notMerged": "未合并：{detail}", "finding": "{severity}（{source}）：{text}", "outcome": { "clean": "通过", "findings": "有问题", "failed": "失败" }, "ciState": { "green": "通过", "red": "未通过", "none": "无" }, "severity": { "blocker": "阻断", "major": "重要", "minor": "次要" }, "source": { "review": "评审", "ruling": "裁定", "ci": "CI", "protected": "受保护路径" } },
+      "phases": { "title": "阶段 {number}，尝试 {attempt}", "inProgress": "进行中", "notVerified": "未验证：{text}", "job": "任务", "outcome": { "green": "通过", "red": "未通过", "protected_paths": "受保护路径", "failed": "失败" } }
     },
     "flows": {
       "mocks": {
