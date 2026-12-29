@@ -14,7 +14,7 @@ const NOW = new Date('2026-12-28T00:00:00Z');
 const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
 
 const mission = (over: Partial<MissionRecord> = {}): MissionRecord => ({
-  id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md', model: 'x/y',
+  id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md', planThreadId: null, planThreadVersion: null, planSha256: null, planBaseSha: null, branchReadyAt: null, model: 'x/y',
   reviewModel: null, mergeAllowed: false,
   costCapUsd: '5.0000', maxPhases: 50, phaseTimeoutSec: 3600, protectedPaths: ['.gitlab/**'], state: 'RUNNING',
   stopReason: null, stopDetail: null, spentUsd: '0.0000', createdByType: 'USER', createdById: 'u1',
@@ -71,6 +71,11 @@ function harness(start: Partial<MissionRecord> = {}) {
       return true;
     },
     setSpent: async (_id: string, spentUsd: string) => { record = { ...record, spentUsd }; },
+    markBranchReady: vi.fn(async (_id: string, at: Date): Promise<boolean> => {
+      if (record.state !== 'RUNNING' || record.branchReadyAt !== null) return false;
+      record = { ...record, branchReadyAt: at };
+      return true;
+    }),
     setState: async (_id: string, from: string[], to: MissionRecord['state'], stop?: { reason: string | null; detail?: string | null }) => {
       if (!from.includes(record.state)) return false;
       record = { ...record, state: to, stopReason: stop?.reason ?? null, stopDetail: stop?.detail ?? null };
@@ -122,6 +127,7 @@ function harness(start: Partial<MissionRecord> = {}) {
     repo as never, { findById: async (id: string) => jobs.get(id) ?? null } as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never,
     { advance: async () => 'done' } as never, notices,
+    { prepare: vi.fn(async () => ({ kind: 'ready' as const })) } as never,
   );
   const tickerRepo = {
     listAdvanceable: async () => [record],

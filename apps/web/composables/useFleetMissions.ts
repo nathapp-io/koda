@@ -1,6 +1,7 @@
 import { apiPath } from '~/lib/api-path'
 import { isPendingMissionWrite } from '~/lib/fleet-missions'
 import type { MissionDetailDto, MissionDto, MissionItemDto, MissionPage } from '~/lib/fleet-missions'
+import type { MissionPlanFiles, MissionStartBody } from '~/lib/mission-start'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 
 /**
@@ -15,15 +16,23 @@ export function useFleetMissions(slug: string) {
   const item = (missionId: string): string => `${root}/${encodeURIComponent(missionId)}`
   const itemPath = (missionId: string, itemId: string): string => `${item(missionId)}/items/${encodeURIComponent(itemId)}`
 
-  const list = (page: number): Promise<MissionPage> =>
-    $api.get<MissionPage>(`${root}?current=${encodeURIComponent(String(page))}&size=20`)
+  const list = (page: number, threadId?: string): Promise<MissionPage> => {
+    const query = `?current=${encodeURIComponent(String(page))}&size=20${threadId === undefined ? '' : `&threadId=${encodeURIComponent(threadId)}`}`
+    return $api.get<MissionPage>(`${root}${query}`)
+  }
   const get = (missionId: string): Promise<MissionDetailDto> => $api.get<MissionDetailDto>(item(missionId))
+  /** The Markdown plan files of one repository's default branch (missions-from-web US-001's read). */
+  const planFiles = (repoId: string): Promise<MissionPlanFiles> =>
+    $api.get<MissionPlanFiles>(`${root}/plan-files?repoId=${encodeURIComponent(repoId)}`)
 
   async function write<T>(request: Promise<T | ApprovalRequestSummary>): Promise<MissionWrite<T>> {
     const data = await request
     return isPendingMissionWrite(data) ? { kind: 'pending', request: data } : { kind: 'done', value: data }
   }
 
+  /** Starts a mission; the gated route answers the mission, or the approval request of its start. */
+  const start = (body: MissionStartBody): Promise<MissionWrite<MissionDto>> =>
+    write<MissionDto>($api.post<MissionDto | ApprovalRequestSummary>(root, { ...body }))
   const pause = (missionId: string): Promise<MissionWrite<MissionDto>> =>
     write<MissionDto>($api.post<MissionDto | ApprovalRequestSummary>(`${item(missionId)}/pause`))
   const resume = (missionId: string): Promise<MissionWrite<MissionDto>> =>
@@ -33,5 +42,5 @@ export function useFleetMissions(slug: string) {
   const answer = (missionId: string, itemId: string, answer: string): Promise<MissionWrite<MissionItemDto>> =>
     write<MissionItemDto>($api.post<MissionItemDto | ApprovalRequestSummary>(`${itemPath(missionId, itemId)}/answer`, { answer }))
 
-  return { list, get, pause, resume, stop, answer }
+  return { list, get, planFiles, start, pause, resume, stop, answer }
 }

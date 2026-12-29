@@ -36,7 +36,10 @@ describe('AssistantModule', () => {
 
   beforeEach(async () => {
     module = await Test.createTestingModule({ imports: [GlobalStubsModule, AssistantModule] }).compile();
-  });
+    // Compiling this graph (AssistantModule pulls in the fleet, memory and approvals modules) is the
+    // expensive call of this file, and the repo gate runs it beside the web and runner suites: the
+    // 10 s default hook timeout was exceeded under that load (B1, missions-from-web branch fix).
+  }, 30_000);
 
   afterEach(async () => {
     await module.close();

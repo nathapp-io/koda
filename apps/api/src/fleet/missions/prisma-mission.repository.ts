@@ -37,7 +37,8 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
     return (client as Record<string, unknown>).fleetMission as PrismaModelDelegate<FleetMissionRow, string>;
   }
   protected toDomain(row: FleetMissionRow): MissionRecord {
-    const { createdAt: _createdAt, updatedAt: _updatedAt, ...record } = row;
+    // The plan text is large and no read of the record carries it: `planText(id)` is its read.
+    const { createdAt: _createdAt, updatedAt: _updatedAt, planText: _planText, ...record } = row;
     return {
       ...record,
       costCapUsd: row.costCapUsd.toFixed(4),
@@ -85,6 +86,21 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
     const row = await this.prisma.client.fleetMission.findUnique({ where: { id } });
     return row ? this.toDomain(row) : null;
   }
+  async planText(missionId: string): Promise<string | null> {
+    const row = await this.prisma.client.fleetMission.findUnique({ where: { id: missionId }, select: { planText: true } });
+    return row?.planText ?? null;
+  }
+  async setPlanBase(missionId: string, sha: string): Promise<string> {
+    await this.prisma.client.fleetMission.updateMany({ where: { id: missionId, planBaseSha: null }, data: { planBaseSha: sha } });
+    const row = await this.prisma.client.fleetMission.findUniqueOrThrow({ where: { id: missionId }, select: { planBaseSha: true } });
+    return row.planBaseSha ?? sha;
+  }
+  async markBranchReady(missionId: string, at: Date): Promise<boolean> {
+    const { count } = await this.prisma.client.fleetMission.updateMany({
+      where: { id: missionId, state: 'RUNNING', branchReadyAt: null }, data: { branchReadyAt: at },
+    });
+    return count > 0;
+  }
   async setApprovalRequestId(id: string, approvalRequestId: string): Promise<MissionRecord> {
     return this.toDomain(await this.prisma.client.fleetMission.update({ where: { id }, data: { approvalRequestId } }));
   }
@@ -92,9 +108,12 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
     const rows = await this.prisma.client.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id FROM "FleetMission" WHERE id = ${id} FOR UPDATE`);
     return rows.length ? this.findById(id) : null;
   }
-  async list(projectId: string, page: IPageOption): Promise<IPageResult<MissionRecord>> {
+  async list(projectId: string, page: IPageOption, filter: { threadId?: string } = {}): Promise<IPageResult<MissionRecord>> {
     const { current, size } = resolvePageOption(page, PAGE_SIZE_MAX);
-    const result = await Paginate(this.prisma.client.fleetMission, { current, size }, { where: { projectId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+    const result = await Paginate(this.prisma.client.fleetMission, { current, size }, {
+      where: { projectId, ...(filter.threadId ? { planThreadId: filter.threadId } : {}) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
     return result.remap((row) => this.toDomain(row));
   }
   async overviews(missionIds: readonly string[]): Promise<ReadonlyMap<string, MissionOverview>> {

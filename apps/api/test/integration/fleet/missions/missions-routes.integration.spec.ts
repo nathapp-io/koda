@@ -83,11 +83,43 @@ describeIntegration('project mission routes (PG)', () => {
       check();
       return path === 'docs/missing.md' ? null : { sha: 'a'.repeat(40), size: 4, content: Buffer.from('plan') };
     });
+    // No branch of the mission's name on the forge, unless a test says so (US-003).
+    vi.spyOn(github, 'findBranchHead').mockImplementation(async () => { check(); return null; });
     await db.fleetJob.deleteMany();
     await db.approvalDecision.deleteMany();
     await db.approvalRequest.deleteMany();
     await db.fleetMission.deleteMany();
     await db.fleetActivity.deleteMany({ where: { entityType: 'mission' } });
+  });
+
+  it('AC-7/8: lists plan files on the default branch and propagates forge truncation', async () => {
+    await db.fleetRepo.update({ where: { id: world.repoId }, data: { defaultBranch: 'main' } });
+    const github = app.get(GitHubAppClient);
+    vi.spyOn(github, 'getTree').mockResolvedValue({
+      entries: [{ path: 'docs/PLAN.md', type: 'blob', sha: 'sha', size: 1 }], truncated: false,
+    });
+    expect(data(await get(`/plan-files?repoId=${world.repoId}`, world.tokens.dev).expect(200)))
+      .toEqual({ ref: 'main', files: ['docs/PLAN.md'], truncated: false });
+    vi.spyOn(github, 'getTree').mockResolvedValue({
+      entries: [{ path: 'docs/PLAN.md', type: 'blob', sha: 'sha', size: 1 }], truncated: true,
+    });
+    expect(data<{ truncated: boolean }>(await get(`/plan-files?repoId=${world.repoId}`, world.tokens.dev).expect(200)).truncated).toBe(true);
+  });
+
+  it('AC-9: requires fleet.mission.create to list plan files', async () => {
+    await get(`/plan-files?repoId=${world.repoId}`, world.tokens.outsider).expect(403);
+  });
+
+  it('AC-10/11: refuses foreign and GitLab repositories', async () => {
+    const foreign = await get(`/plan-files?repoId=${world.foreignRepoId}`, world.tokens.dev).expect(404);
+    expect(foreign.body.message).toBe('This fleet repository is not part of this project');
+    await db.fleetRepo.update({ where: { id: world.repoId }, data: { provider: 'gitlab' } });
+    try {
+      const refused = await get(`/plan-files?repoId=${world.repoId}`, world.tokens.dev).expect(409);
+      expect(refused.body.message).toBe('Missions work with GitHub repositories only for now');
+    } finally {
+      await db.fleetRepo.update({ where: { id: world.repoId }, data: { provider: 'github' } });
+    }
   });
 
   it('answers 403 on every route without its key', async () => {
@@ -171,7 +203,7 @@ describeIntegration('project mission routes (PG)', () => {
       state: 'PENDING', branch: 'mission/demo', costCapUsd: '5.0000', maxPhases: 50, minutesPerPhase: 60,
       protectedPaths: [...DEFAULT_PROTECTED_PATHS, 'deploy/**'], createdBy: { type: 'USER', id: world.ids.dev },
     });
-    expect(forgeReadOutsideTransaction).toEqual([true, true]);
+    expect(forgeReadOutsideTransaction).toEqual([true, true, true, true]);
     const ask = await db.approvalRequest.findUniqueOrThrow({ where: { id: mission.approvalRequestId } });
     expect(ask).toMatchObject({ permissionKey: 'fleet.mission.start', requiredMode: 'human', onBehalfOfId: world.ids.dev });
     expect(data<{ details: object }>(await request(server()).get(`/api/approvals/${ask.id}`).set(auth(world.tokens.root)).expect(200)).details)
@@ -311,6 +343,18 @@ describeIntegration('project mission routes (PG)', () => {
     }
     expect(await db.fleetMission.count()).toBe(0);
     expect(await db.approvalRequest.count()).toBe(0);
+  });
+
+  it('AC-4 (US-003): refuses a start whose mission branch already exists on the forge', async () => {
+    const github = app.get(GitHubAppClient);
+    vi.spyOn(github, 'findBranchHead').mockImplementation(async () => 'a-commit-of-somebody-else');
+
+    const refused = await post('', world.tokens.dev, body()).expect(409);
+    expect(refused.body.message).toBe(apiSentence('fleet', ['missions', 'branchExists', '409']));
+    expect(github.findBranchHead).toHaveBeenCalledWith('read-only', 'acme', 'app', 'mission/demo');
+    expect(await db.fleetMission.count()).toBe(0);
+    expect(await db.approvalRequest.count()).toBe(0);
+    expect(forgeReadOutsideTransaction.every(Boolean)).toBe(true);
   });
 
   it('returns overview fields on list and detail but not pause responses', async () => {

@@ -416,6 +416,14 @@ describe('GitHubAppClient', () => {
       forge.routes.set(route, () => ({ status: 200, body: { commit: { sha: 7 } } }));
       await expect(client.putFile('tok', 'o', 'r', '.nax/features/a/spec.md', input)).rejects.toMatchObject({ reason: 'provider_error' });
     });
+    it('AC-1 (missions US-003): without blobSha the request body has no sha key, which creates the file', async () => {
+      forge.routes.set(route, () => ({ status: 201, body: { commit: { sha: 'commit-1' } } }));
+      const created = { branch: 'feat/a', content, message: 'm' };
+      await expect(client.putFile('tok', 'o', 'r', '.nax/features/a/spec.md', created)).resolves.toEqual({ kind: 'committed', commitSha: 'commit-1' });
+      const body = forge.requests.at(-1)?.body as Record<string, unknown>;
+      expect(body).not.toHaveProperty('sha');
+      expect(body).toEqual({ message: 'm', branch: 'feat/a', content: content.toString('base64') });
+    });
   });
 
   describe('.nax reads (fleet S3 §4.1)', () => {
@@ -427,6 +435,18 @@ describe('GitHubAppClient', () => {
       expect(forge.requests.at(-1)?.headers.authorization).toBe('Bearer ghs_t');
       forge.routes.clear();
       await expect(client.getBranchHead('ghs_t', 'acme', 'app', 'trunk')).rejects.toMatchObject({ reason: 'repo_not_found' });
+    });
+
+    it('AC-3: findBranchHead answers null when the forge answers 404, and the head otherwise', async () => {
+      forge.routes.set('GET /repos/acme/app/git/ref/heads/mission/demo', () => ({ status: 404, body: { message: 'Not Found' } }));
+      await expect(client.findBranchHead('ghs_t', 'acme', 'app', 'mission/demo')).resolves.toBeNull();
+      expect(forge.requests.at(-1)?.headers.authorization).toBe('Bearer ghs_t');
+
+      forge.routes.set('GET /repos/acme/app/git/ref/heads/mission/demo', () => ({ status: 200, body: { object: { sha: 'c0ffee2', type: 'commit' } } }));
+      await expect(client.findBranchHead('ghs_t', 'acme', 'app', 'mission/demo')).resolves.toBe('c0ffee2');
+
+      forge.routes.set('GET /repos/acme/app/git/ref/heads/mission/demo', () => ({ status: 500, body: {} }));
+      await expect(client.findBranchHead('ghs_t', 'acme', 'app', 'mission/demo')).rejects.toMatchObject({ reason: 'provider_error' });
     });
 
     it('maps a tree and its truncated flag; drops non blob/tree entries', async () => {

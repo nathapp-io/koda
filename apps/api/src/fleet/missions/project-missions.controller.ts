@@ -1,20 +1,21 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JsonResponse } from '@nathapp/nestjs-common';
 import { Principal } from '@nathapp/nestjs-auth';
 import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
 import { ApprovalPending } from '../../approvals/route/approval-pending';
 import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
-import { KodaPageQuery, parseQuery, remapPage, toPageResult } from '../../common/dto/koda-page.query';
+import { parseQuery, remapPage, toPageResult } from '../../common/dto/koda-page.query';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { CurrentProject } from '../../projects/current-project.decorator';
 import type { ProjectContext } from '../../projects/project-context';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { MissionItem, MissionRecord } from './domain/mission.domain';
+import { ListMissionsQuery } from './dto/list-missions.query';
 import {
-  AnswerMissionItemDto, CreateMissionDto, MissionDetailDto, MissionDto, MissionItemDto, MissionListItemDto, MissionPageDto,
+  AnswerMissionItemDto, CreateMissionDto, MissionDetailDto, MissionDto, MissionItemDto, MissionListItemDto, MissionPageDto, PlanFileListDto,
 } from './dto/mission.dto';
 import { assertPerson, MISSION_ROUTE_VARIANTS } from './mission-route.commands';
 import { MissionsService, type CreatedMission } from './missions.service';
@@ -35,9 +36,9 @@ export class ProjectMissionsController {
   @ApiResponse({ status: 201, type: MissionDto })
   @ApiResponse({ status: 202, description: 'Approval request for fleet.mission.create' })
   @ApiResponse({ status: 400, description: 'fleet.missions.input' })
-  @ApiResponse({ status: 403, description: 'fleet.mission.create is missing' })
-  @ApiResponse({ status: 404, description: 'fleet.missions.repoNotFound' })
-  @ApiResponse({ status: 409, description: 'The repository has a live mission, has used the name, or cannot run one' })
+  @ApiResponse({ status: 403, description: 'fleet.mission.create or thread.read is missing' })
+  @ApiResponse({ status: 404, description: 'fleet.missions.repoNotFound, threads.notFound or threads.specVersionNotFound' })
+  @ApiResponse({ status: 409, description: 'The repository has a live mission, has used the name, cannot run one, or the mission branch already exists' })
   @ApiResponse({ status: 422, description: 'fleet.missions.planNotFound' })
   @ApiResponse({ status: 503, description: 'fleet.missions.planUnreadable' })
   async create(@Body() body: CreateMissionDto, @CurrentProject() ctx: ProjectContext) {
@@ -53,12 +54,25 @@ export class ProjectMissionsController {
   @Requires('fleet.mission.read')
   @ApiOperation({ summary: 'List project missions newest first (fleet.mission.read)' })
   @ApiResponse({ status: 200, type: MissionPageDto })
+  @ApiQuery({ name: 'threadId', required: false, type: String, maxLength: 64 })
   @ApiResponse({ status: 403, description: 'fleet.mission.read is missing' })
-  async list(@Query() rawQuery: KodaPageQuery, @CurrentProject() ctx: ProjectContext) {
-    const { current, size } = parseQuery(KodaPageQuery, rawQuery);
-    const page = await this.missions.list(ctx.project.id, { current, size });
+  async list(@Query() rawQuery: ListMissionsQuery, @CurrentProject() ctx: ProjectContext) {
+    const { current, size, threadId } = parseQuery(ListMissionsQuery, rawQuery);
+    const page = await this.missions.list(ctx.project.id, { current, size }, threadId);
     return JsonResponse.Ok(toPageResult(remapPage(page, ({ mission, overview }) =>
       Object.assign(new MissionListItemDto(), MissionDto.from(mission), overview))));
+  }
+
+  @Get('plan-files')
+  @Requires('fleet.mission.create')
+  @ApiOperation({ summary: 'List Markdown plan files on a repository default branch (fleet.mission.create)' })
+  @ApiResponse({ status: 200, type: PlanFileListDto })
+  @ApiResponse({ status: 403, description: 'fleet.mission.create is missing' })
+  @ApiResponse({ status: 404, description: 'fleet.missions.repoNotFound' })
+  @ApiResponse({ status: 409, description: 'fleet.missions.githubOnly or fleet.missions.repoNotConnected' })
+  @ApiResponse({ status: 503, description: 'fleet.missions.planUnreadable' })
+  async planFiles(@Query('repoId') repoId: string, @CurrentProject() ctx: ProjectContext) {
+    return JsonResponse.Ok(await this.missions.planFiles(ctx.project.id, repoId));
   }
 
   @Get(':id')

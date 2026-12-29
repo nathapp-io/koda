@@ -7,7 +7,7 @@ import { MissionTicker } from './mission.ticker';
 
 const NOW = new Date('2026-12-28T00:00:00Z');
 const mission = (over: Partial<MissionRecord> = {}): MissionRecord => ({
-  id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
+  id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md', planThreadId: null, planThreadVersion: null, planSha256: null, planBaseSha: null, branchReadyAt: null,
   model: 'x/y', reviewModel: 'x/reviewer', mergeAllowed: true, costCapUsd: '5.0000', maxPhases: 50,
   phaseTimeoutSec: 3600, protectedPaths: [], state: 'RUNNING', stopReason: null, stopDetail: null,
   spentUsd: '0.0000', createdByType: 'USER', createdById: 'u1', approvalRequestId: 'a1', ...over,
@@ -34,6 +34,10 @@ function harness(missionOver: Partial<MissionRecord> = {}, checkpointOver: Parti
     setState: vi.fn(async (_id: string, _from: string[], to: MissionRecord['state'], stop?: {reason: string|null; detail?: string|null}) => {
       current = { ...current, state: to, stopReason: stop?.reason ?? null, stopDetail: stop?.detail ?? null }; return true;
     }),
+    markBranchReady: vi.fn(async (_id: string, at: Date): Promise<boolean> => {
+      if (current.state !== 'RUNNING' || current.branchReadyAt !== null) return false;
+      current = { ...current, branchReadyAt: at }; return true;
+    }),
     reviewJobId: vi.fn(async () => null),
   };
   const merger = { attempt: vi.fn(async (): Promise<MergeAttempt> => ({ kind: 'held' })) };
@@ -46,7 +50,7 @@ function harness(missionOver: Partial<MissionRecord> = {}, checkpointOver: Parti
     { findById: vi.fn(async (): Promise<FleetJobRecord|null> => reviewJob) } as never, jobs as never, merger as never, notices as never);
   const advance = new MissionAdvanceService(repo as never, {} as never, jobs as never,
     { effectiveKeys: async () => new Set(['fleet.mission.create']) } as never, audit as never, activity as never,
-    tx as never, cpService, notices as never);
+    tx as never, cpService, notices as never, { prepare: vi.fn(async () => ({ kind: 'ready' as const })) } as never);
   const ticker = new MissionTicker(repo as never, advance as never, { sweepEnabled: true, missionTickMs: 5000 });
   return { tick: () => ticker.tick(NOW), repo, cp, current: () => current, notices, merger, jobs, set: (m: Partial<MissionRecord>) => { current = {...current, ...m}; }, setReviewJob: (job: FleetJobRecord) => { reviewJob = job; } };
 }

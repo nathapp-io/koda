@@ -3,6 +3,7 @@ import { nextTick } from 'vue'
 import { formatDateTime } from '~/lib/format-date-time'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder } from '../helpers/fleet-harness'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 import type { MissionListItemDto, MissionPage } from '~/lib/fleet-missions'
 
 const en = require('../../i18n/locales/en.json') as Record<string, unknown>
@@ -22,7 +23,13 @@ const page = (records: MissionListItemDto[], over: Partial<MissionPage> = {}): M
 
 const stub = (tag: string) => ({ name: `Stub${tag}`, template: `<div data-stub="${tag}" />` })
 
-async function mountList(result: MissionPage | Error, rejectAfterFirst = false) {
+/**
+ * US-006: the header carries the Start-mission link in its `actions` slot, so the stub renders the
+ * slot — a viewer without `fleet.mission.create` gets no actions, exactly as the real header does.
+ */
+const headerStub = { name: 'StubPageHeader', template: '<div data-stub="page-header"><slot name="actions" /></div>' }
+
+async function mountList(result: MissionPage | Error, rejectAfterFirst = false, permissions: string[] = []) {
   const list = jest.fn(async (current: number) => {
     if (result instanceof Error || (rejectAfterFirst && current > 1)) {
       throw result instanceof Error ? result : new Error('read failed')
@@ -35,12 +42,15 @@ async function mountList(result: MissionPage | Error, rejectAfterFirst = false) 
       useRoute: () => ({ params: { project: 'web' } }),
       useI18n: () => enI18n(),
       useAppToast: () => toast,
+      // US-006: the page gates its Start-mission link on the project key; the default holds none,
+      // so the row's link stays the only one a test without `fleet.mission.create` sees.
+      useProjectPermissions: () => projectPermissionsStub(permissions),
       useFleetMissions: () => ({ list }),
     },
     alias: { '~/composables/useFleetMissions': { useFleetMissions: () => ({ list }) } },
     components: {
       NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
-      PageHeader: stub('page-header'),
+      PageHeader: headerStub,
       LoadingState: stub('loading-state'),
       ErrorState: stub('error-state'),
     },
@@ -51,6 +61,18 @@ async function mountList(result: MissionPage | Error, rejectAfterFirst = false) 
 }
 
 describe('project fleet missions list', () => {
+  test('AC-1: the header links to /web/missions/new for a viewer with fleet.mission.create, and not without it', async () => {
+    const allowed = await mountList(page([mission({ id: 'm1' })]), false, ['fleet.mission.create'])
+    const start = allowed.mounted.find('a').filter(link => link.props.href === '/web/missions/new')
+    expect(start).toHaveLength(1)
+    expect(allowed.mounted.textOf(start[0])).toContain(String(at('fleet.missions.start.title')))
+    allowed.mounted.unmount()
+
+    const denied = await mountList(page([mission({ id: 'm1' })]))
+    expect(denied.mounted.find('a').filter(link => link.props.href === '/web/missions/new')).toHaveLength(0)
+    denied.mounted.unmount()
+  })
+
   test('AC-6: a row shows the name, the repository and the state, linked to /web/missions/m1', async () => {
     const m = await mountList(page([mission({ id: 'm1' })]))
     const rows = m.mounted.find('[data-testid="fleet-mission-row"]')

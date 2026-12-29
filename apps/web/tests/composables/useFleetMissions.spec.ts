@@ -3,6 +3,7 @@ import { join } from 'path'
 import { isLiveMission, missionStateDotClass, missionStateKey } from '~/lib/fleet-missions'
 import type { MissionDetailDto, MissionDto, MissionItemDto, MissionPage } from '~/lib/fleet-missions'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
+import type { MissionStartBody } from '~/lib/mission-start'
 
 const composablePath = join(__dirname, '../..', 'composables', 'useFleetMissions.ts')
 const mission = { id: 'm1', state: 'PAUSED' } as MissionDto
@@ -68,6 +69,63 @@ describe('useFleetMissions', () => {
     expect(await api.resume('m1')).toEqual({ kind: 'pending', request })
   })
 
+  test('US-005 AC-1: start posts the body to the missions route and answers done with the mission', async () => {
+    const post = jest.fn(async () => mission)
+    withApi({ post })
+    const { useFleetMissions } = await import(composablePath)
+    const body: MissionStartBody = {
+      repoId: 'r1', name: 'search-2', planPath: 'docs/plan.md', model: 'openai/gpt-5',
+      reviewModel: 'anthropic/claude-x', costCapUsd: 5, maxPhases: 50, minutesPerPhase: 60,
+    }
+
+    expect(await useFleetMissions('web').start(body)).toEqual({ kind: 'done', value: mission })
+    expect(post).toHaveBeenCalledWith('/projects/web/fleet/missions', body)
+  })
+
+  test('US-005 AC-2: start answers pending when the API answers an approval request', async () => {
+    const post = jest.fn(async () => request)
+    withApi({ post })
+    const { useFleetMissions } = await import(composablePath)
+    const body: MissionStartBody = {
+      repoId: 'r1', name: 'search-2', planPath: 'docs/plan.md', model: 'openai/gpt-5',
+      reviewModel: 'anthropic/claude-x', costCapUsd: 5,
+    }
+
+    expect(await useFleetMissions('web').start(body)).toEqual({ kind: 'pending', request })
+    expect(post).toHaveBeenCalledWith('/projects/web/fleet/missions', body)
+  })
+
+  test('US-005 AC-3: planFiles reads the plan-files route with the repoId', async () => {
+    const files = { ref: 'main', files: ['docs/plan.md'], truncated: false }
+    const get = jest.fn(async () => files)
+    withApi({ get })
+    const { useFleetMissions } = await import(composablePath)
+
+    expect(await useFleetMissions('web').planFiles('r1')).toBe(files)
+    expect(get).toHaveBeenCalledWith('/projects/web/fleet/missions/plan-files?repoId=r1')
+  })
+
+  test('planFiles keeps the repoId one query value', async () => {
+    const get = jest.fn(async () => ({ ref: 'main', files: [], truncated: false }))
+    withApi({ get })
+    const { useFleetMissions } = await import(composablePath)
+
+    await useFleetMissions('web').planFiles('a&b=c')
+    expect(get).toHaveBeenCalledWith('/projects/web/fleet/missions/plan-files?repoId=a%26b%3Dc')
+  })
+
+  test('US-005 AC-4: list adds threadId only when it is given', async () => {
+    const get = jest.fn(async () => page)
+    withApi({ get })
+    const { useFleetMissions } = await import(composablePath)
+    const api = useFleetMissions('web')
+
+    await api.list(1, 't1')
+    expect(get).toHaveBeenLastCalledWith('/projects/web/fleet/missions?current=1&size=20&threadId=t1')
+    await api.list(1)
+    expect(get).toHaveBeenLastCalledWith('/projects/web/fleet/missions?current=1&size=20')
+  })
+
   test('get reads the mission detail route and returns the API data unchanged', async () => {
     const get = jest.fn(async () => detail)
     withApi({ get })
@@ -103,8 +161,9 @@ describe('useFleetMissions', () => {
     const api = useFleetMissions('web')
 
     for (const call of [
-      () => api.list(1), () => api.get('m1'), () => api.pause('m1'), () => api.resume('m1'),
-      () => api.stop('m1'), () => api.answer('m1', 'i1', 'yes'),
+      () => api.list(1), () => api.list(1, 't1'), () => api.get('m1'), () => api.pause('m1'), () => api.resume('m1'),
+      () => api.stop('m1'), () => api.answer('m1', 'i1', 'yes'), () => api.planFiles('r1'),
+      () => api.start({ repoId: 'r1', name: 'search-2', planPath: 'docs/plan.md', model: 'm/x', reviewModel: 'm/y', costCapUsd: 1 }),
     ]) {
       await expect(call()).rejects.toBe(error)
     }

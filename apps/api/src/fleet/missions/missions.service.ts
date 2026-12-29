@@ -4,14 +4,19 @@ import { TRANSACTION_MANAGER, type IPageResult, type ITransactionManager } from 
 import { ApprovalAskService } from '../../approvals/approval-ask.service';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
+import { PermissionService } from '../../permissions/permission.service';
 import { FleetActivityService } from '../activity/fleet-activity.service';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { FleetReposService } from '../repos/fleet-repos.service';
+import { ThreadSpecVersionsService } from '../threads/thread-spec-versions.service';
 import {
   MISSION_REPOSITORY, type CheckpointRecord, type IMissionRepository, type MissionItem, type MissionOverview, type MissionRecord,
   type MissionState, type PhaseRecord,
 } from './domain/mission.domain';
-import { checkAnswer, normalizeMissionInput, type NormalizedMissionInput, type StartMissionInput } from './mission-input';
+import { MissionBranchService } from './mission-branch.service';
+import {
+  checkAnswer, normalizeMissionInput, type MissionPlanThreadInput, type NormalizedMissionInput, type StartMissionInput,
+} from './mission-input';
 import { MissionPlanReader } from './mission-plan.reader';
 import { missionStartInput, type PlanNotice } from './mission-start.command';
 
@@ -28,6 +33,9 @@ export interface MissionPage { total: number; current: number; size: number; has
 
 type ProjectRepo = NonNullable<Awaited<ReturnType<FleetReposService['findReviewRepo']>>>;
 
+/** What a mission keeps of the thread spec version it starts from. */
+interface StoredPlanText { sha256: string; text: string }
+
 @Injectable()
 export class MissionsService {
   constructor(
@@ -40,10 +48,13 @@ export class MissionsService {
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly jobs: FleetJobsService,
     private readonly i18n: I18nWrapper,
+    private readonly threadSpecs: ThreadSpecVersionsService,
+    private readonly permissions: PermissionService,
+    private readonly branches: MissionBranchService,
   ) {}
 
-  async list(projectId: string, page: IPageOption): Promise<MissionPage> {
-    const result = await this.missions.list(projectId, page);
+  async list(projectId: string, page: IPageOption, threadId?: string): Promise<MissionPage> {
+    const result = await this.missions.list(projectId, page, threadId === undefined ? {} : { threadId });
     const overviews = await this.missions.overviews(result.records.map(({ id }) => id));
     const records = result.records.map((mission) => {
       const overview = overviews.get(mission.id);
@@ -51,6 +62,12 @@ export class MissionsService {
       return { mission, overview };
     });
     return { ...result, records };
+  }
+
+  async planFiles(projectId: string, repoId: string): Promise<{ ref: string; files: string[]; truncated: boolean }> {
+    const repo = githubRepoOf(await this.repos.findReviewRepo(repoId), projectId);
+    const files = await this.plans.list(repo);
+    return { ref: repo.defaultBranch, ...files };
   }
 
   async get(projectId: string, id: string): Promise<MissionRecord> {
@@ -81,8 +98,21 @@ export class MissionsService {
   ): Promise<() => Promise<CreatedMission>> {
     const terms = normalizeMissionInput(input);
     const repo = githubRepoOf(await this.repos.findReviewRepo(terms.repoId), projectId);
-    await this.plans.assertOnDefaultBranch(repo, terms.planPath);
-    return () => this.txManager.run(() => this.insert(projectId, terms, repo.defaultBranch, creator, now));
+    const plan = terms.planThread === null ? null : await this.readPlanThread(projectId, creator, terms.planThread, terms.repoId);
+    if (plan === null) await this.plans.assertOnDefaultBranch(repo, terms.planPath);
+    // The mission's own branch must be free: a branch of that name belongs to somebody else's work.
+    if (await this.branches.exists(repo, terms.branch)) throw new ConflictAppException({}, 'fleet.missions.branchExists');
+    return () => this.txManager.run(() => this.insert(projectId, terms, repo.defaultBranch, creator, now, plan));
+  }
+
+  /** The creator must read the thread; the stored version is read outside any transaction, where its refusals decide. */
+  private async readPlanThread(
+    projectId: string, creator: MissionActor, thread: MissionPlanThreadInput, repoId: string,
+  ): Promise<StoredPlanText> {
+    const keys = await this.permissions.effectiveKeys({ type: creator.type, id: creator.id }, { projectId });
+    if (!keys.has('thread.read')) throw new ForbiddenAppException({}, 'permissions');
+    const version = await this.threadSpecs.get(projectId, thread.threadId, repoId, String(thread.version));
+    return { sha256: version.sha256, text: version.content };
   }
 
   pause(projectId: string, id: string, actor: MissionActor): Promise<MissionRecord> {
@@ -134,14 +164,19 @@ export class MissionsService {
   /** Inside the caller's transaction. */
   private async insert(
     projectId: string, terms: NormalizedMissionInput, defaultBranch: string, creator: MissionActor, now: Date,
+    plan: StoredPlanText | null,
   ): Promise<CreatedMission> {
     // The repository is read again under its lock: the forge was asked before this transaction opened.
     const repo = githubRepoOf(await this.repos.lockById(terms.repoId), projectId);
     if (repo.defaultBranch !== defaultBranch) {
       throw new ConflictAppException({}, 'fleet.missions.defaultBranchChanged');
     }
+    const { planThread, ...fields } = terms;
     const created = await this.missions.create({
-      ...terms, mergeAllowed: repo.missionMerge, projectId, createdByType: creator.type, createdById: creator.id,
+      ...fields, mergeAllowed: repo.missionMerge, projectId, createdByType: creator.type, createdById: creator.id,
+      ...(planThread !== null && plan !== null
+        ? { planThreadId: planThread.threadId, planThreadVersion: planThread.version, planSha256: plan.sha256, planText: plan.text }
+        : {}),
     });
     const outcome = await this.asks.open({
       key: 'fleet.mission.start', projectId, component: 'mission',

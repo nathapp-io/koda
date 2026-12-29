@@ -13,7 +13,7 @@ const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
 
 /** A mission that may merge its checkpoints: the merge step is what this file is about. */
 const missionRecord = (over: Partial<MissionRecord> = {}): MissionRecord => ({
-  id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
+  id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md', planThreadId: null, planThreadVersion: null, planSha256: null, planBaseSha: null, branchReadyAt: null,
   model: 'x/y', reviewModel: 'x/reviewer', mergeAllowed: true, costCapUsd: '5.0000', maxPhases: 50, phaseTimeoutSec: 3600,
   protectedPaths: ['.gitlab/**'], state: 'RUNNING', stopReason: null, stopDetail: null, spentUsd: '0.0000',
   createdByType: 'USER', createdById: 'u1', approvalRequestId: 'a1', ...over,
@@ -74,6 +74,11 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
     finishPhase: async () => false,
     sumCost: async () => record.spentUsd,
     setSpent: async (_id: string, spentUsd: string) => { record = { ...record, spentUsd }; },
+    markBranchReady: vi.fn(async (_id: string, at: Date): Promise<boolean> => {
+      if (record.state !== 'RUNNING' || record.branchReadyAt !== null) return false;
+      record = { ...record, branchReadyAt: at };
+      return true;
+    }),
     setState: vi.fn(async (
       _id: string, from: string[], to: MissionRecord['state'], stop?: { reason: string | null; detail?: string | null },
     ) => {
@@ -126,6 +131,7 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
     repo as never, jobRows as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never, checkpointer,
     { record: vi.fn(async () => undefined) } as never,
+    { prepare: vi.fn(async () => ({ kind: 'ready' as const })) } as never,
   );
   const ticker = new MissionTicker(repo as never, engine as never, { sweepEnabled: true, missionTickMs: 5000 });
 

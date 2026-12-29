@@ -54,6 +54,7 @@ import { ThreadWaitingSweeper } from './thread-waiting.sweeper';
   // is US-010's nightly purge; ArtifactStoreModule is imported for it (and for the upload service) so the
   // images work never depends on a story that ships a controller.
   providers: [ThreadRouteCommands, WorkspaceThreadRouteCommands, WorkspaceThreadsService, WorkspaceThreadEventsGuard, ThreadsService, ThreadEventsGuard, ProjectBriefService, PrismaChatImageRepository, { provide: CHAT_IMAGE_REPOSITORY, useExisting: PrismaChatImageRepository }, ThreadImagesService, ThreadImageRetentionProcessor, RunnerThreadWorktreeService, PrismaThreadSpecVersionRepository, { provide: THREAD_SPEC_VERSION_REPOSITORY, useExisting: PrismaThreadSpecVersionRepository }, RunnerThreadSpecVersionService, ThreadSpecVersionsService, ThreadPrReviewListener, ThreadWaitingListener, ThreadWaitingSweeper],
-  exports: [ThreadsService],
+  // `ThreadSpecVersionsService` is read by missions started from a thread's spec (missions-from-web US-002).
+  exports: [ThreadsService, ThreadSpecVersionsService],
 })
 export class ThreadsModule {}

@@ -521,6 +521,7 @@ function mountPage(over: {
       FleetThreadsThreadFlowsPanel: { props: ['slug', 'threadId'], template: '<aside data-testid="thread-flows-panel" :data-slug="slug" :data-thread-id="threadId" />' },
       FleetThreadsThreadSpecPanel: over.realSpecPanel === true ? realSpecPanel() : specPanelStub({ ask: over.specPanelMarker === true }),
       FleetThreadsThreadStartFlow: { props: ['slug', 'thread'], template: '<aside data-testid="thread-start-flow" :data-slug="slug" :data-thread-id="thread.id" />' },
+      FleetThreadsThreadStartMission: { props: ['slug', 'thread'], template: '<aside data-testid="thread-start-mission" :data-slug="slug" :data-thread-id="thread.id" :data-kind="thread.kind" />' },
       FleetThreadsThreadPreApprovalCard: { props: ['slug', 'thread'], emits: ['changed'], template: '<button data-testid="thread-preapproval-card" :data-slug="slug" :data-thread-id="thread.id" @click="$emit(\'changed\')" />' },
       FleetThreadsThreadSpecApprovalBar: over.realSpecPanel === true ? realApprovalBar(permissionSetStub) : approvalBarStub({
         focusStartResult: over.focusStartResult ?? true,
@@ -1303,6 +1304,16 @@ describe('US-020 project MCP catalog wiring', () => {
     })
     await m.settle()
     expect(JSON.parse(String(m.app.one('[data-testid="thread-composer"]')?.props['data-mcp-catalog']))).toBeNull()
+    m.app.unmount()
+  })
+})
+
+describe('US-007 AC-6: thread mission start integration', () => {
+  test.each(['REPO', 'PROJECT'] as const)('passes a %s thread into the mission component', (kind) => {
+    const m = mountPage({ thread: threadDetail({ kind, repoId: kind === 'REPO' ? 'r1' : null }) })
+    const component = m.app.one('[data-testid="thread-start-mission"]')
+    expect(component?.props['data-thread-id']).toBe('th1')
+    expect(component?.props['data-kind']).toBe(kind)
     m.app.unmount()
   })
 })

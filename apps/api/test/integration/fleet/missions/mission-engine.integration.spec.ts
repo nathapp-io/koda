@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { PrismaClient } from '../../../../src/generated/prisma/client';
 import type { AssignPayload, SyncRequest, SyncResponse } from '../../../../src/fleet/common/protocol';
 import type { PhaseJobResult } from '../../../../src/fleet/common/phase-jobs';
 import { GitHubAppClient } from '../../../../src/fleet/git-broker/github-app-client';
+import { MISSION_REPOSITORY, type IMissionRepository } from '../../../../src/fleet/missions/domain/mission.domain';
 import { MissionTicker } from '../../../../src/fleet/missions/mission.ticker';
 import { parseMissionNoticePayload } from '../../../../src/notifications/fleet/fleet-notification-events';
 import { fixtureDb } from '../../../helpers/action-context';
@@ -49,6 +51,51 @@ describeIntegration('mission engine (PG)', () => {
       .send({ decision: 'approve' }).expect(200);
     return mission;
   };
+  /** A thread of the project with one stored spec version on the fixture repository. */
+  const seedThread = async (content = '# the spec'): Promise<string> => {
+    const thread = await db.chatThread.create({
+      data: {
+        projectId: world.projectId, kind: 'PROJECT', title: 'Thread with a spec',
+        createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
+      },
+    });
+    const worktree = await db.threadWorktree.create({
+      data: { threadId: thread.id, repoId: world.repoId, feature: 'add-auth', baseRef: 'trunk', specPath: '.nax/features/add-auth/spec.md' },
+    });
+    await db.threadSpecVersion.create({
+      data: {
+        worktreeId: worktree.id, version: 1, content,
+        sha256: createHash('sha256').update(content, 'utf8').digest('hex'),
+        bytes: Buffer.byteLength(content, 'utf8'),
+      },
+    });
+    return thread.id;
+  };
+  /** An approved mission planned from a stored version of a thread's spec, with the forge mocked for its branch. */
+  const runningFromThread = async (name = 'demo', content = '# the spec') => {
+    const threadId = await seedThread(content);
+    const mission = data<Mission>(await request(server()).post(base).set(auth(world.tokens.dev))
+      .send({
+        repoId: world.repoId, name, model: 'deepseek/model', reviewModel: 'deepseek/reviewer', costCapUsd: 5,
+        planThread: { threadId, version: 1 },
+      }).expect(201));
+    await db.fleetMission.update({ where: { id: mission.id }, data: { reviewModel: null } });
+    await request(server()).post(`/api/approvals/${mission.approvalRequestId}/decisions`).set(auth(world.tokens.root))
+      .send({ decision: 'approve' }).expect(200);
+    return mission;
+  };
+  /** The forge a mission from a thread writes its branch through: no file at the base, no branch yet. */
+  const branchForge = () => {
+    const github = app.get(GitHubAppClient);
+    return {
+      getFile: vi.spyOn(github, 'getFile').mockResolvedValue(null),
+      getBranchHead: vi.spyOn(github, 'getBranchHead').mockResolvedValue('b'.repeat(40)),
+      mintInstallationToken: vi.spyOn(github, 'mintInstallationToken')
+        .mockResolvedValue({ token: 'write-token', expiresAt: new Date() }),
+      createBranch: vi.spyOn(github, 'createBranch').mockResolvedValue({ kind: 'created' }),
+      putFile: vi.spyOn(github, 'putFile').mockResolvedValue({ kind: 'committed', commitSha: 'c'.repeat(40) }),
+    };
+  };
   const missionRow = (id: string) => db.fleetMission.findUniqueOrThrow({ where: { id } });
   const jobsOf = (missionId: string) => db.fleetJob.findMany({ where: { missionId }, orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }] });
   const phasesOf = (missionId: string) => db.fleetMissionPhase.findMany({ where: { missionId }, orderBy: [{ number: 'asc' }, { attempt: 'asc' }] });
@@ -87,12 +134,14 @@ describeIntegration('mission engine (PG)', () => {
     const github = app.get(GitHubAppClient);
     vi.spyOn(github, 'mintReadOnlyToken').mockImplementation(async () => ({ token: 'read-only', expiresAt: new Date() }));
     vi.spyOn(github, 'getFile').mockImplementation(async () => ({ sha: 'a'.repeat(40), size: 4, content: Buffer.from('plan') }));
+    vi.spyOn(github, 'findBranchHead').mockImplementation(async () => null);
     await db.fleetCommand.deleteMany();
     await db.fleetMission.deleteMany();
     await db.fleetJob.deleteMany();
     await db.approvalDecision.deleteMany();
     await db.approvalRequest.deleteMany();
     await db.outboxEvent.deleteMany();
+    await db.chatThread.deleteMany();
   });
 
   it('runs a mission of three phases to its end, with the right cost and items', async () => {
@@ -315,5 +364,78 @@ describeIntegration('mission engine (PG)', () => {
     await tick();
     expect(await missionRow(mission.id)).toMatchObject({ state: 'STOPPED', stopReason: 'stopped_by_person' });
     expect(await db.outboxEvent.count({ where: { type: 'fleet_mission_notice' } })).toBe(0);
+  });
+
+  it('AC-1: a tick cuts the branch of a mission from a thread and stores branchReadyAt before phase 1 has a job', async () => {
+    const forge = branchForge();
+    const mission = await runningFromThread();
+    const missions = app.get<IMissionRepository>(MISSION_REPOSITORY);
+    const markReady = missions.markBranchReady.bind(missions);
+    let jobsAtMark = -1;
+    vi.spyOn(missions, 'markBranchReady').mockImplementation(async (id, at) => {
+      jobsAtMark = await db.fleetJob.count({ where: { missionId: id } });
+      return markReady(id, at);
+    });
+
+    await tick();
+
+    expect(forge.createBranch).toHaveBeenCalledWith('write-token', 'acme', 'app', 'mission/demo', 'b'.repeat(40));
+    expect(forge.putFile).toHaveBeenCalledWith('write-token', 'acme', 'app', 'docs/mission/demo/plan.md', {
+      branch: 'mission/demo',
+      content: Buffer.from('# the spec', 'utf8'),
+      message: 'docs(mission): add the plan of demo',
+    });
+    // The branch was marked ready while no phase job existed yet.
+    expect(jobsAtMark).toBe(0);
+    expect(await missionRow(mission.id)).toMatchObject({ planBaseSha: 'b'.repeat(40) });
+    expect((await missionRow(mission.id)).branchReadyAt).not.toBeNull();
+    expect(await jobsOf(mission.id)).toHaveLength(1);
+  });
+
+  it('AC-2: a second tick calls neither createBranch nor putFile again', async () => {
+    const forge = branchForge();
+    const mission = await runningFromThread();
+
+    await tick();
+    expect(forge.createBranch).toHaveBeenCalledTimes(1);
+    expect(forge.putFile).toHaveBeenCalledTimes(1);
+    const readyAt = (await missionRow(mission.id)).branchReadyAt;
+    forge.createBranch.mockClear();
+    forge.putFile.mockClear();
+
+    await tick(new Date(Date.now() + 1_000));
+
+    expect(forge.createBranch).not.toHaveBeenCalled();
+    expect(forge.putFile).not.toHaveBeenCalled();
+    expect((await missionRow(mission.id)).branchReadyAt).toEqual(readyAt);
+  });
+
+  it('AC-3: a tick stops a mission whose branch appeared after the start, with branch_exists and no job', async () => {
+    const github = app.get(GitHubAppClient);
+    const mission = await running();
+    // Somebody pushed a branch of that name after the mission was approved.
+    vi.mocked(github.findBranchHead).mockResolvedValue('d'.repeat(40));
+
+    await tick();
+
+    expect(await missionRow(mission.id)).toMatchObject({
+      state: 'STOPPED', stopReason: 'branch_exists', branchReadyAt: null,
+    });
+    expect(await jobsOf(mission.id)).toHaveLength(0);
+    expect(await phasesOf(mission.id)).toHaveLength(0);
+  });
+
+  it('AC-4: preparing a branch writes one audit entry with the key system.mission.advance and the summary mission branch ready', async () => {
+    branchForge();
+    const mission = await runningFromThread();
+
+    await tick();
+    await tick(new Date(Date.now() + 1_000));
+
+    const entries = await db.auditEntry.findMany({
+      where: { resourceId: mission.id, key: 'system.mission.advance', summary: 'mission branch ready' },
+    });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ resourceType: 'mission', projectId: world.projectId });
   });
 });

@@ -635,11 +635,29 @@ export class GitHubAppClient {
   }
 
   /**
+   * Missions US-003: the head of a branch, or null when the forge has no such ref. Unlike `getBranchHead` a
+   * repository that does not exist also answers null here; the calls beside it report that.
+   */
+  async findBranchHead(token: string, owner: string, name: string, branch: string): Promise<string | null> {
+    try {
+      return await this.getBranchHead(token, owner, name, branch);
+    } catch (error) {
+      if (error instanceof RepoCheckException && error.reason === 'repo_not_found') return null;
+      throw error;
+    }
+  }
+
+  /**
    * Prove that head is one direct-child, single-file commit after base. The compare endpoint's first
    * page lists up to 300 changed files; requiring exactly one fails closed even for a truncated diff.
    * Callers also verify the complete file bytes; commit messages/headings alone are not evidence.
+   * `change` is the status of the file the commit must carry: an outside edit modifies an existing file, while
+   * koda's own commit of a plan file adds one that the base does not have (missions US-003).
    */
-  async isSingleFileCommit(token: string, owner: string, name: string, base: string, head: string, path: string): Promise<boolean> {
+  async isSingleFileCommit(
+    token: string, owner: string, name: string, base: string, head: string, path: string,
+    change: 'modified' | 'added' = 'modified',
+  ): Promise<boolean> {
     const url = `${this.api}${this.repoPath(owner, name)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`;
     const res = await this.http.request('GET', url, this.headers(token));
     if (res.status === 404) throw new RepoCheckException('repo_not_found');
@@ -653,7 +671,7 @@ export class GitHubAppClient {
       || !Array.isArray(files) || files.length !== 1) return false;
     const parents = obj(commits[0]).parents;
     return Array.isArray(parents) && parents.length === 1 && obj(parents[0]).sha === base
-      && obj(files[0]).filename === path && obj(files[0]).status === 'modified';
+      && obj(files[0]).filename === path && obj(files[0]).status === change;
   }
 
   /**
@@ -718,19 +736,22 @@ export class GitHubAppClient {
     return this.parseTree(res.body);
   }
 
-  /** US-004: replace one file through GitHub's contents API, creating a commit on the requested branch. */
+  /**
+   * US-004: replace one file through GitHub's contents API, creating a commit on the requested branch. Without
+   * `blobSha` the request carries no `sha`, which creates the file (missions US-003).
+   */
   async putFile(
     token: string,
     owner: string,
     name: string,
     path: string,
-    input: { branch: string; content: Buffer; blobSha: string; message: string },
+    input: { branch: string; content: Buffer; blobSha?: string; message: string },
   ): Promise<PutFileResult> {
     const encoded = path.split('/').map(encodeURIComponent).join('/');
     const res = await this.http.request('PUT', `${this.api}${this.repoPath(owner, name)}/contents/${encoded}`, this.headers(token), {
       message: input.message,
       branch: input.branch,
-      sha: input.blobSha,
+      ...(input.blobSha === undefined ? {} : { sha: input.blobSha }),
       content: input.content.toString('base64'),
     });
     if (res.status === 409) return { kind: 'conflict' };

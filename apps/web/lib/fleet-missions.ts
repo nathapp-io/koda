@@ -87,6 +87,8 @@ export interface MissionDto {
   name: string
   branch: string
   planPath: string
+  planThreadId?: string | null
+  planThreadVersion?: number | null
   model: string
   /** Null for a mission created before checkpoints. */
   reviewModel: string | null

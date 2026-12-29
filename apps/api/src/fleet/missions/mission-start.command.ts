@@ -6,16 +6,21 @@ import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { FleetActorType } from '../../common/enums';
 import { FleetActivityService } from '../activity/fleet-activity.service';
 import { MISSION_REPOSITORY, type IMissionRepository, type MissionRecord } from './domain/mission.domain';
+import { PLAN_THREAD_ID_MAX_CHARS } from './mission-input';
 
 /**
  * The input of a `fleet.mission.start` request: the mission and the terms an approver agrees to. The terms are part of
  * the request so that every client that shows a request shows them; no route changes one afterwards.
  */
+export interface MissionStartPlanThread { threadId: string; version: number; sha256: string }
+
 export interface MissionStartInput {
   missionId: string;
   repository: string;
   branch: string;
   planPath: string;
+  /** The thread spec version a plan from a thread was taken from; null for a plan file of the default branch. */
+  planThread: MissionStartPlanThread | null;
   model: string;
   /** Null for a request opened before review models: the mission keeps slice 1's behaviour. */
   reviewModel: string | null;
@@ -40,6 +45,7 @@ export function missionStartInput(
     repository: `${repo.owner}/${repo.name}`,
     branch: mission.branch,
     planPath: mission.planPath,
+    planThread: planThreadOf(mission),
     model: mission.model,
     reviewModel: mission.reviewModel,
     kodaMayMerge: mission.mergeAllowed,
@@ -51,6 +57,13 @@ export function missionStartInput(
     onePhaseCanOvershootCostCap: true,
     planNotice,
   };
+}
+
+/** The version a mission was started from, as an approver sees it; null for a plan file. */
+function planThreadOf(mission: MissionRecord): MissionStartPlanThread | null {
+  const { planThreadId, planThreadVersion, planSha256 } = mission;
+  if (planThreadId === null || planThreadVersion === null || planSha256 === null) return null;
+  return { threadId: planThreadId, version: planThreadVersion, sha256: planSha256 };
 }
 
 const TEXT_FIELDS = ['missionId', 'repository', 'branch', 'planPath', 'model', 'costCapUsd'] as const;
@@ -69,11 +82,11 @@ export class MissionStartCommand implements ApprovalCommand<MissionStartInput, M
   parse(input: unknown): MissionStartInput {
     if (!isStartInput(input)) throw new Error('invalid fleet mission start input');
     const {
-      missionId, repository, branch, planPath, model, reviewModel, kodaMayMerge, costCapUsd, maxPhases, minutesPerPhase,
-      protectedPaths, planNotice,
+      missionId, repository, branch, planPath, planThread, model, reviewModel, kodaMayMerge, costCapUsd, maxPhases,
+      minutesPerPhase, protectedPaths, planNotice,
     } = input;
     return {
-      missionId, repository, branch, planPath, model, reviewModel: reviewModel ?? null,
+      missionId, repository, branch, planPath, planThread: planThreadInput(planThread), model, reviewModel: reviewModel ?? null,
       kodaMayMerge: kodaMayMerge ?? false, costCapUsd, maxPhases, minutesPerPhase,
       protectedPaths: [...protectedPaths],
       gatesRunOnRunnerHostOutsideSandbox: true,
@@ -141,9 +154,25 @@ function isStartInput(value: unknown): value is MissionStartInput {
   return TEXT_FIELDS.every((field) => typeof input[field] === 'string' && input[field] !== '')
     && NUMBER_FIELDS.every((field) => Number.isInteger(input[field]))
     && isReviewModel(input.reviewModel)
+    && isPlanThread(input.planThread)
     && (input.kodaMayMerge === undefined || typeof input.kodaMayMerge === 'boolean')
     && Array.isArray(input.protectedPaths) && input.protectedPaths.every((path) => typeof path === 'string')
     && isPlanNotice(input.planNotice);
+}
+
+/** A request without the field, or a null one, is a start from a plan file. */
+function planThreadInput(value: MissionStartPlanThread | null | undefined): MissionStartPlanThread | null {
+  if (value === undefined || value === null) return null;
+  return { threadId: value.threadId, version: value.version, sha256: value.sha256 };
+}
+
+function isPlanThread(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== 'object' || Array.isArray(value)) return false;
+  const { threadId, version, sha256 } = value as Record<string, unknown>;
+  return typeof threadId === 'string' && threadId !== '' && threadId.length <= PLAN_THREAD_ID_MAX_CHARS
+    && Number.isInteger(version) && (version as number) >= 1
+    && typeof sha256 === 'string' && sha256 !== '';
 }
 
 /** A request opened before review models has no field: that is a request without one. */

@@ -11,16 +11,24 @@ export const MISSION_MAX_PHASES = { min: 1, max: 200, default: 50 } as const;
 export const MISSION_PHASE_MINUTES = { min: 5, max: 240, default: 60 } as const;
 export const PLAN_PATH_MAX_CHARS = 512;
 export const ANSWER_MAX_CHARS = 4_000;
+export const PLAN_THREAD_ID_MAX_CHARS = 64;
 /** Native agents only (missions design). */
 const EXTERNAL_MODEL_PREFIX = 'acp:';
 /** The option part of a model name: `openai/x` and `openai/x[high]` are one model. */
 const MODEL_OPTION_RE = /\[[^[\]]*\]$/;
 
-/** What a caller sends to start a mission. */
+/** A plan that starts from a stored version of a thread's spec. */
+export interface MissionPlanThreadInput {
+  threadId: string;
+  version: number;
+}
+
+/** What a caller sends to start a mission. Exactly one of `planPath` and `planThread` is given. */
 export interface StartMissionInput {
   repoId: string;
   name: string;
-  planPath: string;
+  planPath?: string;
+  planThread?: MissionPlanThreadInput;
   model: string;
   reviewModel: string;
   costCapUsd: number | string;
@@ -34,6 +42,8 @@ export interface NormalizedMissionInput {
   name: string;
   branch: string;
   planPath: string;
+  /** The stored thread version the plan comes from; null for a plan file of the default branch. */
+  planThread: MissionPlanThreadInput | null;
   model: string;
   reviewModel: string;
   costCapUsd: string;
@@ -90,16 +100,33 @@ function checkPlanPath(path: string, protectedPaths: readonly string[]): string 
   return path;
 }
 
+/** A stored thread version: whose spec it is, and which numbered draft. */
+function checkPlanThread(thread: MissionPlanThreadInput): MissionPlanThreadInput {
+  if (typeof thread.threadId !== 'string' || thread.threadId.length === 0
+    || thread.threadId.length > PLAN_THREAD_ID_MAX_CHARS) fail('planThread');
+  if (!Number.isInteger(thread.version) || thread.version < 1) fail('planThread');
+  return { threadId: thread.threadId, version: thread.version };
+}
+
 export function normalizeMissionInput(input: StartMissionInput): NormalizedMissionInput {
   if (!MISSION_NAME_RE.test(input.name)) fail('name');
   if (!isValidCostCapUsd(input.costCapUsd)) fail('costCapUsd');
   const protectedPaths = mergeProtectedPaths(extraPaths(input.protectedPaths ?? []));
   const model = checkModel(input.model, 'model');
+  const planThread = input.planThread == null ? null : checkPlanThread(input.planThread);
+  const givenPlanPath = input.planPath ?? null;
+  if ((givenPlanPath === null) === (planThread === null)) fail('plan');
+  // A plan from a thread lives on the mission's own branch at a path the mission names.
+  const planPath = checkPlanPath(
+    planThread === null ? (givenPlanPath as string) : `docs/mission/${input.name}/plan.md`,
+    protectedPaths,
+  );
   return {
     repoId: input.repoId,
     name: input.name,
     branch: `mission/${input.name}`,
-    planPath: checkPlanPath(input.planPath, protectedPaths),
+    planPath,
+    planThread,
     model,
     reviewModel: checkReviewModel(input.reviewModel, model),
     costCapUsd: Number(input.costCapUsd).toFixed(4),

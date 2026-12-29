@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import MissionChip from '~/components/fleet/missions/MissionChip.vue'
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, computed } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetMissions } from '~/composables/useFleetMissions'
 import { missionStateDotClass, missionStateKey, type MissionPage } from '~/lib/fleet-missions'
@@ -15,6 +15,9 @@ const { t } = i18n
 const dates = useLocalDates(i18n)
 const toast = useAppToast()
 const missions = useFleetMissions(slug)
+// missions-from-web US-006: starting a mission follows the key its route requires.
+const { permissions } = useProjectPermissions(slug)
+const canCreate = computed(() => permissions.value.has('fleet.mission.create'))
 const result = ref<MissionPage | null>(null)
 const pending = ref(true)
 const failed = ref(false)
@@ -36,7 +39,13 @@ onMounted(() => { void load(1) })
 
 <template>
   <div class="space-y-6">
-    <PageHeader :title="t('fleet.missions.list.title')" />
+    <PageHeader :title="t('fleet.missions.list.title')">
+      <template v-if="canCreate" #actions>
+        <NuxtLink :to="`/${slug}/missions/new`" data-testid="missions-start-link" class="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
+          {{ t('fleet.missions.start.title') }}
+        </NuxtLink>
+      </template>
+    </PageHeader>
     <LoadingState v-if="pending && result === null" />
     <ErrorState v-else-if="failed" />
     <template v-else-if="result">

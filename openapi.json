@@ -22255,13 +22255,13 @@
             "description": "fleet.missions.input"
           },
           "403": {
-            "description": "fleet.mission.create is missing"
+            "description": "fleet.mission.create or thread.read is missing"
           },
           "404": {
-            "description": "fleet.missions.repoNotFound"
+            "description": "fleet.missions.repoNotFound, threads.notFound or threads.specVersionNotFound"
           },
           "409": {
-            "description": "The repository has a live mission, has used the name, or cannot run one"
+            "description": "The repository has a live mission, has used the name, cannot run one, or the mission branch already exists"
           },
           "422": {
             "description": "fleet.missions.planNotFound"
@@ -22307,6 +22307,16 @@
             }
           },
           {
+            "name": "threadId",
+            "required": false,
+            "in": "query",
+            "description": "Only the missions started from that thread",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
             "name": "slug",
             "required": true,
             "in": "path",
@@ -22336,6 +22346,62 @@
           }
         ],
         "summary": "List project missions newest first (fleet.mission.read)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/projects/{slug}/fleet/missions/plan-files": {
+      "get": {
+        "operationId": "ProjectMissionsController_planFiles",
+        "parameters": [
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanFileListDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.mission.create is missing"
+          },
+          "404": {
+            "description": "fleet.missions.repoNotFound"
+          },
+          "409": {
+            "description": "fleet.missions.githubOnly or fleet.missions.repoNotConnected"
+          },
+          "503": {
+            "description": "fleet.missions.planUnreadable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List Markdown plan files on a repository default branch (fleet.mission.create)",
         "tags": [
           "fleet"
         ]
@@ -39761,6 +39827,24 @@
           "value"
         ]
       },
+      "MissionPlanThreadDto": {
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "version": {
+            "type": "number",
+            "minimum": 1,
+            "description": "The stored version of the thread's spec"
+          }
+        },
+        "required": [
+          "threadId",
+          "version"
+        ]
+      },
       "CreateMissionDto": {
         "type": "object",
         "properties": {
@@ -39777,7 +39861,15 @@
           "planPath": {
             "type": "string",
             "maxLength": 512,
-            "description": "A file of the default branch"
+            "description": "A file of the default branch; given without planThread"
+          },
+          "planThread": {
+            "description": "A stored version of a thread spec; given without planPath",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MissionPlanThreadDto"
+              }
+            ]
           },
           "model": {
             "type": "string",
@@ -39818,7 +39910,6 @@
         "required": [
           "repoId",
           "name",
-          "planPath",
           "model",
           "reviewModel",
           "costCapUsd"
@@ -39863,6 +39954,16 @@
           },
           "planPath": {
             "type": "string"
+          },
+          "planThreadId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The thread the plan came from"
+          },
+          "planThreadVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The version of the thread's spec"
           },
           "model": {
             "type": "string"
@@ -39959,6 +40060,16 @@
           },
           "planPath": {
             "type": "string"
+          },
+          "planThreadId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The thread the plan came from"
+          },
+          "planThreadVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The version of the thread's spec"
           },
           "model": {
             "type": "string"
@@ -40080,6 +40191,28 @@
           "size",
           "hasNext",
           "hasPrev"
+        ]
+      },
+      "PlanFileListDto": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "files",
+          "truncated"
         ]
       },
       "MissionPhaseDto": {
@@ -40324,6 +40457,16 @@
           },
           "planPath": {
             "type": "string"
+          },
+          "planThreadId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The thread the plan came from"
+          },
+          "planThreadVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The version of the thread's spec"
           },
           "model": {
             "type": "string"

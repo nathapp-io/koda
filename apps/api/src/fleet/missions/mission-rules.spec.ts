@@ -2,7 +2,7 @@ import type { CheckpointOutcome, CheckpointRecord, MissionRecord, PhaseOutcome, 
 import { nextStep } from './mission-rules';
 
 const mission: MissionRecord = {
-  id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
+  id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md', planThreadId: null, planThreadVersion: null, planSha256: null, planBaseSha: null, branchReadyAt: null,
   model: 'provider/model', reviewModel: null, mergeAllowed: false, costCapUsd: '10.0000', maxPhases: 50, phaseTimeoutSec: 3600, protectedPaths: [],
   state: 'RUNNING', stopReason: null, stopDetail: null, spentUsd: '1.0000',
   createdByType: 'USER', createdById: 'u1', approvalRequestId: null,

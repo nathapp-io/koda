@@ -196,6 +196,7 @@
     "answered": { "409": "This item is already answered" },
     "answerHumanOnly": { "40003": "Only a human can answer a mission's questions" },
     "liveExists": { "409": "This repository already has a live mission" },
-    "nameTaken": { "409": "A mission with this name already exists in this repository" }
+    "nameTaken": { "409": "A mission with this name already exists in this repository" },
+    "branchExists": { "409": "The branch of this mission already exists on the repository" }
   }
 }

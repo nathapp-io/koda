@@ -87,6 +87,7 @@ describeIntegration('mission merge step (PG)', () => {
     vi.spyOn(github, 'mintReviewToken').mockImplementation(async () => ({ token: 'review-token', expiresAt: new Date() }));
     vi.spyOn(github, 'mintMergeToken').mockImplementation(async () => ({ token: 'merge-token', expiresAt: new Date() }));
     vi.spyOn(github, 'getFile').mockImplementation(async () => ({ sha: 'a'.repeat(40), size: 4, content: Buffer.from('plan') }));
+    vi.spyOn(github, 'findBranchHead').mockImplementation(async () => null);
     vi.spyOn(github, 'getBranchHead').mockImplementation(async (_token, _owner, _name, branch) => (
       branch === 'mission/demo' ? HEAD : BASE
     ));

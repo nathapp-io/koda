@@ -36,7 +36,10 @@ describe('FleetFlowTicker', () => {
     cfg.sweepEnabled = false;
     Ticker = (await import('./fleet-flow.ticker')).FleetFlowTicker;
     ticker = new Ticker(steps as unknown as IFleetFlowStepRepository, engine as unknown as FleetFlowAdvanceService, cfg);
-  });
+    // The dynamic import of the ticker's module graph is the one-off cost of this hook, and the repo gate
+    // runs it beside the web and runner suites: the 10 s default hook timeout was exceeded under that load
+    // (B1, missions-from-web branch fix).
+  }, 30_000);
   afterEach(() => {
     ticker?.onModuleDestroy();
     vi.useRealTimers();
