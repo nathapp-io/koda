@@ -5,6 +5,7 @@ import { ref, shallowRef, triggerRef } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { MissionDetailDto, MissionItemDto } from '~/lib/fleet-missions'
+import { missionOutcomeDotClass } from '~/lib/fleet-missions'
 import { ApiError } from '~/composables/useApi'
 
 const webDir = join(__dirname, '../..')
@@ -253,10 +254,23 @@ describe('fleet mission detail page', () => {
 
   test('shows an outcome this build has no words for in readable form', async () => {
     const { mounted } = await mountPage({ words: 'en', value: mission({ phases: [phase('timed_out' as 'failed')] }) })
+    expect(mounted.text()).toContain('Timed out')
     expect(mounted.text()).not.toContain('timed_out')
     expect(mounted.text()).not.toContain('fleet.missions')
     mounted.unmount()
   })
+
+  test.each([['RUNNING', 'In progress'], ['STOPPED', 'Not finished']])('words an open checkpoint of a %s mission', async (state, word) => {
+    const { mounted } = await mountPage({ words: 'en', value: mission({ state, checkpoints: [checkpoint({ outcome: null, finishedAt: null })] }) })
+    expect(mounted.text()).toContain(word)
+    expect(mounted.find('span').some(node => String(node.props.class).includes('bg-status-active'))).toBe(state === 'RUNNING')
+    mounted.unmount()
+  })
+
+  test.each([
+    ['green', 'bg-status-done'], ['clean', 'bg-status-done'], ['findings', 'bg-status-review'], ['red', 'bg-status-rejected'],
+    ['protected_paths', 'bg-status-rejected'], ['failed', 'bg-status-rejected'], [null, 'bg-status-active'], ['timed_out', 'bg-muted-foreground'],
+  ])('gives the outcome %s its dot', (outcome, dot) => { expect(missionOutcomeDotClass(outcome)).toBe(dot) })
 
   test('gives every action the look of a button', async () => {
     const { mounted } = await mountPage({ keys: ['fleet.mission.steer', 'fleet.mission.answer'], value: mission({ state: 'PAUSED', items: [item('i1')] }) })

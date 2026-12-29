@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MissionChip from '~/components/fleet/missions/MissionChip.vue'
 import { onMounted, ref } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetMissions } from '~/composables/useFleetMissions'
@@ -57,10 +58,7 @@ onMounted(() => { void load(1) })
             <tr v-for="mission in result.records" :key="mission.id" data-testid="fleet-mission-row" class="relative hover:bg-muted/40">
               <td class="px-3 py-2">
                 <NuxtLink :to="`/${slug}/missions/${mission.id}`" :aria-label="t('fleet.missions.list.rowLabel', { state: missionStateKey(mission.state) ? t(missionStateKey(mission.state)!) : mission.state, name: mission.name })" class="inline-flex min-h-11 items-center after:absolute after:inset-0 after:content-[''] sm:min-h-0">
-                  <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2 py-0.5 text-xs font-medium" data-testid="fleet-mission-state" :data-state="mission.state">
-                    <span :class="['h-2 w-2 rounded-full', missionStateDotClass(mission.state)]" aria-hidden="true" />
-                    {{ missionStateKey(mission.state) ? t(missionStateKey(mission.state)!) : mission.state }}
-                  </span>
+                  <MissionChip data-testid="fleet-mission-state" :data-state="mission.state" :dot-class="missionStateDotClass(mission.state)" :label="missionStateKey(mission.state) ? t(missionStateKey(mission.state)!) : mission.state" />
                 </NuxtLink>
               </td>
               <td class="px-3 py-2">{{ mission.name }}</td>
