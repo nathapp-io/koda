@@ -61,63 +61,62 @@ const rows = computed(() => props.findings.map((finding) => {
   <p v-if="findings.length === 0" class="text-sm text-muted-foreground" data-testid="fleet-operator-findings-empty">
     {{ t(state === 'closed' ? 'fleet.operator.findings.emptyClosed' : 'fleet.operator.findings.emptyOpen') }}
   </p>
-  <template v-else>
-    <ul class="divide-y divide-border rounded-md border border-border" data-testid="fleet-operator-findings-list">
-      <li
-        v-for="row in rows"
-        :key="row.finding.id"
-        class="flex items-start gap-3 p-3"
-        data-testid="fleet-operator-finding"
-        :data-id="row.finding.id"
-        :data-check="row.finding.checkId"
-        :data-severity="row.severity"
-      >
-        <Badge :variant="row.severity === 'error' ? 'destructive' : 'outline'" class="shrink-0" data-testid="fleet-operator-finding-severity">
-          {{ t(`fleet.operator.severity.${row.severity}`) }}
-        </Badge>
-        <div class="min-w-0 flex-1 space-y-1">
-          <div class="flex flex-wrap items-baseline gap-x-2">
-            <NuxtLink
-              v-if="row.link"
-              :to="row.link"
-              class="break-all font-medium text-link underline-offset-4 hover:underline"
-              data-testid="fleet-operator-finding-link"
-            >{{ row.title }}</NuxtLink>
-            <span v-else class="break-all font-medium" data-testid="fleet-operator-finding-subject">{{ row.title }}</span>
-            <span
-              v-if="row.finding.item.projectSlug"
-              class="text-xs text-muted-foreground"
-              data-testid="fleet-operator-finding-project"
-            >{{ row.finding.item.projectSlug }}</span>
-            <span class="text-xs text-muted-foreground" data-testid="fleet-operator-finding-opened">
-              {{ t('fleet.operator.findings.opened', { age: row.opened }) }}
-            </span>
-            <span v-if="row.closed" class="text-xs text-muted-foreground" data-testid="fleet-operator-finding-closed">
-              {{ t('fleet.operator.findings.closedAt', { age: row.closed }) }}
-            </span>
-          </div>
-          <p v-if="row.summary" class="text-sm" data-testid="fleet-operator-finding-summary">{{ row.summary }}</p>
-          <ul v-if="row.details.length > 0" class="list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">
-            <li v-for="(detail, i) in row.details" :key="i" data-testid="fleet-operator-finding-detail">{{ detail }}</li>
-          </ul>
-          <p v-if="row.closeReason" class="text-sm" data-testid="fleet-operator-finding-close-reason">{{ row.closeReason }}</p>
-          <p v-if="row.more > 0" class="text-xs text-muted-foreground" data-testid="fleet-operator-finding-more">
-            {{ t('fleet.operator.findings.more', { n: row.more }) }}
-          </p>
+  <ul v-else class="divide-y divide-border rounded-md border border-border" data-testid="fleet-operator-findings-list">
+    <li
+      v-for="row in rows"
+      :key="row.finding.id"
+      class="flex items-start gap-3 p-3"
+      data-testid="fleet-operator-finding"
+      :data-id="row.finding.id"
+      :data-check="row.finding.checkId"
+      :data-severity="row.severity"
+    >
+      <Badge :variant="row.severity === 'error' ? 'destructive' : 'outline'" class="shrink-0" data-testid="fleet-operator-finding-severity">
+        {{ t(`fleet.operator.severity.${row.severity}`) }}
+      </Badge>
+      <div class="min-w-0 flex-1 space-y-1">
+        <div class="flex flex-wrap items-baseline gap-x-2">
+          <NuxtLink
+            v-if="row.link"
+            :to="row.link"
+            class="break-all font-medium text-link underline-offset-4 hover:underline"
+            data-testid="fleet-operator-finding-link"
+          >{{ row.title }}</NuxtLink>
+          <span v-else class="break-all font-medium" data-testid="fleet-operator-finding-subject">{{ row.title }}</span>
+          <span
+            v-if="row.finding.item.projectSlug"
+            class="text-xs text-muted-foreground"
+            data-testid="fleet-operator-finding-project"
+          >{{ row.finding.item.projectSlug }}</span>
+          <span class="text-xs text-muted-foreground" data-testid="fleet-operator-finding-opened">
+            {{ t('fleet.operator.findings.opened', { age: row.opened }) }}
+          </span>
+          <span v-if="row.closed" class="text-xs text-muted-foreground" data-testid="fleet-operator-finding-closed">
+            {{ t('fleet.operator.findings.closedAt', { age: row.closed }) }}
+          </span>
         </div>
-      </li>
-    </ul>
-    <div class="flex justify-end gap-2">
-      <Button
-        :disabled="!hasPrev"
-        data-testid="fleet-operator-findings-newer"
-        @click="emit('newer')"
-      >{{ t('fleet.operator.findings.newer') }}</Button>
-      <Button
-        :disabled="!hasNext"
-        data-testid="fleet-operator-findings-older"
-        @click="emit('older')"
-      >{{ t('fleet.operator.findings.older') }}</Button>
-    </div>
-  </template>
+        <p v-if="row.summary" class="text-sm" data-testid="fleet-operator-finding-summary">{{ row.summary }}</p>
+        <ul v-if="row.details.length > 0" class="list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">
+          <li v-for="(detail, i) in row.details" :key="i" data-testid="fleet-operator-finding-detail">{{ detail }}</li>
+        </ul>
+        <p v-if="row.closeReason" class="text-sm" data-testid="fleet-operator-finding-close-reason">{{ row.closeReason }}</p>
+        <p v-if="row.more > 0" class="text-xs text-muted-foreground" data-testid="fleet-operator-finding-more">
+          {{ t('fleet.operator.findings.more', { n: row.more }) }}
+        </p>
+      </div>
+    </li>
+  </ul>
+  <!-- The paging controls stay on an empty page too: a page can empty under the reader, and the way back is Newer. -->
+  <div class="flex justify-end gap-2">
+    <Button
+      :disabled="!hasPrev"
+      data-testid="fleet-operator-findings-newer"
+      @click="emit('newer')"
+    >{{ t('fleet.operator.findings.newer') }}</Button>
+    <Button
+      :disabled="!hasNext"
+      data-testid="fleet-operator-findings-older"
+      @click="emit('older')"
+    >{{ t('fleet.operator.findings.older') }}</Button>
+  </div>
 </template>

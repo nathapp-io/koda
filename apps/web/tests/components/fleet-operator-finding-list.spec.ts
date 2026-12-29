@@ -106,6 +106,15 @@ describe('FleetOperatorFindingList (US-006)', () => {
     expect(closed.textOf(byId(closed, 'fleet-operator-findings-empty')[0])).toBe('No closed findings.')
   })
 
+  it('keeps the paging controls on an empty page, so a later page can still be left', () => {
+    const app = mount({ findings: [], state: 'open', now: NOW, hasPrev: true, hasNext: false })
+    expect(app.textOf(byId(app, 'fleet-operator-findings-empty')[0])).toBe('No open findings.')
+    expect(byId(app, 'fleet-operator-findings-newer')[0].props.disabled).toBe(false)
+    expect(byId(app, 'fleet-operator-findings-older')[0].props.disabled).toBe(true)
+    ;(byId(app, 'fleet-operator-findings-newer')[0].props.onClick as () => void)()
+    expect(app.emitted('newer')).toHaveLength(1)
+  })
+
   it('AC-9: the paging buttons emit and disable when there is no page that way', () => {
     const app = mount({ findings: [runnerFinding], state: 'open', now: NOW, hasPrev: false, hasNext: true })
     expect(byId(app, 'fleet-operator-findings-newer')[0].props.disabled).toBe(true)

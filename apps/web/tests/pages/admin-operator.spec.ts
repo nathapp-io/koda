@@ -249,6 +249,24 @@ describe('admin operator page (US-006)', () => {
     p.app.unmount()
   })
 
+  test('an empty page after the first still offers Newer and goes back to the previous page', async () => {
+    const p = mountPage(apiGet((query) => (query.current === '2'
+      ? pageOf([], { current: 2, hasPrev: true, hasNext: false })
+      : pageOf([runnerFinding], { current: 1, hasPrev: false, hasNext: true }))))
+    await p.settle()
+    ;(p.byId('fleet-operator-findings-older')[0].props.onClick as () => void)()
+    await p.settle()
+    expect(p.app.textOf(p.byId('fleet-operator-findings-empty')[0])).toBe('No open findings.')
+    expect(p.byId('fleet-operator-findings-older')[0].props.disabled).toBe(true)
+    expect(p.byId('fleet-operator-findings-newer')[0].props.disabled).toBe(false)
+
+    ;(p.byId('fleet-operator-findings-newer')[0].props.onClick as () => void)()
+    await p.settle()
+    expect(p.findingsCalls().at(-1)).toMatchObject({ state: 'open', current: '1' })
+    expect(p.byId('fleet-operator-finding')).toHaveLength(1)
+    p.app.unmount()
+  })
+
   test('AC-10: a 403 from the findings read shows the admin-only note and stops the polling', async () => {
     const p = mountPage(apiGet(() => { throw new ApiError(40003, 'forbidden') }))
     await p.settle()
