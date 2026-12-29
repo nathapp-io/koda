@@ -3,7 +3,7 @@
   "feature": "missions-attention",
   "branchName": "feat/missions-attention",
   "createdAt": "2026-12-29T11:27:09.643Z",
-  "updatedAt": "2026-12-29T12:19:10.969Z",
+  "updatedAt": "2026-12-29T12:28:54.987Z",
   "userStories": [
     {
       "id": "US-001",
@@ -562,14 +562,20 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 12 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 12 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/fleet/missions/mission-checkpoint.service.ts",
@@ -655,7 +661,8 @@
         },
         "costUsd": 0.000039858000000000004,
         "decidedAt": "2026-12-29T11:31:00.870Z"
-      }
+      },
+      "storyGitRef": "0709c07371eb9f79c11d9461c1d8998ba9943701"
     }
   ],
   "outOfScope": [
