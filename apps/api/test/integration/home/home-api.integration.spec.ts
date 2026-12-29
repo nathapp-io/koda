@@ -290,6 +290,87 @@ describeIntegration('home dashboard API (PG)', () => {
     }
   });
 
+  it('US-001 AC-1–8: lists eligible missions with open-item counts, reasons, permission scope, cap and ordering', async () => {
+    const suffix = randomUUID();
+    const missionIds: string[] = [];
+    const makeMission = async (label: string, state: string, over: Partial<Prisma.FleetMissionUncheckedCreateInput> = {}) => {
+      const name = `${label}-${suffix}`;
+      const repo = await prisma.fleetRepo.create({ data: {
+        projectId: webId, provider: 'github', owner: 'acme', name, defaultBranch: 'main',
+        githubInstallationId: BigInt(77), createdById: world.ids.root,
+      } });
+      const mission = await prisma.fleetMission.create({ data: {
+        projectId: webId, repoId: repo.id, name, branch: `mission/${name}`,  planPath: 'plan.md', model: 'test',
+        costCapUsd: new Prisma.Decimal(10), protectedPaths: [], state, createdByType: 'USER', createdById: world.ids.root, ...over,
+      } });
+      missionIds.push(mission.id);
+      const phase = await prisma.fleetMissionPhase.create({ data: { missionId: mission.id, number: 1, attempt: 1 } });
+      return {
+        mission,
+        item: (answer: string | null = null, kind = 'question') => prisma.fleetMissionItem.create({
+          data: { missionId: mission.id, phaseId: phase.id, kind, text: `${name}-item`, answer },
+        }),
+      };
+    };
+    const pausedBudget = await makeMission('home-paused-budget', 'PAUSED', { stopReason: 'budget', createdAt: new Date('2026-01-01T00:00:00Z') });
+    const runningItems = await makeMission('home-running-items', 'RUNNING');
+    await runningItems.item(); await runningItems.item(); await runningItems.item('done');
+    const pausedDetail = await makeMission('home-paused-detail', 'PAUSED', { stopDetail: 'project budget rule reached', createdAt: new Date('2026-02-01T00:00:00Z') });
+    const pausedNoNeed = await makeMission('home-paused-no-need', 'PAUSED');
+    const pausedOpen = await makeMission('home-paused-open', 'PAUSED');
+    await pausedOpen.item(null, 'needs_person');
+    await makeMission('home-running-empty', 'RUNNING');
+    await makeMission('home-pending', 'PENDING');
+    const stopped = await makeMission('home-stopped-open', 'STOPPED'); await stopped.item();
+    const completed = await makeMission('home-completed-open', 'COMPLETED'); await completed.item();
+    const capped = await Promise.all(Array.from({ length: 5 }, (_, i) => makeMission(`home-cap-${i}`, 'PAUSED', { stopReason: 'budget' })));
+    const snapshot = await home('root');
+    expect(snapshot.needsYou.missionsTotal).toBe(9);
+    expect(snapshot.needsYou.missions).toHaveLength(8);
+    expect(snapshot.needsYou.missions.every((row) => row.projectSlug === 'web')).toBe(true);
+    expect(snapshot.needsYou.missions.some((row) => row.id === pausedNoNeed.mission.id)).toBe(false);
+    expect(snapshot.needsYou.missions.some((row) => [stopped.mission.id, completed.mission.id].includes(row.id))).toBe(false);
+    expect(snapshot.needsYou.missions.map((row) => row.state)).toEqual(Array(8).fill('PAUSED'));
+    await prisma.fleetMission.deleteMany({ where: { id: { in: capped.map(({ mission }) => mission.id) } } });
+    const uncappedView = await home('root');
+    expect(uncappedView.needsYou.missionsTotal).toBe(4);
+    expect(uncappedView.needsYou.missions.find((row) => row.id === pausedBudget.mission.id)).toMatchObject({ reason: 'budget', openItems: 0 });
+    expect(uncappedView.needsYou.missions.find((row) => row.id === runningItems.mission.id)).toMatchObject({ reason: null, openItems: 2, projectSlug: 'web' });
+    expect(uncappedView.needsYou.missions.find((row) => row.id === pausedDetail.mission.id)?.detail).toBe('project budget rule reached');
+    expect(uncappedView.needsYou.missions.some((row) => row.id === pausedOpen.mission.id)).toBe(true);
+    expect(uncappedView.needsYou.missions.map((row) => row.state)).toEqual(['PAUSED', 'PAUSED', 'PAUSED', 'RUNNING']);
+    expect(uncappedView.needsYou.missions.slice(0, 3).map((row) => row.id)).toEqual([
+      pausedOpen.mission.id, pausedDetail.mission.id, pausedBudget.mission.id,
+    ]);
+
+    const opsRepo = await prisma.fleetRepo.create({ data: {
+      projectId: opsId, provider: 'github', owner: 'acme', name: `home-permission-${suffix}`, defaultBranch: 'main',
+      githubInstallationId: BigInt(77), createdById: world.ids.root,
+    } });
+    const opsMission = await prisma.fleetMission.create({ data: {
+      projectId: opsId, repoId: opsRepo.id, name: `home-ops-${suffix}`, branch: 'mission/home-ops', planPath: 'plan.md', model: 'test',
+      costCapUsd: new Prisma.Decimal(10), protectedPaths: [], state: 'PAUSED', stopReason: 'budget',
+      createdByType: 'USER', createdById: world.ids.root,
+    } });
+    missionIds.push(opsMission.id);
+    const limitedRole = await prisma.role.create({ data: {
+      key: `home-limited-${suffix}`, name: 'Home limited', scope: 'PROJECT', permissions: ['project.read'],
+    } });
+    const binding = await prisma.roleBinding.create({ data: {
+      principalType: 'USER', principalId: world.ids.dev, roleId: limitedRole.id, projectId: opsId,
+      grantedByType: 'USER', grantedById: world.ids.root,
+    } });
+    await app.get(PermissionCache).invalidate();
+    const scoped = await home('dev');
+    expect(scoped.needsYou.missionsTotal).toBe(4);
+    expect(scoped.needsYou.missions.some((row) => row.id === opsMission.id)).toBe(false);
+    expect(scoped.needsYou.missions.every((row) => row.projectSlug === 'web')).toBe(true);
+    await prisma.roleBinding.delete({ where: { id: binding.id } });
+    await prisma.role.delete({ where: { id: limitedRole.id } });
+    await app.get(PermissionCache).invalidate();
+    await prisma.fleetMission.deleteMany({ where: { id: { in: missionIds } } });
+  });
+
   it('returns an empty snapshot for a signed-in user with no memberships', async () => {
     const v = await home('outsider');
     expect(v.projects).toEqual([]);

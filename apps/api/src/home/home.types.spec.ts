@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   ATTENTION_WINDOW_MS, HOME_LIMITS, buildHomeView, type HomeJobRow, type HomeSnapshotInput,
 } from './home.types';
@@ -43,6 +45,13 @@ const input = (over: Partial<HomeSnapshotInput> = {}): HomeSnapshotInput => ({
 });
 
 describe('buildHomeView', () => {
+  it('AC-10: generated OpenAPI requires both mission needs-you fields', () => {
+    const spec = JSON.parse(readFileSync(resolve(__dirname, '../../../../openapi.json'), 'utf8')) as {
+      components: { schemas: Record<string, { required?: string[] }> };
+    };
+    expect(spec.components.schemas.HomeNeedsYouDto.required).toEqual(expect.arrayContaining(['missions', 'missionsTotal']));
+  });
+
   it('builds ticket refs from the project key and keeps the exact totals behind the caps', () => {
     const v = buildHomeView(input({
       tickets: [ticket({ number: 12 }), ticket({ id: 't2', number: 13 })],
