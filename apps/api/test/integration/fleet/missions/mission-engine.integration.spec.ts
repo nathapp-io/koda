@@ -367,6 +367,32 @@ describeIntegration('mission engine (PG)', () => {
     expect(await db.outboxEvent.count({ where: { type: 'fleet_mission_notice' } })).toBe(0);
   });
 
+  it('US-004 AC-12: the next phase after an approved change runs with the new model and the new cap less the spend', async () => {
+    const mission = await running();
+    await tick();
+    await runPhase({ to: 'COMPLETED', cost: '2.5', result: judged({}) });
+
+    const asked = data<{ change: { approvalRequestId: string } }>(await request(server())
+      .post(`${base}/${mission.id}/limits`).set(auth(world.tokens.dev))
+      .send({ model: 'provider/approved', costCapUsd: 12 }).expect(200));
+    await request(server()).post(`/api/approvals/${asked.change.approvalRequestId}/decisions`)
+      .set(auth(world.tokens.root)).send({ decision: 'approve' }).expect(200);
+    const changed = await missionRow(mission.id);
+    expect(changed.model).toBe('provider/approved');
+    expect(changed.costCapUsd.toFixed(4)).toBe('12.0000');
+
+    await tick();
+
+    const phases = await phasesOf(mission.id);
+    expect(phases.map((phase) => [phase.number, phase.attempt, phase.outcome]))
+      .toEqual([[1, 1, 'green'], [2, 1, null]]);
+    const next = await db.fleetJob.findUniqueOrThrow({ where: { id: phases[1].jobId as string } });
+    // The raised cap less what the first job cost.
+    expect(next.maxCostUsd.toFixed(4)).toBe('9.5000');
+    expect(next.phaseInput).toMatchObject({ number: 2, model: 'provider/approved' });
+    expect((await missionRow(mission.id)).spentUsd.toFixed(4)).toBe('2.5000');
+  });
+
   it('AC-1: a tick cuts the branch of a mission from a thread and stores branchReadyAt before phase 1 has a job', async () => {
     const forge = branchForge();
     const mission = await runningFromThread();

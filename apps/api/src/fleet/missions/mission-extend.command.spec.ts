@@ -9,7 +9,16 @@ const INPUT: MissionExtendInput = {
 };
 
 describe('MissionExtendCommand', () => {
-  const command = new MissionExtendCommand();
+  // The parser cases below read no collaborator: the command is built with stubs so that the spec type-checks.
+  const command = new MissionExtendCommand(
+    {
+      lockById: vi.fn(async () => null), sumCost: vi.fn(async () => '0.0000'), phases: vi.fn(async () => []),
+      settleChange: vi.fn(async () => false), setLimits: vi.fn(async () => undefined),
+    } as never,
+    { run: vi.fn((fn: () => Promise<unknown>) => fn()) } as never,
+    { record: vi.fn(async () => undefined) } as never,
+    { record: vi.fn(async () => undefined) } as never,
+  );
 
   it('reads the key the request is opened under', () => {
     expect(command.key).toBe('fleet.mission.extend');

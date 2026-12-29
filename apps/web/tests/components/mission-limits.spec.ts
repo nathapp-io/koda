@@ -1,6 +1,7 @@
 import { describe, expect, test, jest } from '@jest/globals'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { formatDateTime } from '~/lib/format-date-time'
 import type { MissionDetailDto, MissionChangeDto } from '~/lib/fleet-missions'
 
 const mission = (overrides: Partial<MissionDetailDto> = {}): MissionDetailDto => ({ id:'m1', projectId:'p1', repoId:'r1', name:'Search', branch:'mission/search', planPath:'PLAN.md', model:'build/model', reviewModel:null, mergeAllowed:true, costCapUsd:'10', spentUsd:'2', maxPhases:8, minutesPerPhase:30, protectedPaths:[], state:'RUNNING', stopReason:null, stopDetail:null, createdBy:{type:'USER',id:'u1'}, approvalRequestId:null, createdAt:'2026-01-01', repository:'acme/repo', openItems:0, phases:[], items:[], checkpoints:[], ...overrides })
@@ -56,4 +57,39 @@ describe('MissionLimits', () => {
   test('AC-10 shows waiting changes and request link', () => { const x=mount(mission({changes:[change()]})); expect(x.mounted.text()).toContain('10'); expect(x.mounted.text()).toContain('20'); expect(x.mounted.find('a').some(a=>a.props.href==='/web/approvals?id=a1')).toBe(true); x.mounted.unmount() })
   test('AC-11 history names asked and approved users and falls back to ids', () => { const x=mount(mission({changes:[change({outcome:'applied',askedBy:{type:'USER',id:'u1'},approvedById:'u9',approvalRequestId:null})]})); expect(x.mounted.text()).toContain('Ada'); expect(x.mounted.text()).toContain('u9'); expect(x.mounted.text()).toContain('fleet.missions.limits.outcome.applied'); x.mounted.unmount() })
   test('AC-14 both locales define every change outcome', () => { const {readFileSync}=require('node:fs') as typeof import('node:fs'); const {join}=require('node:path') as typeof import('node:path'); for(const locale of ['en','zh']) { const data=JSON.parse(readFileSync(join(__dirname,'../../i18n/locales',`${locale}.json`),'utf8')); for(const outcome of ['applied','superseded','terms_changed','mission_ended','floor_passed','not_approved']) expect(data.fleet.missions.limits.outcome[outcome]).toBeTruthy() } })
+  test('B4 shows the history to a viewer who may not steer, without the change button', () => {
+    const x=mount(mission({changes:[change({outcome:'applied',approvalRequestId:null})]}),false)
+    expect(x.mounted.text()).toContain('fleet.missions.limits.history')
+    expect(x.mounted.text()).toContain('fleet.missions.limits.outcome.applied')
+    expect(x.mounted.text()).not.toContain('fleet.missions.limits.change')
+    x.mounted.unmount()
+  })
+  test('B4 keeps the history of a mission that has ended, without the change button', () => {
+    const x=mount(mission({state:'STOPPED',changes:[change({outcome:'applied',approvalRequestId:null})]}))
+    expect(x.mounted.text()).toContain('fleet.missions.limits.outcome.applied')
+    expect(x.mounted.text()).not.toContain('fleet.missions.limits.change')
+    x.mounted.unmount()
+  })
+  test('B3 history shows the ask time through the shared local date formatter', async () => {
+    const x=mount(mission({changes:[change({outcome:'applied',approvalRequestId:null})]}))
+    await nextTick()
+    expect(x.mounted.text()).not.toContain('2026-01-01T00:00:00Z')
+    expect(x.mounted.text()).toContain(formatDateTime('2026-01-01T00:00:00Z','en'))
+    x.mounted.unmount()
+  })
+  test('B5 submits the trimmed model the schema accepted', async () => {
+    const x=mount(); await click(x.mounted.one('button')); await input(x.mounted.one('[data-testid="mission-build-model"]'),' other/model '); await submit(x)
+    expect(x.changeLimits).toHaveBeenCalledWith('m1',{model:'other/model'}); x.mounted.unmount()
+  })
+  test('B5 counts a model that differs only by its spaces as no change at all', async () => {
+    const x=mount(); await click(x.mounted.one('button')); await input(x.mounted.one('[data-testid="mission-build-model"]'),' build/model '); await submit(x)
+    expect(x.changeLimits).not.toHaveBeenCalled(); x.mounted.unmount()
+  })
+  test('B8 clears a validation alert once the field is corrected', async () => {
+    const x=mount(); await click(x.mounted.one('button')); await input(x.mounted.one('[data-testid="mission-budget"]'),'invalid'); await submit(x)
+    expect(x.mounted.text()).toContain('fleet.missions.limits.errors.costCapUsd')
+    await input(x.mounted.one('[data-testid="mission-budget"]'),'5')
+    expect(x.mounted.text()).not.toContain('fleet.missions.limits.errors.costCapUsd')
+    x.mounted.unmount()
+  })
 })

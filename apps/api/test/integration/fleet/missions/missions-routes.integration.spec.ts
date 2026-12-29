@@ -59,6 +59,19 @@ describeIntegration('project mission routes (PG)', () => {
     const item = await db.fleetMissionItem.create({ data: { missionId, phaseId: phase.id, kind: 'question', text: 'Which one?' } });
     return { phase, item };
   };
+  /** A phase the engine ran green, as its job left it. */
+  const seedGreenPhase = (missionId: string, number = 1) => db.fleetMissionPhase.create({
+    data: {
+      missionId, number, attempt: 1, outcome: 'green', status: 'done', summary: 'built', unverified: [], progressed: true,
+    },
+  });
+  /** What the mission's jobs have cost: the ledger a resume and the detail read. */
+  const seedJobCost = (missionId: string, costSpentUsd: number) => db.fleetJob.create({
+    data: {
+      projectId: world.projectId, repoId: world.repoId, ref: 'refs/heads/trunk', command: 'PHASE', feature: 'mission-demo',
+      profiles: [], maxCostUsd: 5, selectorLabels: [], requestedById: world.ids.dev, missionId, costSpentUsd,
+    },
+  });
 
   beforeAll(async () => {
     await resetDb();
@@ -399,6 +412,61 @@ describeIntegration('project mission routes (PG)', () => {
     } });
     const stoppedList = data<{ records: { id: string; openItems: number }[] }>(await get('', world.tokens.dev).expect(200));
     expect(stoppedList.records.find(({ id }) => id === mission.id)).toMatchObject({ openItems: 0 });
+  });
+
+  it('US-001 AC-10: resume is refused with fleet.missions.limitReached at the cap, and the mission stays PAUSED', async () => {
+    const mission = await running();
+    await db.fleetMission.update({ where: { id: mission.id }, data: { state: 'PAUSED', stopReason: 'budget', costCapUsd: 3 } });
+    await seedGreenPhase(mission.id);
+    await seedJobCost(mission.id, 3);
+
+    const refused = await post(`/${mission.id}/resume`, world.tokens.dev).expect(409);
+
+    expect(refused.body.message).toBe(apiSentence('fleet', ['missions', 'limitReached', '409']));
+    expect(await stateOf(mission.id)).toBe('PAUSED');
+    expect(await db.fleetMission.findUniqueOrThrow({ where: { id: mission.id } }))
+      .toMatchObject({ state: 'PAUSED', stopReason: 'budget' });
+  });
+
+  it('US-001 AC-11: the same resume answers RUNNING once the cap is above what the jobs have cost', async () => {
+    const mission = await running();
+    await db.fleetMission.update({ where: { id: mission.id }, data: { state: 'PAUSED', stopReason: 'budget', costCapUsd: 3 } });
+    await seedGreenPhase(mission.id);
+    await seedJobCost(mission.id, 3);
+    await post(`/${mission.id}/resume`, world.tokens.dev).expect(409);
+
+    await db.fleetMission.update({ where: { id: mission.id }, data: { costCapUsd: 10 } });
+
+    expect(data<Mission>(await post(`/${mission.id}/resume`, world.tokens.dev).expect(200)).state).toBe('RUNNING');
+    expect(await stateOf(mission.id)).toBe('RUNNING');
+  });
+
+  it('US-001 AC-12: resume is refused with fleet.missions.limitReached at the last allowed phase', async () => {
+    const mission = await running();
+    await db.fleetMission.update({ where: { id: mission.id }, data: { state: 'PAUSED', stopReason: 'max_phases', maxPhases: 1 } });
+    await seedGreenPhase(mission.id);
+
+    const refused = await post(`/${mission.id}/resume`, world.tokens.dev).expect(409);
+
+    expect(refused.body.message).toBe(apiSentence('fleet', ['missions', 'limitReached', '409']));
+    expect(await db.fleetMission.findUniqueOrThrow({ where: { id: mission.id } }))
+      .toMatchObject({ state: 'PAUSED', stopReason: 'max_phases', maxPhases: 1 });
+  });
+
+  it('US-001 AC-13: the detail answers the limit the jobs reached, with their summed cost as the spend', async () => {
+    const mission = await running();
+    // The stored spend is behind the ledger: the jobs have cost the whole cap since it was written.
+    await db.fleetMission.update({ where: { id: mission.id }, data: { state: 'PAUSED', stopReason: 'budget', costCapUsd: 3, spentUsd: 1 } });
+    await seedGreenPhase(mission.id);
+    await seedJobCost(mission.id, 3);
+
+    const detail = data<{ limitReached: 'budget' | 'max_phases' | null; spentUsd: string }>(
+      await get(`/${mission.id}`, world.tokens.dev).expect(200),
+    );
+
+    expect(detail).toMatchObject({ limitReached: 'budget', spentUsd: '3.0000' });
+    // A read writes nothing: the stored spend is still the one the row held.
+    expect((await db.fleetMission.findUniqueOrThrow({ where: { id: mission.id } })).spentUsd.toFixed(4)).toBe('1.0000');
   });
 
   it('keeps one live mission per repository', async () => {
