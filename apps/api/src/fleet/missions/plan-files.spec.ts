@@ -18,13 +18,16 @@ describe('selectPlanFiles', () => {
     expect(selectPlanFiles([blob(`${'x'.repeat(509)}.md`), blob(`${'x'.repeat(510)}.md`)]).files).toEqual([`${'x'.repeat(509)}.md`]);
   });
   it('AC-5: excludes backslashes and control characters', () => {
-    expect(selectPlanFiles([blob('a\\b.md'), blob('a\nb.md'), blob('a\tb.md')]).files).toEqual([]);
+    expect(selectPlanFiles([blob('a\\b.md'), blob('a\nb.md'), blob('a\tb.md'), blob('a\u0085b.md')]).files).toEqual([]);
   });
   it('AC-6: caps at 1000 and reports truncation only when capped', () => {
     const entries = Array.from({ length: 1001 }, (_, i) => blob(`p/${String(i).padStart(4, '0')}.md`));
-    expect(selectPlanFiles(entries).files).toHaveLength(1000);
+    const sortedPaths = entries.map(({ path }) => path).sort((left, right) => left.localeCompare(right));
+    expect(selectPlanFiles(entries).files).toEqual(sortedPaths.slice(0, 1000));
     expect(selectPlanFiles(entries).truncated).toBe(true);
-    expect(selectPlanFiles(entries.slice(0, 1000)).truncated).toBe(false);
+    const uncapped = selectPlanFiles(entries.slice(0, 1000));
+    expect(uncapped.files).toEqual(sortedPaths.slice(0, 1000));
+    expect(uncapped.truncated).toBe(false);
   });
 });
 

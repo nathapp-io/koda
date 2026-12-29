@@ -6,7 +6,7 @@ export const PLAN_PATH_MAX_CHARS = 512;
 function hasControlCharacter(path: string): boolean {
   return [...path].some((character) => {
     const code = character.codePointAt(0) ?? 0;
-    return code < 0x20 || code === 0x7f;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f);
   });
 }
 

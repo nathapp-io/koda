@@ -110,11 +110,11 @@ describeIntegration('project mission routes (PG)', () => {
 
   it('AC-10/11: refuses foreign and GitLab repositories', async () => {
     const foreign = await get(`/plan-files?repoId=${world.foreignRepoId}`, world.tokens.dev).expect(404);
-    expect(foreign.body.message).toEqual(expect.any(String));
+    expect(foreign.body.message).toBe('This fleet repository is not part of this project');
     await db.fleetRepo.update({ where: { id: world.repoId }, data: { provider: 'gitlab' } });
     try {
       const refused = await get(`/plan-files?repoId=${world.repoId}`, world.tokens.dev).expect(409);
-      expect(refused.body.message).toEqual(expect.any(String));
+      expect(refused.body.message).toBe('Missions work with GitHub repositories only for now');
     } finally {
       await db.fleetRepo.update({ where: { id: world.repoId }, data: { provider: 'github' } });
     }
