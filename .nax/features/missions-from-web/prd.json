@@ -3,7 +3,7 @@
   "feature": "missions-from-web",
   "branchName": "feat/missions-from-web",
   "createdAt": "2026-12-29T02:49:24.013Z",
-  "updatedAt": "2026-12-29T04:32:49.908Z",
+  "updatedAt": "2026-12-29T04:53:12.802Z",
   "userStories": [
     {
       "id": "US-001",
@@ -623,14 +623,20 @@
         "US-001",
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/web/lib/mission-start.ts",
@@ -695,7 +701,8 @@
         },
         "costUsd": 0.000031017000000000005,
         "decidedAt": "2026-12-29T03:28:50.669Z"
-      }
+      },
+      "storyGitRef": "c67bba30a34a0615748e8649b9ce00e036792e0d"
     },
     {
       "id": "US-007",
