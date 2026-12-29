@@ -203,12 +203,12 @@ describe('MissionCheckpointService — reviewing a checkpoint', () => {
       { reviewed: false, reviewAttempt: 1, reviewJobId: 'j1' });
   });
 
-  it('AC-5: stops the mission with budget instead of dispatching the review at the cap', async () => {
+  it('AC-5: pauses the mission with budget instead of dispatching the review at the cap', async () => {
     const h = harness({ spentUsd: '5.0000' });
     await h.tick();
     expect(h.fleetJobs.dispatch).not.toHaveBeenCalled();
     expect(h.checkpoints[0]).toMatchObject({ reviewJobId: null, outcome: null });
-    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'budget' });
+    expect(h.mission()).toMatchObject({ state: 'PAUSED', stopReason: 'budget' });
   });
 
   it('AC-6: pauses the mission when the review dispatch rejects with BudgetPausedException', async () => {

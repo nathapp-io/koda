@@ -46,13 +46,13 @@ describe('MissionNotices', () => {
     expect(h.events().map((event) => event.metadata?.['eventId'])).toEqual(ids);
   });
 
-  it('AC-3: names a budget notice of the mission m1 m1:budget', async () => {
+  it('AC-3: names a budget notice by mission and cap', async () => {
     const h = harness();
     await h.notices.record(mission(), { kind: 'budget', spentUsd: '2.4000', costCapUsd: '3.0000' });
     expect(parseMissionNoticePayload(h.events()[0].payload)).toMatchObject({
-      noticeId: 'm1:budget',
+      noticeId: 'm1:budget:5.0000',
       notice: { kind: 'budget', spentUsd: '2.4000', costCapUsd: '3.0000' },
     });
-    expect(h.events()[0].metadata).toEqual({ projectId: 'p1', eventId: 'm1:budget' });
+    expect(h.events()[0].metadata).toEqual({ projectId: 'p1', eventId: 'm1:budget:5.0000' });
   });
 });

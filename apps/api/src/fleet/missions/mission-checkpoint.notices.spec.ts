@@ -85,9 +85,9 @@ describe('MissionCheckpointService notices', () => {
     h.setReviewJob({id:'j1', state:'FAILED'} as FleetJobRecord);
     await h.tick(); expect(h.notices.record).toHaveBeenCalledWith(expect.anything(), {kind:'paused',reason:'checkpoint_failed',detail:'review job failed'});
   });
-  it('AC-8: records stopped budget notice when review dispatch reaches cap', async () => {
+  it('AC-8: records paused budget notice when review dispatch reaches cap', async () => {
     const h = harness({spentUsd:'5.0000'}, {reviewed:false, reviewJobId:null, ciState:null}); await h.tick();
-    expect(h.notices.record).toHaveBeenCalledWith(expect.anything(), {kind:'stopped',reason:'budget',detail:null});
+    expect(h.notices.record).toHaveBeenCalledWith(expect.anything(), {kind:'paused',reason:'budget',detail:null});
   });
   it('AC-9: records paused notice when budget refuses review dispatch', async () => {
     const h = harness({spentUsd:'1.0000'}, {reviewed:false, reviewJobId:null, ciState:null});
