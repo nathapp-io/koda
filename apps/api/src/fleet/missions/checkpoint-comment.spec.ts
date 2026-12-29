@@ -1,5 +1,4 @@
 import { GitHubAppClient } from '../git-broker/github-app-client';
-import { RepoCheckException } from '../git-broker/repo-check.exception';
 import { checkpointComment, checkpointMarker, codeSpan } from './checkpoint-comment';
 import type { CheckpointRecord, MissionRecord } from './domain/mission.domain';
 
@@ -54,7 +53,8 @@ describe('checkpoint comment text', () => {
   it('AC-11: stays within the maximum and reports omitted findings', () => {
     const text = checkpointComment(mission, checkpoint({ findings: Array.from({ length: 400 }, () => ({ severity: 'minor' as const, source: 'review' as const, text: 'x'.repeat(300) })) }));
     expect(text.length).toBeLessThanOrEqual(60_000);
-    expect(text).toMatch(/\n\d+ more findings are on the mission's page in koda\.$/);
+    const rendered = text.match(/^- \*\*minor\*\*/gm)?.length ?? 0;
+    expect(text).toMatch(new RegExp(`\\n${400 - rendered} more findings are on the mission's page in koda\\.$`));
   });
 });
 
@@ -84,13 +84,13 @@ describe('GitHubAppClient checkpoint comments', () => {
     expect(request).toHaveBeenCalledTimes(10);
     expect(warn).toHaveBeenCalled();
     request.mockResolvedValueOnce({ status: 403, body: {} });
-    await expect(client.issueCommentsSince('t', 'o', 'r', 7, new Date(0))).rejects.toBeInstanceOf(RepoCheckException);
+    await expect(client.issueCommentsSince('t', 'o', 'r', 7, new Date(0))).rejects.toMatchObject({ reason: 'provider_error' });
   });
   it('AC-14: posts the body and requires a created response', async () => {
     request.mockResolvedValueOnce({ status: 201, body: {} });
     await expect(client.createIssueComment('token', 'o', 'r', 7, 'body')).resolves.toBeUndefined();
     expect(request).toHaveBeenCalledWith('POST', 'https://api.github.test/repos/o/r/issues/7/comments', expect.any(Object), { body: 'body' });
     request.mockResolvedValueOnce({ status: 403, body: {} });
-    await expect(client.createIssueComment('token', 'o', 'r', 7, 'body')).rejects.toBeInstanceOf(RepoCheckException);
+    await expect(client.createIssueComment('token', 'o', 'r', 7, 'body')).rejects.toMatchObject({ reason: 'provider_error' });
   });
 });
