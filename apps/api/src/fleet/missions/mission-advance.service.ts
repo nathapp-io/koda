@@ -437,6 +437,9 @@ export class MissionAdvanceService {
   /** Moves a locked mission out of its state, with its audit, activity and notice entries. */
   private async end(mission: MissionRecord, to: MissionState, stop?: MissionStop): Promise<void> {
     if (!(await this.missions.setState(mission.id, [mission.state], to, stop))) return;
+    // An ended mission asks nothing more of anybody: its notices are closed before its own news is recorded
+    // (missions-attention US-004). A pause clears nothing, so it closes nothing.
+    if (to === 'STOPPED' || to === 'COMPLETED') await this.notices.closeOver(mission.id);
     const verb = to.toLowerCase();
     await this.note(mission, `mission ${verb}`, `mission.${verb}`, { state: to, ...(stop ? { stopReason: stop.reason } : {}) });
     const notice = noticeOf(to, stop);

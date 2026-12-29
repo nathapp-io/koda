@@ -14,10 +14,21 @@ const mission = (over: Partial<MissionRecord> = {}): MissionRecord => ({
 
 function harness() {
   const outbox = { record: vi.fn(async (_event: OutboxEventInput): Promise<void> => undefined) };
-  const tracker = { open: vi.fn(async (_notice: TrackedNotice): Promise<void> => undefined) };
-  const notices = new MissionNotices(outbox as unknown as OutboxService, tracker as never);
+  const tracker = {
+    open: vi.fn(async (_notice: TrackedNotice): Promise<void> => undefined),
+    closeOver: vi.fn(async (_missionId: string, _facts: unknown, _now: Date): Promise<number> => 0),
+  };
+  const item = (id: string, answer: string | null) => ({
+    id, missionId: 'm1', phaseId: 'ph1', kind: 'question' as const, text: 'Which?', answer,
+    answeredById: null, deliveredPhase: null,
+  });
+  const repo = {
+    findById: vi.fn(async () => mission()),
+    items: vi.fn(async () => [item('i1', '8080'), item('i2', null)]),
+  };
+  const notices = new MissionNotices(outbox as unknown as OutboxService, tracker as never, repo as never);
   const events = () => outbox.record.mock.calls.map(([event]) => event);
-  return { notices, outbox, tracker, events };
+  return { notices, outbox, tracker, repo, events };
 }
 
 describe('MissionNotices', () => {
@@ -91,5 +102,24 @@ describe('MissionNotices', () => {
     // Positive control: the same path opens a row for a notice that can clear, so absence above is the rule.
     await h.notices.record(mission(), { kind: 'paused', reason: 'budget', detail: null });
     expect(h.tracker.open.mock.calls.map(([notice]) => notice.kind)).toEqual(['paused']);
+  });
+
+  it('US-004: closeOver reads the mission state and its open items, and hands them to the tracker', async () => {
+    const h = harness();
+    const now = new Date('2027-03-01T00:00:00.000Z');
+
+    await h.notices.closeOver('m1', now);
+
+    expect(h.repo.findById).toHaveBeenCalledWith('m1');
+    expect(h.tracker.closeOver).toHaveBeenCalledWith('m1', { state: 'RUNNING', openItemIds: ['i2'] }, now);
+  });
+
+  it('US-004: closeOver answers nothing when the mission is gone, and closes nothing', async () => {
+    const h = harness();
+    h.repo.findById.mockResolvedValue(null);
+
+    await expect(h.notices.closeOver('m1', new Date())).resolves.toBeUndefined();
+
+    expect(h.tracker.closeOver).not.toHaveBeenCalled();
   });
 });

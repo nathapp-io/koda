@@ -22,7 +22,10 @@ function harness(missionOver: Partial<MissionRecord> = {}, checkpointOver: Parti
   let current = mission(missionOver);
   const cp = checkpoint(checkpointOver);
   let reviewJob: FleetJobRecord | null = null;
-  const notices = { record: vi.fn(async (_m: MissionRecord, _notice: unknown) => undefined) };
+  const notices = {
+    record: vi.fn(async (_m: MissionRecord, _notice: unknown) => undefined),
+    closeOver: vi.fn(async () => 0),
+  };
   const repo = {
     findById: vi.fn(async () => current),
     listAdvanceable: vi.fn(async () => [current]), listUnapproved: vi.fn(async () => []), listOrphanedJobs: vi.fn(async () => []),

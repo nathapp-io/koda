@@ -125,8 +125,11 @@ function harness(start: Partial<MissionRecord> = {}) {
     },
   };
   const outbox = { record: vi.fn(async (_event: OutboxEventInput): Promise<void> => undefined) };
-  const tracker = { open: vi.fn(async (_notice: TrackedNotice): Promise<void> => undefined) };
-  const notices = new MissionNotices(outbox as unknown as OutboxService, tracker as never);
+  const tracker = {
+    open: vi.fn(async (_notice: TrackedNotice): Promise<void> => undefined),
+    closeOver: vi.fn(async (): Promise<number> => 0),
+  };
+  const notices = new MissionNotices(outbox as unknown as OutboxService, tracker as never, repo as never);
   const engine = new MissionAdvanceService(
     repo as never, { findById: async (id: string) => jobs.get(id) ?? null } as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never,
@@ -155,7 +158,7 @@ function harness(start: Partial<MissionRecord> = {}) {
   const kinds = () => sent().map((payload) => payload.notice.kind);
 
   return {
-    ticker, engine, audit, activity, jobs, phases, outbox, tracker, end, tick, sent, kinds,
+    ticker, engine, audit, activity, jobs, phases, outbox, tracker, notices, end, tick, sent, kinds,
     opened: (): TrackedNotice[] => tracker.open.mock.calls.map(([notice]) => notice),
     mission: () => record,
     set: (over: Partial<MissionRecord>) => { record = { ...record, ...over }; },
@@ -314,5 +317,22 @@ describe('MissionTicker — the notices of the engine', () => {
     await h.tick(at(20));
     expect(h.mission()).toMatchObject({ state: 'PAUSED' });
     expect(h.sent()).toEqual([]);
+  });
+
+  it('AC-8 (US-004): stopFailedMission of a paused mission closes the notices before it records the stopped one', async () => {
+    const h = harness({ state: 'PAUSED' });
+    const order: string[] = [];
+    vi.spyOn(h.notices, 'closeOver').mockImplementation(async (missionId: string) => {
+      order.push(`closeOver:${missionId}`);
+    });
+    h.outbox.record.mockImplementation(async (event: OutboxEventInput) => {
+      order.push(`record:${parseMissionNoticePayload(event.payload)?.notice.kind}`);
+    });
+
+    const stopped = await h.engine.stopFailedMission('m1', 'the checkpoint blew up', at(10));
+
+    expect(stopped).toBe(true);
+    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'engine_failed' });
+    expect(order).toEqual(['closeOver:m1', 'record:stopped']);
   });
 });
