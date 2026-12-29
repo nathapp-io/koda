@@ -4,7 +4,7 @@ import { extractApiError } from '~/composables/useApi'
 import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
 import { inboxHref } from '~/lib/approval-requests'
-import { missionSteerHoldKey } from '~/lib/fleet-missions'
+import { MISSION_BUTTON_CLASS, missionSteerHoldKey } from '~/lib/fleet-missions'
 import type { MissionDetailDto } from '~/lib/fleet-missions'
 import type { MissionWrite } from '~/composables/useFleetMissions'
 const props = defineProps<{ mission: MissionDetailDto; slug: string; canSteer: boolean; refresh: () => Promise<void> }>()
@@ -53,4 +53,4 @@ async function run(verb: (typeof VERBS)[number]) {
   finally { await props.refresh(); await refreshHolds(); busy.value = false }
 }
 </script>
-<template><div v-if="canSteer && ['PENDING','RUNNING','PAUSED'].includes(mission.state)" class="flex flex-wrap items-center gap-2"><button v-if="mission.state==='RUNNING'" type="button" :disabled="disabled('pause')" @click="run('pause')">{{ t('fleet.missions.steer.pause') }}</button><button v-if="mission.state==='PAUSED'" type="button" :disabled="disabled('resume')" @click="run('resume')">{{ t('fleet.missions.steer.resume') }}</button><button type="button" :disabled="disabled('stop')" @click="run('stop')">{{ t('fleet.missions.steer.stop') }}</button><span v-if="waiting" class="text-sm text-muted-foreground">{{ t('fleet.missions.steer.answerFirst') }}</span><NuxtLink v-for="requestId in approvals" :key="requestId" class="underline" :to="inboxHref(slug, requestId)">{{ t('fleet.missions.detail.openApprovals') }}</NuxtLink></div></template>
+<template><div v-if="canSteer && ['PENDING','RUNNING','PAUSED'].includes(mission.state)" class="flex flex-wrap items-center gap-2"><button v-if="mission.state==='RUNNING'" type="button" :class="MISSION_BUTTON_CLASS" :disabled="disabled('pause')" @click="run('pause')">{{ t('fleet.missions.steer.pause') }}</button><button v-if="mission.state==='PAUSED'" type="button" :class="MISSION_BUTTON_CLASS" :disabled="disabled('resume')" @click="run('resume')">{{ t('fleet.missions.steer.resume') }}</button><button type="button" :class="MISSION_BUTTON_CLASS" :disabled="disabled('stop')" @click="run('stop')">{{ t('fleet.missions.steer.stop') }}</button><span v-if="waiting" class="text-sm text-muted-foreground">{{ t('fleet.missions.steer.answerFirst') }}</span><NuxtLink v-for="requestId in approvals" :key="requestId" class="underline" :to="inboxHref(slug, requestId)">{{ t('fleet.missions.detail.openApprovals') }}</NuxtLink></div></template>

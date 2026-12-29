@@ -1,3 +1,4 @@
+import { humanizeCode } from '~/lib/humanize-code'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 
 /**
@@ -152,6 +153,29 @@ const MISSION_STATE_DOT: Readonly<Record<string, string>> = {
 export function missionStateDotClass(state: string): string {
   return MISSION_STATE_DOT[state] ?? 'bg-muted-foreground'
 }
+
+/** Status-dot token for how a phase or a checkpoint ended; one still in progress is active. */
+const MISSION_OUTCOME_DOT: Readonly<Record<string, string>> = {
+  green: 'bg-status-done',
+  clean: 'bg-status-done',
+  findings: 'bg-status-review',
+  red: 'bg-status-rejected',
+  protected_paths: 'bg-status-rejected',
+  failed: 'bg-status-rejected',
+}
+
+export function missionOutcomeDotClass(outcome: string | null): string {
+  return outcome === null ? 'bg-status-active' : MISSION_OUTCOME_DOT[outcome] ?? 'bg-muted-foreground'
+}
+
+/** The words of an API code under `prefix`; a code this build has no words for is shown in readable form. */
+export function missionCodeLabel(i18n: { t: (key: string) => string; te: (key: string) => boolean }, prefix: string, code: string): string {
+  const key = `${prefix}.${code}`
+  return i18n.te(key) ? i18n.t(key) : humanizeCode(code)
+}
+
+/** The look of the buttons of the mission page, tall enough to touch on a phone. */
+export const MISSION_BUTTON_CLASS = 'inline-flex min-h-11 items-center rounded-md border border-border bg-card px-3 py-1.5 text-sm hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0'
 
 /** `fleet.missions.state.<STATE>`, or null when this build has no words for that state. */
 export function missionStateKey(state: string): string | null {

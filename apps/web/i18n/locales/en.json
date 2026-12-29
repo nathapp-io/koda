@@ -1943,11 +1943,13 @@
         "loadFailed": "Could not load this mission.",
         "notFound": "Mission not found.",
         "why": "Why it ended",
+        "whyPaused": "Why it is paused",
         "repository": "Repository",
         "plan": "Plan",
         "buildsWith": "Builds with",
         "reviewsWith": "Reviews with",
         "spend": "Spend / cap",
+        "limitsLabel": "Limits",
         "limits": "{phases} phases of {minutes} minutes each",
         "merging": "Merging",
         "mergeAllowed": "koda merges clean checkpoints with green CI",
@@ -1963,8 +1965,8 @@
       "items": { "open": "Open items", "answered": "Answered", "phase": "Phase {phase}", "inProgress": "In progress", "nextPhase": "The next phase gets this answer" },
       "steer": { "pause": "Pause", "resume": "Resume", "stop": "Stop", "stopBody": "A stopped mission cannot be resumed.", "answerFirst": "Every open question needs an answer first." },
       "answer": { "label": "Your answer", "submit": "Submit answer", "required": "Enter an answer.", "tooLong": "Answer must be 4000 characters or fewer.", "success": "Answer submitted.", "approvalRequested": "Approval requested." },
-      "checkpoints": { "title": "Checkpoint {number}", "phase": "Phase {phase}", "inProgress": "In progress", "ci": "CI: {state}", "pullRequest": "Pull request #{number}", "mergedAs": "merged as {sha}", "notMerged": "not merged: {detail}", "finding": "{severity} ({source}): {text}" },
-      "phases": { "title": "Phase {number}, attempt {attempt}", "inProgress": "In progress", "notVerified": "Not verified: {text}", "job": "Job" }
+      "checkpoints": { "title": "Checkpoint {number}", "phase": "Phase {phase}", "inProgress": "In progress", "ci": "CI: {state}", "pullRequest": "Pull request #{number}", "mergedAs": "merged as {sha}", "notMerged": "not merged: {detail}", "finding": "{severity} ({source}): {text}", "outcome": { "clean": "Clean", "findings": "Findings", "failed": "Failed" }, "ciState": { "green": "green", "red": "red", "none": "none" }, "severity": { "blocker": "blocker", "major": "major", "minor": "minor" }, "source": { "review": "review", "ruling": "ruling", "ci": "CI", "protected": "protected path" } },
+      "phases": { "title": "Phase {number}, attempt {attempt}", "inProgress": "In progress", "notVerified": "Not verified: {text}", "job": "Job", "outcome": { "green": "Green", "red": "Red", "protected_paths": "Protected paths", "failed": "Failed" } }
     },
     "flows": {
       "mocks": {

@@ -6,7 +6,7 @@ import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import { extractApiError } from '~/composables/useApi'
 import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
-import { missionAnswerHoldKey } from '~/lib/fleet-missions'
+import { MISSION_BUTTON_CLASS, missionAnswerHoldKey } from '~/lib/fleet-missions'
 import type { MissionItemDto } from '~/lib/fleet-missions'
 const props = defineProps<{ missionId: string; item: MissionItemDto; slug: string; blocked?: boolean; refresh: () => Promise<void> }>()
 const { t } = useI18n()
@@ -34,4 +34,4 @@ const submit = handleSubmit(async values => {
   finally { await props.refresh(); await releaseSettledHold() }
 })
 </script>
-<template><form novalidate class="space-y-2 border-t border-border pt-3" @submit.prevent="submit"><label class="block text-sm font-medium">{{ t('fleet.missions.answer.label') }}<textarea :value="answer" v-bind="attrs" maxlength="4000" class="mt-1 w-full rounded-md border border-input bg-background px-3 py-2" :disabled="blocked || blockedByApproval || isSubmitting" @input="answer = ($event.target as HTMLTextAreaElement).value" /></label><p v-if="errors.answer" role="alert" class="text-sm text-status-rejected">{{ errors.answer }}</p><button type="submit" :disabled="blocked || blockedByApproval || isSubmitting">{{ t('fleet.missions.answer.submit') }}</button><NuxtLink v-if="requestId" class="underline" :to="`/${slug}/approvals?id=${encodeURIComponent(requestId)}`">{{ t('fleet.missions.detail.openApprovals') }}</NuxtLink></form></template>
+<template><form novalidate class="space-y-2 border-t border-border pt-3" @submit.prevent="submit"><label class="block text-sm font-medium">{{ t('fleet.missions.answer.label') }}<textarea :value="answer" v-bind="attrs" maxlength="4000" class="mt-1 w-full rounded-md border border-input bg-background px-3 py-2" :disabled="blocked || blockedByApproval || isSubmitting" @input="answer = ($event.target as HTMLTextAreaElement).value" /></label><p v-if="errors.answer" role="alert" class="text-sm text-status-rejected">{{ errors.answer }}</p><button type="submit" :class="MISSION_BUTTON_CLASS" :disabled="blocked || blockedByApproval || isSubmitting">{{ t('fleet.missions.answer.submit') }}</button><NuxtLink v-if="requestId" class="underline" :to="`/${slug}/approvals?id=${encodeURIComponent(requestId)}`">{{ t('fleet.missions.detail.openApprovals') }}</NuxtLink></form></template>

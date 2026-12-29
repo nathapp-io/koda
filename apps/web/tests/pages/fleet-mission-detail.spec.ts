@@ -2,6 +2,7 @@ import { describe, expect, test, jest } from '@jest/globals'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ref, shallowRef, triggerRef } from 'vue'
+import { createI18n } from 'vue-i18n'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { MissionDetailDto, MissionItemDto } from '~/lib/fleet-missions'
 import { ApiError } from '~/composables/useApi'
@@ -16,6 +17,13 @@ const item = (id: string, overrides: Partial<MissionItemDto> = {}): MissionItemD
 })
 type Held = { requestId: string; fingerprint: string }
 const ANSWER_HOLD = 'fleet.mission.answer:m1:i1'
+
+function realWords(locale: 'en' | 'zh') {
+  const { t, te } = createI18n({ legacy: false, locale, missingWarn: false, fallbackWarn: false, messages: { [locale]: JSON.parse(read('i18n', 'locales', `${locale}.json`)) } }).global
+  return { t, te, locale: ref(locale) }
+}
+const phase = (outcome: MissionDetailDto['phases'][number]['outcome']): MissionDetailDto['phases'][number] => ({ id: `p-${outcome}`, number: 1, attempt: 1, jobId: null, outcome, status: null, summary: null, unverified: [], progressed: true, headSha: null })
+const checkpoint = (overrides: Partial<MissionDetailDto['checkpoints'][number]> = {}): MissionDetailDto['checkpoints'][number] => ({ id: 'c1', number: 1, phaseNumber: 1, headSha: null, baseSha: null, prNumber: null, prUrl: null, changes: [], violations: [], reviewAttempt: 1, reviewJobId: null, reviewed: true, findings: [], ciState: 'green', preparedAt: null, outcome: 'clean', detail: null, mergeOutcome: null, mergeSha: null, createdAt: '', finishedAt: '', ...overrides })
 
 /**
  * The page mounts its real children (MissionSteer, MissionItems, the answer form, checkpoints and
@@ -35,6 +43,8 @@ async function mountPage(options: {
   memberNames?: Readonly<Record<string, string>>
   memberLoad?: () => Promise<void>
   requestStatus?: string
+  /** Renders the real texts of this locale instead of the keys. */
+  words?: 'en' | 'zh'
 } = {}) {
   let calls = 0
   let poll: (() => unknown) | null = null
@@ -73,7 +83,7 @@ async function mountPage(options: {
   const mounted = mountSfc(webFile('pages', '[project]', 'missions', '[id].vue'), {
     globals: {
       useRoute: () => ({ params: { project: 'web', id: 'm1' } }),
-      useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => key === 'fleet.missions.stopReason.review_rounds' ? 'Review rounds exhausted' : params ? `${key} ${Object.values(params).join(' ')}` : key, te: (key: string) => key === 'fleet.missions.stopReason.review_rounds', locale: ref('en') }),
+      useI18n: () => options.words ? realWords(options.words) : ({ t: (key: string, params?: Record<string, unknown>) => key === 'fleet.missions.stopReason.review_rounds' ? 'Review rounds exhausted' : params ? `${key} ${Object.values(params).join(' ')}` : key, te: (key: string) => key === 'fleet.missions.stopReason.review_rounds', locale: ref('en') }),
       useFleetMissions: () => missions,
       useAppToast: () => ({ error: jest.fn(), success: jest.fn() }),
       useProjectPermissions: () => ({ permissions: ref(permissionSet), pending: ref(false), error: ref(null), refresh: jest.fn() }),
@@ -103,7 +113,7 @@ describe('fleet mission detail page', () => {
   test('AC-4 shows detail alone for budget pause and omits empty pause reason section', async () => { const budget = await mountPage({ value: mission({ state: 'PAUSED', stopDetail: 'budget reached' }) }); expect(budget.mounted.text()).toContain('budget reached'); budget.mounted.unmount(); const empty = await mountPage({ value: mission({ state: 'PAUSED' }) }); expect(empty.mounted.text()).not.toContain('fleet.missions.detail.why'); empty.mounted.unmount() })
   test('AC-5 formats merged checkpoint sha', async () => { const { mounted } = await mountPage({ value: mission({ checkpoints: [{ id: 'c1', number: 1, phaseNumber: 1, headSha: null, baseSha: null, prNumber: null, prUrl: null, changes: [], violations: [], reviewAttempt: 1, reviewJobId: null, reviewed: true, findings: [], ciState: 'green', preparedAt: null, outcome: 'clean', detail: null, mergeOutcome: 'merged', mergeSha: '3f2a9c1b7d4e999', createdAt: '', finishedAt: '' }] }) }); expect(mounted.text()).toContain('3f2a9c1b7d4e'); mounted.unmount() })
   test('AC-6 shows blocked merge detail', async () => { const { mounted } = await mountPage({ value: mission({ checkpoints: [{ id: 'c1', number: 1, phaseNumber: 1, headSha: null, baseSha: null, prNumber: null, prUrl: null, changes: [], violations: [], reviewAttempt: 1, reviewJobId: null, reviewed: true, findings: [], ciState: null, preparedAt: null, outcome: 'clean', detail: 'needs review', mergeOutcome: 'blocked', mergeSha: null, createdAt: '', finishedAt: '' }] }) }); expect(mounted.text()).toContain('needs review'); mounted.unmount() })
-  test('AC-7 lists finding severity and source', async () => { const { mounted } = await mountPage({ value: mission({ checkpoints: [{ id: 'c1', number: 1, phaseNumber: 1, headSha: null, baseSha: null, prNumber: null, prUrl: null, changes: [], violations: [], reviewAttempt: 1, reviewJobId: null, reviewed: true, findings: [{ severity: 'minor', source: 'review', text: 'check' }], ciState: null, preparedAt: null, outcome: 'findings', detail: null, mergeOutcome: null, mergeSha: null, createdAt: '', finishedAt: '' }] }) }); expect(mounted.text()).toContain('minor'); expect(mounted.text()).toContain('review'); expect(mounted.text()).toContain('check'); mounted.unmount() })
+  test('AC-7 lists finding severity and source', async () => { const { mounted } = await mountPage({ words: 'en', value: mission({ checkpoints: [{ id: 'c1', number: 1, phaseNumber: 1, headSha: null, baseSha: null, prNumber: null, prUrl: null, changes: [], violations: [], reviewAttempt: 1, reviewJobId: null, reviewed: true, findings: [{ severity: 'minor', source: 'review', text: 'check' }], ciState: null, preparedAt: null, outcome: 'findings', detail: null, mergeOutcome: null, mergeSha: null, createdAt: '', finishedAt: '' }] }) }); expect(mounted.text()).toContain('minor'); expect(mounted.text()).toContain('review'); expect(mounted.text()).toContain('check'); mounted.unmount() })
   test('AC-8 links safe PR urls and falls back for unsafe urls', async () => { const checkpoint = (prUrl: string) => ({ id: 'c1', number: 1, phaseNumber: 1, headSha: null, baseSha: null, prNumber: 4, prUrl, changes: [], violations: [], reviewAttempt: 1, reviewJobId: null, reviewed: true, findings: [], ciState: null, preparedAt: null, outcome: null, detail: null, mergeOutcome: null, mergeSha: null, createdAt: '', finishedAt: '' }); const safe = await mountPage({ value: mission({ checkpoints: [checkpoint('https://github.com/acme/repo/pull/4')] }) }); expect(safe.mounted.find('a').some(n => n.props.href === 'https://github.com/acme/repo/pull/4')).toBe(true); safe.mounted.unmount(); const unsafe = await mountPage({ value: mission({ checkpoints: [checkpoint('javascript:alert(1)')] }) }); expect(unsafe.mounted.find('a').some(n => n.props.href === '#')).toBe(true); unsafe.mounted.unmount() })
   test('AC-9 links phase job', async () => { const { mounted } = await mountPage({ value: mission({ phases: [{ id: 'p1', number: 1, attempt: 1, jobId: 'j1', outcome: 'green', status: 'done', summary: 'ok', unverified: [], progressed: true, headSha: null }] }) }); expect(mounted.find('a').some(n => n.props.href === '/web/fleet/jobs/j1')).toBe(true); mounted.unmount() })
   test('AC-10 renders phase summary as text', async () => { const { mounted } = await mountPage({ value: mission({ phases: [{ id: 'p1', number: 1, attempt: 1, jobId: null, outcome: 'green', status: 'done', summary: '<b>built</b>', unverified: [], progressed: true, headSha: null }] }) }); expect(mounted.text()).toContain('<b>built</b>'); expect(mounted.find('b')).toHaveLength(0); mounted.unmount() })
@@ -199,6 +209,60 @@ describe('fleet mission detail page', () => {
       requestStatus: 'rejected',
     })
     expect(heldMap.value.has(ANSWER_HOLD)).toBe(false)
+    mounted.unmount()
+  })
+
+  test.each([['en', 'Limits', '8 phases of 30 minutes each'], ['zh', '限制', '每阶段 30 分钟，最多 8 个阶段']] as const)('labels the limits without an unfilled text (%s)', async (words, label, value) => {
+    const { mounted } = await mountPage({ words })
+    const terms = mounted.find('dt').map(node => mounted.textOf(node).trim())
+    expect(terms).toContain(label)
+    expect(terms.filter(text => /phases of|分钟/.test(text))).toEqual([])
+    expect(mounted.text()).toContain(value)
+    mounted.unmount()
+  })
+
+  test('shows the state as a chip with the dot of the list page', async () => {
+    const { mounted } = await mountPage({ words: 'en', value: mission({ state: 'PAUSED' }) })
+    const chip = mounted.find('[data-testid="mission-state"]')[0]
+    expect(chip && mounted.textOf(chip).trim()).toBe('Paused')
+    expect(chip?.props.class).toContain('border')
+    expect(mounted.find('span').some(node => String(node.props.class).includes('bg-status-review'))).toBe(true)
+    mounted.unmount()
+  })
+
+  test('says why a mission is paused, and why it ended only when it has', async () => {
+    const paused = await mountPage({ words: 'en', value: mission({ state: 'PAUSED', stopReason: 'waiting_for_answers' }) })
+    expect(paused.mounted.text()).toContain('Why it is paused')
+    expect(paused.mounted.text()).not.toContain('Why it ended')
+    paused.mounted.unmount()
+    const stopped = await mountPage({ words: 'en', value: mission({ state: 'STOPPED', stopReason: 'budget' }) })
+    expect(stopped.mounted.text()).toContain('Why it ended')
+    stopped.mounted.unmount()
+  })
+
+  test('words the outcomes, CI and findings in Chinese', async () => {
+    const { mounted } = await mountPage({ words: 'zh', value: mission({
+      phases: [phase('green'), phase('protected_paths')],
+      checkpoints: [checkpoint({ outcome: 'findings', ciState: 'red', findings: [{ severity: 'major', source: 'protected', text: 'x' }] })],
+    }) })
+    const text = mounted.text()
+    for (const word of ['通过', '受保护路径', '有问题', 'CI：未通过', '重要（受保护路径）：x']) expect(text).toContain(word)
+    for (const code of ['green', 'red', 'protected_paths', 'findings', 'major']) expect(text).not.toContain(code)
+    mounted.unmount()
+  })
+
+  test('shows an outcome this build has no words for in readable form', async () => {
+    const { mounted } = await mountPage({ words: 'en', value: mission({ phases: [phase('timed_out' as 'failed')] }) })
+    expect(mounted.text()).not.toContain('timed_out')
+    expect(mounted.text()).not.toContain('fleet.missions')
+    mounted.unmount()
+  })
+
+  test('gives every action the look of a button', async () => {
+    const { mounted } = await mountPage({ keys: ['fleet.mission.steer', 'fleet.mission.answer'], value: mission({ state: 'PAUSED', items: [item('i1')] }) })
+    const buttons = mounted.find('button')
+    expect(buttons).toHaveLength(3)
+    for (const button of buttons) expect(String(button.props.class)).toMatch(/border.*min-h-11|min-h-11.*border/)
     mounted.unmount()
   })
 })
