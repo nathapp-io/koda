@@ -61,7 +61,7 @@
 - [ ] **Step 1: Check the checkout**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git status -sb && git log --oneline -4
 ```
 
@@ -199,7 +199,7 @@ Record P2 (a count ≥ 1 means the script ran) and P5.
 - [ ] **Step 6: Commit the table**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git add docs/superpowers/plans/2026-10-08-nathapp-4-1-prisma-7.md
 git commit -m "docs(plan): record Prisma 7 probe results"
 ```
@@ -225,7 +225,7 @@ This task adds only the adapter package and the factory. Nothing uses the factor
 - [ ] **Step 1: Add the adapter package**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda/apps/api
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda/apps/api
 bun add @prisma/adapter-pg@^7.10.0
 grep -n '"@prisma/adapter-pg"' package.json
 ```
@@ -329,7 +329,7 @@ Expected: 7 new tests pass; the unit total is the Task 0 baseline + 7, no failur
 - [ ] **Step 6: Commit**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git add apps/api/src/prisma apps/api/package.json bun.lock
 git commit -m "feat(api): createPgAdapter, the single pg driver-adapter factory for Prisma 7"
 ```
@@ -364,7 +364,7 @@ The generator switch empties `@prisma/client` of every model type, and Prisma 7'
 - [ ] **Step 1: Bump dependencies**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda/apps/api
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda/apps/api
 sed -i '' -E 's#("@nathapp/nestjs-[a-z]+"): "~4\.0\.3"#\1: "~4.1.0"#' package.json
 bun add @prisma/client@^7.10.0
 bun add -d prisma@^7.10.0
@@ -590,7 +590,7 @@ Expected: no output.
 - [ ] **Step 8: Run everything**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda/apps/api
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda/apps/api
 bun run type-check && bun run lint && bun run build
 bun run test 2>&1 | grep -E "^FAIL |^Tests:|^Test Suites:"
 KODA_DB_TESTS=1 bun run test:integration 2>&1 | grep -E "^FAIL |^Tests:|^Test Suites:"
@@ -617,7 +617,7 @@ Expected: the same pass count as `main`. Resetting `koda_e2e` needs the user's c
 - [ ] **Step 9: Commit, then check a fresh clone (Review Focus 5)**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git add .gitignore bun.lock apps/api apps/web/playwright.config.ts
 git status -s | grep -q "src/generated" && echo "STOP: generated client is staged"
 git commit -m "chore(api): Prisma 7 + @nathapp 4.1.0 (generated client, prisma.config.ts, pg adapter everywhere)"
@@ -770,7 +770,7 @@ Expected: PASS (1 test). Check that it ran rather than skipped: the summary says
 - [ ] **Step 7: Commit**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git add apps/api/src/common/utils/prisma-errors.ts apps/api/src/common/utils/prisma-errors.spec.ts apps/api/test/integration/db/unique-violation.integration.spec.ts
 git commit -m "fix(api): match unique violations through the Prisma 7 adapter constraint name"
 ```
@@ -831,7 +831,7 @@ Add `/app/prisma.config.ts` to the comment above those lines.
 - [ ] **Step 3: Audit overrides**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 bun audit 2>&1 | tail -8 > $TMPDIR/audit-before.txt; cat $TMPDIR/audit-before.txt
 ```
 
@@ -926,7 +926,7 @@ If Task 3, Step 9 took the fallback path, also add: ``- After a fresh install, r
 - [ ] **Step 2: Regenerate the agent files**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 nax generate && nax generate --all-packages
 git status -s
 ```
@@ -978,7 +978,7 @@ With the user's go, change the `migrate` service command in `~/koda-wk/docker-co
 - [ ] **Step 2: Build and deploy**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && git switch main && git pull --ff-only
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && git switch main && git pull --ff-only
 MAIN=$(git rev-parse --short=8 HEAD)
 ~/koda-wk/scripts/build-images.sh "$MAIN"
 ~/koda-wk/deploy.sh

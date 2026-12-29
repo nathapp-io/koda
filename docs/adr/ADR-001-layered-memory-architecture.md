@@ -27,14 +27,14 @@ However, the current implementation still has important limitations:
 - derived knowledge-base content can be useful, but it is not authoritative truth
 
 The memory phase specs define a multi-phase enhancement program to address those gaps:
-- [20260416-plan-koda-memory-gap-analysis-v2.md](/home/williamkhoo/Desktop/projects/nathapp/koda/docs/specs/20260416-plan-koda-memory-gap-analysis-v2.md)
-- [SPEC-0XX-memory-roadmap-overview.md](/home/williamkhoo/Desktop/projects/nathapp/koda/docs/specs/SPEC-0XX-memory-roadmap-overview.md)
-- [SPEC-000-memory-phase0-guardrails.md](/home/williamkhoo/Desktop/projects/nathapp/koda/docs/specs/SPEC-000-memory-phase0-guardrails.md)
-- [SPEC-001-memory-phase1-canonical-episodic.md](/home/williamkhoo/Desktop/projects/nathapp/koda/docs/specs/SPEC-001-memory-phase1-canonical-episodic.md)
-- [SPEC-002-memory-phase2-hybrid-retrieval.md](/home/williamkhoo/Desktop/projects/nathapp/koda/docs/specs/SPEC-002-memory-phase2-hybrid-retrieval.md)
-- [SPEC-003-memory-phase3-semantic-memory.md](/home/williamkhoo/Desktop/projects/nathapp/koda/docs/specs/SPEC-003-memory-phase3-semantic-memory.md)
-- [SPEC-004-memory-phase4-graph-code-intelligence.md](/home/williamkhoo/Desktop/projects/nathapp/koda/docs/specs/SPEC-004-memory-phase4-graph-code-intelligence.md)
-- [SPEC-005-memory-phase5-multi-agent-hardening.md](/home/williamkhoo/Desktop/projects/nathapp/koda/docs/specs/SPEC-005-memory-phase5-multi-agent-hardening.md)
+- [20260416-plan-koda-memory-gap-analysis-v2.md](/home/user/Desktop/projects/nathapp/koda/docs/specs/20260416-plan-koda-memory-gap-analysis-v2.md)
+- [SPEC-0XX-memory-roadmap-overview.md](/home/user/Desktop/projects/nathapp/koda/docs/specs/SPEC-0XX-memory-roadmap-overview.md)
+- [SPEC-000-memory-phase0-guardrails.md](/home/user/Desktop/projects/nathapp/koda/docs/specs/SPEC-000-memory-phase0-guardrails.md)
+- [SPEC-001-memory-phase1-canonical-episodic.md](/home/user/Desktop/projects/nathapp/koda/docs/specs/SPEC-001-memory-phase1-canonical-episodic.md)
+- [SPEC-002-memory-phase2-hybrid-retrieval.md](/home/user/Desktop/projects/nathapp/koda/docs/specs/SPEC-002-memory-phase2-hybrid-retrieval.md)
+- [SPEC-003-memory-phase3-semantic-memory.md](/home/user/Desktop/projects/nathapp/koda/docs/specs/SPEC-003-memory-phase3-semantic-memory.md)
+- [SPEC-004-memory-phase4-graph-code-intelligence.md](/home/user/Desktop/projects/nathapp/koda/docs/specs/SPEC-004-memory-phase4-graph-code-intelligence.md)
+- [SPEC-005-memory-phase5-multi-agent-hardening.md](/home/user/Desktop/projects/nathapp/koda/docs/specs/SPEC-005-memory-phase5-multi-agent-hardening.md)
 
 This ADR records the high-level architectural direction so future implementation work stays aligned even as the phase details evolve.
 
@@ -165,6 +165,6 @@ Do not create ADRs for routine story decomposition, script naming tweaks, or min
 
 ## References
 
-- [architecture.md](/home/williamkhoo/Desktop/projects/nathapp/koda/docs/architecture.md)
-- [20260416-plan-koda-memory-gap-analysis-v2.md](/home/williamkhoo/Desktop/projects/nathapp/koda/docs/specs/20260416-plan-koda-memory-gap-analysis-v2.md)
-- [SPEC-0XX-memory-roadmap-overview.md](/home/williamkhoo/Desktop/projects/nathapp/koda/docs/specs/SPEC-0XX-memory-roadmap-overview.md)
+- [architecture.md](/home/user/Desktop/projects/nathapp/koda/docs/architecture.md)
+- [20260416-plan-koda-memory-gap-analysis-v2.md](/home/user/Desktop/projects/nathapp/koda/docs/specs/20260416-plan-koda-memory-gap-analysis-v2.md)
+- [SPEC-0XX-memory-roadmap-overview.md](/home/user/Desktop/projects/nathapp/koda/docs/specs/SPEC-0XX-memory-roadmap-overview.md)

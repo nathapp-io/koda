@@ -190,7 +190,7 @@ The plan file itself is already committed on this branch by its author; this tas
 
 Run:
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda-slice3a
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda-slice3a
 git branch --show-current && git log --oneline -2
 ```
 Expected: `feat/fleet-s1b-slice3a-schedules-backend`, with the plan commit on top of `e94aa04c`. Do not touch `../koda` (slice 2b is writing there).
@@ -215,7 +215,7 @@ Expected: `git status` prints nothing (ignored).
 - [ ] **Step 4: Point DB-mode tests at this worktree's own database**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda-slice3a/apps/api
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda-slice3a/apps/api
 sed -i '' 's#localhost:5433/koda_test#localhost:5433/koda_slice3a_test#' .env.test
 git update-index --skip-worktree .env.test
 grep DATABASE_URL .env.test
@@ -226,7 +226,7 @@ Expected: `DATABASE_URL="postgresql://koda:koda@localhost:5433/koda_slice3a_test
 - [ ] **Step 5: Start the test Postgres and create the two databases**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda-slice3a/apps/api
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda-slice3a/apps/api
 bun run test:db:up
 for db in koda_slice3a_test koda_slice3a_shadow; do
   docker compose -f ../../docker-compose.test.yml exec -T postgres-test createdb -U koda "$db" || true
@@ -4284,7 +4284,7 @@ describe('koda fleet schedule', () => {
 
 Run: `cd apps/cli && bun run test -- src/commands/fleet-schedule.spec.ts`
 Expected: FAIL (`Cannot find module './fleet-schedule'`). If the generated client lacks the schedule functions,
-Task 9 Step 3 did not run: `cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda-slice3a && bun run generate:cli`.
+Task 9 Step 3 did not run: `cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda-slice3a && bun run generate:cli`.
 
 - [ ] **Step 3: Add the repo-name lookup to `fleet-shared.ts`**
 
@@ -4690,7 +4690,7 @@ changed: stop and look.
 - [ ] **Step 4: Restore `.env.test` and drop the private databases**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda-slice3a/apps/api
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda-slice3a/apps/api
 git update-index --no-skip-worktree .env.test
 git checkout -- .env.test
 git status --short .env.test
@@ -4704,7 +4704,7 @@ Expected: `git status` prints nothing and `DATABASE_URL` is the committed `.../k
 - [ ] **Step 5: Commit**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda-slice3a
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda-slice3a
 git add docs/superpowers/specs/2026-10-01-fleet-s1b-budgets-schedules-design.md .nax/mono/apps/api/context.md docs/deployment/runner.md
 git add -u   # the agent files nax generate rewrote
 git status --short

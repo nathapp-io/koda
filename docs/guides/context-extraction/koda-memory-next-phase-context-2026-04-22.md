@@ -43,8 +43,8 @@ Why this matters:
 - retrieval and indexing already have a project-scoped seam to build on
 
 Implementation anchors:
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.service.ts:207`
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.service.ts:266`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.service.ts:207`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.service.ts:266`
 
 ### 2. A canonical write gate exists
 
@@ -60,9 +60,9 @@ Useful invariant:
 - outbox enqueue is fire-and-forget and non-blocking
 
 Implementation anchors:
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/koda-domain-writer/koda-domain-writer.service.ts:17`
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/koda-domain-writer/koda-domain-writer.service.ts:48`
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/koda-domain-writer/koda-domain-writer.service.ts:131`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/koda-domain-writer/koda-domain-writer.service.ts:17`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/koda-domain-writer/koda-domain-writer.service.ts:48`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/koda-domain-writer/koda-domain-writer.service.ts:131`
 
 ### 3. Provenance is already part of KB reads
 
@@ -73,9 +73,9 @@ The KB DTOs already include:
 This is a strong foundation for later policy gates and context-builder responses.
 
 Implementation anchors:
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/rag/dto/kb-result.dto.ts:6`
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/rag/dto/kb-result.dto.ts:48`
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.service.ts:500`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/rag/dto/kb-result.dto.ts:6`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/rag/dto/kb-result.dto.ts:48`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.service.ts:500`
 
 ### 4. Durable outbox persistence exists, but fan-out is still a stub
 
@@ -88,9 +88,9 @@ The outbox supports:
 But `processEvent()` is still a placeholder, so Phase 1 should treat the outbox as persistence-ready but not fan-out-complete.
 
 Implementation anchors:
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/outbox/outbox.service.ts:35`
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/outbox/outbox.service.ts:49`
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/outbox/outbox.service.ts:162`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/outbox/outbox.service.ts:35`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/outbox/outbox.service.ts:49`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/outbox/outbox.service.ts:162`
 
 ### 5. Event/outbox tables exist, but schema shape is Phase-0-simple
 
@@ -105,7 +105,7 @@ Current gaps relative to Phase 1:
 - event fields are simpler than the Phase 1 canonical schema
 
 Implementation anchor:
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/prisma/schema.prisma:257`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/prisma/schema.prisma:257`
 
 ## Most important continuity from nax ADR-010
 
@@ -178,7 +178,7 @@ Current limitation to preserve in your mental model:
 - `importGraphify()` still clears all `code` documents and reimports, so it is a full-refresh baseline, not incremental diff
 
 Implementation anchor:
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.service.ts:700`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.service.ts:700`
 
 ### Phase 5: Multi-agent hardening
 
@@ -202,9 +202,9 @@ There are still direct write paths that bypass `KodaDomainWriter`, for example:
 - ticket-close auto-indexing directly through `RagService`
 
 Implementation anchors:
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.controller.ts:47`
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.controller.ts:118`
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/tickets/state-machine/ticket-transitions.service.ts:86`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.controller.ts:47`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/rag/rag.controller.ts:118`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/tickets/state-machine/ticket-transitions.service.ts:86`
 
 Why it matters:
 - policy gates in Phase 5 will be brittle unless write paths are consolidated earlier
@@ -215,7 +215,7 @@ Why it matters:
 `KodaDomainWriter.importGraphify()` delegates straight to `RagService.importGraphify()` and returns metadata, but it does not currently create a canonical event or enqueue a `graphify_import` outbox event.
 
 Implementation anchor:
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/koda-domain-writer/koda-domain-writer.service.ts:190`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/koda-domain-writer/koda-domain-writer.service.ts:190`
 
 Why it matters:
 - Phase 2 lexical/entity rebuild hooks and Phase 4 graph/entity hooks want this event
@@ -225,7 +225,7 @@ Why it matters:
 The spec wants per-project ordered processing with cross-project concurrency. Current `processPending()` orders by `createdAt ASC` globally.
 
 Implementation anchor:
-- `/home/williamkhoo/Desktop/projects/nathapp/koda/apps/api/src/outbox/outbox.service.ts:52`
+- `/home/user/Desktop/projects/nathapp/koda/apps/api/src/outbox/outbox.service.ts:52`
 
 Why it matters:
 - this is probably fine at low scale, but it is not yet the same contract as the spec

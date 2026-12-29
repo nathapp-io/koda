@@ -72,7 +72,7 @@ The five inputs the spec implies but its test list does not name, most likely to
 - [ ] **Step 1: Confirm the branch and base**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git status -sb
 git merge-base HEAD main
 ```
@@ -90,7 +90,7 @@ Expected: the container reports healthy on port 5433, and `apps/cli/src/generate
 - [ ] **Step 3: Record the baseline**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && bun run test 2>&1 | tail -15
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && bun run test 2>&1 | tail -15
 cd apps/api && bun run test:scoped test/integration/projects/project-membership-gate.integration.spec.ts test/integration/graphify-kb-validation 2>&1 | tail -15
 ```
 
@@ -2123,7 +2123,7 @@ Context (review LOW, "Path filters"): a push to `main` or a PR that changes only
 - [ ] **Step 1: Write the check first (red)**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 CODE_PATHS=$(sed -n "s/^ *CODE_PATHS='\(.*\)'$/\1/p" .github/workflows/ci.yml)
 for f in turbo.json .nax/config.json .nax/rules/api-core.md apps/api/src/main.ts docs/README.md README.md; do
   printf '%s -> ' "$f"; echo "$f" | grep -Eq "$CODE_PATHS" && echo code || echo skip
@@ -2175,7 +2175,7 @@ git commit -m "ci: path filter includes turbo.json and .nax/**"
 - [ ] **Step 1: Full local gates**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 bun run generate && git status --short openapi.json
 bun run lint
 bun run type-check

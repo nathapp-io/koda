@@ -133,4 +133,4 @@ US-003 (status PATCH)             → independent
 US-004 (ref field)                → independent
 ```
 
-All three are independent and can run in parallel, but run sequentially per William's instruction.
+All three are independent and can run in parallel, but run sequentially per the maintainer's instruction.

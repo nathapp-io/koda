@@ -232,7 +232,7 @@ describe('AC-3: eval-queries.json fixture has exactly 50 objects with required f
 
 describe('AC-4: bun run evaluate:retrieval exits with code 0 and stdout has table with query/precision@5', () => {
   it('exits with code 0', () => {
-    const result = execSync('cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && bun run evaluate:retrieval', {
+    const result = execSync('cd "$(git rev-parse --show-toplevel)" && bun run evaluate:retrieval', {
       encoding: 'utf-8',
       timeout: 120_000,
     });
@@ -241,7 +241,7 @@ describe('AC-4: bun run evaluate:retrieval exits with code 0 and stdout has tabl
   }, 150_000);
 
   it('stdout contains column headers including query and precision@5 or precisionAt5', () => {
-    const output = execSync('cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && bun run evaluate:retrieval', {
+    const output = execSync('cd "$(git rev-parse --show-toplevel)" && bun run evaluate:retrieval', {
       encoding: 'utf-8',
       timeout: 120_000,
     });
@@ -275,7 +275,7 @@ describe('AC-6: CI threshold — below 0.70 avg causes non-zero exit', () => {
 
     try {
       execSync(
-        'cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && RAG_EVAL_PROJECT_ID=proj_eval_001 bun run evaluate:retrieval',
+        'cd "$(git rev-parse --show-toplevel)" && RAG_EVAL_PROJECT_ID=proj_eval_001 bun run evaluate:retrieval',
         {
           encoding: 'utf-8',
           timeout: 120_000,

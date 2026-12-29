@@ -1,6 +1,6 @@
 # Spec Review — Phase 9 (PRD fidelity) — `api-i18n-zh-completion`
 
-**Reviewed against:** `/Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda` at `7a45bec86`
+**Reviewed against:** `/Users/user/workspace/subrina-coder/projects/koda/repos/koda` at `7a45bec86`
 **Date:** 2026-11-16
 **Phases run:** 1 of 9 (`--phase 9`: phases 1-8 skipped by request)
 **PRD:** `.nax/features/api-i18n-zh-completion/prd.json` (routingProfile `native-ds-m3-flash`, 3 stories)
