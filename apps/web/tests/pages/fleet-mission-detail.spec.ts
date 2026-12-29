@@ -228,7 +228,7 @@ describe('fleet mission detail page', () => {
     mounted.unmount()
   })
 
-  test.each([['en', 'Limits', '8 phases of 30 minutes each'], ['zh', '限制', '每阶段 30 分钟，最多 8 个阶段']] as const)('labels the limits without an unfilled text (%s)', async (words, label, value) => {
+  test.each([['en', 'Limits', 'Phases: 8 at most, 30 minutes each'], ['zh', '限制', '每阶段 30 分钟，最多 8 个阶段']] as const)('labels the limits without an unfilled text (%s)', async (words, label, value) => {
     const { mounted } = await mountPage({ words })
     const terms = mounted.find('dt').map(node => mounted.textOf(node).trim())
     expect(terms).toContain(label)
@@ -303,8 +303,10 @@ describe('fleet mission detail page', () => {
 
   test('US-006 AC-13 shows raised-limit notice only for cleared budget stop reasons', async () => {
     for (const stopReason of ['budget', 'max_phases']) {
-      const raised = await mountPage({ value: mission({ state: 'PAUSED', stopReason, limitReached: null }) })
+      const raised = await mountPage({ keys: ['fleet.mission.steer'], value: mission({ state: 'PAUSED', stopReason, limitReached: null }) })
       expect(raised.mounted.text()).toContain('fleet.missions.detail.limitRaised')
+      const text = raised.mounted.text()
+      expect(text.indexOf('fleet.missions.detail.limitRaised')).toBeLessThan(text.indexOf('fleet.missions.limits.title'))
       raised.mounted.unmount()
     }
     const absent = await mountPage({ value: mission({ state: 'PAUSED', stopReason: 'budget' }) })

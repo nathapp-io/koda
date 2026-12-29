@@ -53,6 +53,18 @@ describe('MissionLimits', () => {
     expect(x.mounted.text()).toContain('fleet.missions.limits.errors.costCapUsd'); x.locale.value='zh'; for(let i=0;i<8;i++) await Promise.resolve()
     expect(x.mounted.text()).toContain('zh:fleet.missions.limits.errors.costCapUsd'); x.mounted.unmount()
   })
+  test('an error shown while typing follows the language without a submit', async () => {
+    const x=mount(); await click(x.mounted.one('button')); await input(x.mounted.one('[data-testid="mission-budget"]'),'0')
+    for(let i=0;i<20;i++) await new Promise(resolve => setTimeout(resolve,1))
+    expect(x.mounted.text()).toContain('fleet.missions.limits.errors.costCapUsd'); expect(x.mounted.text()).not.toContain('zh:')
+    x.locale.value='zh'; for(let i=0;i<8;i++) await Promise.resolve()
+    expect(x.mounted.text()).toContain('zh:fleet.missions.limits.errors.costCapUsd'); x.mounted.unmount()
+  })
+  test('the note counts a retried phase once', async () => {
+    const phase = (number: number, attempt: number) => ({ id:`p${number}${attempt}`, number, attempt }) as MissionDetailDto['phases'][number]
+    const x=mount(mission({phases:[phase(1,1),phase(2,1),phase(2,2)]})); await click(x.mounted.one('button'))
+    expect(x.mounted.text()).toContain('fleet.missions.limits.note 2 2'); x.mounted.unmount()
+  })
   test('AC-3 omits review model when the mission has none', async () => { const x=mount(); await click(x.mounted.one('button')); expect(x.mounted.find('[data-testid="mission-review-model"]')).toHaveLength(0); x.mounted.unmount() })
   test('AC-10 shows waiting changes and request link', () => { const x=mount(mission({changes:[change()]})); expect(x.mounted.text()).toContain('10'); expect(x.mounted.text()).toContain('20'); expect(x.mounted.find('a').some(a=>a.props.href==='/web/approvals?id=a1')).toBe(true); x.mounted.unmount() })
   test('AC-11 history names asked and approved users and falls back to ids', () => { const x=mount(mission({changes:[change({outcome:'applied',askedBy:{type:'USER',id:'u1'},approvedById:'u9',approvalRequestId:null})]})); expect(x.mounted.text()).toContain('Ada'); expect(x.mounted.text()).toContain('u9'); expect(x.mounted.text()).toContain('fleet.missions.limits.outcome.applied'); x.mounted.unmount() })

@@ -1934,7 +1934,7 @@
         "ask": "申请审批",
         "history": "更改记录",
         "approvalLink": "打开审批请求",
-        "note": "已支出 {spent} 美元，已完成 {phases} 个阶段。提高限制或更换模型需要审批。降低限制将立即生效。",
+        "note": "已支出 {spent} 美元，已开始 {phases} 个阶段。提高限制或更换模型需要审批。降低限制将立即生效。",
         "askedBy": "申请人：{name}",
         "approvedBy": "审批人：{name}",
         "fields": { "costCapUsd": "预算", "maxPhases": "阶段数", "model": "构建模型", "reviewModel": "审查模型" },
