@@ -1,0 +1,27 @@
+import { describe, expect, test, jest } from '@jest/globals'
+import { ref } from 'vue'
+import { mountSfc, webFile } from '../helpers/mount-sfc'
+import type { MissionDetailDto, MissionChangeDto } from '~/lib/fleet-missions'
+
+const mission = (overrides: Partial<MissionDetailDto> = {}): MissionDetailDto => ({ id:'m1', projectId:'p1', repoId:'r1', name:'Search', branch:'mission/search', planPath:'PLAN.md', model:'build/model', reviewModel:null, mergeAllowed:true, costCapUsd:'10', spentUsd:'2', maxPhases:8, minutesPerPhase:30, protectedPaths:[], state:'RUNNING', stopReason:null, stopDetail:null, createdBy:{type:'USER',id:'u1'}, approvalRequestId:null, createdAt:'2026-01-01', repository:'acme/repo', openItems:0, phases:[], items:[], checkpoints:[], ...overrides })
+const change = (overrides: Partial<MissionChangeDto> = {}): MissionChangeDto => ({ id:'c1', before:{costCapUsd:'10',maxPhases:8,model:'build/model',reviewModel:null}, after:{costCapUsd:'20',maxPhases:8,model:'build/model',reviewModel:null}, askedBy:{type:'USER',id:'u1'}, approvalRequestId:'a1', approvedById:null, outcome:null, createdAt:'2026-01-01T00:00:00Z', settledAt:null, ...overrides })
+function mount(value = mission(), canSteer = true, result: unknown = {kind:'done',value:{}}) {
+  const changeLimits = jest.fn(async () => typeof result === 'function' ? (result as () => Promise<unknown>)() : result)
+  const refresh = jest.fn(async () => undefined)
+  const locale = ref('en')
+  const mounted = mountSfc(webFile('components','fleet','missions','MissionLimits.vue'), { props:{ mission:value, slug:'web', canSteer, refresh }, globals:{ useI18n:()=>({t:(k:string,p?:Record<string,unknown>)=>p?`${k} ${Object.values(p).join(' ')}`:k,locale}), useAppToast:()=>({error:jest.fn()}), useFleetMissions:()=>({changeLimits}), useProjectMemberNames:()=>({nameOf:(id:string)=>id==='u1'?'Ada':null}) }, alias:{ '~/composables/useApi':{extractApiError:(e:unknown)=>e instanceof Error?e.message:'error'} }, components:{ NuxtLink:{props:['to'],template:'<a :href="to"><slot/></a>'} } })
+  return { mounted, changeLimits, refresh, locale }
+}
+const click = async (node: ReturnType<ReturnType<typeof mountSfc>['one']>) => { const fn=node?.props.onClick as (()=>unknown)|undefined; await fn?.(); for(let i=0;i<8;i++) await Promise.resolve() }
+
+describe('MissionLimits', () => {
+  test('AC-1/2 shows Change limits only for a permitted running or paused mission', () => {
+    const yes=mount(); expect(yes.mounted.text()).toContain('fleet.missions.limits.change'); yes.mounted.unmount()
+    const no=mount(mission(),false); expect(no.mounted.text()).not.toContain('fleet.missions.limits.change'); no.mounted.unmount()
+    const stopped=mount(mission({state:'STOPPED'})); expect(stopped.mounted.text()).not.toContain('fleet.missions.limits.change'); stopped.mounted.unmount()
+  })
+  test('AC-3 omits review model when the mission has none', async () => { const x=mount(); await click(x.mounted.one('button')); expect(x.mounted.find('[data-testid="mission-review-model"]')).toHaveLength(0); x.mounted.unmount() })
+  test('AC-10 shows waiting changes and request link', () => { const x=mount(mission({changes:[change()]})); expect(x.mounted.text()).toContain('10'); expect(x.mounted.text()).toContain('20'); expect(x.mounted.find('a').some(a=>a.props.href==='/web/approvals?id=a1')).toBe(true); x.mounted.unmount() })
+  test('AC-11 history names asked and approved users and falls back to ids', () => { const x=mount(mission({changes:[change({outcome:'applied',askedBy:{type:'USER',id:'u1'},approvedById:'u9',approvalRequestId:null})]})); expect(x.mounted.text()).toContain('Ada'); expect(x.mounted.text()).toContain('u9'); expect(x.mounted.text()).toContain('fleet.missions.limits.outcome.applied'); x.mounted.unmount() })
+  test('AC-14 both locales define every change outcome', () => { const {readFileSync}=require('node:fs') as typeof import('node:fs'); const {join}=require('node:path') as typeof import('node:path'); for(const locale of ['en','zh']) { const data=JSON.parse(readFileSync(join(__dirname,'../../i18n/locales',`${locale}.json`),'utf8')); for(const outcome of ['applied','superseded','terms_changed','mission_ended','floor_passed','not_approved']) expect(data.fleet.missions.limits.outcome[outcome]).toBeTruthy() } })
+})

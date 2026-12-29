@@ -1924,6 +1924,21 @@
         "COMPLETED": "Completed"
       },
       "limits": {
+        "title": "Limits",
+        "change": "Change limits",
+        "budget": "Budget (USD)",
+        "maxPhases": "Phases at most",
+        "buildModel": "Builds with",
+        "reviewModel": "Reviews with",
+        "save": "Save limits",
+        "ask": "Ask for approval",
+        "history": "Changes",
+        "approvalLink": "Open the approval request",
+        "note": "{spent} USD is spent and {phases} phases are done. A higher limit or another model needs approval. A lower limit applies at once.",
+        "askedBy": "Asked by {name}",
+        "approvedBy": "approved by {name}",
+        "fields": { "costCapUsd": "Budget", "maxPhases": "Phases", "model": "Build model", "reviewModel": "Review model" },
+        "outcome": { "pending": "Waiting for approval", "applied": "Applied", "superseded": "Superseded", "terms_changed": "Terms changed", "mission_ended": "Mission ended", "floor_passed": "Minimum passed", "not_approved": "Not approved" },
         "errors": {
           "costCapUsd": "Enter a budget above 0 and at most 1000, with four decimal places at most.",
           "costCapBelowSpent": "The budget cannot be below the amount already spent.",
@@ -2011,6 +2026,7 @@
         "notFound": "Mission not found.",
         "why": "Why it ended",
         "whyPaused": "Why it is paused",
+        "limitRaised": "The limit was raised. Resume goes on with the mission.",
         "repository": "Repository",
         "plan": "Plan",
         "buildsWith": "Builds with",
@@ -2030,7 +2046,7 @@
         "plan_complete": "Plan complete", "budget": "Budget limit reached", "max_phases": "Maximum phases reached", "red_phases": "Too many failed phases", "review_rounds": "Review rounds exhausted", "no_progress": "No progress", "gates_unavailable": "Required checks unavailable", "phase_failed": "Phase failed", "engine_failed": "Mission engine failed", "approval_rejected": "Approval rejected", "stopped_by_person": "Stopped by a person", "creator_lost_access": "Creator lost access", "branch_exists": "The mission branch already exists.", "waiting_for_answers": "Waiting for answers", "checkpoint_failed": "Checkpoint failed"
       },
       "items": { "open": "Open items", "answered": "Answered", "phase": "Phase {phase}", "inProgress": "In progress", "nextPhase": "The next phase gets this answer" },
-      "steer": { "pause": "Pause", "resume": "Resume", "stop": "Stop", "stopBody": "A stopped mission cannot be resumed.", "answerFirst": "Every open question needs an answer first." },
+      "steer": { "pause": "Pause", "resume": "Resume", "stop": "Stop", "stopBody": "A stopped mission cannot be resumed.", "answerFirst": "Every open question needs an answer first.", "raiseFirst": "Raise the limit first." },
       "answer": { "label": "Your answer", "submit": "Submit answer", "required": "Enter an answer.", "tooLong": "Answer must be 4000 characters or fewer.", "success": "Answer submitted.", "approvalRequested": "Approval requested." },
       "checkpoints": { "title": "Checkpoint {number}", "notFinished": "Not finished", "phase": "Phase {phase}", "inProgress": "In progress", "ci": "CI: {state}", "pullRequest": "Pull request #{number}", "mergedAs": "merged as {sha}", "notMerged": "not merged: {detail}", "finding": "{severity} ({source}): {text}", "outcome": { "clean": "Clean", "findings": "Findings", "failed": "Failed" }, "ciState": { "green": "green", "red": "red", "none": "none" }, "severity": { "blocker": "blocker", "major": "major", "minor": "minor" }, "source": { "review": "review", "ruling": "ruling", "ci": "CI", "protected": "protected path" } },
       "phases": { "title": "Phase {number}, attempt {attempt}", "inProgress": "In progress", "notVerified": "Not verified: {text}", "job": "Job", "outcome": { "green": "Green", "red": "Red", "protected_paths": "Protected paths", "failed": "Failed" } }
