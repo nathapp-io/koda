@@ -1,6 +1,6 @@
 # Missions from the web: design
 
-Status: DRAFT 2026-12-29, waits for the owner's approval. Follows `2026-12-27-missions-design.md` (slices 1 to 4,
+Status: APPROVED by the owner 2026-12-29, with "pause" for 3.3. Follows `2026-12-27-missions-design.md` (slices 1 to 4,
 merged).
 
 ## 1. Intent
@@ -53,12 +53,12 @@ opened with it, which a `read` thread cannot do. koda stores every version of a 
 | Cut the branch from the thread's published commit | brings the thread's code; works only after a publish with a draft pull request | Rejected |
 | Merge the thread's pull request first, then start as in A | no new mechanism; two more steps and a merge for every mission | Rejected |
 
-### 3.3 What happens at a limit (proposal, owner decides)
+### 3.3 What happens at a limit (owner's choice: pause)
 
 | Approach | Trade-off | Verdict |
 |---|---|---|
-| **Pause at the budget and at the last allowed phase** | the mission can go on after a raise; until then it holds its repository | **Proposed** |
-| Stop for good, as today | simple; a raise helps only between 80% and 100% of the budget | |
+| **Pause at the budget and at the last allowed phase** | the mission can go on after a raise; until then it holds its repository | **Chosen** |
+| Stop for good, as today | simple; a raise helps only between 80% and 100% of the budget | Rejected |
 
 ## 4. Design
 
