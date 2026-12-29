@@ -3,7 +3,7 @@
   "feature": "missions-from-web",
   "branchName": "feat/missions-from-web",
   "createdAt": "2026-12-29T02:49:24.013Z",
-  "updatedAt": "2026-12-29T04:53:12.802Z",
+  "updatedAt": "2026-12-29T05:12:07.710Z",
   "userStories": [
     {
       "id": "US-001",
@@ -730,14 +730,20 @@
         "US-004",
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadStartFlow.vue",
@@ -796,7 +802,8 @@
         },
         "costUsd": 0.000030828,
         "decidedAt": "2026-12-29T03:28:50.669Z"
-      }
+      },
+      "storyGitRef": "914081457323bc06ee135360e9c6aeb7ba10d7c5"
     }
   ],
   "outOfScope": [
