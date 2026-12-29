@@ -51,3 +51,25 @@ describe('normalizeMissionInput review model', () => {
     expect(refusal(missing)).toEqual({ prefix: 'fleet.missions.input', reason: 'reviewModel' });
   });
 });
+
+describe('normalizeMissionInput plan source', () => {
+  const THREAD = { threadId: 'thread-1', version: 2 };
+
+  it('AC-1: answers docs/mission/<name>/plan.md for a plan from a thread', () => {
+    expect(normalizeMissionInput({ ...INPUT, planPath: undefined, planThread: THREAD, name: 'search' }).planPath)
+      .toBe('docs/mission/search/plan.md');
+  });
+
+  it('AC-2: refuses a plan path together with a plan thread with the reason plan', () => {
+    expect(refusal({ planThread: THREAD })).toEqual({ prefix: 'fleet.missions.input', reason: 'plan' });
+  });
+
+  it('AC-3: refuses an input with neither a plan path nor a plan thread with the reason plan', () => {
+    expect(refusal({ planPath: undefined })).toEqual({ prefix: 'fleet.missions.input', reason: 'plan' });
+  });
+
+  it('AC-4: checks the plan path of a thread against the protected paths', () => {
+    expect(refusal({ planPath: undefined, planThread: THREAD, protectedPaths: ['docs/**'] }))
+      .toEqual({ prefix: 'fleet.missions.input', reason: 'planPath' });
+  });
+});

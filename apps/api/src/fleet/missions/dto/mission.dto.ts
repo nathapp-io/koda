@@ -1,13 +1,27 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min,
+  ArrayMaxSize, IsArray, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested,
 } from 'class-validator';
 import type {
   CheckpointFinding, CheckpointOutcome, CheckpointRecord, GateChange, MissionItem, MissionRecord, MissionState,
   PhaseOutcome, PhaseRecord,
 } from '../domain/mission.domain';
-import { ANSWER_MAX_CHARS, MISSION_MAX_PHASES, MISSION_PHASE_MINUTES, PLAN_PATH_MAX_CHARS } from '../mission-input';
+import {
+  ANSWER_MAX_CHARS, MISSION_MAX_PHASES, MISSION_PHASE_MINUTES, PLAN_PATH_MAX_CHARS, PLAN_THREAD_ID_MAX_CHARS,
+} from '../mission-input';
 import { PROTECTED_EXTRA_MAX_ENTRIES, PROTECTED_PATTERN_MAX_CHARS } from '../protected-paths';
+
+/** A plan that comes from a stored version of a thread's spec. */
+export class MissionPlanThreadDto {
+  @ApiProperty({ maxLength: PLAN_THREAD_ID_MAX_CHARS })
+  @IsString() @IsNotEmpty() @MaxLength(PLAN_THREAD_ID_MAX_CHARS)
+  threadId!: string;
+
+  @ApiProperty({ minimum: 1, description: "The stored version of the thread's spec" })
+  @IsInt() @Min(1)
+  version!: number;
+}
 
 export class CreateMissionDto {
   @ApiProperty({ maxLength: 64 })
@@ -18,9 +32,15 @@ export class CreateMissionDto {
   @IsString() @IsNotEmpty() @MaxLength(48)
   name!: string;
 
-  @ApiProperty({ maxLength: PLAN_PATH_MAX_CHARS, description: 'A file of the default branch' })
-  @IsString() @IsNotEmpty() @MaxLength(PLAN_PATH_MAX_CHARS)
-  planPath!: string;
+  @ApiPropertyOptional({ maxLength: PLAN_PATH_MAX_CHARS, description: 'A file of the default branch; given without planThread' })
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(PLAN_PATH_MAX_CHARS)
+  planPath?: string;
+
+  @ApiPropertyOptional({
+    type: () => MissionPlanThreadDto, description: 'A stored version of a thread spec; given without planPath',
+  })
+  @IsOptional() @ValidateNested() @Type(() => MissionPlanThreadDto)
+  planThread?: MissionPlanThreadDto;
 
   @ApiProperty({ description: 'The model of the phases; native agents only' })
   @IsString() @IsNotEmpty() @MaxLength(200)
@@ -146,6 +166,10 @@ export class MissionDto {
   @ApiProperty() declare name: string;
   @ApiProperty() declare branch: string;
   @ApiProperty() declare planPath: string;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'The thread the plan came from' })
+  declare planThreadId: string | null;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: "The version of the thread's spec" })
+  declare planThreadVersion: number | null;
   @ApiProperty() declare model: string;
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Null for a mission created before checkpoints' })
   declare reviewModel: string | null;
@@ -199,7 +223,11 @@ export class MissionPageDto {
 }
 
 function missionFields(record: MissionRecord) {
-  const { phaseTimeoutSec, createdByType, createdById, protectedPaths, ...fields } = record;
+  // The plan hash, its base commit and the branch readiness are internal: no mission answer carries them.
+  const {
+    phaseTimeoutSec, createdByType, createdById, protectedPaths,
+    planSha256: _planSha256, planBaseSha: _planBaseSha, branchReadyAt: _branchReadyAt, ...fields
+  } = record;
   return {
     ...fields,
     protectedPaths: [...protectedPaths],

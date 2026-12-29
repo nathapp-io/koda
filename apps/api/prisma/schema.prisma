@@ -2790,6 +2790,15 @@ model FleetMission {
   name              String
   branch            String
   planPath          String
+  /// The thread the plan came from, its version and hash: no foreign key, so the mission outlives the thread.
+  planThreadId      String?
+  planThreadVersion Int?
+  planSha256        String?
+  /// The mission's own copy of the plan text the version carried (a thread keeps only the newest 50 drafts).
+  planText          String?  @db.Text
+  /// The commit koda cut the mission's branch from, and when the branch was found or made ready.
+  planBaseSha       String?
+  branchReadyAt     DateTime?
   model             String
   /// The model of the checkpoint's review; null for a mission created before checkpoints.
   reviewModel       String?
@@ -2817,6 +2826,7 @@ model FleetMission {
   @@unique([repoId, name])
   @@index([projectId, createdAt])
   @@index([state, id])
+  @@index([planThreadId])
 }
 
 model FleetMissionPhase {

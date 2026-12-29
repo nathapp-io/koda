@@ -132,6 +132,42 @@ describeDb('PrismaMissionRepository', () => {
     expect((await repo.findById(mission.id))?.spentUsd).toBe('1.5000');
   });
 
+  it('keeps the plan text off the record and answers it by mission id', async () => {
+    const mission = await repo.create(await input({
+      planThreadId: 'thread-1', planThreadVersion: 2, planSha256: 'b'.repeat(64), planText: '# the plan',
+    }));
+
+    expect(mission).toMatchObject({
+      planThreadId: 'thread-1', planThreadVersion: 2, planSha256: 'b'.repeat(64), planBaseSha: null, branchReadyAt: null,
+    });
+    expect(mission).not.toHaveProperty('planText');
+    expect(await repo.planText(mission.id)).toBe('# the plan');
+    expect(await repo.planText((await newMission()).id)).toBeNull();
+    expect(await repo.planText('missing')).toBeNull();
+  });
+
+  it('stores the plan base once and answers the stored one', async () => {
+    const mission = await newMission();
+    expect(mission.planBaseSha).toBeNull();
+
+    expect(await repo.setPlanBase(mission.id, 'a'.repeat(40))).toBe('a'.repeat(40));
+    expect(await repo.setPlanBase(mission.id, 'b'.repeat(40))).toBe('a'.repeat(40));
+
+    expect((await repo.findById(mission.id))?.planBaseSha).toBe('a'.repeat(40));
+  });
+
+  it('marks the branch of a running mission ready once, and of no other mission', async () => {
+    const mission = await newMission();
+    const at = new Date(2_000);
+
+    expect(await repo.markBranchReady(mission.id, at)).toBe(false);
+    expect(await repo.setState(mission.id, ['PENDING'], 'RUNNING')).toBe(true);
+    expect(await repo.markBranchReady(mission.id, at)).toBe(true);
+    expect(await repo.markBranchReady(mission.id, new Date(3_000))).toBe(false);
+
+    expect((await repo.findById(mission.id))?.branchReadyAt).toEqual(at);
+  });
+
   it('changes the state only from a listed state, and stores the stop', async () => {
     const mission = await newMission();
     expect(await repo.setState(mission.id, ['RUNNING'], 'PAUSED')).toBe(false);
@@ -245,6 +281,20 @@ describeDb('PrismaMissionRepository', () => {
     const page = await repo.list(data.projectId, { current: 1, size: 10 });
     expect(page.total).toBe(2);
     expect(page.records.map((mission) => mission.id)).toEqual([second.id, first.id]);
+  });
+
+  it('lists only the missions started from one thread', async () => {
+    const data = await input();
+    const fromThread = await repo.create({
+      ...data, planThreadId: 'thread-1', planThreadVersion: 1, planSha256: 'c'.repeat(64), planText: '# the plan',
+    });
+    await repo.setState(fromThread.id, ['PENDING'], 'STOPPED', { reason: 'stopped_by_person' });
+    const fromFile = await repo.create({ ...data, name: 'second' });
+
+    expect((await repo.list(data.projectId, { current: 1, size: 10 }, { threadId: 'thread-1' })).records.map((m) => m.id))
+      .toEqual([fromThread.id]);
+    expect((await repo.list(data.projectId, { current: 1, size: 10 })).records.map((m) => m.id))
+      .toEqual([fromFile.id, fromThread.id]);
   });
 
   it('lists running missions by id after a cursor', async () => {

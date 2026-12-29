@@ -39,7 +39,10 @@ function harness(repoOver: Record<string, unknown> = {}) {
   };
   const store = {
     create: vi.fn(async (data: Partial<MissionRecord>) => {
-      const record = { id: 'm1', state: 'PENDING', stopReason: null, stopDetail: null, spentUsd: '0.0000', approvalRequestId: null, ...data } as MissionRecord;
+      const record = {
+        id: 'm1', state: 'PENDING', stopReason: null, stopDetail: null, spentUsd: '0.0000', approvalRequestId: null,
+        planThreadId: null, planThreadVersion: null, planSha256: null, planBaseSha: null, branchReadyAt: null, ...data,
+      } as MissionRecord;
       missions = [...missions, record];
       return record;
     }),
@@ -88,16 +91,26 @@ function harness(repoOver: Record<string, unknown> = {}) {
   const activity = { record: vi.fn(async () => undefined) };
   const cancellation = { cancelled: [], requested: [], live: [], wake: [] };
   const jobs = { cancelForMissionStop: vi.fn(async () => cancellation), publishCancellation: vi.fn() };
+  const threadReads: boolean[] = [];
+  const threadSpecs = {
+    get: vi.fn(async (_projectId: string, _threadId: string, _repoId: string, _version: string) => {
+      threadReads.push(inTransaction);
+      return { version: 2, sha256: 'sha-of-spec', bytes: 4, createdAt: NOW, content: 'spec' };
+    }),
+  };
+  const permissions = { effectiveKeys: vi.fn(async () => new Set<string>(['thread.read'])) };
   const service = new MissionsService(
     store as never, repos as never, new MissionPlanReader(github as never), asks as never, audit as never,
     activity as never, txManager as never, jobs as never, { translate: sentence } as never,
+    threadSpecs as never, permissions as never,
   );
   return {
-    service, store, asks, audit, activity, github, jobs, reads, repo,
+    service, store, asks, audit, activity, github, jobs, reads, repo, threadSpecs, threadReads, permissions,
     missions: () => missions,
     seed: (state: MissionState) => {
       missions = [{
         id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
+        planThreadId: null, planThreadVersion: null, planSha256: null, planBaseSha: null, branchReadyAt: null,
         model: 'provider/model', reviewModel: null, mergeAllowed: false, costCapUsd: '20.0000', maxPhases: 50, phaseTimeoutSec: 3600,
         protectedPaths: [...DEFAULT_PROTECTED_PATHS], state, stopReason: null, stopDetail: null, spentUsd: '0.0000',
         createdByType: 'USER', createdById: 'u1', approvalRequestId: 'ask-1',
@@ -227,7 +240,7 @@ describe('MissionsService.create', () => {
     const details = await command.details({ input: command.parse(ask.input) } as never);
     expect(details).toEqual({
       kind: 'mission', missionId: 'm1', state: 'PENDING', repository: 'acme/app', branch: 'mission/demo',
-      planPath: 'docs/plan.md', model: 'provider/model', reviewModel: 'provider/reviewer',
+      planPath: 'docs/plan.md', planThread: null, model: 'provider/model', reviewModel: 'provider/reviewer',
       costCapUsd: '20.0000', maxPhases: 50, minutesPerPhase: 60,
       protectedPaths: [...DEFAULT_PROTECTED_PATHS, 'deploy/**'],
       gatesRunOnRunnerHostOutsideSandbox: true, onePhaseCanOvershootCostCap: true, kodaMayMerge: false,
@@ -238,6 +251,33 @@ describe('MissionsService.create', () => {
     });
     // The request's own input holds the same, so every client that shows it shows the terms.
     expect(ask.input).toMatchObject({ repository: 'acme/app', costCapUsd: '20.0000', gatesRunOnRunnerHostOutsideSandbox: true });
+  });
+});
+
+describe('MissionsService.create from a thread', () => {
+  const FROM_THREAD = { planPath: undefined, planThread: { threadId: 't1', version: 2 } };
+
+  it('AC-11: refuses a creator without thread.read and reads no spec version', async () => {
+    const h = harness();
+    h.permissions.effectiveKeys.mockImplementation(async () => new Set<string>());
+    expect(await code(create(h, FROM_THREAD))).toMatchObject({ status: 403, prefix: 'permissions' });
+    expect(h.threadSpecs.get).not.toHaveBeenCalled();
+    expect(h.missions()).toEqual([]);
+  });
+
+  it('AC-12: reads the version outside the transaction instead of the default branch plan', async () => {
+    const h = harness();
+    const { mission } = await create(h, FROM_THREAD);
+    expect(h.threadSpecs.get).toHaveBeenCalledWith('p1', 't1', 'r1', '2');
+    expect(h.github.getFile).not.toHaveBeenCalled();
+    expect(h.threadReads).toEqual([false]);
+    expect(h.store.create).toHaveBeenCalledWith(expect.objectContaining({
+      planPath: 'docs/mission/demo/plan.md', planThreadId: 't1', planThreadVersion: 2,
+      planSha256: 'sha-of-spec', planText: 'spec',
+    }));
+    expect(mission).toMatchObject({ planPath: 'docs/mission/demo/plan.md', planThreadId: 't1', planThreadVersion: 2 });
+    const [ask] = h.asks.open.mock.calls[0] as unknown as [{ input: Record<string, unknown> }];
+    expect(ask.input.planThread).toEqual({ threadId: 't1', version: 2, sha256: 'sha-of-spec' });
   });
 });
 

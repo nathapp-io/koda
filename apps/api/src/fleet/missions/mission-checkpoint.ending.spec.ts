@@ -11,7 +11,7 @@ const NOW = new Date('2026-12-28T00:00:00Z');
 const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
 
 const missionRecord = (over: Partial<MissionRecord> = {}): MissionRecord => ({
-  id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md',
+  id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md', planThreadId: null, planThreadVersion: null, planSha256: null, planBaseSha: null, branchReadyAt: null,
   model: 'x/y', reviewModel: 'x/reviewer', mergeAllowed: false, costCapUsd: '5.0000', maxPhases: 50, phaseTimeoutSec: 3600,
   protectedPaths: ['.gitlab/**'], state: 'RUNNING', stopReason: null, stopDetail: null, spentUsd: '0.0000',
   createdByType: 'USER', createdById: 'u1', approvalRequestId: 'a1', ...over,

@@ -26,6 +26,16 @@ export interface MissionRecord {
   name: string;
   branch: string;
   planPath: string;
+  /** The thread whose spec the plan came from; null for a plan file of the default branch. */
+  planThreadId: string | null;
+  /** The thread spec version the plan came from; null beside `planThreadId`. */
+  planThreadVersion: number | null;
+  /** The SHA-256 the stored version carried; null beside `planThreadId`. */
+  planSha256: string | null;
+  /** The commit koda cut the mission's branch from (US-003); null until it is known. */
+  planBaseSha: string | null;
+  /** When the mission's branch was found or made ready (US-003). */
+  branchReadyAt: Date | null;
   model: string;
   /** The model of the checkpoint's review; null for a mission created before checkpoints. */
   reviewModel: string | null;
@@ -110,7 +120,14 @@ export interface CheckpointUpdateOptions {
 export type CreateMission = Pick<MissionRecord,
   | 'projectId' | 'repoId' | 'name' | 'branch' | 'planPath' | 'model' | 'reviewModel' | 'costCapUsd' | 'maxPhases'
   | 'phaseTimeoutSec' | 'protectedPaths' | 'mergeAllowed' | 'createdByType' | 'createdById'
-> & { approvalRequestId?: string | null };
+> & {
+  approvalRequestId?: string | null;
+  planThreadId?: string | null;
+  planThreadVersion?: number | null;
+  planSha256?: string | null;
+  /** The plan text itself: large, kept off `MissionRecord` and read with `IMissionRepository.planText`. */
+  planText?: string | null;
+};
 
 export type PhaseResult = Pick<PhaseRecord, 'status' | 'summary' | 'unverified' | 'progressed' | 'headSha'> & {
   outcome: PhaseOutcome;
@@ -136,9 +153,16 @@ export interface IMissionRepository {
   /** Throws ConflictAppException when the repository has a live mission or has used the name. */
   create(data: CreateMission): Promise<MissionRecord>;
   findById(id: string): Promise<MissionRecord | null>;
+  /** The plan text stored with the mission, or null for a mission that plans from a file. */
+  planText(missionId: string): Promise<string | null>;
+  /** Stores the base only while none is stored, and answers the one that is stored now. */
+  setPlanBase(missionId: string, sha: string): Promise<string>;
+  /** Only for a RUNNING mission whose branch is not ready yet; false when it changed nothing. */
+  markBranchReady(missionId: string, at: Date): Promise<boolean>;
   setApprovalRequestId(id: string, approvalRequestId: string): Promise<MissionRecord>;
   lockById(id: string): Promise<MissionRecord | null>;
-  list(projectId: string, page: IPageOption): Promise<IPageResult<MissionRecord>>;
+  /** Newest first; `filter.threadId` lists only the missions started from that thread. */
+  list(projectId: string, page: IPageOption, filter?: { threadId?: string }): Promise<IPageResult<MissionRecord>>;
   overviews(missionIds: readonly string[]): Promise<ReadonlyMap<string, MissionOverview>>;
   /**
    * What the engine has to look at, ordered by id, starting after `afterId`: the running missions, the paused ones

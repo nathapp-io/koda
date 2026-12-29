@@ -3,7 +3,7 @@ import type { MissionRecord, MissionState } from './domain/mission.domain';
 import { MissionStartCommand, type MissionStartInput } from './mission-start.command';
 
 const INPUT: MissionStartInput = {
-  missionId: 'm1', repository: 'acme/app', branch: 'mission/demo', planPath: 'docs/plan.md', model: 'provider/model',
+  missionId: 'm1', repository: 'acme/app', branch: 'mission/demo', planPath: 'docs/plan.md', planThread: null, model: 'provider/model',
   reviewModel: 'provider/reviewer',
   costCapUsd: '20.0000', maxPhases: 50, minutesPerPhase: 60, protectedPaths: ['.gitlab/**'],
   gatesRunOnRunnerHostOutsideSandbox: true, onePhaseCanOvershootCostCap: true, kodaMayMerge: false,
@@ -69,6 +69,23 @@ describe('MissionStartCommand', () => {
     expect(h.command.parse(older).kodaMayMerge).toBe(false);
     expect(h.command.parse({ ...INPUT, kodaMayMerge: true }).kodaMayMerge).toBe(true);
     expect(() => h.command.parse({ ...INPUT, kodaMayMerge: 'yes' })).toThrow('invalid fleet mission start input');
+  });
+
+  it('AC-13: reads a request without planThread as null', () => {
+    const h = harness();
+    const { planThread: _planThread, ...withoutPlanThread } = INPUT as unknown as Record<string, unknown>;
+    expect(h.command.parse(withoutPlanThread).planThread).toBeNull();
+  });
+
+  it('keeps the planThread of a request and refuses a malformed one', () => {
+    const h = harness();
+    const planThread = { threadId: 't1', version: 2, sha256: 'a'.repeat(64) };
+    expect(h.command.parse({ ...INPUT, planThread }).planThread).toEqual(planThread);
+    for (const bad of [
+      { ...planThread, threadId: '' }, { ...planThread, version: 0 }, { ...planThread, sha256: '' }, 'thread-1',
+    ]) {
+      expect(() => h.command.parse({ ...INPUT, planThread: bad })).toThrow('invalid fleet mission start input');
+    }
   });
 
   it('reads a request opened before review models as one with none', () => {
