@@ -34,6 +34,8 @@ const input = (over: Partial<HomeSnapshotInput> = {}): HomeSnapshotInput => ({
   failedJobsTotal: 0,
   blockedJobs: [],
   blockedJobsTotal: 0,
+  missions: [],
+  missionsTotal: 0,
   openTicketsByProject: new Map(),
   attentionJobsByProject: new Map(),
   activity: { ticketEvents: [], agentEvents: [], decisionEvents: [] },
@@ -53,6 +55,18 @@ describe('buildHomeView', () => {
     expect(v.needsYou.ticketsTotal).toBe(30);
     expect(v.needsYou.approvalsTotal).toBe(4);
     expect(v.needsYou.jobsTotal).toBe(5); // failed + blocked, not the listed length
+  });
+
+  it('AC-8: orders paused missions before running ones and newest first within each state', () => {
+    const mission = (id: string, state: 'PAUSED' | 'RUNNING', createdAt: Date): HomeSnapshotInput['missions'][number] => ({
+      id, projectId: 'p1', name: id, state, stopReason: null, stopDetail: null, openItems: 1, createdAt, project: { slug: 'web' },
+    });
+    const v = buildHomeView(input({
+      missions: [mission('run-late', 'RUNNING', daysAgo(0)), mission('pause-old', 'PAUSED', daysAgo(2)), mission('pause-new', 'PAUSED', daysAgo(1))],
+      missionsTotal: 3,
+    }));
+    expect(v.needsYou.missions.map((row) => row.id)).toEqual(['pause-new', 'pause-old', 'run-late']);
+    expect(v.needsYou.missionsTotal).toBe(3);
   });
 
   it('caps every list at the limits', () => {

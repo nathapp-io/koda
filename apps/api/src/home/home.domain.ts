@@ -1,5 +1,5 @@
 import type { PrismaHomeRepository } from './prisma-home.repository';
-import type { HomeApprovalScope, HomeCaller } from './home.types';
+import type { HomeApprovalScope, HomeCaller, HomeMissionRow } from './home.types';
 
 /** Read-model port of the home dashboard, so tests can fake the aggregation input. */
 export interface IHomeRepository {
@@ -14,6 +14,8 @@ export interface IHomeRepository {
   countBlockedJobs(jobIds: string[]): Promise<number>;
   countOpenTicketsByProject(projectIds: string[]): Promise<Map<string, number>>;
   countAttentionJobsByProject(projectIds: string[], since: Date, blockedJobIds: string[]): Promise<Map<string, number>>;
+  findMissionsNeedingYou(projectIds: string[], take: number): Promise<HomeMissionRow[]>;
+  countMissionsNeedingYou(projectIds: string[]): Promise<number>;
   findRecentActivity(projectIds: string[], takePerTable: number): ReturnType<PrismaHomeRepository['findRecentActivity']>;
 }
 

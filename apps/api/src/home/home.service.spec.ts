@@ -10,6 +10,7 @@ const scopes = { everywhere: false, global: [], projects: [] };
 const permissions = {
   approvalDecideScopes: vi.fn().mockResolvedValue(scopes),
   canHoldKey: vi.fn().mockResolvedValue(true),
+  effectiveKeys: vi.fn().mockResolvedValue(new Set<string>(['fleet.mission.read'])),
 } as unknown as PermissionService;
 const approvalScope = (id: string) => ({ visibility: { principal: { type: 'USER', id }, scopes } });
 
@@ -39,6 +40,8 @@ function fakeRepo(over: Partial<IHomeRepository> = {}): Mocked<IHomeRepository> 
     countBlockedJobs: vi.fn().mockResolvedValue(0),
     countOpenTicketsByProject: vi.fn().mockResolvedValue(new Map()),
     countAttentionJobsByProject: vi.fn().mockResolvedValue(new Map()),
+    findMissionsNeedingYou: vi.fn().mockResolvedValue([]),
+    countMissionsNeedingYou: vi.fn().mockResolvedValue(0),
     findRecentActivity: vi.fn().mockResolvedValue({ ticketEvents: [], agentEvents: [], decisionEvents: [] }),
     ...over,
   } as Mocked<IHomeRepository>;
@@ -77,13 +80,25 @@ describe('HomeService', () => {
       findFailedJobs: vi.fn().mockResolvedValue([job(), job({ id: 'j2' }), job({ id: 'j3' })]),
     });
     const canHoldKey = vi.fn().mockResolvedValue(true);
-    const service = new HomeService(repo, { approvalDecideScopes: vi.fn().mockResolvedValue(scopes), canHoldKey } as never);
+    const service = new HomeService(repo, { approvalDecideScopes: vi.fn().mockResolvedValue(scopes), canHoldKey, effectiveKeys: vi.fn().mockResolvedValue(new Set<string>(['fleet.mission.read'])) } as never);
 
     const view = await service.snapshot({ id: 'u1', globalAdmin: false }, NOW);
 
     expect(canHoldKey).toHaveBeenCalledTimes(1);
     expect(canHoldKey).toHaveBeenCalledWith({ type: 'USER', id: 'u1' }, 'fleet.job.dismiss', { projectId: 'p1' });
     expect(view.needsYou.jobs.map(({ canDismiss }) => canDismiss)).toEqual([true, true, true]);
+  });
+
+  it('AC-9: reads missions with no permitted project ids when the caller holds no mission-read permission', async () => {
+    const repo = fakeRepo();
+    const servicePermissions = {
+      approvalDecideScopes: vi.fn().mockResolvedValue(scopes),
+      canHoldKey: vi.fn().mockResolvedValue(true),
+      effectiveKeys: vi.fn().mockResolvedValue(new Set<string>()),
+    } as unknown as PermissionService;
+    await new HomeService(repo, servicePermissions).snapshot({ id: 'u1', globalAdmin: false }, NOW);
+    expect(repo.findMissionsNeedingYou).toHaveBeenCalledWith([], HOME_LIMITS.missions);
+    expect(repo.countMissionsNeedingYou).toHaveBeenCalledWith([]);
   });
 
   it('never issues a blocked-jobs read when nothing is pending', async () => {

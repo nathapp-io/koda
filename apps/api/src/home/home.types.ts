@@ -11,6 +11,7 @@ export const HOME_LIMITS = {
   tickets: 8,
   approvals: 8,
   jobs: 8,
+  missions: 8,
   activity: 10,
   /** Pending approvals read for the blocked-jobs lookup; the display list is capped at `approvals`. */
   pendingScan: 200,
@@ -80,6 +81,18 @@ export interface HomeJobRow {
   project: { slug: string };
 }
 
+export interface HomeMissionRow {
+  id: string;
+  projectId: string;
+  name: string;
+  state: 'RUNNING' | 'PAUSED';
+  stopReason: string | null;
+  stopDetail: string | null;
+  openItems: number;
+  createdAt: Date;
+  project: { slug: string };
+}
+
 export interface HomeActivityRow {
   id: string;
   projectId: string;
@@ -141,6 +154,18 @@ export interface HomeProjectView extends HomeProjectRow {
   attentionJobs: number;
 }
 
+export interface HomeMissionView {
+  id: string;
+  projectId: string;
+  projectSlug: string;
+  name: string;
+  state: 'RUNNING' | 'PAUSED';
+  /** Why koda paused it; both null for a mission that only has open items. */
+  reason: string | null;
+  detail: string | null;
+  openItems: number;
+}
+
 export interface HomeActivityView {
   id: string;
   eventType: HomeActivityRow['eventType'];
@@ -164,6 +189,8 @@ export interface HomeView {
     approvalsTotal: number;
     jobs: HomeJobView[];
     jobsTotal: number;
+    missions: HomeMissionView[];
+    missionsTotal: number;
   };
   projects: HomeProjectView[];
   activity: HomeActivityView[];
@@ -189,6 +216,8 @@ export interface HomeSnapshotInput {
   failedJobsTotal: number;
   blockedJobs: HomeJobRow[];
   blockedJobsTotal: number;
+  missions: HomeMissionRow[];
+  missionsTotal: number;
   openTicketsByProject: Map<string, number>;
   attentionJobsByProject: Map<string, number>;
   activity: {
@@ -263,6 +292,20 @@ export function buildHomeView(input: HomeSnapshotInput): HomeView {
     });
   }
 
+  const missions: HomeMissionView[] = [...input.missions]
+    .sort((a, b) => (a.state === b.state ? 0 : a.state === 'PAUSED' ? -1 : 1) || NEWEST_FIRST(a, b))
+    .slice(0, limits.missions)
+    .map((mission) => ({
+      id: mission.id,
+      projectId: mission.projectId,
+      projectSlug: mission.project.slug,
+      name: mission.name,
+      state: mission.state,
+      reason: mission.stopReason,
+      detail: mission.stopDetail,
+      openItems: mission.openItems,
+    }));
+
   const projects: HomeProjectView[] = input.projects
     .map((p) => ({
       ...p,
@@ -297,6 +340,8 @@ export function buildHomeView(input: HomeSnapshotInput): HomeView {
       approvalsTotal: input.approvalsTotal,
       jobs,
       jobsTotal: input.failedJobsTotal + input.blockedJobsTotal,
+      missions,
+      missionsTotal: input.missionsTotal,
     },
     projects,
     activity,

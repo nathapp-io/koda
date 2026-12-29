@@ -28,6 +28,8 @@ interface HomeSnapshot {
     approvalsTotal: number;
     jobs: Array<{ id: string; state: string; reason: string; pendingApprovals: number; threadTitle: string | null; canDismiss: boolean }>;
     jobsTotal: number;
+    missions: Array<{ id: string; projectId: string; projectSlug: string; name: string; state: 'RUNNING' | 'PAUSED'; reason: string | null; detail: string | null; openItems: number }>;
+    missionsTotal: number;
   };
   projects: Array<{ id: string; slug: string; openTickets: number; attentionJobs: number }>;
   activity: Array<{ eventType: string; projectSlug: string; action: string; actorName: string | null; ticketRef: string | null; ticketTitle: string | null; ticketDeleted: boolean }>;
