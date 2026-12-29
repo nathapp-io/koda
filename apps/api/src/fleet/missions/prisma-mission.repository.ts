@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { resolvePageOption, type IPageOption } from '@nathapp/nestjs-common';
 import { AbstractPrismaRepository, Paginate, PrismaService, type PrismaModelDelegate } from '@nathapp/nestjs-prisma';
 import { TRANSACTION_MANAGER, type IPageResult, type ITransactionManager } from '@nathapp/nestjs-data';
@@ -285,8 +286,15 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
     });
     return count > 0;
   }
-  async addItems(items: readonly NewMissionItem[]): Promise<void> {
-    await this.prisma.client.fleetMissionItem.createMany({ data: items.map((item) => ({ ...item })) });
+  async addItems(items: readonly NewMissionItem[]): Promise<MissionItem[]> {
+    if (items.length === 0) return [];
+    // The ids are given here so the stored rows answer in the order they were asked for, not in table order.
+    const ids = items.map(() => randomUUID());
+    const rows = await this.prisma.client.fleetMissionItem.createManyAndReturn({
+      data: items.map((item, index) => ({ id: ids[index], ...item })),
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.map((id) => this.toItem(byId.get(id) as FleetMissionItemRow));
   }
   async items(missionId: string): Promise<MissionItem[]> {
     const rows = await this.prisma.client.fleetMissionItem.findMany({ where: { missionId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });

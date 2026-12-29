@@ -215,7 +215,8 @@ export interface IMissionRepository {
   setSpent(id: string, spentUsd: string): Promise<void>;
   /** Changes the state only from one of `from`; false when the mission was in none of them. */
   setState(id: string, from: MissionState[], to: MissionState, stop?: MissionStop): Promise<boolean>;
-  addItems(items: readonly NewMissionItem[]): Promise<void>;
+  /** Stores the items and answers them with their ids, in the order they were given. */
+  addItems(items: readonly NewMissionItem[]): Promise<MissionItem[]>;
   /** Oldest first. */
   items(missionId: string): Promise<MissionItem[]>;
   /** The first answer stands; false when the item is not of this mission or already answered. */

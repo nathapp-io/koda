@@ -83,7 +83,11 @@ function harness(start: Partial<MissionRecord> = {}) {
       return true;
     },
     addItems: async (added: Omit<MissionItem, 'id' | 'answer' | 'answeredById' | 'deliveredPhase'>[]) => {
-      items = [...items, ...added.map((item, i) => ({ ...item, id: `i${items.length + i}`, answer: null, answeredById: null, deliveredPhase: null }))];
+      const stored = added.map((item, i): MissionItem => ({
+        ...item, id: `i${items.length + i}`, answer: null, answeredById: null, deliveredPhase: null,
+      }));
+      items = [...items, ...stored];
+      return stored.map((item) => ({ ...item }));
     },
     items: async () => items,
     undeliveredAnswers: async () => items.filter((item) => item.answer !== null && item.deliveredPhase === null),

@@ -62,11 +62,16 @@ describe('FleetMissionNoticeSubscriber', () => {
     const registry = { register: (type: string, handler: (p: unknown) => Promise<void>) => handlers.set(type, [...(handlers.get(type) ?? []), handler]) } as unknown as FanOutPublisher;
     const reader = { projectSlug: vi.fn().mockResolvedValue('sandbox'), approverOf: vi.fn().mockResolvedValue('u2') } as unknown as FleetNotificationReader;
     const writer = { deliver: vi.fn().mockResolvedValue(undefined) } as unknown as NotificationWriter;
-    const subscriber = new FleetMissionNoticeSubscriber(registry, reader, writer);
+    const tracker = { isClosed: vi.fn(async () => false) } as unknown as { isClosed: ReturnType<typeof vi.fn> };
+    const notifications = { resolveBySource: vi.fn(async () => 0) } as unknown as { resolveBySource: ReturnType<typeof vi.fn> };
+    const tx = { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
+    const subscriber = new FleetMissionNoticeSubscriber(
+      registry, reader, writer, tracker as never, notifications as never, tx as never,
+    );
     subscriber.onModuleInit();
     const handler = handlers.get(FLEET_MISSION_NOTICE)?.[0];
     if (!handler) throw new Error('mission notice handler was not registered');
-    return { subscriber, reader, writer, handler };
+    return { subscriber, reader, writer, tracker, notifications, tx, handler };
   };
   it('AC-9: delivers to creator and approver', async () => {
     const { handler, writer } = setup(); await handler(payload(notices[0]));
@@ -87,5 +92,21 @@ describe('FleetMissionNoticeSubscriber', () => {
   it('AC-13: skips a deleted project', async () => {
     const { handler, reader, writer } = setup(); (reader.projectSlug as ReturnType<typeof vi.fn>).mockResolvedValue(null);
     await handler(payload(notices[0])); expect(writer.deliver).not.toHaveBeenCalled();
+  });
+
+  it('US-003: resolves the delivered notification when the notice row is closed', async () => {
+    const { handler, tracker, notifications, tx } = setup();
+    tracker.isClosed.mockResolvedValue(true);
+    await handler(payload(notices[0]));
+    expect(tracker.isClosed).toHaveBeenCalledExactlyOnceWith('n1');
+    expect(notifications.resolveBySource).toHaveBeenCalledExactlyOnceWith('fleet_mission', ['n1'], expect.any(Date));
+    expect(tx.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('US-003: leaves the delivered notification as it is when the notice has no row', async () => {
+    const { handler, tracker, notifications } = setup();
+    await handler(payload(notices[0]));
+    expect(tracker.isClosed).toHaveBeenCalledExactlyOnceWith('n1');
+    expect(notifications.resolveBySource).not.toHaveBeenCalled();
   });
 });

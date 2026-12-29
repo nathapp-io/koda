@@ -11,6 +11,7 @@ import { FleetJobsModule } from '../jobs/fleet-jobs.module';
 import { FleetReposModule } from '../repos/fleet-repos.module';
 import { ThreadsModule } from '../threads/threads.module';
 import { OutboxModule } from '../../outbox/outbox.module';
+import { MissionNoticeStoreModule } from '../../notifications/fleet/mission-notice-store.module';
 import { MISSION_REPOSITORY } from './domain/mission.domain';
 import { MissionAdvanceService } from './mission-advance.service';
 import { MissionBranchService } from './mission-branch.service';
@@ -29,7 +30,7 @@ import { ProjectMissionsController } from './project-missions.controller';
 
 /** Missions (spec docs/superpowers/specs/2026-12-27-missions-design.md). `MissionTicker` advances them. */
 @Module({
-  imports: [ApprovalEngineModule, AuditLogModule, AuthRepositoryModule, FleetActivityModule, FleetJobsModule, FleetReposModule, GitBrokerModule, OutboxModule, PrismaModule, ProjectAccessModule, ThreadsModule],
+  imports: [ApprovalEngineModule, AuditLogModule, AuthRepositoryModule, FleetActivityModule, FleetJobsModule, FleetReposModule, GitBrokerModule, MissionNoticeStoreModule, OutboxModule, PrismaModule, ProjectAccessModule, ThreadsModule],
   controllers: [ProjectMissionsController],
   providers: [
     PrismaMissionRepository,

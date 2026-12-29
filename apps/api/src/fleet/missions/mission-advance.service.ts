@@ -14,7 +14,7 @@ import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { isTerminal } from '../jobs/job-state';
 import { SYSTEM_ACTOR } from '../jobs/job-transitions.service';
 import {
-  MISSION_REPOSITORY, type CheckpointFinding, type CheckpointRecord, type IMissionRepository, type MissionRecord,
+  MISSION_REPOSITORY, type CheckpointFinding, type CheckpointRecord, type IMissionRepository, type MissionItem, type MissionRecord,
   type MissionState, type MissionStop, type NewMissionItem, type OrphanedMissionJob, type PhaseRecord, type PhaseResult,
 } from './domain/mission.domain';
 import { nextStep } from './mission-rules';
@@ -382,7 +382,7 @@ export class MissionAdvanceService {
         await this.notices.record(mission, {
           kind: 'items', count: stored.length,
           text: agentLine(stored.map((item) => item.text).join(' '), ITEMS_TEXT_MAX_CHARS),
-        });
+        }, stored.map((item) => item.id));
       }
       if (stopsHere && gatesDetail !== null) {
         await this.end(mission, 'STOPPED', { reason: 'gates_unavailable', detail: gatesDetail });
@@ -392,7 +392,7 @@ export class MissionAdvanceService {
   }
 
   /** A question that is already open, from an earlier attempt for one, is not asked twice. Answers the items it stored. */
-  private async addNewItems(missionId: string, items: readonly NewMissionItem[]): Promise<NewMissionItem[]> {
+  private async addNewItems(missionId: string, items: readonly NewMissionItem[]): Promise<MissionItem[]> {
     if (items.length === 0) return [];
     const open = new Set((await this.missions.items(missionId))
       .filter((item) => item.kind === 'question' && item.answer === null)
@@ -403,8 +403,8 @@ export class MissionAdvanceService {
       open.add(item.text);
       return true;
     });
-    if (fresh.length > 0) await this.missions.addItems(fresh);
-    return fresh;
+    if (fresh.length === 0) return [];
+    return this.missions.addItems(fresh);
   }
 
   /** The mission under its lock, its spend brought up to what its jobs have cost by now (a late ingest raises one). */

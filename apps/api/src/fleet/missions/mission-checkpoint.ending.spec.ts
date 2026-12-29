@@ -81,7 +81,7 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
       record = { ...record, state: to, stopReason: stop?.reason ?? null, stopDetail: stop?.detail ?? null };
       return true;
     }),
-    addItems: async () => undefined,
+    addItems: async () => [],
     items: async () => [],
     undeliveredAnswers: async () => [],
     markDelivered: async () => undefined,

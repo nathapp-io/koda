@@ -23,6 +23,7 @@ import { TicketWatchController } from './ticket-watch.controller';
 import { TicketWatchService } from './ticket-watch.service';
 import { TicketWatchersRepository } from './ticket-watchers.repository';
 import { BudgetStoreModule } from '../fleet/budgets/budget-store.module';
+import { MissionNoticeStoreModule } from './fleet/mission-notice-store.module';
 import { FleetBudgetIncidentSubscriber } from './fleet/fleet-budget-incident.subscriber';
 import { FleetCiTargetAddedSubscriber } from './fleet/fleet-ci-target-added.subscriber';
 import { FleetHealthAlertSubscriber } from './fleet/fleet-health-alert.subscriber';
@@ -38,7 +39,7 @@ import { FleetNotificationReader } from './fleet/fleet-notification.reader';
  * only path that inserts rows. Controllers are added in Tasks A8-A9.
  */
 @Module({
-  imports: [OutboxModule, LiveModule, ProjectAccessModule, BudgetStoreModule, ApprovalEngineModule, AuthRepositoryModule],
+  imports: [OutboxModule, LiveModule, ProjectAccessModule, BudgetStoreModule, MissionNoticeStoreModule, ApprovalEngineModule, AuthRepositoryModule],
   controllers: [MeNotificationsController, TicketWatchController],
   providers: [
     MeNotificationsService,
