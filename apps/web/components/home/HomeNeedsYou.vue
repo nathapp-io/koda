@@ -209,8 +209,8 @@ function approvalLabel(a: HomeNeedsYou['approvals'][number]): string {
         <p v-if="missions.length === 0" class="px-6 pb-4 text-sm text-muted-foreground">{{ t('home.missions.empty') }}</p>
         <ul v-else class="divide-y divide-border">
           <li v-for="mission in missions" :key="mission.id">
-            <NuxtLink :to="`/${mission.projectSlug}/missions/${mission.id}`" class="flex items-center gap-2 px-6 py-2.5 text-sm hover:bg-accent/40">
-              <span class="min-w-0 flex-1 truncate font-medium">{{ mission.name }}</span>
+            <NuxtLink :to="`/${mission.projectSlug}/missions/${mission.id}`" class="flex flex-wrap items-center gap-x-2 gap-y-1 px-6 py-2.5 text-sm hover:bg-accent/40">
+              <span class="min-w-0 flex-auto truncate font-medium">{{ mission.name }}</span>
               <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ mission.projectSlug }}</span>
               <MissionChip :dot-class="missionStateDotClass(mission.state)" :label="missionStateLabel(mission.state)" />
               <span v-if="missionReason(mission)" class="min-w-0 truncate text-xs text-muted-foreground">{{ missionReason(mission) }}</span>

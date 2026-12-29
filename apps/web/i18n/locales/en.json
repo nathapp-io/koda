@@ -1709,7 +1709,7 @@
     "missions": {
       "title": "Missions",
       "empty": "No missions need your attention",
-      "openItems": "{count} open items"
+      "openItems": "Open items: {count}"
     },
     "jobs": {
       "title": "Attention jobs",
