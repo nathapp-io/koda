@@ -9,16 +9,48 @@ function mount(value = mission(), canSteer = true, result: unknown = {kind:'done
   const changeLimits = jest.fn(async () => typeof result === 'function' ? (result as () => Promise<unknown>)() : result)
   const refresh = jest.fn(async () => undefined)
   const locale = ref('en')
-  const mounted = mountSfc(webFile('components','fleet','missions','MissionLimits.vue'), { props:{ mission:value, slug:'web', canSteer, refresh }, globals:{ useI18n:()=>({t:(k:string,p?:Record<string,unknown>)=>p?`${k} ${Object.values(p).join(' ')}`:k,locale}), useAppToast:()=>({error:jest.fn()}), useFleetMissions:()=>({changeLimits}), useProjectMemberNames:()=>({nameOf:(id:string)=>id==='u1'?'Ada':null}) }, alias:{ '~/composables/useApi':{extractApiError:(e:unknown)=>e instanceof Error?e.message:'error'} }, components:{ NuxtLink:{props:['to'],template:'<a :href="to"><slot/></a>'} } })
+  const mounted = mountSfc(webFile('components','fleet','missions','MissionLimits.vue'), { props:{ mission:value, slug:'web', canSteer, refresh }, globals:{ useI18n:()=>({t:(k:string,p?:Record<string,unknown>)=>`${locale.value==='zh'?'zh:':''}${k}${p?` ${Object.values(p).join(' ')}`:''}`,locale}), useAppToast:()=>({error:jest.fn()}), useFleetMissions:()=>({changeLimits}), useProjectMemberNames:()=>({nameOf:(id:string)=>id==='u1'?'Ada':null}) }, alias:{ '~/composables/useApi':{extractApiError:(e:unknown)=>e instanceof Error?e.message:'error'} }, components:{ NuxtLink:{props:['to'],template:'<a :href="to"><slot/></a>'} } })
   return { mounted, changeLimits, refresh, locale }
 }
 const click = async (node: ReturnType<ReturnType<typeof mountSfc>['one']>) => { const fn=node?.props.onClick as (()=>unknown)|undefined; await fn?.(); for(let i=0;i<8;i++) await Promise.resolve() }
+const input = async (node: ReturnType<ReturnType<typeof mountSfc>['one']>, value: string) => { const fn=node?.props.onInput as ((event:unknown)=>unknown)|undefined; fn?.({target:{value}}); for(let i=0;i<6;i++) await Promise.resolve() }
+const submit = async (x: ReturnType<typeof mount>) => { const fn=x.mounted.one('form')?.props.onSubmit as ((event:unknown)=>unknown)|undefined; await fn?.({preventDefault:()=>undefined}); for(let i=0;i<10;i++) await Promise.resolve() }
 
 describe('MissionLimits', () => {
   test('AC-1/2 shows Change limits only for a permitted running or paused mission', () => {
     const yes=mount(); expect(yes.mounted.text()).toContain('fleet.missions.limits.change'); yes.mounted.unmount()
     const no=mount(mission(),false); expect(no.mounted.text()).not.toContain('fleet.missions.limits.change'); no.mounted.unmount()
     const stopped=mount(mission({state:'STOPPED'})); expect(stopped.mounted.text()).not.toContain('fleet.missions.limits.change'); stopped.mounted.unmount()
+  })
+  test('AC-4 selects approval wording for a raised budget and save for a lower budget', async () => {
+    const x=mount(); await click(x.mounted.one('button')); expect(x.mounted.text()).toContain('fleet.missions.limits.save')
+    await input(x.mounted.one('[data-testid="mission-budget"]'),'5'); expect(x.mounted.text()).toContain('fleet.missions.limits.save')
+    await input(x.mounted.one('[data-testid="mission-budget"]'),'20'); expect(x.mounted.text()).toContain('fleet.missions.limits.ask'); x.mounted.unmount()
+  })
+  test('AC-5 submits only a changed budget', async () => {
+    const x=mount(); await click(x.mounted.one('button')); await input(x.mounted.one('[data-testid="mission-budget"]'),'20'); await submit(x)
+    expect(x.changeLimits).toHaveBeenCalledWith('m1',{costCapUsd:20}); x.mounted.unmount()
+  })
+  test('AC-6 uses the opening snapshot when the mission refreshes during editing', async () => {
+    const x=mount(); await click(x.mounted.one('button')); x.mounted.setProps({mission:mission({costCapUsd:'20',spentUsd:'3'})}); await input(x.mounted.one('[data-testid="mission-build-model"]'),'other/model'); await submit(x)
+    expect(x.changeLimits).toHaveBeenCalledWith('m1',{model:'other/model'}); x.mounted.unmount()
+  })
+  test('AC-7 ignores a second submit while the first request is pending', async () => {
+    let resolve!: (value:unknown)=>void; const x=mount(mission(),true,()=>new Promise(r=>{resolve=r})); await click(x.mounted.one('button')); await input(x.mounted.one('[data-testid="mission-budget"]'),'20')
+    const first=submit(x); const second=submit(x); for(let i=0;i<16;i++) await Promise.resolve(); expect(x.changeLimits).toHaveBeenCalledTimes(1); resolve({kind:'done',value:{}}); await Promise.all([first,second]); x.mounted.unmount()
+  })
+  test('AC-8 keeps typed values after a refusal', async () => {
+    const x=mount(mission(),true,()=>Promise.reject(new Error('Refused by API'))); await click(x.mounted.one('button')); await input(x.mounted.one('[data-testid="mission-budget"]'),'12'); await submit(x)
+    expect(x.mounted.text()).toContain('Refused by API'); expect(x.mounted.one('[data-testid="mission-budget"]')?.props.value).toBe(12); x.mounted.unmount()
+  })
+  test('AC-9 shows the pending request link', async () => {
+    const x=mount(mission(),true,{kind:'pending',request:{id:'a2'}}); await click(x.mounted.one('button')); await input(x.mounted.one('[data-testid="mission-budget"]'),'20'); await submit(x)
+    expect(x.mounted.find('a').some(a=>a.props.href==='/web/approvals?id=a2')).toBe(true); x.mounted.unmount()
+  })
+  test('AC-15 revalidates visible errors with the current locale', async () => {
+    const x=mount(); await click(x.mounted.one('button')); await input(x.mounted.one('[data-testid="mission-budget"]'),'invalid'); await submit(x)
+    expect(x.mounted.text()).toContain('fleet.missions.limits.errors.costCapUsd'); x.locale.value='zh'; for(let i=0;i<8;i++) await Promise.resolve()
+    expect(x.mounted.text()).toContain('zh:fleet.missions.limits.errors.costCapUsd'); x.mounted.unmount()
   })
   test('AC-3 omits review model when the mission has none', async () => { const x=mount(); await click(x.mounted.one('button')); expect(x.mounted.find('[data-testid="mission-review-model"]')).toHaveLength(0); x.mounted.unmount() })
   test('AC-10 shows waiting changes and request link', () => { const x=mount(mission({changes:[change()]})); expect(x.mounted.text()).toContain('10'); expect(x.mounted.text()).toContain('20'); expect(x.mounted.find('a').some(a=>a.props.href==='/web/approvals?id=a1')).toBe(true); x.mounted.unmount() })
