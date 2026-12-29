@@ -36,6 +36,7 @@ const EXPECTED_REASON_IDS = [
   'fleet.pr-review-poll-stamp',
   'fleet.thread-pr-bookkeeping',
   'fleet.flow-bookkeeping',
+  'fleet.operator-check',
   'fleet.mission-bookkeeping',
   'fleet.review-event-bookkeeping',
   'assistant.tool-call-ledger',

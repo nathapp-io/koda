@@ -278,6 +278,7 @@ model Project {
   knowledgePatterns  KnowledgeProjectPatterns?
   roleBindings       RoleBinding[]
   mcpServers         ProjectMcpServer[]
+  operatorFindings   OperatorFinding[]
 
   @@index([deletedAt])
 }
@@ -2939,4 +2940,35 @@ model FleetMissionChange {
   mission FleetMission @relation(fields: [missionId], references: [id], onDelete: Cascade)
 
   @@index([missionId, createdAt])
+}
+
+/// Operator findings (US-002): one check's switch and last run. A check without a row is on and has
+/// never run; a check is one attention kind (`ATTENTION_KINDS`) and its id is the kind.
+model OperatorCheck {
+  id          String    @id
+  enabled     Boolean   @default(true)
+  lastRunAt   DateTime?
+  lastOutcome String? // ok | partial | failed
+}
+
+/// Operator findings (US-002): one attention item over time. `key` is the item's key, and at most one
+/// row per key is open — the partial unique index `OperatorFinding_open_key` holds it in the migration.
+/// `checkId` is not a foreign key: a check that never ran has no row to point at.
+model OperatorFinding {
+  id          String    @id @default(cuid())
+  checkId     String
+  key         String
+  severity    String // error | warning
+  projectId   String?
+  evidence    Json // the AttentionItem as the check last answered it
+  openedAt    DateTime
+  lastSeenAt  DateTime
+  closedAt    DateTime?
+  closeReason String? // cleared | check_off
+
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([checkId, closedAt])
+  @@index([closedAt])
+  @@index([projectId, closedAt])
 }
