@@ -11,6 +11,7 @@ import { ApiError } from '../../composables/useApi'
 import { toMissionStartBody } from '~/lib/mission-start'
 import type { MissionStartValues } from '~/lib/mission-start'
 import type { FleetRepo } from '~/lib/fleet-types'
+import zhJson from '../../i18n/locales/zh.json'
 
 /**
  * missions-from-web US-006: pages/[project]/missions/new.vue and its form
@@ -130,6 +131,7 @@ interface PageOver {
   start?: (body: Record<string, unknown>) => Promise<unknown>
   threadQuery?: { thread?: string; repo?: string }
   apiGet?: (path: string) => Promise<unknown>
+  useI18n?: () => { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean }
 }
 
 async function mountPage(over: PageOver = {}) {
@@ -172,7 +174,7 @@ async function mountPage(over: PageOver = {}) {
     globals: {
       useRoute: () => ({ params: { project: 'web' }, query: over.threadQuery ?? {} }),
       useApi: () => ({ $api: { get: (path: string) => over.apiGet ? over.apiGet(path) : Promise.reject(new Error('unexpected API read')) } }),
-      useI18n: () => enI18n(),
+      useI18n: () => over.useI18n?.() ?? enI18n(),
       useAppToast: () => toast,
       useProjectPermissions: () => projectPermissionsStub(over.permissions ?? ['fleet.mission.create']),
       useFleetMissions: () => ({ start, planFiles }),
@@ -378,6 +380,25 @@ const threadRead = async (path: string): Promise<unknown> => path.includes('spec
 })
 
 describe('project mission start page', () => {
+  test('US-005 AC-9: a refused name shows Chinese validation copy after switching locale', async () => {
+    const locale = ref<'en' | 'zh'>('en')
+    const i18n = () => ({
+      t: (key: string) => {
+        const bundle: Record<string, unknown> = locale.value === 'en' ? en : zhJson
+        return key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], bundle) as string ?? key
+      },
+      te: () => true,
+    })
+    const mounted = await mountPage({ useI18n: i18n })
+    typeInto(inputIn(mounted.app, 'name'), 'Not Valid')
+    await submitForm(mounted)
+    expect(errorOf(mounted.app, 'name')).toBe(copy('fleet.missions.start.errors.name'))
+
+    locale.value = 'zh'
+    await mounted.settle()
+    expect(errorOf(mounted.app, 'name')).toBe(zhJson.fleet.missions.start.errors.name)
+  })
+
   test('AC-2: a viewer without fleet.mission.create sees notAllowed and no form', async () => {
     const m = await mountPage({ permissions: [] })
     expect(m.app.text()).toContain(copy('fleet.missions.start.notAllowed'))
