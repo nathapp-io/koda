@@ -566,6 +566,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         </DialogContent>
       </Dialog>
       <FleetThreadsThreadStartFlow id="thread-start-flow" tabindex="-1" class="shrink-0" :slug="slug" :thread="controller.thread.value" />
+      <FleetThreadsThreadStartMission class="shrink-0" :slug="slug" :thread="controller.thread.value" />
       <!-- US-013: with a spec the auto-approve card lives in the panel's Flow pane; without one it stays here. -->
       <FleetThreadsThreadPreApprovalCard v-if="!specAvailable" class="shrink-0" :slug="slug" :thread="controller.thread.value" @changed="controller.reloadThread()" />
     </template>

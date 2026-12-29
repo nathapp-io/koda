@@ -30,6 +30,7 @@ const props = defineProps<{
   slug: string
   /** The project's GitHub repositories, already filtered by the page. */
   repos: FleetRepo[]
+  threadPlan?: { threadId: string; version: number; title: string; feature: string; content: string; repoId: string; repoName: string }
 }>()
 
 const { t } = useI18n()
@@ -38,9 +39,9 @@ const missions = useFleetMissions(props.slug)
 const choices = computed(() => repoChoices(props.repos))
 
 const { handleSubmit, values, errors, setFieldValue } = useForm({
-  validationSchema: toTypedSchema(buildMissionStartSchema(t, false)),
+  validationSchema: toTypedSchema(buildMissionStartSchema(t, props.threadPlan !== undefined)),
   initialValues: {
-    repoId: '', planPath: '', name: '', model: '', reviewModel: '',
+    repoId: props.threadPlan?.repoId ?? '', planPath: '', name: props.threadPlan ? suggestMissionName(props.threadPlan.feature) : '', model: '', reviewModel: '',
     costCapUsd: DEFAULT_BUDGET_USD, maxPhases: MISSION_MAX_PHASES.default,
     minutesPerPhase: MISSION_PHASE_MINUTES.default, protectedPaths: '',
   },
@@ -120,7 +121,7 @@ const plansMessage = computed(() => {
 const suggestedName = ref('')
 let nameEdited = false
 watch(() => values.planPath, (path) => {
-  if (nameEdited) return
+  if (props.threadPlan || nameEdited) return
   suggestedName.value = suggestMissionName(path ?? '')
   setFieldValue('name', suggestedName.value)
 })
@@ -154,7 +155,7 @@ const onSubmit = handleSubmit(async (formValues) => {
   refusal.value = ''
   pendingRequest.value = null
   try {
-    const result = await missions.start(toMissionStartBody(formValues as MissionStartValues, null))
+    const result = await missions.start(toMissionStartBody(formValues as MissionStartValues, props.threadPlan ? { threadId: props.threadPlan.threadId, version: props.threadPlan.version } : null))
     if (result.kind === 'pending') {
       pendingRequest.value = result.request
       return
@@ -178,6 +179,12 @@ const onSubmit = handleSubmit(async (formValues) => {
       {{ t('fleet.missions.start.noRepos') }}
     </p>
     <template v-else>
+      <div v-if="threadPlan" class="space-y-2 text-sm">
+        <p>{{ threadPlan.repoName }} · {{ t('fleet.missions.start.version', { version: threadPlan.version }) }}</p>
+        <details><summary>{{ t('fleet.missions.start.spec') }}</summary><pre class="whitespace-pre-wrap">{{ threadPlan.content }}</pre></details>
+        <p>{{ t('fleet.missions.start.versionNote') }}</p><p>{{ t('fleet.missions.start.noThreadCode') }}</p>
+      </div>
+      <template v-else>
       <FormField v-slot="{ componentField }" name="repoId">
         <FormItem>
           <FormLabel for="mission-repo">{{ t('fleet.missions.start.repo') }}</FormLabel>
@@ -251,6 +258,7 @@ const onSubmit = handleSubmit(async (formValues) => {
           <FormMessage id="mission-plan-error" />
         </FormItem>
       </FormField>
+      </template>
 
       <FormField v-slot="{ componentField }" name="name">
         <FormItem>
