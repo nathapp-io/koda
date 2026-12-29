@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findLocalPathsInText, findLocalPathViolations, formatLocalPathReport } from '../../../../../scripts/check-no-local-paths';
+import { findLocalPathsInText, findLocalPathViolations, formatLocalPathReport } from '../../../../../scripts/lib/local-paths';
 
 let root = '';
 afterEach(() => {
