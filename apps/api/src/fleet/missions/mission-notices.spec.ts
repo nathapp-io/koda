@@ -2,6 +2,7 @@ import type { OutboxEventInput, OutboxService } from '@nathapp/nestjs-outbox';
 import { FLEET_MISSION_NOTICE, parseMissionNoticePayload } from '../../notifications/fleet/fleet-notification-events';
 import type { TrackedNotice } from '../../notifications/fleet/mission-notice-tracker.service';
 import type { MissionRecord } from './domain/mission.domain';
+import { FLEET_MISSION_CHECKPOINT } from './mission-checkpoint-event';
 import { MissionNotices } from './mission-notices';
 
 const mission = (over: Partial<MissionRecord> = {}): MissionRecord => ({
@@ -121,5 +122,15 @@ describe('MissionNotices', () => {
     await expect(h.notices.closeOver('m1', new Date())).resolves.toBeUndefined();
 
     expect(h.tracker.closeOver).not.toHaveBeenCalled();
+  });
+
+  it('US-006: checkpointEnded records one fleet_mission_checkpoint named by the checkpoint', async () => {
+    const h = harness();
+    await h.notices.checkpointEnded(mission({ projectId: 'p9' }), 'cp7');
+    expect(h.events()).toHaveLength(1);
+    expect(h.events()[0].type).toBe(FLEET_MISSION_CHECKPOINT);
+    expect(h.events()[0].payload).toEqual({ checkpointId: 'cp7', missionId: 'm1', projectId: 'p9' });
+    expect(h.events()[0].metadata).toEqual({ projectId: 'p9', eventId: 'cp7' });
+    expect(h.tracker.open).not.toHaveBeenCalled();
   });
 });

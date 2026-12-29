@@ -16,6 +16,7 @@ import { MISSION_REPOSITORY } from './domain/mission.domain';
 import { MissionAdvanceService } from './mission-advance.service';
 import { MissionBranchService } from './mission-branch.service';
 import { MissionChangesService } from './mission-changes.service';
+import { MissionCheckpointCommentSubscriber } from './mission-checkpoint-comment.subscriber';
 import { MissionCheckpointService } from './mission-checkpoint.service';
 import { MissionExtendCommand } from './mission-extend.command';
 import { MissionMergeService } from './mission-merge.service';
@@ -44,6 +45,7 @@ import { ProjectMissionsController } from './project-missions.controller';
     MissionsService,
     MissionAdvanceService,
     MissionCheckpointService,
+    MissionCheckpointCommentSubscriber,
     MissionMergeService,
     MissionNotices,
     MissionTicker,

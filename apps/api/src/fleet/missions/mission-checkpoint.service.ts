@@ -530,6 +530,9 @@ export class MissionCheckpointService {
           reason: finish.mergeOutcome === 'blocked' ? finish.detail : null,
         });
       }
+      if (finish.outcome !== 'failed' && finish.detail !== NOTHING_TO_REVIEW && checkpoint.prNumber !== null) {
+        await this.notices.checkpointEnded(current, checkpoint.id);
+      }
       await this.activity.record({
         actorType: 'SYSTEM', actorId: 'mission', action: 'mission.checkpoint_finished', entityType: 'mission',
         entityId: current.id, projectId: current.projectId,

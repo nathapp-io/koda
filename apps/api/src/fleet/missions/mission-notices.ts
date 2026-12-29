@@ -6,6 +6,7 @@ import {
 } from '../../notifications/fleet/fleet-notification-events';
 import { MissionNoticeTracker, type TrackedNoticeKind } from '../../notifications/fleet/mission-notice-tracker.service';
 import { MISSION_REPOSITORY, type IMissionRepository, type MissionRecord } from './domain/mission.domain';
+import { FLEET_MISSION_CHECKPOINT, type MissionCheckpointPayload } from './mission-checkpoint-event';
 
 const trackedKind = (kind: MissionNotice['kind']): kind is TrackedNoticeKind =>
   kind === 'items' || kind === 'paused' || kind === 'budget';
@@ -50,6 +51,22 @@ export class MissionNotices {
       type: FLEET_MISSION_NOTICE,
       payload,
       metadata: { projectId: mission.projectId, eventId: noticeId },
+    });
+  }
+
+  /**
+   * missions-attention US-006: asks for the comment on the checkpoint's pull request. Runs in the transaction that
+   * ends the checkpoint (it opens none of its own); the checkpoint's id names the event, so a redelivery reads the
+   * same comment.
+   */
+  async checkpointEnded(mission: MissionRecord, checkpointId: string): Promise<void> {
+    const payload: MissionCheckpointPayload = {
+      checkpointId, missionId: mission.id, projectId: mission.projectId,
+    };
+    await this.outbox.record({
+      type: FLEET_MISSION_CHECKPOINT,
+      payload,
+      metadata: { projectId: mission.projectId, eventId: checkpointId },
     });
   }
 

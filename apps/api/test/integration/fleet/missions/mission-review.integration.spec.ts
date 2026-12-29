@@ -2,9 +2,12 @@ import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { PrismaClient } from '../../../../src/generated/prisma/client';
 import { GitHubAppClient } from '../../../../src/fleet/git-broker/github-app-client';
+import { MissionCheckpointCommentSubscriber } from '../../../../src/fleet/missions/mission-checkpoint-comment.subscriber';
+import { FLEET_MISSION_CHECKPOINT } from '../../../../src/fleet/missions/mission-checkpoint-event';
 import { MissionTicker } from '../../../../src/fleet/missions/mission.ticker';
 import { buildReviewTask } from '../../../../src/fleet/missions/review-task';
 import type { GateChange } from '../../../../src/fleet/missions/domain/mission.domain';
+import { FanOutPublisher } from '../../../../src/outbox/fan-out-publisher';
 import { fixtureDb } from '../../../helpers/action-context';
 import { FleetHttpWorld, seedFleetHttpWorld } from '../../../helpers/fleet-fixtures';
 import { bootHttpApp, data, resetThrottle } from '../../../helpers/http-app';
@@ -153,5 +156,30 @@ describeIntegration('mission review (PG)', () => {
     expect(jobs.map((job) => job.missionReviewKey)).toEqual([`${checkpoint.id}:1`, `${checkpoint.id}:2`]);
     expect(jobs[1]).toMatchObject({ command: 'AGENT', ref: HEAD, feature: 'mission-demo' });
     expect(await checkpointOf(checkpoint.id)).toMatchObject({ reviewAttempt: 2, reviewJobId: jobs[1].id, outcome: null });
+  });
+
+  it('US-006 AC-1: a tick that ends a checkpoint with a pull request as findings leaves one fleet_mission_checkpoint event', async () => {
+    const { mission, checkpoint } = await runningMission();
+    await db.fleetMissionCheckpoint.update({
+      where: { id: checkpoint.id }, data: { reviewed: true, ciState: null, reviewJobId: null },
+    });
+    const github = app.get(GitHubAppClient);
+    vi.spyOn(github, 'mintReviewToken').mockResolvedValue({ token: 'review', expiresAt: new Date() });
+    vi.spyOn(github, 'readCommitCi').mockResolvedValue({ state: 'red', failed: ['build'] });
+
+    await tick();
+
+    expect(await checkpointOf(checkpoint.id)).toMatchObject({ outcome: 'findings', ciState: 'red' });
+    const events = await db.outboxEvent.findMany({ where: { type: FLEET_MISSION_CHECKPOINT } });
+    expect(events).toHaveLength(1);
+    expect(events[0].eventId).toBe(checkpoint.id);
+    expect(JSON.parse(events[0].payload)).toEqual({
+      checkpointId: checkpoint.id, missionId: mission.id, projectId: world.projectId,
+    });
+  });
+
+  it('US-006 AC-4: the started application registers the handler of fleet_mission_checkpoint', async () => {
+    const subscriber = app.get(MissionCheckpointCommentSubscriber);
+    expect(app.get(FanOutPublisher).getHandlers(FLEET_MISSION_CHECKPOINT)).toContain(subscriber.handle);
   });
 });

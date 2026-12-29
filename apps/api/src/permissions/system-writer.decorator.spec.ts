@@ -50,6 +50,7 @@ import { ThreadIngestHook } from '../fleet/threads/ingest/thread-ingest.module';
 import { FanOutPublisher } from '../outbox/fan-out-publisher';
 import { FleetFlowPublishListener } from '../fleet/flows/fleet-flow-publish.listener';
 import { MissionTicker } from '../fleet/missions/mission.ticker';
+import { MissionCheckpointCommentSubscriber } from '../fleet/missions/mission-checkpoint-comment.subscriber';
 import { FleetFlowTicker } from '../fleet/flows/fleet-flow.ticker';
 import { FleetFlowStopTicketSubscriber } from '../fleet/flows/fleet-flow-stop-ticket.subscriber';
 import { TicketPrLinkRetrySubscriber } from '../tickets/ticket-pr-link-retry.subscriber';
@@ -115,6 +116,8 @@ const writers = new Map<Function, string>([
   [FleetFlowPublishListener, 'system.flow.respec'],
   [FleetFlowTicker, 'system.flow.advance'],
   [MissionTicker, 'system.mission.advance'],
+  // missions-attention US-006: the handler that posts a checkpoint's comment on the mission's pull request.
+  [MissionCheckpointCommentSubscriber, 'system.mission.advance'],
   [FleetFlowStopTicketSubscriber, 'system.flow.ticket'],
   // Review B2: the durable retry of a classic auto-PR link write after the forge PR exists.
   [TicketPrLinkRetrySubscriber, 'system.ticket-link.pr-refresh'],
@@ -152,7 +155,7 @@ describe('@SystemWriter', () => {
   it('AC-4: reads the complete class-to-key declaration map', () => {
     const actual = new Map([...writers].map(([writer]) => [writer.name, reflector.get<string>(SYSTEM_WRITER_METADATA, writer)]));
     const expected = new Map([...writers].map(([writer, key]) => [writer.name, key]));
-    expect(writers).toHaveLength(56);
+    expect(writers).toHaveLength(57);
     expect(actual).toEqual(expected);
   });
 
