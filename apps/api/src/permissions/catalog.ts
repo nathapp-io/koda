@@ -275,6 +275,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // nobody is asked unless an approval policy says so, and the gate never asks a person about their
   // own write.
   'fleet.operator.check.update': 'global',
+  // operator-findings US-008: nightly removal of closed findings, actor id `operator`.
+  'system.operator.retention': 'any',
   // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,
   // `update` the gated write an approval policy may hold back.
   'instance.security.read': 'global',

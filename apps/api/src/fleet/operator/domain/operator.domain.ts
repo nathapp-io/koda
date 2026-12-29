@@ -80,6 +80,8 @@ export interface IOperatorRepository {
   saveSeen(id: AttentionKind, items: readonly AttentionItem[], now: Date): Promise<void>;
   /** Closes those of the ids that are still open and answers how many. */
   close(ids: readonly string[], now: Date, reason: CloseReason): Promise<number>;
+  /** Permanently removes findings closed strictly before the supplied cutoff. */
+  purgeClosed(before: Date): Promise<number>;
   /** US-004: how many findings of each check are open; a check with none has no entry. */
   countOpenFindings(): Promise<Map<string, number>>;
   /** US-004: the projects that have a stored finding, by slug; a deleted project is left out. */

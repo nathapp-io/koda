@@ -235,6 +235,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.operator.read': 'global',
   // operator-findings US-005: switching one check on or off.
   'fleet.operator.check.update': 'global',
+  // operator-findings US-008: nightly removal of closed findings.
+  'system.operator.retention': 'any',
   // account-2fa US-007: the instance-wide security setting's read and write.
   'instance.security.read': 'global',
   'instance.security.update': 'global',

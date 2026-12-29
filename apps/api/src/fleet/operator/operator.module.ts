@@ -7,6 +7,7 @@ import { OPERATOR_REPOSITORY } from './domain/operator.domain';
 import { FleetOperatorController } from './fleet-operator.controller';
 import { OperatorRouteCommands } from './operator-route.commands';
 import { OperatorService } from './operator.service';
+import { OperatorRetentionProcessor } from './operator-retention.processor';
 import { OperatorTicker } from './operator.ticker';
 import { PrismaOperatorRepository } from './prisma-operator.repository';
 
@@ -27,6 +28,7 @@ import { PrismaOperatorRepository } from './prisma-operator.repository';
     OperatorRouteCommands,
     OperatorService,
     OperatorTicker,
+    OperatorRetentionProcessor,
   ],
   exports: [OperatorTicker, OperatorService],
 })

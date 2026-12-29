@@ -299,6 +299,7 @@
     "system.operator.check": ["non-role-key","non-role-key"],
     "fleet.operator.read": ["granted","granted"],
     "fleet.operator.check.update": ["granted","granted"],
+    "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["granted","granted"],
     "instance.security.update": ["granted","granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -603,6 +604,7 @@
     "system.operator.check": ["non-role-key","non-role-key"],
     "fleet.operator.read": ["granted","granted"],
     "fleet.operator.check.update": ["granted","granted"],
+    "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["granted","granted"],
     "instance.security.update": ["granted","granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -907,6 +909,7 @@
     "system.operator.check": ["non-role-key","non-role-key"],
     "fleet.operator.read": ["not-granted","not-granted"],
     "fleet.operator.check.update": ["not-granted","not-granted"],
+    "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -1211,6 +1214,7 @@
     "system.operator.check": ["non-role-key","non-role-key"],
     "fleet.operator.read": ["not-granted","not-granted"],
     "fleet.operator.check.update": ["not-granted","not-granted"],
+    "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -1515,6 +1519,7 @@
     "system.operator.check": ["non-role-key","non-role-key"],
     "fleet.operator.read": ["not-granted","not-granted"],
     "fleet.operator.check.update": ["not-granted","not-granted"],
+    "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -1819,6 +1824,7 @@
     "system.operator.check": ["non-role-key","non-role-key"],
     "fleet.operator.read": ["not-granted","not-granted"],
     "fleet.operator.check.update": ["not-granted","not-granted"],
+    "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -2123,6 +2129,7 @@
     "system.operator.check": ["non-role-key","non-role-key"],
     "fleet.operator.read": ["not-granted","not-granted"],
     "fleet.operator.check.update": ["not-granted","not-granted"],
+    "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -2427,6 +2434,7 @@
     "system.operator.check": ["non-role-key","non-role-key"],
     "fleet.operator.read": ["not-granted","not-granted"],
     "fleet.operator.check.update": ["not-granted","not-granted"],
+    "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -2731,6 +2739,7 @@
     "system.operator.check": ["non-role-key","non-role-key"],
     "fleet.operator.read": ["not-granted","not-granted"],
     "fleet.operator.check.update": ["not-granted","not-granted"],
+    "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -3035,6 +3044,7 @@
     "system.operator.check": ["non-role-key","non-role-key"],
     "fleet.operator.read": ["not-granted","not-granted"],
     "fleet.operator.check.update": ["not-granted","not-granted"],
+    "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -3339,6 +3349,7 @@
     "system.operator.check": ["non-role-key","non-role-key"],
     "fleet.operator.read": ["not-granted","not-granted"],
     "fleet.operator.check.update": ["not-granted","not-granted"],
+    "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]

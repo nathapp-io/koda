@@ -152,6 +152,11 @@ export class PrismaOperatorRepository implements IOperatorRepository {
     return rows.length;
   }
 
+  async purgeClosed(before: Date): Promise<number> {
+    const result = await this.db.operatorFinding.deleteMany({ where: { closedAt: { lt: before } } });
+    return result.count;
+  }
+
   /**
    * US-004: the open findings of every check, counted by the database. The left join is why this is
    * raw SQL: a finding of a soft-deleted project is in no count, while a finding without a project (a
