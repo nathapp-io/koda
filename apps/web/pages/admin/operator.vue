@@ -9,6 +9,10 @@ definePageMeta({ layout: 'default' })
  * US-006: what koda's own checks found, across every project (global admins; others see the 403 note).
  * US-007 adds the Checks section: switching a check off asks first, because it closes that check's
  * open findings; the write is approval-gated, so it can answer a pending approval instead of a check.
+ *
+ * Both sections wait for the overview's `generatedAt`: ages are measured from the server's time, and
+ * until that reference arrives — or when the overview fails — the browser's clock is never used in its
+ * place, so no finding or check renders an age at all (B2).
  */
 const { t } = useI18n()
 const toast = useAppToast()
@@ -100,7 +104,7 @@ onBeforeUnmount(stop)
         </div>
 
         <FleetOperatorFindingList
-          v-if="findings !== null"
+          v-if="findings !== null && now !== null"
           :findings="findings.records"
           :state="findingState"
           :now="now"
@@ -115,7 +119,7 @@ onBeforeUnmount(stop)
       <section class="space-y-3" data-testid="fleet-operator-checks">
         <h2 class="text-sm font-semibold">{{ t('fleet.operator.checks.title') }}</h2>
         <FleetOperatorCheckList
-          v-if="data !== null"
+          v-if="data !== null && now !== null"
           :checks="checks"
           :now="now"
           :disabled="!canUpdateChecks"

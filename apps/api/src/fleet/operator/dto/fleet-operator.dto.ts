@@ -81,3 +81,13 @@ export class OperatorFindingDto {
     });
   }
 }
+
+/** `GET /fleet/operator/findings`: a page of findings, the six fields `toPageResult` sends. */
+export class OperatorFindingPageDto {
+  @ApiProperty({ type: () => [OperatorFindingDto] }) declare records: OperatorFindingDto[];
+  @ApiProperty() declare total: number;
+  @ApiProperty() declare current: number;
+  @ApiProperty() declare size: number;
+  @ApiProperty() declare hasNext: boolean;
+  @ApiProperty() declare hasPrev: boolean;
+}

@@ -22929,7 +22929,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Page of OperatorFindingDto"
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorFindingPageDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "state is neither open nor closed"
@@ -41077,6 +41084,105 @@
           "generatedAt",
           "checks",
           "projects"
+        ]
+      },
+      "OperatorFindingDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "checkId": {
+            "enum": [
+              "job_silent",
+              "job_waiting_approval",
+              "job_unplaceable",
+              "runner_unhealthy",
+              "secret_store_unavailable",
+              "ci_sync_failed"
+            ],
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning"
+            ],
+            "type": "string"
+          },
+          "openedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "closeReason": {
+            "nullable": true,
+            "enum": [
+              "cleared",
+              "check_off"
+            ],
+            "type": "string"
+          },
+          "item": {
+            "description": "The attention item as the check last answered it; its projectSlug is the project's slug of today",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttentionItemDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "checkId",
+          "severity",
+          "openedAt",
+          "lastSeenAt",
+          "closedAt",
+          "closeReason",
+          "item"
+        ]
+      },
+      "OperatorFindingPageDto": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorFindingDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "current": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrev": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "records",
+          "total",
+          "current",
+          "size",
+          "hasNext",
+          "hasPrev"
         ]
       },
       "UpdateOperatorCheckDto": {

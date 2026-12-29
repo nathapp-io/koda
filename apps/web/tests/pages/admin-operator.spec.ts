@@ -316,4 +316,37 @@ describe('admin operator page (US-006)', () => {
       spy.mockRestore()
     }
   })
+
+  test('B2: findings that arrive before the initial overview render no row until the overview brings generatedAt', async () => {
+    const pending: Array<(value: unknown) => void> = []
+    const get = apiGet(() => pageOf([runnerFinding]), () => new Promise((resolve: (value: unknown) => void) => { pending.push(resolve) }))
+    const p = mountPage(get)
+    await p.settle()
+    expect(p.findingsCalls()).toHaveLength(1)
+    // The findings answer is in, but there is still no `generatedAt`: nothing is measured on the browser's clock.
+    expect(p.byId('fleet-operator-finding')).toHaveLength(0)
+    expect(p.byId('fleet-operator-findings-list')).toHaveLength(0)
+
+    pending[0](overview)
+    await p.settle()
+    const rows = p.byId('fleet-operator-finding')
+    expect(rows).toHaveLength(1)
+    expect(p.app.textOf(rows[0])).toContain('opened 12m ago')
+    p.app.unmount()
+  })
+
+  test('B2: when the initial overview fails, findings never render on the browser clock', async () => {
+    const spy = jest.spyOn(Date, 'now').mockImplementation(() => Date.parse(GENERATED_AT) + 3_600_000)
+    try {
+      const p = mountPage(apiGet(() => pageOf([runnerFinding]), () => { throw new ApiError(50000, 'bad gateway') }))
+      await p.settle()
+      expect(p.findingsCalls()).toHaveLength(1)
+      // Without a `generatedAt` there is no server time reference, so no row can carry an age.
+      expect(p.byId('fleet-operator-finding')).toHaveLength(0)
+      expect(p.app.textOf(p.byId('fleet-operator-stale')[0])).toBe('Could not refresh. Showing the last data.')
+      p.app.unmount()
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })

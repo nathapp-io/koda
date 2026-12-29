@@ -9,7 +9,7 @@ import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { AttentionItemDto, AttentionReasonDto, RunnerConditionDto } from '../dashboard/dto/fleet-dashboard.dto';
 import { isOperatorCheckId } from './domain/operator.domain';
-import { OperatorCheckDto, OperatorFindingDto, OperatorOverviewDto } from './dto/fleet-operator.dto';
+import { OperatorCheckDto, OperatorFindingPageDto, OperatorOverviewDto } from './dto/fleet-operator.dto';
 import { ListFindingsQuery } from './dto/list-findings.query';
 import { UpdateOperatorCheckDto } from './dto/update-operator-check.dto';
 import { OPERATOR_ROUTE_VARIANTS } from './operator-route.commands';
@@ -46,7 +46,7 @@ export class FleetOperatorController {
   @UseGuards(RequiresGuard)
   @Requires('fleet.operator.read')
   @ApiOperation({ summary: 'A page of findings, the open ones by default (fleet.operator.read, global)' })
-  @ApiResponse({ status: 200, description: 'Page of OperatorFindingDto' })
+  @ApiResponse({ status: 200, type: OperatorFindingPageDto })
   @ApiResponse({ status: 400, description: 'state is neither open nor closed' })
   @ApiResponse({ status: 403, description: 'fleet.operator.read is missing globally' })
   async findings(@Query() rawQuery: ListFindingsQuery) {

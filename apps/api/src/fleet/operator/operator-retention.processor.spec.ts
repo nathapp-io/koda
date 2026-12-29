@@ -11,7 +11,7 @@ function setup() {
     const result = await work();
     for (const entry of entries(result)) await audit.record(entry);
     return result;
-  }), record: vi.fn(async () => undefined) };
+  }), record: vi.fn(async (_entry: AuditRecordInput) => undefined) };
   const processor = new OperatorRetentionProcessor(repo as never, audit as never);
   return { processor, repo, audit };
 }

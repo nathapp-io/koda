@@ -58,9 +58,13 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
   /** A failed read keeps the last data and says so; a forbidden one replaces the page with the note. */
   const stale = computed(() => !forbidden.value && (overviewFailed.value || findingsFailed.value))
 
-  /** D416: server time now — the browser clock is never compared with the server's, only elapsed time is. */
-  const now = computed(() =>
-    data.value ? serverNow(data.value.generatedAt, receivedAt.value, clientNow.value) : new Date(clientNow.value))
+  /**
+   * D416: server time now — the browser clock is never compared with the server's, only elapsed time is.
+   * `null` until an overview has answered: before that there is no `generatedAt` to measure an age from,
+   * and standing the browser's wall clock in for the server's would show every age wrong (B2).
+   */
+  const now = computed<Date | null>(() =>
+    data.value ? serverNow(data.value.generatedAt, receivedAt.value, clientNow.value) : null)
 
   function fail(err: unknown): void {
     if (isForbidden(err)) {
