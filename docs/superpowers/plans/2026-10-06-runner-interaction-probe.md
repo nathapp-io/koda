@@ -67,7 +67,7 @@
 
 - [ ] **Step 1: Baseline**
 
-Run: `git -C /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda status -sb` — expect `## fix/207-interaction-probe` and a clean tree.
+Run: `git -C /Users/user/workspace/subrina-coder/projects/koda/repos/koda status -sb` — expect `## fix/207-interaction-probe` and a clean tree.
 Run: `cd apps/api && bun run test -- src/fleet/common/capabilities.spec.ts` — expect PASS.
 
 - [ ] **Step 2: Write the failing tests**

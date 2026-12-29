@@ -106,7 +106,7 @@ and this plan as its first commits. Work on it; do not cut a new one.
 - [ ] **Step 1: Check out the branch and bring it up to date with main**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git fetch origin
 git switch feat/fleet-s3-1-credential-board
 git rebase origin/main
@@ -987,7 +987,7 @@ Expected: 3 passing.
 Run:
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && bun run generate
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && bun run generate
 cd apps/api && bunx jest src/fleet/fleet-openapi.contract.spec.ts && bun run lint && bun run type-check
 ```
 
@@ -1844,7 +1844,7 @@ git commit -m "test(web): credential board e2e (S3 §8)"
 - [ ] **Step 1: Full gates** (all must pass; fix and amend into the owning task's commit if anything fails)
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 bun run generate && git status --short openapi.json apps/cli/src/generated   # expect no diff (A5 committed it)
 cd apps/api && bun run lint && bun run type-check && bun run test && bun run test:db:up && KODA_DB_TESTS=1 bun run test:scoped test/integration/fleet/fleet-credential-board-api.integration.spec.ts test/integration/fleet/fleet-dashboard-api.integration.spec.ts
 cd ../web && bun run lint && bun run type-check && bun run test
@@ -1863,7 +1863,7 @@ Expected: every command exits 0. Check `bun run test:scoped` accepts multiple pa
   under `fleet.credentials.state` and its pin in `tests/i18n/fleet-locale-parity.spec.ts`.
 ```
 
-then regenerate the agent files: `cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && nax generate --all-packages`
+then regenerate the agent files: `cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && nax generate --all-packages`
 and commit both (`docs: web context for the credential board`).
 
 - [ ] **Step 3: Push and open the PR** (only with the user's go-ahead to push)
@@ -1889,7 +1889,7 @@ BODY
 ## Part B1 — PR 2 (1/2): Contract and API
 
 Implements spec §1, §2, §3 (server side), §4.1-§4.3 and the API halves of §6 "Other fleet surfaces". Part B2 adds the runner
-and opens PR 2. All commands run from the repo root `/Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda`
+and opens PR 2. All commands run from the repo root `/Users/user/workspace/subrina-coder/projects/koda/repos/koda`
 unless a `cd` is shown. Integration tests need the compose Postgres: `cd apps/api && bun run test:db:up` once per session.
 
 **Two facts every B1 task relies on (verified on main `a61c11aa`):**
@@ -8360,7 +8360,7 @@ Tests: `apps/web/tests/lib/nax-config.spec.ts`, `tests/lib/nax-config-diff.spec.
 - [ ] **Step 1: Confirm PR 2 is merged and the API surface exists**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git fetch origin && git switch main && git pull --ff-only
 grep -n "nax-files\|config-edits\|drift-checks" openapi.json | head
 grep -n "isAllowedNaxPath\|CONFIG_JOB_KINDS" packages/fleet-protocol/src/index.ts packages/fleet-protocol/src/*.ts | head
@@ -8594,7 +8594,7 @@ In `apps/web/package.json` `dependencies`, add `"@nathapp/fleet-protocol": "work
 `@nuxtjs/color-mode`). Then:
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && bun install
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && bun install
 ```
 
 Expected: `bun.lock` gains the workspace link for `apps/web`; nothing else changes.
@@ -10819,7 +10819,7 @@ Config edits from the CLI are out of scope (spec §7).
 - [ ] **Step 1: Regenerate the client and confirm the function names**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && bun run generate
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && bun run generate
 grep -n "NaxFiles\|DriftCheck\|SubmitDrift" apps/cli/src/generated/sdk.gen.ts | head
 git status --short apps/cli/src/generated openapi.json
 ```
@@ -11512,7 +11512,7 @@ git commit -m "test(web): E2E for the repo config page, conflict reopen, drift r
 - [ ] **Step 1: Run every gate from the repo root**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 bun run lint && bun run type-check && bun run test
 bun run generate && git diff --exit-code openapi.json apps/cli/src/generated
 ```
@@ -11567,7 +11567,7 @@ new §9.x) and memory.
 - [ ] **Step 1: Build and deploy the merged main**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && git switch main && git pull --ff-only
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && git switch main && git pull --ff-only
 MAIN=$(git rev-parse --short=8 HEAD)
 ~/koda-wk/scripts/build-images.sh "$MAIN"     # pins KODA_IMAGE_TAG in ~/koda-wk/.env
 ~/koda-wk/deploy.sh                           # backup -> migrate (PR 2's fleet_config_jobs) -> up -> proxy restart -> health

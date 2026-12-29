@@ -87,7 +87,7 @@ Existing-page gaps:
 ### Docs drift
 
 - README ~2 months stale: shows `packages/cli` (actual: `apps/cli`), marks CLI/Web/Docker/RAG/webhooks phases "🔄 Upcoming" though all shipped, says "CONTRIBUTING.md (coming soon)" though it exists.
-- `docs/architecture.md` leaks a `/home/williamkhoo/...` absolute path (~L104).
+- `docs/architecture.md` leaks a `/home/user/...` absolute path (~L104).
 - `docs/20260620-prisma-data-layer-violations.md` fully stale (all fixed) — archive.
 - Only one ADR (`ADR-001`) despite many major features; decisions scattered across `docs/specs/`.
 - Swagger is dev-only and no hosted API docs; **no end-to-end agent-integration guide** despite that being the core pitch.

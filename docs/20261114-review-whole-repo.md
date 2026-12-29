@@ -627,7 +627,7 @@ Design sources: `docs/specs/SPEC-000..005-memory-*`, `docs/adr/ADR-001`, `docs/s
 
 ## Review D: runner, fleet-protocol, CLI, web, CI/deploy (koda main @ b98893e4, 2026-11-14)
 
-Read-only static review. Base: 61052931 (prior Review D and E in `docs/20261101-review-whole-repo.md`). No tests or builds were run. Evidence is file:line at HEAD b98893e4. Prod plan read: `/Users/williamkhoo/workspace/subrina-coder/projects/koda/koda-prod-deployment-options-2026-11-14.md`.
+Read-only static review. Base: 61052931 (prior Review D and E in `docs/20261101-review-whole-repo.md`). No tests or builds were run. Evidence is file:line at HEAD b98893e4. Prod plan read: `/Users/user/workspace/subrina-coder/projects/koda/koda-prod-deployment-options-2026-11-14.md`.
 
 ### 1. Summary
 

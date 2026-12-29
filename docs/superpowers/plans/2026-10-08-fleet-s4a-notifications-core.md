@@ -279,7 +279,7 @@ That branch becomes PR 1.
 - [ ] **Step 1: Rename the branch and bring it up to date**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git fetch origin
 git switch docs/fleet-s4a-spec
 git branch -m feat/fleet-s4a-1-notifications-core
@@ -3906,7 +3906,7 @@ describe('notifications OpenAPI contract (S4a §3)', () => {
 - [ ] **Step 2: Regenerate and run the contract spec**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && bun run generate
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && bun run generate
 cd apps/api && bunx jest src/notifications/notifications-openapi.contract.spec.ts
 grep -c "meNotificationsControllerList\|ticketWatchControllerWatch" ../cli/src/generated/sdk.gen.ts
 ```
@@ -4222,7 +4222,7 @@ git commit -m "feat(cli): koda notifications and koda ticket watch|unwatch (S4a 
 - [ ] **Step 1: Full gates** (all must pass; fix in the owning task's files with a `fix(notifications): ...` commit)
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 bun run generate && git status --short openapi.json apps/cli/src/generated   # expect no diff (A11 committed it)
 cd apps/api && bun run lint && bun run type-check && bun run test
 bun run test:db:up
@@ -4253,7 +4253,7 @@ Expected: every command exits 0. `bun run test:scoped` accepts a directory (see 
 then regenerate the agent files and commit both:
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && nax generate --all-packages
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && nax generate --all-packages
 git add .nax/mono/apps/api/context.md AGENTS.md CLAUDE.md GEMINI.md codex.md apps/api
 git commit -m "docs: api context for notifications (S4a)"
 ```
@@ -4355,7 +4355,7 @@ Docs:
 - [ ] **Step 1: Branch from the merged main**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git fetch origin
 git switch main && git merge --ff-only origin/main
 git log --oneline -1   # expect the PR 1 squash commit "feat(fleet): S4a PR 1 ..."
@@ -6689,7 +6689,7 @@ git commit -m "test(web): e2e for live notification bell and inbox (S4a §8)"
 - [ ] **Step 5: Full gates** (all must pass; fix and amend into the owning task's commit if anything fails)
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 cd apps/web && bun run lint && bun run type-check && bun run test
 E2E_WEB_MODE=build bunx turbo run build --filter=@nathapp/koda-web && E2E_WEB_MODE=build bunx playwright test
 ```
@@ -6714,7 +6714,7 @@ spec uses.
 then regenerate the agent files and commit:
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 nax generate --all-packages
 git add .nax/mono/apps/web/context.md && git add -u   # -u picks up every regenerated agent file
 git status --short   # expect only context.md and generated agent files
@@ -6798,7 +6798,7 @@ Web (`apps/web`):
 - [ ] **Step 1: Branch from the merged main**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git fetch origin
 git switch main && git merge --ff-only origin/main
 git switch -c feat/fleet-s4a-3-mentions
@@ -8048,7 +8048,7 @@ git commit -m "feat(web): @mention member picker and chips in comments and descr
 - [ ] **Step 1: Full gates** (all must pass; fix and amend into the owning task's commit if anything fails)
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 bun run generate && git status --short openapi.json apps/cli/src/generated   # expect no diff (no contract change)
 cd apps/api && bun run lint && bun run type-check && bun run test
 bun run test:db:up && KODA_DB_TESTS=1 bun run test:scoped test/integration/notifications/mentions.integration.spec.ts
@@ -8200,7 +8200,7 @@ Docs: `.nax/mono/apps/api/context.md`, design doc §9.x (D10).
 - [ ] **Step 1: Branch from the merged main**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git switch main && git pull --ff-only
 git log --oneline -1 -- apps/api/src/notifications/notification-writer.ts   # expect PR 1's commit: Part A is on main
 git switch -c feat/fleet-s4a-4-fleet-producers
@@ -10593,7 +10593,7 @@ git commit -m "test(web): pin fleet notification kinds to their web copy (S4a Pa
 - [ ] **Step 1: Full gates** (all must pass; fix and amend into the owning task's commit if anything fails)
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 bun run generate && git status --short openapi.json apps/cli/src/generated   # expect no diff: Part D adds no route
 cd apps/api && bun run lint && bun run type-check && bun run test && bun run test:db:up && bun run test:scoped \
   test/integration/notifications test/integration/outbox test/integration/fleet/fleet-budget-evaluator.integration.spec.ts \
@@ -10658,7 +10658,7 @@ new §9.x) and memory.
 - [ ] **Step 1: Build and deploy the merged main**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && git switch main && git pull --ff-only
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && git switch main && git pull --ff-only
 MAIN=$(git rev-parse --short=8 HEAD)
 ~/koda-wk/scripts/build-images.sh "$MAIN"     # pins KODA_IMAGE_TAG in ~/koda-wk/.env
 ~/koda-wk/deploy.sh                           # backup -> migrate (fleet_health_alerts, plus Part A-C migrations if not yet deployed) -> up -> proxy restart -> health

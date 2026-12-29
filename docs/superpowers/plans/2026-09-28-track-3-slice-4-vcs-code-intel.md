@@ -70,7 +70,7 @@ The five inputs the spec implies but its test list does not name, most likely to
 - [ ] **Step 1: Confirm the branch and base**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 git status -sb
 git log --oneline -1 main
 git merge-base HEAD main
@@ -89,7 +89,7 @@ Expected: the container reports healthy on port 5433.
 - [ ] **Step 3: Record the baseline**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && bun run test 2>&1 | tail -15
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && bun run test 2>&1 | tail -15
 cd apps/api && bun run test:scoped test/integration/vcs test/integration/code-intel test/integration/ast-index 2>&1 | tail -15
 ```
 
@@ -3668,7 +3668,7 @@ Context: the spec says the CLI `vcs` prints the secret. Slice 6 moves `--token` 
 - [ ] **Step 1: Regenerate the client**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda && bun run generate
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda && bun run generate
 grep -n "vcsControllerRotateWebhookSecret" apps/cli/src/generated/*.ts | head -3
 ```
 
@@ -4035,7 +4035,7 @@ git commit -m "feat(web): GitLab provider, one-time webhook secret and rotation 
 - [ ] **Step 1: Full local gates**
 
 ```bash
-cd /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda
+cd /Users/user/workspace/subrina-coder/projects/koda/repos/koda
 bun run generate && git status --short openapi.json
 bun run lint
 bun run type-check
