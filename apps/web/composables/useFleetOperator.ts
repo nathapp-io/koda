@@ -2,15 +2,27 @@ import { computed, ref, shallowRef } from 'vue'
 import { isForbidden } from '~/composables/useFleetBudgetPage'
 import { useVisiblePolling } from '~/composables/useVisiblePolling'
 import type { PollingDeps } from '~/composables/useVisiblePolling'
+import { apiPath } from '~/lib/api-path'
+import { pendingApproval } from '~/lib/approval-requests'
+import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 import { serverNow } from '~/lib/fleet-dashboard'
 import { findingsQuery } from '~/lib/fleet-operator-types'
-import type { FindingState, OperatorFinding, OperatorOverview } from '~/lib/fleet-operator-types'
+import type { FindingState, OperatorCheck, OperatorFinding, OperatorOverview } from '~/lib/fleet-operator-types'
 import type { FleetPage } from '~/lib/fleet-types'
 
 /** US-006: the page reads both routes every 15 s while the tab is visible. */
 export const OPERATOR_POLL_MS = 15_000
 /** The client clock that advances the ages between polls (the same 1 s tick as the fleet overview). */
 export const OPERATOR_CLOCK_MS = 1_000
+/** The permission key the switch's route needs; a pending approval answers under this key. */
+export const OPERATOR_CHECK_UPDATE_KEY = 'fleet.operator.check.update'
+
+/**
+ * What switching a check answered: the switched check, or the approval request the gated route
+ * opened instead (HTTP 202, `ApprovalPendingFilter`). A pending request changes nothing, so the
+ * caller leaves its switch where it was and says so.
+ */
+export type OperatorCheckWrite = { kind: 'done'; value: OperatorCheck } | { kind: 'pending' }
 
 /**
  * US-006: the operator page's reads and the state they feed.
@@ -95,6 +107,24 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
     await Promise.all([readOverview(), readFindings()])
   }
 
+  /**
+   * US-007: switch one check. The route is approval-gated on `fleet.operator.check.update`, so the
+   * answer is either the switched check or the request the gate opened. A done answer is applied to
+   * the overview at once, so the switch shows its new state before the read that follows it lands;
+   * a pending answer changes nothing. The caller reads both routes again after a done answer.
+   */
+  async function setCheckEnabled(id: string, enabled: boolean): Promise<OperatorCheckWrite> {
+    const answer = await $api.patch<OperatorCheck | ApprovalRequestSummary>(
+      apiPath`/fleet/operator/checks/${id}`, { enabled })
+    if (pendingApproval(answer, OPERATOR_CHECK_UPDATE_KEY)) return { kind: 'pending' }
+    const check = answer as OperatorCheck
+    const current = data.value
+    if (current !== null) {
+      data.value = { ...current, checks: current.checks.map((row) => (row.id === check.id ? check : row)) }
+    }
+    return { kind: 'done', value: check }
+  }
+
   const poller = useVisiblePolling(refresh, OPERATOR_POLL_MS, deps.polling)
   const ticker = useVisiblePolling(async () => { clientNow.value = clock() }, OPERATOR_CLOCK_MS, deps.polling)
 
@@ -131,6 +161,6 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
 
   return {
     data, findings, findingState, projectId, page, forbidden, stale, now,
-    refresh, start, stop, setFindingState, setProjectId, setPage,
+    refresh, start, stop, setFindingState, setProjectId, setPage, setCheckEnabled,
   }
 }

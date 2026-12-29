@@ -4685,6 +4685,46 @@
         "more": "还有 {n} 个",
         "newer": "更新",
         "older": "更早"
+      },
+      "checks": {
+        "title": "检查",
+        "openFindings": "未关闭的发现：{n}",
+        "off": "已停用。",
+        "neverRan": "从未运行。",
+        "outcome": {
+          "ok": "运行于 {age}。",
+          "partial": "运行于 {age}，有项目未能检查。",
+          "failed": "上一次运行失败，{age}。",
+          "unknown": "上一次运行 {code}，{age}。"
+        },
+        "confirmTitle": "停用“{name}”？",
+        "confirmBody": "它的未关闭发现会关闭，并在你重新启用之前不再发现新问题。舰队总览仍会显示该情况。",
+        "confirmAction": "停用",
+        "pending": "等待批准以切换该检查，检查保持原样。",
+        "job_silent": {
+          "name": "静默任务",
+          "description": "已启动但之后没有任何动静的任务。"
+        },
+        "job_waiting_approval": {
+          "name": "等待批准",
+          "description": "等待人工批准某项操作的任务。"
+        },
+        "job_unplaceable": {
+          "name": "没有执行机的任务",
+          "description": "没有执行机可以接手的排队任务。"
+        },
+        "runner_unhealthy": {
+          "name": "执行机健康",
+          "description": "离线或缺少所需条件的执行机。"
+        },
+        "secret_store_unavailable": {
+          "name": "机密存储",
+          "description": "已锁定或无法访问的机密存储。"
+        },
+        "ci_sync_failed": {
+          "name": "CI 机密副本",
+          "description": "无法复制到 CI 的机密。"
+        }
       }
     },
     "config": {

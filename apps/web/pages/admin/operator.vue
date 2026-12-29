@@ -1,24 +1,64 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { extractApiError } from '~/composables/useApi'
 import { useFleetOperator } from '~/composables/useFleetOperator'
 
 definePageMeta({ layout: 'default' })
 
-/** US-006: what koda's own checks found, across every project (global admins; others see the 403 note). */
+/**
+ * US-006: what koda's own checks found, across every project (global admins; others see the 403 note).
+ * US-007 adds the Checks section: switching a check off asks first, because it closes that check's
+ * open findings; the write is approval-gated, so it can answer a pending approval instead of a check.
+ */
 const { t } = useI18n()
+const toast = useAppToast()
+const { confirm } = useConfirm()
 const {
   data, findings, findingState, projectId, page, forbidden, stale, now,
-  start, stop, setFindingState, setProjectId, setPage,
+  start, stop, setFindingState, setProjectId, setPage, refresh, setCheckEnabled,
 } = useFleetOperator()
 
 /** The secret store subject links to the admin secrets page, which needs its own permission. */
 const { permissions } = useGlobalPermissions()
 const canReadSecrets = computed(() => permissions.value.has('fleet.secret.read'))
+/** The check switch's own key: without it a switch is shown disabled (`useConfirm` and the write both need it). */
+const canUpdateChecks = computed(() => permissions.value.has('fleet.operator.check.update'))
+
+const checks = computed(() => data.value?.checks ?? [])
 
 const projectOptions = computed(() => [
   { value: '', label: t('fleet.operator.findings.allProjects') },
   ...(data.value?.projects ?? []).map((project) => ({ value: project.id, label: project.slug })),
 ])
+
+/**
+ * US-007: switch one check. Switching off closes the check's open findings, so it asks through
+ * `useConfirm` first; switching on does not ask. A pending approval changes nothing and a failure
+ * changes nothing either, so the switch keeps the value the overview still carries — a done write is
+ * the check itself, applied in `useFleetOperator`, and both routes are read again after it.
+ */
+async function toggleCheck(payload: { id: string; name: string; enabled: boolean }): Promise<void> {
+  if (!canUpdateChecks.value) return
+  if (!payload.enabled) {
+    const ok = await confirm({
+      title: t('fleet.operator.checks.confirmTitle', { name: payload.name }),
+      body: t('fleet.operator.checks.confirmBody'),
+      confirmLabel: t('fleet.operator.checks.confirmAction'),
+      destructive: true,
+    })
+    if (!ok) return
+  }
+  try {
+    const result = await setCheckEnabled(payload.id, payload.enabled)
+    if (result.kind === 'pending') {
+      toast.success(t('fleet.operator.checks.pending'))
+      return
+    }
+    await refresh()
+  } catch (err: unknown) {
+    toast.error(extractApiError(err))
+  }
+}
 
 onMounted(start)
 onBeforeUnmount(stop)
@@ -69,6 +109,17 @@ onBeforeUnmount(stop)
           :can-read-secrets="canReadSecrets"
           @newer="setPage(page - 1)"
           @older="setPage(page + 1)"
+        />
+      </section>
+
+      <section class="space-y-3" data-testid="fleet-operator-checks">
+        <h2 class="text-sm font-semibold">{{ t('fleet.operator.checks.title') }}</h2>
+        <FleetOperatorCheckList
+          v-if="data !== null"
+          :checks="checks"
+          :now="now"
+          :disabled="!canUpdateChecks"
+          @toggle="toggleCheck"
         />
       </section>
     </template>

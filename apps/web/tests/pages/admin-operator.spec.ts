@@ -3,7 +3,7 @@ import * as Vue from 'vue'
 import { computed, ref, watch } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FleetComponentName } from '../helpers/mount-sfc'
-import { enI18n, uiStubs } from '../helpers/fleet-harness'
+import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import { globalPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 import { ApiError } from '../../composables/useApi'
@@ -15,7 +15,7 @@ import type { OperatorFinding, OperatorOverview } from '~/lib/fleet-operator-typ
  * filters, paging, 403, the stale note and the server-time ages.
  */
 const operatorPage = webFile('pages', 'admin', 'operator.vue')
-const REAL: FleetComponentName[] = ['FleetOperatorFindingList', 'FleetNativeSelect']
+const REAL: FleetComponentName[] = ['FleetOperatorFindingList', 'FleetOperatorCheckList', 'FleetNativeSelect']
 /** The real FleetNativeSelect is mounted, so drop its uiStubs placeholder. */
 const { FleetNativeSelect: _selectStub, ...stubs } = uiStubs
 
@@ -104,6 +104,8 @@ function mountPage(get: Get, keys: string[] = ['fleet.operator.read', 'fleet.sec
     globals: {
       ref, computed, watch, onMounted: Vue.onMounted, onBeforeUnmount: Vue.onBeforeUnmount,
       useI18n: () => enI18n(),
+      // US-007 added the Checks section's write, which toasts; its spec (admin-operator-checks) drives it.
+      useAppToast: () => toastRecorder(),
       useApi: () => ({ $api: { get } }),
       useGlobalPermissions: () => globalPermissionsStub(keys),
       definePageMeta: () => undefined,
