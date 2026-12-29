@@ -233,6 +233,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'system.operator.check': 'any',
   // operator-findings US-004: the operator's reads.
   'fleet.operator.read': 'global',
+  // operator-findings US-005: switching one check on or off.
+  'fleet.operator.check.update': 'global',
   // account-2fa US-007: the instance-wide security setting's read and write.
   'instance.security.read': 'global',
   'instance.security.update': 'global',
@@ -1199,5 +1201,23 @@ describe('fleet.mission.extend', () => {
 
   it('waits for a surface, because the system raises the request and no route declares the key', () => {
     expect(PENDING_SURFACE_KEYS.has('fleet.mission.extend')).toBe(true);
+  });
+});
+
+/**
+ * operator-findings US-004/US-005: the operator's reads and the switch of one check. Both are global
+ * role keys; only the switch is approvable, and as a medium-risk write it asks nobody unless a policy
+ * says so (the gate never asks a person about their own write).
+ */
+describe('operator keys', () => {
+  it('US-004/US-005: the read is low risk, the switch is a medium-risk approvable write', () => {
+    expect(findCatalogEntry('fleet.operator.read')).toMatchObject({
+      key: 'fleet.operator.read', access: 'role', scope: 'global', risk: 'low',
+      approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+    expect(findCatalogEntry('fleet.operator.check.update')).toMatchObject({
+      key: 'fleet.operator.check.update', access: 'role', scope: 'global', risk: 'medium',
+      approval: { approvable: true, floor: 'none', default: 'none' },
+    });
   });
 });

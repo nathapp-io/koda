@@ -8,6 +8,11 @@ export const OPERATOR_REPOSITORY = Symbol('OPERATOR_REPOSITORY');
 /** US-002: a check is one attention kind; its id is the kind. */
 export const OPERATOR_CHECK_IDS: readonly AttentionKind[] = ATTENTION_KINDS;
 
+/** US-005: whether an untrusted id names a check, and which one. */
+export function isOperatorCheckId(id: string): id is AttentionKind {
+  return (OPERATOR_CHECK_IDS as readonly string[]).includes(id);
+}
+
 /** What a run ended with. */
 export const CHECK_OUTCOMES = ['ok', 'partial', 'failed'] as const;
 export type CheckOutcome = (typeof CHECK_OUTCOMES)[number];

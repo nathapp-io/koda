@@ -22949,6 +22949,79 @@
         ]
       }
     },
+    "/api/fleet/operator/checks/{id}": {
+      "patch": {
+        "operationId": "FleetOperatorController_setEnabled",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOperatorCheckDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorCheckDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "enabled is missing or not a boolean"
+          },
+          "403": {
+            "description": "fleet.operator.check.update is missing globally"
+          },
+          "404": {
+            "description": "No check has this id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Switch one check on or off (fleet.operator.check.update, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/secrets/{id}/targets": {
       "get": {
         "operationId": "ProjectCiTargetsController_list",
@@ -41004,6 +41077,18 @@
           "generatedAt",
           "checks",
           "projects"
+        ]
+      },
+      "UpdateOperatorCheckDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the operator runs this check"
+          }
+        },
+        "required": [
+          "enabled"
         ]
       },
       "CiTargetDto": {

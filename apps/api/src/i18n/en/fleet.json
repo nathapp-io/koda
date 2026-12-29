@@ -201,6 +201,6 @@
     "answerHumanOnly": { "40003": "Only a human can answer a mission's questions" },
     "liveExists": { "409": "This repository already has a live mission" },
     "nameTaken": { "409": "A mission with this name already exists in this repository" },
-    "branchExists": { "409": "The branch of this mission already exists on the repository" }
-  }
+    "branchExists": { "409": "The branch of this mission already exists on the repository" }  },
+  "operator": { "404": "Operator check not found" }
 }

@@ -271,6 +271,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // operator-findings US-004: the operator's reads — the checks with their open findings, and the
   // findings themselves. Global like the fleet dashboard's read.
   'fleet.operator.read': 'global',
+  // operator-findings US-005: switching one check on or off. Its own global key, a medium-risk write:
+  // nobody is asked unless an approval policy says so, and the gate never asks a person about their
+  // own write.
+  'fleet.operator.check.update': 'global',
   // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,
   // `update` the gated write an approval policy may hold back.
   'instance.security.read': 'global',
