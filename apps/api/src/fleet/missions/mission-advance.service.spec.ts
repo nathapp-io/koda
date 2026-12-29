@@ -698,6 +698,41 @@ describe('MissionAdvanceService — the branch before phase 1', () => {
     expect(h.dispatched).toEqual([]);
   });
 
+  // B2: preparation skipped because the mission was PAUSED must not let a later claim take phase 1 — a resume
+  // that commits while no lock is held turns the claim of that same pass into one of an unprepared branch.
+  it('B2: a resume between the preparation look and the claim leaves phase 1 unclaimed', async () => {
+    const h = harness({ branchReadyAt: null });
+    const findById = h.repo.findById;
+    // The look at the mission sees PAUSED (the resume is not committed yet); the claim's lock, taken
+    // after the resume commits, sees RUNNING — the record behind it never left RUNNING.
+    h.repo.findById = async () => ({ ...(await findById()), state: 'PAUSED' });
+
+    expect(await h.advance()).toBe('done');
+    expect(h.branches.prepare).not.toHaveBeenCalled();
+    expect(h.mission().branchReadyAt).toBeNull();
+    expect(h.phases).toEqual([]);
+    expect(h.dispatched).toEqual([]);
+
+    // The next pass, with the resume committed, prepares the branch before it claims phase 1.
+    const resumed = harness({ branchReadyAt: null });
+    await resumed.advance();
+    expect(resumed.branches.prepare).toHaveBeenCalledTimes(1);
+    expect(resumed.mission().branchReadyAt).toEqual(NOW);
+    expect(resumed.phases.map((phase) => phase.number)).toEqual([1]);
+    expect(resumed.dispatched).toHaveLength(1);
+  });
+
+  it('B2: the claim lock refuses phase 1 while branchReadyAt is still null', async () => {
+    const h = harness({ branchReadyAt: null });
+    // The branch was not recorded ready, so the record the claim locks still has branchReadyAt null.
+    h.repo.markBranchReady.mockResolvedValueOnce(true);
+
+    expect(await h.advance()).toBe('done');
+    expect(h.mission().branchReadyAt).toBeNull();
+    expect(h.phases).toEqual([]);
+    expect(h.dispatched).toEqual([]);
+  });
+
   it('prepares the branch only once, and not again after it is ready', async () => {
     const h = harness({ branchReadyAt: null });
     await h.advance();

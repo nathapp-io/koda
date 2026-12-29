@@ -116,6 +116,8 @@ interface PageOver {
   permissions?: string[]
   /** The project's repositories, as `useProjectRepos` reports them. */
   repos?: FleetRepo[]
+  /** The repositories of page one and of the pages after it; `repos` is used when this is absent. */
+  repoPages?: FleetRepo[][]
   /** The failure `useProjectRepos.load()` rejects with. */
   reposError?: unknown
   /** The runner summaries model suggestions come from. */
@@ -137,21 +139,33 @@ async function mountPage(over: PageOver = {}) {
   const planFiles = jest.fn(async (repoId: string) =>
     (over.planFiles ? over.planFiles(repoId) : { ref: 'main', files: [] as string[], truncated: false }))
   const nav = jest.fn(async (_to: string) => undefined)
+  // The repositories the API lists page by page: `load` reads page one, `loadMore` appends the next.
+  const repoPages = over.repoPages ?? [over.repos ?? [repo()]]
+  const repoList = ref<FleetRepo[]>([])
+  const repoHasMore = ref(false)
+  let repoPage = 0
   const loadRepos = jest.fn(async () => {
     if (over.reposError !== undefined) throw over.reposError
+    repoPage = 1
+    repoList.value = [...(repoPages[0] ?? [])]
+    repoHasMore.value = repoPages.length > 1
+  })
+  const loadMoreRepos = jest.fn(async () => {
+    repoPage += 1
+    repoList.value = [...repoList.value, ...(repoPages[repoPage - 1] ?? [])]
+    repoHasMore.value = repoPages.length > repoPage
   })
   const loadRunners = jest.fn(async (_slug: string) => {
     if (over.runnersError !== undefined) throw over.runnersError
   })
-  const repoList = ref<FleetRepo[]>(over.repos ?? [repo()])
   const app = mountSfc(pageFile, {
     components: stubs,
     alias: {
       '~/composables/useApi': { ApiError: apiModule.ApiError, extractApiError: apiModule.extractApiError, useApi: () => ({ $api: { get: (path: string) => over.apiGet ? over.apiGet(path) : Promise.reject(new Error('unexpected API read')) } }) },
       '~/composables/useProjectRepos': {
         useProjectRepos: () => ({
-          repos: repoList, hasMore: ref(false), loadFailed: ref(false), pending: ref(false), loadingMore: ref(false),
-          load: loadRepos, loadMore: jest.fn(async () => undefined), append: () => undefined,
+          repos: repoList, hasMore: repoHasMore, loadFailed: ref(false), pending: ref(false), loadingMore: ref(false),
+          load: loadRepos, loadMore: loadMoreRepos, append: () => undefined,
         }),
       },
     },
@@ -180,7 +194,7 @@ async function mountPage(over: PageOver = {}) {
     await microtasks()
   }
   await settle()
-  return { app, start, planFiles, nav, loadRepos, loadRunners, toast, settle }
+  return { app, start, planFiles, nav, loadRepos, loadMoreRepos, loadRunners, toast, settle }
 }
 
 // ── tree helpers ─────────────────────────────────────────────────────────────
@@ -313,6 +327,28 @@ const threadRead = async (path: string): Promise<unknown> => path.includes('spec
     noWorktree.app.unmount()
   })
 
+  // B4: a thread whose worktree names a repository past the first page must not be called unavailable.
+  test('B4: shows the form for a thread whose repository is on the second page', async () => {
+    const twoThread = {
+      id: 't1', kind: 'REPO', title: 'Thread title',
+      worktrees: [{ repoId: 'r2', feature: 'feat/two', latestSpecVersion: 1 }],
+    }
+    const apiGet = async (path: string): Promise<unknown> => path.includes('spec-versions/1') ? { version: 1, content: '# spec' }
+      : path.includes('spec-versions') ? [{ version: 1 }] : twoThread
+    const m = await mountPage({
+      threadQuery: { thread: 't1', repo: 'r2' },
+      apiGet,
+      repoPages: [
+        [repo({ id: 'g1', provider: 'gitlab', owner: 'acme', name: 'billing', host: 'https://gitlab.com' })],
+        [repo({ id: 'r2', owner: 'acme', name: 'app-two' })],
+      ],
+    })
+    expect(m.app.text()).not.toContain(copy('fleet.missions.start.threadUnavailable'))
+    expect(m.app.one('[data-testid="mission-start-form"]')).toBeDefined()
+    expect(m.app.text()).toContain('app-two')
+    m.app.unmount()
+  })
+
   test('AC-9: submitting sends the displayed thread version and no plan path', async () => {
     const m = await mountPage({ threadQuery: { thread: 't1', repo: 'r1' }, apiGet: threadRead })
     typeInto(inputIn(m.app, 'model'), VALID.model)
@@ -350,6 +386,21 @@ describe('project mission start page', () => {
     expect(m.app.one('[data-testid="mission-start-form"]')).toBeDefined()
     const select = repoSelect(m.app)
     expect(select?.props.options).toEqual([{ value: 'r1', label: 'acme/app' }])
+    m.app.unmount()
+  })
+
+  // B4: `useProjectRepos.load()` reads one page of repositories, so a GitHub repository on a later page has
+  // to be read too — a mission may target it.
+  test('B4: offers a GitHub repository that is on the second page', async () => {
+    const m = await mountPage({
+      repoPages: [
+        [repo({ id: 'g1', provider: 'gitlab', owner: 'acme', name: 'billing', host: 'https://gitlab.com' })],
+        [repo({ id: 'r2', owner: 'acme', name: 'app-two' })],
+      ],
+    })
+    expect(m.loadRepos).toHaveBeenCalledTimes(1)
+    expect(m.loadMoreRepos).toHaveBeenCalledTimes(1)
+    expect(optionValues(repoSelect(m.app))).toEqual(['r2'])
     m.app.unmount()
   })
 

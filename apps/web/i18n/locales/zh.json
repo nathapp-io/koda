@@ -1934,6 +1934,7 @@
         "threadUnavailable": "此线程、代码仓库或规范版本不可用。",
         "fromThread": "来自此线程的任务",
         "missionsUnavailable": "无法加载此线程的任务。",
+        "loadMore": "加载更多",
         "notAllowed": "你无法在此项目中启动任务。",
         "reposUnavailable": "无法读取该项目的代码仓库。",
         "noRepos": "该项目还没有 GitHub 代码仓库。",

@@ -130,7 +130,11 @@ export class MissionAdvanceService {
   private async prepareBranch(missionId: string, firstPhase: boolean, now: Date): Promise<AdvanceOutcome | null> {
     if (!firstPhase) return null;
     const mission = await this.missions.findById(missionId);
-    if (!mission || mission.state !== 'RUNNING' || mission.branchReadyAt !== null) return null;
+    if (!mission) return 'done';
+    if (mission.branchReadyAt !== null) return null;
+    // A mission that is not RUNNING is neither prepared nor claimed here: a resume that commits after this read
+    // must not let this pass claim phase 1 with its branch unprepared (spec: "Before phase 1").
+    if (mission.state !== 'RUNNING') return 'done';
     if (!(await this.creatorMayRun(mission))) {
       await this.txManager.run(async () => {
         const current = await this.missions.lockById(missionId);
@@ -242,6 +246,9 @@ export class MissionAdvanceService {
         .filter((item) => item.kind === 'question' && item.answer === null).length;
       const step = nextStep(mission, phases, openQuestions, checkpoints);
       if (step.do === 'wait') return null;
+      // Phase 1 is claimed only with its branch ready: a pass that found the mission paused while it looked and a
+      // resume that landed before this lock must not dispatch the first phase of an unprepared branch.
+      if (step.do === 'phase' && phases.length === 0 && mission.branchReadyAt === null) return null;
       if (step.do !== 'phase' && step.do !== 'checkpoint') {
         if (step.do === 'complete') await this.end(mission, 'COMPLETED', { reason: 'plan_complete' });
         else await this.end(mission, step.do === 'pause' ? 'PAUSED' : 'STOPPED', { reason: step.reason });

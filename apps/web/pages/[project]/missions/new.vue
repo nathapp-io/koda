@@ -4,6 +4,7 @@ import MissionStartForm from '~/components/fleet/missions/MissionStartForm.vue'
 import { useProjectRepos } from '~/composables/useProjectRepos'
 import { useApi } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
+import { loadAllRepoPages } from '~/lib/repo-pages'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 
 definePageMeta({ layout: 'default' })
@@ -27,7 +28,9 @@ watch([permissionsPending, canCreate], async ([pending, allowed]) => {
   if (pending || started) return
   started = true
   if (!allowed) { reposPending.value = false; threadPending.value = false; return }
-  try { await projectRepos.load() }
+  // Every page of the project's repositories: a repository past the first page is still choosable, and a
+  // thread whose worktree names one of them is not called unavailable.
+  try { await loadAllRepoPages(projectRepos) }
   catch { reposUnavailable.value = true }
   finally { reposPending.value = false }
   if (!threadId || !repoId || reposUnavailable.value) { threadPending.value = false; return }
