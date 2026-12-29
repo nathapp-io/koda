@@ -83,6 +83,8 @@ describeIntegration('project mission routes (PG)', () => {
       check();
       return path === 'docs/missing.md' ? null : { sha: 'a'.repeat(40), size: 4, content: Buffer.from('plan') };
     });
+    // No branch of the mission's name on the forge, unless a test says so (US-003).
+    vi.spyOn(github, 'findBranchHead').mockImplementation(async () => { check(); return null; });
     await db.fleetJob.deleteMany();
     await db.approvalDecision.deleteMany();
     await db.approvalRequest.deleteMany();
@@ -201,7 +203,7 @@ describeIntegration('project mission routes (PG)', () => {
       state: 'PENDING', branch: 'mission/demo', costCapUsd: '5.0000', maxPhases: 50, minutesPerPhase: 60,
       protectedPaths: [...DEFAULT_PROTECTED_PATHS, 'deploy/**'], createdBy: { type: 'USER', id: world.ids.dev },
     });
-    expect(forgeReadOutsideTransaction).toEqual([true, true]);
+    expect(forgeReadOutsideTransaction).toEqual([true, true, true, true]);
     const ask = await db.approvalRequest.findUniqueOrThrow({ where: { id: mission.approvalRequestId } });
     expect(ask).toMatchObject({ permissionKey: 'fleet.mission.start', requiredMode: 'human', onBehalfOfId: world.ids.dev });
     expect(data<{ details: object }>(await request(server()).get(`/api/approvals/${ask.id}`).set(auth(world.tokens.root)).expect(200)).details)
@@ -341,6 +343,18 @@ describeIntegration('project mission routes (PG)', () => {
     }
     expect(await db.fleetMission.count()).toBe(0);
     expect(await db.approvalRequest.count()).toBe(0);
+  });
+
+  it('AC-4 (US-003): refuses a start whose mission branch already exists on the forge', async () => {
+    const github = app.get(GitHubAppClient);
+    vi.spyOn(github, 'findBranchHead').mockImplementation(async () => 'a-commit-of-somebody-else');
+
+    const refused = await post('', world.tokens.dev, body()).expect(409);
+    expect(refused.body.message).toBe(apiSentence('fleet', ['missions', 'branchExists', '409']));
+    expect(github.findBranchHead).toHaveBeenCalledWith('read-only', 'acme', 'app', 'mission/demo');
+    expect(await db.fleetMission.count()).toBe(0);
+    expect(await db.approvalRequest.count()).toBe(0);
+    expect(forgeReadOutsideTransaction.every(Boolean)).toBe(true);
   });
 
   it('returns overview fields on list and detail but not pause responses', async () => {

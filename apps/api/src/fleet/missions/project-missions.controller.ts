@@ -38,7 +38,7 @@ export class ProjectMissionsController {
   @ApiResponse({ status: 400, description: 'fleet.missions.input' })
   @ApiResponse({ status: 403, description: 'fleet.mission.create or thread.read is missing' })
   @ApiResponse({ status: 404, description: 'fleet.missions.repoNotFound, threads.notFound or threads.specVersionNotFound' })
-  @ApiResponse({ status: 409, description: 'The repository has a live mission, has used the name, or cannot run one' })
+  @ApiResponse({ status: 409, description: 'The repository has a live mission, has used the name, cannot run one, or the mission branch already exists' })
   @ApiResponse({ status: 422, description: 'fleet.missions.planNotFound' })
   @ApiResponse({ status: 503, description: 'fleet.missions.planUnreadable' })
   async create(@Body() body: CreateMissionDto, @CurrentProject() ctx: ProjectContext) {

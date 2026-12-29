@@ -13,6 +13,7 @@ import {
   MISSION_REPOSITORY, type CheckpointRecord, type IMissionRepository, type MissionItem, type MissionOverview, type MissionRecord,
   type MissionState, type PhaseRecord,
 } from './domain/mission.domain';
+import { MissionBranchService } from './mission-branch.service';
 import {
   checkAnswer, normalizeMissionInput, type MissionPlanThreadInput, type NormalizedMissionInput, type StartMissionInput,
 } from './mission-input';
@@ -49,6 +50,7 @@ export class MissionsService {
     private readonly i18n: I18nWrapper,
     private readonly threadSpecs: ThreadSpecVersionsService,
     private readonly permissions: PermissionService,
+    private readonly branches: MissionBranchService,
   ) {}
 
   async list(projectId: string, page: IPageOption, threadId?: string): Promise<MissionPage> {
@@ -98,6 +100,8 @@ export class MissionsService {
     const repo = githubRepoOf(await this.repos.findReviewRepo(terms.repoId), projectId);
     const plan = terms.planThread === null ? null : await this.readPlanThread(projectId, creator, terms.planThread, terms.repoId);
     if (plan === null) await this.plans.assertOnDefaultBranch(repo, terms.planPath);
+    // The mission's own branch must be free: a branch of that name belongs to somebody else's work.
+    if (await this.branches.exists(repo, terms.branch)) throw new ConflictAppException({}, 'fleet.missions.branchExists');
     return () => this.txManager.run(() => this.insert(projectId, terms, repo.defaultBranch, creator, now, plan));
   }
 

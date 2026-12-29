@@ -13,6 +13,7 @@ import { ThreadsModule } from '../threads/threads.module';
 import { OutboxModule } from '../../outbox/outbox.module';
 import { MISSION_REPOSITORY } from './domain/mission.domain';
 import { MissionAdvanceService } from './mission-advance.service';
+import { MissionBranchService } from './mission-branch.service';
 import { MissionCheckpointService } from './mission-checkpoint.service';
 import { MissionMergeService } from './mission-merge.service';
 import { MissionNotices } from './mission-notices';
@@ -32,6 +33,7 @@ import { ProjectMissionsController } from './project-missions.controller';
     PrismaMissionRepository,
     { provide: MISSION_REPOSITORY, useExisting: PrismaMissionRepository },
     MissionPlanReader,
+    MissionBranchService,
     MissionStartCommand,
     MissionRouteCommands,
     MissionsService,

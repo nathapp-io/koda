@@ -87,6 +87,7 @@ describeIntegration('mission engine (PG)', () => {
     const github = app.get(GitHubAppClient);
     vi.spyOn(github, 'mintReadOnlyToken').mockImplementation(async () => ({ token: 'read-only', expiresAt: new Date() }));
     vi.spyOn(github, 'getFile').mockImplementation(async () => ({ sha: 'a'.repeat(40), size: 4, content: Buffer.from('plan') }));
+    vi.spyOn(github, 'findBranchHead').mockImplementation(async () => null);
     await db.fleetCommand.deleteMany();
     await db.fleetMission.deleteMany();
     await db.fleetJob.deleteMany();

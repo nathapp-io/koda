@@ -99,13 +99,14 @@ function harness(repoOver: Record<string, unknown> = {}) {
     }),
   };
   const permissions = { effectiveKeys: vi.fn(async () => new Set<string>(['thread.read'])) };
+  const branches = { exists: vi.fn(async () => false) };
   const service = new MissionsService(
     store as never, repos as never, new MissionPlanReader(github as never), asks as never, audit as never,
     activity as never, txManager as never, jobs as never, { translate: sentence } as never,
-    threadSpecs as never, permissions as never,
+    threadSpecs as never, permissions as never, branches as never,
   );
   return {
-    service, store, asks, audit, activity, github, jobs, reads, repo, threadSpecs, threadReads, permissions,
+    service, store, asks, audit, activity, github, jobs, reads, repo, threadSpecs, threadReads, permissions, branches,
     missions: () => missions,
     seed: (state: MissionState) => {
       missions = [{
@@ -191,6 +192,24 @@ describe('MissionsService.create', () => {
     const h = harness();
     await create(h);
     expect(h.reads).toEqual([false, false]);
+  });
+
+  it('AC-4 (US-003): refuses a start whose mission branch already exists on the forge', async () => {
+    const h = harness();
+    h.branches.exists.mockImplementation(async () => true);
+    expect(await code(create(h))).toMatchObject({ status: 409, prefix: 'fleet.missions.branchExists' });
+    expect(h.branches.exists).toHaveBeenCalledWith(expect.objectContaining({ owner: 'acme', name: 'app' }), 'mission/demo');
+    expect(h.store.create).not.toHaveBeenCalled();
+    expect(h.asks.open).not.toHaveBeenCalled();
+  });
+
+  it('AC-4 (US-003): asks about the branch for a plan from a thread too', async () => {
+    const h = harness();
+    h.branches.exists.mockImplementation(async () => true);
+    expect(await code(create(h, { planPath: undefined, planThread: { threadId: 't1', version: 2 } })))
+      .toMatchObject({ status: 409, prefix: 'fleet.missions.branchExists' });
+    expect(h.branches.exists).toHaveBeenCalledWith(expect.objectContaining({ owner: 'acme', name: 'app' }), 'mission/demo');
+    expect(h.store.create).not.toHaveBeenCalled();
   });
 
   it('does not take a forge that cannot answer for a plan that exists', async () => {

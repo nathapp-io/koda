@@ -80,6 +80,7 @@ describeIntegration('a mission from the spec of a thread (PG)', () => {
     const github = app.get(GitHubAppClient);
     vi.spyOn(github, 'mintReadOnlyToken').mockResolvedValue({ token: 'read-only', expiresAt: new Date() });
     vi.spyOn(github, 'getFile').mockResolvedValue({ sha: 'a'.repeat(40), size: 4, content: Buffer.from('plan') });
+    vi.spyOn(github, 'findBranchHead').mockResolvedValue(null);
     await db.fleetJob.deleteMany();
     await db.approvalDecision.deleteMany();
     await db.approvalRequest.deleteMany();

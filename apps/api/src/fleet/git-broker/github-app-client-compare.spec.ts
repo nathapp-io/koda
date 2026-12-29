@@ -45,6 +45,17 @@ describe('GitHubAppClient.isSingleFileCommit', () => {
       await expect(client.isSingleFileCommit('t', 'o', 'r', 'base', 'head', '.nax/spec.md')).rejects.toMatchObject({ reason });
     },
   );
+
+  it('AC-2 (missions US-003): accepts an added file only when it is asked for added', async () => {
+    const added = () => ({ ...comparison(), files: [{ filename: '.nax/spec.md', status: 'added' }] });
+    const { client } = build(added());
+    await expect(client.isSingleFileCommit('t', 'o', 'r', 'base', 'head', '.nax/spec.md', 'added')).resolves.toBe(true);
+    await expect(client.isSingleFileCommit('t', 'o', 'r', 'base', 'head', '.nax/spec.md')).resolves.toBe(false);
+    await expect(client.isSingleFileCommit('t', 'o', 'r', 'base', 'head', '.nax/spec.md', 'modified')).resolves.toBe(false);
+
+    // And a modified file is not accepted when the caller expects an added one.
+    await expect(build().client.isSingleFileCommit('t', 'o', 'r', 'base', 'head', '.nax/spec.md', 'added')).resolves.toBe(false);
+  });
 });
 
 describe('GitHubAppClient.isOwnCallsRun', () => {
