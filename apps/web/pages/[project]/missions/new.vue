@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import MissionStartForm from '~/components/fleet/missions/MissionStartForm.vue'
 import { useProjectRepos } from '~/composables/useProjectRepos'
+import { useApi } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 

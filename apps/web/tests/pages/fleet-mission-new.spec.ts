@@ -126,6 +126,8 @@ interface PageOver {
   planFiles?: (repoId: string) => Promise<{ ref: string; files: string[]; truncated: boolean }>
   /** What `start` answers. */
   start?: (body: Record<string, unknown>) => Promise<unknown>
+  threadQuery?: { thread?: string; repo?: string }
+  apiGet?: (path: string) => Promise<unknown>
 }
 
 async function mountPage(over: PageOver = {}) {
@@ -145,7 +147,7 @@ async function mountPage(over: PageOver = {}) {
   const app = mountSfc(pageFile, {
     components: stubs,
     alias: {
-      '~/composables/useApi': apiModule,
+      '~/composables/useApi': { ApiError: apiModule.ApiError, extractApiError: apiModule.extractApiError, useApi: () => ({ $api: { get: (path: string) => over.apiGet ? over.apiGet(path) : Promise.reject(new Error('unexpected API read')) } }) },
       '~/composables/useProjectRepos': {
         useProjectRepos: () => ({
           repos: repoList, hasMore: ref(false), loadFailed: ref(false), pending: ref(false), loadingMore: ref(false),
@@ -154,7 +156,8 @@ async function mountPage(over: PageOver = {}) {
       },
     },
     globals: {
-      useRoute: () => ({ params: { project: 'web' }, query: {} }),
+      useRoute: () => ({ params: { project: 'web' }, query: over.threadQuery ?? {} }),
+      useApi: () => ({ $api: { get: (path: string) => over.apiGet ? over.apiGet(path) : Promise.reject(new Error('unexpected API read')) } }),
       useI18n: () => enI18n(),
       useAppToast: () => toast,
       useProjectPermissions: () => projectPermissionsStub(over.permissions ?? ['fleet.mission.create']),
@@ -269,6 +272,58 @@ async function fillValid(m: Awaited<ReturnType<typeof mountPage>>): Promise<void
 }
 
 // ── the page ─────────────────────────────────────────────────────────────────
+
+const threadData = {
+  id: 't1', kind: 'REPO', title: 'Thread title', worktrees: [{ repoId: 'r1', feature: 'feat/search-ui', latestSpecVersion: 3 }],
+}
+const storedSpec = { version: 3, content: '<b>x</b>' }
+const threadRead = async (path: string): Promise<unknown> => path.includes('spec-versions/3') ? storedSpec
+  : path.includes('spec-versions') ? [{ version: 3 }] : threadData
+
+ describe('mission start from thread', () => {
+  test('AC-7 and AC-8: displays the title, repo, exact version and unsafe spec as text, without plan/repo controls', async () => {
+    const m = await mountPage({ threadQuery: { thread: 't1', repo: 'r1' }, apiGet: threadRead })
+    expect(m.app.text()).toContain('Thread title')
+    expect(m.app.text()).toContain('app')
+    expect(m.app.text()).toContain('Version 3')
+    expect(m.app.text()).toContain('<b>x</b>')
+    expect(m.app.find('b')).toHaveLength(0)
+    expect(field(m.app, 'repoId')).toBeUndefined()
+    expect(field(m.app, 'planPath')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('AC-10 and AC-15: uses the worktree feature for name and omits model suggestions after runner read failure', async () => {
+    const m = await mountPage({ threadQuery: { thread: 't1', repo: 'r1' }, apiGet: threadRead, runnersError: new ApiError(403, 'forbidden') })
+    expect(must(inputIn(m.app, 'name'), 'name field').value).toBe('search-ui')
+    expect(suggestionValues(m.app)).toEqual([])
+    m.app.unmount()
+  })
+
+  test('AC-11: unavailable thread, version or repository worktree shows no form', async () => {
+    for (const apiGet of [async () => { throw new Error('unavailable') }, async (path: string) => path.includes('spec-versions') ? [] : threadData]) {
+      const m = await mountPage({ threadQuery: { thread: 't1', repo: 'r1' }, apiGet })
+      expect(m.app.text()).toContain(copy('fleet.missions.start.threadUnavailable'))
+      expect(m.app.one('[data-testid="mission-start-form"]')).toBeUndefined()
+      m.app.unmount()
+    }
+    const noWorktree = await mountPage({ threadQuery: { thread: 't1', repo: 'missing' }, apiGet: threadRead })
+    expect(noWorktree.app.text()).toContain(copy('fleet.missions.start.threadUnavailable'))
+    expect(noWorktree.app.one('[data-testid="mission-start-form"]')).toBeUndefined()
+    noWorktree.app.unmount()
+  })
+
+  test('AC-9: submitting sends the displayed thread version and no plan path', async () => {
+    const m = await mountPage({ threadQuery: { thread: 't1', repo: 'r1' }, apiGet: threadRead })
+    typeInto(inputIn(m.app, 'model'), VALID.model)
+    typeInto(inputIn(m.app, 'reviewModel'), VALID.reviewModel)
+    await m.settle()
+    await submitForm(m)
+    expect(m.start.mock.calls[0]?.[0]).toMatchObject({ repoId: 'r1', planThread: { threadId: 't1', version: 3 } })
+    expect(m.start.mock.calls[0]?.[0]).not.toHaveProperty('planPath')
+    m.app.unmount()
+  })
+})
 
 describe('project mission start page', () => {
   test('AC-2: a viewer without fleet.mission.create sees notAllowed and no form', async () => {

@@ -110,6 +110,21 @@ async function mountPage(options: {
 describe('fleet mission detail page', () => {
   test('AC-1 shows mission name, branch, state and repository', async () => { const { mounted } = await mountPage(); expect(mounted.text()).toContain('Search'); expect(mounted.text()).toContain('mission/search'); expect(mounted.text()).toContain('fleet.missions.state.RUNNING'); expect(mounted.text()).toContain('acme/repo'); mounted.unmount() })
   test('AC-2 links pending approval', async () => { const { mounted } = await mountPage({ value: mission({ state: 'PENDING', approvalRequestId: 'a1' }) }); expect(mounted.find('a').some(n => n.props.href === '/web/approvals?id=a1')).toBe(true); mounted.unmount() })
+  test('US-007 AC-12 links a mission with a plan thread and omits that link otherwise', async () => {
+    const linked = await mountPage({ value: mission({ planThreadId: 't1', planThreadVersion: 4 }) })
+    expect(linked.mounted.find('a').some(n => n.props.href === '/web/threads/t1')).toBe(true)
+    expect(linked.mounted.text()).toContain('fleet.missions.start.version 4')
+    linked.mounted.unmount()
+    const plain = await mountPage({ value: mission({ planThreadId: null, planThreadVersion: null }) })
+    expect(plain.mounted.find('a').some(n => n.props.href === '/web/threads/t1')).toBe(false)
+    plain.mounted.unmount()
+  })
+  test('US-007 AC-13 includes branch_exists words in English and Chinese', () => {
+    for (const locale of ['en', 'zh']) {
+      const data = JSON.parse(read('i18n', 'locales', `${locale}.json`))
+      expect(data.fleet.missions.stopReason.branch_exists).toBeTruthy()
+    }
+  })
   test('AC-3 shows localized stopped reason', async () => { const { mounted } = await mountPage({ value: mission({ state: 'STOPPED', stopReason: 'review_rounds' }) }); expect(mounted.text()).toContain('Review rounds exhausted'); mounted.unmount() })
   test('AC-4 shows detail alone for budget pause and omits empty pause reason section', async () => { const budget = await mountPage({ value: mission({ state: 'PAUSED', stopDetail: 'budget reached' }) }); expect(budget.mounted.text()).toContain('budget reached'); budget.mounted.unmount(); const empty = await mountPage({ value: mission({ state: 'PAUSED' }) }); expect(empty.mounted.text()).not.toContain('fleet.missions.detail.why'); empty.mounted.unmount() })
   test('AC-5 formats merged checkpoint sha', async () => { const { mounted } = await mountPage({ value: mission({ checkpoints: [{ id: 'c1', number: 1, phaseNumber: 1, headSha: null, baseSha: null, prNumber: null, prUrl: null, changes: [], violations: [], reviewAttempt: 1, reviewJobId: null, reviewed: true, findings: [], ciState: 'green', preparedAt: null, outcome: 'clean', detail: null, mergeOutcome: 'merged', mergeSha: '3f2a9c1b7d4e999', createdAt: '', finishedAt: '' }] }) }); expect(mounted.text()).toContain('3f2a9c1b7d4e'); mounted.unmount() })
@@ -122,7 +137,7 @@ describe('fleet mission detail page', () => {
   test('AC-12 polls live state and stops after completed response', async () => { const { mounted, start, stop, poll } = await mountPage({ pollValues: [mission({ state: 'COMPLETED' })] }); expect(start).toHaveBeenCalledWith(15000); await poll(); for (let i = 0; i < 5; i++) await Promise.resolve(); expect(stop).toHaveBeenCalled(); mounted.unmount(); const ended = await mountPage({ value: mission({ state: 'COMPLETED' }) }); expect(ended.start).not.toHaveBeenCalled(); ended.mounted.unmount() })
   test('AC-13 failed poll retains loaded mission', async () => { const { mounted, poll } = await mountPage({ pollError: new Error('offline') }); await poll(); for (let i = 0; i < 5; i++) await Promise.resolve(); expect(mounted.text()).toContain('Search'); expect(mounted.text()).not.toContain('fleet.missions.detail.loadFailed'); mounted.unmount() })
   test('AC-14 maps first read errors', async () => { const missing = await mountPage({ error: new ApiError(404, 'missing') }); expect(missing.mounted.text()).toContain('fleet.missions.detail.notFound'); missing.mounted.unmount(); const failed = await mountPage({ error: new ApiError(500, 'failed') }); expect(failed.mounted.text()).toContain('fleet.missions.detail.loadFailed'); failed.mounted.unmount() })
-  test('AC-15 stop reason words exist in both locales', () => { const keys = ['plan_complete','budget','max_phases','red_phases','review_rounds','no_progress','gates_unavailable','phase_failed','engine_failed','approval_rejected','stopped_by_person','creator_lost_access','waiting_for_answers','checkpoint_failed']; for (const locale of ['en', 'zh']) { const data = JSON.parse(read('i18n', 'locales', `${locale}.json`)); for (const key of keys) expect(data.fleet.missions.stopReason[key]).toBeTruthy() } })
+  test('AC-15 stop reason words exist in both locales', () => { const keys = ['plan_complete','budget','max_phases','red_phases','review_rounds','no_progress','gates_unavailable','phase_failed','engine_failed','approval_rejected','stopped_by_person','creator_lost_access','branch_exists','waiting_for_answers','checkpoint_failed']; for (const locale of ['en', 'zh']) { const data = JSON.parse(read('i18n', 'locales', `${locale}.json`)); for (const key of keys) expect(data.fleet.missions.stopReason[key]).toBeTruthy() } })
 
   test('US-007 shows steering buttons and the answer form to a viewer with their keys', async () => {
     const { mounted } = await mountPage({ keys: ['fleet.mission.steer', 'fleet.mission.answer'], value: mission({ state: 'RUNNING', items: [item('i1')] }) })

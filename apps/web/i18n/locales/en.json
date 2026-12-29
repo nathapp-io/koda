@@ -1933,6 +1933,7 @@
         "noSpec": "This worktree has no saved spec version.",
         "threadUnavailable": "This thread, repository, or spec version is unavailable.",
         "fromThread": "Missions from this thread",
+        "missionsUnavailable": "Could not load missions from this thread.",
         "notAllowed": "You cannot start a mission in this project.",
         "reposUnavailable": "Could not read this project's repositories.",
         "noRepos": "This project has no GitHub repository yet.",

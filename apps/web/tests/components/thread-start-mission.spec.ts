@@ -20,22 +20,26 @@ const thread = (overrides: Partial<ThreadDetailDto> = {}): ThreadDetailDto => ({
   preApproval: null, ...overrides,
 })
 
-async function mount(held = ['fleet.mission.create'], repositories = [{ id: 'r1', name: 'Repo one', provider: 'github' }], inputThread = thread()) {
+async function mount(held = ['fleet.mission.create'], repositories = [{ id: 'r1', name: 'Repo one', provider: 'github' }], inputThread = thread(), options: { records?: Array<{ id: string; name: string; state: string }>; listError?: boolean; reposError?: boolean } = {}) {
   const permissions = { value: { has: (key: string) => held.includes(key) } }
-  const list = jest.fn(async () => ({ records: [], total: 0, current: 1, size: 20, hasNext: false, hasPrev: false }))
+  const list = jest.fn(async () => {
+    if (options.listError) throw new Error('missions unavailable')
+    return { records: options.records ?? [], total: options.records?.length ?? 0, current: 1, size: 20, hasNext: false, hasPrev: false }
+  })
+  const loadRepos = jest.fn(async () => { if (options.reposError) throw new Error('repos unavailable') })
   const mounted = mountSfc(webFile('components', 'fleet', 'threads', 'ThreadStartMission.vue'), {
     props: { slug: 'web', thread: inputThread },
     globals: { useState: nuxtUseState(), watch: Vue.watch, onMounted: Vue.onMounted, useI18n: () => enI18n(), useProjectPermissions: () => ({ permissions }) },
     alias: {
       '~/composables/useFleetMissions': { useFleetMissions: () => ({ list }) },
-      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos: Vue.ref(repositories), load: jest.fn(async () => undefined) }) },
+      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos: Vue.ref(repositories), load: loadRepos }) },
     },
     components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }, Button: { props: ['disabled'], template: '<button :disabled="disabled"><slot /></button>' } },
   })
   await Vue.nextTick()
   await new Promise(resolve => setImmediate(resolve))
   await Vue.nextTick()
-  return { mounted, list }
+  return { mounted, list, loadRepos }
 }
 
 describe('ThreadStartMission', () => {
@@ -49,6 +53,49 @@ describe('ThreadStartMission', () => {
     const result = await mount(['fleet.mission.create'], undefined, thread({ worktrees: [worktree('r1', null)] }))
     expect(result.mounted.one('button')?.props.disabled).toBe('')
     expect(result.mounted.text()).toContain('This worktree has no saved spec version.')
+    result.mounted.unmount()
+  })
+
+  test('AC-3: hides controls for GitLab, viewers without create, and archived threads', async () => {
+    const gitlab = await mount(['fleet.mission.create'], [{ id: 'r1', name: 'Repo one', provider: 'gitlab' }])
+    expect(gitlab.mounted.find('a')).toHaveLength(0)
+    gitlab.mounted.unmount()
+    const denied = await mount(['fleet.mission.read'])
+    expect(denied.mounted.find('a')).toHaveLength(0)
+    denied.mounted.unmount()
+    const archived = await mount(['fleet.mission.create'], undefined, thread({ archivedAt: '2025-01-01' }))
+    expect(archived.mounted.find('a')).toHaveLength(0)
+    archived.mounted.unmount()
+  })
+
+  test('AC-4: includes repository name when a PROJECT thread has multiple worktrees', async () => {
+    const result = await mount(['fleet.mission.create'], [
+      { id: 'r1', name: 'Repo one', provider: 'github' }, { id: 'r2', name: 'Repo two', provider: 'gitlab' },
+    ], thread({ kind: 'PROJECT', worktrees: [worktree('r1'), worktree('r2')] }))
+    expect(result.mounted.text()).toContain('Repo one')
+    result.mounted.unmount()
+  })
+
+  test('AC-5: reads and links thread missions only with read permission', async () => {
+    const records = [{ id: 'm1', name: 'Search', state: 'RUNNING' }]
+    const allowed = await mount(['fleet.mission.read'], undefined, thread(), { records })
+    expect(allowed.list).toHaveBeenCalledWith(1, 't1')
+    expect(allowed.mounted.find('a').some(anchor => anchor.props.href === '/web/missions/m1')).toBe(true)
+    allowed.mounted.unmount()
+    const denied = await mount(['fleet.mission.create'])
+    expect(denied.list).not.toHaveBeenCalled()
+    denied.mounted.unmount()
+  })
+
+  test('AC-14: repository read failure hides the start control', async () => {
+    const result = await mount(['fleet.mission.create'], undefined, thread(), { reposError: true })
+    expect(result.mounted.find('a')).toHaveLength(0)
+    result.mounted.unmount()
+  })
+
+  test('F5: mission list failure has an explicit failure state, not an empty result', async () => {
+    const result = await mount(['fleet.mission.read'], undefined, thread(), { listError: true })
+    expect(result.mounted.text()).toContain('Could not load missions from this thread.')
     result.mounted.unmount()
   })
 })
