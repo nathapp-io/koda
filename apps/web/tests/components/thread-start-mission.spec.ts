@@ -20,11 +20,11 @@ const thread = (overrides: Partial<ThreadDetailDto> = {}): ThreadDetailDto => ({
   preApproval: null, ...overrides,
 })
 
-async function mount(held = ['fleet.mission.create'], repositories = [{ id: 'r1', name: 'Repo one', provider: 'github' }]) {
+async function mount(held = ['fleet.mission.create'], repositories = [{ id: 'r1', name: 'Repo one', provider: 'github' }], inputThread = thread()) {
   const permissions = { value: { has: (key: string) => held.includes(key) } }
   const list = jest.fn(async () => ({ records: [], total: 0, current: 1, size: 20, hasNext: false, hasPrev: false }))
   const mounted = mountSfc(webFile('components', 'fleet', 'threads', 'ThreadStartMission.vue'), {
-    props: { slug: 'web', thread: thread() },
+    props: { slug: 'web', thread: inputThread },
     globals: { useState: nuxtUseState(), watch: Vue.watch, onMounted: Vue.onMounted, useI18n: () => enI18n(), useProjectPermissions: () => ({ permissions }) },
     alias: {
       '~/composables/useFleetMissions': { useFleetMissions: () => ({ list }) },
@@ -41,16 +41,14 @@ async function mount(held = ['fleet.mission.create'], repositories = [{ id: 'r1'
 describe('ThreadStartMission', () => {
   test('AC-1: links to the thread mission form for a GitHub worktree with a stored spec', async () => {
     const result = await mount()
-    expect(result.mounted.text()).toContain('/web/missions/new?thread=t1&repo=r1')
+    expect(result.mounted.one('a')?.props.href).toBe('/web/missions/new?thread=t1&repo=r1')
     result.mounted.unmount()
   })
 
   test('AC-2: disables starting when a worktree has no spec version', async () => {
-    const result = await mount()
-    result.mounted.setProps({ thread: thread({ worktrees: [worktree('r1', null)] }) })
-    await Vue.nextTick()
-    expect(result.mounted.one('button')?.props.disabled).toBe(true)
-    expect(result.mounted.text()).toContain('fleet.missions.start.noSpec')
+    const result = await mount(['fleet.mission.create'], undefined, thread({ worktrees: [worktree('r1', null)] }))
+    expect(result.mounted.one('button')?.props.disabled).toBe('')
+    expect(result.mounted.text()).toContain('This worktree has no saved spec version.')
     result.mounted.unmount()
   })
 })
