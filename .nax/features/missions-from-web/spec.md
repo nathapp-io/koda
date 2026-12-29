@@ -60,6 +60,8 @@ Exactly one of the two is given. Both or neither is `fleet.missions.input` with 
 
 The person who approves the start does not need `thread.read`: the request names the thread, the version and its hash.
 
+The mission stores its own copy of the text, because a thread keeps only the newest 50 versions of a spec and can be deleted.
+
 `FleetMission` gains six nullable columns and an index on `planThreadId`:
 
 | Column | Meaning |
@@ -71,7 +73,7 @@ The person who approves the start does not need `thread.read`: the request names
 | `planBaseSha String?` | the commit that koda cut the branch from (US-003) |
 | `branchReadyAt DateTime?` | when the branch was found or made ready (US-003) |
 
-`MissionRecord` gains all of them except `planText`, which is large and not part of the record. `IMissionRepository` gains three methods:
+`MissionRecord` gains all of them except `planText`, which is large and not part of the record. `CreateMission` gains `planThreadId`, `planThreadVersion`, `planSha256` and `planText`, all optional. `IMissionRepository` gains three methods:
 
 ```ts
 planText(missionId: string): Promise<string | null>;
@@ -88,6 +90,8 @@ markBranchReady(missionId: string, at: Date): Promise<boolean>;
 `GET /projects/:slug/fleet/missions` takes an optional `threadId` (at most 64 characters) and then lists only the missions with that `planThreadId`. The pattern is `ListFleetFlowsQuery` in `apps/api/src/fleet/flows/`.
 
 ### The mission's branch (US-003, US-004)
+
+The runner needs no change: it works on `mission/<name>` when that branch exists on the remote, and cuts it from the default branch when it does not.
 
 **At the start.** `prepareCreate` refuses with `fleet.missions.branchExists` (409) when `mission/<name>` exists on the forge. It asks outside any transaction, for both kinds of plan.
 
@@ -387,6 +391,9 @@ Add the thread's part, the thread form of the page, the link on the mission's pa
 - `apps/api/src/fleet/missions/mission-checkpoint.prepare.spec.ts` — builds the engine with nine arguments; the same tenth argument.
 - `apps/api/src/fleet/missions/mission-checkpoint.notices.spec.ts` — builds the engine with nine arguments; the same tenth argument.
 - `apps/api/src/fleet/missions/mission-checkpoint.review.spec.ts` — builds the engine with nine arguments; the same tenth argument.
+
+**US-006**
+- `apps/web/tests/pages/fleet-missions-list.spec.ts` — its `mountList` supplies no `useProjectPermissions`, which the page now calls, so every mount fails, and its link assertions (no `a` in the error state, the first `a` is the row's link) do not know the header's link. The harness supplies the permissions, without `fleet.mission.create` unless a test names it; without that key the existing link assertions hold unchanged.
 
 ### Seams
 
