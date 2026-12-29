@@ -19,6 +19,7 @@ import {
 } from './mission-input';
 import { MissionPlanReader } from './mission-plan.reader';
 import { missionStartInput, type PlanNotice } from './mission-start.command';
+import { limitReached, type ReachedLimit } from './mission-rules';
 
 /** Who acts: the principal a start request is opened on behalf of, or who steers. */
 export interface MissionActor { type: 'USER' | 'AGENT'; id: string }
@@ -27,6 +28,7 @@ export interface CreatedMission { mission: MissionRecord; approvalRequestId: str
 
 export interface MissionDetail {
   mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[]; checkpoints: CheckpointRecord[]; overview: MissionOverview;
+  limitReached: ReachedLimit | null;
 }
 export interface MissionListItem { mission: MissionRecord; overview: MissionOverview }
 export interface MissionPage { total: number; current: number; size: number; hasNext: boolean; hasPrev: boolean; records: MissionListItem[] }
@@ -76,12 +78,15 @@ export class MissionsService {
 
   async detail(projectId: string, id: string): Promise<MissionDetail> {
     const mission = await this.get(projectId, id);
-    const [phases, items, checkpoints] = await Promise.all([
-      this.missions.phases(id), this.missions.items(id), this.missions.checkpoints(id),
+    const [phases, items, checkpoints, spentUsd] = await Promise.all([
+      this.missions.phases(id), this.missions.items(id), this.missions.checkpoints(id), this.missions.sumCost(id),
     ]);
+    const currentMission = { ...mission, spentUsd };
+    const openQuestions = items.filter((item) => item.kind === 'question' && item.answer === null).length;
     const overview = (await this.missions.overviews([id])).get(id);
     if (!overview) throw new NotFoundAppException({}, 'fleet.missions.notFound');
-    return { mission, phases, items, checkpoints, overview };
+    return { mission: currentMission, phases, items, checkpoints, overview,
+      limitReached: limitReached(currentMission, phases, openQuestions, checkpoints) };
   }
 
   async create(projectId: string, input: StartMissionInput, creator: MissionActor, now = new Date()): Promise<CreatedMission> {
@@ -120,7 +125,19 @@ export class MissionsService {
   }
 
   resume(projectId: string, id: string, actor: MissionActor): Promise<MissionRecord> {
-    return this.move(projectId, id, actor, ['PAUSED'], 'RUNNING', 'resumed');
+    return this.txManager.run(async () => {
+      const current = await this.lockedIn(projectId, id, ['PAUSED']);
+      const [phases, items, checkpoints, spentUsd] = await Promise.all([
+        this.missions.phases(id), this.missions.items(id), this.missions.checkpoints(id), this.missions.sumCost(id),
+      ]);
+      const openQuestions = items.filter((item) => item.kind === 'question' && item.answer === null).length;
+      if (limitReached({ ...current, spentUsd }, phases, openQuestions, checkpoints) !== null) {
+        throw new ConflictAppException({}, 'fleet.missions.limitReached');
+      }
+      await this.missions.setState(id, ['PAUSED'], 'RUNNING');
+      await this.recordSteer(current, actor, 'resumed', {});
+      return inProject(await this.missions.findById(id), projectId);
+    });
   }
 
   async stop(projectId: string, id: string, actor: MissionActor, now = new Date()): Promise<MissionRecord> {

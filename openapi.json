@@ -40551,6 +40551,14 @@
             "items": {
               "$ref": "#/components/schemas/MissionCheckpointDto"
             }
+          },
+          "limitReached": {
+            "enum": [
+              "budget",
+              "max_phases"
+            ],
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -40574,7 +40582,8 @@
           "openItems",
           "phases",
           "items",
-          "checkpoints"
+          "checkpoints",
+          "limitReached"
         ]
       },
       "AnswerMissionItemDto": {

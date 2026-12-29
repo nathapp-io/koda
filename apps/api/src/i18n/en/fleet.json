@@ -193,6 +193,7 @@
     "planUnreadable": { "503": "The forge could not be asked for the plan; the mission was not created" },
     "defaultBranchChanged": { "409": "The default branch of the repository changed; start the mission again" },
     "state": { "409": "The mission is {state}; this action is not allowed" },
+    "limitReached": { "409": "Raise the mission limit before resuming" },
     "answered": { "409": "This item is already answered" },
     "answerHumanOnly": { "40003": "Only a human can answer a mission's questions" },
     "liveExists": { "409": "This repository already has a live mission" },

@@ -19,7 +19,7 @@ export class MissionNotices {
   constructor(private readonly outbox: OutboxService) {}
 
   async record(mission: MissionRecord, notice: MissionNotice): Promise<void> {
-    const noticeId = notice.kind === 'budget' ? `${mission.id}:budget` : randomUUID();
+    const noticeId = notice.kind === 'budget' ? `${mission.id}:budget:${mission.costCapUsd}` : randomUUID();
     const payload: FleetMissionNoticePayload = {
       noticeId, missionId: mission.id, projectId: mission.projectId, mission: mission.name,
       approvalRequestId: mission.approvalRequestId, creatorType: mission.createdByType, creatorId: mission.createdById,

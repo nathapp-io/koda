@@ -1,5 +1,5 @@
 import type { CheckpointOutcome, CheckpointRecord, MissionRecord, PhaseOutcome, PhaseRecord } from './domain/mission.domain';
-import { nextStep } from './mission-rules';
+import { limitReached, nextStep } from './mission-rules';
 
 const mission: MissionRecord = {
   id: 'm1', projectId: 'p1', repoId: 'r1', name: 'demo', branch: 'mission/demo', planPath: 'docs/plan.md', planThreadId: null, planThreadVersion: null, planSha256: null, planBaseSha: null, branchReadyAt: null,
@@ -32,6 +32,21 @@ const checkpoint = (
   mergeOutcome: null, mergeSha: null,
 });
 const reviewedMission = { ...mission, reviewModel: 'provider/reviewer' };
+
+describe('limitReached', () => {
+  it('AC-6: reports a budget waiting on a checkpoint review with no job', () => {
+    expect(limitReached({ ...mission, state: 'PAUSED', spentUsd: '10.0000' }, [phase(1, 'green')], 0, [checkpoint(1, 1, null)])).toBe('budget');
+  });
+  it('AC-7: reports a budget waiting on an undispatched phase', () => {
+    expect(limitReached({ ...mission, state: 'PAUSED', spentUsd: '10.0000' }, [phase(1, null)], 0, [])).toBe('budget');
+  });
+  it('AC-8: clears an old phase limit after it is raised', () => {
+    expect(limitReached({ ...mission, state: 'PAUSED', maxPhases: 2, stopReason: 'max_phases' }, [phase(1, 'green')], 0, [])).toBeNull();
+  });
+  it('AC-9: does not report a cap for stopped missions', () => {
+    expect(limitReached({ ...mission, state: 'STOPPED', spentUsd: '10.0000' }, [phase(1, 'green')], 0, [])).toBeNull();
+  });
+});
 
 describe('nextStep', () => {
   it('starts with phase 1', () => {
@@ -115,7 +130,7 @@ describe('nextStep', () => {
   });
 
   it('AC-6: budget takes precedence over an unpaid checkpoint', () => {
-    expect(nextStep({ ...reviewedMission, spentUsd: '10.0000' }, [phase(1, 'green', { status: 'plan_complete' })], 0, [])).toEqual(stop('budget'));
+    expect(nextStep({ ...reviewedMission, spentUsd: '10.0000' }, [phase(1, 'green', { status: 'plan_complete' })], 0, [])).toEqual(pause('budget'));
   });
 
   it('AC-7: schedules another checkpoint after findings', () => {
@@ -177,13 +192,13 @@ describe('nextStep', () => {
     expect(nextStep(mission, [phase(1, 'green', { status: 'blocked' })], 0)).toEqual(next(2));
   });
 
-  it('stops when the spent amount reaches the cap', () => {
-    expect(nextStep({ ...mission, spentUsd: '10.0000' }, phases('green'), 0)).toEqual(stop('budget'));
+  it('pauses when the spent amount reaches the cap', () => {
+    expect(nextStep({ ...mission, spentUsd: '10.0000' }, phases('green'), 0)).toEqual(pause('budget'));
   });
 
-  it('stops after the last allowed phase number', () => {
+  it('pauses after the last allowed phase number', () => {
     const history = phases(...Array.from({ length: 50 }, () => 'green' as const));
-    expect(nextStep(mission, history, 0)).toEqual(stop('max_phases'));
+    expect(nextStep(mission, history, 0)).toEqual(pause('max_phases'));
   });
 
   it('retries a failed phase that has the last allowed number', () => {
@@ -198,7 +213,7 @@ describe('nextStep', () => {
     });
 
     it('budget before phase_failed', () => {
-      expect(nextStep(spent, [phase(1, 'failed', { attempt: 2 })], 0)).toEqual(stop('budget'));
+      expect(nextStep(spent, [phase(1, 'failed', { attempt: 2 })], 0)).toEqual(pause('budget'));
     });
 
     it('red_phases before no_progress', () => {
@@ -211,7 +226,7 @@ describe('nextStep', () => {
     });
 
     it('max_phases before waiting_for_answers: no phase is left to read an answer', () => {
-      expect(nextStep({ ...mission, maxPhases: 1 }, [phase(1, 'green', { status: 'blocked' })], 1)).toEqual(stop('max_phases'));
+      expect(nextStep({ ...mission, maxPhases: 1 }, [phase(1, 'green', { status: 'blocked' })], 1)).toEqual(pause('max_phases'));
     });
   });
 });

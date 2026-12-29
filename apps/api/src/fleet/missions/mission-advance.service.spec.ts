@@ -283,7 +283,7 @@ describe('MissionAdvanceService', () => {
     first.costSpentUsd = '4.9000';
     h.end({ costSpentUsd: '0' });
     await h.advance(later(20));
-    expect(h.mission()).toMatchObject({ spentUsd: '5.1000', state: 'STOPPED', stopReason: 'budget' });
+    expect(h.mission()).toMatchObject({ spentUsd: '5.1000', state: 'PAUSED', stopReason: 'budget' });
   });
 
   it('dispatches no recovered claim once the jobs have spent the cap', async () => {

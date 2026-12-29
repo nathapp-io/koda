@@ -46,7 +46,7 @@ const MAX_REVIEW_ATTEMPTS = 2;
 const REVIEW_CANCELLED = 'review cancelled';
 const REVIEW_UNREADABLE = 'review unreadable';
 const REVIEW_JOB_FAILED = 'review job failed';
-const BUDGET_STOP = 'budget';
+const BUDGET_PAUSE = 'budget';
 /** At most one read of the CI in this time, however many passes run. */
 const CI_READ_INTERVAL_MS = 60_000;
 /** A repository without CI is only told apart from CI that has not started yet after this long. */
@@ -425,7 +425,7 @@ export class MissionCheckpointService {
       const current = await this.missions.lockById(mission.id);
       if (!current || current.state !== 'RUNNING') return true;
       if (Number(current.spentUsd) < Number(current.costCapUsd)) return false;
-      await this.changeState(current, 'STOPPED', { reason: BUDGET_STOP });
+      await this.changeState(current, 'PAUSED', { reason: BUDGET_PAUSE });
       return true;
     });
   }
