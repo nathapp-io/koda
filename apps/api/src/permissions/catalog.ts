@@ -268,6 +268,9 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.secret.ci-sync': 'any',
   // operator-findings US-003: the operator's run over the checks, every minute; actor id `operator`.
   'system.operator.check': 'any',
+  // operator-findings US-004: the operator's reads — the checks with their open findings, and the
+  // findings themselves. Global like the fleet dashboard's read.
+  'fleet.operator.read': 'global',
   // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,
   // `update` the gated write an approval policy may hold back.
   'instance.security.read': 'global',

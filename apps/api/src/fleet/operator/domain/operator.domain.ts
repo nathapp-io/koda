@@ -1,4 +1,6 @@
-import { ATTENTION_KINDS, type AttentionItem, type AttentionKind } from '../../dashboard/dashboard.types';
+import type { IPageOption } from '@nathapp/nestjs-common';
+import type { IPageResult } from '@nathapp/nestjs-data';
+import { ATTENTION_KINDS, type AttentionItem, type AttentionKind, type Severity } from '../../dashboard/dashboard.types';
 
 /** The repository token, wired in `OperatorModule` (US-003). */
 export const OPERATOR_REPOSITORY = Symbol('OPERATOR_REPOSITORY');
@@ -22,6 +24,41 @@ export interface OperatorCheckRecord {
   lastOutcome: CheckOutcome | null;
 }
 
+/** US-004: which findings a read asks for — the ones still open, or the ones already closed. */
+export const FINDING_STATES = ['open', 'closed'] as const;
+export type FindingState = (typeof FINDING_STATES)[number];
+
+/**
+ * US-004: one finding as a read answers it. `projectSlug` is the project's slug of today, never the
+ * one the check stored in the evidence; a finding without a project has none.
+ */
+export interface OperatorFindingRecord {
+  id: string;
+  checkId: AttentionKind;
+  severity: Severity;
+  openedAt: Date;
+  lastSeenAt: Date;
+  closedAt: Date | null;
+  closeReason: CloseReason | null;
+  projectId: string | null;
+  projectSlug: string | null;
+  /** The AttentionItem as the check last answered it. */
+  evidence: AttentionItem;
+}
+
+/** US-004: which findings a page holds. */
+export interface OperatorFindingFilter {
+  state: FindingState;
+  /** Only this project's findings; a finding without a project is left out. */
+  projectId?: string;
+}
+
+/** US-004: a project that has a stored finding. */
+export interface OperatorFindingProject {
+  id: string;
+  slug: string;
+}
+
 /**
  * US-002: the operator's stored findings. Deliberately not an `AbstractPrismaRepository`: every method
  * is a filtered write or raw SQL over the partial unique index that keeps one open finding per key.
@@ -38,4 +75,10 @@ export interface IOperatorRepository {
   saveSeen(id: AttentionKind, items: readonly AttentionItem[], now: Date): Promise<void>;
   /** Closes those of the ids that are still open and answers how many. */
   close(ids: readonly string[], now: Date, reason: CloseReason): Promise<number>;
+  /** US-004: how many findings of each check are open; a check with none has no entry. */
+  countOpenFindings(): Promise<Map<string, number>>;
+  /** US-004: the projects that have a stored finding, by slug; a deleted project is left out. */
+  listFindingProjects(): Promise<OperatorFindingProject[]>;
+  /** US-004: a page of findings, in the order the state asks for; a deleted project's are left out. */
+  findFindingPage(filter: OperatorFindingFilter, page: IPageOption): Promise<IPageResult<OperatorFindingRecord>>;
 }

@@ -1,14 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '@nathapp/nestjs-prisma';
+import type { IPageOption } from '@nathapp/nestjs-common';
+import type { IPageResult } from '@nathapp/nestjs-data';
+import { Paginate, PrismaService } from '@nathapp/nestjs-prisma';
 import { randomUUID } from 'crypto';
 import { Prisma, PrismaClient } from '../../generated/prisma/client';
-import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types';
+import type { AttentionItem, AttentionKind, Severity } from '../dashboard/dashboard.types';
 import {
   CHECK_OUTCOMES,
+  CLOSE_REASONS,
   type CheckOutcome,
   type CloseReason,
   type IOperatorRepository,
   type OperatorCheckRecord,
+  type OperatorFindingFilter,
+  type OperatorFindingProject,
+  type OperatorFindingRecord,
 } from './domain/operator.domain';
 
 interface CheckRow {
@@ -18,8 +24,38 @@ interface CheckRow {
   lastOutcome: string | null;
 }
 
+interface FindingRow {
+  id: string;
+  checkId: string;
+  severity: string;
+  openedAt: Date;
+  lastSeenAt: Date;
+  closedAt: Date | null;
+  closeReason: string | null;
+  projectId: string | null;
+  evidence: Prisma.JsonValue;
+  project: { slug: string } | null;
+}
+
+/** Everything a finding read answers, plus the project whose slug of today it carries. */
+const FINDING_SELECT = {
+  id: true,
+  checkId: true,
+  severity: true,
+  openedAt: true,
+  lastSeenAt: true,
+  closedAt: true,
+  closeReason: true,
+  projectId: true,
+  evidence: true,
+  project: { select: { slug: true } },
+} as const satisfies Prisma.OperatorFindingSelect;
+
 const isOutcome = (value: string | null): value is CheckOutcome =>
   value !== null && (CHECK_OUTCOMES as readonly string[]).includes(value);
+
+const isCloseReason = (value: string | null): value is CloseReason =>
+  value !== null && (CLOSE_REASONS as readonly string[]).includes(value);
 
 const toCheckRecord = (row: CheckRow): OperatorCheckRecord => ({
   id: row.id,
@@ -114,6 +150,60 @@ export class PrismaOperatorRepository implements IOperatorRepository {
       select: { id: true },
     });
     return rows.length;
+  }
+
+  /**
+   * US-004: the open findings of every check, counted by the database. The left join is why this is
+   * raw SQL: a finding of a soft-deleted project is in no count, while a finding without a project (a
+   * runner, a secret store) has nothing to join and is counted all the same.
+   */
+  async countOpenFindings(): Promise<Map<string, number>> {
+    const rows = await this.db.$queryRaw<Array<{ checkId: string; open: number }>>`
+      SELECT f."checkId" AS "checkId", COUNT(*)::int AS "open"
+      FROM "OperatorFinding" f
+      LEFT JOIN "Project" p ON p."id" = f."projectId"
+      WHERE f."closedAt" IS NULL AND (f."projectId" IS NULL OR p."deletedAt" IS NULL)
+      GROUP BY f."checkId"`;
+    return new Map(rows.map((row) => [row.checkId, row.open] as const));
+  }
+
+  listFindingProjects(): Promise<OperatorFindingProject[]> {
+    return this.db.project.findMany({
+      where: { deletedAt: null, operatorFindings: { some: {} } },
+      orderBy: { slug: 'asc' },
+      select: { id: true, slug: true },
+    });
+  }
+
+  async findFindingPage(
+    filter: OperatorFindingFilter,
+    page: IPageOption,
+  ): Promise<IPageResult<OperatorFindingRecord>> {
+    const where: Prisma.OperatorFindingWhereInput = {
+      // Open or closed, never both: an open finding carries no `closedAt`.
+      closedAt: filter.state === 'open' ? null : { not: null },
+      ...(filter.projectId !== undefined ? { projectId: filter.projectId } : {}),
+      // A finding of a deleted project is in no read; one without a project stays in the list.
+      OR: [{ projectId: null }, { project: { deletedAt: null } }],
+    };
+    // Open findings: errors before warnings — `SEVERITIES` holds only those two, and they sort that
+    // way ascending — then the oldest `openedAt`, then by id. Closed ones: the newest close first.
+    const orderBy: Prisma.OperatorFindingOrderByWithRelationInput[] = filter.state === 'open'
+      ? [{ severity: 'asc' }, { openedAt: 'asc' }, { id: 'asc' }]
+      : [{ closedAt: 'desc' }, { id: 'asc' }];
+    const rows = await Paginate(this.db.operatorFinding, page, { where, orderBy, select: FINDING_SELECT });
+    return rows.remap((row: FindingRow): OperatorFindingRecord => ({
+      id: row.id,
+      checkId: row.checkId as AttentionKind,
+      severity: row.severity as Severity,
+      openedAt: row.openedAt,
+      lastSeenAt: row.lastSeenAt,
+      closedAt: row.closedAt,
+      closeReason: isCloseReason(row.closeReason) ? row.closeReason : null,
+      projectId: row.projectId,
+      projectSlug: row.project?.slug ?? null,
+      evidence: row.evidence as unknown as AttentionItem,
+    }));
   }
 
   /** The project of each item's slug; an item without a slug, or with an unknown one, has none. */

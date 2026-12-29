@@ -231,6 +231,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'system.secret.ci-sync': 'any',
   // operator-findings US-003: the operator's run over the checks.
   'system.operator.check': 'any',
+  // operator-findings US-004: the operator's reads.
+  'fleet.operator.read': 'global',
   // account-2fa US-007: the instance-wide security setting's read and write.
   'instance.security.read': 'global',
   'instance.security.update': 'global',

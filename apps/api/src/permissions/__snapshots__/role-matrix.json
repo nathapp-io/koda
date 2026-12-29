@@ -297,6 +297,7 @@
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "system.secret.ci-sync": ["non-role-key","non-role-key"],
     "system.operator.check": ["non-role-key","non-role-key"],
+    "fleet.operator.read": ["granted","granted"],
     "instance.security.read": ["granted","granted"],
     "instance.security.update": ["granted","granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -599,6 +600,7 @@
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "system.secret.ci-sync": ["non-role-key","non-role-key"],
     "system.operator.check": ["non-role-key","non-role-key"],
+    "fleet.operator.read": ["granted","granted"],
     "instance.security.read": ["granted","granted"],
     "instance.security.update": ["granted","granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -901,6 +903,7 @@
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "system.secret.ci-sync": ["non-role-key","non-role-key"],
     "system.operator.check": ["non-role-key","non-role-key"],
+    "fleet.operator.read": ["not-granted","not-granted"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -1203,6 +1206,7 @@
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "system.secret.ci-sync": ["non-role-key","non-role-key"],
     "system.operator.check": ["non-role-key","non-role-key"],
+    "fleet.operator.read": ["not-granted","not-granted"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -1505,6 +1509,7 @@
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "system.secret.ci-sync": ["non-role-key","non-role-key"],
     "system.operator.check": ["non-role-key","non-role-key"],
+    "fleet.operator.read": ["not-granted","not-granted"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -1807,6 +1812,7 @@
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "system.secret.ci-sync": ["non-role-key","non-role-key"],
     "system.operator.check": ["non-role-key","non-role-key"],
+    "fleet.operator.read": ["not-granted","not-granted"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -2109,6 +2115,7 @@
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "system.secret.ci-sync": ["non-role-key","non-role-key"],
     "system.operator.check": ["non-role-key","non-role-key"],
+    "fleet.operator.read": ["not-granted","not-granted"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -2411,6 +2418,7 @@
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "system.secret.ci-sync": ["non-role-key","non-role-key"],
     "system.operator.check": ["non-role-key","non-role-key"],
+    "fleet.operator.read": ["not-granted","not-granted"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -2713,6 +2721,7 @@
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "system.secret.ci-sync": ["non-role-key","non-role-key"],
     "system.operator.check": ["non-role-key","non-role-key"],
+    "fleet.operator.read": ["not-granted","not-granted"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -3015,6 +3024,7 @@
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "system.secret.ci-sync": ["non-role-key","non-role-key"],
     "system.operator.check": ["non-role-key","non-role-key"],
+    "fleet.operator.read": ["not-granted","not-granted"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]
@@ -3317,6 +3327,7 @@
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "system.secret.ci-sync": ["non-role-key","non-role-key"],
     "system.operator.check": ["non-role-key","non-role-key"],
+    "fleet.operator.read": ["not-granted","not-granted"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
     "fleet.webhook.ingest": ["public","public"]

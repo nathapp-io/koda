@@ -22846,6 +22846,109 @@
         ]
       }
     },
+    "/api/fleet/operator": {
+      "get": {
+        "operationId": "FleetOperatorController_overview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorOverviewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.operator.read is missing globally"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The operator's checks and the projects that have findings (fleet.operator.read, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/operator/findings": {
+      "get": {
+        "operationId": "FleetOperatorController_findings",
+        "parameters": [
+          {
+            "name": "current",
+            "required": false,
+            "in": "query",
+            "description": "Page number (1-based)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "description": "Page size",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "open (the default) or closed",
+            "schema": {
+              "default": "open",
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ]
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "description": "Only the findings of this project; a finding without a project is left out",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of OperatorFindingDto"
+          },
+          "400": {
+            "description": "state is neither open nor closed"
+          },
+          "403": {
+            "description": "fleet.operator.read is missing globally"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A page of findings, the open ones by default (fleet.operator.read, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/secrets/{id}/targets": {
       "get": {
         "operationId": "ProjectCiTargetsController_list",
@@ -40811,6 +40914,96 @@
         },
         "required": [
           "answer"
+        ]
+      },
+      "OperatorCheckDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "enum": [
+              "job_silent",
+              "job_waiting_approval",
+              "job_unplaceable",
+              "runner_unhealthy",
+              "secret_store_unavailable",
+              "ci_sync_failed"
+            ],
+            "type": "string",
+            "description": "The check, which is the attention kind it watches"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "A check that never ran is on"
+          },
+          "lastRunAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "lastOutcome": {
+            "nullable": true,
+            "enum": [
+              "ok",
+              "partial",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "openFindings": {
+            "type": "number",
+            "description": "Findings of this check that are open"
+          }
+        },
+        "required": [
+          "id",
+          "enabled",
+          "lastRunAt",
+          "lastOutcome",
+          "openFindings"
+        ]
+      },
+      "OperatorProjectDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug"
+        ]
+      },
+      "OperatorOverviewDto": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The server's time of the answer"
+          },
+          "checks": {
+            "description": "Every check, in the order of `OPERATOR_CHECK_IDS`",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorCheckDto"
+            }
+          },
+          "projects": {
+            "description": "Each project that has a stored finding, by slug",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorProjectDto"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "checks",
+          "projects"
         ]
       },
       "CiTargetDto": {
