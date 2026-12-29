@@ -21,13 +21,13 @@ Approved design: `docs/superpowers/specs/2026-12-29-missions-from-web-design.md`
 
 A thread stores every version of its spec for each repository it works on (`ThreadSpecVersion`), but keeps only the newest 50, and a thread can be deleted. That is why the mission stores a copy of the text.
 
-### The mock (US-005, US-006)
+### The mock (US-006, US-007)
 
 The mock is `.nax/features/missions-from-web/mocks/start.html`. It shows the button on the list, the form for a plan file, the form for a thread, and the thread's own part. Where the mock and this text differ, this text decides.
 
 ### Plan files (US-001)
 
-New route `GET /projects/:slug/fleet/missions/plan-files?repoId=<id>` with the key `fleet.mission.create`, declared before the `:id` route of the same controller. It answers `PlanFileListDto`:
+New route `GET /projects/:slug/fleet/missions/plan-files?repoId=<id>` with the key `fleet.mission.create`, declared before the `:id` route of the same controller. The route carries the same Swagger decorators as its neighbours. It answers `PlanFileListDto`:
 
 ```ts
 { ref: string; files: string[]; truncated: boolean }
@@ -41,7 +41,7 @@ export const MAX_PLAN_FILES = 1_000;
 export function selectPlanFiles(entries: readonly ForgeTreeEntry[]): { files: string[]; truncated: boolean };
 ```
 
-It keeps blobs whose path ends in `.md` in any case, is at most `PLAN_PATH_MAX_CHARS` long, holds no backslash and no control character, and is not under `docs/mission/`, where missions keep their ledgers. It sorts by path and cuts at `MAX_PLAN_FILES`. `truncated` is true when the list was cut or the forge cut its tree.
+It keeps blobs whose path ends in `.md` in any case, is at most `PLAN_PATH_MAX_CHARS` long, holds no backslash and no control character, and is not under `docs/mission/`, where missions keep their ledgers. It sorts with `localeCompare`, as `selectSpecFiles` does, and cuts at `MAX_PLAN_FILES`. `ForgeTreeEntry` comes from `apps/api/src/fleet/git-broker/forge-tree.ts`. `truncated` is true when the list was cut or the forge cut its tree.
 
 `MissionPlanReader` gains `list(repo: PlanRepo): Promise<{ files: string[]; truncated: boolean }>`, and `MissionsService` gains `planFiles(projectId: string, repoId: string)`. The refusals are those of `assertOnDefaultBranch`: a repository of another project is `fleet.missions.repoNotFound`, a GitLab one `fleet.missions.githubOnly`, one that koda cannot reach `fleet.missions.repoNotConnected`, and a forge that does not answer `fleet.missions.planUnreadable`.
 
@@ -50,12 +50,16 @@ It keeps blobs whose path ends in `.md` in any case, is at most `PLAN_PATH_MAX_C
 `CreateMissionDto.planPath` becomes optional, and the body gains:
 
 ```ts
-planThread?: { threadId: string; version: number };
+planThread?: MissionPlanThreadDto; // { threadId: string; version: number }
 ```
+
+`planPath` keeps its string checks behind `@IsOptional()`. `planThread` is `@IsOptional() @ValidateNested() @Type(() => MissionPlanThreadDto)`; its `threadId` is a non-empty string of at most 64 characters and its `version` an integer of at least 1.
 
 Exactly one of the two is given. Both or neither is `fleet.missions.input` with the reason `plan`. With `planThread` the plan path of the mission is `docs/mission/<name>/plan.md`, and it must pass the same check against the protected paths as any other plan path.
 
-`MissionsService.prepareCreate` then reads the version with `ThreadSpecVersionsService.get(projectId, threadId, repoId, String(version))`, outside any transaction, in place of `assertOnDefaultBranch`. Before that it checks that the creator holds `thread.read` in the project, through `PermissionService.effectiveKeys`; without it the start is refused with `ForbiddenAppException({}, 'permissions')`. The refusals of the read (`threads.notFound`, `threads.specVersionNotFound`) reach the caller unchanged.
+`MissionsService.prepareCreate` then reads the version with `ThreadSpecVersionsService.get(projectId, threadId, repoId, String(version))`, outside any transaction, in place of `assertOnDefaultBranch`. Before that it checks that the creator holds `thread.read` in the project, through `PermissionService.effectiveKeys`; without it the start is refused with `ForbiddenAppException({}, 'permissions')`. The refusals of the read (`threads.notFound`, `threads.specVersionNotFound`) reach the caller unchanged. When a policy asks before a mission may be created, `prepareCreate` runs again as the requester at the approval, so these checks and the check of the branch run again then.
+
+The person who approves the start does not need `thread.read`: the request names the thread, the version and its hash.
 
 `FleetMission` gains six nullable columns and an index on `planThreadId`:
 
@@ -68,17 +72,27 @@ Exactly one of the two is given. Both or neither is `fleet.missions.input` with 
 | `planBaseSha String?` | the commit that koda cut the branch from (US-003) |
 | `branchReadyAt DateTime?` | when the branch was found or made ready (US-003) |
 
-`MissionRecord` gains all of them except `planText`, which is large and is read alone through the new `IMissionRepository.planText(missionId: string): Promise<string | null>`. `MissionDto` gains `planThreadId` and `planThreadVersion` only: `planText`, `planSha256`, `planBaseSha` and `branchReadyAt` never appear in an answer of the missions routes.
+`MissionRecord` gains all of them except `planText`, which is large and not part of the record. `IMissionRepository` gains three methods:
+
+```ts
+planText(missionId: string): Promise<string | null>;
+/** Stores the base only while none is stored, and answers the one that is stored now. */
+setPlanBase(missionId: string, sha: string): Promise<string>;
+/** Only for a RUNNING mission whose branch is not ready yet; false when it changed nothing. */
+markBranchReady(missionId: string, at: Date): Promise<boolean>;
+```
+
+`MissionDto` gains `planThreadId` and `planThreadVersion` only: `planText`, `planSha256`, `planBaseSha` and `branchReadyAt` never appear in an answer of the missions routes.
 
 `MissionStartInput` gains `planThread: { threadId: string; version: number; sha256: string } | null`, so an approver sees which version is approved. `MissionStartCommand.parse` reads a request without the field as null.
 
 `GET /projects/:slug/fleet/missions` takes an optional `threadId` (at most 64 characters) and then lists only the missions with that `planThreadId`. The pattern is `ListFleetFlowsQuery` in `apps/api/src/fleet/flows/`.
 
-### The mission's branch (US-003)
+### The mission's branch (US-003, US-004)
 
 **At the start.** `prepareCreate` refuses with `fleet.missions.branchExists` (409) when `mission/<name>` exists on the forge. It asks outside any transaction, for both kinds of plan.
 
-**Before phase 1.** New injectable `MissionBranchService` in `apps/api/src/fleet/missions/mission-branch.service.ts`:
+**The service.** New injectable `MissionBranchService` in `apps/api/src/fleet/missions/mission-branch.service.ts`, a provider of `MissionsModule`. Its constructor takes `IMissionRepository` (by `MISSION_REPOSITORY`), `FleetReposService` and `GitHubAppClient`, in this order:
 
 ```ts
 export type BranchOutcome = { kind: 'ready' } | { kind: 'taken' };
@@ -86,27 +100,27 @@ exists(repo: PlanRepo, branch: string): Promise<boolean>;
 prepare(mission: MissionRecord): Promise<BranchOutcome>;
 ```
 
-`prepare` works outside any transaction, in this order:
+`prepare` reads the repository with `FleetReposService.findReviewRepo(mission.repoId)` and throws when it is gone or has no installation. It works outside any transaction, in this order:
 
 1. A mission without `planThreadId`: `ready` when the branch does not exist, else `taken`.
-2. A mission with one: the base is `planBaseSha`, or, while that is null, the head of the default branch, which is stored as `planBaseSha` before the branch is created.
-3. No branch yet: create it at the base. A branch that appeared meanwhile is treated as in the next steps, by its head.
-4. The head is the base: write the text of `planText` to the plan path as one commit with the message `docs(mission): add the plan of <name>`. When the file already holds exactly this text at the base, nothing is written. Then `ready`.
-5. The head is another commit: `ready` when the file at that head holds exactly the text and the head is one commit after the base that changes only this file, which is koda's own commit after a crash. Else `taken`.
+2. A mission with one: the base is `planBaseSha`, or, while that is null, the head of the default branch, which is stored with `setPlanBase` before the branch is created. `setPlanBase` is called inside `bookkeeping('fleet.mission-bookkeeping', …)`, as `renewClaim` is. The plan file at the base is read once: its absence or its content decides steps 4 and 5.
+3. No branch yet: create it at the base. The outcome `exists` of `createBranch` carries the head of a branch that appeared meanwhile, which goes on with the next steps.
+4. The head is the base: write the text of `planText` to the plan path as one commit with the message `docs(mission): add the plan of <name>`. A file that exists at the base with another text is replaced: its blob is given as `blobSha`. One that already holds exactly this text is left alone. Then `ready`.
+5. The head is another commit: `ready` when the file at that head holds exactly the text and the head is one commit after the base that changes only this file, which is koda's own commit after a crash. `isSingleFileCommit` is asked with `added` when the base has no such file and with `modified` when it has. Else `taken`.
 
 Everything else throws: a forge that does not answer, a refused branch, a refused or conflicting write. The ticker's rule for failures then applies unchanged: it tries again after a pause, and stops the mission with `engine_failed` after five failures in a row.
 
-`MissionAdvanceService` takes `branches: MissionBranchService` as its tenth constructor parameter. In `advance`, before it claims the next step, a mission that is `RUNNING`, has no phase, has a null `branchReadyAt` and whose creator may still run it is prepared. Under the mission's lock, and only while it is still `RUNNING`, `ready` stores `branchReadyAt` with an audit entry (`system.mission.advance`, summary `mission branch ready`), and `taken` ends the mission as `STOPPED` with the reason `branch_exists`. A mission that already has a phase is never prepared, so missions from before the upgrade go on.
+**Before phase 1 (US-004).** `MissionAdvanceService` takes `branches: MissionBranchService` as its tenth constructor parameter. In `advance`, before it claims the next step, a mission that is `RUNNING`, has no phase, has a null `branchReadyAt` and whose creator may still run it is prepared. Under the mission's lock, and only while it is still `RUNNING`, `ready` calls `markBranchReady` and writes an audit entry (`system.mission.advance`, summary `mission branch ready`), and `taken` ends the mission as `STOPPED` with the reason `branch_exists`. A mission that already has a phase is never prepared, so missions from before the upgrade go on.
 
 `GitHubAppClient` changes in three places. The baselines only locate the code:
 
 - **`putFile`**. Baseline: `blobSha: string` in its input. Target: `blobSha?: string`; without it the request has no `sha`, which creates the file.
 - **`isSingleFileCommit`**. Baseline: accepts only a file with the status `modified`. Target: a last parameter `change: 'modified' | 'added' = 'modified'`, the status it accepts.
-- New **`findBranchHead(token, owner, name, branch): Promise<string | null>`**: null when the forge answers 404, else as `getBranchHead`.
+- New **`findBranchHead(token, owner, name, branch): Promise<string | null>`**: null when the forge answers 404, else as `getBranchHead`. A repository that does not exist also answers null here; the calls beside it report that.
 
 Reads use `mintReadOnlyToken`, and creating the branch and the file uses `mintInstallationToken`, as the flows do in `apps/api/src/fleet/flows/fleet-flow-feature-passes.ts`.
 
-### The client and the form's rules (US-004)
+### The client and the form's rules (US-005)
 
 `useFleetMissions(slug)` gains:
 
@@ -135,9 +149,9 @@ The schema repeats the API's limits: the name matches `^[a-z0-9][a-z0-9-]{0,47}$
 
 `suggestMissionName` takes the file name without its extension, or the folder's name when the file is `spec.md`, `plan.md` or `readme.md` in any case and has a folder. It lowers the case, turns every run of other characters into one `-`, cuts at 48 characters and trims `-` from both ends. It answers the empty text when nothing is left.
 
-`missionModels` answers the sorted native models, without duplicates, of the runners that are online, enabled and report the capability `missions`: those of `threadBackends.native` and `threadBackends.nativeCatalog`.
+`missionModels` only feeds suggestions. It answers the sorted native models, without duplicates, of the runners that are online and enabled: those of `threadBackends.native` and `threadBackends.nativeCatalog`.
 
-### The form (US-005)
+### The form (US-006)
 
 `pages/[project]/missions/index.vue` shows a "Start mission" button in its header, linking to `/<slug>/missions/new`, to a viewer with `fleet.mission.create`.
 
@@ -152,7 +166,7 @@ The schema repeats the API's limits: the name matches `^[a-z0-9][a-z0-9-]{0,47}$
 
 Submitting is disabled while a request runs, so one click starts one mission. A created mission opens its page. A pending approval of the start itself shows a link to the request. A refusal shows the API's text through `extractApiError` and keeps what was typed.
 
-### From a thread (US-006)
+### From a thread (US-007)
 
 `components/fleet/threads/ThreadStartMission.vue` stands beside "Start flow" on the thread's page, for REPO and PROJECT threads that are not archived. For each worktree whose repository is a GitHub one it shows a "Start mission" link to `/<slug>/missions/new?thread=<threadId>&repo=<repoId>`, to a viewer with `fleet.mission.create`; with more than one worktree each link names its repository. A worktree without a `latestSpecVersion` shows a disabled button with `fleet.missions.start.noSpec`.
 
@@ -166,7 +180,7 @@ The spec's text is written by an agent. It is rendered as text, never as HTML or
 
 ### Failure Handling
 
-Applies to: US-001, US-003, US-005, US-006.
+Applies to: US-001, US-003, US-004, US-006, US-007.
 
 - A forge that does not answer while plan files are read is a 503, and the form falls back to its text field.
 - A forge that does not answer while the branch is prepared throws; the ticker tries again and gives up after five failures in a row.
@@ -180,8 +194,8 @@ Applies to: background.
 Symbols this feature changes, besides `GitHubAppClient` above:
 
 - **`MissionsService`** in `missions.service.ts`. Baseline: nine constructor parameters, the last is `i18n: I18nWrapper`. Target: a tenth, `threadSpecs: ThreadSpecVersionsService`, an eleventh, `permissions: PermissionService` (both US-002), and a twelfth, `branches: MissionBranchService` (US-003).
-- **`MissionAdvanceService`**. Baseline: nine constructor parameters, the last is `notices: MissionNotices`. Target: a tenth, `branches: MissionBranchService` (US-003).
-- **`ThreadsModule`**. Baseline: exports `ThreadsService`. Target: also exports `ThreadSpecVersionsService` (US-002). `MissionsModule` imports `ThreadsModule`; neither `ThreadsModule` nor anything it imports needs `MissionsModule`, so no cycle arises.
+- **`MissionAdvanceService`**. Baseline: nine constructor parameters, the last is `notices: MissionNotices`. Target: a tenth, `branches: MissionBranchService` (US-004).
+- **`ThreadsModule`**. Baseline: exports `ThreadsService`. Target: also exports `ThreadSpecVersionsService` (US-002). **`MissionsModule`** in `missions.module.ts` imports `ThreadsModule` (US-002) and provides `MissionBranchService` (US-003); neither `ThreadsModule` nor anything it imports needs `MissionsModule`, so no cycle arises.
 
 Used as they are: `ThreadSpecVersionsService.get`, `PermissionService.effectiveKeys`, `GitHubAppClient.getFile`, `createBranch`, `getTree` and `getBranchHead`, `runAsSystem`, and on the web `useProjectRepos`, `useProjectRunnerSummaries`, `useThreadSpecVersions`, `useProjectPermissions`, `inboxHref`, `missionStateKey`, `MissionChip` and `MISSION_BUTTON_CLASS`.
 
@@ -205,7 +219,7 @@ Used as they are: `ThreadSpecVersionsService.get`, `PermissionService.effectiveK
 
 ## Stories
 
-Six stories, one capability: start a mission without the CLI.
+Seven stories, one capability: start a mission without the CLI.
 
 ### US-001: List the plan files of a repository
 
@@ -229,9 +243,17 @@ Workdir: `apps/api`
 
 Depends on US-002.
 
-Change the GitHub client, add `MissionBranchService`, refuse a start whose branch exists, and prepare the branch before phase 1. Add `fleet.missions.branchExists` to the `en` and `zh` files of the API.
+Change the GitHub client, add and provide `MissionBranchService`, and refuse a start whose branch exists. Add `fleet.missions.branchExists` to the `en` and `zh` files of the API.
 
-### US-004: The client and the rules of the form
+### US-004: Prepare the branch before phase 1
+
+Workdir: `apps/api`
+
+Depends on US-003.
+
+Call `MissionBranchService.prepare` from `MissionAdvanceService.advance` and store what it answers.
+
+### US-005: The client and the rules of the form
 
 Workdir: `apps/web`
 
@@ -239,19 +261,19 @@ Depends on US-002.
 
 Add the three composable functions and `lib/mission-start.ts`. Add the validation texts to `en.json` and `zh.json` under `fleet.missions.start.errors`.
 
-### US-005: The start form for a plan file
+### US-006: The start form for a plan file
 
 Workdir: `apps/web`
 
-Depends on US-001, US-004.
+Depends on US-001, US-005.
 
 Add the button on the list, the page, the form and its breadcrumbs, with their texts under `fleet.missions.start` in both languages.
 
-### US-006: Start from a thread
+### US-007: Start from a thread
 
 Workdir: `apps/web`
 
-Depends on US-003, US-005.
+Depends on US-004, US-006.
 
 Add the thread's part, the thread form of the page, the link on the mission's page and the words for `branch_exists`.
 
@@ -272,31 +294,37 @@ Add the thread's part, the thread form of the page, the link on the mission's pa
 - `apps/api/src/fleet/threads/thread-spec-versions.service.ts` — the read to use
 
 **US-003**
-- `apps/api/src/fleet/missions/mission-advance.service.ts` — `advance`, `creatorMayRun` and `end`
-- `apps/api/src/fleet/missions/mission.ticker.ts` — the rule for failures, unchanged
+- `apps/api/src/fleet/missions/missions.module.ts` — provides the service
 - `apps/api/src/fleet/git-broker/github-app-client.ts` — `putFile`, `isSingleFileCommit`, `createBranch`, `getBranchHead`
 - `apps/api/src/fleet/flows/fleet-flow-feature-passes.ts` — how the flows create a branch and recover it
 - `apps/api/src/fleet/missions/missions.service.ts` — `prepareCreate`, extended by US-002
 
 **US-004**
+- `apps/api/src/fleet/missions/mission-advance.service.ts` — `advance`, `creatorMayRun`, `end` and `note`
+- `apps/api/src/fleet/missions/mission-branch.service.ts` — created by US-003
+- `apps/api/src/fleet/missions/mission.ticker.ts` — the rule for failures, unchanged
+- `apps/api/src/fleet/missions/mission-advance.service.spec.ts` — the harness to follow
+- `apps/api/test/integration/fleet/missions/mission-engine.integration.spec.ts` — the engine against PostgreSQL
+
+**US-005**
 - `apps/web/composables/useFleetMissions.ts` — the composable to extend
 - `apps/web/lib/fleet-missions.ts` — the DTO mirrors
 - `apps/web/lib/fleet-flow-start-form.ts` — the schema pattern
 - `apps/web/lib/thread-create.ts` — `eligibleAgents` reads the same runner fields
 - `apps/web/tests/composables/useFleetMissions.spec.ts` — the test pattern
 
-**US-005**
-- `apps/web/lib/mission-start.ts` — created by US-004
+**US-006**
+- `apps/web/lib/mission-start.ts` — created by US-005
 - `apps/web/components/fleet/DispatchSpecPicker.vue` — the search and select pattern
 - `apps/web/pages/[project]/missions/index.vue` — gains the button
-- `apps/web/layouts/default.vue` — `breadcrumbItems`
+- `apps/web/layouts/default.vue` — `breadcrumbItems`; `tests/layouts/missions-nav.spec.ts` mounts it
 - `apps/web/tests/pages/fleet-missions-list.spec.ts` — the page test pattern
 
-**US-006**
+**US-007**
 - `apps/web/components/fleet/threads/ThreadStartFlow.vue` — the neighbour to follow
 - `apps/web/components/fleet/threads/ThreadFlowsPanel.vue` — the list pattern
 - `apps/web/composables/useThreadSpecVersions.ts` — the read of the newest version
-- `apps/web/pages/[project]/missions/new.vue` — created by US-005
+- `apps/web/pages/[project]/missions/new.vue` — created by US-006
 - `apps/web/pages/[project]/threads/[id].vue` — where the thread's part goes
 
 ### Creates
@@ -312,22 +340,23 @@ Add the thread's part, the thread form of the page, the link on the mission's pa
 - `apps/api/src/fleet/missions/mission-branch.service.ts` — the service
 - `apps/api/src/fleet/missions/mission-branch.service.spec.ts` — its tests
 
-**US-004**
+**US-005**
 - `apps/web/lib/mission-start.ts` — the rules of the form
 - `apps/web/tests/lib/mission-start.spec.ts` — its tests
 
-**US-005**
+**US-006**
 - `apps/web/pages/[project]/missions/new.vue` — the page
 - `apps/web/components/fleet/missions/MissionStartForm.vue` — the form
 - `apps/web/tests/pages/fleet-mission-new.spec.ts` — the tests of the page
 
-**US-006**
+**US-007**
 - `apps/web/components/fleet/threads/ThreadStartMission.vue` — the thread's part
 - `apps/web/tests/components/thread-start-mission.spec.ts` — its tests
 
 ### Modifies
 
 **US-002**
+- `apps/api/src/fleet/missions/mission-input.spec.ts` — gains the cases of `planThread`; its closed-world expectations of the normalized input lack that field, which is null for a plan file.
 - `apps/api/src/fleet/missions/missions.service.spec.ts` — its harness builds `MissionsService` with nine arguments and typed records without the new fields. It passes a thread spec reader and a permission service, and its records carry the new fields as null.
 - `apps/api/src/fleet/missions/mission-start.command.spec.ts` — its closed-world expectations of the approval input lack `planThread`. The input now holds `planThread: null` for a mission with a plan file.
 - `apps/api/src/fleet/missions/mission-rules.spec.ts` — its typed `MissionRecord` lacks the new fields. They are null.
@@ -343,6 +372,13 @@ Add the thread's part, the thread form of the page, the link on the mission's pa
 
 **US-003**
 - `apps/api/src/fleet/missions/missions.service.spec.ts` — its harness builds `MissionsService` without `branches`. It passes a double whose `exists` answers false.
+- `apps/api/test/integration/fleet/missions/missions-routes.integration.spec.ts` — spies on every GitHub call a start makes; a start now also calls `findBranchHead`, which the spy answers with null.
+- `apps/api/test/integration/fleet/missions/mission-engine.integration.spec.ts` — the same new call; the spy answers null at the start and before phase 1.
+- `apps/api/test/integration/fleet/missions/mission-checkpoint.integration.spec.ts` — the same new call; the spy answers null at the start and before phase 1.
+- `apps/api/test/integration/fleet/missions/mission-merge.integration.spec.ts` — the same new call; the spy answers null at the start and before phase 1.
+- `apps/api/test/integration/fleet/missions/mission-review.integration.spec.ts` — the same new call; the spy answers null at the start and before phase 1.
+
+**US-004**
 - `apps/api/src/fleet/missions/mission-advance.service.spec.ts` — its harness builds `MissionAdvanceService` with nine arguments. It passes a tenth, a double whose `prepare` answers `ready`, and its repository double stores `branchReadyAt`.
 - `apps/api/src/fleet/missions/mission-advance.notices.spec.ts` — builds the engine with nine arguments; the same tenth argument.
 - `apps/api/src/fleet/missions/mission-checkpoint.merge.spec.ts` — builds the engine with nine arguments; the same tenth argument.
@@ -350,18 +386,13 @@ Add the thread's part, the thread form of the page, the link on the mission's pa
 - `apps/api/src/fleet/missions/mission-checkpoint.prepare.spec.ts` — builds the engine with nine arguments; the same tenth argument.
 - `apps/api/src/fleet/missions/mission-checkpoint.notices.spec.ts` — builds the engine with nine arguments; the same tenth argument.
 - `apps/api/src/fleet/missions/mission-checkpoint.review.spec.ts` — builds the engine with nine arguments; the same tenth argument.
-- `apps/api/test/integration/fleet/missions/missions-routes.integration.spec.ts` — spies on every GitHub call a start makes; a start now also calls `findBranchHead`, which the spy answers with null.
-- `apps/api/test/integration/fleet/missions/mission-engine.integration.spec.ts` — the same new call, at the start and before phase 1.
-- `apps/api/test/integration/fleet/missions/mission-checkpoint.integration.spec.ts` — the same new call, at the start and before phase 1.
-- `apps/api/test/integration/fleet/missions/mission-merge.integration.spec.ts` — the same new call, at the start and before phase 1.
-- `apps/api/test/integration/fleet/missions/mission-review.integration.spec.ts` — the same new call, at the start and before phase 1.
 
 ### Seams
 
-- US-002 to US-003: `planText`, `planBaseSha` and `branchReadyAt` are stored by US-002's columns and used by `MissionBranchService`.
-- US-003: `MissionBranchService.prepare` is reached from the ticker through `MissionAdvanceService.advance`.
-- US-001 and US-004 to US-005: the page calls `planFiles` and `start`.
-- US-002 to US-006: the start sends `planThread` with the shape of the DTO.
+- US-002 to US-003: `planText`, `planBaseSha` and `branchReadyAt` are stored by US-002's columns and used by US-003's `MissionBranchService` and US-004's engine.
+- US-003 to US-004: `MissionBranchService.prepare` is reached from the ticker through `MissionAdvanceService.advance`.
+- US-001 and US-005 to US-006: the page calls `planFiles` and `start`.
+- US-002 to US-007: the start sends `planThread` with the shape of the DTO.
 
 ## Acceptance Criteria
 
@@ -406,17 +437,27 @@ Add the thread's part, the thread form of the page, the link on the mission's pa
 4. [integration] `POST /projects/:slug/fleet/missions` with a plan file, when `findBranchHead` answers a commit for `mission/<name>`, answers 409 with `fleet.missions.branchExists` and creates no mission.
 5. [unit] `MissionBranchService.prepare` for a mission without `planThreadId` answers `ready` when `findBranchHead` answers null, and calls neither `createBranch` nor `putFile`.
 6. [unit] `MissionBranchService.prepare` for a mission without `planThreadId` answers `taken` when the branch exists.
-7. [unit] `MissionBranchService.prepare` for a mission with `planThreadId` and no branch stores the head of the default branch as `planBaseSha` before it calls `createBranch` with that commit.
+7. [unit] `MissionBranchService.prepare` for a mission with `planThreadId` and no branch calls `setPlanBase` with the head of the default branch before it calls `createBranch` with that commit.
 8. [unit] In that case it calls `putFile` once, with the branch, the plan path, the bytes of `planText` and no `blobSha`, and answers `ready`.
-9. [unit] With a stored `planBaseSha` and a branch whose head is that commit, `prepare` calls `putFile` and not `createBranch`, and answers `ready`.
-10. [unit] With a stored `planBaseSha` and a branch one commit ahead whose only change is the plan file with the text of `planText`, `prepare` answers `ready` without calling `putFile`.
-11. [unit] With a stored `planBaseSha` and a branch at any other commit, `prepare` answers `taken`.
-12. [unit] `prepare` throws when `putFile` answers `conflict`, and when `createBranch` answers `refused`.
-13. [integration] A tick of `MissionTicker` for an approved mission from a thread calls `createBranch` and `putFile` and stores `branchReadyAt` before the first phase job exists, and a second tick calls neither again.
-14. [integration] A tick for an approved mission whose branch appeared after the start ends it as `STOPPED` with the reason `branch_exists` and dispatches no job.
-15. [unit] `MissionAdvanceService.advance` never calls `prepare` for a mission that already has a phase and a null `branchReadyAt`.
+9. [unit] When the plan file exists at the base with another text, it calls `putFile` with that file's blob as `blobSha`.
+10. [unit] With a stored `planBaseSha` and a branch whose head is that commit, `prepare` calls `putFile` and not `createBranch`, and answers `ready`.
+11. [unit] With a stored `planBaseSha`, no plan file at the base, and a branch one commit ahead that only adds the plan file with the text of `planText`, `prepare` asks `isSingleFileCommit` with `added` and answers `ready` without calling `putFile`.
+12. [unit] With a stored `planBaseSha` and a branch at any other commit, `prepare` answers `taken`.
+13. [unit] `prepare` throws when `putFile` answers `conflict`, and when `createBranch` answers `refused`.
+14. [integration] `setPlanBase` called with a second commit answers the first one, and the stored `planBaseSha` stays the first.
 
 ### US-004
+
+1. [integration] A tick of `MissionTicker` for an approved mission from a thread calls `createBranch` and `putFile` and stores `branchReadyAt` before the first phase job exists.
+2. [integration] A second tick for that mission calls neither `createBranch` nor `putFile` again.
+3. [integration] A tick for an approved mission whose branch appeared after the start ends it as `STOPPED` with the reason `branch_exists` and dispatches no job.
+4. [integration] Preparing a branch writes one audit entry with the key `system.mission.advance` and the summary `mission branch ready`.
+5. [unit] `MissionAdvanceService.advance` never calls `prepare` for a mission that already has a phase and a null `branchReadyAt`.
+6. [unit] `MissionAdvanceService.advance` never calls `prepare` for a mission whose creator no longer holds `fleet.mission.create`, and stops it with `creator_lost_access`.
+7. [unit] When the mission is stopped while `prepare` runs, `advance` leaves `branchReadyAt` null and claims no phase.
+8. [unit] When `prepare` throws, `advance` throws too and claims no phase.
+
+### US-005
 
 1. [unit] `useFleetMissions('web').start(body)` posts `body` to `/projects/web/fleet/missions` and answers `{ kind: 'done', value }` for a mission.
 2. [unit] `start` answers `{ kind: 'pending', request }` when the API answers an approval request.
@@ -431,9 +472,9 @@ Add the thread's part, the thread form of the page, the link on the mission's pa
 11. [unit] `toMissionStartBody` turns the protected paths `deploy/**`, an empty line and `infra/x` into `['deploy/**', 'infra/x']`, and leaves the key `protectedPaths` out when only empty lines are given.
 12. [unit] `suggestMissionName` answers `search-v2` for `docs/Search_v2.md`, `billing` for `.nax/features/billing/spec.md`, and the empty text for `docs/计划.md`.
 13. [unit] `suggestMissionName` answers at most 48 characters and no `-` at either end for a file name of 60 characters whose 48th is a `-`.
-14. [unit] `missionModels` answers the sorted models of an online, enabled runner with the capability `missions`, each once, and none of a runner that is offline, disabled or without that capability.
+14. [unit] `missionModels` answers the sorted models of an online, enabled runner, each once, and none of a runner that is offline or disabled.
 
-### US-005
+### US-006
 
 1. [unit] The missions list shows a link to `/web/missions/new` to a viewer with `fleet.mission.create` and none to a viewer without it.
 2. [unit] The new page shows `fleet.missions.start.notAllowed` and no form to a viewer without `fleet.mission.create`.
@@ -449,9 +490,9 @@ Add the thread's part, the thread form of the page, the link on the mission's pa
 12. [unit] After `start` answers a pending request, the page shows a link to that request.
 13. [unit] After `start` is refused, the page shows the text of `extractApiError` and the form keeps its values.
 14. [unit] Submitting an empty form shows the validation errors and does not call `start`.
-15. [unit] The breadcrumbs of `/web/missions/new` end with `fleet.missions.start.title`.
+15. [unit] The default layout at the path `/web/missions/new` shows breadcrumbs that end with `fleet.missions.start.title`.
 
-### US-006
+### US-007
 
 1. [unit] `ThreadStartMission` links to `/web/missions/new?thread=t1&repo=r1` for a worktree of a GitHub repository with a `latestSpecVersion`.
 2. [unit] It shows a disabled button and `fleet.missions.start.noSpec` for a worktree without a `latestSpecVersion`.
