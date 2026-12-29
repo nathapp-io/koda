@@ -307,6 +307,22 @@ const threadRead = async (path: string): Promise<unknown> => path.includes('spec
     m.app.unmount()
   })
 
+  test('renders one form-owned spec preview and retains the thread-title link', async () => {
+    const m = await mountPage({ threadQuery: { thread: 't1', repo: 'r1' }, apiGet: threadRead })
+    const specExpanders = m.app.find('details').filter(details =>
+      m.app.find('summary', details).some(summary => m.app.textOf(summary) === copy('fleet.missions.start.spec')))
+    expect(specExpanders.length).toBe(1)
+    const form = must(m.app.one('[data-testid="mission-start-form"]'), 'start form')
+    expect(m.app.find('details', form)).toContain(specExpanders[0])
+    expect(m.app.find('pre', specExpanders[0]).map(pre => m.app.textOf(pre))).toEqual([storedSpec.content])
+    const titleLink = must(m.app.find('a').find(link => link.props.href === '/web/threads/t1'), 'thread-title link')
+    expect(m.app.textOf(titleLink)).toBe('Thread title')
+    for (const text of ['Version 3', copy('fleet.missions.start.versionNote'), copy('fleet.missions.start.noThreadCode')]) {
+      expect(m.app.text().split(text)).toHaveLength(2)
+    }
+    m.app.unmount()
+  })
+
   test('AC-10 and AC-15: uses the worktree feature for name and omits model suggestions after runner read failure', async () => {
     const m = await mountPage({ threadQuery: { thread: 't1', repo: 'r1' }, apiGet: threadRead, runnersError: new ApiError(403, 'forbidden') })
     expect(must(inputIn(m.app, 'name'), 'name field').value).toBe('search-ui')

@@ -103,11 +103,30 @@ describe('ThreadStartMission', () => {
     archived.mounted.unmount()
   })
 
-  test('AC-4: includes repository name when a PROJECT thread has multiple worktrees', async () => {
+  test('AC-4: links each GitHub worktree of a PROJECT thread with its own repository name', async () => {
+    const result = await mount(['fleet.mission.create'], [
+      { id: 'r1', name: 'Repo one', provider: 'github' }, { id: 'r2', name: 'Repo two', provider: 'github' },
+    ], thread({ kind: 'PROJECT', worktrees: [worktree('r1'), worktree('r2')] }))
+    const links = result.mounted.find('a')
+    expect(links).toHaveLength(2)
+    expect(links.map(link => link.props.href)).toEqual([
+      '/web/missions/new?thread=t1&repo=r1',
+      '/web/missions/new?thread=t1&repo=r2',
+    ])
+    expect(result.mounted.textOf(links[0])).toContain('Repo one')
+    expect(result.mounted.textOf(links[1])).toContain('Repo two')
+    result.mounted.unmount()
+  })
+
+  test('AC-4: a mixed-forge PROJECT thread names and links only its GitHub worktree', async () => {
     const result = await mount(['fleet.mission.create'], [
       { id: 'r1', name: 'Repo one', provider: 'github' }, { id: 'r2', name: 'Repo two', provider: 'gitlab' },
     ], thread({ kind: 'PROJECT', worktrees: [worktree('r1'), worktree('r2')] }))
-    expect(result.mounted.text()).toContain('Repo one')
+    const links = result.mounted.find('a')
+    expect(links).toHaveLength(1)
+    expect(links[0].props.href).toBe('/web/missions/new?thread=t1&repo=r1')
+    expect(result.mounted.textOf(links[0])).toContain('Repo one')
+    expect(result.mounted.text()).not.toContain('Repo two')
     result.mounted.unmount()
   })
 

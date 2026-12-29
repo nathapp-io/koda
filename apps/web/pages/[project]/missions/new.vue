@@ -60,9 +60,6 @@ watch([permissionsPending, canCreate], async ([pending, allowed]) => {
     <p v-else-if="threadUnavailable" data-testid="mission-start-thread-unavailable" class="text-sm text-muted-foreground">{{ t('fleet.missions.start.threadUnavailable') }}</p>
     <template v-else-if="threadPlan">
       <NuxtLink class="underline" :to="`/${slug}/threads/${threadPlan.threadId}`">{{ threadPlan.title }}</NuxtLink>
-      <p>{{ threadPlan.repoName }} · {{ t('fleet.missions.start.version', { version: threadPlan.version }) }}</p>
-      <details><summary>{{ t('fleet.missions.start.spec') }}</summary><pre class="whitespace-pre-wrap">{{ threadPlan.content }}</pre></details>
-      <p>{{ t('fleet.missions.start.versionNote') }}</p><p>{{ t('fleet.missions.start.noThreadCode') }}</p>
       <MissionStartForm :slug="slug" :repos="repos" :thread-plan="threadPlan" />
     </template>
     <MissionStartForm v-else :slug="slug" :repos="repos" />
