@@ -11,8 +11,6 @@ koda does when you [switch that on](#let-koda-merge) for the repository.
 
 - **No merge unless you allow it.** By default koda opens the pull request and a person reads and merges it. See
   [let koda merge](#let-koda-merge).
-- **No comments on the pull request.** The findings of a review are on the mission's page and in
-  `koda fleet mission show`, not on GitHub.
 - **No start from a thread in the CLI.** The web starts a mission from a plan file or
   [from a thread](#from-a-thread); the CLI only from a plan file.
 - **No change of limits in the CLI.** The budget, the number of phases and the models of a mission
@@ -130,6 +128,12 @@ and [*Change limits*](#change-the-limits), and an answer field for each open ite
 When an approval policy asks somebody else first, the button or the field stays blocked and the page links to the
 request.
 
+**On the home page**, the card *Missions* under *Needs you* lists the missions that wait for a person, in the projects
+whose missions you may read (`fleet.mission.read`): each `RUNNING` or `PAUSED` one with an open question or "needs a
+person" item, and each one that koda paused, with the reason. A mission that a person paused is not listed for that
+alone. One that paused at a limit stays listed after the limit was raised, until somebody resumes it. A start or a raise
+that waits for approval is among the approvals instead.
+
 **With the CLI:**
 
 ```bash
@@ -244,6 +248,18 @@ that expired does give one. The notifications belong to the category *Fleet need
 none of them, and nobody gets them after losing access to the project. When an agent started the mission, only the
 approver is notified.
 
+**Some notifications clear by themselves.** Those that ask something of you are marked read and resolved, for everybody
+who got them, once the need is gone:
+
+| Notification | Clears when |
+|---|---|
+| new open items | every item in it has an answer, or the mission stopped or completed |
+| paused | the mission was resumed or stopped |
+| 80% of the cap | the mission stopped or completed, not when the budget is raised |
+
+The others are news and stay until you read them. So does every notification from before the upgrade to this version. A
+page that is already open shows the change when it reads its data again.
+
 ## Checkpoints
 
 A checkpoint is due after a green phase, when one of these holds:
@@ -277,6 +293,8 @@ The checkpoint then ends as:
 A weakened check and red CI are major findings. A changed protected file is a blocker. Minor findings alone leave a
 checkpoint `clean`, and are then only shown. Three checkpoints in a row with findings stop the mission.
 
+koda also posts the result [on the pull request](#the-comment-on-the-pull-request).
+
 `koda fleet mission show <id>` prints one line per checkpoint, with its findings below it (example):
 
 ```
@@ -288,6 +306,33 @@ Checkpoints
 
 `CI none` means that no CI was found for the commit. GitHub also runs no pull request workflow while the pull request
 has merge conflicts, so look at the pull request before you trust a `clean` checkpoint with `CI none`.
+
+### The comment on the pull request
+
+When a checkpoint ends as `clean` or `findings`, koda's GitHub App posts one comment on the pull request, in English
+(example):
+
+> **koda checkpoint 1: findings**
+>
+> - Mission `search`, up to phase 5
+> - Reviewed commit `3f2a9c1b7d4e...`
+> - CI: red
+>
+> Findings:
+>
+> - **major** (review): `src/search.ts: an empty query returns every row`
+> - **major** (ci): `CI failed: test`
+
+When koda may merge, the comment also says what the pull request was merged as, or why it was not merged. The
+findings are the same as on the mission's page.
+
+- **Whoever can read the pull request can read the findings.** In a public repository that is everybody, and a finding
+  can describe a weakness that is not fixed yet. There is no setting to switch the comment off.
+- Every checkpoint gets a comment of its own. koda does not edit or delete an earlier one, so an old comment can list
+  findings that are fixed by now.
+- A failed checkpoint, one with nothing to review, and one that ended before the upgrade to this version get no comment.
+- The comment does not decide anything. When GitHub does not take it, koda tries again a limited number of times, and the
+  mission goes on meanwhile. In rare cases such a second try posts the comment twice.
 
 ### Let koda merge
 
