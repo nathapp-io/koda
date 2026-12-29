@@ -48,13 +48,8 @@ function mount(data: HomeNeedsYou, globals: Record<string, unknown> = {}) {
   return mountSfc(needsYou, {
     components: {
       ...uiStubs,
-      MissionChip: {
-        name: 'StubMissionChip',
-        props: ['dotClass', 'label'],
-        setup(props: { dotClass?: string; label?: string }) {
-          return () => Vue.h('x-stub-stub', { 'data-stub': 'mission-chip', 'data-dot-class': props.dotClass }, props.label ?? '')
-        },
-      },
+      // No MissionChip stub: the card must render the real component through its own import, as
+      // Nuxt's auto-import does not register nested `components/fleet/missions/*` under this name.
       FleetJobStateBadge: {
         name: 'StubFleetJobStateBadge',
         props: ['state'],
@@ -315,12 +310,14 @@ describe('HomeNeedsYou', () => {
     }
   })
 
-  test('AC-10: paused row shows project and MissionChip state label and dot class', () => {
+  test('AC-10: paused row shows project and the resolved MissionChip state label and dot class', () => {
     const app = mount(fixture({ missions: [missionRow({ state: 'PAUSED' })], missionsTotal: 1 }))
     expect(app.text()).toContain('acme')
-    const chip = app.find('[data-stub="mission-chip"]')[0]
-    expect(app.text()).toContain('Paused')
-    expect(chip?.props['data-dot-class']).toBe(missionStateDotClass('PAUSED'))
+    // The chip resolves to the component the card imports: its label and its dot share one element.
+    const chips = app.find('span').filter(node => app.textOf(node) === 'Paused')
+    expect(chips).toHaveLength(1)
+    const dot = chips[0].children.find(node => node.tag === 'span')
+    expect(String(dot?.props.class ?? '')).toContain(missionStateDotClass('PAUSED'))
     app.unmount()
   })
 

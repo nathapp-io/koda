@@ -6,6 +6,9 @@ import { jobFeatureLabel } from '~/lib/fleet-job-labels'
 import { TICKET_CHIP_CLASS, TICKET_DOT_CLASS, priorityDotClass, statusDotClass } from '~/lib/ticket-chips'
 import type { HomeMission, HomeNeedsYou } from '~/lib/home-types'
 import { missionStateDotClass, missionStateKey } from '~/lib/fleet-missions'
+// Explicit import: Nuxt registers `components/fleet/missions/*` under the nested prefix
+// (`FleetMissionsMissionChip`), so the bare `<MissionChip>` tag needs this to resolve in production.
+import MissionChip from '~/components/fleet/missions/MissionChip.vue'
 import { humanizeCode } from '~/lib/humanize-code'
 import { extractApiError } from '~/composables/useApi'
 import { requestFingerprint } from '~/composables/useHeldRequests'
