@@ -90,6 +90,36 @@ describeIntegration('project mission routes (PG)', () => {
     await db.fleetActivity.deleteMany({ where: { entityType: 'mission' } });
   });
 
+  it('AC-7/8: lists plan files on the default branch and propagates forge truncation', async () => {
+    await db.fleetRepo.update({ where: { id: world.repoId }, data: { defaultBranch: 'main' } });
+    const github = app.get(GitHubAppClient);
+    vi.spyOn(github, 'getTree').mockResolvedValue({
+      entries: [{ path: 'docs/PLAN.md', type: 'blob', sha: 'sha', size: 1 }], truncated: false,
+    });
+    expect(data(await get(`/plan-files?repoId=${world.repoId}`, world.tokens.dev).expect(200)))
+      .toEqual({ ref: 'main', files: ['docs/PLAN.md'], truncated: false });
+    vi.spyOn(github, 'getTree').mockResolvedValue({
+      entries: [{ path: 'docs/PLAN.md', type: 'blob', sha: 'sha', size: 1 }], truncated: true,
+    });
+    expect(data<{ truncated: boolean }>(await get(`/plan-files?repoId=${world.repoId}`, world.tokens.dev).expect(200)).truncated).toBe(true);
+  });
+
+  it('AC-9: requires fleet.mission.create to list plan files', async () => {
+    await get(`/plan-files?repoId=${world.repoId}`, world.tokens.outsider).expect(403);
+  });
+
+  it('AC-10/11: refuses foreign and GitLab repositories', async () => {
+    const foreign = await get(`/plan-files?repoId=${world.foreignRepoId}`, world.tokens.dev).expect(404);
+    expect(foreign.body.message).toEqual(expect.any(String));
+    await db.fleetRepo.update({ where: { id: world.repoId }, data: { provider: 'gitlab' } });
+    try {
+      const refused = await get(`/plan-files?repoId=${world.repoId}`, world.tokens.dev).expect(409);
+      expect(refused.body.message).toEqual(expect.any(String));
+    } finally {
+      await db.fleetRepo.update({ where: { id: world.repoId }, data: { provider: 'github' } });
+    }
+  });
+
   it('answers 403 on every route without its key', async () => {
     const mission = await running();
     const { item } = await seedQuestion(mission.id);

@@ -22341,6 +22341,62 @@
         ]
       }
     },
+    "/api/projects/{slug}/fleet/missions/plan-files": {
+      "get": {
+        "operationId": "ProjectMissionsController_planFiles",
+        "parameters": [
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanFileListDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.mission.create is missing"
+          },
+          "404": {
+            "description": "fleet.missions.repoNotFound"
+          },
+          "409": {
+            "description": "fleet.missions.githubOnly or fleet.missions.repoNotConnected"
+          },
+          "503": {
+            "description": "fleet.missions.planUnreadable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List Markdown plan files on a repository default branch (fleet.mission.create)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/fleet/missions/{id}": {
       "get": {
         "operationId": "ProjectMissionsController_get",
@@ -40080,6 +40136,28 @@
           "size",
           "hasNext",
           "hasPrev"
+        ]
+      },
+      "PlanFileListDto": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "files",
+          "truncated"
         ]
       },
       "MissionPhaseDto": {

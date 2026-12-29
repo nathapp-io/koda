@@ -51,6 +51,12 @@ export class CreateMissionDto {
   protectedPaths?: string[];
 }
 
+export class PlanFileListDto {
+  @ApiProperty() ref!: string;
+  @ApiProperty({ type: [String] }) files!: string[];
+  @ApiProperty() truncated!: boolean;
+}
+
 export class AnswerMissionItemDto {
   @ApiProperty({ maxLength: ANSWER_MAX_CHARS })
   @IsString() @IsNotEmpty() @MaxLength(ANSWER_MAX_CHARS)

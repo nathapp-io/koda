@@ -53,6 +53,12 @@ export class MissionsService {
     return { ...result, records };
   }
 
+  async planFiles(projectId: string, repoId: string): Promise<{ ref: string; files: string[]; truncated: boolean }> {
+    const repo = githubRepoOf(await this.repos.findReviewRepo(repoId), projectId);
+    const files = await this.plans.list(repo);
+    return { ref: repo.defaultBranch, ...files };
+  }
+
   async get(projectId: string, id: string): Promise<MissionRecord> {
     return inProject(await this.missions.findById(id), projectId);
   }

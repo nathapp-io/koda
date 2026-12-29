@@ -14,7 +14,7 @@ import type { ProjectContext } from '../../projects/project-context';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { MissionItem, MissionRecord } from './domain/mission.domain';
 import {
-  AnswerMissionItemDto, CreateMissionDto, MissionDetailDto, MissionDto, MissionItemDto, MissionListItemDto, MissionPageDto,
+  AnswerMissionItemDto, CreateMissionDto, MissionDetailDto, MissionDto, MissionItemDto, MissionListItemDto, MissionPageDto, PlanFileListDto,
 } from './dto/mission.dto';
 import { assertPerson, MISSION_ROUTE_VARIANTS } from './mission-route.commands';
 import { MissionsService, type CreatedMission } from './missions.service';
@@ -59,6 +59,18 @@ export class ProjectMissionsController {
     const page = await this.missions.list(ctx.project.id, { current, size });
     return JsonResponse.Ok(toPageResult(remapPage(page, ({ mission, overview }) =>
       Object.assign(new MissionListItemDto(), MissionDto.from(mission), overview))));
+  }
+
+  @Get('plan-files')
+  @Requires('fleet.mission.create')
+  @ApiOperation({ summary: 'List Markdown plan files on a repository default branch (fleet.mission.create)' })
+  @ApiResponse({ status: 200, type: PlanFileListDto })
+  @ApiResponse({ status: 403, description: 'fleet.mission.create is missing' })
+  @ApiResponse({ status: 404, description: 'fleet.missions.repoNotFound' })
+  @ApiResponse({ status: 409, description: 'fleet.missions.githubOnly or fleet.missions.repoNotConnected' })
+  @ApiResponse({ status: 503, description: 'fleet.missions.planUnreadable' })
+  async planFiles(@Query('repoId') repoId: string, @CurrentProject() ctx: ProjectContext) {
+    return JsonResponse.Ok(await this.missions.planFiles(ctx.project.id, repoId));
   }
 
   @Get(':id')
