@@ -2822,6 +2822,7 @@ model FleetMission {
   phases  FleetMissionPhase[]
   items   FleetMissionItem[]
   checkpoints FleetMissionCheckpoint[]
+  changes FleetMissionChange[]
 
   @@unique([repoId, name])
   @@index([projectId, createdAt])
@@ -2902,4 +2903,24 @@ model FleetMissionCheckpoint {
   mission FleetMission @relation(fields: [missionId], references: [id], onDelete: Cascade)
 
   @@unique([missionId, number])
+}
+
+/// A request to change the limits of a mission: the values before and after, who asked, the approval
+/// request that decides it and how the change ended. An outcome of null means it still waits.
+model FleetMissionChange {
+  id                String    @id @default(cuid())
+  missionId         String
+  before            Json // MissionLimits
+  after             Json // MissionLimits
+  askedByType       String // USER | AGENT
+  askedById         String
+  approvalRequestId String?
+  approvedById      String?
+  outcome           String? // applied | superseded | terms_changed | mission_ended | floor_passed
+  createdAt         DateTime  @default(now())
+  settledAt         DateTime?
+
+  mission FleetMission @relation(fields: [missionId], references: [id], onDelete: Cascade)
+
+  @@index([missionId, createdAt])
 }

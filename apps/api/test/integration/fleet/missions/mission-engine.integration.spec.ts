@@ -344,11 +344,12 @@ describeIntegration('mission engine (PG)', () => {
     const events = await db.outboxEvent.findMany({ where: { type: 'fleet_mission_notice' } });
     expect(events).toHaveLength(1);
     expect(parseMissionNoticePayload(JSON.parse(events[0].payload))).toMatchObject({
-      noticeId: `${mission.id}:budget`, missionId: mission.id, projectId: world.projectId, mission: 'demo',
+      // missions-limits US-001 names a budget notice by the cap it was given for, so a raise gives a new one.
+      noticeId: `${mission.id}:budget:3.0000`, missionId: mission.id, projectId: world.projectId, mission: 'demo',
       creatorType: 'USER', creatorId: world.ids.dev,
       notice: { kind: 'budget', spentUsd: '2.4000', costCapUsd: '3.0000' },
     });
-    expect(events[0]).toMatchObject({ eventId: `${mission.id}:budget`, projectId: world.projectId });
+    expect(events[0]).toMatchObject({ eventId: `${mission.id}:budget:3.0000`, projectId: world.projectId });
     expect(await db.auditEntry.findMany({
       where: { resourceId: mission.id, summary: 'mission reached 80% of its budget' },
     })).toHaveLength(1);

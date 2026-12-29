@@ -1,5 +1,6 @@
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
+import type { MissionLimits } from '../mission-limits';
 
 export const MISSION_REPOSITORY = Symbol('MISSION_REPOSITORY');
 
@@ -149,6 +150,21 @@ export interface OrphanedMissionJob {
   projectId: string;
 }
 
+export type SettledOutcome = 'applied' | 'superseded' | 'terms_changed' | 'mission_ended' | 'floor_passed';
+/** `not_approved` is only read, never stored: the request of a change that waits was rejected, expired or cancelled. */
+export type ChangeOutcome = SettledOutcome | 'not_approved';
+
+/**
+ * A change asked for on the limits of a mission. An outcome of null means it waits for its approval; the reads give
+ * `not_approved` to a change whose request can no longer approve it.
+ */
+export interface MissionChange {
+  id: string; missionId: string; before: MissionLimits; after: MissionLimits;
+  askedByType: 'USER' | 'AGENT'; askedById: string; approvalRequestId: string | null; approvedById: string | null;
+  outcome: ChangeOutcome | null; createdAt: Date; settledAt: Date | null;
+}
+export type NewMissionChange = Pick<MissionChange, 'missionId' | 'before' | 'after' | 'askedByType' | 'askedById'>;
+
 export interface IMissionRepository {
   /** Throws ConflictAppException when the repository has a live mission or has used the name. */
   create(data: CreateMission): Promise<MissionRecord>;
@@ -212,4 +228,13 @@ export interface IMissionRepository {
   listUnapproved(limit: number): Promise<{ id: string; createdByType: MissionRecord['createdByType']; createdById: string }[]>;
   askClosedWithoutApproval(missionId: string): Promise<boolean>;
   listOrphanedJobs(limit: number): Promise<OrphanedMissionJob[]>;
+  createChange(data: NewMissionChange): Promise<MissionChange>;
+  setChangeRequest(changeId: string, approvalRequestId: string): Promise<void>;
+  /** Newest first, at most 50. */
+  changes(missionId: string): Promise<MissionChange[]>;
+  /** The change that still waits for its approval, or null. */
+  openChange(missionId: string): Promise<MissionChange | null>;
+  /** Only while the change has no outcome; false when it has one. */
+  settleChange(changeId: string, outcome: SettledOutcome, settledAt: Date, approvedById?: string | null): Promise<boolean>;
+  setLimits(missionId: string, limits: MissionLimits): Promise<void>;
 }

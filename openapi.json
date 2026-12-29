@@ -22670,6 +22670,90 @@
         ]
       }
     },
+    "/api/projects/{slug}/fleet/missions/{id}/limits": {
+      "post": {
+        "operationId": "ProjectMissionsController_limits",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMissionLimitsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionLimitsResultDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Approval request for fleet.mission.steer\n\nThe write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "fleet.missions.input"
+          },
+          "403": {
+            "description": "fleet.mission.steer is missing"
+          },
+          "404": {
+            "description": "fleet.missions.notFound"
+          },
+          "409": {
+            "description": "fleet.missions.state, capBelowSpent, phasesBelowDone or changeOpen"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ask for a change to the limits of a mission; a raise waits for approval (fleet.mission.steer)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/fleet/missions/{id}/items/{itemId}/answer": {
       "post": {
         "operationId": "ProjectMissionsController_answer",
@@ -40584,6 +40668,129 @@
           "items",
           "checkpoints",
           "limitReached"
+        ]
+      },
+      "ChangeMissionLimitsDto": {
+        "type": "object",
+        "properties": {
+          "costCapUsd": {
+            "type": "number",
+            "description": "USD; a raising value needs a person approval"
+          },
+          "maxPhases": {
+            "type": "number",
+            "description": "A raising value needs a person approval"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The model of the phases; native agents only"
+          },
+          "reviewModel": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The model of the review; native agents only and not the model of the phases"
+          }
+        }
+      },
+      "MissionLimitsDto": {
+        "type": "object",
+        "properties": {
+          "costCapUsd": {
+            "type": "string",
+            "description": "Decimal as string"
+          },
+          "maxPhases": {
+            "type": "number"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "costCapUsd",
+          "maxPhases",
+          "model"
+        ]
+      },
+      "MissionChangeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/MissionLimitsDto"
+          },
+          "after": {
+            "$ref": "#/components/schemas/MissionLimitsDto"
+          },
+          "askedBy": {
+            "description": "Who asked for the change",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MissionCreatorDto"
+              }
+            ]
+          },
+          "approvalRequestId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The approval request of a change that waits"
+          },
+          "approvedById": {
+            "type": "string",
+            "nullable": true,
+            "description": "Who approved the change"
+          },
+          "outcome": {
+            "nullable": true,
+            "enum": [
+              "applied",
+              "superseded",
+              "terms_changed",
+              "mission_ended",
+              "floor_passed",
+              "not_approved"
+            ],
+            "type": "string",
+            "description": "Null while it waits for approval; not_approved is read, never stored"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "settledAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "before",
+          "after",
+          "askedBy",
+          "createdAt"
+        ]
+      },
+      "MissionLimitsResultDto": {
+        "type": "object",
+        "properties": {
+          "mission": {
+            "$ref": "#/components/schemas/MissionDto"
+          },
+          "change": {
+            "$ref": "#/components/schemas/MissionChangeDto"
+          }
+        },
+        "required": [
+          "mission",
+          "change"
         ]
       },
       "AnswerMissionItemDto": {
