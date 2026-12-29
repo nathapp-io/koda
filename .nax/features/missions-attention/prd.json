@@ -1,0 +1,374 @@
+{
+  "project": "koda",
+  "feature": "missions-attention",
+  "branchName": "feat/missions-attention",
+  "createdAt": "2026-12-29T11:27:09.643Z",
+  "updatedAt": "2026-12-29T11:27:09.643Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Missions in the home route",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd the two reads to the home repository, the permission filter to `HomeService.snapshot`, the rows to `buildHomeView`, and the DTO. Run `bun run generate:spec` at the repository root, so that `openapi.json` holds the new fields.\n\nDesign rules:\n\n**Which missions need you**\n\nAn **open item** is a mission item, a question or a \"needs a person\" one, whose `answer` is null.\n\nA mission needs a person when one of these holds:\n\n1. It is `RUNNING` or `PAUSED` and has at least one open item.\n2. It is `PAUSED` by koda: its `stopReason` or its `stopDetail` is not null. A pause by a person, and one that follows a person's cancel of a phase job, stores null in both.\n\nA mission that was paused at a limit stays in the group after its limit was raised, because somebody still has to resume it. A `PENDING` mission is not in it: its start request is already among the approvals.\n\n`HomeService.snapshot` reads these missions for the caller's projects in which the caller holds `fleet.mission.read`, which it asks from `PermissionService.effectiveKeys({ type: 'USER', id }, { projectId })` for each project of `findProjects`. `IHomeRepository` gains:\n\n```ts\n/** PAUSED before RUNNING, then newest created first, then by id descending. */\nfindMissionsNeedingYou(projectIds: string[], take: number): Promise<HomeMissionRow[]>;\ncountMissionsNeedingYou(projectIds: string[]): Promise<number>;\n```\n\n`HOME_LIMITS` gains `missions: 8`. In `home.types.ts`:\n\n```ts\nexport interface HomeMissionRow {\n  id: string; projectId: string; name: string; state: 'RUNNING' | 'PAUSED';\n  stopReason: string | null; stopDetail: string | null; openItems: number; createdAt: Date;\n  project: { slug: string };\n}\nexport interface HomeMissionView {\n  id: string; projectId: string; projectSlug: string; name: string; state: 'RUNNING' | 'PAUSED';\n  /** Why koda paused it; both null for a mission that only has open items. */\n  reason: string | null; detail: string | null; openItems: number;\n}\n```\n\n`HomeView.needsYou` and `HomeNeedsYouDto` gain `missions: HomeMissionView[]` and `missionsTotal: number`, the exact count behind the cap. `attentionJobs` of a project does not count missions.\n\nFiles to read:\n- `apps/api/src/home/home.service.ts` — `snapshot`\n- `apps/api/src/home/home.types.ts` — `HOME_LIMITS`, `HomeView` and `buildHomeView`\n- `apps/api/src/home/prisma-home.repository.ts` — the pattern of a read and its count\n- `apps/api/src/home/dto/home-dashboard.dto.ts` — `HomeNeedsYouDto`\n- `apps/api/test/integration/home/home-api.integration.spec.ts` — the harness for the route",
+      "acceptanceCriteria": [
+        "[integration] `GET /home` answers in `needsYou.missions` a `PAUSED` mission with the stop reason `budget` and no items, with `reason: 'budget'` and `openItems: 0`.",
+        "[integration] `GET /home` answers a `RUNNING` mission with two open items and one answered item with `openItems: 2`, `reason: null` and its project's slug as `projectSlug`.",
+        "[integration] `GET /home` answers a `PAUSED` mission whose `stopReason` is null and whose `stopDetail` names a budget rule, with that text as `detail`.",
+        "[integration] `GET /home` leaves out a `PAUSED` mission with neither stop reason, stop detail nor open item, and holds it once it has an open item.",
+        "[integration] `GET /home` leaves out a `RUNNING` mission without open items, a `PENDING` one, and `STOPPED` and `COMPLETED` ones with an open item.",
+        "[integration] `GET /home` for a member of two projects who holds `fleet.mission.read` in one of them, through a custom role in the other that lacks it, answers only the missions of that project, in the list and in `missionsTotal`.",
+        "[integration] With nine missions that need a person, `GET /home` answers eight of them and `missionsTotal: 9`.",
+        "[integration] `GET /home` answers a `PAUSED` mission before a `RUNNING` one that was created later, and of two `PAUSED` ones the one created later first.",
+        "[unit] `HomeService.snapshot` calls `findMissionsNeedingYou` and `countMissionsNeedingYou` with an empty list of projects when the caller holds `fleet.mission.read` in none.",
+        "[unit] `HomeNeedsYouDto` in `openapi.json` lists `missions` and `missionsTotal` as required."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 10 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/home/home.service.ts",
+        "apps/api/src/home/home.types.ts",
+        "apps/api/src/home/prisma-home.repository.ts",
+        "apps/api/src/home/dto/home-dashboard.dto.ts",
+        "apps/api/test/integration/home/home-api.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/home/home.service.spec.ts",
+          "reason": "its repository double lacks the two new reads and its permission doubles lack `effectiveKeys`. The repository gains both reads, answering no missions and 0, and the permissions an `effectiveKeys` that answers an empty set."
+        },
+        {
+          "path": "apps/api/src/home/home.types.spec.ts",
+          "reason": "the input it hands to `buildHomeView` lacks the missions. It gains an empty list and the total 0."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "The missions card on the home page",
+      "description": "Workdir: `apps/web`\n\nDepends on US-001.\n\nAdd the card, the optional fields of the type, and the texts under `home.missions` in both languages.\n\nDesign rules:\n\n**The card on the home page**\n\nThe mock is `.nax/features/missions-attention/mocks/home.html`. Where the mock and this text differ, this text decides.\n\n`HomeNeedsYou.vue` gains a fourth card, Missions, after Attention jobs, built like the others: title with the total, an empty text, one row per mission. A row links to `/<projectSlug>/missions/<id>` and shows the name, the project's slug, the state as `MissionChip`, and why it is there:\n\n- the reason in words, `fleet.missions.stopReason.<reason>`, or `humanizeCode(reason)` when that text does not exist;\n- without a reason, the `detail` when there is one;\n- `home.missions.openItems` with the number, when `openItems` is above 0. A row can show a reason and open items together.\n\nThe four cards stand in one column on a phone and in two from the `lg` width on. The text `home.needsYouEmpty` shows only when all four totals are 0.\n\n`HomeNeedsYou` in `lib/home-types.ts` gains `missions` and `missionsTotal` as optional fields, because a newer web can read an older API. Absent, they count as an empty list and 0.\n\nFiles to read:\n- `apps/web/components/home/HomeNeedsYou.vue` — the three cards\n- `apps/web/lib/home-types.ts` — `HomeNeedsYou`\n- `apps/web/lib/fleet-missions.ts` — `missionStateKey` and `missionStateDotClass`\n- `apps/web/components/fleet/missions/MissionChip.vue` — the state chip\n- `apps/web/tests/components/home-needs-you.spec.ts` — the harness for the card",
+      "acceptanceCriteria": [
+        "[unit] `HomeNeedsYou.vue` shows a mission's name in a link to `/acme/missions/m1` for a mission `m1` of the project `acme`.",
+        "[unit] A mission with the reason `budget` shows the text of `fleet.missions.stopReason.budget`.",
+        "[unit] A mission with a reason that has no text shows `humanizeCode` of it.",
+        "[unit] A mission without a reason and with a `detail` shows that detail.",
+        "[unit] A mission with a reason and two open items shows the reason and the text of `home.missions.openItems` with 2, and one with no open item does not show that text.",
+        "[unit] The Missions card shows `missionsTotal` beside its title when it is above the number of rows.",
+        "[unit] With missions as the only thing that needs the person, `HomeNeedsYou.vue` shows the cards and not `home.needsYouEmpty`.",
+        "[unit] Without `missions` and `missionsTotal` in its data, `HomeNeedsYou.vue` shows the text of `home.missions.empty` in the Missions card.",
+        "[unit] `en.json` and `zh.json` both have a text for `title`, `empty` and `openItems` under `home.missions`.",
+        "[unit] The row of a `PAUSED` mission of the project `acme` shows `acme` and a `MissionChip` with the text of the paused state and the class of `missionStateDotClass('PAUSED')`.",
+        "[unit] The element that holds the four cards has the class `lg:grid-cols-2` and not `lg:grid-cols-3`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 11 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/web/components/home/HomeNeedsYou.vue",
+        "apps/web/lib/home-types.ts",
+        "apps/web/lib/fleet-missions.ts",
+        "apps/web/components/fleet/missions/MissionChip.vue",
+        "apps/web/tests/components/home-needs-you.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Keep the notices that can clear",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd the table with one migration, `MissionNoticesRepository`, `MissionNoticeTracker` with `noticeOver`, the row that `MissionNotices.record` writes, the ids that `addItems` answers, and the check after a delivery.\n\nDesign rules:\n\n**Which notices clear**\n\nAn open item is a mission item of either kind whose `answer` is null. Three kinds of notices of a mission ask something of a person, and clear when that is over:\n\n| Kind | Over when |\n|---|---|\n| `items` | every item it announced has an answer, or the mission is `STOPPED` or `COMPLETED` |\n| `paused` | the mission is not `PAUSED` |\n| `budget` | the mission is `STOPPED` or `COMPLETED` |\n\n`stopped`, `completed`, `merged` and `to_merge` are news. They never clear, and koda keeps no row for them.\n\nA new table `FleetMissionNotice` holds one row for each notice of the three kinds: `id` (the `noticeId`), `missionId` (foreign key, cascade), `kind`, `itemIds String[]`, `createdAt`, `closedAt DateTime?`, with an index on `missionId` and `closedAt`.\n\nNew injectable `MissionNoticeTracker` in `apps/api/src/notifications/fleet/mission-notice-tracker.service.ts`, over a repository `MissionNoticesRepository`. Both live in a small new module, `MissionNoticeStoreModule` in `mission-notice-store.module.ts` beside them, which imports only `PrismaModule`, provides `NotificationsRepository` for itself, and exports `MissionNoticeTracker` alone. `MissionsModule` and `NotificationsModule` both import it. Fleet modules never import `NotificationsModule`, and this keeps it so, as `BudgetStoreModule` does for budgets. The repository is a deliberate exception to the rule that a new repository extends `AbstractPrismaRepository`, like `FleetHealthAlertsRepository` beside it, because each of its methods is a filtered write or raw SQL:\n\n```ts\nexport type TrackedNoticeKind = 'items' | 'paused' | 'budget';\nexport interface TrackedNotice { id: string; missionId: string; kind: TrackedNoticeKind; itemIds: string[] }\nexport interface MissionFacts { state: 'PENDING' | 'RUNNING' | 'PAUSED' | 'STOPPED' | 'COMPLETED'; openItemIds: readonly string[] }\n\n/** The table above. An `items` notice without item ids is over only when the mission has ended. */\nexport function noticeOver(notice: TrackedNotice, facts: MissionFacts): boolean;\n\nopen(notice: TrackedNotice): Promise<void>;\ncloseOver(missionId: string, facts: MissionFacts, now: Date): Promise<number>;\nisClosed(noticeId: string): Promise<boolean>;\n```\n\n- `open` changes nothing when a row with that id exists: a budget notice has the same id each time the mission's cap returns to an earlier value.\n- `closeOver` first sets `closedAt` on the open rows of the mission that `noticeOver` calls over, then resolves their notifications through `NotificationsRepository.resolveBySource('fleet_mission', ids, now)`, and answers how many rows it closed. The order matters: a delivery that waits for the row must find it closed. It opens no transaction: the caller runs it in the one that changes the mission.\n- `isClosed` answers false for an id without a row, which is a notice that never clears or one from before the upgrade.\n\n**Keeping a notice**\n\n`MissionNotices.record(mission, notice, itemIds?: readonly string[])` also calls `open` for the three kinds, in the caller's transaction, with the ids of the items for an `items` notice. The payload of the outbox event does not change. `IMissionRepository.addItems` answers the stored items with their ids, `Promise<MissionItem[]>`, in the order given, and `MissionAdvanceService.settle` hands those ids to the notice.\n\nA notification can be written after its need is gone, because the outbox delivers later. `FleetMissionNoticeSubscriber` therefore asks `isClosed` after `NotificationWriter.deliver`, in a transaction, and resolves the notification when the answer is true. `isClosed` reads the row `FOR SHARE`, so that a close in flight is waited for. `FleetHealthAlertSubscriber` does the same for health alerts.\n\n**Failure Handling**\n\n- A notification whose need is gone before it is delivered is delivered as resolved (US-003).\n- When closing a notice fails, the change of the mission fails with it: both are one transaction (US-004).\n- When GitHub does not answer or refuses, the handler throws. The outbox tries the event again and logs each failure. The checkpoint and the mission go on (US-006).\n- An event that is delivered again after the comment was posted posts nothing (US-006).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`IMissionRepository.addItems`**. Baseline: answers nothing. Target: `Promise<MissionItem[]>` (US-003).\n- **`MissionNotices`**. Baseline: one constructor parameter, the outbox. Target: a second, `tracker: MissionNoticeTracker` (US-003), and a third, `missions: IMissionRepository` through `MISSION_REPOSITORY` (US-004).\n- **`MissionNotices.record`**. Baseline: two parameters. Target: a third, optional `itemIds` (US-003).\n- **`FleetMissionNoticeSubscriber`**. Baseline: three constructor parameters. Target: also `MissionNoticeTracker`, `NotificationsRepository` and the transaction manager (US-003).\n- **`NotificationsModule`** and **`MissionsModule`**. Target: both import `MissionNoticeStoreModule` (US-003). `MissionsModule` does not import `NotificationsModule`.\n- **`MissionsService`**. Target: a last constructor parameter `notices: MissionNotices` (US-004).\n- **`MissionsModule`**. Target: provides `MissionCheckpointCommentSubscriber` (US-006).\n\nUsed as they are: `NotificationsRepository.resolveBySource`, `NotificationWriter.deliver`, `FanOutPublisher.register`, `FleetReposService.findMissionRepo`, `GitHubAppClient.mintReviewToken`, `agentLine`, `PermissionService.effectiveKeys`, `MissionChip`, `missionStateKey`, `missionStateDotClass`, `humanizeCode`.\n\nFiles to read:\n- `apps/api/src/notifications/fleet/fleet-health-alert.subscriber.ts` — the check after a delivery to mirror\n- `apps/api/src/notifications/fleet/fleet-health-alerts.repository.ts` — `isClosed` with `FOR SHARE`\n- `apps/api/src/notifications/fleet/fleet-mission-notice.subscriber.ts` — the subscriber to change\n- `apps/api/src/fleet/missions/mission-notices.ts` — `record`\n- `apps/api/src/fleet/missions/mission-advance.service.ts` — `settle` and `addNewItems`\n\nFiles to create:\n- `apps/api/src/notifications/fleet/mission-notices.repository.ts` — the rows\n- `apps/api/src/notifications/fleet/mission-notice-store.module.ts` — the module both sides import\n- `apps/api/src/notifications/fleet/mission-notice-tracker.service.ts` — the rules and the service\n- `apps/api/src/notifications/fleet/mission-notice-tracker.service.spec.ts` — their tests\n- `apps/api/test/integration/notifications/mission-notices.integration.spec.ts` — the rows and a late delivery against PostgreSQL",
+      "acceptanceCriteria": [
+        "[unit] `noticeOver` for an `items` notice with two item ids answers false while one of them is open, and true when none of them is, for a `RUNNING` mission with another open item.",
+        "[unit] `noticeOver` for a `paused` notice answers false for the state `PAUSED` and true for `RUNNING`.",
+        "[unit] `noticeOver` for a `budget` notice answers false for `RUNNING` and `PAUSED`, and true for `STOPPED` and `COMPLETED`.",
+        "[unit] `noticeOver` for an `items` notice without item ids answers false for a `RUNNING` mission without open items, and true for a `STOPPED` one.",
+        "[unit] `MissionNotices.record` of an `items` notice with the ids `i1` and `i2`, of a `paused` and of a `budget` notice calls `MissionNoticeTracker.open` with the `noticeId` of the outbox event as `id` and the kind, with those `itemIds` for the first and none for the others.",
+        "[unit] `MissionNotices.record` of a `stopped`, a `completed`, a `merged` and a `to_merge` notice does not call `MissionNoticeTracker.open`.",
+        "[unit] `MissionTicker.tick` that settles a phase with two questions, one of which is already open, records an `items` notice whose row holds only the id of the stored one.",
+        "[integration] `MissionNoticeTracker.open` twice with one id keeps one row and does not throw.",
+        "[integration] `MissionNoticeTracker.closeOver` for a `RUNNING` mission closes its `paused` row, sets `resolvedAt` and `readAt` of that notification, answers 1, and leaves an open `items` row and the rows of another mission as they are.",
+        "[integration] `FleetMissionNoticeSubscriber.handle` for a notice whose row is closed leaves one notification with a `resolvedAt`.",
+        "[integration] `FleetMissionNoticeSubscriber.handle` for a `completed` notice, which has no row, leaves a notification whose `resolvedAt` is null.",
+        "[integration] `FleetMissionNoticeSubscriber.handle` for a notice whose row is open leaves a notification whose `resolvedAt` and `readAt` are null.",
+        "[integration] `FleetMissionNoticeSubscriber.handle` that starts while another transaction has run `closeOver` for that notice and not committed waits for it, and leaves a notification with a `resolvedAt` after the commit.",
+        "[integration] `IMissionRepository.addItems` answers the stored items with their ids, in the order they were given."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/notifications/fleet/fleet-health-alert.subscriber.ts",
+        "apps/api/src/notifications/fleet/fleet-health-alerts.repository.ts",
+        "apps/api/src/notifications/fleet/fleet-mission-notice.subscriber.ts",
+        "apps/api/src/fleet/missions/mission-notices.ts",
+        "apps/api/src/fleet/missions/mission-advance.service.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/notifications/fleet/mission-notices.repository.ts",
+        "apps/api/src/notifications/fleet/mission-notice-store.module.ts",
+        "apps/api/src/notifications/fleet/mission-notice-tracker.service.ts",
+        "apps/api/src/notifications/fleet/mission-notice-tracker.service.spec.ts",
+        "apps/api/test/integration/notifications/mission-notices.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/missions/mission-notices.spec.ts",
+          "reason": "builds `MissionNotices` with the outbox alone. It gets a tracker double as well."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-advance.notices.spec.ts",
+          "reason": "builds `MissionNotices` with the outbox alone, and its `addItems` double answers nothing. It gets a tracker double, and `addItems` answers the stored items."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-advance.service.spec.ts",
+          "reason": "its `addItems` double answers nothing. It answers the stored items."
+        },
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-mission-notice.subscriber.spec.ts",
+          "reason": "builds the subscriber with three parameters. It gets the tracker, the repository and the transaction manager as doubles, with a tracker that answers false."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Clear a notice when its need is gone",
+      "description": "Workdir: `apps/api`\n\nDepends on US-003.\n\nAdd `MissionNotices.closeOver` and call it at the places the design names.\n\nDesign rules:\n\n**Which notices clear**\n\nAn open item is a mission item of either kind whose `answer` is null. Three kinds of notices of a mission ask something of a person, and clear when that is over:\n\n| Kind | Over when |\n|---|---|\n| `items` | every item it announced has an answer, or the mission is `STOPPED` or `COMPLETED` |\n| `paused` | the mission is not `PAUSED` |\n| `budget` | the mission is `STOPPED` or `COMPLETED` |\n\n`stopped`, `completed`, `merged` and `to_merge` are news. They never clear, and koda keeps no row for them.\n\nA new table `FleetMissionNotice` holds one row for each notice of the three kinds: `id` (the `noticeId`), `missionId` (foreign key, cascade), `kind`, `itemIds String[]`, `createdAt`, `closedAt DateTime?`, with an index on `missionId` and `closedAt`.\n\nNew injectable `MissionNoticeTracker` in `apps/api/src/notifications/fleet/mission-notice-tracker.service.ts`, over a repository `MissionNoticesRepository`. Both live in a small new module, `MissionNoticeStoreModule` in `mission-notice-store.module.ts` beside them, which imports only `PrismaModule`, provides `NotificationsRepository` for itself, and exports `MissionNoticeTracker` alone. `MissionsModule` and `NotificationsModule` both import it. Fleet modules never import `NotificationsModule`, and this keeps it so, as `BudgetStoreModule` does for budgets. The repository is a deliberate exception to the rule that a new repository extends `AbstractPrismaRepository`, like `FleetHealthAlertsRepository` beside it, because each of its methods is a filtered write or raw SQL:\n\n```ts\nexport type TrackedNoticeKind = 'items' | 'paused' | 'budget';\nexport interface TrackedNotice { id: string; missionId: string; kind: TrackedNoticeKind; itemIds: string[] }\nexport interface MissionFacts { state: 'PENDING' | 'RUNNING' | 'PAUSED' | 'STOPPED' | 'COMPLETED'; openItemIds: readonly string[] }\n\n/** The table above. An `items` notice without item ids is over only when the mission has ended. */\nexport function noticeOver(notice: TrackedNotice, facts: MissionFacts): boolean;\n\nopen(notice: TrackedNotice): Promise<void>;\ncloseOver(missionId: string, facts: MissionFacts, now: Date): Promise<number>;\nisClosed(noticeId: string): Promise<boolean>;\n```\n\n- `open` changes nothing when a row with that id exists: a budget notice has the same id each time the mission's cap returns to an earlier value.\n- `closeOver` first sets `closedAt` on the open rows of the mission that `noticeOver` calls over, then resolves their notifications through `NotificationsRepository.resolveBySource('fleet_mission', ids, now)`, and answers how many rows it closed. The order matters: a delivery that waits for the row must find it closed. It opens no transaction: the caller runs it in the one that changes the mission.\n- `isClosed` answers false for an id without a row, which is a notice that never clears or one from before the upgrade.\n\n**Closing a notice**\n\nNew `MissionNotices.closeOver(missionId: string, now?: Date): Promise<void>`. It reads the mission's state and its open items from `IMissionRepository` and calls `MissionNoticeTracker.closeOver`. It is called inside the transaction that makes the change, after the change is written and before a new notice of that change is recorded:\n\n- `MissionsService.resume`, `stop` and `answer`;\n- `MissionAdvanceService.end`, when it moves a mission to `STOPPED` or `COMPLETED`.\n\n`MissionCheckpointService` only ever pauses a mission, which clears nothing, so it does not call it.\n\nResolving a notification also marks it read, as `resolveBySource` does for health alerts today. The bell and the notifications page already show a resolved notification.\n\n**Failure Handling**\n\n- A notification whose need is gone before it is delivered is delivered as resolved (US-003).\n- When closing a notice fails, the change of the mission fails with it: both are one transaction (US-004).\n- When GitHub does not answer or refuses, the handler throws. The outbox tries the event again and logs each failure. The checkpoint and the mission go on (US-006).\n- An event that is delivered again after the comment was posted posts nothing (US-006).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`IMissionRepository.addItems`**. Baseline: answers nothing. Target: `Promise<MissionItem[]>` (US-003).\n- **`MissionNotices`**. Baseline: one constructor parameter, the outbox. Target: a second, `tracker: MissionNoticeTracker` (US-003), and a third, `missions: IMissionRepository` through `MISSION_REPOSITORY` (US-004).\n- **`MissionNotices.record`**. Baseline: two parameters. Target: a third, optional `itemIds` (US-003).\n- **`FleetMissionNoticeSubscriber`**. Baseline: three constructor parameters. Target: also `MissionNoticeTracker`, `NotificationsRepository` and the transaction manager (US-003).\n- **`NotificationsModule`** and **`MissionsModule`**. Target: both import `MissionNoticeStoreModule` (US-003). `MissionsModule` does not import `NotificationsModule`.\n- **`MissionsService`**. Target: a last constructor parameter `notices: MissionNotices` (US-004).\n- **`MissionsModule`**. Target: provides `MissionCheckpointCommentSubscriber` (US-006).\n\nUsed as they are: `NotificationsRepository.resolveBySource`, `NotificationWriter.deliver`, `FanOutPublisher.register`, `FleetReposService.findMissionRepo`, `GitHubAppClient.mintReviewToken`, `agentLine`, `PermissionService.effectiveKeys`, `MissionChip`, `missionStateKey`, `missionStateDotClass`, `humanizeCode`.\n\nFiles to read:\n- `apps/api/src/fleet/missions/mission-notices.ts` — changed by US-003\n- `apps/api/src/notifications/fleet/mission-notice-tracker.service.ts` — created by US-003\n- `apps/api/src/fleet/missions/missions.service.ts` — `resume`, `stop` and `answer`\n- `apps/api/src/fleet/missions/mission-advance.service.ts` — `end` and `stopFailedMission`\n\nFiles to create:\n- `apps/api/test/integration/fleet/missions/mission-notices-clear.integration.spec.ts` — the routes and the engine against PostgreSQL",
+      "acceptanceCriteria": [
+        "[integration] `POST /projects/:slug/fleet/missions/:id/resume` of a mission that koda paused resolves the notification of that pause.",
+        "[integration] Answering one of two items of one notice through `POST /projects/:slug/fleet/missions/:id/items/:itemId/answer` leaves its notification unresolved, and answering the second resolves it.",
+        "[integration] `POST /projects/:slug/fleet/missions/:id/stop` of a paused mission with an open item and a budget notice resolves the notifications of the pause, of the item and of the budget.",
+        "[integration] A resume leaves the notification of an open item of that mission unresolved.",
+        "[integration] The tick that completes a mission resolves its budget notification, and the notification of the completion that is delivered after it has a `resolvedAt` of null.",
+        "[integration] The tick that pauses a mission a second time gives a new notification that is not resolved, while the one of the first pause is.",
+        "[integration] An answer whose item was answered before gets 409, and no notification is resolved by it.",
+        "[unit] `MissionAdvanceService.stopFailedMission` for a paused mission calls `MissionNotices.closeOver` before it records the notice `stopped`.",
+        "[unit] When `MissionNotices.closeOver` throws in `MissionsService.resume`, `resume` rejects with that error.",
+        "[integration] When the tracker throws during a resume through `POST /projects/:slug/fleet/missions/:id/resume`, the mission is still `PAUSED`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 10 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/missions/mission-notices.ts",
+        "apps/api/src/notifications/fleet/mission-notice-tracker.service.ts",
+        "apps/api/src/fleet/missions/missions.service.ts",
+        "apps/api/src/fleet/missions/mission-advance.service.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/missions/mission-notices-clear.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/missions/mission-notices.spec.ts",
+          "reason": "builds `MissionNotices` without a mission repository. It gets a double of it."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-advance.notices.spec.ts",
+          "reason": "builds `MissionNotices` without a mission repository. It gets the store double it already has, and its tracker double gains `closeOver`."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/missions.service.spec.ts",
+          "reason": "builds `MissionsService` without notices. It gets a double with `closeOver`."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-advance.service.spec.ts",
+          "reason": "its notices double has only `record`. It gains `closeOver`."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-checkpoint.review.spec.ts",
+          "reason": "the notices double of its `MissionAdvanceService` has only `record`, and the engine there completes or stops missions. It gains `closeOver`."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-checkpoint.merge.spec.ts",
+          "reason": "the notices double of its `MissionAdvanceService` has only `record`, and the engine there completes or stops missions. It gains `closeOver`."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-checkpoint.ending.spec.ts",
+          "reason": "the notices double of its `MissionAdvanceService` has only `record`, and the engine there completes or stops missions. It gains `closeOver`."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-checkpoint.prepare.spec.ts",
+          "reason": "the notices double of its `MissionAdvanceService` has only `record`, and the engine there completes or stops missions. It gains `closeOver`."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-checkpoint.notices.spec.ts",
+          "reason": "the notices double of its `MissionAdvanceService` has only `record`, and the engine there completes or stops missions. It gains `closeOver`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "The text of a checkpoint's comment",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd `checkpoint-comment.ts` and the two methods of `GitHubAppClient`.\n\nDesign rules:\n\n**The comment on the pull request**\n\nNew `apps/api/src/fleet/missions/checkpoint-comment.ts`, pure:\n\n```ts\nexport const CHECKPOINT_COMMENT_MAX_CHARS = 60_000;\n/** `<!-- koda-mission-checkpoint:<id> -->`, invisible on GitHub. */\nexport function checkpointMarker(checkpointId: string): string;\n/** One line of foreign text as a Markdown code span that nothing inside can end. */\nexport function codeSpan(text: string): string;\nexport function checkpointComment(mission: Pick<MissionRecord, 'name'>, checkpoint: CheckpointRecord): string;\n```\n\nThe comment is in English:\n\n```\n<!-- koda-mission-checkpoint:ck1 -->\n**koda checkpoint 2: findings**\n\n- Mission `search`, up to phase 5\n- Reviewed commit `3f2a9c1b7d4e...`\n- CI: red\n- Not merged: `no CI for the reviewed commit`\n\nFindings:\n\n- **blocker** (protected): `Restore the default branch's version of .github/workflows/ci.yml.`\n- **major** (review): `src/search.ts: an empty query returns every row`\n```\n\n- The CI line says `green`, `red` or `none`, and is left out while `ciState` is null.\n- The merge line reads ``Merged as `<sha>` `` for `merged`, `Merged` without a stored commit, ``Not merged: `<detail>` `` for `blocked`, and is left out when `mergeOutcome` is null.\n- Findings stand in the order blocker, major, minor, and keep their stored order within one severity. Without any, the part reads `No findings.`\n\n**Foreign text.** The text of a finding comes from a model, and the detail of a refused merge from GitHub. Both go through `codeSpan`, and nothing else in the comment is foreign text. GitHub neither notifies an `@name`, links an issue, nor renders HTML or an image inside a code span. `codeSpan` makes the text one line through `agentLine` with at most 300 characters, uses a run of backticks one longer than the longest run inside the text as delimiter, and puts one space inside each delimiter when the text begins or ends with a backtick. An empty text gives `(no text)` as the span's content.\n\n**Length.** Findings are added as whole lines while the comment, with a closing line, stays within `CHECKPOINT_COMMENT_MAX_CHARS`. When some do not fit, the last line reads `<n> more findings are on the mission's page in koda.` The comment holds no link to koda, whose address may be private.\n\n`GitHubAppClient` gains two methods that take a token:\n\n```ts\n/** Bodies of the pull request's comments that changed at or after `since`, over at most ten pages of 100, with a logged warning when the tenth is full. */\nissueCommentsSince(token: string, owner: string, name: string, number: number, since: Date): Promise<string[]>;\n/** Throws `provider_error` unless GitHub answers 201. */\ncreateIssueComment(token: string, owner: string, name: string, number: number, body: string): Promise<void>;\n```\n\nFiles to read:\n- `apps/api/src/fleet/missions/domain/mission.domain.ts` — `CheckpointRecord` and `CheckpointFinding`\n- `apps/api/src/fleet/missions/phase-report.ts` — `agentLine`\n- `apps/api/src/fleet/git-broker/github-app-client.ts` — `listIssueComments` and `commentOnPullRequest`\n\nFiles to create:\n- `apps/api/src/fleet/missions/checkpoint-comment.ts` — the text\n- `apps/api/src/fleet/missions/checkpoint-comment.spec.ts` — its tests",
+      "acceptanceCriteria": [
+        "[unit] `codeSpan` of `a @bob closes #1 <img src=x>` answers that text between single backticks.",
+        "[unit] `codeSpan` of a text that holds a run of three backticks uses a delimiter of four.",
+        "[unit] `codeSpan` of a text that begins with a backtick puts one space inside each delimiter.",
+        "[unit] `codeSpan` of a text of 400 characters with a line break answers one line that holds at most 300 characters of it.",
+        "[unit] `codeSpan` of an empty text answers `(no text)` between single backticks.",
+        "[unit] `checkpointComment` begins with `checkpointMarker` of the checkpoint's id, and names the checkpoint's number, outcome, phase number, `headSha` and CI state.",
+        "[unit] `checkpointComment` for findings stored as minor, blocker, major and a second major lists them as blocker, major, major, minor, the two majors in their stored order, each with its source.",
+        "[unit] `checkpointComment` for a checkpoint without findings holds `No findings.`",
+        "[unit] `checkpointComment` names the commit for the merge outcome `merged`, says `Merged` alone when `mergeSha` is null, and the detail in a code span for `blocked`.",
+        "[unit] `checkpointComment` holds neither `Merged` nor `Not merged` when `mergeOutcome` is null, and no CI line when `ciState` is null.",
+        "[unit] `checkpointComment` for 400 findings of 300 characters is at most 60,000 characters long and ends with the number of findings that are left out.",
+        "[unit] `GitHubAppClient.issueCommentsSince` asks with `since` as an ISO time, reads a second page after a full one of 100, and answers the bodies of both.",
+        "[unit] `GitHubAppClient.issueCommentsSince` stops after ten full pages with a logged warning, and throws `provider_error` for an answer that is not 200.",
+        "[unit] `GitHubAppClient.createIssueComment` posts `{ body }` to `/repos/o/r/issues/7/comments`, and throws `provider_error` for the status 403."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/missions/domain/mission.domain.ts",
+        "apps/api/src/fleet/missions/phase-report.ts",
+        "apps/api/src/fleet/git-broker/github-app-client.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/missions/checkpoint-comment.ts",
+        "apps/api/src/fleet/missions/checkpoint-comment.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Post the comment",
+      "description": "Workdir: `apps/api`\n\nDepends on US-005.\n\nAdd `MissionNotices.checkpointEnded` with the event and its parser, call it where a checkpoint ends, and add and register the subscriber.\n\nDesign rules:\n\n**Posting it**\n\nWhen a checkpoint ends as `clean` or `findings` and has a `prNumber`, `MissionCheckpointService` records the outbox event `fleet_mission_checkpoint` in the transaction that ends it, through the new `MissionNotices.checkpointEnded(mission: MissionRecord, checkpointId: string)`. Its payload is `{ checkpointId, missionId, projectId }` and its `eventId` the checkpoint's id. The event's name, its payload type and `parseMissionCheckpointPayload`, which answers null for anything else, live in the new `apps/api/src/fleet/missions/mission-checkpoint-event.ts`. A `failed` checkpoint, and a clean one with nothing to review, give no event. There is no setting: every mission posts its checkpoints.\n\nNew `MissionCheckpointCommentSubscriber` in `apps/api/src/fleet/missions/mission-checkpoint-comment.subscriber.ts`, registered on `FanOutPublisher` for that event with `@SystemWriter('system.mission.advance')`. Its handler, in this order:\n\n1. skips a malformed payload with a warning;\n2. reads the mission and its checkpoint, and ends when either is gone;\n3. reads the repository through `FleetReposService.findMissionRepo`, and ends with a warning when it is gone, its project is deleted, or it has no installation;\n4. mints a token with `GitHubAppClient.mintReviewToken`, which can write to pull requests and not to contents;\n5. reads the comments since ten minutes before the checkpoint's `finishedAt`, and ends when one of them holds the checkpoint's marker;\n6. posts the comment.\n\nIt opens no transaction and writes nothing in koda, so it cannot change the checkpoint's outcome.\n\n**Failure Handling**\n\n- A notification whose need is gone before it is delivered is delivered as resolved (US-003).\n- When closing a notice fails, the change of the mission fails with it: both are one transaction (US-004).\n- When GitHub does not answer or refuses, the handler throws. The outbox tries the event again and logs each failure. The checkpoint and the mission go on (US-006).\n- An event that is delivered again after the comment was posted posts nothing (US-006).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`IMissionRepository.addItems`**. Baseline: answers nothing. Target: `Promise<MissionItem[]>` (US-003).\n- **`MissionNotices`**. Baseline: one constructor parameter, the outbox. Target: a second, `tracker: MissionNoticeTracker` (US-003), and a third, `missions: IMissionRepository` through `MISSION_REPOSITORY` (US-004).\n- **`MissionNotices.record`**. Baseline: two parameters. Target: a third, optional `itemIds` (US-003).\n- **`FleetMissionNoticeSubscriber`**. Baseline: three constructor parameters. Target: also `MissionNoticeTracker`, `NotificationsRepository` and the transaction manager (US-003).\n- **`NotificationsModule`** and **`MissionsModule`**. Target: both import `MissionNoticeStoreModule` (US-003). `MissionsModule` does not import `NotificationsModule`.\n- **`MissionsService`**. Target: a last constructor parameter `notices: MissionNotices` (US-004).\n- **`MissionsModule`**. Target: provides `MissionCheckpointCommentSubscriber` (US-006).\n\nUsed as they are: `NotificationsRepository.resolveBySource`, `NotificationWriter.deliver`, `FanOutPublisher.register`, `FleetReposService.findMissionRepo`, `GitHubAppClient.mintReviewToken`, `agentLine`, `PermissionService.effectiveKeys`, `MissionChip`, `missionStateKey`, `missionStateDotClass`, `humanizeCode`.\n\nFiles to read:\n- `apps/api/src/fleet/missions/mission-checkpoint.service.ts` — `end`\n- `apps/api/src/fleet/missions/checkpoint-comment.ts` — created by US-005\n- `apps/api/src/fleet/git-broker/github-app-client.ts` — `mintReviewToken`, and `issueCommentsSince` and `createIssueComment` from US-005\n- `apps/api/src/fleet/missions/mission-notices.ts` — where `checkpointEnded` goes, beside `record`\n- `apps/api/test/integration/fleet/missions/mission-review.integration.spec.ts` — a checkpoint against PostgreSQL\n\nFiles to create:\n- `apps/api/src/fleet/missions/mission-checkpoint-event.ts` — the event and its parser\n- `apps/api/src/fleet/missions/mission-checkpoint-comment.subscriber.ts` — the handler\n- `apps/api/src/fleet/missions/mission-checkpoint-comment.subscriber.spec.ts` — its tests",
+      "acceptanceCriteria": [
+        "[integration] A tick that ends a checkpoint with a pull request as `findings` leaves one outbox event `fleet_mission_checkpoint` with the ids of the checkpoint, the mission and the project, and the checkpoint's id as its `eventId`.",
+        "[unit] A checkpoint that ends as `clean` with a merge calls `MissionNotices.checkpointEnded` once, also when the mission was stopped meanwhile.",
+        "[unit] A checkpoint with a pull request that ends as `clean` in a mission that may not merge calls `MissionNotices.checkpointEnded` once.",
+        "[integration] In the started application, `FanOutPublisher.getHandlers('fleet_mission_checkpoint')` holds the handler of `MissionCheckpointCommentSubscriber`.",
+        "[unit] A checkpoint that ends as `failed`, and one that ends as `clean` with nothing to review, do not call `MissionNotices.checkpointEnded`.",
+        "[unit] Publishing the event through `FanOutPublisher.publish` calls `GitHubAppClient.createIssueComment` once with the pull request's number and the text of `checkpointComment`, with the token of `mintReviewToken`.",
+        "[unit] Publishing it again, when `issueCommentsSince` answers a body with that checkpoint's marker, does not call `createIssueComment`.",
+        "[unit] The handler posts when `issueCommentsSince` answers only a body with the marker of another checkpoint.",
+        "[unit] The handler asks `issueCommentsSince` for the comments since ten minutes before `finishedAt`.",
+        "[unit] When `createIssueComment` throws, `FanOutPublisher.publish` rejects, so that the outbox tries the event again.",
+        "[unit] For a repository that is gone, one of a deleted project and one without an installation, the handler ends without an error and mints no token.",
+        "[unit] For a malformed payload, a mission that is gone and a checkpoint that is gone, the handler ends without an error and posts nothing."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 12 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/missions/mission-checkpoint.service.ts",
+        "apps/api/src/fleet/missions/checkpoint-comment.ts",
+        "apps/api/src/fleet/git-broker/github-app-client.ts",
+        "apps/api/src/fleet/missions/mission-notices.ts",
+        "apps/api/test/integration/fleet/missions/mission-review.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/missions/mission-checkpoint-event.ts",
+        "apps/api/src/fleet/missions/mission-checkpoint-comment.subscriber.ts",
+        "apps/api/src/fleet/missions/mission-checkpoint-comment.subscriber.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/missions/mission-checkpoint.review.spec.ts",
+          "reason": "its notices doubles lack `checkpointEnded`. They gain it."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-checkpoint.merge.spec.ts",
+          "reason": "its notices doubles lack `checkpointEnded`. They gain it."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-checkpoint.ending.spec.ts",
+          "reason": "its notices doubles lack `checkpointEnded`. They gain it."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-checkpoint.prepare.spec.ts",
+          "reason": "its notices doubles lack `checkpointEnded`. They gain it."
+        },
+        {
+          "path": "apps/api/src/fleet/missions/mission-checkpoint.notices.spec.ts",
+          "reason": "its notices double lacks `checkpointEnded`. It gains it."
+        },
+        {
+          "path": "apps/api/src/permissions/system-writer.decorator.spec.ts",
+          "reason": "its closed list of system writers lacks the new subscriber. The pair of `MissionCheckpointCommentSubscriber` and `system.mission.advance` joins it, and the pinned number of writers goes from 56 to 57."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    }
+  ],
+  "outOfScope": [
+    "Clearing notices that were sent before the upgrade. They stay until a person reads them.",
+    "Clearing `stopped`, `completed`, `merged` and `to_merge` notices. koda does not watch for a merge by a person.",
+    "Clearing a budget notice when the budget is raised. It clears when the mission ends.",
+    "A live update of an open page when a notification clears. The next read shows it.",
+    "A setting that switches the comment off, for a repository or a mission.",
+    "Editing or deleting a comment that koda has posted, and comments for checkpoints that ended before the upgrade.",
+    "Comments for a failed checkpoint, for phases, or as a formal GitHub review with lines.",
+    "A link from the comment to koda.",
+    "US-001 only: a case in `test/e2e/api-endpoint/endpoint.e2e.spec.ts`. That file does not cover the home route today, and `home-api.integration.spec.ts` does.",
+    "A CLI command for the home group. The CLI has no home command today.",
+    "Missions in `attentionJobs` of a project and on the fleet dashboard.",
+    "GitLab missions.",
+    "US-006 only: two handlers that post the same event at the same moment. The outbox runs one at a time, but tries an event again when its lease runs out or when the handler takes longer than the publish timeout, 10 seconds by default. A second comment is then possible.",
+    "US-006 only: a marker that somebody else writes into a comment to keep koda from posting. The findings stay on the mission's page.",
+    "Changes to the runner and to the fleet protocol.",
+    "Editing `docs/guides/missions.md` and the changeset file: a person writes them after the run, no story does."
+  ]
+}
