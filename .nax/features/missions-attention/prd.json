@@ -3,7 +3,7 @@
   "feature": "missions-attention",
   "branchName": "feat/missions-attention",
   "createdAt": "2026-12-29T11:27:09.643Z",
-  "updatedAt": "2026-12-29T11:50:31.845Z",
+  "updatedAt": "2026-12-29T12:01:15.253Z",
   "userStories": [
     {
       "id": "US-001",
@@ -218,14 +218,20 @@
       ],
       "tags": [],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/notifications/fleet/fleet-health-alert.subscriber.ts",
@@ -305,7 +311,8 @@
         },
         "costUsd": 0.000053571,
         "decidedAt": "2026-12-29T11:31:00.870Z"
-      }
+      },
+      "storyGitRef": "03c451bbe3f4c9501758923c6ed71e4db82c531d"
     },
     {
       "id": "US-004",
