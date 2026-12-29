@@ -3,7 +3,7 @@
   "feature": "missions-limits",
   "branchName": "feat/missions-limits",
   "createdAt": "2026-12-29T07:44:22.481Z",
-  "updatedAt": "2026-12-29T08:03:41.184Z",
+  "updatedAt": "2026-12-29T08:16:26.993Z",
   "userStories": [
     {
       "id": "US-001",
@@ -158,14 +158,20 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/fleet/missions/mission-input.ts",
@@ -247,7 +253,8 @@
         },
         "costUsd": 0.000043743000000000005,
         "decidedAt": "2026-12-29T07:48:36.839Z"
-      }
+      },
+      "storyGitRef": "d07bdaf2476f54c7627271ec9241185d8e80754b"
     },
     {
       "id": "US-003",
