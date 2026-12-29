@@ -14,7 +14,9 @@ import { OutboxModule } from '../../outbox/outbox.module';
 import { MISSION_REPOSITORY } from './domain/mission.domain';
 import { MissionAdvanceService } from './mission-advance.service';
 import { MissionBranchService } from './mission-branch.service';
+import { MissionChangesService } from './mission-changes.service';
 import { MissionCheckpointService } from './mission-checkpoint.service';
+import { MissionExtendCommand } from './mission-extend.command';
 import { MissionMergeService } from './mission-merge.service';
 import { MissionNotices } from './mission-notices';
 import { MissionTicker } from './mission.ticker';
@@ -35,6 +37,8 @@ import { ProjectMissionsController } from './project-missions.controller';
     MissionPlanReader,
     MissionBranchService,
     MissionStartCommand,
+    MissionExtendCommand,
+    MissionChangesService,
     MissionRouteCommands,
     MissionsService,
     MissionAdvanceService,
@@ -46,9 +50,14 @@ import { ProjectMissionsController } from './project-missions.controller';
   exports: [MISSION_REPOSITORY, MissionsService],
 })
 export class MissionsModule implements OnModuleInit {
-  constructor(private readonly registry: ApprovalCommandRegistry, private readonly start: MissionStartCommand) {}
+  constructor(
+    private readonly registry: ApprovalCommandRegistry,
+    private readonly start: MissionStartCommand,
+    private readonly extend: MissionExtendCommand,
+  ) {}
 
   onModuleInit(): void {
     if (!this.registry.get(this.start.key)) this.registry.register(this.start);
+    if (!this.registry.get(this.extend.key)) this.registry.register(this.extend);
   }
 }

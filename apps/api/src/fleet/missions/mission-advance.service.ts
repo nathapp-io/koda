@@ -214,7 +214,7 @@ export class MissionAdvanceService {
       }
       if (current.state !== 'RUNNING') return null;
       if (capReached(current)) {
-        await this.end(current, 'STOPPED', { reason: 'budget' });
+        await this.end(current, 'PAUSED', { reason: 'budget' });
         return null;
       }
       if (!(await this.creatorMayRun(current))) {

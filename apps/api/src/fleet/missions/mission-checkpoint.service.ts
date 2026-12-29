@@ -46,7 +46,7 @@ const MAX_REVIEW_ATTEMPTS = 2;
 const REVIEW_CANCELLED = 'review cancelled';
 const REVIEW_UNREADABLE = 'review unreadable';
 const REVIEW_JOB_FAILED = 'review job failed';
-const BUDGET_STOP = 'budget';
+const BUDGET_PAUSE = 'budget';
 /** At most one read of the CI in this time, however many passes run. */
 const CI_READ_INTERVAL_MS = 60_000;
 /** A repository without CI is only told apart from CI that has not started yet after this long. */
@@ -385,20 +385,21 @@ export class MissionCheckpointService {
       await this.write(mission.id, checkpoint.id, { reviewJobId: existing }, expected);
       return;
     }
-    if (await this.stopAtCap(mission)) return;
-    const remaining = new Prisma.Decimal(mission.costCapUsd).minus(mission.spentUsd).toNumber();
+    const dispatchMission = await this.stopAtCap(mission);
+    if (dispatchMission === null) return;
+    const remaining = new Prisma.Decimal(dispatchMission.costCapUsd).minus(dispatchMission.spentUsd).toNumber();
     let jobId: string;
     try {
-      const result = await this.jobs.dispatch(mission.createdById, mission.projectId, {
-        repoId: mission.repoId, command: 'AGENT', ref: checkpoint.headSha ?? '', feature: `mission-${mission.name}`,
+      const result = await this.jobs.dispatch(dispatchMission.createdById, dispatchMission.projectId, {
+        repoId: dispatchMission.repoId, command: 'AGENT', ref: checkpoint.headSha ?? '', feature: `mission-${dispatchMission.name}`,
         bashMode: 'raw', maxCostUsd: remaining,
         agent: {
           name: REVIEW_AGENT,
           task: buildReviewTask({
-            missionName: mission.name, planPath: mission.planPath,
+            missionName: dispatchMission.name, planPath: dispatchMission.planPath,
             baseSha: checkpoint.baseSha ?? '', headSha: checkpoint.headSha ?? '', changes: checkpoint.changes,
           }),
-          ...(mission.reviewModel !== null ? { model: mission.reviewModel } : {}),
+          ...(dispatchMission.reviewModel !== null ? { model: dispatchMission.reviewModel } : {}),
           timeoutSec: REVIEW_TIMEOUT_SEC,
         },
       }, {
@@ -420,13 +421,15 @@ export class MissionCheckpointService {
   }
 
   /** At the mission's cap, it stops for budget and no review is dispatched. True when nothing may be dispatched. */
-  private stopAtCap(mission: MissionRecord): Promise<boolean> {
+  private stopAtCap(mission: MissionRecord): Promise<MissionRecord | null> {
     return this.txManager.run(async () => {
       const current = await this.missions.lockById(mission.id);
-      if (!current || current.state !== 'RUNNING') return true;
-      if (Number(current.spentUsd) < Number(current.costCapUsd)) return false;
-      await this.changeState(current, 'STOPPED', { reason: BUDGET_STOP });
-      return true;
+      if (!current || current.state !== 'RUNNING') return null;
+      if (Number(current.spentUsd) >= Number(current.costCapUsd)) {
+        await this.changeState(current, 'PAUSED', { reason: BUDGET_PAUSE });
+        return null;
+      }
+      return current;
     });
   }
 

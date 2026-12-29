@@ -72,6 +72,9 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'fleet.budget.override',
   // missions: raised by the system for the creator, so no route or tool declares it, as `fleet.budget.override`.
   'fleet.mission.start',
+  // missions-limits US-002: asking for a change to the limits of a mission. The system raises the request and a
+  // person decides it, so no route declares the key.
+  'fleet.mission.extend',
   // mock-workspace-threads declared `mock.workspace.read`, `comment` and `manage` on the workspace mock routes and
   // `mock.workspace.create` on the mock tools of a workspace thread, so they left this list.
   // mock-approval-manage declared `mock.approve` on the approval routes, so it left this list.
@@ -233,6 +236,7 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'fleet.mission.read': 'project',
   'fleet.mission.create': 'project',
   'fleet.mission.start': 'project',
+  'fleet.mission.extend': 'project',
   'fleet.mission.steer': 'project',
   'fleet.mission.answer': 'project',
   'fleet.thread.preapprove': 'project',
@@ -578,6 +582,9 @@ function classifyRisk(key: string): PermissionRisk {
   if (key === 'fleet.thread.preapprove') return 'critical';
   if (key === 'fleet.flow.start') return 'critical';
   if (key === 'fleet.mission.start') return 'critical';
+  // missions-limits US-002: raising a mission's budget or phases, or changing its models, is critical, so a person
+  // always decides.
+  if (key === 'fleet.mission.extend') return 'critical';
   // missions merge US-002: merging a mission's checkpoint into the default branch is critical, so an
   // agent's request is floored at a person and no policy can lower it.
   if (key === 'fleet.repo.mission.merge') return 'critical';

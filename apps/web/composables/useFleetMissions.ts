@@ -1,6 +1,7 @@
 import { apiPath } from '~/lib/api-path'
 import { isPendingMissionWrite } from '~/lib/fleet-missions'
-import type { MissionDetailDto, MissionDto, MissionItemDto, MissionPage } from '~/lib/fleet-missions'
+import type { MissionDetailDto, MissionDto, MissionItemDto, MissionLimitsResult, MissionPage } from '~/lib/fleet-missions'
+import type { MissionLimitsBody } from '~/lib/mission-limits'
 import type { MissionPlanFiles, MissionStartBody } from '~/lib/mission-start'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 
@@ -41,6 +42,8 @@ export function useFleetMissions(slug: string) {
     write<MissionDto>($api.post<MissionDto | ApprovalRequestSummary>(`${item(missionId)}/stop`))
   const answer = (missionId: string, itemId: string, answer: string): Promise<MissionWrite<MissionItemDto>> =>
     write<MissionItemDto>($api.post<MissionItemDto | ApprovalRequestSummary>(`${itemPath(missionId, itemId)}/answer`, { answer }))
+  const changeLimits = (missionId: string, body: MissionLimitsBody): Promise<MissionWrite<MissionLimitsResult>> =>
+    write<MissionLimitsResult>($api.post<MissionLimitsResult | ApprovalRequestSummary>(`${item(missionId)}/limits`, { ...body }))
 
-  return { list, get, planFiles, start, pause, resume, stop, answer }
+  return { list, get, planFiles, start, pause, resume, stop, answer, changeLimits }
 }

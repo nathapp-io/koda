@@ -55,6 +55,8 @@ function harness(repoOver: Record<string, unknown> = {}) {
       return true;
     }),
     phases: vi.fn(async () => []),
+    checkpoints: vi.fn(async () => []),
+    sumCost: vi.fn(async () => '0.0000'),
     items: vi.fn(async (missionId: string) => items.filter((item) => item.missionId === missionId)),
     answerItem: vi.fn(async (_missionId: string, itemId: string, input: { answer: string; answeredById: string }) => {
       if (!items.some((item) => item.id === itemId && item.answer === null)) return false;

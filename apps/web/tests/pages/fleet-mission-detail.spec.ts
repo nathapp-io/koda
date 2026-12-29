@@ -287,10 +287,35 @@ describe('fleet mission detail page', () => {
     ['protected_paths', 'bg-status-rejected'], ['failed', 'bg-status-rejected'], [null, 'bg-status-active'], ['timed_out', 'bg-muted-foreground'],
   ])('gives the outcome %s its dot', (outcome, dot) => { expect(missionOutcomeDotClass(outcome)).toBe(dot) })
 
+  test('US-006 AC-12 blocks Resume at a reached budget or phase limit only', async () => {
+    for (const limitReached of ['budget', 'max_phases'] as const) {
+      const blocked = await mountPage({ keys: ['fleet.mission.steer'], value: mission({ state: 'PAUSED', limitReached }) })
+      const resume = blocked.mounted.find('button').find(button => blocked.mounted.textOf(button).includes('fleet.missions.steer.resume'))
+      expect(resume?.props.disabled).toBe(true)
+      expect(blocked.mounted.text()).toContain('fleet.missions.steer.raiseFirst')
+      blocked.mounted.unmount()
+    }
+    const allowed = await mountPage({ keys: ['fleet.mission.steer'], value: mission({ state: 'PAUSED', limitReached: null }) })
+    const resume = allowed.mounted.find('button').find(button => allowed.mounted.textOf(button).includes('fleet.missions.steer.resume'))
+    expect(resume?.props.disabled).toBe(false)
+    allowed.mounted.unmount()
+  })
+
+  test('US-006 AC-13 shows raised-limit notice only for cleared budget stop reasons', async () => {
+    for (const stopReason of ['budget', 'max_phases']) {
+      const raised = await mountPage({ value: mission({ state: 'PAUSED', stopReason, limitReached: null }) })
+      expect(raised.mounted.text()).toContain('fleet.missions.detail.limitRaised')
+      raised.mounted.unmount()
+    }
+    const absent = await mountPage({ value: mission({ state: 'PAUSED', stopReason: 'budget' }) })
+    expect(absent.mounted.text()).not.toContain('fleet.missions.detail.limitRaised')
+    absent.mounted.unmount()
+  })
+
   test('gives every action the look of a button', async () => {
     const { mounted } = await mountPage({ keys: ['fleet.mission.steer', 'fleet.mission.answer'], value: mission({ state: 'PAUSED', items: [item('i1')] }) })
     const buttons = mounted.find('button')
-    expect(buttons).toHaveLength(3)
+    expect(buttons).toHaveLength(4)
     for (const button of buttons) expect(String(button.props.class)).toMatch(/border.*min-h-11|min-h-11.*border/)
     mounted.unmount()
   })

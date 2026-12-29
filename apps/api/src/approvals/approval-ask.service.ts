@@ -51,6 +51,8 @@ export const ASK_KEYS_BY_COMPONENT: Readonly<Record<string, string>> = {
   budget: 'fleet.budget.override',
   flow: 'fleet.flow.start',
   mission: 'fleet.mission.start',
+  // missions-limits US-002: the ask for a change to the limits of a mission.
+  'mission-change': 'fleet.mission.extend',
 };
 
 /**

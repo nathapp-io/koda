@@ -264,7 +264,7 @@ describe('MissionTicker — the notices of the engine', () => {
     expect(h.mission().spentUsd).toBe('2.4000');
     expect(h.sent().map((payload) => payload.notice))
       .toEqual([{ kind: 'budget', spentUsd: '2.4000', costCapUsd: '3.0000' }]);
-    expect(h.sent()[0].noticeId).toBe('m1:budget');
+    expect(h.sent()[0].noticeId).toBe('m1:budget:3.0000');
     expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({
       key: 'system.mission.advance', resourceType: 'mission', resourceId: 'm1',
       summary: 'mission reached 80% of its budget',

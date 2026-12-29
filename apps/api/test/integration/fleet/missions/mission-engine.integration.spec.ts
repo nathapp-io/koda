@@ -344,11 +344,12 @@ describeIntegration('mission engine (PG)', () => {
     const events = await db.outboxEvent.findMany({ where: { type: 'fleet_mission_notice' } });
     expect(events).toHaveLength(1);
     expect(parseMissionNoticePayload(JSON.parse(events[0].payload))).toMatchObject({
-      noticeId: `${mission.id}:budget`, missionId: mission.id, projectId: world.projectId, mission: 'demo',
+      // missions-limits US-001 names a budget notice by the cap it was given for, so a raise gives a new one.
+      noticeId: `${mission.id}:budget:3.0000`, missionId: mission.id, projectId: world.projectId, mission: 'demo',
       creatorType: 'USER', creatorId: world.ids.dev,
       notice: { kind: 'budget', spentUsd: '2.4000', costCapUsd: '3.0000' },
     });
-    expect(events[0]).toMatchObject({ eventId: `${mission.id}:budget`, projectId: world.projectId });
+    expect(events[0]).toMatchObject({ eventId: `${mission.id}:budget:3.0000`, projectId: world.projectId });
     expect(await db.auditEntry.findMany({
       where: { resourceId: mission.id, summary: 'mission reached 80% of its budget' },
     })).toHaveLength(1);
@@ -364,6 +365,32 @@ describeIntegration('mission engine (PG)', () => {
     await tick();
     expect(await missionRow(mission.id)).toMatchObject({ state: 'STOPPED', stopReason: 'stopped_by_person' });
     expect(await db.outboxEvent.count({ where: { type: 'fleet_mission_notice' } })).toBe(0);
+  });
+
+  it('US-004 AC-12: the next phase after an approved change runs with the new model and the new cap less the spend', async () => {
+    const mission = await running();
+    await tick();
+    await runPhase({ to: 'COMPLETED', cost: '2.5', result: judged({}) });
+
+    const asked = data<{ change: { approvalRequestId: string } }>(await request(server())
+      .post(`${base}/${mission.id}/limits`).set(auth(world.tokens.dev))
+      .send({ model: 'provider/approved', costCapUsd: 12 }).expect(200));
+    await request(server()).post(`/api/approvals/${asked.change.approvalRequestId}/decisions`)
+      .set(auth(world.tokens.root)).send({ decision: 'approve' }).expect(200);
+    const changed = await missionRow(mission.id);
+    expect(changed.model).toBe('provider/approved');
+    expect(changed.costCapUsd.toFixed(4)).toBe('12.0000');
+
+    await tick();
+
+    const phases = await phasesOf(mission.id);
+    expect(phases.map((phase) => [phase.number, phase.attempt, phase.outcome]))
+      .toEqual([[1, 1, 'green'], [2, 1, null]]);
+    const next = await db.fleetJob.findUniqueOrThrow({ where: { id: phases[1].jobId as string } });
+    // The raised cap less what the first job cost.
+    expect(next.maxCostUsd.toFixed(4)).toBe('9.5000');
+    expect(next.phaseInput).toMatchObject({ number: 2, model: 'provider/approved' });
+    expect((await missionRow(mission.id)).spentUsd.toFixed(4)).toBe('2.5000');
   });
 
   it('AC-1: a tick cuts the branch of a mission from a thread and stores branchReadyAt before phase 1 has a job', async () => {

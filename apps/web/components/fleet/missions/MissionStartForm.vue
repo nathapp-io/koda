@@ -39,7 +39,7 @@ const missions = useFleetMissions(props.slug)
 const choices = computed(() => repoChoices(props.repos))
 
 const { handleSubmit, values, errors, setFieldValue } = useForm({
-  validationSchema: toTypedSchema(buildMissionStartSchema(t, props.threadPlan !== undefined)),
+  validationSchema: computed(() => toTypedSchema(buildMissionStartSchema(t, props.threadPlan !== undefined))),
   initialValues: {
     repoId: props.threadPlan?.repoId ?? '', planPath: '', name: props.threadPlan ? suggestMissionName(props.threadPlan.feature) : '', model: '', reviewModel: '',
     costCapUsd: DEFAULT_BUDGET_USD, maxPhases: MISSION_MAX_PHASES.default,

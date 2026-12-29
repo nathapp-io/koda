@@ -7,7 +7,8 @@ import { routeCommand } from '../../approvals/route/route-command';
 import { ActorPrincipalLoader } from '../../auth/principal/actor-principal.loader';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import type { MissionItem, MissionRecord } from './domain/mission.domain';
-import { AnswerMissionItemDto, CreateMissionDto } from './dto/mission.dto';
+import { AnswerMissionItemDto, ChangeMissionLimitsDto, CreateMissionDto } from './dto/mission.dto';
+import { MissionChangesService, type MissionChangeResult } from './mission-changes.service';
 import { MissionsService, type CreatedMission, type MissionActor } from './missions.service';
 
 export const MISSION_ROUTE_VARIANTS = {
@@ -15,11 +16,13 @@ export const MISSION_ROUTE_VARIANTS = {
   pause: 'rest:fleet-mission.pause',
   resume: 'rest:fleet-mission.resume',
   stop: 'rest:fleet-mission.stop',
+  limits: 'rest:fleet-mission.limits',
   answer: 'rest:fleet-mission.answer',
 } as const;
 
 type CreateInput = { projectId: string; body: CreateMissionDto };
 type SteerInput = { projectId: string; missionId: string };
+type LimitsInput = SteerInput & { body: ChangeMissionLimitsDto };
 type AnswerInput = SteerInput & { itemId: string; body: AnswerMissionItemDto };
 
 const actorOf = (principal: KodaPrincipal): MissionActor => ({
@@ -37,6 +40,7 @@ export class MissionRouteCommands implements OnModuleInit {
     private readonly registry: ApprovalCommandRegistry,
     private readonly loader: ActorPrincipalLoader,
     private readonly missions: MissionsService,
+    private readonly changes: MissionChangesService,
   ) {}
 
   onModuleInit(): void {
@@ -58,6 +62,15 @@ export class MissionRouteCommands implements OnModuleInit {
         run: (principal, input) => this.missions[verb](input.projectId, input.missionId, actorOf(principal)),
       }, this.loader));
     }
+
+    this.registry.register(routeCommand<LimitsInput, MissionChangeResult>({
+      key: 'fleet.mission.steer', variant: MISSION_ROUTE_VARIANTS.limits,
+      parse: (input) => ({
+        ...parseRouteInput(input, ['projectId', 'missionId']),
+        body: parseBody(ChangeMissionLimitsDto, (input as Record<string, unknown>).body),
+      }),
+      run: (principal, input) => this.changes.propose(input.projectId, input.missionId, input.body, actorOf(principal)),
+    }, this.loader));
 
     this.registry.register(routeCommand<AnswerInput, MissionItem>({
       key: 'fleet.mission.answer', variant: MISSION_ROUTE_VARIANTS.answer,

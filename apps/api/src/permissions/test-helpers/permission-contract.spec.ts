@@ -29,6 +29,8 @@ describe('permission contract checker', () => {
     'fleet.budget.override',
     // missions: the system raises the start ask, so no surface declares `fleet.mission.start`.
     'fleet.mission.start',
+    // missions-limits US-002: the system raises the ask for a change to the limits of a mission.
+    'fleet.mission.extend',
     // mock-workspace-threads declared the four `mock.workspace.*` keys on the workspace mock routes and tools, so
     // they are no longer pending.
     // mock-approval-manage declared `mock.approve` on the approval routes, so it is no longer pending.

@@ -41,6 +41,7 @@ describe('approval ask component keys', () => {
       budget: 'fleet.budget.override',
       flow: 'fleet.flow.start',
       mission: 'fleet.mission.start',
+      'mission-change': 'fleet.mission.extend',
     });
   });
 });

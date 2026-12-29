@@ -122,6 +122,25 @@ describeIntegration('mission review (PG)', () => {
     });
   });
 
+  it('US-004 AC-13: the next review after an approved reviewModel change runs with that model', async () => {
+    const { mission } = await runningMission();
+
+    const asked = data<{ change: { approvalRequestId: string } }>(await request(server())
+      .post(`${base}/${mission.id}/limits`).set(auth(world.tokens.dev))
+      .send({ reviewModel: 'deepseek/newreviewer' }).expect(200));
+    await request(server()).post(`/api/approvals/${asked.change.approvalRequestId}/decisions`)
+      .set(auth(world.tokens.root)).send({ decision: 'approve' }).expect(200);
+    expect((await db.fleetMission.findUniqueOrThrow({ where: { id: mission.id } })).reviewModel)
+      .toBe('deepseek/newreviewer');
+
+    await tick();
+
+    const jobs = await jobsOf(mission.id);
+    expect(jobs.map((job) => job.command)).toEqual(['AGENT']);
+    expect(jobs[0].agentInput).toMatchObject({ name: 'koda-job-review', model: 'deepseek/newreviewer' });
+    expect(jobs[0].maxCostUsd.toFixed(4)).toBe('5.0000');
+  });
+
   it('dispatches the second attempt after an unreadable review', async () => {
     const { mission, checkpoint } = await runningMission();
     await tick();

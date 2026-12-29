@@ -169,6 +169,20 @@ describe('MissionAdvanceService', () => {
     expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ key: 'system.mission.advance', resourceType: 'mission' }));
   });
 
+  it('US-004 AC-12: the next phase dispatch uses the approved mission model and remaining budget', async () => {
+    const h = harness();
+    h.set({ model: 'provider/approved', costCapUsd: '12.0000', spentUsd: '2.5000' });
+    h.jobs.set('job-earlier', { costSpentUsd: '2.5', costCarriedUsd: '0' } as FleetJobRecord);
+
+    await h.advance();
+
+    expect(h.dispatched[0]).toMatchObject({ maxCostUsd: 9.5 });
+    expect(h.fleetJobs.dispatch.mock.calls[0][2]).toMatchObject({ maxCostUsd: 9.5 });
+    expect(h.fleetJobs.dispatch.mock.calls[0][3]).toMatchObject({
+      phase: { input: expect.objectContaining({ model: 'provider/approved' }) },
+    });
+  });
+
   it('waits while the phase job is live', async () => {
     const h = harness();
     await h.advance();
@@ -283,7 +297,7 @@ describe('MissionAdvanceService', () => {
     first.costSpentUsd = '4.9000';
     h.end({ costSpentUsd: '0' });
     await h.advance(later(20));
-    expect(h.mission()).toMatchObject({ spentUsd: '5.1000', state: 'STOPPED', stopReason: 'budget' });
+    expect(h.mission()).toMatchObject({ spentUsd: '5.1000', state: 'PAUSED', stopReason: 'budget' });
   });
 
   it('dispatches no recovered claim once the jobs have spent the cap', async () => {
@@ -295,7 +309,7 @@ describe('MissionAdvanceService', () => {
     first.costSpentUsd = '5';
     await h.advance(later(80));
     expect(h.dispatched).toHaveLength(1);
-    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'budget' });
+    expect(h.mission()).toMatchObject({ state: 'PAUSED', stopReason: 'budget' });
   });
 
   it('counts a job once', async () => {
@@ -557,7 +571,7 @@ describe('MissionAdvanceService', () => {
     await h.advance();
     h.end({ costSpentUsd: '5.0000' });
     await h.advance(later(10));
-    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'budget' });
+    expect(h.mission()).toMatchObject({ state: 'PAUSED', stopReason: 'budget' });
   });
 
   it('stops a failing mission and cancels its live job', async () => {

@@ -4,8 +4,8 @@ import {
   ArrayMaxSize, IsArray, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested,
 } from 'class-validator';
 import type {
-  CheckpointFinding, CheckpointOutcome, CheckpointRecord, GateChange, MissionItem, MissionRecord, MissionState,
-  PhaseOutcome, PhaseRecord,
+  ChangeOutcome, CheckpointFinding, CheckpointOutcome, CheckpointRecord, GateChange, MissionChange, MissionItem,
+  MissionRecord, MissionState, PhaseOutcome, PhaseRecord,
 } from '../domain/mission.domain';
 import {
   ANSWER_MAX_CHARS, MISSION_MAX_PHASES, MISSION_PHASE_MINUTES, PLAN_PATH_MAX_CHARS, PLAN_THREAD_ID_MAX_CHARS,
@@ -86,6 +86,59 @@ export class AnswerMissionItemDto {
 export class MissionCreatorDto {
   @ApiProperty({ enum: ['USER', 'AGENT'] }) declare type: 'USER' | 'AGENT';
   @ApiProperty() declare id: string;
+}
+
+/** The four values of a mission's limits: its budget, its number of phases and its two models. */
+export class MissionLimitsDto {
+  @ApiProperty({ type: String, description: 'Decimal as string' }) declare costCapUsd: string;
+  @ApiProperty() declare maxPhases: number;
+  @ApiProperty() declare model: string;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare reviewModel: string | null;
+}
+
+/** What a caller sends to change the limits of a mission: a field that is absent keeps its value. */
+export class ChangeMissionLimitsDto {
+  @ApiPropertyOptional({ description: 'USD; a raising value needs a person approval' })
+  @IsOptional() @IsNumber()
+  costCapUsd?: number;
+
+  @ApiPropertyOptional({ description: 'A raising value needs a person approval' })
+  @IsOptional() @IsNumber()
+  maxPhases?: number;
+
+  @ApiPropertyOptional({ description: 'The model of the phases; native agents only' })
+  @IsOptional() @IsString() @MaxLength(200)
+  model?: string;
+
+  @ApiPropertyOptional({ description: 'The model of the review; native agents only and not the model of the phases' })
+  @IsOptional() @IsString() @MaxLength(200)
+  reviewModel?: string;
+}
+
+/** A change asked for on the limits of a mission, as the API answers it. */
+export class MissionChangeDto {
+  @ApiProperty() declare id: string;
+  @ApiProperty({ type: () => MissionLimitsDto }) declare before: MissionLimitsDto;
+  @ApiProperty({ type: () => MissionLimitsDto }) declare after: MissionLimitsDto;
+  @ApiProperty({ type: () => MissionCreatorDto, description: 'Who asked for the change' })
+  declare askedBy: MissionCreatorDto;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'The approval request of a change that waits' })
+  declare approvalRequestId: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Who approved the change' })
+  declare approvedById: string | null;
+  @ApiPropertyOptional({
+    type: String, nullable: true,
+    enum: ['applied', 'superseded', 'terms_changed', 'mission_ended', 'floor_passed', 'not_approved'],
+    description: 'Null while it waits for approval; not_approved is read, never stored',
+  })
+  declare outcome: ChangeOutcome | null;
+  @ApiProperty({ type: String, format: 'date-time' }) declare createdAt: Date;
+  @ApiPropertyOptional({ type: String, nullable: true, format: 'date-time' }) declare settledAt: Date | null;
+
+  static from(change: MissionChange): MissionChangeDto {
+    const { missionId: _missionId, askedByType, askedById, ...fields } = change;
+    return Object.assign(new MissionChangeDto(), fields, { askedBy: { type: askedByType, id: askedById } });
+  }
 }
 
 export class MissionPhaseDto {
@@ -196,19 +249,36 @@ export class MissionListItemDto extends MissionDto {
   @ApiProperty() declare openItems: number;
 }
 
+/** The mission after the change, and the change itself. */
+export class MissionLimitsResultDto {
+  @ApiProperty({ type: () => MissionDto }) declare mission: MissionDto;
+  @ApiProperty({ type: () => MissionChangeDto }) declare change: MissionChangeDto;
+
+  static of(result: { mission: MissionRecord; change: MissionChange }): MissionLimitsResultDto {
+    return Object.assign(new MissionLimitsResultDto(), {
+      mission: MissionDto.from(result.mission), change: MissionChangeDto.from(result.change),
+    });
+  }
+}
+
 export class MissionDetailDto extends MissionListItemDto {
   @ApiProperty({ type: () => [MissionPhaseDto] }) declare phases: MissionPhaseDto[];
   @ApiProperty({ type: () => [MissionItemDto] }) declare items: MissionItemDto[];
   @ApiProperty({ type: () => [MissionCheckpointDto] }) declare checkpoints: MissionCheckpointDto[];
+  @ApiProperty({ type: () => [MissionChangeDto], description: 'Newest first' }) declare changes: MissionChangeDto[];
+  @ApiProperty({ type: String, nullable: true, enum: ['budget', 'max_phases'] }) declare limitReached: 'budget' | 'max_phases' | null;
 
   static of(detail: {
     mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[]; checkpoints: CheckpointRecord[];
-    overview: { createdAt: Date; repository: string; openItems: number };
+    overview: { createdAt: Date; repository: string; openItems: number }; limitReached: 'budget' | 'max_phases' | null;
+    changes: MissionChange[];
   }): MissionDetailDto {
     return Object.assign(new MissionDetailDto(), missionFields(detail.mission), detail.overview, {
       phases: detail.phases.map((phase) => MissionPhaseDto.from(phase)),
       items: detail.items.map((item) => MissionItemDto.from(item)),
       checkpoints: detail.checkpoints.map((checkpoint) => MissionCheckpointDto.from(checkpoint)),
+      changes: detail.changes.map((change) => MissionChangeDto.from(change)),
+      limitReached: detail.limitReached,
     });
   }
 }

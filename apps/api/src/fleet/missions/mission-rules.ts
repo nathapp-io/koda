@@ -1,5 +1,7 @@
 import type { CheckpointRecord, MissionRecord, PhaseRecord } from './domain/mission.domain';
 
+export type ReachedLimit = 'budget' | 'max_phases';
+
 export type NextStep =
   | { do: 'phase'; number: number; attempt: number }
   | { do: 'checkpoint'; number: number; phaseNumber: number }
@@ -32,7 +34,7 @@ export function nextStep(
   if (last?.outcome === 'green' && last.status === 'plan_complete' && (mission.reviewModel === null || cleanCoverage)) {
     return { do: 'complete' };
   }
-  if (Number(mission.spentUsd) >= Number(mission.costCapUsd)) return { do: 'stop', reason: 'budget' };
+  if (Number(mission.spentUsd) >= Number(mission.costCapUsd)) return { do: 'pause', reason: 'budget' };
   if (!last) return { do: 'phase', number: 1, attempt: 1 };
   if (last.outcome === 'failed' && last.attempt >= MAX_ATTEMPTS) return { do: 'stop', reason: 'phase_failed' };
 
@@ -61,12 +63,29 @@ export function nextStep(
   if (allOfLast(settled, IDLE_IN_A_ROW, isIdle)) return { do: 'stop', reason: 'no_progress' };
   // A retry reuses its number, so it is not held back by the maximum.
   if (last.outcome === 'failed') return { do: 'phase', number: last.number, attempt: last.attempt + 1 };
-  if (last.number >= mission.maxPhases) return { do: 'stop', reason: 'max_phases' };
+  if (last.number >= mission.maxPhases) return { do: 'pause', reason: 'max_phases' };
   // A pause, not a stop: the answers reach the phase that starts after the resume.
   if (last.outcome === 'green' && last.status === 'blocked' && openQuestions > 0) {
     return { do: 'pause', reason: 'waiting_for_answers' };
   }
   return { do: 'phase', number: last.number + 1, attempt: 1 };
+}
+
+/** The limit that keeps a live mission from going on, or null. */
+export function limitReached(
+  mission: MissionRecord, phases: readonly PhaseRecord[], openQuestions: number, checkpoints: readonly CheckpointRecord[],
+): ReachedLimit | null {
+  if (mission.state !== 'RUNNING' && mission.state !== 'PAUSED') return null;
+  const step = nextStep(mission, phases, openQuestions, checkpoints);
+  if (step.do === 'pause' && (step.reason === 'budget' || step.reason === 'max_phases')) return step.reason;
+  const last = phases.at(-1);
+  const lastCheckpoint = checkpoints.at(-1);
+  if (Number(mission.spentUsd) >= Number(mission.costCapUsd)
+    && ((last !== undefined && last.outcome === null && last.jobId === null)
+      || (lastCheckpoint !== undefined && lastCheckpoint.outcome === null && !lastCheckpoint.reviewed && lastCheckpoint.reviewJobId === null))) {
+    return 'budget';
+  }
+  return null;
 }
 
 function lastAttempts(phases: readonly PhaseRecord[]): PhaseRecord[] {

@@ -15,8 +15,10 @@ import { ProjectMembershipGuard } from '../../projects/project-membership.guard'
 import type { MissionItem, MissionRecord } from './domain/mission.domain';
 import { ListMissionsQuery } from './dto/list-missions.query';
 import {
-  AnswerMissionItemDto, CreateMissionDto, MissionDetailDto, MissionDto, MissionItemDto, MissionListItemDto, MissionPageDto, PlanFileListDto,
+  AnswerMissionItemDto, ChangeMissionLimitsDto, CreateMissionDto, MissionDetailDto, MissionDto, MissionItemDto,
+  MissionLimitsResultDto, MissionListItemDto, MissionPageDto, PlanFileListDto,
 } from './dto/mission.dto';
+import type { MissionChangeResult } from './mission-changes.service';
 import { assertPerson, MISSION_ROUTE_VARIANTS } from './mission-route.commands';
 import { MissionsService, type CreatedMission } from './missions.service';
 
@@ -125,6 +127,32 @@ export class ProjectMissionsController {
   @ApiResponse({ status: 409, description: 'fleet.missions.state' })
   stop(@Param('id') id: string, @CurrentProject() ctx: ProjectContext) {
     return this.steer('stop', id, ctx);
+  }
+
+  @Post(':id/limits')
+  @HttpCode(200)
+  @Requires('fleet.mission.steer')
+  @ApprovalGated()
+  @ApiOperation({ summary: 'Ask for a change to the limits of a mission; a raise waits for approval (fleet.mission.steer)' })
+  @ApiResponse({ status: 200, type: MissionLimitsResultDto })
+  @ApiResponse({ status: 202, description: 'Approval request for fleet.mission.steer' })
+  @ApiResponse({ status: 400, description: 'fleet.missions.input' })
+  @ApiResponse({ status: 403, description: 'fleet.mission.steer is missing' })
+  @ApiResponse({ status: 404, description: 'fleet.missions.notFound' })
+  @ApiResponse({ status: 409, description: 'fleet.missions.state, capBelowSpent, phasesBelowDone or changeOpen' })
+  async limits(
+    @Param('id') id: string,
+    @Body() body: ChangeMissionLimitsDto,
+    @CurrentProject() ctx: ProjectContext,
+  ) {
+    // Existence/project fence also applies when a policy asks instead of executing immediately.
+    await this.missions.get(ctx.project.id, id);
+    const outcome = await this.routeGate.run<MissionChangeResult>({
+      key: 'fleet.mission.steer', variant: MISSION_ROUTE_VARIANTS.limits, projectId: ctx.project.id,
+      input: { projectId: ctx.project.id, missionId: id, body },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(MissionLimitsResultDto.of(outcome.result));
   }
 
   @Post(':id/items/:itemId/answer')

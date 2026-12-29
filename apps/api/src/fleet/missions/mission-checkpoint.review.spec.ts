@@ -62,7 +62,7 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
 
   const repo = {
     findById: async () => record,
-    lockById: async () => record,
+    lockById: vi.fn(async () => record),
     listAdvanceable: vi.fn(async (): Promise<MissionRecord[]> => [record]),
     listUnapproved: vi.fn(async (): Promise<{ id: string }[]> => []),
     listOrphanedJobs: vi.fn(async (): Promise<object[]> => []),
@@ -170,6 +170,7 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
     tick: (when = NOW) => ticker.tick(when),
     mission: () => record,
     set: (over: Partial<MissionRecord>) => { record = { ...record, ...over }; },
+    current: () => record,
   };
 }
 
@@ -203,12 +204,34 @@ describe('MissionCheckpointService — reviewing a checkpoint', () => {
       { reviewed: false, reviewAttempt: 1, reviewJobId: 'j1' });
   });
 
-  it('AC-5: stops the mission with budget instead of dispatching the review at the cap', async () => {
+  it('US-004 AC-13: a dispatched review uses the mission review model after the approved change', async () => {
+    const h = harness({ reviewModel: 'provider/approved-reviewer' });
+
+    await h.tick();
+
+    expect(h.fleetJobs.dispatch.mock.calls[0][2].agent.model).toBe('provider/approved-reviewer');
+  });
+
+  it('AC-14: dispatches using the cap re-read after it is raised between the engine read and stopAtCap', async () => {
+    const h = harness({ costCapUsd: '5.0000', spentUsd: '1.2500' });
+    h.repo.lockById.mockImplementationOnce(async () => missionRecord({ costCapUsd: '5.0000', spentUsd: '1.2500' }));
+    h.repo.lockById.mockImplementationOnce(async () => {
+      h.set({ costCapUsd: '20.0000', spentUsd: '1.2500' });
+      return h.current();
+    });
+
+    await h.tick();
+
+    expect(h.fleetJobs.dispatch).toHaveBeenCalledTimes(1);
+    expect(h.fleetJobs.dispatch.mock.calls[0][2]).toMatchObject({ maxCostUsd: 18.75 });
+  });
+
+  it('AC-5: pauses the mission with budget instead of dispatching the review at the cap', async () => {
     const h = harness({ spentUsd: '5.0000' });
     await h.tick();
     expect(h.fleetJobs.dispatch).not.toHaveBeenCalled();
     expect(h.checkpoints[0]).toMatchObject({ reviewJobId: null, outcome: null });
-    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'budget' });
+    expect(h.mission()).toMatchObject({ state: 'PAUSED', stopReason: 'budget' });
   });
 
   it('AC-6: pauses the mission when the review dispatch rejects with BudgetPausedException', async () => {

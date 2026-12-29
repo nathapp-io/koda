@@ -76,12 +76,12 @@ const hasControlCharacter = (value: string): boolean =>
   [...value].some(character => character.charCodeAt(0) <= 0x1f || character.charCodeAt(0) === 0x7f)
 
 /** A native model name: what the API's `checkModel` refuses, refused here. */
-const invalidModel = (model: string): boolean =>
+export const invalidMissionModel = (model: string): boolean =>
   model.length === 0 || model.length > 200 || /\s/.test(model) || hasControlCharacter(model)
   || model.startsWith('-') || model.startsWith(EXTERNAL_MODEL_PREFIX)
 
 /** `openai/gpt-5[high]` and `openai/gpt-5` are one model. */
-const withoutOption = (model: string): string => model.replace(MODEL_OPTION_RE, '')
+export const missionModelWithoutOption = (model: string): string => model.replace(MODEL_OPTION_RE, '')
 
 /**
  * The start form's schema. `fromThread` drops the plan-path requirement: a plan from a thread comes with the
@@ -98,9 +98,9 @@ export function buildMissionStartSchema(t: Translate, fromThread: boolean): z.Zo
     repoId: z.string().trim().min(1, message('repoId')).max(64, message('repoId')),
     planPath: z.string().trim().max(PLAN_PATH_MAX_CHARS, message('planPath')).default(''),
     name: z.string().trim().regex(MISSION_NAME_RE, message('name')).max(NAME_MAX_CHARS, message('name')),
-    model: z.string().trim().max(200, message('model')).refine(value => !invalidModel(value), message('model')),
+    model: z.string().trim().max(200, message('model')).refine(value => !invalidMissionModel(value), message('model')),
     reviewModel: z.string().trim().max(200, message('reviewModel'))
-      .refine(value => !invalidModel(value), message('reviewModel')),
+      .refine(value => !invalidMissionModel(value), message('reviewModel')),
     costCapUsd: z.coerce.number({ error: message('costCapUsd') })
       .gt(0, message('costCapUsd'))
       .max(MISSION_COST_CAP_MAX_USD, message('costCapUsd'))
@@ -117,7 +117,7 @@ export function buildMissionStartSchema(t: Translate, fromThread: boolean): z.Zo
     if (!values.reviewModel.includes('/')) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['reviewModel'], message: message('reviewModel') })
     }
-    else if (withoutOption(values.reviewModel) === withoutOption(values.model)) {
+    else if (missionModelWithoutOption(values.reviewModel) === missionModelWithoutOption(values.model)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['reviewModel'], message: message('reviewModel') })
     }
     const extra = protectedPathLines(values.protectedPaths)

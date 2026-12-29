@@ -13,12 +13,57 @@ import {
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import type {
-  CheckpointFinding, CheckpointPatch, CheckpointRecord, CheckpointUpdateOptions, CreateMission, GateChange,
-  IMissionRepository, MissionItem, MissionOverview, MissionRecord, MissionState, MissionStop, NewMissionItem, OrphanedMissionJob,
-  PhaseRecord, PhaseResult,
+  ChangeOutcome, CheckpointFinding, CheckpointPatch, CheckpointRecord, CheckpointUpdateOptions, CreateMission, GateChange,
+  IMissionRepository, MissionChange, MissionItem, MissionOverview, MissionRecord, MissionState, MissionStop,
+  NewMissionChange, NewMissionItem, OrphanedMissionJob, PhaseRecord, PhaseResult, SettledOutcome,
 } from './domain/mission.domain';
+import type { MissionLimits } from './mission-limits';
 
 const PAGE_SIZE_MAX = 100;
+const CHANGES_MAX = 50;
+
+/** The columns of a change, as the reads answer them; `requestStatus` of the joined request is read beside them. */
+const CHANGE_COLUMNS = Prisma.sql`c.id, c."missionId", c.before, c.after, c."askedByType", c."askedById",
+  c."approvalRequestId", c."approvedById", c.outcome, c."createdAt", c."settledAt"`;
+const CHANGE_JOIN = Prisma.sql`FROM "FleetMissionChange" c LEFT JOIN "ApprovalRequest" a ON a.id = c."approvalRequestId"`;
+
+interface ChangeRow {
+  id: string; missionId: string; before: unknown; after: unknown; askedByType: string; askedById: string;
+  approvalRequestId: string | null; approvedById: string | null; outcome: string | null;
+  createdAt: Date; settledAt: Date | null; requestStatus: string | null;
+}
+
+function limitsOf(value: unknown): MissionLimits {
+  const limits = value as MissionLimits;
+  return { costCapUsd: limits.costCapUsd, maxPhases: limits.maxPhases, model: limits.model, reviewModel: limits.reviewModel };
+}
+
+/**
+ * A change that has no outcome waits only while its request can still approve it. A request that was rejected,
+ * expired, cancelled or failed, or that retention has deleted, settles nothing in the table: the read answers
+ * `not_approved` for it. A change with no request yet is one this transaction has not settled or attached.
+ */
+function outcomeOf(row: ChangeRow): ChangeOutcome | null {
+  if (row.outcome !== null) return row.outcome as ChangeOutcome;
+  if (row.approvalRequestId === null) return null;
+  return row.requestStatus === 'pending' || row.requestStatus === 'approved' ? null : 'not_approved';
+}
+
+function toChange(row: ChangeRow): MissionChange {
+  return {
+    id: row.id,
+    missionId: row.missionId,
+    before: limitsOf(row.before),
+    after: limitsOf(row.after),
+    askedByType: row.askedByType as MissionChange['askedByType'],
+    askedById: row.askedById,
+    approvalRequestId: row.approvalRequestId,
+    approvedById: row.approvedById,
+    outcome: outcomeOf(row),
+    createdAt: row.createdAt,
+    settledAt: row.settledAt,
+  };
+}
 
 /**
  * A pending mission `m` whose request `a` is closed and did not approve it. A request that retention purged is closed
@@ -288,5 +333,59 @@ export class PrismaMissionRepository extends AbstractPrismaRepository<MissionRec
       FROM "FleetJob" j JOIN "FleetMission" m ON m.id = j."missionId"
       WHERE m.state = 'STOPPED' AND j.state IN ('QUEUED', 'ASSIGNED', 'RUNNING') AND j."cancelRequestedAt" IS NULL
       ORDER BY j.id LIMIT ${limit}`);
+  }
+
+  async createChange(data: NewMissionChange): Promise<MissionChange> {
+    const row = await this.prisma.client.fleetMissionChange.create({
+      data: {
+        missionId: data.missionId,
+        before: data.before as unknown as Prisma.InputJsonValue,
+        after: data.after as unknown as Prisma.InputJsonValue,
+        askedByType: data.askedByType,
+        askedById: data.askedById,
+      },
+    });
+    return toChange({ ...row, requestStatus: null });
+  }
+
+  async setChangeRequest(changeId: string, approvalRequestId: string): Promise<void> {
+    await this.prisma.client.fleetMissionChange.update({ where: { id: changeId }, data: { approvalRequestId } });
+  }
+
+  async changes(missionId: string): Promise<MissionChange[]> {
+    const rows = await this.prisma.client.$queryRaw<ChangeRow[]>(Prisma.sql`
+      SELECT ${CHANGE_COLUMNS}, a.status AS "requestStatus" ${CHANGE_JOIN}
+      WHERE c."missionId" = ${missionId}
+      ORDER BY c."createdAt" DESC, c.id DESC LIMIT ${CHANGES_MAX}`);
+    return rows.map(toChange);
+  }
+
+  async openChange(missionId: string): Promise<MissionChange | null> {
+    // Only a request that can still approve the change holds it open: a rejected, expired, cancelled, failed or
+    // purged request settles nothing in the table, so the join is what answers.
+    const rows = await this.prisma.client.$queryRaw<ChangeRow[]>(Prisma.sql`
+      SELECT ${CHANGE_COLUMNS}, a.status AS "requestStatus" ${CHANGE_JOIN}
+      WHERE c."missionId" = ${missionId} AND c.outcome IS NULL AND a.status IN ('pending', 'approved')
+      ORDER BY c."createdAt" DESC, c.id DESC LIMIT 1`);
+    return rows.length > 0 ? toChange(rows[0] as ChangeRow) : null;
+  }
+
+  async settleChange(
+    changeId: string, outcome: SettledOutcome, settledAt: Date, approvedById?: string | null,
+  ): Promise<boolean> {
+    const { count } = await this.prisma.client.fleetMissionChange.updateMany({
+      where: { id: changeId, outcome: null },
+      data: { outcome, settledAt, ...(approvedById === undefined ? {} : { approvedById }) },
+    });
+    return count > 0;
+  }
+
+  async setLimits(missionId: string, limits: MissionLimits): Promise<void> {
+    await this.prisma.client.fleetMission.update({
+      where: { id: missionId },
+      data: {
+        costCapUsd: limits.costCapUsd, maxPhases: limits.maxPhases, model: limits.model, reviewModel: limits.reviewModel,
+      },
+    });
   }
 }
