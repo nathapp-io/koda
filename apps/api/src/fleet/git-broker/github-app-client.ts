@@ -208,6 +208,30 @@ export class GitHubAppClient {
     });
   }
 
+  /** Bodies of comments updated since the supplied instant, bounded to ten GitHub pages. */
+  async issueCommentsSince(token: string, owner: string, name: string, number: number, since: Date): Promise<string[]> {
+    const bodies: string[] = [];
+    const path = `${this.repoPath(owner, name)}/issues/${number}/comments`;
+    for (let page = 1; page <= 10; page += 1) {
+      const query = new URLSearchParams({ per_page: String(ISSUE_COMMENT_PAGE_SIZE), page: String(page), since: since.toISOString() });
+      const res = await this.http.request('GET', `${this.api}${path}?${query}`, this.headers(token));
+      if (res.status !== 200 || !Array.isArray(res.body)) throw new RepoCheckException('provider_error');
+      bodies.push(...res.body.flatMap((raw): string[] => {
+        const body = obj(raw).body;
+        return typeof body === 'string' ? [body] : [];
+      }));
+      if (res.body.length < ISSUE_COMMENT_PAGE_SIZE) return bodies;
+    }
+    this.logger.warn(`Issue comment page limit reached for ${owner}/${name}#${number}; additional comments are not visible`);
+    return bodies;
+  }
+
+  /** Creates an issue comment; GitHub must confirm creation with 201. */
+  async createIssueComment(token: string, owner: string, name: string, number: number, body: string): Promise<void> {
+    const res = await this.http.request('POST', `${this.api}${this.repoPath(owner, name)}/issues/${number}/comments`, this.headers(token), { body });
+    if (res.status !== 201) throw new RepoCheckException('provider_error');
+  }
+
   /** Best-effort default branch protection probe. Any inability to confirm both endpoints fails closed. */
   async isBranchProtected(token: string, owner: string, name: string, branch: string): Promise<boolean> {
     const path = this.repoPath(owner, name);
