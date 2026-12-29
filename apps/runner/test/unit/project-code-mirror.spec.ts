@@ -177,7 +177,7 @@ test('B4: an operational probe failure never deletes or reinitializes a live mir
   // nonzero exit that says nothing about this mirror. Re-initializing here would throw away the pin j1's session reads.
   const brokenProbe: Git = { ...f.input.git, run: async (args, options) => {
     if (args[0] === 'rev-parse' && args[1] === '--is-bare-repository') {
-      return { code: 128, stdout: '', stderr: 'fatal: bad config line 1 in file /home/wk/.gitconfig' };
+      return { code: 128, stdout: '', stderr: 'fatal: bad config line 1 in file /home/user/.gitconfig' };
     }
     return f.input.git.run(args, options);
   } };
