@@ -3,7 +3,7 @@
   "feature": "operator-findings",
   "branchName": "feat/operator-findings",
   "createdAt": "2026-12-29T15:58:13.501Z",
-  "updatedAt": "2026-12-29T17:00:28.482Z",
+  "updatedAt": "2026-12-29T17:13:26.479Z",
   "userStories": [
     {
       "id": "US-001",
@@ -598,14 +598,20 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/web/components/fleet/dashboard/AttentionList.vue",
@@ -683,7 +689,8 @@
         },
         "costUsd": 0.000049602000000000004,
         "decidedAt": "2026-12-29T16:00:19.112Z"
-      }
+      },
+      "storyGitRef": "78ab57e524590c0091b3c3eb86219a54ae78f9a7"
     },
     {
       "id": "US-007",
