@@ -31,6 +31,8 @@ const ADMIN_LINKS: ReadonlyArray<readonly [href: string, key: string]> = [
   ['/admin/audit', 'audit.read'],
   ['/admin/outbox', 'outbox.read'],
   ['/admin/fleet', 'fleet.dashboard.read'],
+  // US-006: the Operator page, a global-admin destination after the fleet overview.
+  ['/admin/operator', 'fleet.operator.read'],
   ['/admin/fleet/runners', 'fleet.runner.read'],
   ['/admin/fleet/repos', 'fleet.repo.read'],
   ['/admin/fleet/budgets', 'fleet.budget.read'],
@@ -452,6 +454,34 @@ describe('account-2fa US-015: /admin/security follows the global instance.securi
       if (href === '/admin/security' || href === '/admin/roles') continue
       expect(between).not.toContain(`href="${href}"`)
     }
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// US-006 — the Operator page follows the global fleet.operator.read key
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('US-006 AC-12: /admin/operator follows the global fleet.operator.read key', () => {
+  test('AC-12: fleet.operator.read alone renders /admin/operator labelled nav.operator', async () => {
+    const nav = primaryNav(await renderLayout({ keys: ['fleet.operator.read'] }))
+
+    const link = /<a href="\/admin\/operator"[^>]*>([\s\S]*?)<\/a>/.exec(nav)?.[0]
+    expect(link).toBeDefined()
+    expect(link).toContain('nav.operator')
+    for (const [href] of ADMIN_LINKS) if (href !== '/admin/operator') expect(hasLink(nav, href)).toBe(false)
+  })
+
+  test('AC-12: without fleet.operator.read the link is absent, whatever else is held', async () => {
+    const nav = primaryNav(await renderLayout({ keys: ALL_ADMIN_KEYS.filter((key) => key !== 'fleet.operator.read') }))
+
+    expect(hasLink(nav, '/admin/operator')).toBe(false)
+    expect(hasLink(nav, '/admin/fleet')).toBe(true)
+  })
+
+  test('the Operator link sits after the fleet overview', async () => {
+    const nav = primaryNav(await renderLayout({ keys: ALL_ADMIN_KEYS }))
+
+    expect(nav.indexOf('href="/admin/fleet"')).toBeLessThan(nav.indexOf('href="/admin/operator"'))
   })
 })
 

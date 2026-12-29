@@ -381,6 +381,7 @@ const FLEET_COMPONENT_FILES: Record<FleetComponentName, string> = {
   FleetDashboardRunnerHealthList: 'dashboard/RunnerHealthList.vue',
   FleetDashboardCredentialDigestChips: 'dashboard/CredentialDigestChips.vue',
   FleetDashboardOverview: 'dashboard/Overview.vue',
+  FleetOperatorFindingList: 'operator/FindingList.vue',
   FleetCredentialsCredentialGrid: 'credentials/CredentialGrid.vue',
   FleetCredentialsProfileInventory: 'credentials/ProfileInventory.vue',
   FleetCredentialsStoredKeys: 'credentials/StoredKeys.vue',
@@ -523,4 +524,5 @@ export type FleetComponentName =
   | 'FleetAnalyticsIngestNotice' | 'FleetAnalyticsIngestTable'
   | 'FleetDashboardTiles' | 'FleetDashboardAttentionList' | 'FleetDashboardActiveRunsTable' | 'FleetDashboardRecentRunsList'
   | 'FleetDashboardRunnerHealthList' | 'FleetDashboardCredentialDigestChips' | 'FleetDashboardOverview'
+  | 'FleetOperatorFindingList'
   | 'FleetCredentialsCredentialGrid' | 'FleetCredentialsProfileInventory' | 'FleetCredentialsStoredKeys' | 'FleetThreadsThreadQueuedNotice'

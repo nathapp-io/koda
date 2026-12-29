@@ -359,7 +359,8 @@
     "newPersonalThread": "新建个人线程",
     "pinnedThreads": "本次会话置顶",
     "approvals": "审批",
-    "approvalPolicies": "审批策略"
+    "approvalPolicies": "审批策略",
+    "operator": "操作员"
   },
   "palette": {
     "inputLabel": "搜索页面、项目和工单",
@@ -4656,6 +4657,34 @@
           "cost": "费用",
           "finished": "完成时间"
         }
+      }
+    },
+    "operator": {
+      "title": "操作员",
+      "subtitle": "Koda 自己的检查在所有项目中发现了什么。这些检查每分钟运行一次。",
+      "stale": "刷新失败，显示的是上一次的数据。",
+      "severity": {
+        "error": "错误",
+        "warning": "警告"
+      },
+      "findings": {
+        "title": "发现",
+        "stateLabel": "要显示的发现",
+        "open": "未关闭",
+        "closed": "已关闭",
+        "project": "项目",
+        "allProjects": "所有项目",
+        "emptyOpen": "没有未关闭的发现。",
+        "emptyClosed": "没有已关闭的发现。",
+        "opened": "开启于 {age}",
+        "closedAt": "关闭于 {age}",
+        "closeReason": {
+          "cleared": "情况已结束",
+          "check_off": "检查已停用"
+        },
+        "more": "还有 {n} 个",
+        "newer": "更新",
+        "older": "更早"
       }
     },
     "config": {

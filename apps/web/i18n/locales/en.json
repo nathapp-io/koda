@@ -359,7 +359,8 @@
     "newPersonalThread": "New personal thread",
     "pinnedThreads": "Pinned this session",
     "approvals": "Approvals",
-    "approvalPolicies": "Approval policies"
+    "approvalPolicies": "Approval policies",
+    "operator": "Operator"
   },
   "palette": {
     "inputLabel": "Search pages, projects and tickets",
@@ -4677,6 +4678,34 @@
           "cost": "Cost",
           "finished": "Finished"
         }
+      }
+    },
+    "operator": {
+      "title": "Operator",
+      "subtitle": "What koda's own checks found, across all projects. They run once a minute.",
+      "stale": "Could not refresh. Showing the last data.",
+      "severity": {
+        "error": "Error",
+        "warning": "Warning"
+      },
+      "findings": {
+        "title": "Findings",
+        "stateLabel": "Findings to show",
+        "open": "Open",
+        "closed": "Closed",
+        "project": "Project",
+        "allProjects": "All projects",
+        "emptyOpen": "No open findings.",
+        "emptyClosed": "No closed findings.",
+        "opened": "opened {age}",
+        "closedAt": "closed {age}",
+        "closeReason": {
+          "cleared": "Condition over",
+          "check_off": "Check switched off"
+        },
+        "more": "and {n} more",
+        "newer": "Newer",
+        "older": "Older"
       }
     },
     "config": {
