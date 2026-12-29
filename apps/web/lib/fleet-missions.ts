@@ -114,7 +114,30 @@ export interface MissionListItemDto extends MissionDto {
   openItems: number
 }
 
+export interface MissionLimitsDto {
+  costCapUsd: string
+  maxPhases: number
+  model: string
+  reviewModel: string | null
+}
+
+export interface MissionChangeDto {
+  id: string
+  before: MissionLimitsDto
+  after: MissionLimitsDto
+  askedBy: MissionCreatorDto
+  approvalRequestId: string | null
+  approvedById: string | null
+  outcome: 'applied' | 'superseded' | 'terms_changed' | 'mission_ended' | 'floor_passed' | 'not_approved' | null
+  createdAt: string
+  settledAt: string | null
+}
+
+export interface MissionLimitsResult { mission: MissionDto; change: MissionChangeDto }
+
 export interface MissionDetailDto extends MissionListItemDto {
+  limitReached?: 'budget' | 'max_phases' | null
+  changes?: MissionChangeDto[]
   phases: MissionPhaseDto[]
   items: MissionItemDto[]
   checkpoints: MissionCheckpointDto[]

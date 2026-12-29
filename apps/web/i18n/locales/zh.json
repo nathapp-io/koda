@@ -1923,6 +1923,16 @@
         "STOPPED": "已停止",
         "COMPLETED": "已完成"
       },
+      "limits": {
+        "errors": {
+          "costCapUsd": "请输入大于 0 且不超过 1000、最多四位小数的预算。",
+          "costCapBelowSpent": "预算不能低于已花费金额。",
+          "maxPhases": "请输入 1 到 200 之间的整数阶段数。",
+          "maxPhasesBelowDone": "阶段上限不能低于已开始的阶段数。",
+          "model": "请输入有效的构建模型：不得包含空格、不得以 acp: 开头且不能为空。",
+          "reviewModel": "请输入包含提供方和模型名（以斜杠分隔）且不同于构建模型的审查模型。"
+        }
+      },
       "start": {
         "title": "启动任务",
         "button": "启动任务",

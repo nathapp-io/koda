@@ -1923,6 +1923,16 @@
         "STOPPED": "Stopped",
         "COMPLETED": "Completed"
       },
+      "limits": {
+        "errors": {
+          "costCapUsd": "Enter a budget above 0 and at most 1000, with four decimal places at most.",
+          "costCapBelowSpent": "The budget cannot be below the amount already spent.",
+          "maxPhases": "Enter a whole number of phases from 1 to 200.",
+          "maxPhasesBelowDone": "The phase limit cannot be below a phase already started.",
+          "model": "Enter a valid build model: no spaces, no acp: prefix, and not empty.",
+          "reviewModel": "Enter a review model with a provider and model name separated by a slash, different from the build model."
+        }
+      },
       "start": {
         "title": "Start mission",
         "button": "Start mission",

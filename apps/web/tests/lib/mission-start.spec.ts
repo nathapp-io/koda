@@ -1,4 +1,7 @@
 import { describe, expect, test } from '@jest/globals'
+import { computed, ref } from 'vue'
+import enJson from '../../i18n/locales/en.json'
+import zhJson from '../../i18n/locales/zh.json'
 import {
   buildMissionStartSchema, missionModels, suggestMissionName, toMissionStartBody,
 } from '~/lib/mission-start'
@@ -31,6 +34,19 @@ const firstMessage = (over: Partial<MissionStartValues> = {}, fromThread = false
 describe('buildMissionStartSchema', () => {
   test('accepts a filled form', () => {
     expect(parse().success).toBe(true)
+  })
+
+  test('US-005 AC-9: a computed start-form schema uses the current locale after a language switch', () => {
+    const locale = ref<'en' | 'zh'>('en')
+    const translated = computed(() => buildMissionStartSchema(key => {
+      const bundle: Record<string, unknown> = locale.value === 'en' ? enJson : zhJson
+      return key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], bundle) as string
+    }, false))
+    expect(translated.value.safeParse(values({ name: 'Search' })).success).toBe(false)
+    locale.value = 'zh'
+    const result = translated.value.safeParse(values({ name: 'Search' }))
+    expect(result.success).toBe(false)
+    expect(!result.success && result.error.issues[0]?.message).toBe(zhJson.fleet.missions.start.errors.name)
   })
 
   test('US-005 AC-5: refuses the name Search and accepts search-2', () => {

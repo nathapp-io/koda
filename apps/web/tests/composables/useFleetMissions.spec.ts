@@ -82,6 +82,17 @@ describe('useFleetMissions', () => {
     expect(post).toHaveBeenCalledWith('/projects/web/fleet/missions', body)
   })
 
+  test('US-005 AC-1: changeLimits posts its body to the limits route and answers done', async () => {
+    const value = { mission, change: { id: 'c1' } }
+    const post = jest.fn(async () => value)
+    withApi({ post })
+    const { useFleetMissions } = await import(composablePath)
+    const body = { maxPhases: 12 }
+
+    expect(await useFleetMissions('web').changeLimits('m1', body)).toEqual({ kind: 'done', value })
+    expect(post).toHaveBeenCalledWith('/projects/web/fleet/missions/m1/limits', body)
+  })
+
   test('US-005 AC-2: start answers pending when the API answers an approval request', async () => {
     const post = jest.fn(async () => request)
     withApi({ post })
