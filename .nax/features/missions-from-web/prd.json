@@ -3,7 +3,7 @@
   "feature": "missions-from-web",
   "branchName": "feat/missions-from-web",
   "createdAt": "2026-12-29T02:49:24.013Z",
-  "updatedAt": "2026-12-29T03:40:09.138Z",
+  "updatedAt": "2026-12-29T03:53:42.344Z",
   "userStories": [
     {
       "id": "US-001",
@@ -125,14 +125,20 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/fleet/missions/mission-input.ts",
@@ -244,7 +250,8 @@
         },
         "costUsd": 0.000047586,
         "decidedAt": "2026-12-29T03:28:50.669Z"
-      }
+      },
+      "storyGitRef": "98a15c6ccb768820bff70505a1e7f2d6c1a4c990"
     },
     {
       "id": "US-003",
