@@ -291,6 +291,15 @@ const breadcrumbItems = computed(() => {
   if (path === `/${project}/missions`) {
     return [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.missions') }]
   }
+  // The start form is a page of its own, so its case sits before the one that matches every mission id.
+  if (path === `/${project}/missions/new`) {
+    return [
+      { label: 'Koda', to: '/' },
+      projectBase,
+      { label: t('nav.missions'), to: `/${project}/missions` },
+      { label: t('fleet.missions.start.title') },
+    ]
+  }
   if (path.startsWith(`/${project}/missions/`)) {
     return [
       { label: 'Koda', to: '/' },

@@ -207,6 +207,17 @@ describe('US-005 missions navigation', () => {
     ])
   })
 
+  test('missions-web US-005 AC-15: the new-mission breadcrumbs end with the start title, the mission page ones still with the detail title', () => {
+    const start = breadcrumbItemsFor('/web/missions/new', { project: 'web' })
+    expect(start).toEqual([
+      { label: 'Koda', to: '/' },
+      { label: 'web', to: '/web' },
+      { label: 'nav.missions', to: '/web/missions' },
+      { label: 'fleet.missions.start.title' },
+    ])
+    expect(breadcrumbItemsFor('/web/missions/m1', { project: 'web', id: 'm1' }).at(-1)).toEqual({ label: 'fleet.missions.detail.title' })
+  })
+
   test('AC-14: missions belong to the fleet nav group and the missions parent link', () => {
     expect(projectNavGroup('/web/missions/m1')).toBe('fleet')
     expect(projectNavParent('/web/missions/m1')).toBe('missions')

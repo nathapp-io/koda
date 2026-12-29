@@ -1923,6 +1923,20 @@
         "STOPPED": "Stopped",
         "COMPLETED": "Completed"
       },
+      "start": {
+        "title": "Start mission",
+        "errors": {
+          "repoId": "Choose the repository the mission builds in.",
+          "planPath": "Enter the path of the plan file.",
+          "name": "Use lowercase letters, digits and hyphens, up to 48 characters, starting with a letter or a digit.",
+          "model": "Enter the model of the phases: no spaces, no acp: prefix, and not empty.",
+          "reviewModel": "Enter a review model with a provider and a model name separated by a slash, and not the model of the phases.",
+          "costCapUsd": "Enter a budget above 0 and at most 1000, with four decimal places at most.",
+          "maxPhases": "Enter a whole number of phases from 1 to 200.",
+          "minutesPerPhase": "Enter a whole number of minutes from 5 to 240.",
+          "protectedPaths": "Give at most 50 patterns, one for each line, of 200 characters at most."
+        }
+      },
       "list": {
         "title": "Missions",
         "empty": "No missions yet. Start one with koda fleet mission start.",
