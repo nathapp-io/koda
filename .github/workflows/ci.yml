@@ -93,6 +93,23 @@ jobs:
             echo "No code changes: the other CI jobs are skipped."
           fi
 
+  # ─── Repo text check ───────────────────────────────────────────────────────
+  # Has no `needs: changes`: the paths it looks for also come in through docs-only changes.
+  local-paths:
+    name: local paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      # Needs no install: Node built-ins and git only.
+      - name: No machine-specific paths
+        run: bun scripts/check-no-local-paths.ts
+
   # ─── Static quality gates (required check: quality) ────────────────────────
   # Lint, type-check, the web build and the policy gates share one setup and are
   # all turbo-cached (~13s of real work combined), so they run in a single job
