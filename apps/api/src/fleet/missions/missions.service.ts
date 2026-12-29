@@ -10,7 +10,7 @@ import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { ThreadSpecVersionsService } from '../threads/thread-spec-versions.service';
 import {
-  MISSION_REPOSITORY, type CheckpointRecord, type IMissionRepository, type MissionItem, type MissionOverview, type MissionRecord,
+  MISSION_REPOSITORY, type CheckpointRecord, type IMissionRepository, type MissionChange, type MissionItem, type MissionOverview, type MissionRecord,
   type MissionState, type PhaseRecord,
 } from './domain/mission.domain';
 import { MissionBranchService } from './mission-branch.service';
@@ -28,7 +28,7 @@ export interface CreatedMission { mission: MissionRecord; approvalRequestId: str
 
 export interface MissionDetail {
   mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[]; checkpoints: CheckpointRecord[]; overview: MissionOverview;
-  limitReached: ReachedLimit | null;
+  limitReached: ReachedLimit | null; changes: MissionChange[];
 }
 export interface MissionListItem { mission: MissionRecord; overview: MissionOverview }
 export interface MissionPage { total: number; current: number; size: number; hasNext: boolean; hasPrev: boolean; records: MissionListItem[] }
@@ -78,15 +78,15 @@ export class MissionsService {
 
   async detail(projectId: string, id: string): Promise<MissionDetail> {
     const mission = await this.get(projectId, id);
-    const [phases, items, checkpoints, spentUsd] = await Promise.all([
-      this.missions.phases(id), this.missions.items(id), this.missions.checkpoints(id), this.missions.sumCost(id),
+    const [phases, items, checkpoints, spentUsd, changes] = await Promise.all([
+      this.missions.phases(id), this.missions.items(id), this.missions.checkpoints(id), this.missions.sumCost(id), this.missions.changes(id),
     ]);
     const currentMission = { ...mission, spentUsd };
     const openQuestions = items.filter((item) => item.kind === 'question' && item.answer === null).length;
     const overview = (await this.missions.overviews([id])).get(id);
     if (!overview) throw new NotFoundAppException({}, 'fleet.missions.notFound');
     return { mission: currentMission, phases, items, checkpoints, overview,
-      limitReached: limitReached(currentMission, phases, openQuestions, checkpoints) };
+      limitReached: limitReached(currentMission, phases, openQuestions, checkpoints), changes };
   }
 
   async create(projectId: string, input: StartMissionInput, creator: MissionActor, now = new Date()): Promise<CreatedMission> {

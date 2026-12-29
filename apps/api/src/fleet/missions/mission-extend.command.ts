@@ -1,5 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
+import { currentContext } from '../../action-context/action-context';
+import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { FleetActorType } from '../../common/enums';
+import { FleetActivityService } from '../activity/fleet-activity.service';
+import { MISSION_REPOSITORY, type IMissionRepository } from './domain/mission.domain';
 import type { ApprovalCommand } from '../../approvals/approval-command.registry';
+import { floorPassed, sameLimits } from './mission-limits';
 import type { MissionLimits } from './mission-limits';
 
 /**
@@ -20,9 +27,18 @@ const LIMIT_FIELDS = ['costCapUsd', 'maxPhases', 'model', 'reviewModel'] as cons
  * with US-004, which writes `execute`. Until then `execute` throws, so that no approval reads as executed while nothing
  * was applied.
  */
+export interface MissionExtendResult { applied: boolean; outcome: import('./domain/mission.domain').SettledOutcome | null }
+
 @Injectable()
-export class MissionExtendCommand implements ApprovalCommand<MissionExtendInput, never> {
+export class MissionExtendCommand implements ApprovalCommand<MissionExtendInput, MissionExtendResult> {
   readonly key = 'fleet.mission.extend';
+
+  constructor(
+    @Inject(MISSION_REPOSITORY) private readonly missions: Pick<IMissionRepository, 'lockById' | 'sumCost' | 'phases' | 'settleChange' | 'setLimits'>,
+    @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+    private readonly audit: AuditRecorder,
+    private readonly activity: FleetActivityService,
+  ) {}
 
   parse(input: unknown): MissionExtendInput {
     if (!isExtendInput(input)) throw new Error('invalid fleet mission extend input');
@@ -30,9 +46,43 @@ export class MissionExtendCommand implements ApprovalCommand<MissionExtendInput,
     return { missionId, changeId, mission, repository, spentUsd, before: limitsOf(before), after: limitsOf(after) };
   }
 
-  execute(): Promise<never> {
-    throw new Error('fleet.mission.extend is decided by US-004; nothing is applied here');
+  async execute(input: MissionExtendInput): Promise<MissionExtendResult> {
+    const approval = currentContext()?.approval;
+    if (!approval?.requestId || !approval.approverId) throw new Error('fleet mission approval requires request and approver ids');
+    return this.txManager.run(async () => {
+      const mission = await this.missions.lockById(input.missionId);
+      if (!mission) return { applied: false, outcome: 'mission_ended' };
+
+      let outcome: import('./domain/mission.domain').SettledOutcome | null = null;
+      if (mission.state !== 'RUNNING' && mission.state !== 'PAUSED') outcome = 'mission_ended';
+      else if (!sameLimits({
+        costCapUsd: mission.costCapUsd, maxPhases: mission.maxPhases, model: mission.model, reviewModel: mission.reviewModel,
+      }, input.before)) outcome = 'terms_changed';
+      else {
+        const [spentUsd, phases] = await Promise.all([this.missions.sumCost(mission.id), this.missions.phases(mission.id)]);
+        const lastPhase = phases.reduce((highest, phase) => Math.max(highest, phase.number), 0);
+        if (floorPassed(input.after, input.before, { spentUsd, lastPhase }) !== null) outcome = 'floor_passed';
+        else outcome = 'applied';
+      }
+      const settled = await this.missions.settleChange(input.changeId, outcome, new Date(), approval.approverId);
+      if (!settled) return { applied: false, outcome: null };
+      if (outcome !== 'applied') return { applied: false, outcome };
+
+      await this.missions.setLimits(mission.id, input.after);
+      await this.audit.record({
+        key: this.key, resourceType: 'mission', resourceId: mission.id, projectId: mission.projectId,
+        summary: 'mission limits extended',
+      });
+      await this.activity.record({
+        actorType: FleetActorType.USER, actorId: approval.approverId, action: 'mission.limits_changed',
+        entityType: 'mission', entityId: mission.id, projectId: mission.projectId,
+        payload: { missionId: mission.id, changeId: input.changeId },
+      });
+      return { applied: true, outcome };
+    });
   }
+
+  toResult(result: MissionExtendResult): MissionExtendResult { return result; }
 }
 
 function limitsOf(limits: MissionLimits): MissionLimits {

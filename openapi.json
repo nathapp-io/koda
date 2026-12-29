@@ -40521,6 +40521,91 @@
           "createdAt"
         ]
       },
+      "MissionLimitsDto": {
+        "type": "object",
+        "properties": {
+          "costCapUsd": {
+            "type": "string",
+            "description": "Decimal as string"
+          },
+          "maxPhases": {
+            "type": "number"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "costCapUsd",
+          "maxPhases",
+          "model"
+        ]
+      },
+      "MissionChangeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/MissionLimitsDto"
+          },
+          "after": {
+            "$ref": "#/components/schemas/MissionLimitsDto"
+          },
+          "askedBy": {
+            "description": "Who asked for the change",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MissionCreatorDto"
+              }
+            ]
+          },
+          "approvalRequestId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The approval request of a change that waits"
+          },
+          "approvedById": {
+            "type": "string",
+            "nullable": true,
+            "description": "Who approved the change"
+          },
+          "outcome": {
+            "nullable": true,
+            "enum": [
+              "applied",
+              "superseded",
+              "terms_changed",
+              "mission_ended",
+              "floor_passed",
+              "not_approved"
+            ],
+            "type": "string",
+            "description": "Null while it waits for approval; not_approved is read, never stored"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "settledAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "before",
+          "after",
+          "askedBy",
+          "createdAt"
+        ]
+      },
       "MissionDetailDto": {
         "type": "object",
         "properties": {
@@ -40636,6 +40721,13 @@
               "$ref": "#/components/schemas/MissionCheckpointDto"
             }
           },
+          "changes": {
+            "description": "Newest first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissionChangeDto"
+            }
+          },
           "limitReached": {
             "enum": [
               "budget",
@@ -40667,6 +40759,7 @@
           "phases",
           "items",
           "checkpoints",
+          "changes",
           "limitReached"
         ]
       },
@@ -40692,91 +40785,6 @@
             "description": "The model of the review; native agents only and not the model of the phases"
           }
         }
-      },
-      "MissionLimitsDto": {
-        "type": "object",
-        "properties": {
-          "costCapUsd": {
-            "type": "string",
-            "description": "Decimal as string"
-          },
-          "maxPhases": {
-            "type": "number"
-          },
-          "model": {
-            "type": "string"
-          },
-          "reviewModel": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "costCapUsd",
-          "maxPhases",
-          "model"
-        ]
-      },
-      "MissionChangeDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "before": {
-            "$ref": "#/components/schemas/MissionLimitsDto"
-          },
-          "after": {
-            "$ref": "#/components/schemas/MissionLimitsDto"
-          },
-          "askedBy": {
-            "description": "Who asked for the change",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/MissionCreatorDto"
-              }
-            ]
-          },
-          "approvalRequestId": {
-            "type": "string",
-            "nullable": true,
-            "description": "The approval request of a change that waits"
-          },
-          "approvedById": {
-            "type": "string",
-            "nullable": true,
-            "description": "Who approved the change"
-          },
-          "outcome": {
-            "nullable": true,
-            "enum": [
-              "applied",
-              "superseded",
-              "terms_changed",
-              "mission_ended",
-              "floor_passed",
-              "not_approved"
-            ],
-            "type": "string",
-            "description": "Null while it waits for approval; not_approved is read, never stored"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "settledAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "before",
-          "after",
-          "askedBy",
-          "createdAt"
-        ]
       },
       "MissionLimitsResultDto": {
         "type": "object",

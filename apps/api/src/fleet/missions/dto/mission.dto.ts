@@ -265,16 +265,19 @@ export class MissionDetailDto extends MissionListItemDto {
   @ApiProperty({ type: () => [MissionPhaseDto] }) declare phases: MissionPhaseDto[];
   @ApiProperty({ type: () => [MissionItemDto] }) declare items: MissionItemDto[];
   @ApiProperty({ type: () => [MissionCheckpointDto] }) declare checkpoints: MissionCheckpointDto[];
+  @ApiProperty({ type: () => [MissionChangeDto], description: 'Newest first' }) declare changes: MissionChangeDto[];
   @ApiProperty({ type: String, nullable: true, enum: ['budget', 'max_phases'] }) declare limitReached: 'budget' | 'max_phases' | null;
 
   static of(detail: {
     mission: MissionRecord; phases: PhaseRecord[]; items: MissionItem[]; checkpoints: CheckpointRecord[];
     overview: { createdAt: Date; repository: string; openItems: number }; limitReached: 'budget' | 'max_phases' | null;
+    changes: MissionChange[];
   }): MissionDetailDto {
     return Object.assign(new MissionDetailDto(), missionFields(detail.mission), detail.overview, {
       phases: detail.phases.map((phase) => MissionPhaseDto.from(phase)),
       items: detail.items.map((item) => MissionItemDto.from(item)),
       checkpoints: detail.checkpoints.map((checkpoint) => MissionCheckpointDto.from(checkpoint)),
+      changes: detail.changes.map((change) => MissionChangeDto.from(change)),
       limitReached: detail.limitReached,
     });
   }

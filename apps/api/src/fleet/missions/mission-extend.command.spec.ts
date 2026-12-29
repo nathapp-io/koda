@@ -1,3 +1,4 @@
+import { runWithActionContext } from '../../action-context/action-context';
 import { MissionExtendCommand, type MissionExtendInput } from './mission-extend.command';
 
 const LIMITS = { costCapUsd: '10.0000', maxPhases: 50, model: 'provider/model', reviewModel: 'provider/reviewer' };
@@ -45,5 +46,64 @@ describe('MissionExtendCommand', () => {
     const after = { ...INPUT.after, reviewModel: null };
     expect(command.parse({ ...INPUT, before: { ...LIMITS, reviewModel: null }, after }))
       .toEqual({ ...INPUT, before: { ...LIMITS, reviewModel: null }, after });
+  });
+
+  it.each([
+    ['stopped mission', 'STOPPED', LIMITS, 'mission_ended'],
+    ['changed terms', 'RUNNING', { ...LIMITS, model: 'provider/new' }, 'terms_changed'],
+    ['spend beyond new cap', 'RUNNING', LIMITS, 'floor_passed'],
+  ] as const)('US-004: %s settles without changing limits', async (_label, state, liveLimits, outcome) => {
+    const mission = { id: 'm1', projectId: 'p1', state, ...liveLimits };
+    const repo = {
+      lockById: vi.fn(async () => mission), findById: vi.fn(async () => mission), sumCost: vi.fn(async () => '21.0000'),
+      phases: vi.fn(async () => []), settleChange: vi.fn(async () => true), setLimits: vi.fn(async () => undefined),
+    };
+    const audit = { record: vi.fn(async () => undefined) };
+    const activity = { record: vi.fn(async () => undefined) };
+    const tx = { run: vi.fn((fn: () => Promise<unknown>) => fn()) };
+    const executor = new MissionExtendCommand(repo as never, tx as never, audit as never, activity as never);
+    const result = await runWithActionContext({
+      actor: { type: 'USER', id: 'approver' }, origin: 'rest', correlationId: 'c1',
+      approval: { requestId: 'ask1', approverId: 'approver', requiredMode: 'human', satisfiedBy: 'human' },
+    } as never, () => executor.execute(INPUT));
+    expect(result).toEqual({ applied: false, outcome });
+    expect(repo.setLimits).not.toHaveBeenCalled();
+    expect(repo.settleChange).toHaveBeenCalledWith('c1', outcome, expect.any(Date), 'approver');
+  });
+
+  it('applies once after a successful settlement and attributes the audit and activity to the approver', async () => {
+    const mission = { id: 'm1', projectId: 'p1', state: 'PAUSED', ...LIMITS };
+    const repo = {
+      lockById: vi.fn(async () => mission), sumCost: vi.fn(async () => '1.0000'), phases: vi.fn(async () => []),
+      settleChange: vi.fn(async () => true), setLimits: vi.fn(async () => undefined),
+    };
+    const audit = { record: vi.fn(async () => undefined) };
+    const activity = { record: vi.fn(async () => undefined) };
+    const executor = new MissionExtendCommand(repo as never, { run: (fn: () => Promise<unknown>) => fn() } as never,
+      audit as never, activity as never);
+    const result = await runWithActionContext({
+      actor: { type: 'USER', id: 'approver' }, origin: 'rest', correlationId: 'c1',
+      approval: { requestId: 'ask1', approverId: 'approver', requiredMode: 'human', satisfiedBy: 'human' },
+    } as never, () => executor.execute(INPUT));
+    expect(result).toEqual({ applied: true, outcome: 'applied' });
+    expect(repo.setLimits).toHaveBeenCalledWith('m1', INPUT.after);
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ key: 'fleet.mission.extend', resourceId: 'm1' }));
+    expect(activity.record).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'approver', action: 'mission.limits_changed' }));
+  });
+
+  it('does not set limits when the change has already been settled', async () => {
+    const mission = { id: 'm1', projectId: 'p1', state: 'RUNNING', ...LIMITS };
+    const repo = {
+      lockById: vi.fn(async () => mission), sumCost: vi.fn(async () => '1.0000'), phases: vi.fn(async () => []),
+      settleChange: vi.fn(async () => false), setLimits: vi.fn(async () => undefined),
+    };
+    const executor = new MissionExtendCommand(repo as never, { run: (fn: () => Promise<unknown>) => fn() } as never,
+      { record: vi.fn() } as never, { record: vi.fn() } as never);
+    const result = await runWithActionContext({
+      actor: { type: 'USER', id: 'approver' }, origin: 'rest', correlationId: 'c1',
+      approval: { requestId: 'ask1', approverId: 'approver', requiredMode: 'human', satisfiedBy: 'human' },
+    } as never, () => executor.execute(INPUT));
+    expect(result).toEqual({ applied: false, outcome: null });
+    expect(repo.setLimits).not.toHaveBeenCalled();
   });
 });

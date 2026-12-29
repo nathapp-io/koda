@@ -11,7 +11,7 @@ describe('MissionDetailDto.of', () => {
   };
   const detail = (limitReached: 'budget' | 'max_phases' | null) => ({
     mission, phases: [], items: [], checkpoints: [],
-    overview: { createdAt: new Date(0), repository: 'o/r', openItems: 0 }, limitReached,
+    overview: { createdAt: new Date(0), repository: 'o/r', openItems: 0 }, limitReached, changes: [],
   });
 
   it('preserves a reached limit and null in the API DTO', () => {
