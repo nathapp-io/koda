@@ -58,6 +58,7 @@ import { ThreadPrReviewListener } from '../fleet/threads/thread-pr-review.listen
 import { ThreadWaitingListener } from '../fleet/threads/thread-waiting.listener';
 import { ThreadWaitingSweeper } from '../fleet/threads/thread-waiting.sweeper';
 import { PrCommandService } from '../fleet/reviews/pr-command.service';
+import { OperatorTicker } from '../fleet/operator/operator.ticker';
 
 const writers = new Map<Function, string>([
   [EmailDispatcher, 'system.email.dispatch'],
@@ -131,6 +132,8 @@ const writers = new Map<Function, string>([
   // pr-commands-and-review-fixes US-004: the awaited acceptance seam a PR comment delivery reaches. Its
   // ledger insert commits inside the webhook request, so it declares its own system key.
   [PrCommandService, 'system.pr-command.dispatch'],
+  // operator-findings US-003: the run over the operator's checks every minute.
+  [OperatorTicker, 'system.operator.check'],
 ]);
 
 const reflector = new Reflector();
@@ -155,7 +158,7 @@ describe('@SystemWriter', () => {
   it('AC-4: reads the complete class-to-key declaration map', () => {
     const actual = new Map([...writers].map(([writer]) => [writer.name, reflector.get<string>(SYSTEM_WRITER_METADATA, writer)]));
     const expected = new Map([...writers].map(([writer, key]) => [writer.name, key]));
-    expect(writers).toHaveLength(57);
+    expect(writers).toHaveLength(58);
     expect(actual).toEqual(expected);
   });
 

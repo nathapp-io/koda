@@ -14,6 +14,7 @@ import { FleetLogRetentionProcessor } from './logs/fleet-log-retention.processor
 import { MissionMergeService } from './missions/mission-merge.service';
 import { AnalyticsService } from './analytics/analytics.service';
 import { FleetDashboardService } from './dashboard/dashboard.service';
+import { OperatorTicker } from './operator/operator.ticker';
 import { AssistantToolExecutor } from './assistant/assistant-tool.executor';
 import { GlobalStubsModule } from '../common/test-helpers/global-stubs.module';
 
@@ -45,6 +46,8 @@ describe('FleetModule', () => {
     expect(module.get(FleetLogRetentionProcessor)).toBeDefined();
     expect(module.get(AnalyticsService)).toBeDefined();
     expect(module.get(FleetDashboardService)).toBeDefined();
+    // US-003: the fleet module imports `OperatorModule`, whose run the app resolves.
+    expect(module.get(OperatorTicker)).toBeDefined();
     expect(module.get(ConfigJobsService)).toBeDefined();
     expect(module.get(AssistantToolExecutor, { strict: false })).toBeDefined();
     expect(module.get(MissionMergeService, { strict: false })).toBeDefined();

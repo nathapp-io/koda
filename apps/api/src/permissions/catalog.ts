@@ -266,6 +266,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.thread-image.retention': 'any',
   // The reconciler and sweep that keep the CI copies of stored secrets up to date; actor id `secret`.
   'system.secret.ci-sync': 'any',
+  // operator-findings US-003: the operator's run over the checks, every minute; actor id `operator`.
+  'system.operator.check': 'any',
   // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,
   // `update` the gated write an approval policy may hold back.
   'instance.security.read': 'global',
