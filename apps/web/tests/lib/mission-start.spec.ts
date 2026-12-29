@@ -83,6 +83,18 @@ describe('buildMissionStartSchema', () => {
     expect(parse({ costCapUsd: 0.0001 }).success).toBe(true)
   })
 
+  // Fix round 1 (F1): the API checks the decimal string it is sent (`COST_RE` in
+  // `apps/api/src/fleet/flows/flow-input.ts`: `^\d+(?:\.\d{1,4})?$`), so a value whose extra digits sit below
+  // any tolerance on the scaled number must still be refused here — the API refuses it.
+  test('refuses a budget of more than four decimal places however small the extra digits are', () => {
+    expect(parse({ costCapUsd: 1.00000000001 }).success).toBe(false)
+    expect(firstMessage({ costCapUsd: 1.00000000001 })).toBe('fleet.missions.start.errors.costCapUsd')
+    expect(parse({ costCapUsd: 1e-13 }).success).toBe(false)
+    expect(parse({ costCapUsd: 0.00001 }).success).toBe(false)
+    expect(parse({ costCapUsd: 0.0001 }).success).toBe(true)
+    expect(parse({ costCapUsd: 999.9999 }).success).toBe(true)
+  })
+
   test('US-005 AC-9: refuses an empty plan path unless the plan comes from a thread', () => {
     expect(parse({ planPath: '' }).success).toBe(false)
     expect(firstMessage({ planPath: '' })).toBe('fleet.missions.start.errors.planPath')

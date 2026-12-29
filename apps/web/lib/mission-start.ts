@@ -17,6 +17,13 @@ const NAME_MAX_CHARS = 48
 export const MISSION_MAX_PHASES = { min: 1, max: 200, default: 50 } as const
 export const MISSION_PHASE_MINUTES = { min: 5, max: 240, default: 60 } as const
 export const MISSION_COST_CAP_MAX_USD = 1000
+/**
+ * The API's cost-cap rule, `COST_RE` in `apps/api/src/fleet/flows/flow-input.ts`, which
+ * `isValidCostCapUsd` applies to the decimal string it is sent: a whole amount with one to four decimal places.
+ * A tolerance on the scaled number is not the same rule — `1.00000000001` clears any reasonable tolerance and
+ * the API still refuses it.
+ */
+const COST_RE = /^\d+(?:\.\d{1,4})?$/
 export const PLAN_PATH_MAX_CHARS = 512
 export const PROTECTED_EXTRA_MAX_ENTRIES = 50
 export const PROTECTED_PATTERN_MAX_CHARS = 200
@@ -97,7 +104,7 @@ export function buildMissionStartSchema(t: Translate, fromThread: boolean): z.Zo
     costCapUsd: z.coerce.number({ error: message('costCapUsd') })
       .gt(0, message('costCapUsd'))
       .max(MISSION_COST_CAP_MAX_USD, message('costCapUsd'))
-      .refine(value => Number.isFinite(value) && Math.abs(value * 10_000 - Math.round(value * 10_000)) < 1e-6, message('costCapUsd')),
+      .refine(value => Number.isFinite(value) && COST_RE.test(String(value)), message('costCapUsd')),
     maxPhases: whole('maxPhases', MISSION_MAX_PHASES),
     minutesPerPhase: whole('minutesPerPhase', MISSION_PHASE_MINUTES),
     protectedPaths: z.string().default(''),
