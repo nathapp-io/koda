@@ -275,8 +275,8 @@ describe('HomeNeedsYou', () => {
   test('AC-5: reason and positive open-item count appear together, zero is omitted', () => {
     const app = mount(fixture({ missions: [missionRow({ reason: 'budget', openItems: 2 }), missionRow({ id: 'm2', openItems: 0 })], missionsTotal: 2 }))
     expect(app.text()).toContain('Budget limit reached')
-    expect(app.text()).toContain('2 open items')
-    expect(app.text()).not.toContain('0 open items')
+    expect(app.text()).toContain('Open items: 2')
+    expect(app.text()).not.toContain('Open items: 0')
     app.unmount()
   })
 
@@ -318,6 +318,19 @@ describe('HomeNeedsYou', () => {
     expect(chips).toHaveLength(1)
     const dot = chips[0].children.find(node => node.tag === 'span')
     expect(String(dot?.props.class ?? '')).toContain(missionStateDotClass('PAUSED'))
+    app.unmount()
+  })
+
+  // An unwrapped row gave the name no width at all on a phone: the chip and the texts beside it do not shrink.
+  test('a mission row wraps, and its name asks for its own width before the rest of the row', () => {
+    const app = mount(fixture({ missions: [missionRow({ state: 'PAUSED', reason: 'waiting_for_answers', openItems: 1 })], missionsTotal: 1 }))
+    const link = app.find('[data-stub="nuxt-link"]').find(node => node.props.to === '/acme/missions/m1')
+    expect(String(link?.props.class ?? '').split(' ')).toContain('flex-wrap')
+    const name = app.find('span').find(node => app.textOf(node) === 'Build the feature')
+    const classes = String(name?.props.class ?? '').split(' ')
+    expect(classes).toContain('flex-auto')
+    expect(classes).not.toContain('flex-1')
+    expect(app.text()).toContain('Open items: 1')
     app.unmount()
   })
 
