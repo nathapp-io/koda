@@ -3,7 +3,7 @@
   "feature": "missions-limits",
   "branchName": "feat/missions-limits",
   "createdAt": "2026-12-29T07:44:22.481Z",
-  "updatedAt": "2026-12-29T09:10:15.117Z",
+  "updatedAt": "2026-12-29T09:27:12.367Z",
   "userStories": [
     {
       "id": "US-001",
@@ -584,14 +584,20 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/web/pages/[project]/missions/[id].vue",
@@ -656,7 +662,8 @@
         },
         "costUsd": 0.000034146,
         "decidedAt": "2026-12-29T07:48:36.839Z"
-      }
+      },
+      "storyGitRef": "d674efbffa70c815bb490f9b79a26222056ef897"
     }
   ],
   "outOfScope": [
