@@ -142,7 +142,9 @@ describeIntegration('fleet health notifications (PG)', () => {
   it('AC-13: closing without notifications commits and resolves zero rows', async () => {
     const r = await insertRunner(prisma, { lastSeenAt: later(), createdById: world.ids.root });
     const alert = await prisma.fleetHealthAlert.create({ data: { kind: 'runner_offline', subjectKey: r.id } });
-    const resolve = vi.spyOn(app.get(NotificationsRepository), 'resolveBySource');
+    // `MissionNoticeStoreModule` provides NotificationsRepository for itself (missions-attention US-003),
+    // so the detector holds its own module's instance: spy on the class, so either instance is intercepted.
+    const resolve = vi.spyOn(NotificationsRepository.prototype, 'resolveBySource');
     const now = later();
     expect(await detector.detect(now)).toEqual({ opened: 0, closed: 1 });
     expect(resolve).toHaveBeenCalledExactlyOnceWith('fleet_health_alert', [alert.id], now);
@@ -156,7 +158,7 @@ describeIntegration('fleet health notifications (PG)', () => {
     const alert = await prisma.fleetHealthAlert.create({ data: { kind: 'runner_offline', subjectKey: r.id } });
     await seedNotification(alert.id);
     const before = await prisma.auditEntry.count({ where: { key: 'system.health.detect' } });
-    const resolve = vi.spyOn(app.get(NotificationsRepository), 'resolveBySource').mockRejectedValueOnce(new Error('resolution failed'));
+    const resolve = vi.spyOn(NotificationsRepository.prototype, 'resolveBySource').mockRejectedValueOnce(new Error('resolution failed'));
     await expect(detector.detect(later())).rejects.toThrow('resolution failed');
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(await prisma.fleetHealthAlert.findUniqueOrThrow({ where: { id: alert.id } })).toMatchObject({ closedAt: null });
@@ -198,7 +200,7 @@ describeIntegration('fleet health notifications (PG)', () => {
       await hold;
       return close(ids, at);
     });
-    const resolve = vi.spyOn(app.get(NotificationsRepository), 'resolveBySource');
+    const resolve = vi.spyOn(NotificationsRepository.prototype, 'resolveBySource');
     const auditsBefore = await prisma.auditEntry.count({ where: { key: 'system.health.detect', summary: 'closed 1' } });
     const detecting = detector.detect(now);
     await planned;

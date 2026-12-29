@@ -9,7 +9,7 @@ import { jobFeatureFor, readableThreadWhere } from '../fleet/common/readable-thr
 import { findAttentionFailureIds } from '../fleet/jobs/attention-failures.query';
 import {
   ACTIVE_JOB_STATES, OPEN_TICKET_STATUSES, type HomeActivityRow, type HomeApprovalRow, type HomeApprovalScope,
-  type HomeCaller, type HomeJobRow, type HomeProjectRow, type HomeTicketRow,
+  type HomeCaller, type HomeJobRow, type HomeMissionRow, type HomeProjectRow, type HomeTicketRow,
 } from './home.types';
 
 const NEWEST_FIRST = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
@@ -168,6 +168,40 @@ export class PrismaHomeRepository {
       _count: { _all: true },
     });
     return new Map(rows.map((r) => [r.projectId, r._count._all]));
+  }
+
+  private missionNeedingYouWhere(projectIds: string[]) {
+    return {
+      projectId: { in: projectIds },
+      OR: [
+        { state: 'PAUSED', OR: [{ stopReason: { not: null } }, { stopDetail: { not: null } }] },
+        { state: { in: ['RUNNING', 'PAUSED'] }, items: { some: { answer: null } } },
+      ],
+    };
+  }
+
+  async findMissionsNeedingYou(projectIds: string[], take: number): Promise<HomeMissionRow[]> {
+    if (!projectIds.length) return [];
+    const rows = await this.prisma.client.fleetMission.findMany({
+      where: this.missionNeedingYouWhere(projectIds),
+      select: {
+        id: true, projectId: true, name: true, state: true, stopReason: true, stopDetail: true, createdAt: true,
+        project: { select: { slug: true } },
+        _count: { select: { items: { where: { answer: null } } } },
+      },
+      orderBy: [{ state: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      take,
+    });
+    return rows.map((row) => ({
+      id: row.id, projectId: row.projectId, name: row.name, state: row.state as HomeMissionRow['state'],
+      stopReason: row.stopReason, stopDetail: row.stopDetail, createdAt: row.createdAt,
+      project: row.project, openItems: row._count.items,
+    }));
+  }
+
+  async countMissionsNeedingYou(projectIds: string[]): Promise<number> {
+    if (!projectIds.length) return 0;
+    return this.prisma.client.fleetMission.count({ where: this.missionNeedingYouWhere(projectIds) });
   }
 
   async findRecentActivity(projectIds: string[], takePerTable: number): Promise<{

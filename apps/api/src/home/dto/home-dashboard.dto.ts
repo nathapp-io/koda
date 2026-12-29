@@ -1,6 +1,6 @@
 import { ApiExtraModels, ApiProperty } from '@nestjs/swagger';
 import { APPROVAL_TYPES } from '../../fleet/approvals/domain/approval.domain';
-import type { HomeApprovalView, HomeActivityView, HomeJobView, HomeProjectView, HomeTicketView, HomeView } from '../home.types';
+import type { HomeApprovalView, HomeActivityView, HomeJobView, HomeMissionView, HomeProjectView, HomeTicketView, HomeView } from '../home.types';
 
 const DATE = { format: 'date-time' } as const;
 const NULLABLE_DATE = { type: String, format: 'date-time', nullable: true } as const;
@@ -49,6 +49,17 @@ export class HomeJobDto implements HomeJobView {
   @ApiProperty({ description: 'Whether the caller can dismiss this failed job in its project; always false for blocked jobs' }) canDismiss: boolean;
 }
 
+export class HomeMissionDto implements HomeMissionView {
+  @ApiProperty() id: string;
+  @ApiProperty() projectId: string;
+  @ApiProperty() projectSlug: string;
+  @ApiProperty() name: string;
+  @ApiProperty({ enum: ['RUNNING', 'PAUSED'] }) state: 'RUNNING' | 'PAUSED';
+  @ApiProperty(NULLABLE_STRING) reason: string | null;
+  @ApiProperty(NULLABLE_STRING) detail: string | null;
+  @ApiProperty() openItems: number;
+}
+
 export class HomeProjectDto implements HomeProjectView {
   @ApiProperty() id: string;
   @ApiProperty() name: string;
@@ -81,6 +92,8 @@ export class HomeNeedsYouDto {
   @ApiProperty() approvalsTotal: number;
   @ApiProperty({ type: [HomeJobDto], description: 'Blocked first, then failed, both newest first, capped' }) jobs: HomeJobDto[];
   @ApiProperty() jobsTotal: number;
+  @ApiProperty({ type: [HomeMissionDto], description: 'Paused or running missions requiring a person, capped' }) missions: HomeMissionDto[];
+  @ApiProperty({ description: 'Exact count behind the cap' }) missionsTotal: number;
 }
 
 /** GET /home — the signed-in user's cross-project dashboard snapshot. */

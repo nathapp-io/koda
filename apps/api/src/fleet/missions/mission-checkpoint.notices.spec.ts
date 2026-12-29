@@ -22,7 +22,11 @@ function harness(missionOver: Partial<MissionRecord> = {}, checkpointOver: Parti
   let current = mission(missionOver);
   const cp = checkpoint(checkpointOver);
   let reviewJob: FleetJobRecord | null = null;
-  const notices = { record: vi.fn(async (_m: MissionRecord, _notice: unknown) => undefined) };
+  const notices = {
+    record: vi.fn(async (_m: MissionRecord, _notice: unknown) => undefined),
+    closeOver: vi.fn(async () => 0),
+    checkpointEnded: vi.fn(async (_m: MissionRecord, _checkpointId: string) => undefined),
+  };
   const repo = {
     findById: vi.fn(async () => current),
     listAdvanceable: vi.fn(async () => [current]), listUnapproved: vi.fn(async () => []), listOrphanedJobs: vi.fn(async () => []),
@@ -101,5 +105,32 @@ describe('MissionCheckpointService notices', () => {
   it('AC-10: records no notice when checkpoint end compare-and-set returns false', async () => {
     const h = harness(); h.repo.updateCheckpoint.mockResolvedValue(false); h.merger.attempt.mockResolvedValue({kind:'merged',sha:'merge1'});
     await h.tick(); expect(h.notices.record).not.toHaveBeenCalled();
+  });
+  it('US-006 AC-2: records the checkpoint comment event once for a checkpoint that ends clean with a merge', async () => {
+    const h = harness(); h.merger.attempt.mockResolvedValue({kind:'merged',sha:'merge1'});
+    await h.tick(); expect(h.notices.checkpointEnded).toHaveBeenCalledTimes(1);
+    expect(h.notices.checkpointEnded).toHaveBeenCalledWith(h.current(), 'cp1');
+  });
+  it('US-006 AC-2: records the checkpoint comment event once when a person stops during merge', async () => {
+    const h = harness(); h.merger.attempt.mockImplementation(async () => { h.set({state:'STOPPED'}); return {kind:'merged',sha:'merge1'}; });
+    await h.tick(); expect(h.notices.checkpointEnded).toHaveBeenCalledTimes(1);
+    expect(h.notices.checkpointEnded).toHaveBeenCalledWith(h.current(), 'cp1');
+  });
+  it('US-006 AC-3: records the checkpoint comment event once for a clean checkpoint with a pull request that may not merge', async () => {
+    const h = harness({mergeAllowed:false}, {ciState:null});
+    await h.tick(); expect(h.cp).toMatchObject({outcome:'clean'});
+    expect(h.notices.checkpointEnded).toHaveBeenCalledTimes(1);
+    expect(h.notices.checkpointEnded).toHaveBeenCalledWith(h.current(), 'cp1');
+  });
+  it('US-006 AC-5: records no checkpoint comment event for a checkpoint that ends failed', async () => {
+    const h = harness({}, {reviewed:false, reviewAttempt:2, reviewJobId:'j1'});
+    h.setReviewJob({id:'j1', state:'FAILED'} as FleetJobRecord);
+    await h.tick(); expect(h.cp).toMatchObject({outcome:'failed'});
+    expect(h.notices.checkpointEnded).not.toHaveBeenCalled();
+  });
+  it('US-006 AC-5: records no checkpoint comment event for a clean checkpoint with nothing to review', async () => {
+    const h = harness({}, {headSha:null});
+    await h.tick(); expect(h.cp).toMatchObject({outcome:'clean', detail:'nothing to review'});
+    expect(h.notices.checkpointEnded).not.toHaveBeenCalled();
   });
 });

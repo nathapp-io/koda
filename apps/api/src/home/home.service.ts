@@ -21,8 +21,12 @@ export class HomeService {
     const principal = { type: 'USER' as const, id: caller.id };
     const scopes = await this.permissions.approvalDecideScopes(principal);
     const scope = { visibility: { principal, scopes } };
+    const missionProjectIds = (await Promise.all(projectIds.map(async (projectId) => {
+      const keys = await this.permissions.effectiveKeys(principal, { projectId });
+      return keys.has('fleet.mission.read') ? projectId : null;
+    }))).filter((id): id is string => id !== null);
 
-    const [tickets, ticketsTotal, approvals, approvalsTotal, failedJobs, failedJobsTotal, openTicketsByProject, activity] =
+    const [tickets, ticketsTotal, approvals, approvalsTotal, failedJobs, failedJobsTotal, openTicketsByProject, activity, missions, missionsTotal] =
       await Promise.all([
         this.repo.findMyTickets(caller.id, projectIds, HOME_LIMITS.tickets),
         this.repo.countMyTickets(caller.id, projectIds),
@@ -32,6 +36,8 @@ export class HomeService {
         this.repo.countFailedJobs(projectIds, since),
         this.repo.countOpenTicketsByProject(projectIds),
         this.repo.findRecentActivity(projectIds, HOME_LIMITS.activityScan),
+        this.repo.findMissionsNeedingYou(missionProjectIds, HOME_LIMITS.missions),
+        this.repo.countMissionsNeedingYou(missionProjectIds),
       ]);
 
     const blockedJobIds = [...new Set(approvals.map((a) => a.jobId).filter((id): id is string => id !== null))];
@@ -55,6 +61,8 @@ export class HomeService {
       approvalsTotal,
       failedJobs,
       failedJobsTotal,
+      missions,
+      missionsTotal,
       blockedJobs,
       blockedJobsTotal,
       openTicketsByProject,

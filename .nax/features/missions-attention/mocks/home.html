@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home: missions that need you</title>
+<style>
+:root{--bg:hsl(220 23% 97%);--fg:hsl(224 32% 11%);--card:#fff;--muted:hsl(220 20% 94%);--mfg:hsl(220 13% 38%);--border:hsl(220 16% 89%);--link:hsl(243 75% 55%);--todo:hsl(220 9% 46%);--active:hsl(243 75% 55%);--review:hsl(38 92% 40%);--done:hsl(152 60% 32%);--rej:hsl(0 72% 50%)}
+@media(prefers-color-scheme:dark){:root{--bg:hsl(224 10% 7%);--fg:hsl(220 20% 94%);--card:hsl(224 8% 10%);--muted:hsl(224 6% 14%);--mfg:hsl(220 14% 68%);--border:hsl(224 6% 18%);--link:hsl(243 80% 74%);--todo:hsl(220 12% 62%);--active:hsl(238 90% 74%);--review:hsl(40 92% 58%);--done:hsl(152 55% 52%);--rej:hsl(0 72% 65%)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px 64px}
+section{margin-top:28px}
+h1{font-size:20px;margin:0}h2{font-size:14px;margin:0 0 8px}
+p{margin:0}a{color:var(--link)}
+.sub,.m{color:var(--mfg)}.mono{font:12px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+.head{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.box{background:var(--card);border:1px solid var(--border);border-radius:8px}
+.box>*{padding:12px 14px}.box>*+*{border-top:1px solid var(--border)}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--border);background:var(--card);border-radius:6px;padding:2px 8px;font-size:12px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--todo)}
+.active{background:var(--active)}.review{background:var(--review)}.done{background:var(--done)}.rej{background:var(--rej)}
+button,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--border);border-radius:6px}
+button{padding:6px 12px;cursor:pointer}textarea{width:100%;min-height:64px;padding:8px;margin:8px 0}
+button:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 12px;white-space:nowrap}
+th{font-size:12px;color:var(--mfg);font-weight:500;background:var(--muted)}tbody tr{border-top:1px solid var(--border)}
+.scroll{overflow-x:auto}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 24px;margin:0}dt{color:var(--mfg)}dd{margin:0;overflow-wrap:anywhere}
+ul{margin:6px 0 0;padding-left:18px}
+hr{border:0;border-top:2px dashed var(--border);margin:48px 0}
+input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--border);border-radius:6px;width:100%;padding:8px;min-height:40px}
+label{display:block;font-weight:500;margin-bottom:4px}.f{margin-top:16px}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.primary{background:var(--link);color:var(--card);border-color:var(--link)}.err{color:var(--rej)}details{margin-top:16px}summary{cursor:pointer;font-weight:500}pre{white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;max-height:220px;overflow:auto;margin:8px 0 0}
+fieldset{border:0;padding:0;margin:0}form{max-width:680px}
+</style>
+</head>
+<body>
+<main style="max-width:1100px"><h1>Needs you</h1><p class="sub">Two columns from the lg width on, one column on a phone.</p><section class="two"><div class="box"><div><h2 style="margin:0">My tickets <span class="m">1</span></h2></div><div class="row"><a class="mono" href="#">ACME-12</a><span class="m" style="flex:1;min-width:140px">Fix the search box</span><span class="chip"><span class="dot active"></span>In progress</span></div></div><div class="box"><div><h2 style="margin:0">Approvals <span class="m">1</span></h2></div><div class="row"><a class="mono" href="#">Extend a mission</a><span class="m" style="flex:1;min-width:140px">acme · 5 min ago</span></div></div><div class="box"><div><h2 style="margin:0">Attention jobs <span class="m">0</span></h2></div><div class="m">No failed or blocked jobs in the last 7 days</div></div><div class="box"><div><h2 style="margin:0">Missions <span class="m">9</span></h2></div><div class="row"><a class="mono" href="#">search</a><span class="m" style="flex:1;min-width:140px">acme · Budget limit reached</span><span class="chip"><span class="dot review"></span>Paused</span></div><div class="row"><a class="mono" href="#">billing</a><span class="m" style="flex:1;min-width:140px">acme · Waiting for answers · Open items: 2</span><span class="chip"><span class="dot review"></span>Paused</span></div><div class="row"><a class="mono" href="#">import</a><span class="m" style="flex:1;min-width:140px">ops · Open items: 1</span><span class="chip"><span class="dot active"></span>Running</span></div><div class="row"><a class="mono" href="#">reports</a><span class="m" style="flex:1;min-width:140px">ops · Budget rule "nightly" holds new jobs</span><span class="chip"><span class="dot review"></span>Paused</span></div></div></section><hr><h1>Nothing in the group</h1><section class="two"><div class="box"><div><h2 style="margin:0">Missions <span class="m">0</span></h2></div><div class="m">No mission waits for you</div></div></section></main>
+</body>
+</html>

@@ -447,4 +447,27 @@ describeDb('PrismaMissionRepository', () => {
     expect(await repo.undeliveredAnswers(mission.id)).toEqual([]);
     expect((await prisma.fleetMissionItem.findUniqueOrThrow({ where: { id } })).deliveredPhase).toBe(2);
   });
+
+  it('AC-14: addItems answers the stored items with their ids, in the order they were given', async () => {
+    const mission = await newMission();
+    const phase = await phaseOf(mission.id);
+    const stored = await repo.addItems([
+      { missionId: mission.id, phaseId: phase.id, kind: 'needs_person', text: 'Change the CI file' },
+      { missionId: mission.id, phaseId: phase.id, kind: 'question', text: 'Which port?' },
+    ]);
+    expect(stored.map((item) => item.text)).toEqual(['Change the CI file', 'Which port?']);
+    expect(stored).toEqual([
+      {
+        id: expect.any(String), missionId: mission.id, phaseId: phase.id, kind: 'needs_person',
+        text: 'Change the CI file', answer: null, answeredById: null, deliveredPhase: null,
+      },
+      {
+        id: expect.any(String), missionId: mission.id, phaseId: phase.id, kind: 'question',
+        text: 'Which port?', answer: null, answeredById: null, deliveredPhase: null,
+      },
+    ]);
+    expect(stored[0].id).not.toBe(stored[1].id);
+    const rows = await prisma.fleetMissionItem.findMany({ where: { phaseId: phase.id } });
+    expect(new Set(rows.map((row) => row.id))).toEqual(new Set(stored.map((item) => item.id)));
+  });
 });

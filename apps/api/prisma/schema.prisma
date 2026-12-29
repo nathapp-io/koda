@@ -2823,6 +2823,7 @@ model FleetMission {
   items   FleetMissionItem[]
   checkpoints FleetMissionCheckpoint[]
   changes FleetMissionChange[]
+  notices FleetMissionNotice[]
 
   @@unique([repoId, name])
   @@index([projectId, createdAt])
@@ -2903,6 +2904,21 @@ model FleetMissionCheckpoint {
   mission FleetMission @relation(fields: [missionId], references: [id], onDelete: Cascade)
 
   @@unique([missionId, number])
+}
+
+/// A mission notice that asks something of a person and clears when that is over (missions-attention US-003):
+/// one row per notice of the kinds items, paused and budget. `id` is the `noticeId` of the outbox event.
+model FleetMissionNotice {
+  id        String    @id
+  missionId String
+  kind      String // items | paused | budget
+  itemIds   String[]
+  createdAt DateTime  @default(now())
+  closedAt  DateTime?
+
+  mission FleetMission @relation(fields: [missionId], references: [id], onDelete: Cascade)
+
+  @@index([missionId, closedAt])
 }
 
 /// A request to change the limits of a mission: the values before and after, who asked, the approval

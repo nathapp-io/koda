@@ -83,7 +83,11 @@ function harness(start: Partial<MissionRecord> = {}) {
       return true;
     },
     addItems: async (added: Omit<MissionItem, 'id' | 'answer' | 'answeredById' | 'deliveredPhase'>[]) => {
-      items = [...items, ...added.map((item, i) => ({ ...item, id: `i${items.length + i}`, answer: null, answeredById: null, deliveredPhase: null }))];
+      const stored = added.map((item, i): MissionItem => ({
+        ...item, id: `i${items.length + i}`, answer: null, answeredById: null, deliveredPhase: null,
+      }));
+      items = [...items, ...stored];
+      return stored.map((item) => ({ ...item }));
     },
     items: async () => items,
     undeliveredAnswers: async () => items.filter((item) => item.answer !== null && item.deliveredPhase === null),
@@ -129,7 +133,8 @@ function harness(start: Partial<MissionRecord> = {}) {
   const engine = new MissionAdvanceService(
     repo as never, { findById: async (id: string) => jobs.get(id) ?? null } as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never,
-    { advance: async () => 'done' } as never, { record: vi.fn(async () => undefined) } as never,
+    { advance: async () => 'done' } as never,
+    { record: vi.fn(async () => undefined), closeOver: vi.fn(async () => 0) } as never,
     branches as never,
   );
   /** The job of the last phase ends. */

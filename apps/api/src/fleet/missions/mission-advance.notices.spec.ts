@@ -6,6 +6,7 @@ import {
 import { DuplicatePhaseJobError, type FleetJobRecord } from '../jobs/domain/fleet-job.domain';
 import type { PhaseJobResult } from '../common/phase-jobs';
 import type { MissionItem, MissionRecord, PhaseRecord } from './domain/mission.domain';
+import type { TrackedNotice } from '../../notifications/fleet/mission-notice-tracker.service';
 import { MissionAdvanceService } from './mission-advance.service';
 import { MissionNotices } from './mission-notices';
 import { MissionTicker } from './mission.ticker';
@@ -82,9 +83,11 @@ function harness(start: Partial<MissionRecord> = {}) {
       return true;
     },
     addItems: async (added: Omit<MissionItem, 'id' | 'answer' | 'answeredById' | 'deliveredPhase'>[]) => {
-      items = [...items, ...added.map((item, index) => ({
+      const stored = added.map((item, index): MissionItem => ({
         ...item, id: `i${items.length + index}`, answer: null, answeredById: null, deliveredPhase: null,
-      }))];
+      }));
+      items = [...items, ...stored];
+      return stored.map((item) => ({ ...item }));
     },
     items: async () => items,
     undeliveredAnswers: async () => items.filter((item) => item.answer !== null && item.deliveredPhase === null),
@@ -122,7 +125,11 @@ function harness(start: Partial<MissionRecord> = {}) {
     },
   };
   const outbox = { record: vi.fn(async (_event: OutboxEventInput): Promise<void> => undefined) };
-  const notices = new MissionNotices(outbox as unknown as OutboxService);
+  const tracker = {
+    open: vi.fn(async (_notice: TrackedNotice): Promise<void> => undefined),
+    closeOver: vi.fn(async (): Promise<number> => 0),
+  };
+  const notices = new MissionNotices(outbox as unknown as OutboxService, tracker as never, repo as never);
   const engine = new MissionAdvanceService(
     repo as never, { findById: async (id: string) => jobs.get(id) ?? null } as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never,
@@ -151,7 +158,8 @@ function harness(start: Partial<MissionRecord> = {}) {
   const kinds = () => sent().map((payload) => payload.notice.kind);
 
   return {
-    ticker, engine, audit, activity, jobs, phases, outbox, end, tick, sent, kinds,
+    ticker, engine, audit, activity, jobs, phases, outbox, tracker, notices, end, tick, sent, kinds,
+    opened: (): TrackedNotice[] => tracker.open.mock.calls.map(([notice]) => notice),
     mission: () => record,
     set: (over: Partial<MissionRecord>) => { record = { ...record, ...over }; },
     items: () => items,
@@ -287,6 +295,21 @@ describe('MissionTicker — the notices of the engine', () => {
     expect(h.kinds()).not.toContain('budget');
   });
 
+  it('AC-7: the items notice of a phase with one question already open names only the id of the question it stored', async () => {
+    const h = harness();
+    h.setItems([open]);
+    await h.tick(at(10));
+    h.end({ phaseResult: result({ output: report({ questions: ['Which port?', 'Which host?'] }) }) });
+    await h.tick(at(20));
+    const stored = h.items().find((item) => item.text === 'Which host?');
+    expect(stored?.id).toEqual(expect.any(String));
+    expect(h.items().map((item) => item.text)).toEqual(['Which port?', 'Which host?']);
+    const itemsNotice = h.opened().filter((notice) => notice.kind === 'items');
+    expect(itemsNotice).toHaveLength(1);
+    expect(itemsNotice[0]).toMatchObject({ kind: 'items', missionId: 'm1', itemIds: [stored?.id] });
+    expect(h.sent().map((payload) => payload.notice)).toEqual([{ kind: 'items', count: 1, text: 'Which host?' }]);
+  });
+
   it('AC-13: records no notice when a person cancelled the phase job and the mission pauses on it', async () => {
     const h = harness();
     await h.tick(at(10));
@@ -294,5 +317,22 @@ describe('MissionTicker — the notices of the engine', () => {
     await h.tick(at(20));
     expect(h.mission()).toMatchObject({ state: 'PAUSED' });
     expect(h.sent()).toEqual([]);
+  });
+
+  it('AC-8 (US-004): stopFailedMission of a paused mission closes the notices before it records the stopped one', async () => {
+    const h = harness({ state: 'PAUSED' });
+    const order: string[] = [];
+    vi.spyOn(h.notices, 'closeOver').mockImplementation(async (missionId: string) => {
+      order.push(`closeOver:${missionId}`);
+    });
+    h.outbox.record.mockImplementation(async (event: OutboxEventInput) => {
+      order.push(`record:${parseMissionNoticePayload(event.payload)?.notice.kind}`);
+    });
+
+    const stopped = await h.engine.stopFailedMission('m1', 'the checkpoint blew up', at(10));
+
+    expect(stopped).toBe(true);
+    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'engine_failed' });
+    expect(order).toEqual(['closeOver:m1', 'record:stopped']);
   });
 });

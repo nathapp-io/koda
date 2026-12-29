@@ -102,13 +102,17 @@ function harness(repoOver: Record<string, unknown> = {}) {
   };
   const permissions = { effectiveKeys: vi.fn(async () => new Set<string>(['thread.read'])) };
   const branches = { exists: vi.fn(async () => false) };
+  const notices = {
+    record: vi.fn(async () => undefined),
+    closeOver: vi.fn(async (_missionId: string, _now?: Date): Promise<void> => undefined),
+  };
   const service = new MissionsService(
     store as never, repos as never, new MissionPlanReader(github as never), asks as never, audit as never,
     activity as never, txManager as never, jobs as never, { translate: sentence } as never,
-    threadSpecs as never, permissions as never, branches as never,
+    threadSpecs as never, permissions as never, branches as never, notices as never,
   );
   return {
-    service, store, asks, audit, activity, github, jobs, reads, repo, threadSpecs, threadReads, permissions, branches,
+    service, store, asks, audit, activity, github, jobs, reads, repo, threadSpecs, threadReads, permissions, branches, notices,
     missions: () => missions,
     seed: (state: MissionState) => {
       missions = [{
@@ -346,6 +350,37 @@ describe('MissionsService states', () => {
     const h = harness();
     h.seed('RUNNING');
     expect(await code(h.service.pause('p2', 'm1', PERSON))).toMatchObject({ status: 404, prefix: 'fleet.missions.notFound' });
+  });
+
+  it('AC-9 (US-004): a resume rejects with the error the notice close throws, and the mission stays PAUSED', async () => {
+    const h = harness();
+    h.seed('PAUSED');
+    h.notices.closeOver.mockRejectedValue(new Error('the notice store is down'));
+
+    await expect(act.resume(h)).rejects.toThrow('the notice store is down');
+
+    expect(h.notices.closeOver).toHaveBeenCalledWith('m1');
+    // One transaction: the state change it wrote is rolled back with it.
+    expect(h.missions()[0].state).toBe('PAUSED');
+    expect(h.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('US-004: a resume, a stop and an answer each close the notices over in their transaction', async () => {
+    const paused = harness();
+    paused.seed('PAUSED');
+    await paused.service.resume('p1', 'm1', PERSON);
+    expect(paused.notices.closeOver).toHaveBeenCalledWith('m1');
+
+    const stopped = harness();
+    stopped.seed('RUNNING');
+    await stopped.service.stop('p1', 'm1', PERSON, NOW);
+    expect(stopped.notices.closeOver).toHaveBeenCalledWith('m1', NOW);
+
+    const answered = harness();
+    answered.seed('RUNNING');
+    answered.seedItem();
+    await answered.service.answer('p1', 'm1', 'i1', 'The first', PERSON);
+    expect(answered.notices.closeOver).toHaveBeenCalledWith('m1');
   });
 });
 

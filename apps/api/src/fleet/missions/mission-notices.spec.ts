@@ -1,6 +1,8 @@
 import type { OutboxEventInput, OutboxService } from '@nathapp/nestjs-outbox';
 import { FLEET_MISSION_NOTICE, parseMissionNoticePayload } from '../../notifications/fleet/fleet-notification-events';
+import type { TrackedNotice } from '../../notifications/fleet/mission-notice-tracker.service';
 import type { MissionRecord } from './domain/mission.domain';
+import { FLEET_MISSION_CHECKPOINT } from './mission-checkpoint-event';
 import { MissionNotices } from './mission-notices';
 
 const mission = (over: Partial<MissionRecord> = {}): MissionRecord => ({
@@ -13,9 +15,21 @@ const mission = (over: Partial<MissionRecord> = {}): MissionRecord => ({
 
 function harness() {
   const outbox = { record: vi.fn(async (_event: OutboxEventInput): Promise<void> => undefined) };
-  const notices = new MissionNotices(outbox as unknown as OutboxService);
+  const tracker = {
+    open: vi.fn(async (_notice: TrackedNotice): Promise<void> => undefined),
+    closeOver: vi.fn(async (_missionId: string, _facts: unknown, _now: Date): Promise<number> => 0),
+  };
+  const item = (id: string, answer: string | null) => ({
+    id, missionId: 'm1', phaseId: 'ph1', kind: 'question' as const, text: 'Which?', answer,
+    answeredById: null, deliveredPhase: null,
+  });
+  const repo = {
+    findById: vi.fn(async () => mission()),
+    items: vi.fn(async () => [item('i1', '8080'), item('i2', null)]),
+  };
+  const notices = new MissionNotices(outbox as unknown as OutboxService, tracker as never, repo as never);
   const events = () => outbox.record.mock.calls.map(([event]) => event);
-  return { notices, outbox, events };
+  return { notices, outbox, tracker, repo, events };
 }
 
 describe('MissionNotices', () => {
@@ -62,5 +76,61 @@ describe('MissionNotices', () => {
       notice: { kind: 'budget', spentUsd: '2.4000', costCapUsd: '3.0000' },
     });
     expect(h.events()[0].metadata).toEqual({ projectId: 'p1', eventId: 'm1:budget:5.0000' });
+  });
+
+  it('AC-5: opens a row for items with its item ids, and for paused and budget with none', async () => {
+    const h = harness();
+    await h.notices.record(mission(), { kind: 'items', count: 2, text: 'two items' }, ['i1', 'i2']);
+    await h.notices.record(mission(), { kind: 'paused', reason: 'waiting_for_answers', detail: null });
+    await h.notices.record(mission(), { kind: 'budget', spentUsd: '2.4000', costCapUsd: '5.0000' });
+    const noticeIds = h.events().map((event) => parseMissionNoticePayload(event.payload)?.noticeId);
+    expect(noticeIds[2]).toBe('m1:budget:5.0000');
+    expect(h.tracker.open.mock.calls.map(([notice]) => notice)).toEqual([
+      { id: noticeIds[0], missionId: 'm1', kind: 'items', itemIds: ['i1', 'i2'] },
+      { id: noticeIds[1], missionId: 'm1', kind: 'paused', itemIds: [] },
+      { id: noticeIds[2], missionId: 'm1', kind: 'budget', itemIds: [] },
+    ]);
+  });
+
+  it('AC-6: opens no row for the news notices stopped, completed, merged and to_merge', async () => {
+    const h = harness();
+    await h.notices.record(mission(), { kind: 'stopped', reason: 'red_phases', detail: null });
+    await h.notices.record(mission(), { kind: 'completed' });
+    await h.notices.record(mission(), { kind: 'merged', prNumber: 4 });
+    await h.notices.record(mission(), { kind: 'to_merge', prNumber: 4, reason: null });
+    expect(h.events()).toHaveLength(4);
+    expect(h.tracker.open).not.toHaveBeenCalled();
+    // Positive control: the same path opens a row for a notice that can clear, so absence above is the rule.
+    await h.notices.record(mission(), { kind: 'paused', reason: 'budget', detail: null });
+    expect(h.tracker.open.mock.calls.map(([notice]) => notice.kind)).toEqual(['paused']);
+  });
+
+  it('US-004: closeOver reads the mission state and its open items, and hands them to the tracker', async () => {
+    const h = harness();
+    const now = new Date('2027-03-01T00:00:00.000Z');
+
+    await h.notices.closeOver('m1', now);
+
+    expect(h.repo.findById).toHaveBeenCalledWith('m1');
+    expect(h.tracker.closeOver).toHaveBeenCalledWith('m1', { state: 'RUNNING', openItemIds: ['i2'] }, now);
+  });
+
+  it('US-004: closeOver answers nothing when the mission is gone, and closes nothing', async () => {
+    const h = harness();
+    h.repo.findById.mockResolvedValue(null);
+
+    await expect(h.notices.closeOver('m1', new Date())).resolves.toBeUndefined();
+
+    expect(h.tracker.closeOver).not.toHaveBeenCalled();
+  });
+
+  it('US-006: checkpointEnded records one fleet_mission_checkpoint named by the checkpoint', async () => {
+    const h = harness();
+    await h.notices.checkpointEnded(mission({ projectId: 'p9' }), 'cp7');
+    expect(h.events()).toHaveLength(1);
+    expect(h.events()[0].type).toBe(FLEET_MISSION_CHECKPOINT);
+    expect(h.events()[0].payload).toEqual({ checkpointId: 'cp7', missionId: 'm1', projectId: 'p9' });
+    expect(h.events()[0].metadata).toEqual({ projectId: 'p9', eventId: 'cp7' });
+    expect(h.tracker.open).not.toHaveBeenCalled();
   });
 });

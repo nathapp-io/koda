@@ -70,6 +70,16 @@ export interface HomeActivity {
   createdAt: string
 }
 
+export interface HomeMission {
+  id: string
+  projectSlug: string
+  name: string
+  state: string
+  reason: string | null
+  detail: string | null
+  openItems: number
+}
+
 export interface HomeNeedsYou {
   tickets: HomeTicket[]
   ticketsTotal: number
@@ -77,6 +87,10 @@ export interface HomeNeedsYou {
   approvalsTotal: number
   jobs: HomeJob[]
   jobsTotal: number
+  /** Optional for compatibility with an older home API. */
+  missions?: HomeMission[]
+  /** Optional for compatibility with an older home API. */
+  missionsTotal?: number
 }
 
 export interface HomeSnapshot {

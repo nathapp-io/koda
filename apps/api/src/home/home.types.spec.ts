@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   ATTENTION_WINDOW_MS, HOME_LIMITS, buildHomeView, type HomeJobRow, type HomeSnapshotInput,
 } from './home.types';
@@ -34,6 +36,8 @@ const input = (over: Partial<HomeSnapshotInput> = {}): HomeSnapshotInput => ({
   failedJobsTotal: 0,
   blockedJobs: [],
   blockedJobsTotal: 0,
+  missions: [],
+  missionsTotal: 0,
   openTicketsByProject: new Map(),
   attentionJobsByProject: new Map(),
   activity: { ticketEvents: [], agentEvents: [], decisionEvents: [] },
@@ -41,6 +45,13 @@ const input = (over: Partial<HomeSnapshotInput> = {}): HomeSnapshotInput => ({
 });
 
 describe('buildHomeView', () => {
+  it('AC-10: generated OpenAPI requires both mission needs-you fields', () => {
+    const spec = JSON.parse(readFileSync(resolve(__dirname, '../../../../openapi.json'), 'utf8')) as {
+      components: { schemas: Record<string, { required?: string[] }> };
+    };
+    expect(spec.components.schemas.HomeNeedsYouDto.required).toEqual(expect.arrayContaining(['missions', 'missionsTotal']));
+  });
+
   it('builds ticket refs from the project key and keeps the exact totals behind the caps', () => {
     const v = buildHomeView(input({
       tickets: [ticket({ number: 12 }), ticket({ id: 't2', number: 13 })],
@@ -53,6 +64,18 @@ describe('buildHomeView', () => {
     expect(v.needsYou.ticketsTotal).toBe(30);
     expect(v.needsYou.approvalsTotal).toBe(4);
     expect(v.needsYou.jobsTotal).toBe(5); // failed + blocked, not the listed length
+  });
+
+  it('AC-8: orders paused missions before running ones and newest first within each state', () => {
+    const mission = (id: string, state: 'PAUSED' | 'RUNNING', createdAt: Date): HomeSnapshotInput['missions'][number] => ({
+      id, projectId: 'p1', name: id, state, stopReason: null, stopDetail: null, openItems: 1, createdAt, project: { slug: 'web' },
+    });
+    const v = buildHomeView(input({
+      missions: [mission('run-late', 'RUNNING', daysAgo(0)), mission('pause-old', 'PAUSED', daysAgo(2)), mission('pause-new', 'PAUSED', daysAgo(1))],
+      missionsTotal: 3,
+    }));
+    expect(v.needsYou.missions.map((row) => row.id)).toEqual(['pause-new', 'pause-old', 'run-late']);
+    expect(v.needsYou.missionsTotal).toBe(3);
   });
 
   it('caps every list at the limits', () => {

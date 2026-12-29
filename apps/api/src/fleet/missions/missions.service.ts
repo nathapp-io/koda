@@ -14,6 +14,7 @@ import {
   type MissionState, type PhaseRecord,
 } from './domain/mission.domain';
 import { MissionBranchService } from './mission-branch.service';
+import { MissionNotices } from './mission-notices';
 import {
   checkAnswer, normalizeMissionInput, type MissionPlanThreadInput, type NormalizedMissionInput, type StartMissionInput,
 } from './mission-input';
@@ -53,6 +54,7 @@ export class MissionsService {
     private readonly threadSpecs: ThreadSpecVersionsService,
     private readonly permissions: PermissionService,
     private readonly branches: MissionBranchService,
+    private readonly notices: MissionNotices,
   ) {}
 
   async list(projectId: string, page: IPageOption, threadId?: string): Promise<MissionPage> {
@@ -135,6 +137,8 @@ export class MissionsService {
         throw new ConflictAppException({}, 'fleet.missions.limitReached');
       }
       await this.missions.setState(id, ['PAUSED'], 'RUNNING');
+      // The pause is over; an item still open keeps its notice (missions-attention US-004).
+      await this.notices.closeOver(id);
       await this.recordSteer(current, actor, 'resumed', {});
       return inProject(await this.missions.findById(id), projectId);
     });
@@ -144,6 +148,8 @@ export class MissionsService {
     const { mission, cancellation } = await this.txManager.run(async () => {
       const current = await this.lockedIn(projectId, id, ['PENDING', 'RUNNING', 'PAUSED']);
       await this.missions.setState(id, [current.state], 'STOPPED', { reason: 'stopped_by_person' });
+      // A stopped mission asks nothing more of anybody: its pause, item and budget notices are over.
+      await this.notices.closeOver(id, now);
       const cancellation = await this.jobs.cancelForMissionStop(id, actor, now);
       // A decision may hold the ask: the start command then finds the mission stopped and does nothing.
       if (current.approvalRequestId !== null) {
@@ -167,6 +173,8 @@ export class MissionsService {
       if (!(await this.missions.answerItem(id, itemId, { answer: text, answeredById: actor.id }))) {
         throw new ConflictAppException({}, 'fleet.missions.answered');
       }
+      // An items notice whose every announced item is answered is over (missions-attention US-004).
+      await this.notices.closeOver(id);
       await this.audit.record({
         key: 'fleet.mission.answer', resourceType: 'mission', resourceId: mission.id, projectId, summary: 'mission item answered',
       });

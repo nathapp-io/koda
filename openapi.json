@@ -41398,6 +41398,51 @@
           "canDismiss"
         ]
       },
+      "HomeMissionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "projectSlug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "RUNNING",
+              "PAUSED"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "openItems": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "projectSlug",
+          "name",
+          "state",
+          "reason",
+          "detail",
+          "openItems"
+        ]
+      },
       "HomeNeedsYouDto": {
         "type": "object",
         "properties": {
@@ -41431,6 +41476,17 @@
           },
           "jobsTotal": {
             "type": "number"
+          },
+          "missions": {
+            "description": "Paused or running missions requiring a person, capped",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeMissionDto"
+            }
+          },
+          "missionsTotal": {
+            "type": "number",
+            "description": "Exact count behind the cap"
           }
         },
         "required": [
@@ -41439,7 +41495,9 @@
           "approvals",
           "approvalsTotal",
           "jobs",
-          "jobsTotal"
+          "jobsTotal",
+          "missions",
+          "missionsTotal"
         ]
       },
       "HomeProjectDto": {
