@@ -1,6 +1,6 @@
 # Missions
 
-A mission takes a repository, a plan file and a budget, and builds the plan phase after phase on the branch
+A mission takes a repository, a plan and a budget, and builds the plan phase after phase on the branch
 `mission/<name>`. You approve it once. Each phase is one job with a fresh agent session on a runner: the agent takes
 the next small step of the plan and commits it, the runner runs the repository's gates and pushes the branch. Then the
 next phase starts from what was pushed. At [checkpoints](#checkpoints) koda opens a pull request, has a second model
@@ -13,15 +13,15 @@ koda does when you [switch that on](#let-koda-merge) for the repository.
   [let koda merge](#let-koda-merge).
 - **No comments on the pull request.** The findings of a review are on the mission's page and in
   `koda fleet mission show`, not on GitHub.
-- **No start on the web.** You start a mission with the CLI. Approving, following, steering and answering work on the
-  web.
+- **No start from a thread in the CLI.** The web starts a mission from a plan file or
+  [from a thread](#from-a-thread); the CLI only from a plan file.
 - GitLab repositories, two live missions on one repository, and external agents (`acp:` models) are refused.
 
 ## Requirements
 
-- A **GitHub** repository registered in koda, with the GitHub App installed. The plan file must be on its default
-  branch. For checkpoints the App needs contents and pull requests (write), and checks, commit statuses and actions
-  (read).
+- A **GitHub** repository registered in koda, with the GitHub App installed. A plan file must be on its default
+  branch; a plan [from a thread](#from-a-thread) need not be. For checkpoints the App needs contents and pull requests
+  (write), and checks, commit statuses and actions (read).
 - **CI that runs on pull requests**, strongly advised. Without it a checkpoint waits 30 minutes for CI to appear, then
   goes on with the review alone.
 - **Gates configured in the repository** (the quality commands of its nax config). Check that `nax gates run` passes on
@@ -59,10 +59,19 @@ A phase that changes nothing outside `docs/mission/<name>/` counts as no progres
 stops early.
 
 **The plan is read live.** Each phase reads the plan from the mission branch, after merging the default branch into it.
-Later edits of the plan change what is built. The plan is not a protected path: a phase can edit it too, so read its
+Later edits of the plan change what is built. For a plan from a thread this means edits of the file on the mission
+branch, not later versions in the thread. The plan is not a protected path: a phase can edit it too, so read its
 diff like the rest.
 
 ## Start and approve
+
+**On the web**, *Start mission* on the project's *Missions* page opens a form. Choose a repository, then one of the
+Markdown files of its default branch, or type another path. The list leaves out `docs/mission/` and stops at 1000
+files. The form suggests a name, and the models of the runners that are online; you can type others. The number of
+phases, the minutes for each phase and more protected paths are under *More options*. The button shows for people who
+may start missions.
+
+**With the CLI:**
 
 ```bash
 koda fleet mission start --repo acme/app --name search --plan docs/PLAN.md \
@@ -78,6 +87,29 @@ koda fleet mission start --repo acme/app --name search --plan docs/PLAN.md \
 | `--max-phases` | 1-200, default 50 |
 | `--phase-minutes` | time limit of one phase's agent, 5-240, default 60 |
 | `--protect` | one more protected pattern; repeat it for each |
+
+A start is refused when the branch `mission/<name>` already exists in the repository. Choose another name, or delete
+the branch if nobody needs it. koda looks again just before the first phase: a branch that somebody made in the
+meantime stops the mission with `branch_exists`, and koda leaves that branch alone.
+
+### From a thread
+
+The spec of a koda thread can be the plan, without publishing it or merging it first. On the thread's page, *Start
+mission* opens the form with the newest saved version of the spec. It shows for repository and project threads that
+are not archived. A thread with more than one GitHub repository has one button for each, and the button is disabled
+while that repository has no saved spec version.
+
+- **The version is fixed.** The form and the approval request name it, and koda keeps its own copy. Later versions in
+  the thread do not change the mission, and deleting the thread does not either.
+- koda creates `mission/<name>` from the default branch before the first phase, and commits the spec there as
+  `docs/mission/<name>/plan.md`. To change the plan later, [change that file on the mission
+  branch](#follow-and-steer).
+- **Only the spec comes along.** Code that the thread wrote does not.
+- You need the right to read threads (`thread.read`) as well as the right to start missions.
+
+The thread's page lists the missions that were started from it, and the mission's page links back to the thread.
+
+### Approval
 
 The mission is `PENDING` until a person approves it, on the web at `/<project>/approvals` or with
 `koda approval show <id>` and `koda approval approve <id>`. The person who started it may approve it, if they are a
@@ -117,10 +149,11 @@ A failed phase is retried once. A red phase makes the next one's only task to tu
 as `failed` and the mission stops with `gates_unavailable`, but the phase's commits **are** on the mission branch,
 never checked.
 
-**Steering.** Change the plan on the default branch: the next phase merges it in. To change the mission branch itself
-(the code or the ledger), pause first and wait for the running phase to finish. If you push while a phase runs, its
-push is refused, nothing is forced and the phase fails. If that was the phase's first attempt, its retry starts from
-your commit; a refused second attempt stops the mission with `phase_failed`.
+**Steering.** Change the plan on the default branch: the next phase merges it in. A plan from a thread is only on the
+mission branch, so change it there. To change the mission branch itself (the code, the ledger or a plan from a thread),
+pause first and wait for the running phase to finish. If you push while a phase runs, its push is refused, nothing is
+forced and the phase fails. If that was the phase's first attempt, its retry starts from your commit; a refused second
+attempt stops the mission with `phase_failed`.
 
 **Questions.** An agent that needs a decision asks and goes on with other work. `show` lists the open questions with
 their item ids. Only a person can answer: on the mission's page, or in the CLI with a user access token
@@ -342,6 +375,7 @@ phase. A difference is a blocker for the next phase.
 | `gates_unavailable` | the runner could not run the gates (none configured, nax could not answer, timeout); the phase's commits are pushed, never checked | read the detail; check those commits; make `nax gates run` work on a clean checkout |
 | `phase_failed` | a phase job and its one retry failed | `koda fleet job list --feature mission-<name>`, then `koda fleet job show <jobId>` for the reason |
 | `engine_failed` | koda failed five times in a row to move the mission on | read the detail and the API log |
+| `branch_exists` | `mission/<name>` appeared in the repository after the start and before the first phase, and koda did not make it | start a new mission with another name |
 | `approval_rejected` | the start request was rejected, expired or cancelled, or it was approved and then failed to execute | start a new mission |
 | `stopped_by_person` | `koda fleet mission stop` | nothing |
 | `creator_lost_access` | whoever started it was deleted or disabled (an agent: also paused), or may no longer start missions | a stopped mission cannot be revived: restore the right, or ask someone else, then start a new mission |
