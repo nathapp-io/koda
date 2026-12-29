@@ -295,7 +295,7 @@ describe('MissionAdvanceService', () => {
     first.costSpentUsd = '5';
     await h.advance(later(80));
     expect(h.dispatched).toHaveLength(1);
-    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'budget' });
+    expect(h.mission()).toMatchObject({ state: 'PAUSED', stopReason: 'budget' });
   });
 
   it('counts a job once', async () => {
@@ -557,7 +557,7 @@ describe('MissionAdvanceService', () => {
     await h.advance();
     h.end({ costSpentUsd: '5.0000' });
     await h.advance(later(10));
-    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'budget' });
+    expect(h.mission()).toMatchObject({ state: 'PAUSED', stopReason: 'budget' });
   });
 
   it('stops a failing mission and cancels its live job', async () => {
