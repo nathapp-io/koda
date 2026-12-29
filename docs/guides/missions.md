@@ -11,9 +11,10 @@ koda does when you [switch that on](#let-koda-merge) for the repository.
 
 - **No merge unless you allow it.** By default koda opens the pull request and a person reads and merges it. See
   [let koda merge](#let-koda-merge).
-- **No comments on the pull request.** The findings of a review are in `koda fleet mission show`, not on GitHub.
-- **No web page and no notification**, also not for a merge. You follow a mission with the CLI. On the web are only the
-  approval and the repository's merge switch.
+- **No comments on the pull request.** The findings of a review are on the mission's page and in
+  `koda fleet mission show`, not on GitHub.
+- **No start on the web.** You start a mission with the CLI. Approving, following, steering and answering work on the
+  web.
 - GitLab repositories, two live missions on one repository, and external agents (`acp:` models) are refused.
 
 ## Requirements
@@ -88,6 +89,14 @@ Whoever started the mission must keep that right while it runs.
 
 ## Follow and steer
 
+**On the web**, *Missions* in the project's fleet menu lists the missions, newest first. A mission's page shows why it
+paused or ended, its questions, its terms, its checkpoints with findings and merges, and its phases with a link to each
+job. While the mission is live the page reads it again every 15 seconds. It has the buttons *Pause*, *Resume* and
+*Stop*, and an answer field for each open item, for people who hold the permission. When an approval policy asks
+somebody else first, the button or the field stays blocked and the page links to the request.
+
+**With the CLI:**
+
 ```bash
 koda fleet mission list
 koda fleet mission show <id>        # state, stop reason, spend, phases, checkpoints, open questions, what is unverified
@@ -114,8 +123,10 @@ push is refused, nothing is forced and the phase fails. If that was the phase's 
 your commit; a refused second attempt stops the mission with `phase_failed`.
 
 **Questions.** An agent that needs a decision asks and goes on with other work. `show` lists the open questions with
-their item ids. Only a person can answer, so use a user access token (`KODA_API_KEY=<token>`), not an agent key. The
-next phase that starts gets the answer. A "needs a person" item can be answered the same way.
+their item ids. Only a person can answer: on the mission's page, or in the CLI with a user access token
+(`KODA_API_KEY=<token>`), not an agent key. The next phase that starts gets the answer. A "needs a person" item can be
+answered the same way. An agent can ask an open question again in other words: that is a second item, and it needs an
+answer too.
 
 **Pause** lets the running phase finish and starts no other. A mission also pauses:
 
@@ -127,8 +138,8 @@ next phase that starts gets the answer. A "needs a person" item can be answered 
   a stop rule below also applies (the cap, the last allowed phase, three phases without progress), the mission stops.
 - when a checkpoint fails (reason `checkpoint_failed`). See [when a checkpoint fails](#when-a-checkpoint-fails).
 
-Nothing resumes by itself, and no notification is sent, so look at `list` now and then. A paused mission still holds its
-repository: no other mission can start there until it is resumed and ends, or is stopped.
+Nothing resumes by itself. koda [notifies](#notifications) you of a pause that it made itself. A paused mission still
+holds its repository: no other mission can start there until it is resumed and ends, or is stopped.
 
 **Stop** is for good. It cancels the running job. A push that already arrived stays on the branch, and an open pull
 request stays open.
@@ -136,6 +147,24 @@ request stays open.
 **After a stop** there is no resume. Take the mission's pull request, or open one when no checkpoint has done so, and
 merge what you want to keep. Then start a new mission with a **new name**: it starts from the default branch, with a new
 ledger.
+
+### Notifications
+
+koda notifies the user who started the mission and the person who approved it. Somebody who is both gets one
+notification. It links to the mission's page.
+
+| When | Note |
+|---|---|
+| a phase left new open items | with the text of the items; an item that is already open in the same words is not sent again |
+| the mission paused, stopped or completed | a pause and a stop give the reason |
+| koda merged a pull request | |
+| a clean checkpoint's pull request waits for a person to merge it | with the reason when koda may merge but could not |
+| the spend reached 80% of the cap | once for each mission |
+
+What a person does gives no notification: pause, resume, stop, a rejected start, a cancelled phase job. A start request
+that expired does give one. The notifications belong to the category *Fleet needs you*. Whoever switches that off gets
+none of them, and nobody gets them after losing access to the project. When an agent started the mission, only the
+approver is notified.
 
 ## Checkpoints
 
