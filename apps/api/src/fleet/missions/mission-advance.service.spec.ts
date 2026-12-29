@@ -6,6 +6,7 @@ import { DuplicatePhaseJobError, type FleetJobRecord } from '../jobs/domain/flee
 import type { PhaseJobResult } from '../common/phase-jobs';
 import type { MissionItem, MissionRecord, PhaseRecord } from './domain/mission.domain';
 import { MissionAdvanceService } from './mission-advance.service';
+import type { BranchOutcome } from './mission-branch.service';
 
 const NOW = new Date('2026-12-28T00:00:00Z');
 const later = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
@@ -71,6 +72,11 @@ function harness(start: Partial<MissionRecord> = {}) {
       return true;
     },
     setSpent: async (_id: string, spentUsd: string) => { record = { ...record, spentUsd }; },
+    markBranchReady: vi.fn(async (_id: string, at: Date): Promise<boolean> => {
+      if (record.state !== 'RUNNING' || record.branchReadyAt !== null) return false;
+      record = { ...record, branchReadyAt: at };
+      return true;
+    }),
     setState: async (_id: string, from: string[], to: MissionRecord['state'], stop?: { reason: string; detail?: string | null }) => {
       if (!from.includes(record.state)) return false;
       record = { ...record, state: to, stopReason: stop?.reason ?? null, stopDetail: stop?.detail ?? null };
@@ -114,10 +120,17 @@ function harness(start: Partial<MissionRecord> = {}) {
       try { return await fn(); } finally { inTransaction = false; }
     },
   };
+  const branches = {
+    prepare: vi.fn(async (_mission: MissionRecord): Promise<BranchOutcome> => {
+      if (inTransaction) throw new Error('prepare inside a transaction');
+      return { kind: 'ready' };
+    }),
+  };
   const engine = new MissionAdvanceService(
     repo as never, { findById: async (id: string) => jobs.get(id) ?? null } as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never,
     { advance: async () => 'done' } as never, { record: vi.fn(async () => undefined) } as never,
+    branches as never,
   );
   /** The job of the last phase ends. */
   const end = (over: Partial<FleetJobRecord> = {}) => {
@@ -127,7 +140,7 @@ function harness(start: Partial<MissionRecord> = {}) {
   };
   const advance = (at = NOW) => { clock = at; return engine.advance('m1', at); };
   return {
-    engine, repo, fleetJobs, audit, activity, jobs, phaseJobs, phases, log, dispatched, access, keys, end, advance,
+    engine, repo, branches, fleetJobs, audit, activity, jobs, phaseJobs, phases, log, dispatched, access, keys, end, advance,
     mission: () => record, set: (over: Partial<MissionRecord>) => { record = { ...record, ...over }; },
     items: () => items, setItems: (next: MissionItem[]) => { items = next; },
   };
@@ -572,5 +585,133 @@ describe('MissionAdvanceService', () => {
     await h.engine.cancelOrphanedJob({ id: 'job-x', missionId: 'm1', missionPhaseId: 'ph1-1', projectId: 'p1' }, NOW);
     expect(h.phases[0].jobId).toBe('job-x');
     expect(h.fleetJobs.cancelForMissionStop).toHaveBeenCalledWith('m1', SYSTEM_ACTOR, NOW);
+  });
+});
+
+describe('MissionAdvanceService — the branch before phase 1', () => {
+  it('stores the ready branch with an audit entry before the first phase is claimed', async () => {
+    const h = harness({ branchReadyAt: null });
+    h.branches.prepare.mockImplementationOnce(async () => {
+      expect(h.mission().branchReadyAt).toBeNull();
+      return { kind: 'ready' };
+    });
+
+    await h.advance();
+
+    expect(h.mission().branchReadyAt).toEqual(NOW);
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'system.mission.advance', resourceType: 'mission', resourceId: 'm1', projectId: 'p1',
+      summary: 'mission branch ready',
+    }));
+    expect(h.phases).toHaveLength(1);
+    expect(h.dispatched).toHaveLength(1);
+  });
+
+  it('AC-5: never prepares the branch of a mission that already has a phase', async () => {
+    const h = harness({ branchReadyAt: null });
+    await h.repo.claimPhase('m1', 1, 1);
+    await h.repo.finishPhase('ph1-1', {
+      outcome: 'green', status: 'done', summary: 'built', unverified: [], progressed: true, headSha: null,
+    });
+
+    await h.advance();
+
+    expect(h.branches.prepare).not.toHaveBeenCalled();
+    expect(h.mission().branchReadyAt).toBeNull();
+    expect(h.phases.map((phase) => phase.number)).toEqual([1, 2]);
+
+    // The mission with no phase yet is prepared, so the guard above is the phase and not a pass that never prepares.
+    const fresh = harness({ branchReadyAt: null });
+    await fresh.advance();
+    expect(fresh.branches.prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC-6: never prepares the branch of a mission whose creator lost fleet.mission.create', async () => {
+    const h = harness({ branchReadyAt: null });
+    h.keys.clear();
+
+    await h.advance();
+
+    expect(h.branches.prepare).not.toHaveBeenCalled();
+    expect(h.mission()).toMatchObject({
+      state: 'STOPPED', stopReason: 'creator_lost_access', stopDetail: 'mission creator lost access',
+    });
+    expect(h.phases).toEqual([]);
+    expect(h.dispatched).toEqual([]);
+
+    const kept = harness({ branchReadyAt: null });
+    await kept.advance();
+    expect(kept.branches.prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC-7: a stop while prepare runs leaves the branch unready, claims no phase and writes no branch entry', async () => {
+    const h = harness({ branchReadyAt: null });
+    h.branches.prepare.mockImplementationOnce(async () => {
+      h.set({ state: 'STOPPED', stopReason: 'stopped_by_person' });
+      return { kind: 'ready' };
+    });
+
+    expect(await h.advance()).toBe('done');
+
+    expect(h.branches.prepare).toHaveBeenCalledTimes(1);
+    expect(h.mission().branchReadyAt).toBeNull();
+    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'stopped_by_person' });
+    expect(h.phases).toEqual([]);
+    expect(h.dispatched).toEqual([]);
+    expect(h.audit.record).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'mission branch ready' }));
+  });
+
+  it('AC-8: throws when prepare throws, and claims no phase', async () => {
+    const h = harness({ branchReadyAt: null });
+    h.branches.prepare.mockRejectedValueOnce(new Error('forge is down'));
+
+    await expect(h.advance()).rejects.toThrow('forge is down');
+
+    expect(h.mission().branchReadyAt).toBeNull();
+    expect(h.phases).toEqual([]);
+    expect(h.dispatched).toEqual([]);
+    expect(h.audit.record).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'mission branch ready' }));
+  });
+
+  it('AC-9: answers done, with no branch audit entry and no phase, when markBranchReady changes nothing', async () => {
+    const h = harness({ branchReadyAt: null });
+    h.repo.markBranchReady.mockResolvedValueOnce(false);
+
+    expect(await h.advance()).toBe('done');
+
+    expect(h.branches.prepare).toHaveBeenCalledTimes(1);
+    expect(h.repo.markBranchReady).toHaveBeenCalledWith('m1', NOW);
+    expect(h.audit.record).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'mission branch ready' }));
+    expect(h.phases).toEqual([]);
+    expect(h.dispatched).toEqual([]);
+  });
+
+  it('stops the mission with branch_exists when prepare answers taken', async () => {
+    const h = harness({ branchReadyAt: null });
+    h.branches.prepare.mockResolvedValueOnce({ kind: 'taken' });
+
+    expect(await h.advance()).toBe('done');
+
+    expect(h.mission()).toMatchObject({ state: 'STOPPED', stopReason: 'branch_exists' });
+    expect(h.mission().branchReadyAt).toBeNull();
+    expect(h.phases).toEqual([]);
+    expect(h.dispatched).toEqual([]);
+  });
+
+  it('prepares the branch only once, and not again after it is ready', async () => {
+    const h = harness({ branchReadyAt: null });
+    await h.advance();
+    expect(h.branches.prepare).toHaveBeenCalledTimes(1);
+
+    h.end();
+    await h.advance(later(10));
+
+    expect(h.branches.prepare).toHaveBeenCalledTimes(1);
+
+    // A mission whose branch is already ready goes straight to its first phase.
+    const ready = harness({ branchReadyAt: NOW });
+    await ready.advance();
+    expect(ready.branches.prepare).not.toHaveBeenCalled();
+    expect(ready.phases.map((phase) => phase.number)).toEqual([1]);
   });
 });

@@ -69,6 +69,11 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
     finishPhase: async () => false,
     sumCost: async () => record.spentUsd,
     setSpent: async (_id: string, spentUsd: string) => { record = { ...record, spentUsd }; },
+    markBranchReady: vi.fn(async (_id: string, at: Date): Promise<boolean> => {
+      if (record.state !== 'RUNNING' || record.branchReadyAt !== null) return false;
+      record = { ...record, branchReadyAt: at };
+      return true;
+    }),
     setState: vi.fn(async (
       _id: string, from: string[], to: MissionRecord['state'], stop?: { reason: string | null; detail?: string | null },
     ) => {
@@ -121,6 +126,7 @@ function harness(start: Partial<MissionRecord> = {}, checkpoint: Partial<Checkpo
     repo as never, jobRows as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never, checkpointer,
     { record: vi.fn(async () => undefined) } as never,
+    { prepare: vi.fn(async () => ({ kind: 'ready' as const })) } as never,
   );
   const ticker = new MissionTicker(repo as never, engine as never, { sweepEnabled: true, missionTickMs: 5000 });
 

@@ -19,6 +19,7 @@ import {
 } from './domain/mission.domain';
 import { nextStep } from './mission-rules';
 import { budgetRefusal } from './budget-refusal';
+import { MissionBranchService } from './mission-branch.service';
 import { MissionCheckpointService } from './mission-checkpoint.service';
 import { MissionNotices } from './mission-notices';
 import { phaseEnding } from './phase-ending';
@@ -88,11 +89,13 @@ export class MissionAdvanceService {
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly checkpoints: MissionCheckpointService,
     private readonly notices: MissionNotices,
+    private readonly branches: MissionBranchService,
   ) {}
 
   async advance(missionId: string, now: Date): Promise<AdvanceOutcome> {
     if (!(await this.txManager.run(() => this.lockRefreshed(missionId)))) return 'done';
-    const open = (await this.missions.phases(missionId)).at(-1);
+    const phases = await this.missions.phases(missionId);
+    const open = phases.at(-1);
     if (open && open.outcome === null) {
       const jobId = open.jobId ?? await this.missions.phaseJobId(open.id);
       if (jobId === null) return this.recoverClaim(missionId, open, now);
@@ -108,11 +111,49 @@ export class MissionAdvanceService {
       if (!mission || mission.state !== 'RUNNING') return 'done';
       return this.checkpoints.advance(mission, openCheckpoint, now);
     }
+    // The branch is prepared once, before phase 1: a mission that was at work before the upgrade goes on as it is.
+    const prepared = await this.prepareBranch(missionId, phases.length === 0, now);
+    if (prepared !== null) return prepared;
     const claimed = await this.claimNext(missionId);
     if (!claimed) return 'done';
     if (claimed.kind === 'checkpoint') return this.checkpoints.advance(claimed.mission, claimed.checkpoint, now);
     await this.dispatch(claimed.mission, claimed.phase, now);
     return 'done';
+  }
+
+  /**
+   * The mission's branch, made ready once before its first phase (spec: "The mission's branch"). The forge asks
+   * outside any lock; what it answers is stored under the lock, and only while the mission is still RUNNING. A
+   * branch somebody else made in the meantime stops the mission instead: its work would land on theirs. Answers the
+   * outcome of this pass, or null when the pass goes on to claim the next step.
+   */
+  private async prepareBranch(missionId: string, firstPhase: boolean, now: Date): Promise<AdvanceOutcome | null> {
+    if (!firstPhase) return null;
+    const mission = await this.missions.findById(missionId);
+    if (!mission || mission.state !== 'RUNNING' || mission.branchReadyAt !== null) return null;
+    if (!(await this.creatorMayRun(mission))) {
+      await this.txManager.run(async () => {
+        const current = await this.missions.lockById(missionId);
+        if (current?.state === 'RUNNING') await this.end(current, 'STOPPED', CREATOR_LOST);
+      });
+      return 'done';
+    }
+    const outcome = await this.branches.prepare(mission);
+    return this.txManager.run(async (): Promise<AdvanceOutcome | null> => {
+      const current = await this.missions.lockById(missionId);
+      if (!current || current.state !== 'RUNNING') return 'done';
+      if (outcome.kind === 'taken') {
+        await this.end(current, 'STOPPED', { reason: 'branch_exists' });
+        return 'done';
+      }
+      // Another pass was faster or the mission left RUNNING: this pass writes nothing and claims nothing.
+      if (!(await this.missions.markBranchReady(missionId, now))) return 'done';
+      await this.audit.record({
+        key: 'system.mission.advance', resourceType: 'mission', resourceId: missionId, projectId: current.projectId,
+        summary: 'mission branch ready',
+      });
+      return null;
+    });
   }
 
   async stopFailedMission(missionId: string, detail: string, now: Date): Promise<boolean> {

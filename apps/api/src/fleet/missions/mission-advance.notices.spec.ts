@@ -71,6 +71,11 @@ function harness(start: Partial<MissionRecord> = {}) {
       return true;
     },
     setSpent: async (_id: string, spentUsd: string) => { record = { ...record, spentUsd }; },
+    markBranchReady: vi.fn(async (_id: string, at: Date): Promise<boolean> => {
+      if (record.state !== 'RUNNING' || record.branchReadyAt !== null) return false;
+      record = { ...record, branchReadyAt: at };
+      return true;
+    }),
     setState: async (_id: string, from: string[], to: MissionRecord['state'], stop?: { reason: string | null; detail?: string | null }) => {
       if (!from.includes(record.state)) return false;
       record = { ...record, state: to, stopReason: stop?.reason ?? null, stopDetail: stop?.detail ?? null };
@@ -122,6 +127,7 @@ function harness(start: Partial<MissionRecord> = {}) {
     repo as never, { findById: async (id: string) => jobs.get(id) ?? null } as never, fleetJobs as never,
     { effectiveKeys: async () => keys } as never, audit as never, activity as never, tx as never,
     { advance: async () => 'done' } as never, notices,
+    { prepare: vi.fn(async () => ({ kind: 'ready' as const })) } as never,
   );
   const tickerRepo = {
     listAdvanceable: async () => [record],
