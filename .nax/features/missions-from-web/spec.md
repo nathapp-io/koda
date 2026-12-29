@@ -191,7 +191,7 @@ Applies to: US-001, US-003, US-004, US-006, US-007.
 
 ### Integration
 
-Applies to: background.
+Applies to: US-002, US-003, US-004.
 
 Symbols this feature changes, besides `GitHubAppClient` above:
 
