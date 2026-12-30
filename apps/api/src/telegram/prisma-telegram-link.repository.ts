@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nathapp/nestjs-prisma';
-import { PrismaClient, TelegramLink as TelegramLinkModel } from '../generated/prisma/client';
+import { Prisma, PrismaClient, TelegramLink as TelegramLinkModel } from '../generated/prisma/client';
 import {
   ITelegramLinkRepository,
   TelegramCodeInput,
@@ -81,27 +81,29 @@ export class PrismaTelegramLinkRepository implements ITelegramLinkRepository {
     return deleted.count === 1 ? { userId: row.userId, timezone: row.timezone } : null;
   }
 
+  /**
+   * One statement, so the `digestEnabled` of the row this writes is read by the same statement that
+   * writes: a settings change that turns the digest off while a connect is in flight cannot leave a
+   * `digestNextAt` behind, and one that turns it on cannot have its next time cleared.
+   */
   async connect(input: TelegramConnectInput): Promise<void> {
-    // Which `digestNextAt` an existing link takes depends on its own switch, so the read comes first:
-    // a link whose digest is on moves to the new time, one whose digest is off holds null.
-    const existing = await this.prisma.client.telegramLink.findUnique({
-      where: { userId: input.userId },
-      select: { digestEnabled: true },
-    });
-    const chat = {
-      chatId: input.chatId,
-      chatName: input.chatName,
-      timezone: input.timezone,
-      linkedAt: input.now,
-      blockedAt: null,
-    };
-    await this.prisma.client.telegramLink.upsert({
-      where: { userId: input.userId },
-      // A new link takes the column defaults: minimalText false, digestEnabled true, digestTime '08:00'.
-      create: { userId: input.userId, ...chat, digestNextAt: input.digestNextAt },
-      // An existing link keeps its settings; only the chat, the zone and the cleared block move.
-      update: { ...chat, digestNextAt: existing?.digestEnabled === false ? null : input.digestNextAt },
-    });
+    // `timestamp(3)` columns take the ISO form cast as text: the offset is not applied, so the stored
+    // value is the UTC instant whatever time zone the process runs in.
+    const linkedAt = input.now.toISOString();
+    const digestNextAt = input.digestNextAt.toISOString();
+    await this.prisma.client.$executeRaw(Prisma.sql`
+      INSERT INTO "TelegramLink" ("userId", "chatId", "chatName", "linkedAt", "blockedAt", "timezone", "digestNextAt")
+      VALUES (
+        ${input.userId}, ${input.chatId}, ${input.chatName}, CAST(${linkedAt} AS timestamp(3)),
+        NULL, ${input.timezone}, CAST(${digestNextAt} AS timestamp(3))
+      )
+      ON CONFLICT ("userId") DO UPDATE SET
+        "chatId" = EXCLUDED."chatId",
+        "chatName" = EXCLUDED."chatName",
+        "linkedAt" = EXCLUDED."linkedAt",
+        "blockedAt" = NULL,
+        "timezone" = EXCLUDED."timezone",
+        "digestNextAt" = CASE WHEN "TelegramLink"."digestEnabled" THEN EXCLUDED."digestNextAt" ELSE NULL END`);
   }
 
   async disconnect(userId: string): Promise<boolean> {

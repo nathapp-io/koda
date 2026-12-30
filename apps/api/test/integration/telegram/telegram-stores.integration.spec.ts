@@ -20,6 +20,7 @@ import {
 import { asTestActor, expectGuardActive, fixtureDb } from '../../helpers/action-context';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
+import { createTestPrismaClient } from '../../helpers/test-prisma';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -61,6 +62,17 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
     const notificationId = await makeNotification(userId);
     await deliveries.queueNotifications([{ notificationId, userId, dueAt }]);
     return notificationId;
+  };
+
+  /** Polls until a backend is waiting on a lock; fails loudly instead of hanging. */
+  const waitForWaitingBackend = async (client: PrismaClient, what: string): Promise<void> => {
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      const rows = await client.$queryRaw<Array<{ waiting: number }>>`
+        SELECT count(*)::int AS "waiting" FROM pg_locks WHERE NOT granted`;
+      if ((rows[0]?.waiting ?? 0) > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(`timed out waiting for ${what}`);
   };
 
   beforeAll(async () => {
@@ -227,6 +239,61 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
         digestEnabled: true,
         digestTime: '08:00',
         digestNextAt: min(180),
+      }),
+    );
+  });
+
+  it('connect keeps digestNextAt null when a concurrent change turns the digest off', async () => {
+    const userId = await makeUser();
+    await links.connect({
+      userId,
+      chatId: '1',
+      chatName: 'old chat',
+      timezone: 'UTC',
+      digestNextAt: min(60),
+      now: min(-10),
+    });
+
+    // The settings write that turns the digest off, held open across the connect below: while it is
+    // uncommitted, the switch still reads as on to anyone who reads it before writing.
+    const settingsDb = createTestPrismaClient();
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let lockTaken = (): void => {};
+    const locked = new Promise<void>((resolve) => { lockTaken = resolve; });
+    const settings = settingsDb.$transaction(async (tx) => {
+      await tx.$executeRaw`UPDATE "TelegramLink" SET "digestEnabled" = false, "digestNextAt" = NULL WHERE "userId" = ${userId}`;
+      lockTaken();
+      await held;
+    });
+    try {
+      await locked;
+      const connecting = links.connect({
+        userId,
+        chatId: '2',
+        chatName: '@new',
+        timezone: 'Asia/Tokyo',
+        digestNextAt: min(180),
+        now: T0,
+      });
+      // The settings transaction holds the row, so `connect` reaches its write and waits on it.
+      await waitForWaitingBackend(settingsDb, 'the blocked connect');
+      release();
+      await Promise.all([connecting, settings]);
+    } finally {
+      release();
+      await settingsDb.$disconnect();
+    }
+
+    expect(await db.telegramLink.findUnique({ where: { userId } })).toEqual(
+      expect.objectContaining({
+        chatId: '2',
+        chatName: '@new',
+        timezone: 'Asia/Tokyo',
+        linkedAt: T0,
+        blockedAt: null,
+        digestEnabled: false,
+        digestNextAt: null,
       }),
     );
   });
