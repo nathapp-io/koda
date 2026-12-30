@@ -12,7 +12,7 @@ import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types'
 import { OPERATOR_CHECK_IDS, type IOperatorRepository, type OperatorCheckRecord } from './domain/operator.domain';
 import { OperatorTicker } from './operator.ticker';
 
-/** Long after the boot grace of every harness: `bootedAtMs` is the wall clock. */
+/** Run time, five minutes after the frozen harness boot time. */
 const NOW = new Date('2027-03-01T12:00:00Z');
 
 const item = (kind: AttentionKind, key: string, over: Partial<AttentionItem> = {}): AttentionItem => ({
@@ -62,7 +62,7 @@ function harness(over: {
     getClient: () => undefined,
     isInTransaction: () => false,
   };
-  // Captured first: the process start the grace is measured from is a moment after this.
+  // The frozen clock keeps this equal to the ticker's boot time.
   const start = Date.now();
   const config = testFleetConfig({
     sweepEnabled: over.sweepEnabled ?? false,
@@ -79,6 +79,12 @@ function harness(over: {
 }
 
 describe('OperatorTicker', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // Freeze before constructing any ticker so NOW stays past grace on any host date.
+    vi.setSystemTime(new Date(NOW.getTime() - 5 * 60_000));
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -233,8 +239,6 @@ describe('OperatorTicker', () => {
   });
 
   it('AC-13: with sweeps on, the timer asks the dashboard once after 60 seconds', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
     const h = harness({ sweepEnabled: true, runnerOfflineSec: 30 });
 
     h.ticker.onModuleInit();
@@ -251,8 +255,6 @@ describe('OperatorTicker', () => {
   });
 
   it('AC-14: with sweeps off, no timer arms and the dashboard is never asked', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
     const h = harness({ sweepEnabled: false, runnerOfflineSec: 30 });
 
     h.ticker.onModuleInit();
