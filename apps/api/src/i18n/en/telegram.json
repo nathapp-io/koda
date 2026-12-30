@@ -1,0 +1,8 @@
+{
+  "404": "No Telegram chat is connected",
+  "409": "Telegram is not set up on this server",
+  "503": "Telegram cannot be reached right now, try again later",
+  "40003": "Telegram settings are available to signed-in users only",
+  "digestTime": "The digest time must be HH:MM on a 24-hour clock",
+  "timezone": { "-2": "Unknown time zone: {reason}" }
+}

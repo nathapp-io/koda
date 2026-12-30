@@ -88,12 +88,16 @@ export default defineConfig({
     globalSetup: ['./test/vitest-global-setup.ts'],
     // Several pure specs pay a one-off cost far above their own assertions: bcrypt at the register cost
     // (12) in the register/invite/admin specs, the first ts-morph parse of the TypeScript compiler in
-    // code-intel, and `git worktree add` in the CI change-filter specs. Vitest's 5 s default is measured
-    // while every worker of this suite runs in parallel, so on a loaded machine (or in CI next to another
-    // job) those first calls intermittently exceed it and fail as "Test timed out in 5000ms" although the
-    // spec passes on its own. A per-file timeout would have to be repeated per spec and still not cover a
-    // busy machine; this is the suite-wide floor. DB-mode specs keep their own explicit timeouts.
-    testTimeout: 30_000,
+    // code-intel, `git worktree add` in the CI change-filter specs, and the mock-comment stress cases
+    // that page through 45 comments with 31 large bodies each while every worker of this suite runs in
+    // parallel. On a loaded machine (or in CI next to another job) those calls exceed a tight floor and
+    // fail as "Test timed out" although the spec passes on its own. A per-file timeout would have to be
+    // repeated per spec and still not cover a busy machine; this is the suite-wide floor (the mock-comment
+    // cases need well past 30 s on a busy host). DB-mode specs keep their own explicit timeouts.
+    testTimeout: 120_000,
+    // Nest module-compilation hooks (`beforeEach` booting a whole module graph) have the same parallel-load
+    // cost and Vitest's 10 s hook default is measured while every worker runs at once.
+    hookTimeout: 60_000,
     // DB-backed runs share one Postgres schema, so they stay serial.
     fileParallelism: !DB_MODE,
     ...(DB_MODE && { projects: dbProjects() }),

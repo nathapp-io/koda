@@ -48,6 +48,10 @@ model User {
   twoFactorChallenges             TwoFactorChallenge[]
   passkeys                        Passkey[]
   passkeyChallenges               PasskeyChallenge[]
+  telegramLink                    TelegramLink?
+  telegramLinkCode                TelegramLinkCode?
+  telegramBlockObligation         TelegramBlockObligation?
+  telegramDeliveries              TelegramDelivery[]
 }
 
 // account-2fa US-001: one TOTP enrollment per user. `enabledAt` null is a pending setup;
@@ -607,6 +611,8 @@ model Notification {
 
   emailSchedule EmailSchedule?
 
+  telegramDelivery TelegramDelivery?
+
   @@unique([userId, sourceType, sourceId, kind])
   @@index([sourceType, sourceId])
   @@index([userId, readAt, createdAt])
@@ -637,6 +643,76 @@ model EmailSchedule {
   notification Notification? @relation(fields: [notificationId], references: [id], onDelete: Cascade)
 
   @@index([status, dueAt])
+}
+
+/// operator-telegram US-002: the one chat koda writes to for a user. `blockedAt` means Telegram refused
+/// the chat; the link stays so the settings survive, but nothing is sent until the user connects again.
+/// `digestNextAt` is the drain the digest ticker reads; null while the digest is off.
+model TelegramLink {
+  userId        String    @id
+  chatId        String
+  chatName      String
+  linkedAt      DateTime
+  blockedAt     DateTime?
+  minimalText   Boolean   @default(false)
+  digestEnabled Boolean   @default(true)
+  digestTime    String    @default("08:00")
+  timezone      String
+  digestNextAt  DateTime?
+  digestLastAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([digestNextAt])
+}
+
+/// operator-telegram US-007: a chat Telegram refused whose link could not be blocked yet. The
+/// dispatcher writes it when the block write fails, so a restart does not forget the refusal, and
+/// clears it once the block lands. `linkedAt` is the connection version that was refused: a later
+/// connection of the same chat, even the same chat id, is a new one and is not blocked by it.
+model TelegramBlockObligation {
+  userId    String   @id
+  chatId    String
+  linkedAt  DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// operator-telegram US-002: a connect code waiting for the chat to send it. A user has one at most
+/// (`userId` is the key), so a new code replaces the earlier one. Only the SHA-256 of the code is kept.
+model TelegramLinkCode {
+  userId    String   @id
+  codeHash  String   @unique
+  timezone  String
+  expiresAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// operator-telegram US-002: one queued Telegram message, either for a notification or for a digest.
+/// Claimed with one UPDATE ... FOR UPDATE SKIP LOCKED statement, like `EmailSchedule`.
+model TelegramDelivery {
+  id             String    @id @default(cuid())
+  userId         String
+  kind           String // NOTIFICATION | DIGEST
+  notificationId String?   @unique
+  periodStart    DateTime?
+  periodEnd      DateTime?
+  status         String    @default("PENDING") // PENDING | SENDING | SENT | SKIPPED | FAILED
+  skipReason     String?
+  attempts       Int       @default(0)
+  dueAt          DateTime
+  lockedUntil    DateTime?
+  lastError      String?
+  sentAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notification Notification? @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([status, dueAt])
+  @@index([userId, kind, createdAt])
 }
 
 /// Fleet S4a §1: who follows a ticket. Unwatch is a sticky `muted` flag; auto-watch never un-mutes.

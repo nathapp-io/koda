@@ -1,0 +1,8 @@
+{
+  "404": "尚未连接 Telegram 聊天",
+  "409": "此服务器未设置 Telegram",
+  "503": "暂时无法连接 Telegram，请稍后重试",
+  "40003": "只有已登录用户可以使用 Telegram 设置",
+  "digestTime": "摘要时间必须为 24 小时制的 HH:MM",
+  "timezone": { "-2": "未知的时区：{reason}" }
+}

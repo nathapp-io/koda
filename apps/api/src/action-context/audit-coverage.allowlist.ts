@@ -31,6 +31,10 @@ export const UNAUDITED_SURFACES: ReadonlyMap<string, string> = new Map<string, s
     'An email claimed, sent, skipped, failed or backed off, and abandoned invite sends closed.',
   ],
   [
+    'writer:TelegramDispatcher',
+    'A queued Telegram message claimed, sent, skipped, failed, backed off or deferred by a rate limit.',
+  ],
+  [
     'system:knowledge',
     'A knowledge index pass: claims, leases and per-file rows of a derived index; a successful ' +
       'pass also records `system.knowledge.index`.',

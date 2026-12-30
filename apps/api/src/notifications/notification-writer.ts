@@ -10,6 +10,7 @@ import { NotificationEmailRecipients } from '../email/notification-email-recipie
 import { NotificationEligibility } from './notification-eligibility';
 import { NotificationPreferencesService } from './notification-preferences.service';
 import { NotificationsRepository } from './notifications.repository';
+import { TelegramDeliveryService } from '../telegram/telegram-delivery.service';
 import type {
   NotificationCategory, NotificationDraft, NotificationInserted,
 } from './notification.types';
@@ -24,6 +25,10 @@ const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
  * S4b US-002: when email is configured, one `EmailSchedule` row per email-opted-in inserted notification
  * is scheduled inside the same transaction, so a scheduling failure rolls the insert back and the outbox
  * retry redoes both. The live publishes run only after that transaction commits.
+ *
+ * operator-telegram US-006: in the same transaction, after the email rows, one `TelegramDelivery` row is
+ * queued per inserted notification whose user has a chat and the category on for Telegram, due at the
+ * notification's `createdAt`. A queueing failure rolls the insert back too, as an email failure does.
  */
 @Injectable()
 export class NotificationWriter {
@@ -36,6 +41,7 @@ export class NotificationWriter {
     private readonly schedule: EmailScheduleService,
     private readonly recipients: NotificationEmailRecipients,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+    private readonly telegram: TelegramDeliveryService,
   ) {}
 
   async deliver(drafts: readonly NotificationDraft[]): Promise<number> {
@@ -45,6 +51,7 @@ export class NotificationWriter {
     const inserted = await this.txManager.run(async () => {
       const rows = await this.repo.insertMany(allowed);
       if (this.email.configured) await this.scheduleEmails(rows);
+      await this.queueTelegram(rows);
       return rows;
     });
     const at = new Date().toISOString();
@@ -91,6 +98,29 @@ export class NotificationWriter {
     const config = this.email.config();
     const seconds = kind === APPROVAL_REQUESTED_KIND ? config.approvalDelaySec : config.delaySec;
     return seconds * 1000;
+  }
+
+  /**
+   * operator-telegram US-006: one queued message per inserted notification whose user has a chat and the
+   * category on for Telegram. `dueAt` is the notification's `createdAt`: there is no delay, unlike email.
+   * The service is the no-op without a configured bot token, so nothing is queued while Telegram is off.
+   */
+  private async queueTelegram(rows: readonly NotificationInserted[]): Promise<void> {
+    if (rows.length === 0) return;
+    const categories = unique(rows.map((r) => r.category));
+    const allowedByCategory = new Map<NotificationCategory, ReadonlySet<string>>(await Promise.all(
+      categories.map(async (category) => {
+        const userIds = unique(rows.filter((r) => r.category === category).map((r) => r.userId));
+        return [category, await this.preferences.telegramAllowedUserIds(userIds, category)] as const;
+      }),
+    ));
+    const allowed = rows.filter((r) => allowedByCategory.get(r.category)?.has(r.userId));
+    if (allowed.length === 0) return;
+    await this.telegram.queueNotifications(allowed.map((r) => ({
+      notificationId: r.id,
+      userId: r.userId,
+      dueAt: r.createdAt,
+    })));
   }
 }
 

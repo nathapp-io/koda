@@ -1119,7 +1119,7 @@
             "bearer": []
           }
         ],
-        "summary": "My in-app and email notification categories",
+        "summary": "My in-app, email and Telegram notification categories",
         "tags": [
           "notifications"
         ]
@@ -1157,7 +1157,7 @@
             "bearer": []
           }
         ],
-        "summary": "Switch my notification categories and email on or off",
+        "summary": "Switch my notification categories, email and Telegram on or off",
         "tags": [
           "notifications"
         ]
@@ -7953,6 +7953,150 @@
         "summary": "Retry a dead outbox event",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/me/telegram": {
+      "get": {
+        "operationId": "TelegramSettingsController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Agents and runners have no Telegram settings"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My Telegram chat and a waiting connect code (users only)",
+        "tags": [
+          "telegram"
+        ]
+      },
+      "patch": {
+        "operationId": "TelegramSettingsController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTelegramSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramSettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown time zone, malformed digest time or body"
+          },
+          "403": {
+            "description": "Agents and runners have no Telegram settings"
+          },
+          "404": {
+            "description": "No Telegram chat is connected"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change my Telegram chat settings and digest time",
+        "tags": [
+          "telegram"
+        ]
+      },
+      "delete": {
+        "operationId": "TelegramSettingsController_disconnect",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Disconnected, also when nothing was connected"
+          },
+          "403": {
+            "description": "Agents and runners have no Telegram settings"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Disconnect my Telegram chat and forget a waiting code (idempotent)",
+        "tags": [
+          "telegram"
+        ]
+      }
+    },
+    "/api/me/telegram/link": {
+      "post": {
+        "operationId": "TelegramSettingsController_startLink",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramLinkRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkStartDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown time zone or malformed body"
+          },
+          "403": {
+            "description": "Agents and runners have no Telegram settings"
+          },
+          "409": {
+            "description": "This server has no Telegram bot token"
+          },
+          "503": {
+            "description": "Telegram cannot be reached; no code was stored"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start connecting a Telegram chat: one fresh code, shown once",
+        "tags": [
+          "telegram"
         ]
       }
     },
@@ -26472,12 +26616,16 @@
           },
           "email": {
             "type": "boolean"
+          },
+          "telegram": {
+            "type": "boolean"
           }
         },
         "required": [
           "category",
           "inApp",
-          "email"
+          "email",
+          "telegram"
         ]
       },
       "NotificationPreferencesViewDto": {
@@ -26487,6 +26635,9 @@
             "type": "boolean"
           },
           "emailEnabled": {
+            "type": "boolean"
+          },
+          "telegramConnected": {
             "type": "boolean"
           },
           "items": {
@@ -26499,6 +26650,7 @@
         "required": [
           "emailAvailable",
           "emailEnabled",
+          "telegramConnected",
           "items"
         ]
       },
@@ -26519,6 +26671,9 @@
             "type": "boolean"
           },
           "email": {
+            "type": "boolean"
+          },
+          "telegram": {
             "type": "boolean"
           }
         },
@@ -29065,6 +29220,142 @@
           "success",
           "message"
         ]
+      },
+      "TelegramLinkSettingsDto": {
+        "type": "object",
+        "properties": {
+          "chatName": {
+            "type": "string",
+            "example": "@ann"
+          },
+          "linkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "blocked": {
+            "type": "boolean",
+            "description": "Telegram refuses messages to this chat until it is connected again"
+          },
+          "minimalText": {
+            "type": "boolean",
+            "description": "Send only the title and the link"
+          },
+          "digestEnabled": {
+            "type": "boolean"
+          },
+          "digestTime": {
+            "type": "string",
+            "example": "08:00",
+            "description": "HH:MM on a 24-hour clock"
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Asia/Singapore"
+          },
+          "digestNextAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "chatName",
+          "linkedAt",
+          "blocked",
+          "minimalText",
+          "digestEnabled",
+          "digestTime",
+          "timezone",
+          "digestNextAt"
+        ]
+      },
+      "TelegramSettingsDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether this koda has a bot token"
+          },
+          "pendingUntil": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "link": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TelegramLinkSettingsDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "pendingUntil",
+          "link"
+        ]
+      },
+      "TelegramLinkRequestDto": {
+        "type": "object",
+        "properties": {
+          "timezone": {
+            "type": "string",
+            "example": "Asia/Singapore",
+            "description": "IANA zone the digest is sent in"
+          }
+        },
+        "required": [
+          "timezone"
+        ]
+      },
+      "TelegramLinkStartDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "example": "https://t.me/koda_bot?start=...",
+            "description": "Shown in this answer only"
+          },
+          "command": {
+            "type": "string",
+            "example": "/start ...",
+            "description": "Shown in this answer only"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url",
+          "command",
+          "expiresAt"
+        ]
+      },
+      "UpdateTelegramSettingsDto": {
+        "type": "object",
+        "properties": {
+          "minimalText": {
+            "type": "boolean",
+            "description": "Send only the title and the link"
+          },
+          "digestEnabled": {
+            "type": "boolean",
+            "description": "Send the daily digest"
+          },
+          "digestTime": {
+            "type": "string",
+            "example": "07:30",
+            "description": "HH:MM on a 24-hour clock"
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Asia/Singapore",
+            "description": "IANA zone the digest is sent in"
+          }
+        }
       },
       "CreateRulingDto": {
         "type": "object",

@@ -81,6 +81,9 @@ const envSchema = Joi.object({
   SMTP_URL: Joi.string().allow('').optional(),
   EMAIL_FROM: Joi.string().allow('').optional(),
   WEB_PUBLIC_URL: Joi.string().uri({ scheme: ['http', 'https'] }).allow('').optional(),
+  // operator-telegram US-001: blank means "Telegram off". The token's format is checked in
+  // telegram.config.ts, not here: a failed Joi pattern prints the value, and this value is a credential.
+  TELEGRAM_BOT_TOKEN: Joi.string().allow('').optional(),
   EMAIL_DELAY_SEC: Joi.number().integer().min(0).optional(),
   EMAIL_APPROVAL_DELAY_SEC: Joi.number().integer().min(0).optional(),
   EMAIL_MAX_ATTEMPTS: Joi.number().integer().min(1).optional(),

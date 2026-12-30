@@ -7,15 +7,20 @@ import type { NotificationCategory, NotificationPreferenceDto } from '~/lib/noti
 
 const page = webFile('pages', 'settings', 'notifications.vue')
 const ALL: NotificationPreferenceDto[] = [
-  { category: 'ASSIGNED', inApp: true, email: true }, { category: 'MENTIONED', inApp: true, email: false }, { category: 'WATCHED_ACTIVITY', inApp: false, email: true },
-  { category: 'FLEET_NEEDS_YOU', inApp: true, email: true }, { category: 'FLEET_HEALTH', inApp: true, email: false },
+  { category: 'ASSIGNED', inApp: true, email: true, telegram: false },
+  { category: 'MENTIONED', inApp: true, email: false, telegram: false },
+  { category: 'WATCHED_ACTIVITY', inApp: false, email: true, telegram: false },
+  { category: 'FLEET_NEEDS_YOU', inApp: true, email: true, telegram: true },
+  { category: 'FLEET_HEALTH', inApp: true, email: false, telegram: true },
 ]
 
 function mountPage(setInApp: jest.Mock, load: jest.Mock = jest.fn(async () => undefined), options: { emailAvailable?: boolean; emailEnabled?: boolean; setEmail?: jest.Mock; setEmailEnabled?: jest.Mock; supported?: boolean; enabled?: boolean; permissionDenied?: boolean } = {}) {
-  const view = ref({ emailAvailable: options.emailAvailable ?? true, emailEnabled: options.emailEnabled ?? true, items: [] as NotificationPreferenceDto[] })
+  const view = ref({ emailAvailable: options.emailAvailable ?? true, emailEnabled: options.emailEnabled ?? true, telegramConnected: false, items: [] as NotificationPreferenceDto[] })
   const fake = {
     view, pending: ref(false), setInApp,
     setEmail: options.setEmail ?? jest.fn(async (_category: NotificationCategory, _email: boolean) => undefined),
+    // US-012: the third box of a row. This page spec has no connected chat, so the boxes are disabled.
+    setTelegram: jest.fn(async (_category: NotificationCategory, _telegram: boolean) => undefined),
     setEmailEnabled: options.setEmailEnabled ?? jest.fn(async (_enabled: boolean) => undefined),
     load: jest.fn(async () => { await load(); view.value.items = ALL }),
   }

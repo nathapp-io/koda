@@ -45,6 +45,7 @@ import { SkillsService } from '../../../src/skills/skills.service';
 import { seedThreadJob } from '../../helpers/thread-fixtures';
 import { FleetHttpWorld, seedFleetHttpAgent, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
+import { createMemberWithToken } from '../../helpers/user-fixtures';
 import { bootSecretStoreApp, type SecretStoreApp } from '../../helpers/secret-store-fixture';
 import { buildThreadInstructions, renderBriefBlock } from '../../../src/fleet/threads/thread-instructions';
 import type { ThreadSkillSource } from '../../../src/skills/skill-catalog.domain';
@@ -8966,5 +8967,127 @@ describeIntegration('GLOBAL and PROJECT secret endpoints', () => {
     refusal(await request(server()).patch(`${PROJECT}/missing`).set(root())
       .send({ disabled: true, ...proof }).expect(404), 'fleet.secrets.notFound.404');
     refusal(await request(server()).delete(`${PROJECT}/missing`).set(root()).send(proof).expect(404), 'fleet.secrets.notFound.404');
+  });
+});
+
+/**
+ * operator-telegram: the user's Telegram settings routes over the real HTTP stack — `GET`, `PATCH` and
+ * `DELETE /api/me/telegram` (US-003, US-008) and `POST /api/me/telegram/link` (US-003). The run has no
+ * bot token, so the only answer the link route can give is its 409, as the spec allows.
+ */
+describeIntegration('operator-telegram Telegram settings endpoints', () => {
+  let app: NathApplication;
+  let db: PrismaClient;
+  const KEY = 'TELEGRAM_BOT_TOKEN';
+  let previousKey: string | undefined;
+  const SETTINGS = '/api/me/telegram';
+  const LINK = '/api/me/telegram/link';
+  const server = () => app.getHttpServer();
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+  /** A fresh member of its own for one case, through the real login route. */
+  const member = async (tag: string) =>
+    createMemberWithToken(server(), db, { email: `${tag}@telegram-endpoint.test`, name: tag });
+
+  /** The chat an earlier connect left on the account. */
+  const connect = (userId: string) => db.telegramLink.create({
+    data: {
+      userId,
+      chatId: '4242',
+      chatName: '@ann',
+      timezone: 'Asia/Singapore',
+      linkedAt: new Date('2027-03-01T10:00:00Z'),
+      digestNextAt: new Date('2027-03-02T00:00:00Z'),
+    },
+  });
+
+  beforeAll(async () => {
+    previousKey = process.env[KEY];
+    delete process.env[KEY];
+    await resetDb();
+    app = await bootHttpApp({ registrationEnabled: false });
+    db = fixtureDb(app);
+  }, 90_000);
+
+  afterAll(async () => {
+    try {
+      await app?.close();
+    } finally {
+      if (previousKey === undefined) delete process.env[KEY];
+      else process.env[KEY] = previousKey;
+    }
+  });
+
+  beforeEach(() => { resetThrottle(app); });
+
+  it('GET /api/me/telegram answers the settings of a signed-in user (happy path)', async () => {
+    const ann = await member('get-ok');
+
+    const settings = body<{ available: boolean; pendingUntil: string | null; link: unknown }>(
+      await request(server()).get(SETTINGS).set(auth(ann.token)).expect(200));
+
+    expect(settings).toEqual({ available: false, pendingUntil: null, link: null });
+  });
+
+  it('GET /api/me/telegram refuses a caller without a session (error case)', async () => {
+    const res = await request(server()).get(SETTINGS).expect(401);
+
+    expect(res.body.ret).not.toBe(0);
+  });
+
+  it('PATCH /api/me/telegram changes the settings of a connected chat (happy path)', async () => {
+    const ann = await member('patch-ok');
+    await connect(ann.id);
+
+    const updated = body<{ link: { minimalText: boolean; digestTime: string } }>(
+      await request(server()).patch(SETTINGS).set(auth(ann.token)).send({ minimalText: true }).expect(200));
+
+    expect(updated.link).toMatchObject({ minimalText: true, digestTime: '08:00' });
+    expect((await db.telegramLink.findUniqueOrThrow({ where: { userId: ann.id } })).minimalText).toBe(true);
+  });
+
+  it('PATCH /api/me/telegram answers 404 without a connected chat (error case)', async () => {
+    const ann = await member('patch-404');
+
+    const res = await request(server()).patch(SETTINGS).set(auth(ann.token))
+      .send({ minimalText: true }).expect(404);
+
+    refusal(res, 'telegram.404');
+  });
+
+  it('DELETE /api/me/telegram ends the connection and answers 204 (happy path)', async () => {
+    const ann = await member('delete-ok');
+    await connect(ann.id);
+
+    await request(server()).delete(SETTINGS).set(auth(ann.token)).expect(204);
+
+    expect(await db.telegramLink.count({ where: { userId: ann.id } })).toBe(0);
+  });
+
+  it('DELETE /api/me/telegram refuses a caller without a session (error case)', async () => {
+    const res = await request(server()).delete(SETTINGS).expect(401);
+
+    expect(res.body.ret).not.toBe(0);
+  });
+
+  it('POST /api/me/telegram/link answers 409 without a configured bot token (the good case without a token)', async () => {
+    const ann = await member('post-409');
+
+    const res = await request(server()).post(LINK).set(auth(ann.token))
+      .send({ timezone: 'Asia/Singapore' }).expect(409);
+
+    refusal(res, 'telegram.409');
+    expect(await db.telegramLinkCode.count({ where: { userId: ann.id } })).toBe(0);
+  });
+
+  it('POST /api/me/telegram/link refuses an unknown time zone and a caller without a session (error case)', async () => {
+    const ann = await member('post-400');
+
+    const badZone = await request(server()).post(LINK).set(auth(ann.token))
+      .send({ timezone: 'Mars/Base' }).expect(400);
+    refusal(badZone, 'telegram.timezone.-2', { reason: 'unknown timezone "Mars/Base"' });
+
+    const anonymous = await request(server()).post(LINK).send({ timezone: 'Asia/Singapore' }).expect(401);
+    expect(anonymous.body.ret).not.toBe(0);
   });
 });

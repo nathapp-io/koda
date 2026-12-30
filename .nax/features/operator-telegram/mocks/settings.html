@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notification settings: Telegram</title>
+<style>
+:root{--bg:hsl(220 23% 97%);--fg:hsl(224 32% 11%);--card:#fff;--mfg:hsl(220 13% 38%);--border:hsl(220 16% 89%);--link:hsl(243 75% 55%);--warn:hsl(38 92% 33%)}
+@media(prefers-color-scheme:dark){:root{--bg:hsl(224 10% 7%);--fg:hsl(220 20% 94%);--card:hsl(224 8% 10%);--mfg:hsl(220 14% 68%);--border:hsl(224 6% 18%);--link:hsl(243 80% 74%);--warn:hsl(40 92% 58%)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+main{max-width:672px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:20px;margin:0}h2{font-size:14px;margin:0}h3{font-size:12px;color:var(--mfg);font-weight:500;margin:32px 0 8px}
+p{margin:0}a{color:var(--link)}.m{color:var(--mfg);font-size:12px}.warn{color:var(--warn)}
+.box{background:var(--card);border:1px solid var(--border);border-radius:8px}
+.box>*{padding:12px 16px}.list>*+*{border-top:1px solid var(--border)}
+.row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.row>.t{flex:1;min-width:220px}.checks{display:flex;flex-wrap:wrap;gap:16px}
+.checks label,.sw{display:inline-flex;gap:8px;align-items:center;font-size:12px;color:var(--mfg);min-height:44px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--link)}
+.sect{display:grid;gap:12px}
+button,select,input[type=time]{font:inherit;color:inherit;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:8px 12px;min-height:40px}
+.primary{background:var(--link);color:var(--card);border-color:var(--link);text-decoration:none;border-radius:6px;padding:9px 12px;display:inline-block}
+code{font:12px/1.5 ui-monospace,monospace;overflow-wrap:anywhere;border:1px solid var(--border);border-radius:6px;padding:6px 8px;display:block}
+.act{display:flex;flex-wrap:wrap;gap:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>Notifications</h1><p class="m">Choose what reaches you, and where.</p>
+<h3>Categories, with a connected chat</h3>
+<div class="box list">
+<div class="row"><div class="t"><b>Needs you</b><p class="m">Approvals, questions and stopped work.</p></div><div class="checks"><label>In app <input type="checkbox" checked></label><label>Email <input type="checkbox" checked></label><label>Telegram <input type="checkbox" checked></label></div></div>
+<div class="row"><div class="t"><b>Fleet health</b><p class="m">Runners, credentials and budgets.</p></div><div class="checks"><label>In app <input type="checkbox" checked></label><label>Email <input type="checkbox"></label><label>Telegram <input type="checkbox" checked></label></div></div>
+<div class="row"><div class="t"><b>Assigned to you</b><p class="m">Tickets that were given to you.</p></div><div class="checks"><label>In app <input type="checkbox" checked></label><label>Email <input type="checkbox" checked></label><label>Telegram <input type="checkbox"></label></div></div>
+</div>
+<h3>Not available</h3>
+<div class="box"><div class="sect"><h2>Telegram</h2><p class="m">Telegram is not set up on this koda.</p></div></div>
+<h3>Not connected</h3>
+<div class="box"><div class="sect"><h2>Telegram</h2><p class="m">Get what needs you, and a daily digest, in a Telegram chat.</p><div><button class="primary">Connect Telegram</button></div></div></div>
+<h3>Waiting for the chat</h3>
+<div class="box"><div class="sect"><h2>Telegram</h2><p>Open the bot and press Start. The code works for 10 minutes.</p><div class="act"><a class="primary" href="#">Open Telegram</a><button>Cancel</button></div><p class="m">Or send this to the bot yourself:</p><code>/start 3vJ0sYb1kQm8Zt5cXw2NfRaL7uEoHd9P</code></div></div>
+<h3>Connected</h3>
+<div class="box list"><div class="row"><div class="t"><h2>Telegram</h2><p class="m">Connected to @sample_user</p></div><button>Disconnect</button></div>
+<div class="row"><div class="t"><b>Minimal text</b><p class="m">Messages carry a count and a link, no names or titles.</p></div><label class="sw"><input type="checkbox" aria-label="Minimal text"></label></div>
+<div class="row"><div class="t"><b>Daily digest</b><p class="m">What needs you, what ran and what the operator found.</p></div><label class="sw"><input type="checkbox" checked aria-label="Daily digest"></label></div>
+<div class="row"><div class="t"><label for="t">Time</label></div><div class="act"><input id="t" type="time" value="08:00"><select aria-label="Time zone"><option>Asia/Singapore</option><option>UTC</option></select></div></div></div>
+<h3>Blocked</h3>
+<div class="box"><div class="sect"><h2>Telegram</h2><p class="warn">Telegram refuses messages to @sample_user. Allow the bot there, then connect again.</p><div class="act"><button class="primary">Connect again</button><button>Disconnect</button></div></div></div>
+</main>
+</body>
+</html>

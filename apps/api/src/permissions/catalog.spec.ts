@@ -102,6 +102,8 @@ const IMPLICIT_KEY_LIST = [
   'notification.mark-read',
   'notification.preference.read',
   'notification.preference.update',
+  'notification.telegram.read',
+  'notification.telegram.update',
   'agent.self.read',
   'assistant.action.read',
   'mcp.access',
@@ -246,6 +248,14 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.webhook.ingest': 'any',
   // attention-resolved-failures US-005: the dismiss write on a failed job's attention.
   'fleet.job.dismiss': 'project',
+  // operator-telegram US-003: a user's own Telegram chat, read and write. Both are implicit, so the
+  // declared scope is unused, exactly as for `fleet.webhook.ingest`.
+  'notification.telegram.read': 'any',
+  'notification.telegram.update': 'any',
+  // operator-telegram US-004: the poller that takes a connect code sent to the bot.
+  'system.telegram.link': 'any',
+  // operator-telegram US-007: the dispatcher of queued Telegram messages.
+  'system.telegram.dispatch': 'any',
 };
 const NEW_KEY_LIST = Object.keys(NEW_KEY_SCOPES);
 

@@ -14,6 +14,7 @@ import {
 import { ISecretStoresConfig, SECRET_STORES_CFG } from './secret-stores.config';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from './two-factor.config';
 import { EMAIL_CFG, type IEmailConfig } from './email.config';
+import { TELEGRAM_CFG, type ITelegramConfig } from './telegram.config';
 
 @Global()
 @Module({
@@ -117,7 +118,16 @@ import { EMAIL_CFG, type IEmailConfig } from './email.config';
       },
       inject: [ConfigService],
     },
+    {
+      provide: TELEGRAM_CFG,
+      useFactory: (cs: ConfigService) => {
+        const cfg = cs.get<ITelegramConfig>('telegram');
+        if (!cfg) throw new Error('ConfigBridgeModule: telegram config not loaded — ensure telegramConfig is in ConfigModule.forRoot load array');
+        return cfg;
+      },
+      inject: [ConfigService],
+    },
   ],
-  exports: [APP_CFG, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, PROVIDER_CREDENTIALS_CFG, SECRET_STORES_CFG, TWO_FACTOR_CFG, EMAIL_CFG],
+  exports: [APP_CFG, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, PROVIDER_CREDENTIALS_CFG, SECRET_STORES_CFG, TWO_FACTOR_CFG, EMAIL_CFG, TELEGRAM_CFG],
 })
 export class ConfigBridgeModule {}

@@ -1,0 +1,1329 @@
+{
+  "project": "koda",
+  "feature": "operator-telegram",
+  "branchName": "feat/operator-telegram",
+  "createdAt": "2026-12-30T03:33:02.941Z",
+  "updatedAt": "2026-12-30T08:43:43.174Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Talk to the Telegram Bot API",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd the configuration, `TelegramClient` with `TelegramError`, and `TelegramCoreModule`.\n\nDesign rules:\n\n**Configuration**\n\n`TELEGRAM_BOT_TOKEN` is optional; blank means Telegram is off. A value that does not match `^\\d+:[A-Za-z0-9_-]{30,}$` refuses the start, and so does a token without `WEB_PUBLIC_URL`, because every message carries a link. Both errors name the variable and never its value. `env.validation.ts` only declares an optional string that may be blank, because a failed pattern there would print the value; `telegram.config.ts` checks the format. `apps/api/src/config/telegram.config.ts` registers it as `TELEGRAM_CFG` with `{ botToken: string | null }`, next to `emailConfig`.\n\n**The client**\n\n```ts\nexport type TelegramFailure =\n  | { kind: 'refused' }                             // 403, or 400 with \"chat not found\"\n  | { kind: 'rate_limited'; retryAfterSec: number } // 429\n  | { kind: 'rejected' }                            // any other 4xx\n  | { kind: 'unavailable' };                        // 5xx, a timeout, no connection, not JSON\nexport class TelegramError extends Error { constructor(readonly failure: TelegramFailure) }\n\nexport interface TelegramUpdate { updateId: number; chatId: string; chatType: string; chatName: string; text: string }\n\nexport class TelegramClient {\n  get configured(): boolean;\n  botUsername(): Promise<string>;                    // getMe, kept for the life of the process after a success\n  sendMessage(chatId: string, text: string): Promise<void>;\n  updates(offset: number | undefined): Promise<TelegramUpdate[]>;\n}\n```\n\n- Every call is a `POST` with a JSON body to `https://api.telegram.org/bot<token>/<method>`, with a timeout of 10 seconds and `redirect: 'manual'`. A redirect counts as `unavailable`.\n- The token is part of the URL. The message of a `TelegramError` is `telegram <method>: <kind>` and nothing else, and the error carries no `cause`, because the error of `fetch` can hold the URL.\n- `sendMessage` sends plain text without a `parse_mode`, so that no title can be read as markup, with `link_preview_options: { is_disabled: true }`. Text over 4096 UTF-16 units loses whole lines from its end until the rest and a last line `…` fit.\n- A 429 without a usable `retry_after` counts as 30 seconds.\n- `updates` calls `getUpdates` with `timeout: 0` on purpose, because koda asks only while a code waits, and with `limit: 100` and `allowed_updates: [\"message\"]`. An update without a text message is answered with an empty `text`, so that its id still counts. `chatName` is the chat's `username` with a leading `@`, or else its first and last name.\n\n`TelegramClient` is provided by a new `@Global()` `TelegramCoreModule` in `apps/api/src/telegram/telegram-core.module.ts`, like `EmailCoreModule`. `app.module.ts` imports it. The module exports the client and, as later stories add them, its services; a repository token is never exported.\n\nFiles to read:\n- `apps/api/src/config/email.config.ts` — a configuration whose errors never echo the value\n- `apps/api/src/config/app-config.module.ts` — where a configuration is registered\n- `apps/api/src/config/env.validation.ts` — the optional variables\n- `apps/api/src/fleet/git-broker/fleet-http-client.ts` — a bounded HTTP client\n- `apps/api/src/email/email.module.ts` — the global core module to mirror\n\nFiles to create:\n- `apps/api/src/config/telegram.config.ts` — the configuration\n- `apps/api/src/config/telegram.config.spec.ts` — its tests\n- `apps/api/src/telegram/telegram-client.ts` — the client and its error\n- `apps/api/src/telegram/telegram-client.spec.ts` — its tests\n- `apps/api/src/telegram/telegram-core.module.ts` — the global module",
+      "acceptanceCriteria": [
+        "[unit] `telegramConfig()` with a blank `TELEGRAM_BOT_TOKEN` answers `{ botToken: null }`.",
+        "[unit] `telegramConfig()` with a malformed token throws an error that names `TELEGRAM_BOT_TOKEN` and does not hold the value.",
+        "[unit] `telegramConfig()` with a well-formed token and no `WEB_PUBLIC_URL` throws an error that names `WEB_PUBLIC_URL`.",
+        "[unit] `TelegramClient.sendMessage('42', 'hi')` posts `chat_id` `42`, `text` `hi` and `link_preview_options: { is_disabled: true }`, without a `parse_mode`, to the `sendMessage` method of the bot.",
+        "[unit] `sendMessage` with 5000 characters in lines of 100 posts at most 4096, made of whole lines and a last line `…`.",
+        "[unit] `sendMessage` rejects with the failure `refused` on a 403.",
+        "[unit] `sendMessage` rejects with `refused` on a 400 whose description says `chat not found`, and with `rejected` on another 400.",
+        "[unit] `sendMessage` rejects with `rate_limited` and `retryAfterSec: 7` on a 429 with `retry_after` 7.",
+        "[unit] `sendMessage` rejects with `retryAfterSec: 30` on a 429 without a `retry_after`.",
+        "[unit] `sendMessage` rejects with `unavailable` when `fetch` rejects with an error whose message holds the URL, and neither the message nor the `cause` of the `TelegramError` holds the token.",
+        "[unit] `updates(5)` calls `getUpdates` with `offset` 5, `timeout` 0 and `allowed_updates` `[\"message\"]`.",
+        "[unit] `updates` answers an update without a message with its `updateId` and an empty `text`.",
+        "[unit] `botUsername` calls `getMe` again after a failure, and not again after a success.",
+        "[unit] `sendMessage` calls `fetch` with `redirect: 'manual'` and rejects with `unavailable` on a 302.",
+        "[unit] `sendMessage` rejects with `unavailable` when no answer has come after 10 seconds."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/config/email.config.ts",
+        "apps/api/src/config/app-config.module.ts",
+        "apps/api/src/config/env.validation.ts",
+        "apps/api/src/fleet/git-broker/fleet-http-client.ts",
+        "apps/api/src/email/email.module.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/config/telegram.config.ts",
+        "apps/api/src/config/telegram.config.spec.ts",
+        "apps/api/src/telegram/telegram-client.ts",
+        "apps/api/src/telegram/telegram-client.spec.ts",
+        "apps/api/src/telegram/telegram-core.module.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.52,
+        "answers": {
+          "difficulty": 2.48,
+          "config_or_rename": 0,
+          "new_subsystem": 1,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.27
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1603,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000033663000000000006,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "798058eec15aa5b7831c7fcfc64c8642eeec1aa6"
+    },
+    {
+      "id": "US-002",
+      "title": "Store links, codes and deliveries",
+      "description": "Workdir: `apps/api`\n\nDepends on US-001.\n\nAdd the three tables with one migration, and the two repositories in `TelegramCoreModule`.\n\nDesign rules:\n\n**Tables**\n\nOne migration, `20270301100000_operator_telegram`, adds three tables. All three hang on `User` with a cascade.\n\n- `TelegramLink`: `userId String @id`, `chatId String`, `chatName String`, `linkedAt DateTime`, `blockedAt DateTime?`, `minimalText Boolean @default(false)`, `digestEnabled Boolean @default(true)`, `digestTime String @default(\"08:00\")`, `timezone String`, `digestNextAt DateTime?`, `digestLastAt DateTime?`. Index `[digestNextAt]`.\n- `TelegramLinkCode`: `userId String @id`, `codeHash String @unique`, `timezone String`, `expiresAt DateTime`. A user has one code at most.\n- `TelegramDelivery`: `id` (cuid), `userId`, `kind String` (`NOTIFICATION` or `DIGEST`), `notificationId String? @unique` (relation to `Notification`, cascade), `periodStart DateTime?`, `periodEnd DateTime?`, `status String @default(\"PENDING\")` (`PENDING`, `SENDING`, `SENT`, `SKIPPED`, `FAILED`), `skipReason String?`, `attempts Int @default(0)`, `dueAt DateTime`, `lockedUntil DateTime?`, `lastError String?`, `sentAt DateTime?`, `createdAt DateTime @default(now())`. Indexes `[status, dueAt]` and `[userId, kind, createdAt]`.\n\n**Repositories**\n\nTwo repositories behind the tokens `TELEGRAM_LINK_REPOSITORY` and `TELEGRAM_DELIVERY_REPOSITORY`, private to `TelegramCoreModule`. They are a deliberate exception to the rule that a new repository extends `AbstractPrismaRepository`, like `EmailScheduleRepository`, because each method is a filtered write or raw SQL.\n\n```ts\nexport interface ITelegramLinkRepository {\n  find(userId: string): Promise<TelegramLinkRecord | null>;\n  /** Unblocked links among these users. */\n  connectedUserIds(userIds: readonly string[]): Promise<ReadonlySet<string>>;\n  /** Replaces the user's code. */\n  saveCode(input: { userId: string; codeHash: string; timezone: string; expiresAt: Date }): Promise<void>;\n  /** The expiry of the user's code, null when there is none or it has expired. */\n  pendingCode(userId: string, now: Date): Promise<Date | null>;\n  hasPendingCode(now: Date): Promise<boolean>;\n  /** Deletes the unexpired code with this hash and answers whose it was. Only one caller gets the answer. */\n  takeCode(codeHash: string, now: Date): Promise<{ userId: string; timezone: string } | null>;\n  /** Creates the link, or gives an existing one the new chat, clears `blockedAt` and keeps its settings. */\n  connect(input: { userId: string; chatId: string; chatName: string; timezone: string; digestNextAt: Date; now: Date }): Promise<void>;\n  /** Deletes the link and the code. False when there was neither. */\n  disconnect(userId: string): Promise<boolean>;\n  /** Only while the link still has this chat. */\n  block(userId: string, chatId: string, now: Date): Promise<boolean>;\n}\nexport interface ITelegramDeliveryRepository {\n  /** One row per notification; a repeat is ignored. */\n  queueNotifications(rows: ReadonlyArray<{ notificationId: string; userId: string; dueAt: Date }>): Promise<void>;\n  claimDue(now: Date, limit: number, kinds: ReadonlyArray<'NOTIFICATION' | 'DIGEST'>): Promise<TelegramDeliveryRow[]>;\n  settle(id: string, end: { status: 'SENT' | 'SKIPPED' | 'FAILED'; reason?: string }, now: Date): Promise<void>;\n  retryAt(id: string, dueAt: Date, error: string): Promise<void>;\n}\n```\n\n`claimDue` is one statement with `FOR UPDATE SKIP LOCKED` that takes, of the given kinds, due `PENDING` rows and `SENDING` rows whose lock ran out, oldest `dueAt` first, sets `SENDING`, a lock of two minutes and one more attempt. `connect` for an existing link sets `digestNextAt` only when its digest is on.\n\nFiles to read:\n- `apps/api/src/email/schedule/email-schedule.repository.ts` — the claim statement to mirror\n- `apps/api/src/telegram/telegram-core.module.ts` — created by US-001\n- `apps/api/test/integration/email/email-schedule.integration.spec.ts` — such a store against PostgreSQL\n- `apps/api/prisma/migrations/20270301090000_operator_findings/migration.sql` — the newest migration\n\nFiles to create:\n- `apps/api/prisma/migrations/20270301100000_operator_telegram/migration.sql` — the three tables\n- `apps/api/src/telegram/domain/telegram.domain.ts` — the records, tokens and interfaces\n- `apps/api/src/telegram/prisma-telegram-link.repository.ts` — links and codes\n- `apps/api/src/telegram/prisma-telegram-delivery.repository.ts` — deliveries\n- `apps/api/test/integration/telegram/telegram-stores.integration.spec.ts` — both against PostgreSQL",
+      "acceptanceCriteria": [
+        "[integration] `takeCode` answers the user and time zone of an unexpired code.",
+        "[integration] A second `takeCode` with the same hash answers null.",
+        "[integration] `takeCode` answers null for a code that has expired.",
+        "[integration] `saveCode` for a user with a code makes the earlier hash answer null in `takeCode`.",
+        "[integration] `connect` for a user without a link stores `minimalText: false`, `digestEnabled: true` and `digestTime: '08:00'`.",
+        "[integration] `connect` for a blocked link stores the new chat, clears `blockedAt` and keeps its `digestTime` and `minimalText`, and a null `digestNextAt` when its digest is off.",
+        "[integration] `connectedUserIds` leaves out a user with a blocked link and one without a link.",
+        "[integration] `block` with another chat id than the link's answers false and leaves the link unblocked.",
+        "[integration] `queueNotifications` twice for one notification leaves one `TelegramDelivery` row.",
+        "[integration] `claimDue` answers a due `PENDING` row as `SENDING` with `attempts` 1, and a second `claimDue` right after answers nothing.",
+        "[integration] `claimDue` answers a `SENDING` row whose `lockedUntil` has passed.",
+        "[integration] `claimDue` with the limit 2 over three due rows answers the two with the oldest `dueAt`.",
+        "[integration] `retryAt` sets a claimed row to `PENDING` with the given `dueAt` and an error of at most 500 characters.",
+        "[integration] Deleting a notification deletes its `TelegramDelivery` row.",
+        "[integration] `claimDue(now, 20, ['NOTIFICATION'])` leaves a due `DIGEST` row `PENDING`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/email/schedule/email-schedule.repository.ts",
+        "apps/api/src/telegram/telegram-core.module.ts",
+        "apps/api/test/integration/email/email-schedule.integration.spec.ts",
+        "apps/api/prisma/migrations/20270301090000_operator_findings/migration.sql"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270301100000_operator_telegram/migration.sql",
+        "apps/api/src/telegram/domain/telegram.domain.ts",
+        "apps/api/src/telegram/prisma-telegram-link.repository.ts",
+        "apps/api/src/telegram/prisma-telegram-delivery.repository.ts",
+        "apps/api/test/integration/telegram/telegram-stores.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.55,
+        "answers": {
+          "difficulty": 2.45,
+          "config_or_rename": 0,
+          "new_subsystem": 0.93,
+          "security_critical": 0.93,
+          "novel_algorithm": 0.05,
+          "convention_heavy": 0.15
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1929,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000040509,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "1b0872c55dc2505b97e48f1369fb06c6c0eac4bf"
+    },
+    {
+      "id": "US-003",
+      "title": "Start and end a connection through the API",
+      "description": "Workdir: `apps/api`\n\nDepends on US-002.\n\nAdd `TelegramSettingsService`, `TelegramSettingsController`, both permission keys and the refusals in both languages, in a new `telegram.json` of the API's i18n folders. `app.module.ts` imports the new `TelegramModule`. Run `bun run generate:spec` at the repository root, so that `openapi.json` holds the routes.\n\nDesign rules:\n\n**Connecting a chat**\n\nA new `TelegramSettingsController` under `me/telegram`, for users only like `MeNotificationsController`, in a new `TelegramModule` in `apps/api/src/telegram/telegram.module.ts`. It uses `TelegramSettingsService`, which `TelegramCoreModule` provides and exports. Two new implicit permission keys: `notification.telegram.read` for the read and `notification.telegram.update` for the writes.\n\n| Route | Answers |\n|---|---|\n| `GET /me/telegram` | `TelegramSettingsDto` |\n| `POST /me/telegram/link` with `{ timezone }` | 201 with `{ url, command, expiresAt }` |\n| `DELETE /me/telegram` | 204, also when nothing was connected |\n\n- `TelegramSettingsDto`: `available` (a token is configured), `pendingUntil` (the expiry of an unexpired code, or null) and `link`, null or `{ chatName, linkedAt, blocked, minimalText, digestEnabled, digestTime, timezone, digestNextAt }`. The chat id is never answered.\n- A code is 24 random bytes from `node:crypto` in base64url. Only its SHA-256 in hex is stored. It expires after 10 minutes and works once. A new code replaces the user's earlier one.\n- `url` is `https://t.me/<bot>?start=<code>` and `command` is `/start <code>`. Both appear in this one answer only and never in a log or an audit entry.\n- `timezone` goes through `canonicalTimezone` of `fleet/schedules/cron-schedule.ts`; an unknown one is 400.\n- `POST` answers 409 (`telegram`) without a configured token, and 503 (`telegram`) when `botUsername` fails, and then no code is stored. It is limited to 5 calls a minute.\n- `POST` and `DELETE` each record one audit entry with the key `notification.telegram.update`, the resource type `user`, the user's id and the summary `connect started` or `disconnected`. A `DELETE` with nothing to delete records nothing.\n\n**Failure Handling**\n\n- When Telegram cannot be reached while a chat is being connected, `POST` answers 503 and stores no code (US-003).\n- When `updates` fails, the poller logs a warning without the token and tries again at the next tick (US-004).\n- When `connectChat` rejects for one update, that is logged, the updates after it are still handled, and the user connects again with a new code (US-004).\n- When the confirmation message cannot be sent, the chat stays connected and a warning is logged (US-004).\n- When queueing fails, the notification's insert is rolled back and the outbox tries again (US-006).\n- When the text of one row cannot be built, or a row cannot be settled, that is logged, the row is tried again like `unavailable` when it can be, and the rows after it are still handled (US-007).\n- When a read of one digest section fails, the whole digest is tried again; a digest never leaves a section out silently (US-009).\n- A failed read of the settings keeps the last state on the page. When the first read fails there is none: the section shows `ErrorState` with its retry, and never that Telegram is not set up (US-011).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`NotificationWriter`**. Baseline: eight constructor parameters. Target: a ninth and last one, `TelegramDeliveryService` (US-006).\n- **`NotificationPreferencesService`**. Baseline: in-app and e-mail. Target: also Telegram, with a last constructor parameter, `TelegramConnections`, a small service of `TelegramCoreModule` that answers `connectedUserIds` and an empty set without a configured token (US-005).\n- **`NotificationsModule`**. Target: also exports `NotificationPreferencesService` (US-007).\n- **`HomeModule`**. Baseline: exports nothing. Target: exports `HomeService` (US-009).\n- **`GlobalStubsModule`** of the module specs. Target: also stubs of `TelegramConnections` (US-005) and `TelegramDeliveryService` (US-006).\n- **`IMPLICIT_KEYS`** and **`NEW_KEY_SCOPES`** in `permissions/catalog.ts`. Target: also the two user keys of US-003 in both, with the scope `any`; `system.telegram.link` (US-004) and `system.telegram.dispatch` (US-007) in the second, with `any`.\n\nUsed as they are: `EmailAvailability.webUrl`, `AuditRecorder`, `runAsSystemWriter`, `canonicalTimezone`, `nextFireAfter`, `PermissionService.effectiveKeys`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/notifications/me-notifications.controller.ts` — routes for users only\n- `apps/api/src/telegram/domain/telegram.domain.ts` — created by US-002\n- `apps/api/src/telegram/telegram-client.ts` — created by US-001\n- `apps/api/src/fleet/schedules/cron-schedule.ts` — `canonicalTimezone`\n- `apps/api/src/permissions/catalog.ts` — the implicit keys and the new scopes\n\nFiles to create:\n- `apps/api/src/telegram/telegram-settings.service.ts` — the settings of a user\n- `apps/api/src/telegram/telegram-settings.controller.ts` — the routes\n- `apps/api/src/telegram/telegram.module.ts` — the module\n- `apps/api/src/telegram/dto/telegram-settings.dto.ts` — the answers and bodies\n- `apps/api/src/i18n/en/telegram.json` — the refusals in English\n- `apps/api/src/i18n/zh/telegram.json` — the refusals in Chinese\n- `apps/api/test/integration/telegram/telegram-settings.integration.spec.ts` — the routes in the started application",
+      "acceptanceCriteria": [
+        "[integration] `GET /me/telegram` for a user without a chat answers `link: null` and `pendingUntil: null`, with `available: true` when a token is configured and `false` without one.",
+        "[integration] `POST /me/telegram/link` with a stubbed `botUsername` of `koda_bot` answers 201 with a `url` that starts with `https://t.me/koda_bot?start=` the matching `command` and an `expiresAt` 10 minutes after the call.",
+        "[integration] After that call `TelegramLinkCode` holds the SHA-256 of the code of the answer, and not the code.",
+        "[integration] After that call `GET /me/telegram` answers a `pendingUntil` 10 minutes after the call.",
+        "[integration] `POST /me/telegram/link` leaves one audit entry with the key `notification.telegram.update` and the summary `connect started`.",
+        "[integration] `POST /me/telegram/link` with the time zone `Mars/Base` answers 400.",
+        "[integration] `POST /me/telegram/link` without a configured token answers 409.",
+        "[integration] `POST /me/telegram/link` answers 503 when `botUsername` rejects, and no `TelegramLinkCode` row exists.",
+        "[integration] `DELETE /me/telegram` for a connected user answers 204, and `GET` then answers `link: null`.",
+        "[integration] `DELETE /me/telegram` without a link and code answers 204 and leaves no audit entry.",
+        "[integration] `GET /me/telegram` with an agent's API key answers 403.",
+        "[integration] The link that `GET /me/telegram` answers has no `chatId`, and `blocked` is false for a connected user and true once `blockedAt` is set.",
+        "[integration] The sixth `POST /me/telegram/link` within a minute answers 429."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/notifications/me-notifications.controller.ts",
+        "apps/api/src/telegram/domain/telegram.domain.ts",
+        "apps/api/src/telegram/telegram-client.ts",
+        "apps/api/src/fleet/schedules/cron-schedule.ts",
+        "apps/api/src/permissions/catalog.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/telegram/telegram-settings.service.ts",
+        "apps/api/src/telegram/telegram-settings.controller.ts",
+        "apps/api/src/telegram/telegram.module.ts",
+        "apps/api/src/telegram/dto/telegram-settings.dto.ts",
+        "apps/api/src/i18n/en/telegram.json",
+        "apps/api/src/i18n/zh/telegram.json",
+        "apps/api/test/integration/telegram/telegram-settings.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "`IMPLICIT_KEY_LIST` and its `NEW_KEY_SCOPES` are closed lists. Both gain `notification.telegram.read` and `notification.telegram.update`, the second with the scope `any`."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot holds every key for every role. It gains the rows of the two new keys."
+        },
+        {
+          "path": "apps/api/src/notifications/notifications-openapi.contract.spec.ts",
+          "reason": "its list of a user's notification routes lacks the new ones. It gains the settings route with `delete` and `get`, and the link route with `post`."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the lifecycle test of all endpoints lacks the three routes. It gains one good and one refused case for each; without a configured token the good case of the `POST` is its 409."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.87,
+        "answers": {
+          "difficulty": 2.87,
+          "config_or_rename": 0,
+          "new_subsystem": 1,
+          "security_critical": 1,
+          "novel_algorithm": 0.05,
+          "convention_heavy": 0.37
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2219,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000046599000000000006,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "1500c577590c1241c0498aa40c417611ebeec5af"
+    },
+    {
+      "id": "US-004",
+      "title": "Take the code from Telegram",
+      "description": "Workdir: `apps/api`\n\nDepends on US-003.\n\nAdd `connectChat` and `hasPendingCode` of the settings service, `nextDigestAt`, `TelegramLinkPoller` and the permission key of its writes.\n\nDesign rules:\n\n**Taking the code from Telegram**\n\nNew `TelegramLinkPoller` with `@SystemWriter('system.telegram.link')`, provided by `TelegramModule`. `TelegramSettingsService` gains `connectChat(input: { code: string; chatId: string; chatName: string }, now: Date): Promise<boolean>`, false for a code that is unknown, used or expired, and `hasPendingCode(now: Date): Promise<boolean>`. With a configured token and `sweepEnabled` it starts a timer of 3 seconds in `onModuleInit` and clears it in `onModuleDestroy`. A tick that starts while an earlier one runs ends at once.\n\nA tick, `poll(now)`:\n\n1. Ends when `hasPendingCode` is false. Telegram is asked only while somebody waits.\n2. Calls `updates(offset)`. The offset is kept in memory: the highest `updateId` seen plus one, undefined after a start.\n3. Handles each update in order. Only a text that is exactly `/start <code>` from a chat of the type `private` counts. Everything else is ignored and never answered, so the bot tells a stranger nothing.\n4. Calls `connectChat`, which does this in one transaction: `takeCode` with the hash of the code; when it answers a user, `connect` with `digestNextAt` as the next 08:00 in the code's time zone, or the next `digestTime` in the zone of an existing link; and one audit entry with the key `system.telegram.link`, the resource type `user`, the user's id and the summary `connected`.\n5. When that answered true, it sends `This chat is connected to koda.` to the chat.\n\n**The next digest time**\n\nUS-004 adds `nextDigestAt(digestTime: string, timezone: string, after: Date): Date` in `apps/api/src/telegram/next-digest-at.ts`: `nextFireAfter` with the cron `<minute> <hour> * * *` in the zone, so that it follows daylight saving.\n\n**Failure Handling**\n\n- When Telegram cannot be reached while a chat is being connected, `POST` answers 503 and stores no code (US-003).\n- When `updates` fails, the poller logs a warning without the token and tries again at the next tick (US-004).\n- When `connectChat` rejects for one update, that is logged, the updates after it are still handled, and the user connects again with a new code (US-004).\n- When the confirmation message cannot be sent, the chat stays connected and a warning is logged (US-004).\n- When queueing fails, the notification's insert is rolled back and the outbox tries again (US-006).\n- When the text of one row cannot be built, or a row cannot be settled, that is logged, the row is tried again like `unavailable` when it can be, and the rows after it are still handled (US-007).\n- When a read of one digest section fails, the whole digest is tried again; a digest never leaves a section out silently (US-009).\n- A failed read of the settings keeps the last state on the page. When the first read fails there is none: the section shows `ErrorState` with its retry, and never that Telegram is not set up (US-011).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`NotificationWriter`**. Baseline: eight constructor parameters. Target: a ninth and last one, `TelegramDeliveryService` (US-006).\n- **`NotificationPreferencesService`**. Baseline: in-app and e-mail. Target: also Telegram, with a last constructor parameter, `TelegramConnections`, a small service of `TelegramCoreModule` that answers `connectedUserIds` and an empty set without a configured token (US-005).\n- **`NotificationsModule`**. Target: also exports `NotificationPreferencesService` (US-007).\n- **`HomeModule`**. Baseline: exports nothing. Target: exports `HomeService` (US-009).\n- **`GlobalStubsModule`** of the module specs. Target: also stubs of `TelegramConnections` (US-005) and `TelegramDeliveryService` (US-006).\n- **`IMPLICIT_KEYS`** and **`NEW_KEY_SCOPES`** in `permissions/catalog.ts`. Target: also the two user keys of US-003 in both, with the scope `any`; `system.telegram.link` (US-004) and `system.telegram.dispatch` (US-007) in the second, with `any`.\n\nUsed as they are: `EmailAvailability.webUrl`, `AuditRecorder`, `runAsSystemWriter`, `canonicalTimezone`, `nextFireAfter`, `PermissionService.effectiveKeys`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/fleet/operator/operator.ticker.ts` — a timer with a system writer and an audit entry\n- `apps/api/src/telegram/telegram-client.ts` — created by US-001\n- `apps/api/src/telegram/domain/telegram.domain.ts` — created by US-002\n- `apps/api/src/telegram/telegram-settings.service.ts` — created by US-003, how a code is hashed\n- `apps/api/src/fleet/schedules/cron-schedule.ts` — `nextFireAfter`\n\nFiles to create:\n- `apps/api/src/telegram/next-digest-at.ts` — the next digest time\n- `apps/api/src/telegram/telegram-link.poller.ts` — the poller\n- `apps/api/src/telegram/telegram-link.poller.spec.ts` — its tests\n- `apps/api/test/integration/telegram/telegram-link.integration.spec.ts` — a code in the started application",
+      "acceptanceCriteria": [
+        "[integration] After `POST /me/telegram/link`, `TelegramLinkPoller.poll` with a stubbed update `/start <code>` from a private chat makes `GET /me/telegram` answer that chat's name.",
+        "[integration] That `poll` leaves one audit entry with the key `system.telegram.link` and the summary `connected`.",
+        "[integration] The new link's `digestNextAt` is the next 08:00 in the time zone of the `POST`.",
+        "[unit] `poll` without a pending code does not call `updates`.",
+        "[unit] An update with a right code from a chat of the type `group` does not call `connectChat`.",
+        "[unit] An update with the text `hello` leads to no `sendMessage`.",
+        "[unit] When `connectChat` answers false, there is no `sendMessage`.",
+        "[unit] After updates with the ids 7 and 9 the next `poll` calls `updates(10)`.",
+        "[unit] When `connectChat` answers true, `sendMessage` is called once with the chat's id and `This chat is connected to koda.`.",
+        "[unit] When that `sendMessage` rejects, `poll` resolves.",
+        "[unit] When `updates` rejects, `poll` resolves and logs a warning, and the next `poll` calls `updates` again.",
+        "[unit] A second `poll` while the first waits for `updates` does not call `updates` again.",
+        "[unit] `onModuleInit` with a configured token and `sweepEnabled: true` calls `hasPendingCode` after 3 seconds, and without a token it never does.",
+        "[unit] When `connectChat` rejects for the first of two updates, it is still called for the second, and `poll` resolves."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/operator/operator.ticker.ts",
+        "apps/api/src/telegram/telegram-client.ts",
+        "apps/api/src/telegram/domain/telegram.domain.ts",
+        "apps/api/src/telegram/telegram-settings.service.ts",
+        "apps/api/src/fleet/schedules/cron-schedule.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/telegram/next-digest-at.ts",
+        "apps/api/src/telegram/telegram-link.poller.ts",
+        "apps/api/src/telegram/telegram-link.poller.spec.ts",
+        "apps/api/test/integration/telegram/telegram-link.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its `NEW_KEY_SCOPES` is a closed list. It gains `system.telegram.link` with the scope `any`."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot holds every key for every role. It gains the rows of `system.telegram.link`, all `non-role-key`."
+        },
+        {
+          "path": "apps/api/src/permissions/system-writer.decorator.spec.ts",
+          "reason": "its closed list of system writers lacks the poller. The pair of `TelegramLinkPoller` and `system.telegram.link` joins it, and the pinned number of writers goes up by one."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.59,
+        "answers": {
+          "difficulty": 2.58,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.2
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2074,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000043554000000000003,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "457ff0fe9a7b28cf26c6dd99ac25ee3af48e6b68"
+    },
+    {
+      "id": "US-005",
+      "title": "Switch Telegram per category",
+      "description": "Workdir: `apps/api`\n\nDepends on US-002.\n\nAdd the channel, its defaults, `TelegramConnections` and the new fields of the preferences. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**Categories**\n\nThe channel value `telegram` joins `NotificationChannelValue` and `NOTIFICATION_CHANNELS`. `TELEGRAM_CATEGORY_DEFAULTS` in `notification.types.ts` is true for `FLEET_NEEDS_YOU` and `FLEET_HEALTH` and false for the other three. A missing row means the default.\n\n`PreferencesView` gains `telegramConnected: boolean`, true for a user with an unblocked link while a token is configured, and each item gains `telegram: boolean`. `PreferencesChange` and the `PUT` body gain the optional `telegram` per item. `NotificationPreferencesService` gains `telegramAllowedUserIds(userIds, category)`: those of the users who are in `connectedUserIds` and have the category on for Telegram. As with e-mail, a category that is off in-app creates no notification, so nothing goes to Telegram either.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`NotificationWriter`**. Baseline: eight constructor parameters. Target: a ninth and last one, `TelegramDeliveryService` (US-006).\n- **`NotificationPreferencesService`**. Baseline: in-app and e-mail. Target: also Telegram, with a last constructor parameter, `TelegramConnections`, a small service of `TelegramCoreModule` that answers `connectedUserIds` and an empty set without a configured token (US-005).\n- **`NotificationsModule`**. Target: also exports `NotificationPreferencesService` (US-007).\n- **`HomeModule`**. Baseline: exports nothing. Target: exports `HomeService` (US-009).\n- **`GlobalStubsModule`** of the module specs. Target: also stubs of `TelegramConnections` (US-005) and `TelegramDeliveryService` (US-006).\n- **`IMPLICIT_KEYS`** and **`NEW_KEY_SCOPES`** in `permissions/catalog.ts`. Target: also the two user keys of US-003 in both, with the scope `any`; `system.telegram.link` (US-004) and `system.telegram.dispatch` (US-007) in the second, with `any`.\n\nUsed as they are: `EmailAvailability.webUrl`, `AuditRecorder`, `runAsSystemWriter`, `canonicalTimezone`, `nextFireAfter`, `PermissionService.effectiveKeys`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/notifications/notification-preferences.service.ts` — the switches per channel\n- `apps/api/src/notifications/notification.types.ts` — channels and defaults\n- `apps/api/src/notifications/dto/notification-preferences.dto.ts` — the bodies\n- `apps/api/src/common/test-helpers/global-stubs.module.ts` — the stubs of the module specs\n- `apps/api/src/telegram/domain/telegram.domain.ts` — created by US-002\n\nFiles to create:\n- `apps/api/src/telegram/telegram-connections.ts` — who has a chat\n- `apps/api/src/telegram/telegram-connections.spec.ts` — its tests",
+      "acceptanceCriteria": [
+        "[unit] `NotificationPreferencesService.list` for a user without rows answers `telegram: true` for `FLEET_NEEDS_YOU` and `FLEET_HEALTH` and `telegram: false` for the other categories.",
+        "[unit] `list` answers `telegramConnected: true` for a user in `connectedUserIds`.",
+        "[unit] `list` answers `telegramConnected: false` for a user who is not in it.",
+        "[integration] `PUT /me/notification-preferences` with `telegram: false` for `FLEET_HEALTH` is answered by the next `GET`, and `inApp` and `email` of the category stay as they were.",
+        "[unit] `telegramAllowedUserIds` for `FLEET_HEALTH` leaves out a connected user with a stored `telegram` row that is off.",
+        "[unit] `telegramAllowedUserIds` for `ASSIGNED` answers, of the connected users, only one with a stored `telegram` row that is on.",
+        "[unit] The audit entry of a change of `telegram` for `ASSIGNED` has the summary `fields: ASSIGNED.telegram`.",
+        "[unit] `TelegramConnections.connectedUserIds` without a configured token answers an empty set and does not call the repository.",
+        "[unit] `telegramAllowedUserIds` for `FLEET_HEALTH` leaves out a user who is not in `connectedUserIds`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 9 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/notifications/notification-preferences.service.ts",
+        "apps/api/src/notifications/notification.types.ts",
+        "apps/api/src/notifications/dto/notification-preferences.dto.ts",
+        "apps/api/src/common/test-helpers/global-stubs.module.ts",
+        "apps/api/src/telegram/domain/telegram.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/telegram/telegram-connections.ts",
+        "apps/api/src/telegram/telegram-connections.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/notifications/notification-preferences.service.spec.ts",
+          "reason": "it builds the service with five arguments and compares whole views. The service gets its sixth argument, and a view also holds `telegramConnected` and `telegram` per item."
+        },
+        {
+          "path": "apps/api/src/notifications/me-notifications.controller.spec.ts",
+          "reason": "it compares whole preference views. They also hold the new fields."
+        },
+        {
+          "path": "apps/api/src/notifications/notification.types.spec.ts",
+          "reason": "where it pins the channels, `telegram` joins them."
+        },
+        {
+          "path": "apps/api/test/integration/notifications/notifications-api.integration.spec.ts",
+          "reason": "where it compares whole preference views, they also hold the new fields."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.51,
+        "answers": {
+          "difficulty": 2.5,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.98,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.3
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1462,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000030702,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "9fbcaa904b01fcc25a105ac7bbf9103e88b53199"
+    },
+    {
+      "id": "US-006",
+      "title": "Queue a message with a notification",
+      "description": "Workdir: `apps/api`\n\nDepends on US-005.\n\nAdd `TelegramDeliveryService` and call it in `NotificationWriter`.\n\nDesign rules:\n\n**Queueing**\n\n`TelegramDeliveryService`, provided and exported by `TelegramCoreModule`, is the public face of the delivery repository, with the same methods; its `queueNotifications` is a no-op without a configured token. `NotificationWriter` calls it inside the transaction that inserts the notifications, after the e-mail rows, for each inserted row whose user `telegramAllowedUserIds` answers. `dueAt` is the notification's `createdAt`: there is no delay. No new kind of notification is added. A failure rolls the insert back, as with e-mail, and the outbox tries again.\n\n**Failure Handling**\n\n- When Telegram cannot be reached while a chat is being connected, `POST` answers 503 and stores no code (US-003).\n- When `updates` fails, the poller logs a warning without the token and tries again at the next tick (US-004).\n- When `connectChat` rejects for one update, that is logged, the updates after it are still handled, and the user connects again with a new code (US-004).\n- When the confirmation message cannot be sent, the chat stays connected and a warning is logged (US-004).\n- When queueing fails, the notification's insert is rolled back and the outbox tries again (US-006).\n- When the text of one row cannot be built, or a row cannot be settled, that is logged, the row is tried again like `unavailable` when it can be, and the rows after it are still handled (US-007).\n- When a read of one digest section fails, the whole digest is tried again; a digest never leaves a section out silently (US-009).\n- A failed read of the settings keeps the last state on the page. When the first read fails there is none: the section shows `ErrorState` with its retry, and never that Telegram is not set up (US-011).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`NotificationWriter`**. Baseline: eight constructor parameters. Target: a ninth and last one, `TelegramDeliveryService` (US-006).\n- **`NotificationPreferencesService`**. Baseline: in-app and e-mail. Target: also Telegram, with a last constructor parameter, `TelegramConnections`, a small service of `TelegramCoreModule` that answers `connectedUserIds` and an empty set without a configured token (US-005).\n- **`NotificationsModule`**. Target: also exports `NotificationPreferencesService` (US-007).\n- **`HomeModule`**. Baseline: exports nothing. Target: exports `HomeService` (US-009).\n- **`GlobalStubsModule`** of the module specs. Target: also stubs of `TelegramConnections` (US-005) and `TelegramDeliveryService` (US-006).\n- **`IMPLICIT_KEYS`** and **`NEW_KEY_SCOPES`** in `permissions/catalog.ts`. Target: also the two user keys of US-003 in both, with the scope `any`; `system.telegram.link` (US-004) and `system.telegram.dispatch` (US-007) in the second, with `any`.\n\nUsed as they are: `EmailAvailability.webUrl`, `AuditRecorder`, `runAsSystemWriter`, `canonicalTimezone`, `nextFireAfter`, `PermissionService.effectiveKeys`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/notifications/notification-writer.ts` — where the e-mail rows are queued\n- `apps/api/src/notifications/notification-writer.spec.ts` — the doubles of the writer\n- `apps/api/src/telegram/telegram-core.module.ts` — created by US-001\n- `apps/api/src/common/test-helpers/global-stubs.module.ts` — the stubs of the module specs\n\nFiles to create:\n- `apps/api/src/telegram/telegram-delivery.service.ts` — the public face of the deliveries\n- `apps/api/test/integration/telegram/telegram-queue.integration.spec.ts` — a notification that queues a message",
+      "acceptanceCriteria": [
+        "[integration] `NotificationWriter.deliver` of a `FLEET_NEEDS_YOU` draft for a connected user leaves one `PENDING` `TelegramDelivery` row whose `dueAt` is the notification's `createdAt`.",
+        "[integration] `deliver` of an `ASSIGNED` draft for that user leaves no `TelegramDelivery` row.",
+        "[unit] `deliver` for a user who is not connected does not queue a message.",
+        "[unit] `deliver` calls `queueNotifications` before the transaction ends.",
+        "[unit] `deliver` rejects when `queueNotifications` rejects, and publishes no live event.",
+        "[unit] `deliver` of a draft that inserts no row does not queue a message.",
+        "[unit] `TelegramDeliveryService.queueNotifications` without a configured token does not call the repository.",
+        "[unit] `deliver` queues a message for a connected user while e-mail is not configured."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 8 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/notifications/notification-writer.ts",
+        "apps/api/src/notifications/notification-writer.spec.ts",
+        "apps/api/src/telegram/telegram-core.module.ts",
+        "apps/api/src/common/test-helpers/global-stubs.module.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/telegram/telegram-delivery.service.ts",
+        "apps/api/test/integration/telegram/telegram-queue.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/notifications/notification-writer.spec.ts",
+          "reason": "it builds the writer with eight arguments. The ninth is a double of `TelegramDeliveryService`; what the tests say about e-mail stays as it is."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.65,
+        "answers": {
+          "difficulty": 2.33,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.98,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.19
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1663,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000034923000000000004,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "a8ee714e528b6c1b469bb58f8d3002d4ad3b448b"
+    },
+    {
+      "id": "US-007",
+      "title": "Send queued messages",
+      "description": "Workdir: `apps/api`\n\nDepends on US-003, US-006.\n\nAdd `TelegramDispatcher` for notification rows, its permission key and its place in the audit allowlist.\n\nDesign rules:\n\n**Sending**\n\nNew `TelegramDispatcher` with `@SystemWriter('system.telegram.dispatch')`, provided by `TelegramModule`. With a configured token and `sweepEnabled` it runs `tick(now)` every 5 seconds, never two at once. `writer:TelegramDispatcher` joins `UNAUDITED_SURFACES`, like the e-mail dispatcher.\n\n`tick` claims up to 20 rows of the kind `NOTIFICATION` and handles them one after the other. The chat comes from `TelegramConnections`, which gains `find(userId)` and `block(userId, chatId, now)`. The delivery repository gains `content(row): Promise<{ userDisabled: boolean; notification: { category: NotificationCategory; title: string; body: string | null; link: string; readAt: Date | null } | null }>`, with `userDisabled` true for a missing user and a null `notification` for a `DIGEST` row, and `TelegramDeliveryService` passes it on. The dispatcher itself does not use Prisma. For a `NOTIFICATION` row it skips, with the first reason that holds: `USER_DISABLED` for a missing or disabled user, `NOT_CONNECTED` for no link or a blocked one, `READ` for a notification that was read, `CATEGORY_OFF`. Otherwise it sends:\n\n```\n<title>\n<body, when there is one>\n<WEB_PUBLIC_URL><link>\n```\n\nWith `minimalText` the message is `koda needs you: 1 notification` and, on the next line, `<WEB_PUBLIC_URL>/notifications`.\n\n| Failure | What happens to the row |\n|---|---|\n| `refused` | `FAILED`, and the link is blocked for that chat |\n| `rejected` | `FAILED` |\n| `rate_limited` | tried again after `retryAfterSec`; the tick ends, and its other claimed rows go back to `PENDING` for the same time |\n| `unavailable` | tried again after `2^attempts` minutes, so 2 minutes after the first attempt |\n\nA row that fails on its fifth attempt or a later one is `FAILED`, whatever the failure. Each claim counts as an attempt, also one that a `rate_limited` row before it cut short. A blocked link sends nothing until the user connects again.\n\n**Failure Handling**\n\n- When Telegram cannot be reached while a chat is being connected, `POST` answers 503 and stores no code (US-003).\n- When `updates` fails, the poller logs a warning without the token and tries again at the next tick (US-004).\n- When `connectChat` rejects for one update, that is logged, the updates after it are still handled, and the user connects again with a new code (US-004).\n- When the confirmation message cannot be sent, the chat stays connected and a warning is logged (US-004).\n- When queueing fails, the notification's insert is rolled back and the outbox tries again (US-006).\n- When the text of one row cannot be built, or a row cannot be settled, that is logged, the row is tried again like `unavailable` when it can be, and the rows after it are still handled (US-007).\n- When a read of one digest section fails, the whole digest is tried again; a digest never leaves a section out silently (US-009).\n- A failed read of the settings keeps the last state on the page. When the first read fails there is none: the section shows `ErrorState` with its retry, and never that Telegram is not set up (US-011).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`NotificationWriter`**. Baseline: eight constructor parameters. Target: a ninth and last one, `TelegramDeliveryService` (US-006).\n- **`NotificationPreferencesService`**. Baseline: in-app and e-mail. Target: also Telegram, with a last constructor parameter, `TelegramConnections`, a small service of `TelegramCoreModule` that answers `connectedUserIds` and an empty set without a configured token (US-005).\n- **`NotificationsModule`**. Target: also exports `NotificationPreferencesService` (US-007).\n- **`HomeModule`**. Baseline: exports nothing. Target: exports `HomeService` (US-009).\n- **`GlobalStubsModule`** of the module specs. Target: also stubs of `TelegramConnections` (US-005) and `TelegramDeliveryService` (US-006).\n- **`IMPLICIT_KEYS`** and **`NEW_KEY_SCOPES`** in `permissions/catalog.ts`. Target: also the two user keys of US-003 in both, with the scope `any`; `system.telegram.link` (US-004) and `system.telegram.dispatch` (US-007) in the second, with `any`.\n\nUsed as they are: `EmailAvailability.webUrl`, `AuditRecorder`, `runAsSystemWriter`, `canonicalTimezone`, `nextFireAfter`, `PermissionService.effectiveKeys`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/email/email-dispatcher.ts` — the dispatcher to mirror\n- `apps/api/src/email/email-content.builder.ts` — the order of the skip reasons\n- `apps/api/src/telegram/telegram-client.ts` — created by US-001\n- `apps/api/src/telegram/telegram-delivery.service.ts` — created by US-006\n- `apps/api/src/action-context/audit-coverage.allowlist.ts` — the surfaces that only keep books\n\nFiles to create:\n- `apps/api/src/telegram/telegram-dispatcher.ts` — the dispatcher\n- `apps/api/src/telegram/telegram-dispatcher.spec.ts` — its tests\n- `apps/api/test/integration/telegram/telegram-dispatch.integration.spec.ts` — a queued row that is sent",
+      "acceptanceCriteria": [
+        "[integration] After `NotificationWriter.deliver` for a connected user, one `TelegramDispatcher.tick` calls `sendMessage` once with the chat's id and the title, the body and the absolute link on three lines, and the row is `SENT`.",
+        "[integration] A second `tick` does not call `sendMessage` again.",
+        "[unit] A notification without a body is sent as two lines.",
+        "[unit] With `minimalText` the text is `koda needs you: 1 notification` and the address of `/notifications`, and does not hold the title.",
+        "[unit] A row of a read notification is `SKIPPED` with the reason `READ`.",
+        "[unit] A row of a disabled user whose notification was read is `SKIPPED` with the reason `USER_DISABLED`.",
+        "[unit] A row of a user whose link was blocked is `SKIPPED` with the reason `NOT_CONNECTED`.",
+        "[unit] A row whose category was switched off for Telegram since is `SKIPPED` with the reason `CATEGORY_OFF`.",
+        "[unit] The failure `refused` settles the row as `FAILED` and calls `block` with the user and the chat.",
+        "[unit] The failure `rate_limited` with 7 seconds on the first of two claimed rows calls `retryAt` for both with 7 seconds after now, and `sendMessage` once.",
+        "[unit] The failure `unavailable` on the first attempt calls `retryAt` with 2 minutes after now.",
+        "[unit] The failure `unavailable` on the fifth attempt settles the row as `FAILED`.",
+        "[unit] When the notification of the first row cannot be read, the second row is still sent.",
+        "[unit] When `settle` rejects for the first row, the second row is still sent.",
+        "[unit] `onModuleInit` with a configured token and `sweepEnabled: true` claims rows after 5 seconds and not again while that tick still waits for `sendMessage`; without a token it never claims."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003",
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/email/email-dispatcher.ts",
+        "apps/api/src/email/email-content.builder.ts",
+        "apps/api/src/telegram/telegram-client.ts",
+        "apps/api/src/telegram/telegram-delivery.service.ts",
+        "apps/api/src/action-context/audit-coverage.allowlist.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/telegram/telegram-dispatcher.ts",
+        "apps/api/src/telegram/telegram-dispatcher.spec.ts",
+        "apps/api/test/integration/telegram/telegram-dispatch.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts",
+          "reason": "`EXPECTED_UNAUDITED_SURFACES` is a closed list. It gains `writer:TelegramDispatcher`, and the count in the name of its test goes from seven to eight."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its `NEW_KEY_SCOPES` is a closed list. It gains `system.telegram.dispatch` with the scope `any`."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot holds every key for every role. It gains the rows of `system.telegram.dispatch`, all `non-role-key`."
+        },
+        {
+          "path": "apps/api/src/permissions/system-writer.decorator.spec.ts",
+          "reason": "its closed list of system writers lacks the dispatcher. The pair of `TelegramDispatcher` and `system.telegram.dispatch` joins it, and the pinned number of writers goes up by one."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.78,
+        "answers": {
+          "difficulty": 2.78,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.07,
+          "convention_heavy": 0.22
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2085,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000043785,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "785b16ebd9dccd9745a867c26f06ad64b40e1495"
+    },
+    {
+      "id": "US-008",
+      "title": "Choose and keep the digest time",
+      "description": "Workdir: `apps/api`\n\nDepends on US-004, US-007.\n\nAdd the `PATCH` route and `TelegramDigestScheduler`, called by the dispatcher's tick. The dispatcher does not claim `DIGEST` rows yet; US-009 adds that. The tests of US-007 in `telegram-dispatcher.spec.ts` may change for the new constructor parameter; what they say about notifications stays. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**The next digest time**\n\nUS-004 adds `nextDigestAt(digestTime: string, timezone: string, after: Date): Date` in `apps/api/src/telegram/next-digest-at.ts`: `nextFireAfter` with the cron `<minute> <hour> * * *` in the zone, so that it follows daylight saving.\n\n**Digest settings and time**\n\n`PATCH /me/telegram` with any of `{ minimalText, digestEnabled, digestTime, timezone }` answers the `TelegramSettingsDto`. `digestTime` is `HH:MM` on a 24-hour clock. A change of the switch, the time or the zone sets `digestNextAt` to the next such time after now, or to null when the digest is off. It answers 404 (`telegram`) without a link. It records one audit entry with the key `notification.telegram.update` and the summary `fields: <names, sorted>`.\n\n`tick` of the dispatcher first calls `TelegramDigestScheduler.scheduleDue(now)`, which `TelegramCoreModule` provides and exports; the link repository gains the read of due links, at most 100 in one call and oldest first, and the guarded move, and the delivery repository gains `queueDigest` and `deleteOldDigests`. When `scheduleDue` rejects, that is logged and the tick goes on. For each unblocked link whose `digestNextAt` is not after now, in a transaction of its own, it moves `digestNextAt` to the next time after now, sets `digestLastAt` to now and adds a `DIGEST` row due now. The link is changed only while it still has the `digestNextAt` that was read, so two ticks add one row. `periodEnd` is now. `periodStart` is the earlier `digestLastAt`, or 24 hours before now when there is none, and never more than 7 days before now. After a time in which koda was down there is one digest, not one per missed day. The same transaction deletes the user's `DIGEST` rows older than 30 days. The next time comes from `nextDigestAt`.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`NotificationWriter`**. Baseline: eight constructor parameters. Target: a ninth and last one, `TelegramDeliveryService` (US-006).\n- **`NotificationPreferencesService`**. Baseline: in-app and e-mail. Target: also Telegram, with a last constructor parameter, `TelegramConnections`, a small service of `TelegramCoreModule` that answers `connectedUserIds` and an empty set without a configured token (US-005).\n- **`NotificationsModule`**. Target: also exports `NotificationPreferencesService` (US-007).\n- **`HomeModule`**. Baseline: exports nothing. Target: exports `HomeService` (US-009).\n- **`GlobalStubsModule`** of the module specs. Target: also stubs of `TelegramConnections` (US-005) and `TelegramDeliveryService` (US-006).\n- **`IMPLICIT_KEYS`** and **`NEW_KEY_SCOPES`** in `permissions/catalog.ts`. Target: also the two user keys of US-003 in both, with the scope `any`; `system.telegram.link` (US-004) and `system.telegram.dispatch` (US-007) in the second, with `any`.\n\nUsed as they are: `EmailAvailability.webUrl`, `AuditRecorder`, `runAsSystemWriter`, `canonicalTimezone`, `nextFireAfter`, `PermissionService.effectiveKeys`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/telegram/telegram-settings.service.ts` — created by US-003\n- `apps/api/src/telegram/telegram-dispatcher.ts` — created by US-007\n- `apps/api/src/telegram/prisma-telegram-link.repository.ts` — created by US-002\n- `apps/api/src/fleet/schedules/cron-schedule.ts` — `nextFireAfter`\n- `apps/api/src/fleet/schedules/prisma-schedule.repository.ts` — a guarded move of a next time\n\nFiles to create:\n- `apps/api/src/telegram/telegram-digest.scheduler.ts` — the due digests\n- `apps/api/src/telegram/dto/update-telegram-settings.dto.ts` — the body of the change\n- `apps/api/test/integration/telegram/telegram-digest-schedule.integration.spec.ts` — times and rows against PostgreSQL",
+      "acceptanceCriteria": [
+        "[integration] `PATCH /me/telegram` with `digestTime: '07:30'` and `timezone: 'Asia/Singapore'` answers both and a `digestNextAt` at the next 23:30 UTC.",
+        "[integration] `PATCH /me/telegram` with `digestEnabled: false` answers `digestNextAt: null`, and a later one with `true` answers the next `digestTime`.",
+        "[integration] `PATCH /me/telegram` with `minimalText: true` leaves `digestNextAt` as it was.",
+        "[integration] `PATCH /me/telegram` with `digestTime: '24:00'` answers 400.",
+        "[integration] `PATCH /me/telegram` with an unknown time zone answers 400.",
+        "[integration] `PATCH /me/telegram` without a link answers 404.",
+        "[integration] A `PATCH` of `timezone` and `digestTime` leaves one audit entry with the summary `fields: digestTime, timezone`.",
+        "[integration] `scheduleDue(now)` for a link whose `digestNextAt` has passed adds one `DIGEST` row and moves `digestNextAt` to the next time after now.",
+        "[integration] A second `scheduleDue` with the same `now` adds no row.",
+        "[integration] The first digest of a link has a `periodStart` 24 hours before now, and the next one starts at the `periodEnd` of the first.",
+        "[integration] A link whose `digestLastAt` is 10 days old gets one row with a `periodStart` 7 days before now.",
+        "[integration] `scheduleDue` adds no row for a blocked link.",
+        "[integration] `scheduleDue` deletes the user's `DIGEST` rows that are older than 30 days.",
+        "[unit] `nextDigestAt('08:00', 'Europe/Berlin', …)` for 2027-03-27 12:00 UTC answers 2027-03-28 06:00 UTC, the day the clock changes.",
+        "[unit] `TelegramDispatcher.tick` calls `scheduleDue` before it claims rows."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-004",
+        "US-007"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/telegram/telegram-settings.service.ts",
+        "apps/api/src/telegram/telegram-dispatcher.ts",
+        "apps/api/src/telegram/prisma-telegram-link.repository.ts",
+        "apps/api/src/fleet/schedules/cron-schedule.ts",
+        "apps/api/src/fleet/schedules/prisma-schedule.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/telegram/telegram-digest.scheduler.ts",
+        "apps/api/src/telegram/dto/update-telegram-settings.dto.ts",
+        "apps/api/test/integration/telegram/telegram-digest-schedule.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/notifications/notifications-openapi.contract.spec.ts",
+          "reason": "US-003 pinned the methods of the settings route. `patch` joins them."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the lifecycle test of all endpoints lacks the `PATCH`. It gains one good and one refused case."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.6,
+        "answers": {
+          "difficulty": 2.6,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.78,
+          "novel_algorithm": 0.07,
+          "convention_heavy": 0.13
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1858,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000039018000000000005,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "393f6389293432663c7165fd333b08509952f457"
+    },
+    {
+      "id": "US-009",
+      "title": "Write and send the digest",
+      "description": "Workdir: `apps/api`\n\nDepends on US-008.\n\nAdd `TelegramDigestBuilder` with a read repository of its own for jobs, missions and findings, and let the dispatcher claim and send `DIGEST` rows. The tests of US-007 in `telegram-dispatcher.spec.ts` may change for the new constructor parameter and for the claim, which now asks for both kinds. `telegram-dispatch.integration.spec.ts` of US-007 may switch the digest of its link off, so that a tick sends the notification only.\n\nDesign rules:\n\n**What a digest says**\n\nThe reads of jobs, missions and findings are in `PrismaTelegramDigestRepository`, behind a token private to `TelegramModule`, which also provides the builder. Like `PrismaHomeRepository` it is a read model over several tables: a deliberate exception to the rules that a repository extends `AbstractPrismaRepository` and that a module asks another module's service.\n\n`TelegramDigestBuilder.build(link: { userId: string; timezone: string; minimalText: boolean }, period: { start: Date; end: Date }): Promise<string>` answers the text; \"now\" is `period.end`. The dispatcher now claims both kinds and sends this text for a `DIGEST` row, with the skip reasons `USER_DISABLED`, `NOT_CONNECTED` and `DIGEST_OFF`, and with the same handling of failures.\n\n```\nkoda digest, 2026-12-30\n\nNeeds you\n- Approvals: 2\n- Mission search (acme): paused, budget\n- Failed or blocked jobs: 1\n\nWhat ran\n- Jobs: 5, 4 completed, 1 failed, $0.42\n- Mission search (acme): 3 phases, $1.20 of $5.00\n\nOperator\n- Open findings: 2, 1 error. Opened: 3, closed: 1\n- Runner health: wk-mac\n\nhttps://koda.example/\n```\n\n- The date is `periodEnd` in the link's time zone. Amounts have two decimals. The last line is `WEB_PUBLIC_URL` and `/`.\n- **Needs you** comes from `HomeService.snapshot` for that user: `approvalsTotal`, each mission of `needsYou.missions` with its state in lower case and its reason or, without a reason, `<n> open items`, and `jobsTotal`. Tickets are left out: an assigned ticket is work, not a question. `globalAdmin` is `project.read` held globally.\n- **What ran** counts the jobs that finished in the period, in the projects where the user holds `fleet.job.read`. Jobs of the kind `THREAD` and jobs of a mission are left out of that line. Its states are named in lower case in the order `completed`, `failed`, `escalated`, `crashed`, `cancelled`, and a state without a job is left out. Cost is `costSpentUsd` plus `costCarriedUsd`. Each mission with a phase job that finished in the period has a line, in the projects where the user holds `fleet.mission.read`: the number of those phases, `spentUsd` and `costCapUsd`.\n- **Operator** is only for a user who holds `fleet.operator.read` globally. It counts the findings that are open now, with the number of errors among them, and those that opened and closed in the period. Then one line per open finding: the check's English name and the subject's name, errors first, then the oldest.\n- Jobs, missions and findings of a deleted project are left out everywhere.\n- The period is `periodStart` (included) to `periodEnd` (not included).\n- Missions and findings show at most 5 lines each, then `- and <n> more`. For the missions that need the user, `<n>` comes from `missionsTotal`, since the list itself is capped.\n- A line whose number is zero is left out. The line of the findings is left out only when open, opened and closed are all zero, and its number of errors when that is zero. A section without lines is left out, and a digest without sections says `Nothing to report.` instead.\n- With `minimalText` the digest is `koda digest: <n> need you` and, on the next line, the same last line. `<n>` is `approvalsTotal + missionsTotal + jobsTotal`.\n\nThe English names of the checks are the six of the operator page: Silent jobs, Waiting approvals, Jobs without a runner, Runner health, Secret stores, CI secret copies.\n\n**Failure Handling**\n\n- When Telegram cannot be reached while a chat is being connected, `POST` answers 503 and stores no code (US-003).\n- When `updates` fails, the poller logs a warning without the token and tries again at the next tick (US-004).\n- When `connectChat` rejects for one update, that is logged, the updates after it are still handled, and the user connects again with a new code (US-004).\n- When the confirmation message cannot be sent, the chat stays connected and a warning is logged (US-004).\n- When queueing fails, the notification's insert is rolled back and the outbox tries again (US-006).\n- When the text of one row cannot be built, or a row cannot be settled, that is logged, the row is tried again like `unavailable` when it can be, and the rows after it are still handled (US-007).\n- When a read of one digest section fails, the whole digest is tried again; a digest never leaves a section out silently (US-009).\n- A failed read of the settings keeps the last state on the page. When the first read fails there is none: the section shows `ErrorState` with its retry, and never that Telegram is not set up (US-011).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`NotificationWriter`**. Baseline: eight constructor parameters. Target: a ninth and last one, `TelegramDeliveryService` (US-006).\n- **`NotificationPreferencesService`**. Baseline: in-app and e-mail. Target: also Telegram, with a last constructor parameter, `TelegramConnections`, a small service of `TelegramCoreModule` that answers `connectedUserIds` and an empty set without a configured token (US-005).\n- **`NotificationsModule`**. Target: also exports `NotificationPreferencesService` (US-007).\n- **`HomeModule`**. Baseline: exports nothing. Target: exports `HomeService` (US-009).\n- **`GlobalStubsModule`** of the module specs. Target: also stubs of `TelegramConnections` (US-005) and `TelegramDeliveryService` (US-006).\n- **`IMPLICIT_KEYS`** and **`NEW_KEY_SCOPES`** in `permissions/catalog.ts`. Target: also the two user keys of US-003 in both, with the scope `any`; `system.telegram.link` (US-004) and `system.telegram.dispatch` (US-007) in the second, with `any`.\n\nUsed as they are: `EmailAvailability.webUrl`, `AuditRecorder`, `runAsSystemWriter`, `canonicalTimezone`, `nextFireAfter`, `PermissionService.effectiveKeys`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/home/home.service.ts` — what needs a user\n- `apps/api/src/home/home.types.ts` — the shape of its answer\n- `apps/api/src/telegram/telegram-dispatcher.ts` — created by US-007\n- `apps/api/src/fleet/operator/domain/operator.domain.ts` — the check ids\n- `apps/api/src/fleet/common/thread-jobs.ts` — the kind of a chat turn\n\nFiles to create:\n- `apps/api/src/telegram/telegram-digest.builder.ts` — the text\n- `apps/api/src/telegram/telegram-digest.builder.spec.ts` — its tests\n- `apps/api/src/telegram/prisma-telegram-digest.repository.ts` — the reads of a digest\n- `apps/api/test/integration/telegram/telegram-digest.integration.spec.ts` — the reads against PostgreSQL",
+      "acceptanceCriteria": [
+        "[integration] One `TelegramDispatcher.tick` for a link whose `digestNextAt` has passed calls `sendMessage` once with a text that starts with `koda digest, `.",
+        "[unit] A digest with two approvals, a paused mission and one failed job has the section `Needs you` with the three lines of the design.",
+        "[unit] The line of a mission without a reason and with two open items ends with `2 open items`.",
+        "[unit] A digest over nothing holds `Nothing to report.` and the last line, and no section title.",
+        "[unit] Seven open findings are shown as five lines and `- and 2 more`.",
+        "[integration] The jobs line counts a completed and a failed job that finished in the period with the sum of `costSpentUsd` and `costCarriedUsd`.",
+        "[integration] The jobs line leaves out a `THREAD` job, a job of a mission and a job that finished at `periodEnd`.",
+        "[integration] The jobs line leaves out a job of a deleted project and one of a project where the user does not hold `fleet.job.read`.",
+        "[integration] A mission with two phase jobs that finished in the period has a line with `2 phases` and `spentUsd` of `costCapUsd`, and none for a user without `fleet.mission.read` in its project.",
+        "[integration] The `Operator` section counts open findings, errors among them, and findings opened and closed in the period.",
+        "[unit] A user without `fleet.operator.read` gets no `Operator` section, and the findings are not read.",
+        "[unit] With `minimalText` the text is `koda digest: 4 need you` and the last line for two approvals, one mission and one job.",
+        "[unit] The date of the first line is the date of `periodEnd` in the link's time zone.",
+        "[unit] A `DIGEST` row is `SKIPPED`, without a call of `build`, as `USER_DISABLED` for a disabled user, as `NOT_CONNECTED` for a blocked link and as `DIGEST_OFF` for a digest that was switched off since.",
+        "[unit] When `HomeService.snapshot` rejects, the row is tried again and `sendMessage` is not called."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/home/home.service.ts",
+        "apps/api/src/home/home.types.ts",
+        "apps/api/src/telegram/telegram-dispatcher.ts",
+        "apps/api/src/fleet/operator/domain/operator.domain.ts",
+        "apps/api/src/fleet/common/thread-jobs.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/telegram/telegram-digest.builder.ts",
+        "apps/api/src/telegram/telegram-digest.builder.spec.ts",
+        "apps/api/src/telegram/prisma-telegram-digest.repository.ts",
+        "apps/api/test/integration/telegram/telegram-digest.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.59,
+        "answers": {
+          "difficulty": 2.59,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.98,
+          "novel_algorithm": 0.11,
+          "convention_heavy": 0.2
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2555,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000053655,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "ffe1eb1fc8a73dfb85e4f8e1ef62e7575b0ba4ea"
+    },
+    {
+      "id": "US-010",
+      "title": "Pass the token through the compose files",
+      "description": "Workdir: `.`\n\nDepends on US-001.\n\nAdd `TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}` to the `api` service of both compose files, next to `SMTP_URL`.\n\nDesign rules:\n\n**Configuration**\n\n`TELEGRAM_BOT_TOKEN` is optional; blank means Telegram is off. A value that does not match `^\\d+:[A-Za-z0-9_-]{30,}$` refuses the start, and so does a token without `WEB_PUBLIC_URL`, because every message carries a link. Both errors name the variable and never its value. `env.validation.ts` only declares an optional string that may be blank, because a failed pattern there would print the value; `telegram.config.ts` checks the format. `apps/api/src/config/telegram.config.ts` registers it as `TELEGRAM_CFG` with `{ botToken: string | null }`, next to `emailConfig`.\n\nFiles to read:\n- `docker-compose.yml` — the `api` service\n- `deployments/example/docker-compose.yml` — the example deployment",
+      "acceptanceCriteria": [
+        "[integration] Each compose file rendered with a `TELEGRAM_BOT_TOKEN` has it in the environment of `api`.",
+        "[integration] Each compose file rendered with a `TELEGRAM_BOT_TOKEN` has it in the environment of neither `web` nor `postgres`.",
+        "[integration] Each compose file renders without a `TELEGRAM_BOT_TOKEN`, and the value in `api` is blank."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 3 criteria -> simple (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "docker-compose.yml",
+        "deployments/example/docker-compose.yml"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/integration/email/compose-email-config.integration.spec.ts",
+          "reason": "its `supplied` values lack the token. They gain a synthetic `TELEGRAM_BOT_TOKEN`, which is rendered into `api` only and is blank in the minimal case."
+        }
+      ],
+      "workdirSource": "defaulted",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.48,
+        "answers": {
+          "difficulty": 0.53,
+          "config_or_rename": 0.43,
+          "new_subsystem": 0.63,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.36
+        },
+        "fallback": "low-confidence",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 846,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000017766,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "7a354f64a6eba840ee4fd40334156aed0e3bd6e3"
+    },
+    {
+      "id": "US-011",
+      "title": "Connect a chat on the settings page",
+      "description": "Workdir: `apps/web`\n\nDepends on US-004.\n\nAdd `TelegramSettings.vue` with its five states, `useTelegramSettings`, the wire types and the texts.\n\nDesign rules:\n\n**Connecting a chat**\n\nA new `TelegramSettingsController` under `me/telegram`, for users only like `MeNotificationsController`, in a new `TelegramModule` in `apps/api/src/telegram/telegram.module.ts`. It uses `TelegramSettingsService`, which `TelegramCoreModule` provides and exports. Two new implicit permission keys: `notification.telegram.read` for the read and `notification.telegram.update` for the writes.\n\n| Route | Answers |\n|---|---|\n| `GET /me/telegram` | `TelegramSettingsDto` |\n| `POST /me/telegram/link` with `{ timezone }` | 201 with `{ url, command, expiresAt }` |\n| `DELETE /me/telegram` | 204, also when nothing was connected |\n\n- `TelegramSettingsDto`: `available` (a token is configured), `pendingUntil` (the expiry of an unexpired code, or null) and `link`, null or `{ chatName, linkedAt, blocked, minimalText, digestEnabled, digestTime, timezone, digestNextAt }`. The chat id is never answered.\n- A code is 24 random bytes from `node:crypto` in base64url. Only its SHA-256 in hex is stored. It expires after 10 minutes and works once. A new code replaces the user's earlier one.\n- `url` is `https://t.me/<bot>?start=<code>` and `command` is `/start <code>`. Both appear in this one answer only and never in a log or an audit entry.\n- `timezone` goes through `canonicalTimezone` of `fleet/schedules/cron-schedule.ts`; an unknown one is 400.\n- `POST` answers 409 (`telegram`) without a configured token, and 503 (`telegram`) when `botUsername` fails, and then no code is stored. It is limited to 5 calls a minute.\n- `POST` and `DELETE` each record one audit entry with the key `notification.telegram.update`, the resource type `user`, the user's id and the summary `connect started` or `disconnected`. A `DELETE` with nothing to delete records nothing.\n\n**The settings page**\n\nThe mock is `.nax/features/operator-telegram/mocks/settings.html`. Where the mock and this text differ, this text decides. All texts are under `notifications.telegram`, in both languages.\n\n**Telegram section** (US-011), a new component `TelegramSettings.vue` between the categories and the browser section of `/settings/notifications`, fed by a new `useTelegramSettings()`:\n\n- Not available: one sentence that Telegram is not set up on this koda.\n- Not connected: a sentence and the button *Connect Telegram*, which posts the browser's time zone.\n- Waiting: the link *Open Telegram* (a new tab, `rel=\"noopener noreferrer\"`), the command to send by hand, and *Cancel*, which forgets the code on the page only. The page reads the settings every 3 seconds while its tab is visible, until `link` is there and not blocked, or `expiresAt` has passed. After that it is back at *Not connected* with the sentence that the code has expired. After a reload the link and the command are gone, and the page offers *Connect Telegram* again.\n- Connected: the chat's name and *Disconnect*, which asks first through `useConfirm`.\n- Blocked: a sentence that Telegram refuses messages to this chat, with *Connect again* and *Disconnect*. *Connect again* does what *Connect Telegram* does and leads to *Waiting*; a link that is still blocked does not end the wait, and an expired code leads back to *Blocked*.\n\n**Settings of a connected chat** (US-012), in the same component: a switch for minimal text, a switch for the digest, its time (`<input type=\"time\">`) and its time zone, a select over `timeZoneChoices`. Each change is saved at once. Time and zone are disabled while the digest is off. A failed write shows `extractApiError` in a toast and puts the control back.\n\n**Categories** (US-012): each row gets a third box, *Telegram*, disabled while `telegramConnected` is false. The boxes of a row wrap below its text on a narrow screen. The component emits `connection-changed` when a chat gets connected and when it is disconnected, and the page then reads the preferences again.\n\n**Failure Handling**\n\n- When Telegram cannot be reached while a chat is being connected, `POST` answers 503 and stores no code (US-003).\n- When `updates` fails, the poller logs a warning without the token and tries again at the next tick (US-004).\n- When `connectChat` rejects for one update, that is logged, the updates after it are still handled, and the user connects again with a new code (US-004).\n- When the confirmation message cannot be sent, the chat stays connected and a warning is logged (US-004).\n- When queueing fails, the notification's insert is rolled back and the outbox tries again (US-006).\n- When the text of one row cannot be built, or a row cannot be settled, that is logged, the row is tried again like `unavailable` when it can be, and the rows after it are still handled (US-007).\n- When a read of one digest section fails, the whole digest is tried again; a digest never leaves a section out silently (US-009).\n- A failed read of the settings keeps the last state on the page. When the first read fails there is none: the section shows `ErrorState` with its retry, and never that Telegram is not set up (US-011).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`NotificationWriter`**. Baseline: eight constructor parameters. Target: a ninth and last one, `TelegramDeliveryService` (US-006).\n- **`NotificationPreferencesService`**. Baseline: in-app and e-mail. Target: also Telegram, with a last constructor parameter, `TelegramConnections`, a small service of `TelegramCoreModule` that answers `connectedUserIds` and an empty set without a configured token (US-005).\n- **`NotificationsModule`**. Target: also exports `NotificationPreferencesService` (US-007).\n- **`HomeModule`**. Baseline: exports nothing. Target: exports `HomeService` (US-009).\n- **`GlobalStubsModule`** of the module specs. Target: also stubs of `TelegramConnections` (US-005) and `TelegramDeliveryService` (US-006).\n- **`IMPLICIT_KEYS`** and **`NEW_KEY_SCOPES`** in `permissions/catalog.ts`. Target: also the two user keys of US-003 in both, with the scope `any`; `system.telegram.link` (US-004) and `system.telegram.dispatch` (US-007) in the second, with `any`.\n\nUsed as they are: `EmailAvailability.webUrl`, `AuditRecorder`, `runAsSystemWriter`, `canonicalTimezone`, `nextFireAfter`, `PermissionService.effectiveKeys`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `extractApiError`.\n\nFiles to read:\n- `apps/web/pages/settings/notifications.vue` — the page\n- `apps/web/composables/useFleetOperator.ts` — reads that drop an outdated answer\n- `apps/web/composables/useVisiblePolling.ts` — polling while the tab is visible\n- `apps/web/lib/fleet-schedules.ts` — `browserTimeZone`\n- `apps/web/tests/pages/notification-settings-page.spec.ts` — the harness of the page\n\nFiles to create:\n- `apps/web/components/TelegramSettings.vue` — the section\n- `apps/web/composables/useTelegramSettings.ts` — its calls and state\n- `apps/web/lib/telegram-types.ts` — the wire types\n- `apps/web/tests/components/telegram-settings.spec.ts` — the section's tests",
+      "acceptanceCriteria": [
+        "[unit] With `available: false` the section shows `notifications.telegram.unavailable` and no button.",
+        "[unit] Without a link the button *Connect Telegram* posts to `/me/telegram/link` with the time zone of the browser.",
+        "[unit] After that post the section shows a link with the `url` of the answer, `target=\"_blank\"` and `rel=\"noopener noreferrer\"`, and the `command`.",
+        "[unit] While it waits, the settings are read again every 3 seconds.",
+        "[unit] When a read answers a link that is not blocked, the section shows the chat's name and the reads every 3 seconds stop.",
+        "[unit] When `expiresAt` has passed without a link, the section shows `notifications.telegram.expired` and the button *Connect Telegram*.",
+        "[unit] *Cancel* hides the link and the command, and the reads every 3 seconds stop.",
+        "[unit] *Disconnect* asks through `useConfirm`, and sends no `DELETE` when the answer is no.",
+        "[unit] *Disconnect* sends `DELETE /me/telegram` after a yes and shows the button *Connect Telegram*.",
+        "[unit] With a blocked link the section shows `notifications.telegram.blocked` and the button *Connect again*.",
+        "[unit] When the post fails, a toast shows the text of `extractApiError`, and the button stays.",
+        "[unit] When a read fails while a chat is connected, the section still shows the chat's name.",
+        "[unit] After *Connect again*, a read that still answers the blocked link does not stop the reads every 3 seconds.",
+        "[unit] `/settings/notifications` shows the section.",
+        "[unit] Each key under `notifications.telegram` exists in `en.json` and `zh.json`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/web/pages/settings/notifications.vue",
+        "apps/web/composables/useFleetOperator.ts",
+        "apps/web/composables/useVisiblePolling.ts",
+        "apps/web/lib/fleet-schedules.ts",
+        "apps/web/tests/pages/notification-settings-page.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/TelegramSettings.vue",
+        "apps/web/composables/useTelegramSettings.ts",
+        "apps/web/lib/telegram-types.ts",
+        "apps/web/tests/components/telegram-settings.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/helpers/mount-sfc.ts",
+          "reason": "its closed lists of components and auto-imports lack the new ones. They gain `TelegramSettings` and `useTelegramSettings` where such names are listed."
+        },
+        {
+          "path": "apps/web/tests/pages/notification-settings-page.spec.ts",
+          "reason": "it mounts the page without the new section. It gains a stub of it."
+        },
+        {
+          "path": "apps/web/tests/pages/notification-settings-touch-target.spec.ts",
+          "reason": "it mounts the page without the new section. It gains a stub of it."
+        },
+        {
+          "path": "apps/web/tests/pages/accessible-names.spec.ts",
+          "reason": "it mounts the page without the new section. It gains a stub of it."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.87,
+        "answers": {
+          "difficulty": 2.87,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 1,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.39
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2566,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000053886000000000006,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "4ad2a3d369995f89826b0e56e6aa0ac890ace80f"
+    },
+    {
+      "id": "US-012",
+      "title": "Choose what arrives and when",
+      "description": "Workdir: `apps/web`\n\nDepends on US-005, US-008, US-011.\n\nAdd the settings of a connected chat and the third box of each category.\n\nDesign rules:\n\n**Connecting a chat**\n\nA new `TelegramSettingsController` under `me/telegram`, for users only like `MeNotificationsController`, in a new `TelegramModule` in `apps/api/src/telegram/telegram.module.ts`. It uses `TelegramSettingsService`, which `TelegramCoreModule` provides and exports. Two new implicit permission keys: `notification.telegram.read` for the read and `notification.telegram.update` for the writes.\n\n| Route | Answers |\n|---|---|\n| `GET /me/telegram` | `TelegramSettingsDto` |\n| `POST /me/telegram/link` with `{ timezone }` | 201 with `{ url, command, expiresAt }` |\n| `DELETE /me/telegram` | 204, also when nothing was connected |\n\n- `TelegramSettingsDto`: `available` (a token is configured), `pendingUntil` (the expiry of an unexpired code, or null) and `link`, null or `{ chatName, linkedAt, blocked, minimalText, digestEnabled, digestTime, timezone, digestNextAt }`. The chat id is never answered.\n- A code is 24 random bytes from `node:crypto` in base64url. Only its SHA-256 in hex is stored. It expires after 10 minutes and works once. A new code replaces the user's earlier one.\n- `url` is `https://t.me/<bot>?start=<code>` and `command` is `/start <code>`. Both appear in this one answer only and never in a log or an audit entry.\n- `timezone` goes through `canonicalTimezone` of `fleet/schedules/cron-schedule.ts`; an unknown one is 400.\n- `POST` answers 409 (`telegram`) without a configured token, and 503 (`telegram`) when `botUsername` fails, and then no code is stored. It is limited to 5 calls a minute.\n- `POST` and `DELETE` each record one audit entry with the key `notification.telegram.update`, the resource type `user`, the user's id and the summary `connect started` or `disconnected`. A `DELETE` with nothing to delete records nothing.\n\n**The settings page**\n\nThe mock is `.nax/features/operator-telegram/mocks/settings.html`. Where the mock and this text differ, this text decides. All texts are under `notifications.telegram`, in both languages.\n\n**Telegram section** (US-011), a new component `TelegramSettings.vue` between the categories and the browser section of `/settings/notifications`, fed by a new `useTelegramSettings()`:\n\n- Not available: one sentence that Telegram is not set up on this koda.\n- Not connected: a sentence and the button *Connect Telegram*, which posts the browser's time zone.\n- Waiting: the link *Open Telegram* (a new tab, `rel=\"noopener noreferrer\"`), the command to send by hand, and *Cancel*, which forgets the code on the page only. The page reads the settings every 3 seconds while its tab is visible, until `link` is there and not blocked, or `expiresAt` has passed. After that it is back at *Not connected* with the sentence that the code has expired. After a reload the link and the command are gone, and the page offers *Connect Telegram* again.\n- Connected: the chat's name and *Disconnect*, which asks first through `useConfirm`.\n- Blocked: a sentence that Telegram refuses messages to this chat, with *Connect again* and *Disconnect*. *Connect again* does what *Connect Telegram* does and leads to *Waiting*; a link that is still blocked does not end the wait, and an expired code leads back to *Blocked*.\n\n**Settings of a connected chat** (US-012), in the same component: a switch for minimal text, a switch for the digest, its time (`<input type=\"time\">`) and its time zone, a select over `timeZoneChoices`. Each change is saved at once. Time and zone are disabled while the digest is off. A failed write shows `extractApiError` in a toast and puts the control back.\n\n**Categories** (US-012): each row gets a third box, *Telegram*, disabled while `telegramConnected` is false. The boxes of a row wrap below its text on a narrow screen. The component emits `connection-changed` when a chat gets connected and when it is disconnected, and the page then reads the preferences again.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`NotificationWriter`**. Baseline: eight constructor parameters. Target: a ninth and last one, `TelegramDeliveryService` (US-006).\n- **`NotificationPreferencesService`**. Baseline: in-app and e-mail. Target: also Telegram, with a last constructor parameter, `TelegramConnections`, a small service of `TelegramCoreModule` that answers `connectedUserIds` and an empty set without a configured token (US-005).\n- **`NotificationsModule`**. Target: also exports `NotificationPreferencesService` (US-007).\n- **`HomeModule`**. Baseline: exports nothing. Target: exports `HomeService` (US-009).\n- **`GlobalStubsModule`** of the module specs. Target: also stubs of `TelegramConnections` (US-005) and `TelegramDeliveryService` (US-006).\n- **`IMPLICIT_KEYS`** and **`NEW_KEY_SCOPES`** in `permissions/catalog.ts`. Target: also the two user keys of US-003 in both, with the scope `any`; `system.telegram.link` (US-004) and `system.telegram.dispatch` (US-007) in the second, with `any`.\n\nUsed as they are: `EmailAvailability.webUrl`, `AuditRecorder`, `runAsSystemWriter`, `canonicalTimezone`, `nextFireAfter`, `PermissionService.effectiveKeys`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `extractApiError`.\n\nFiles to read:\n- `apps/web/components/TelegramSettings.vue` — created by US-011\n- `apps/web/composables/useTelegramSettings.ts` — created by US-011\n- `apps/web/composables/useNotificationPreferences.ts` — the queued writes of the switches\n- `apps/web/lib/telegram-types.ts` — created by US-011, the wire types\n- `apps/web/tests/pages/notification-settings-page.spec.ts` — the harness of the page",
+      "acceptanceCriteria": [
+        "[unit] Each category row has a *Telegram* box that shows the `telegram` value of the loaded view.",
+        "[unit] The *Telegram* boxes are disabled while `telegramConnected` is false.",
+        "[unit] A change of the box of `FLEET_HEALTH` puts `{ items: [{ category: 'FLEET_HEALTH', telegram: false }] }`.",
+        "[unit] When that write fails, the box goes back and a toast shows the text of `extractApiError`.",
+        "[unit] The page reads the preferences again when the section emits `connection-changed`.",
+        "[unit] The section emits `connection-changed` once when a read ends the wait with a connected chat, and once after a disconnect.",
+        "[unit] A change of the minimal text switch patches `/me/telegram` with `{ minimalText: true }`.",
+        "[unit] A change of the digest time patches `/me/telegram` with `{ digestTime: '07:30' }`.",
+        "[unit] A change of the time zone patches `/me/telegram` with `{ timezone: 'Asia/Singapore' }`.",
+        "[unit] The time and the time zone are disabled while `digestEnabled` is false.",
+        "[unit] When a patch fails, the control shows the stored value again and a toast shows the text of `extractApiError`.",
+        "[unit] The accessible name of each *Telegram* box holds the name of its category."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-005",
+        "US-008",
+        "US-011"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 12 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/web/components/TelegramSettings.vue",
+        "apps/web/composables/useTelegramSettings.ts",
+        "apps/web/composables/useNotificationPreferences.ts",
+        "apps/web/lib/telegram-types.ts",
+        "apps/web/tests/pages/notification-settings-page.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/composables/useNotificationPreferences.spec.ts",
+          "reason": "its views lack the new fields. They gain `telegramConnected` and `telegram` per item."
+        },
+        {
+          "path": "apps/web/tests/pages/notification-settings-page.spec.ts",
+          "reason": "its views lack the new fields. They gain `telegramConnected` and `telegram` per item."
+        },
+        {
+          "path": "apps/web/tests/pages/notification-settings-touch-target.spec.ts",
+          "reason": "its views lack the new fields, and each row has a third box, which keeps the same touch target."
+        },
+        {
+          "path": "apps/web/tests/pages/accessible-names.spec.ts",
+          "reason": "its views lack the new fields, and each row has a third box, whose accessible name holds the category."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.86,
+        "answers": {
+          "difficulty": 2.85,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 1,
+          "novel_algorithm": 0.06,
+          "convention_heavy": 0.47
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2203,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00004626300000000001,
+        "decidedAt": "2026-12-30T03:57:36.863Z"
+      },
+      "storyGitRef": "e5f55b7f9d5ed0ef13a63c778df54d4acbbd5d74"
+    }
+  ],
+  "outOfScope": [
+    "Reading anything from Telegram except the code: no commands, no answers to approvals or mission questions, no acknowledging.",
+    "Messages about a single operator finding. Findings reach Telegram through the digest; an offline runner and an expiring credential already have a notification.",
+    "Digest sections for unreleased and undeployed work, reminders, leftovers and the operator's own actions. The slices that add those add their sections.",
+    "A digest by e-mail or in the app, or a digest without a connected chat.",
+    "Telegram texts in Chinese. E-mail is English only as well.",
+    "Keeping the bot's token in the secret store, or changing it without a restart of the API.",
+    "Group chats and channels, and more than one chat per user.",
+    "Quiet hours, and grouping several notifications into one message.",
+    "Formatting, buttons and images in messages.",
+    "Showing sent or failed messages in the web app, and sending a test message by hand.",
+    "CLI commands and assistant tools for the Telegram settings.",
+    "More than one API process, or a second program that reads the same bot's updates. Each koda needs a bot of its own; the guide says so.",
+    "An outside uptime check of koda itself.",
+    "Ending a Telegram connection when a password is reset or all sessions are signed out. *Disconnect* ends it, and a disabled account gets nothing.",
+    "US-003 only: asking for a fresh proof of identity before a chat is connected. The audit log records it.",
+    "US-004 only: catching a code that was sent before a restart of the API and read by nobody. Telegram keeps it, and the first tick after the start reads it.",
+    "US-007 only: exactly-once delivery. A stop between the send and the settling of a row can send a message twice.",
+    "Editing the guides and the changeset file: a person writes them after the run, no story does."
+  ]
+}

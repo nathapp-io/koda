@@ -20,7 +20,7 @@ function matchWhere(row: Row, where: Record<string, unknown>): boolean {
   });
 }
 
-function setup(rows: { master?: Row[]; category?: Row[] } = {}) {
+function setup(rows: { master?: Row[]; category?: Row[]; connected?: readonly string[] } = {}) {
   const masterRows = rows.master ?? [];
   const categoryRows = rows.category ?? [];
   const notificationCategoryPreference = {
@@ -37,18 +37,31 @@ function setup(rows: { master?: Row[]; category?: Row[] } = {}) {
     isChannelEnabled: vi.fn(async () => true),
   };
   const email = { configured: true };
+  const audit = {
+    // The real signature: `audited(fn, entriesOf)`; only the second argument is read by the AC-7 test.
+    audited: vi.fn(async (fn: () => Promise<unknown>, _entriesOf?: (result: unknown) => unknown) => fn()),
+    record: vi.fn(async () => undefined),
+  };
+  // operator-telegram US-005: `TelegramConnections` answers the connected users of the ones asked about.
+  const telegram = {
+    connectedUserIds: vi.fn(async (userIds: readonly string[]) => new Set((rows.connected ?? []).filter((id) => userIds.includes(id)))),
+  };
   const service = new NotificationPreferencesService(
     { client: { notificationCategoryPreference, notificationPreference } } as never,
     txManager as never,
     packagePrefs as never,
     email as never,
-    { audited: vi.fn(async (fn: () => Promise<unknown>) => fn()), record: vi.fn() } as never,
+    audit as never,
+    telegram as never,
   );
-  return { service, notificationCategoryPreference, notificationPreference, packagePrefs, txManager, email };
+  return { service, notificationCategoryPreference, notificationPreference, packagePrefs, txManager, email, audit, telegram };
 }
 
 const emailsOf = (view: PreferencesView): Record<string, boolean> =>
   Object.fromEntries(view.items.map((item) => [item.category, item.email]));
+
+const telegramOf = (view: PreferencesView): Record<string, boolean> =>
+  Object.fromEntries(view.items.map((item) => [item.category, item.telegram]));
 
 describe('NotificationPreferencesService (S4a §2.1, D503)', () => {
   it('returns the users who switched the category off on the channel', async () => {
@@ -159,5 +172,101 @@ describe('NotificationPreferencesService (US-001 two-layer email preferences)', 
       create: { userId: 'u1', category: 'ASSIGNED', channel: 'in_app', enabled: false },
       update: { enabled: false },
     });
+  });
+});
+
+describe('NotificationPreferencesService (operator-telegram US-005 Telegram switches)', () => {
+  it('AC-1: list defaults telegram on for FLEET_NEEDS_YOU and FLEET_HEALTH and off for the others', async () => {
+    const { service } = setup();
+    const view = await service.list('u1');
+    expect(telegramOf(view)).toEqual({
+      ASSIGNED: false,
+      MENTIONED: false,
+      WATCHED_ACTIVITY: false,
+      FLEET_NEEDS_YOU: true,
+      FLEET_HEALTH: true,
+    });
+  });
+
+  it('AC-2: list answers telegramConnected true for a user in connectedUserIds', async () => {
+    const { service, telegram } = setup({ connected: ['u1'] });
+    const view = await service.list('u1');
+    expect(view.telegramConnected).toBe(true);
+    expect(telegram.connectedUserIds).toHaveBeenCalledWith(['u1']);
+  });
+
+  it('AC-3: list answers telegramConnected false for a user who is not in connectedUserIds', async () => {
+    const { service } = setup({ connected: ['someone-else'] });
+    const view = await service.list('u1');
+    expect(view.telegramConnected).toBe(false);
+  });
+
+  it('US-005: list keeps an explicit category telegram row over the default', async () => {
+    const { service } = setup({
+      category: [
+        { userId: 'u1', category: 'FLEET_HEALTH', channel: 'telegram', enabled: false },
+        { userId: 'u1', category: 'ASSIGNED', channel: 'telegram', enabled: true },
+      ],
+    });
+    const view = await service.list('u1');
+    expect(telegramOf(view)).toEqual(expect.objectContaining({ FLEET_HEALTH: false, ASSIGNED: true, MENTIONED: false }));
+  });
+
+  it('AC-5: telegramAllowedUserIds for FLEET_HEALTH leaves out a connected user with telegram off', async () => {
+    const { service } = setup({
+      connected: ['off', 'on'],
+      category: [{ userId: 'off', category: 'FLEET_HEALTH', channel: 'telegram', enabled: false }],
+    });
+    const allowed = await service.telegramAllowedUserIds(['off', 'on'], 'FLEET_HEALTH');
+    expect([...allowed]).toEqual(['on']);
+  });
+
+  it('AC-6: telegramAllowedUserIds for ASSIGNED answers only the connected user with telegram on', async () => {
+    const { service } = setup({
+      connected: ['on', 'off', 'plain'],
+      category: [
+        { userId: 'on', category: 'ASSIGNED', channel: 'telegram', enabled: true },
+        { userId: 'off', category: 'ASSIGNED', channel: 'telegram', enabled: false },
+      ],
+    });
+    const allowed = await service.telegramAllowedUserIds(['on', 'off', 'plain'], 'ASSIGNED');
+    expect([...allowed]).toEqual(['on']);
+  });
+
+  it('AC-9: telegramAllowedUserIds for FLEET_HEALTH leaves out a user who is not connected', async () => {
+    const { service } = setup({ connected: ['connected'] });
+    const allowed = await service.telegramAllowedUserIds(['connected', 'stranger'], 'FLEET_HEALTH');
+    expect([...allowed]).toEqual(['connected']);
+  });
+
+  it('US-005: telegramAllowedUserIds asks nothing for no users', async () => {
+    const { service, telegram, notificationCategoryPreference } = setup();
+    expect((await service.telegramAllowedUserIds([], 'FLEET_HEALTH')).size).toBe(0);
+    expect(telegram.connectedUserIds).not.toHaveBeenCalled();
+    expect(notificationCategoryPreference.findMany).not.toHaveBeenCalled();
+  });
+
+  it('US-005: update writes the telegram channel for the category and leaves the other channels alone', async () => {
+    const { service, notificationCategoryPreference } = setup();
+    await service.update('u1', { items: [{ category: 'ASSIGNED', telegram: true }] });
+    expect(notificationCategoryPreference.upsert).toHaveBeenCalledTimes(1);
+    expect(notificationCategoryPreference.upsert).toHaveBeenCalledWith({
+      where: { userId_category_channel: { userId: 'u1', category: 'ASSIGNED', channel: 'telegram' } },
+      create: { userId: 'u1', category: 'ASSIGNED', channel: 'telegram', enabled: true },
+      update: { enabled: true },
+    });
+  });
+
+  it('AC-7: the audit entry of a change of telegram for ASSIGNED has the summary fields: ASSIGNED.telegram', async () => {
+    const { service, audit } = setup();
+    await service.update('u1', { items: [{ category: 'ASSIGNED', telegram: true }] });
+    const entriesOf = audit.audited.mock.calls[0][1];
+    expect(entriesOf?.(undefined)).toEqual([expect.objectContaining({
+      key: 'notification.preference.update',
+      resourceType: 'user',
+      resourceId: 'u1',
+      projectId: null,
+      summary: 'fields: ASSIGNED.telegram',
+    })]);
   });
 });

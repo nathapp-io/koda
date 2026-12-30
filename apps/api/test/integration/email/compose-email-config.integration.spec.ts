@@ -10,6 +10,7 @@ const supplied = {
   SMTP_URL: 'smtps://synthetic-user:synthetic-password@mail.example.test:465',
   EMAIL_FROM: 'Koda <noreply@example.test>',
   WEB_PUBLIC_URL: 'https://app.example.test',
+  TELEGRAM_BOT_TOKEN: '123456789:abcdefghijklmnopqrstuvwxyz123456',
 };
 const credentials = {
   JWT_SECRET: 'synthetic-jwt-secret', JWT_REFRESH_SECRET: 'synthetic-refresh-secret',
@@ -40,14 +41,20 @@ describe('Compose optional email configuration', () => {
       const configured = render(manifest, `configured-${index}`, { ...credentials, ...supplied, JWT_EXPIRES_IN: '5m' });
       const apiEnv = configured.services.api?.environment;
       expect(apiEnv).toMatchObject({ ...supplied, JWT_EXPIRES_IN: '5m' });
+      expect(configured.services.api?.environment?.TELEGRAM_BOT_TOKEN).toBe(supplied.TELEGRAM_BOT_TOKEN);
       expect(configured.services.web?.environment).not.toHaveProperty('SMTP_URL');
       expect(configured.services.postgres?.environment).not.toHaveProperty('SMTP_URL');
+      expect(configured.services.web?.environment).not.toHaveProperty('TELEGRAM_BOT_TOKEN');
+      expect(configured.services.postgres?.environment).not.toHaveProperty('TELEGRAM_BOT_TOKEN');
 
       const minimal = render(manifest, `minimal-${index}`, credentials);
       expect(minimal.services.api?.environment).toBeDefined();
       for (const name of Object.keys(supplied)) expect(minimal.services.api?.environment?.[name]).toBeFalsy();
+      expect(minimal.services.api?.environment?.TELEGRAM_BOT_TOKEN).toBe('');
       expect(minimal.services.web?.environment).not.toHaveProperty('SMTP_URL');
       expect(minimal.services.postgres?.environment).not.toHaveProperty('SMTP_URL');
+      expect(minimal.services.web?.environment).not.toHaveProperty('TELEGRAM_BOT_TOKEN');
+      expect(minimal.services.postgres?.environment).not.toHaveProperty('TELEGRAM_BOT_TOKEN');
     });
 
     it(`still requires JWT_SECRET for ${manifest}`, () => {

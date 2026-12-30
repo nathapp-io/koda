@@ -25,6 +25,7 @@ import { fleetConfig } from './fleet.config';
 import { providerCredentialsConfig } from './provider-credentials.config';
 import { twoFactorConfig } from './two-factor.config';
 import { emailConfig } from './email.config';
+import { telegramConfig } from './telegram.config';
 import { secretStoresConfig } from './secret-stores.config';
 
 /**
@@ -58,7 +59,7 @@ describe('US-001 AC11: ConfigBridgeModule WEBHOOK_CFG', () => {
           await ConfigModule.forRoot({
             isGlobal: true,
             ignoreEnvFile: true,
-            load: [appConfig, authConfig, ragConfig, vcsConfig, liveConfig, webhookConfig, fleetConfig, providerCredentialsConfig, secretStoresConfig, twoFactorConfig, emailConfig],
+            load: [appConfig, authConfig, ragConfig, vcsConfig, liveConfig, webhookConfig, fleetConfig, providerCredentialsConfig, secretStoresConfig, twoFactorConfig, emailConfig, telegramConfig],
           }),
           ConfigBridgeModule,
         ],
