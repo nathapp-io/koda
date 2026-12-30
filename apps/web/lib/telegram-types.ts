@@ -35,3 +35,15 @@ export interface TelegramLinkStartView {
   command: string
   expiresAt: string
 }
+
+/**
+ * operator-telegram US-008/US-012: `PATCH /me/telegram` body. Only what is supplied is written; the
+ * answer is the whole settings view again, with the digest time recomputed by the API.
+ */
+export interface TelegramSettingsChange {
+  minimalText?: boolean
+  digestEnabled?: boolean
+  /** `HH:MM` on a 24-hour clock. */
+  digestTime?: string
+  timezone?: string
+}

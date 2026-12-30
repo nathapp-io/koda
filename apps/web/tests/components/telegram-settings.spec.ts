@@ -37,10 +37,11 @@ type Handler<T> = () => T | Promise<T>
 interface Handlers {
   get?: Handler<unknown>
   post?: (body: Record<string, unknown>) => unknown | Promise<unknown>
+  patch?: (body: Record<string, unknown>) => unknown | Promise<unknown>
   delete?: Handler<unknown>
 }
 
-/** A $api answering the two routes of the section, recording what was asked of it. */
+/** A $api answering the routes of the section, recording what was asked of it. */
 function fakeApi(handlers: Handlers) {
   const get = jest.fn(async (path: string): Promise<unknown> => {
     if (path !== '/me/telegram') throw new Error(`unexpected GET ${path}`)
@@ -52,12 +53,17 @@ function fakeApi(handlers: Handlers) {
     if (!handlers.post) throw new Error('no POST handler')
     return await handlers.post(body)
   })
+  const patch = jest.fn(async (path: string, body: Record<string, unknown>): Promise<unknown> => {
+    if (path !== '/me/telegram') throw new Error(`unexpected PATCH ${path}`)
+    if (!handlers.patch) throw new Error('no PATCH handler')
+    return await handlers.patch(body)
+  })
   const remove = jest.fn(async (path: string): Promise<unknown> => {
     if (path !== '/me/telegram') throw new Error(`unexpected DELETE ${path}`)
     if (!handlers.delete) throw new Error('no DELETE handler')
     return await handlers.delete()
   })
-  return { $api: { get, post, delete: remove }, get, post, delete: remove }
+  return { $api: { get, post, patch, delete: remove }, get, post, patch, delete: remove }
 }
 
 interface Poller {
@@ -124,7 +130,17 @@ function mountTelegram(handlers: Handlers, options: { confirm?: (options: Record
     ;(node.props.onClick as () => void)()
     await settle()
   }
-  return { app, api, polling, toast, confirm, settle, one, label, click }
+  /**
+   * Fires the control's change handler with the DOM element the browser hands it: a real control
+   * object, so a handler that puts the control back writes to something the test can read.
+   */
+  const change = async (id: string, target: Record<string, unknown>): Promise<void> => {
+    const node = one(id)
+    if (!node) throw new Error(`missing [data-testid="${id}"]`)
+    ;(node.props.onChange as (event: unknown) => void)({ target })
+    await settle()
+  }
+  return { app, api, polling, toast, confirm, settle, one, label, click, change }
 }
 
 describe('TelegramSettings section (US-011)', () => {
@@ -344,6 +360,207 @@ describe('TelegramSettings section (US-011)', () => {
     ;(errorState?.props.onRetry as () => void)()
     await m.settle()
     expect(m.label('telegram-connect')).toBe('Connect Telegram')
+    m.app.unmount()
+  })
+})
+
+/**
+ * operator-telegram US-012 — the settings of a connected chat and the `connection-changed` the
+ * section tells the page about.
+ */
+describe('TelegramSettings chat settings (US-012)', () => {
+  test('AC-7: the minimal text switch patches /me/telegram with minimalText', async () => {
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ minimalText: false })),
+      patch: () => linkSettings(chat({ minimalText: true })),
+    })
+    await m.settle()
+
+    await m.change('telegram-minimal-text', { checked: true })
+
+    expect(m.api.patch).toHaveBeenCalledWith('/me/telegram', { minimalText: true })
+    // The answer is the whole view again, so the switch shows what the API stored.
+    expect(m.one('telegram-minimal-text')?.props.checked).toBe(true)
+    m.app.unmount()
+  })
+
+  test('AC-8: the digest time patches /me/telegram with digestTime', async () => {
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ digestTime: '08:00' })),
+      patch: () => linkSettings(chat({ digestTime: '07:30' })),
+    })
+    await m.settle()
+
+    await m.change('telegram-digest-time', { value: '07:30' })
+
+    expect(m.api.patch).toHaveBeenCalledWith('/me/telegram', { digestTime: '07:30' })
+    expect(m.one('telegram-digest-time')?.props.value).toBe('07:30')
+    m.app.unmount()
+  })
+
+  test('AC-9: the time zone select patches /me/telegram with timezone', async () => {
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ timezone: 'UTC' })),
+      patch: () => linkSettings(chat({ timezone: 'Asia/Singapore' })),
+    })
+    await m.settle()
+
+    await m.change('telegram-digest-timezone', { value: 'Asia/Singapore' })
+
+    expect(m.api.patch).toHaveBeenCalledWith('/me/telegram', { timezone: 'Asia/Singapore' })
+    expect(m.one('telegram-digest-timezone')?.props.value).toBe('Asia/Singapore')
+    m.app.unmount()
+  })
+
+  test('AC-9: the select offers the stored zone among the choices', async () => {
+    const m = mountTelegram({ get: () => linkSettings(chat({ timezone: 'Asia/Tokyo' })) })
+    await m.settle()
+
+    const select = m.one('telegram-digest-timezone')
+    if (!select) throw new Error('the section does not offer a time zone select')
+    const zones = select.options.map((option) => option.props.value)
+    expect(zones).toContain('Asia/Tokyo')
+    expect(new Set(zones).size).toBe(zones.length)
+    m.app.unmount()
+  })
+
+  test('AC-10: the digest time and time zone are disabled while digestEnabled is false', async () => {
+    const m = mountTelegram({ get: () => linkSettings(chat({ digestEnabled: false })) })
+    await m.settle()
+
+    expect(m.one('telegram-digest-time')?.props.disabled).toBe(true)
+    expect(m.one('telegram-digest-timezone')?.props.disabled).toBe(true)
+    // The switch itself stays usable: it is how the digest is turned back on, so it carries no disabled.
+    expect(m.one('telegram-digest-enabled')?.props.disabled).toBeFalsy()
+    m.app.unmount()
+  })
+
+  test('AC-10: the digest time and time zone are enabled while digestEnabled is true', async () => {
+    const m = mountTelegram({ get: () => linkSettings(chat({ digestEnabled: true })) })
+    await m.settle()
+
+    expect(m.one('telegram-digest-time')?.props.disabled).toBe(false)
+    expect(m.one('telegram-digest-timezone')?.props.disabled).toBe(false)
+    m.app.unmount()
+  })
+
+  test('the digest switch patches /me/telegram with digestEnabled', async () => {
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ digestEnabled: true })),
+      patch: () => linkSettings(chat({ digestEnabled: false, digestNextAt: null })),
+    })
+    await m.settle()
+
+    await m.change('telegram-digest-enabled', { checked: false })
+
+    expect(m.api.patch).toHaveBeenCalledWith('/me/telegram', { digestEnabled: false })
+    expect(m.one('telegram-digest-enabled')?.props.checked).toBe(false)
+    // The digest is off now, so its time and its zone are not the person's to change.
+    expect(m.one('telegram-digest-time')?.props.disabled).toBe(true)
+    m.app.unmount()
+  })
+
+  test('the settings of the chat belong to the connected state only', async () => {
+    const m = mountTelegram({ get: () => linkSettings(chat({ blocked: true })) })
+    await m.settle()
+
+    expect(m.one('telegram-blocked-panel')).toBeDefined()
+    expect(m.one('telegram-minimal-text')).toBeUndefined()
+    expect(m.one('telegram-digest-time')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('AC-11: a failed patch puts the switch back and toasts the text of extractApiError', async () => {
+    const failure = Object.assign(new Error('request failed'), {
+      data: { ret: 400, message: 'That time zone is unknown' },
+    })
+    const m = mountTelegram({ get: () => linkSettings(chat({ minimalText: false })), patch: () => { throw failure } })
+    await m.settle()
+
+    const target = { checked: true }
+    await m.change('telegram-minimal-text', target)
+
+    expect(target.checked).toBe(false)
+    expect(m.one('telegram-minimal-text')?.props.checked).toBe(false)
+    expect(m.toast.errors).toEqual(['That time zone is unknown'])
+    m.app.unmount()
+  })
+
+  test('AC-11: a failed patch puts the digest time back', async () => {
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ digestTime: '08:00' })),
+      patch: () => { throw new Error('nope') },
+    })
+    await m.settle()
+
+    const target = { value: '07:30' }
+    await m.change('telegram-digest-time', target)
+
+    expect(target.value).toBe('08:00')
+    expect(m.toast.errors).toEqual(['nope'])
+    m.app.unmount()
+  })
+
+  test('AC-11: a failed patch puts the time zone back', async () => {
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ timezone: 'UTC' })),
+      patch: () => { throw new Error('nope') },
+    })
+    await m.settle()
+
+    const target = { value: 'Asia/Singapore' }
+    await m.change('telegram-digest-timezone', target)
+
+    expect(target.value).toBe('UTC')
+    expect(m.toast.errors).toEqual(['nope'])
+    m.app.unmount()
+  })
+
+  test('AC-6: a read that ends the wait with a connected chat emits connection-changed once', async () => {
+    const start: TelegramLinkStartView = { url: 'https://t.me/koda_bot?start=Xy9', command: '/start Xy9', expiresAt: future() }
+    let answer: TelegramSettingsView = linkSettings(null)
+    const m = mountTelegram({ get: () => answer, post: () => start })
+    await m.settle()
+    expect(m.app.emitted('connection-changed')).toHaveLength(0)
+
+    await m.click('telegram-connect')
+    expect(m.app.emitted('connection-changed')).toHaveLength(0)
+
+    answer = linkSettings(chat())
+    await m.polling.tick()
+    await m.settle()
+    expect(m.app.emitted('connection-changed')).toHaveLength(1)
+
+    // The wait is over: no further read may announce the same connection again.
+    await m.polling.run()
+    await m.settle()
+    expect(m.app.emitted('connection-changed')).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('AC-6: a disconnect emits connection-changed once', async () => {
+    const m = mountTelegram({ get: () => linkSettings(chat()), delete: () => undefined })
+    await m.settle()
+    expect(m.app.emitted('connection-changed')).toHaveLength(0)
+
+    await m.click('telegram-disconnect')
+
+    expect(m.app.emitted('connection-changed')).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('a blocked link that gets connected again emits connection-changed once', async () => {
+    const start: TelegramLinkStartView = { url: 'https://t.me/koda_bot?start=Xy9', command: '/start Xy9', expiresAt: future() }
+    let answer: TelegramSettingsView = linkSettings(chat({ blocked: true }))
+    const m = mountTelegram({ get: () => answer, post: () => start })
+    await m.settle()
+
+    await m.click('telegram-connect-again')
+    answer = linkSettings(chat({ blocked: false }))
+    await m.polling.tick()
+    await m.settle()
+
+    expect(m.app.emitted('connection-changed')).toHaveLength(1)
     m.app.unmount()
   })
 })

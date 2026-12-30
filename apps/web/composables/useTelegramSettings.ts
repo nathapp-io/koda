@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 import { useVisiblePolling } from '~/composables/useVisiblePolling'
 import { browserTimeZone } from '~/lib/fleet-schedules'
 import { TELEGRAM_LINK_PATH, TELEGRAM_SETTINGS_PATH } from '~/lib/telegram-types'
-import type { TelegramLinkStartView, TelegramSettingsView } from '~/lib/telegram-types'
+import type { TelegramLinkStartView, TelegramSettingsChange, TelegramSettingsView } from '~/lib/telegram-types'
 
 /** While a code waits, the page reads the settings every 3 s (US-011). */
 export const TELEGRAM_POLL_MS = 3_000
@@ -13,6 +13,11 @@ export const TELEGRAM_POLL_MS = 3_000
  */
 export type TelegramState = 'loading' | 'error' | 'unavailable' | 'not-connected' | 'waiting' | 'connected' | 'blocked'
 
+/** What the caller hears about besides the state: a chat that got connected, or one that is gone. */
+export interface TelegramSettingsHooks {
+  onConnectionChanged?: () => void
+}
+
 /**
  * operator-telegram US-011: the user's Telegram chat as the settings section shows it.
  *
@@ -21,8 +26,13 @@ export type TelegramState = 'loading' | 'error' | 'unavailable' | 'not-connected
  * code waits and the tab is visible, until a read answers a link that is not blocked or the code
  * runs out. A read that fails keeps what the section is showing; only a first read, with nothing
  * to keep, turns into the error state — a failed read never says Telegram is not set up.
+ *
+ * US-012: `save` writes the settings of the connected chat, one change at a time; the answer is the
+ * whole view again. `onConnectionChanged` tells the page that a chat got connected (a read ended the
+ * wait) or was disconnected, so it reads its category preferences again — the Telegram boxes are
+ * switched by `telegramConnected`.
  */
-export function useTelegramSettings() {
+export function useTelegramSettings(hooks: TelegramSettingsHooks = {}) {
   const { $api } = useApi()
 
   /** Null until the first answer. */
@@ -54,10 +64,12 @@ export function useTelegramSettings() {
       if (mine !== generation) return
       view.value = answer
       failed.value = false
-      // A chat that is connected ends the wait: the code is not needed any more.
+      // A chat that is connected ends the wait: the code is not needed any more, and the page reads
+      // its category preferences again because its Telegram boxes just became switchable.
       if (answer.link !== null && !answer.link.blocked && code.value !== null) {
         code.value = null
         poller.stop()
+        hooks.onConnectionChanged?.()
       }
     } catch {
       if (mine !== generation) return
@@ -96,6 +108,18 @@ export function useTelegramSettings() {
     poller.stop()
   }
 
+  /**
+   * US-012: writes one change of the connected chat's settings. The answer is the whole view again,
+   * so the section shows what the API stored; a read still on its way is dropped so it cannot put
+   * the old settings back. Rethrows on failure, so the caller puts its control back.
+   */
+  async function save(change: TelegramSettingsChange): Promise<void> {
+    const answer = await $api.patch<TelegramSettingsView>(TELEGRAM_SETTINGS_PATH, { ...change })
+    generation += 1
+    view.value = answer
+    failed.value = false
+  }
+
   /** Ends the connection. A read already on its way is dropped: it would bring the link back. */
   async function disconnect(): Promise<void> {
     await $api.delete(TELEGRAM_SETTINGS_PATH)
@@ -104,7 +128,8 @@ export function useTelegramSettings() {
     code.value = null
     expired.value = false
     poller.stop()
+    hooks.onConnectionChanged?.()
   }
 
-  return { view, link, code, state, expired, load: read, connect, cancel, disconnect }
+  return { view, link, code, state, expired, load: read, connect, cancel, disconnect, save }
 }

@@ -35,11 +35,15 @@ export interface NotificationPreferenceDto {
   category: NotificationCategory
   inApp: boolean
   email: boolean
+  /** operator-telegram US-005: Telegram is a third channel in the same table. */
+  telegram: boolean
 }
 
 export interface PreferencesView {
   emailAvailable: boolean
   emailEnabled: boolean
+  /** operator-telegram US-005: a chat is connected, so the Telegram boxes can be switched. */
+  telegramConnected: boolean
   items: NotificationPreferenceDto[]
 }
 

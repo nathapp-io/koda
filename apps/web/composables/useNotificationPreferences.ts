@@ -5,7 +5,7 @@ import type { NotificationCategory, PreferencesView } from '~/lib/notification-t
 /** Fleet S4a §3: notification channel preferences. */
 export function useNotificationPreferences() {
   const { $api } = useApi()
-  const view = ref<PreferencesView>({ emailAvailable: false, emailEnabled: false, items: [] })
+  const view = ref<PreferencesView>({ emailAvailable: false, emailEnabled: false, telegramConnected: false, items: [] })
   const pending = ref(false)
   let updateQueue: Promise<void> = Promise.resolve()
 
@@ -36,9 +36,14 @@ export function useNotificationPreferences() {
     return update({ items: [{ category, email }] })
   }
 
+  /** operator-telegram US-012: the third box of a category row; the answer is the whole view again. */
+  function setTelegram(category: NotificationCategory, telegram: boolean): Promise<void> {
+    return update({ items: [{ category, telegram }] })
+  }
+
   function setEmailEnabled(emailEnabled: boolean): Promise<void> {
     return update({ emailEnabled })
   }
 
-  return { view, pending, load, setInApp, setEmail, setEmailEnabled }
+  return { view, pending, load, setInApp, setEmail, setTelegram, setEmailEnabled }
 }

@@ -4969,7 +4969,15 @@
       "blocked": "Telegram refuses messages to {chatName}. Allow the bot there, then connect again.",
       "disconnect": "Disconnect",
       "disconnectConfirm": "Disconnect Telegram?",
-      "disconnectConfirmBody": "This chat stops getting koda notifications."
+      "disconnectConfirmBody": "This chat stops getting koda notifications.",
+      "boxLabel": "Telegram",
+      "boxFor": "Telegram: {category}",
+      "minimalText": "Minimal text",
+      "minimalTextHint": "Messages carry a count and a link, no names or titles.",
+      "digest": "Daily digest",
+      "digestHint": "What needs you, what ran and what the operator found.",
+      "digestTime": "Time",
+      "digestTimeZone": "Time zone"
     },
     "kinds": {
       "ticket_assigned": "{actorName} assigned you {ref}: {ticketTitle}",

@@ -2,10 +2,11 @@ import { afterEach, describe, expect, jest, test } from '@jest/globals'
 
 const g = globalThis as Record<string, unknown>
 const ITEMS = [
-  { category: 'ASSIGNED', inApp: true, email: true }, { category: 'MENTIONED', inApp: true, email: false }, { category: 'WATCHED_ACTIVITY', inApp: false, email: true },
-  { category: 'FLEET_NEEDS_YOU', inApp: true, email: true }, { category: 'FLEET_HEALTH', inApp: true, email: false },
+  { category: 'ASSIGNED', inApp: true, email: true, telegram: false }, { category: 'MENTIONED', inApp: true, email: false, telegram: false },
+  { category: 'WATCHED_ACTIVITY', inApp: false, email: true, telegram: false },
+  { category: 'FLEET_NEEDS_YOU', inApp: true, email: true, telegram: true }, { category: 'FLEET_HEALTH', inApp: true, email: false, telegram: true },
 ]
-const VIEW = { emailAvailable: true, emailEnabled: true, items: ITEMS }
+const VIEW = { emailAvailable: true, emailEnabled: true, telegramConnected: true, items: ITEMS }
 
 async function load(api: Record<string, jest.Mock>) {
   g.useApi = () => ({ $api: api })
@@ -38,6 +39,13 @@ describe('useNotificationPreferences (S4a §3)', () => {
     const prefs = await load({ get: jest.fn(async () => VIEW), put })
     await prefs.setEmail('MENTIONED', false)
     expect(put).toHaveBeenCalledWith('/me/notification-preferences', { items: [{ category: 'MENTIONED', email: false }] })
+  })
+
+  test('setTelegram persists only the telegram field (US-012)', async () => {
+    const put = jest.fn(async () => VIEW)
+    const prefs = await load({ get: jest.fn(async () => VIEW), put })
+    await prefs.setTelegram('FLEET_HEALTH', false)
+    expect(put).toHaveBeenCalledWith('/me/notification-preferences', { items: [{ category: 'FLEET_HEALTH', telegram: false }] })
   })
 
   test('setEmailEnabled persists only the master field', async () => {

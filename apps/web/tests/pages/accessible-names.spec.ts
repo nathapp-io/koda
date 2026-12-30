@@ -11,12 +11,12 @@ const webRoot = join(__dirname, '..', '..')
 const notificationPage = webFile('pages', 'settings', 'notifications.vue')
 const sloPage = webFile('pages', 'admin', 'slos.vue')
 const projectList = webFile('components', 'home', 'HomeProjectList.vue')
-const preferences: NotificationPreferenceDto[] = [{ category: 'ASSIGNED', inApp: true, email: true }]
+const preferences: NotificationPreferenceDto[] = [{ category: 'ASSIGNED', inApp: true, email: true, telegram: false }]
 const settle = async () => { for (let i = 0; i < 6; i++) { await new Promise(resolve => setImmediate(resolve)); await import('vue').then(Vue => Vue.nextTick()) } }
 
 function notifications(load: () => Promise<void> = async () => undefined) {
-  const view = ref({ emailAvailable: true, emailEnabled: true, items: [] as NotificationPreferenceDto[] })
-  const fake = { view, pending: ref(false), load: jest.fn(async () => { await load(); view.value.items = preferences }), setInApp: jest.fn(), setEmail: jest.fn(), setEmailEnabled: jest.fn() }
+  const view = ref({ emailAvailable: true, emailEnabled: true, telegramConnected: false, items: [] as NotificationPreferenceDto[] })
+  const fake = { view, pending: ref(false), load: jest.fn(async () => { await load(); view.value.items = preferences }), setInApp: jest.fn(), setEmail: jest.fn(), setTelegram: jest.fn(), setEmailEnabled: jest.fn() }
   // US-004: the page also reads the tab's browser-approval preference, which has no Nuxt/browser globals here.
   const browser = { supported: ref(true), enabled: ref(false), permissionDenied: ref(false), toggle: jest.fn(async () => undefined) }
   const app = mountSfc(notificationPage, {
