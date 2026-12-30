@@ -88,9 +88,11 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
   });
 
   beforeEach(async () => {
-    // `claimDue` and `hasPendingCode` scan their whole table, so every case starts from empty stores.
+    // `claimDue`, `hasPendingCode` and `owedBlocks` scan their whole table, so every case starts from
+    // empty stores.
     await db.telegramDelivery.deleteMany();
     await db.telegramLinkCode.deleteMany();
+    await db.telegramBlockObligation.deleteMany();
     await db.telegramLink.deleteMany();
   });
 
@@ -351,6 +353,61 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
 
     expect(await links.block(userId, '42', T0)).toBe(true);
     expect((await db.telegramLink.findUnique({ where: { userId } }))?.blockedAt).toEqual(T0);
+  });
+
+  it('B12: block with the linkedAt of an earlier connection of the same chat answers false and leaves the link unblocked', async () => {
+    const userId = await makeUser();
+    // The user connected the same chat again: same chatId, a newer linkedAt.
+    await links.connect({
+      userId,
+      chatId: '42',
+      chatName: '@ann',
+      timezone: 'UTC',
+      digestNextAt: min(60),
+      now: T0,
+    });
+
+    expect(await links.block(userId, '42', min(5), min(-60))).toBe(false);
+    expect((await db.telegramLink.findUnique({ where: { userId } }))?.blockedAt).toBeNull();
+    // The version the link does have is blocked.
+    expect(await links.block(userId, '42', min(5), T0)).toBe(true);
+    expect((await db.telegramLink.findUnique({ where: { userId } }))?.blockedAt).toEqual(min(5));
+  });
+
+  it('B1: oweBlock keeps a refused connection until it is cleared, and a repeat replaces the user\'s obligation', async () => {
+    const userId = await makeUser();
+    const earlier = { userId, chatId: '42', linkedAt: min(-60) };
+    const later = { userId, chatId: '43', linkedAt: T0 };
+
+    expect(await links.owedBlocks()).toEqual([]);
+
+    await links.oweBlock(earlier);
+    expect(await links.owedBlocks()).toEqual([earlier]);
+
+    await links.oweBlock(later);
+    expect(await links.owedBlocks()).toEqual([later]);
+
+    expect(await links.clearOwedBlock(earlier)).toBe(false);
+    expect(await links.owedBlocks()).toEqual([later]);
+    expect(await links.clearOwedBlock(later)).toBe(true);
+    expect(await links.owedBlocks()).toEqual([]);
+  });
+
+  it('B1: owedBlocks answers the obligations oldest first', async () => {
+    const first = await makeUser();
+    const second = await makeUser();
+    const firstAt = new Date(T0.getTime() + 1000);
+    const secondAt = new Date(T0.getTime() + 2000);
+
+    await db.telegramBlockObligation.create({
+      data: { userId: second, chatId: '2', linkedAt: secondAt, createdAt: secondAt },
+    });
+    await db.telegramBlockObligation.create({
+      data: { userId: first, chatId: '1', linkedAt: firstAt, createdAt: firstAt },
+    });
+
+    const owed = await links.owedBlocks();
+    expect(owed.map((obligation) => obligation.userId)).toEqual([first, second]);
   });
 
   it('AC-9: queueNotifications twice for one notification leaves one TelegramDelivery row', async () => {

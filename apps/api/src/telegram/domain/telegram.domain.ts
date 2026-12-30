@@ -45,6 +45,17 @@ export interface TelegramLinkSettingsUpdate {
   digestNextAt?: Date | null;
 }
 
+/**
+ * operator-telegram US-007: a chat Telegram refused whose link could not be blocked yet. `linkedAt` is
+ * the version of the connection that was refused — a later connection of the same chat, even with the
+ * same chat id, is a new one and is not the refused connection.
+ */
+export interface TelegramOwedBlock {
+  userId: string;
+  chatId: string;
+  linkedAt: Date;
+}
+
 /** One digest to queue for a user's period (`periodEnd` is now). */
 export interface NewTelegramDigest {
   userId: string;
@@ -149,8 +160,17 @@ export interface ITelegramLinkRepository {
   connect(input: TelegramConnectInput): Promise<void>;
   /** Deletes the link and the code. False when there was neither. */
   disconnect(userId: string): Promise<boolean>;
-  /** Only while the link still has this chat. */
-  block(userId: string, chatId: string, now: Date): Promise<boolean>;
+  /** Only while the link still has this chat — and, when given, this connection version. */
+  block(userId: string, chatId: string, now: Date, linkedAt?: Date): Promise<boolean>;
+  /**
+   * Remembers a chat Telegram refused whose link could not be blocked yet, so a restart does not forget
+   * the refusal. A repeat replaces the user's earlier obligation: a user has one chat.
+   */
+  oweBlock(obligation: TelegramOwedBlock): Promise<void>;
+  /** The chats whose block is still owed, oldest first. */
+  owedBlocks(): Promise<TelegramOwedBlock[]>;
+  /** Clears the obligation of this connection, only while it is still the recorded one. */
+  clearOwedBlock(obligation: TelegramOwedBlock): Promise<boolean>;
   /** Writes the settings of a link that still exists; false when it is gone. */
   updateSettings(input: TelegramLinkSettingsUpdate): Promise<boolean>;
   /** Unblocked links with the digest on whose next time is at or before `now`, oldest first. */

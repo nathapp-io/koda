@@ -50,6 +50,7 @@ model User {
   passkeyChallenges               PasskeyChallenge[]
   telegramLink                    TelegramLink?
   telegramLinkCode                TelegramLinkCode?
+  telegramBlockObligation         TelegramBlockObligation?
   telegramDeliveries              TelegramDelivery[]
 }
 
@@ -663,6 +664,19 @@ model TelegramLink {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([digestNextAt])
+}
+
+/// operator-telegram US-007: a chat Telegram refused whose link could not be blocked yet. The
+/// dispatcher writes it when the block write fails, so a restart does not forget the refusal, and
+/// clears it once the block lands. `linkedAt` is the connection version that was refused: a later
+/// connection of the same chat, even the same chat id, is a new one and is not blocked by it.
+model TelegramBlockObligation {
+  userId    String   @id
+  chatId    String
+  linkedAt  DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 /// operator-telegram US-002: a connect code waiting for the chat to send it. A user has one at most

@@ -10,6 +10,7 @@ import {
   TelegramDeliveryRow,
   TelegramLinkRecord,
   TelegramNotificationContent,
+  TelegramOwedBlock,
 } from './domain/telegram.domain';
 import { TelegramClient, TelegramError } from './telegram-client';
 import { TelegramConnections } from './telegram-connections';
@@ -29,8 +30,8 @@ const CLAIM_KINDS: ReadonlyArray<TelegramDeliveryKind> = ['NOTIFICATION', 'DIGES
 /** A row that fails on this attempt or later is FAILED, whatever the failure (spec §Sending). */
 const MAX_ATTEMPTS = 5;
 
-/** How many refused chats whose link could not be blocked yet the dispatcher keeps. */
-const OWED_BLOCK_MAX = 500;
+/** How many refused chats whose link could not be blocked yet the dispatcher keeps in memory. */
+export const OWED_BLOCK_MAX = 500;
 
 /** One row is one notification, so the minimal text never counts anything else. */
 const MINIMAL_TEXT = 'koda needs you: 1 notification';
@@ -43,8 +44,14 @@ export type TelegramSkipReason =
   | 'CATEGORY_OFF'
   | 'DIGEST_OFF';
 
-/** What one claimed row will do: be skipped with a reason, or go to a chat as this text. */
-type RowPlan = { skip: TelegramSkipReason } | { chatId: string; text: string };
+/** The connection a message goes to: the chat, and the version of the link that chose it. */
+interface RowTarget {
+  chatId: string;
+  linkedAt: Date;
+}
+
+/** What one claimed row will do: be skipped with a reason, or go to a connection as this text. */
+type RowPlan = { skip: TelegramSkipReason } | (RowTarget & { text: string });
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -64,11 +71,19 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private ticking = false;
   /**
-   * Chats Telegram refused whose link could not be blocked, as userId → chatId. No message goes to
-   * such a chat until the block lands or the user connects another chat, and the block is retried on
-   * every tick of its own, independent of the delivery rows (`retryOwedBlocks`).
+   * Chats Telegram refused whose link could not be blocked yet, by userId, with the version of the
+   * connection (`linkedAt`) that was refused. Each one is also written to the links store when storage
+   * permits (`oweBlock`) and read back at the start of a tick, so a restart keeps the refusal instead of
+   * sending again. No message goes to such a connection until the block lands or the user connects
+   * again, and the block is retried on every tick of its own, independent of the delivery rows.
    */
-  private readonly owedBlocks = new Map<string, string>();
+  private readonly owedBlocks = new Map<string, TelegramOwedBlock>();
+  /**
+   * Fail-closed overflow: set when a refusal could be recorded neither in the links store nor in the
+   * bounded map above. Nothing is claimed or sent until the obligations drain, so no chat can be written
+   * to while a refusal is unknown.
+   */
+  private haltSends = false;
 
   constructor(
     private readonly deliveries: TelegramDeliveryService,
@@ -119,12 +134,15 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * One tick: the refused chats whose block is still owed are blocked first, then the due digests are
-   * scheduled, then up to 20 due rows are claimed and sent one after the other. A `scheduleDue`
-   * failure is logged and the tick goes on to the rows.
+   * One tick: the refused chats whose block is still owed are blocked first — including the ones a
+   * previous process recorded — then the due digests are scheduled, then up to 20 due rows are claimed
+   * and sent one after the other. A `scheduleDue` failure is logged and the tick goes on to the rows.
+   * While an obligation cannot be remembered anywhere, the tick stops after the obligations.
    */
   async tick(now: Date): Promise<void> {
+    await this.loadOwedBlocks();
     await this.retryOwedBlocks(now);
+    if (this.haltSends) return;
     await this.scheduleDigests(now);
     const rows = await this.deliveries.claimDue(now, CLAIM_LIMIT, CLAIM_KINDS);
     for (let index = 0; index < rows.length; index += 1) {
@@ -171,7 +189,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     try {
       await this.client.sendMessage(plan.chatId, plan.text);
     } catch (error) {
-      return this.handleSendFailure(row, plan.chatId, error, now, rest);
+      return this.handleSendFailure(row, plan, error, now, rest);
     }
 
     await this.settleQuietly(row, { status: 'SENT' }, now);
@@ -191,13 +209,14 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     const link = await this.connections.find(row.userId);
     if (link === null || link.blockedAt !== null) return { skip: 'NOT_CONNECTED' };
 
-    // A chat Telegram already refused whose block is still owed is treated as blocked: nothing goes
-    // there until the write lands. A new chat of the same user is a new connection, and the old
-    // refusal is not its.
-    const owedChat = this.owedBlocks.get(row.userId);
-    if (owedChat !== undefined) {
-      if (owedChat === link.chatId) return { skip: 'NOT_CONNECTED' };
+    // A connection Telegram already refused whose block is still owed is treated as blocked: nothing
+    // goes there until the write lands. A new connection of the same user — another chat, or the same
+    // chat connected again — is not the refused one, so the old refusal is not its.
+    const owed = this.owedBlocks.get(row.userId);
+    if (owed !== undefined) {
+      if (this.isRefusedConnection(owed, link)) return { skip: 'NOT_CONNECTED' };
       this.owedBlocks.delete(row.userId);
+      await this.clearOwedBlockQuietly(owed);
     }
 
     if (row.kind === 'DIGEST') return this.digestPlan(row, link);
@@ -213,6 +232,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
 
     return {
       chatId: link.chatId,
+      linkedAt: link.linkedAt,
       text: link.minimalText ? this.minimalText() : this.notificationText(notification),
     };
   }
@@ -231,7 +251,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
       { userId: row.userId, timezone: link.timezone, minimalText: link.minimalText },
       { start: periodStart, end: periodEnd },
     );
-    return { chatId: link.chatId, text };
+    return { chatId: link.chatId, linkedAt: link.linkedAt, text };
   }
 
   /** Title, the body when there is one, then the absolute link: two or three lines. */
@@ -257,7 +277,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
    */
   private async handleSendFailure(
     row: TelegramDeliveryRow,
-    chatId: string,
+    target: RowTarget,
     error: unknown,
     now: Date,
     rest: readonly TelegramDeliveryRow[],
@@ -266,7 +286,14 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     const reason = messageOf(error);
 
     if (failure.kind === 'refused') {
-      if (!(await this.blockQuietly(row, chatId, now))) this.oweBlock(row.userId, chatId);
+      // The obligation names the connection that was refused, not just the chat: the same chat
+      // connected again is a new connection and this refusal is not its.
+      const refused: TelegramOwedBlock = {
+        userId: row.userId,
+        chatId: target.chatId,
+        linkedAt: target.linkedAt,
+      };
+      if (!(await this.blockQuietly(refused, now))) await this.oweBlock(refused);
       await this.settleQuietly(row, { status: 'FAILED', reason }, now);
       return false;
     }
@@ -314,51 +341,100 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Blocks the link for the chat Telegram refused. Answers whether the write landed: a false answer from
-   * the repository is not a failure (the link no longer has that chat, so there is nothing to block),
-   * while a throw means the block is still owed and the caller remembers it (`oweBlock`).
+   * Blocks the connection Telegram refused, only while the link still has that chat and that connection
+   * version. Answers whether the obligation can be dropped: a false answer from the repository is not a
+   * failure (the user connected again, so there is nothing to block), while a throw means the block is
+   * still owed and the caller remembers it (`oweBlock`).
    */
-  private async blockQuietly(row: TelegramDeliveryRow, chatId: string, now: Date): Promise<boolean> {
+  private async blockQuietly(obligation: TelegramOwedBlock, now: Date): Promise<boolean> {
     try {
-      await this.connections.block(row.userId, chatId, now);
+      await this.connections.block(obligation.userId, obligation.chatId, now, obligation.linkedAt);
       return true;
     } catch (error) {
-      this.logger.error(`telegram ${row.id} link could not be blocked: ${messageOf(error)}`);
+      this.logger.error(`telegram link of ${obligation.userId} could not be blocked: ${messageOf(error)}`);
       return false;
     }
   }
 
   /**
-   * Remembers that a chat Telegram refused still has to be blocked. The map is bounded: the oldest
-   * obligation is dropped with a log when a new one would pass the cap, so a storage that stays
-   * unavailable cannot grow it without limit.
+   * Remembers that a connection Telegram refused still has to be blocked: written to the links store when
+   * storage permits, so a restart keeps it, and kept in memory for the suppression check of this tick.
+   *
+   * The memory map is bounded. A new obligation past the cap makes room by storing the oldest one rather
+   * than dropping it; when the store cannot take it either, nothing is sent until the obligations drain
+   * (`haltSends`), because an unknown refusal is not something to write past.
    */
-  private oweBlock(userId: string, chatId: string): void {
-    if (this.owedBlocks.size >= OWED_BLOCK_MAX && !this.owedBlocks.has(userId)) {
-      const oldest = this.owedBlocks.keys().next().value;
-      if (oldest !== undefined) {
-        this.owedBlocks.delete(oldest);
-        this.logger.error(`telegram link of ${oldest} could not be blocked and is no longer remembered`);
+  private async oweBlock(obligation: TelegramOwedBlock): Promise<void> {
+    if (this.owedBlocks.size >= OWED_BLOCK_MAX && !this.owedBlocks.has(obligation.userId)) {
+      const oldest = this.owedBlocks.values().next().value;
+      if (oldest !== undefined && (await this.persistQuietly(oldest))) {
+        this.owedBlocks.delete(oldest.userId);
+      } else {
+        this.haltSends = true;
+        this.logger.error(
+          `telegram has ${OWED_BLOCK_MAX} refused chats to block and cannot store them: sends stop until they are resolved`,
+        );
       }
     }
-    this.owedBlocks.set(userId, chatId);
+    this.owedBlocks.set(obligation.userId, obligation);
+    await this.persistQuietly(obligation);
+  }
+
+  /** Writes the obligation to the links store; false when storage refused it, so memory still holds it. */
+  private async persistQuietly(obligation: TelegramOwedBlock): Promise<boolean> {
+    try {
+      await this.connections.oweBlock(obligation);
+      return true;
+    } catch (error) {
+      this.logger.error(`telegram block obligation of ${obligation.userId} could not be stored: ${messageOf(error)}`);
+      return false;
+    }
+  }
+
+  /** Drops an obligation that no longer applies; a failure only leaves it to be retried on a later tick. */
+  private async clearOwedBlockQuietly(obligation: TelegramOwedBlock): Promise<void> {
+    try {
+      await this.connections.clearOwedBlock(obligation);
+    } catch (error) {
+      this.logger.error(
+        `telegram block obligation of ${obligation.userId} could not be cleared: ${messageOf(error)}`,
+      );
+    }
   }
 
   /**
-   * The refused chats whose block could not be written. Each tick blocks them again, before any row is
-   * claimed and independent of the delivery rows that failed: a landed block (or a link that no longer
-   * has that chat, which answers false) settles the obligation, and a write that fails again leaves it
-   * owed and the chat unsent.
+   * The refused connections a previous process remembered, read back at the start of a tick so a restart
+   * keeps suppressing sends to them. A refusal of this process is the newer one and stays.
+   */
+  private async loadOwedBlocks(): Promise<void> {
+    try {
+      for (const obligation of await this.connections.owedBlocks()) {
+        if (!this.owedBlocks.has(obligation.userId)) this.owedBlocks.set(obligation.userId, obligation);
+      }
+    } catch (error) {
+      this.logger.error(`telegram block obligations could not be read: ${messageOf(error)}`);
+    }
+  }
+
+  /**
+   * The refused connections whose block could not be written. Each tick blocks them again, before any
+   * row is claimed and independent of the delivery rows that failed: a landed block (or a link that no
+   * longer has that chat and connection, which answers false) settles the obligation, and a write that
+   * fails again leaves it owed and the connection unsent. Once nothing is owed, the fail-closed halt is
+   * lifted.
    */
   private async retryOwedBlocks(now: Date): Promise<void> {
-    for (const [userId, chatId] of [...this.owedBlocks]) {
-      try {
-        await this.connections.block(userId, chatId, now);
-        this.owedBlocks.delete(userId);
-      } catch (error) {
-        this.logger.error(`telegram link of ${userId} could not be blocked: ${messageOf(error)}`);
-      }
+    for (const obligation of [...this.owedBlocks.values()]) {
+      if (!(await this.blockQuietly(obligation, now))) continue;
+      this.owedBlocks.delete(obligation.userId);
+      await this.clearOwedBlockQuietly(obligation);
     }
+    if (this.owedBlocks.size === 0) this.haltSends = false;
+  }
+
+  /** Whether the refusal is this very connection's: the same chat and the same connection version. */
+  private isRefusedConnection(obligation: TelegramOwedBlock, link: TelegramLinkRecord): boolean {
+    return obligation.chatId === link.chatId && obligation.linkedAt.getTime() === link.linkedAt.getTime();
   }
 
   /**

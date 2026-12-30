@@ -11,7 +11,8 @@ import { AppFactory, NathApplication } from '@nathapp/nestjs-app';
 import { AppModule } from '../../../src/app.module';
 import { NotificationWriter } from '../../../src/notifications/notification-writer';
 import type { NotificationDraft } from '../../../src/notifications/notification.types';
-import { TelegramClient } from '../../../src/telegram/telegram-client';
+import { TelegramClient, TelegramError } from '../../../src/telegram/telegram-client';
+import { TelegramConnections } from '../../../src/telegram/telegram-connections';
 import { TelegramDispatcher } from '../../../src/telegram/telegram-dispatcher';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
@@ -41,8 +42,8 @@ describeIntegration('telegram dispatch of queued notifications (PG) (operator-te
   };
 
   /** A project-less FLEET_NEEDS_YOU draft: its category is on for Telegram by default. */
-  const draft = (): NotificationDraft => ({
-    userId: ids.connected,
+  const draft = (userId = ids.connected): NotificationDraft => ({
+    userId,
     projectId: null,
     category: 'FLEET_NEEDS_YOU',
     kind: 'approval_requested',
@@ -139,6 +140,79 @@ describeIntegration('telegram dispatch of queued notifications (PG) (operator-te
 
     await tick(new Date(row.dueAt.getTime() + 61_000));
     expect(send).toHaveBeenCalledTimes(1);
+    expect((await prisma.telegramDelivery.findUniqueOrThrow({ where: { id: row.id } })).status).toBe('SENT');
+  });
+
+  /** A user of its own with a chat of its own, so a block here never touches the shared link. */
+  const connectedUser = async (chatId: string): Promise<{ userId: string; linkedAt: Date }> => {
+    const user = await prisma.user.create({
+      data: { email: `tg-${randomUUID()}@k.t`, name: 'Own chat', passwordHash: 'x' },
+    });
+    await prisma.telegramLink.create({
+      data: {
+        userId: user.id,
+        chatId,
+        chatName: `@${chatId}`,
+        timezone: 'Asia/Singapore',
+        linkedAt: new Date(),
+      },
+    });
+    const link = await prisma.telegramLink.findUniqueOrThrow({ where: { userId: user.id } });
+    return { userId: user.id, linkedAt: link.linkedAt };
+  };
+
+  it('B1: a refusal whose block cannot be written is stored durably, and the next tick blocks the chat and clears it', async () => {
+    const { userId, linkedAt } = await connectedUser('5100');
+    const target = draft(userId);
+    await deliver(target);
+    const note = await prisma.notification.findFirstOrThrow({ where: { sourceId: target.sourceId } });
+    const row = await prisma.telegramDelivery.findFirstOrThrow({ where: { notificationId: note.id } });
+
+    const send = vi
+      .spyOn(client, 'sendMessage')
+      .mockRejectedValue(new TelegramError({ kind: 'refused' }, 'sendMessage'));
+    const connections = app.get(TelegramConnections);
+    const block = vi.spyOn(connections, 'block').mockRejectedValueOnce(new Error('link write failed'));
+
+    await tick(new Date(row.dueAt.getTime() + 1000));
+
+    // The refusal names the connection that was refused, not just the chat.
+    expect(block).toHaveBeenCalledWith(userId, '5100', expect.any(Date), linkedAt);
+    expect(await prisma.telegramBlockObligation.findUnique({ where: { userId } })).toEqual(
+      expect.objectContaining({ chatId: '5100', linkedAt }),
+    );
+    expect((await prisma.telegramDelivery.findUniqueOrThrow({ where: { id: row.id } })).status).toBe('FAILED');
+
+    // The next tick reads the obligation back, blocks the link and forgets the obligation.
+    await tick(new Date(row.dueAt.getTime() + 6_000));
+
+    expect((await prisma.telegramLink.findUniqueOrThrow({ where: { userId } })).blockedAt).toEqual(expect.any(Date));
+    expect(await prisma.telegramBlockObligation.count({ where: { userId } })).toBe(0);
+    // The message was never tried again: the block, not the send, was the obligation.
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('B12: a refusal of a connection the user has replaced blocks nothing and is cleared', async () => {
+    const { userId, linkedAt } = await connectedUser('5200');
+    // The user connected the same chat again: same chat id, a newer linkedAt, so the block owed for the
+    // earlier connection is not this one's.
+    await prisma.telegramBlockObligation.create({
+      data: { userId, chatId: '5200', linkedAt: new Date(linkedAt.getTime() - 60_000) },
+    });
+
+    const target = draft(userId);
+    await deliver(target);
+    const note = await prisma.notification.findFirstOrThrow({ where: { sourceId: target.sourceId } });
+    const row = await prisma.telegramDelivery.findFirstOrThrow({ where: { notificationId: note.id } });
+    const send = vi.spyOn(client, 'sendMessage').mockResolvedValue(undefined);
+
+    await tick(new Date(row.dueAt.getTime() + 1000));
+
+    // The fresh connection was neither blocked nor held back.
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith('5200', expect.any(String));
+    expect((await prisma.telegramLink.findUniqueOrThrow({ where: { userId } })).blockedAt).toBeNull();
+    expect(await prisma.telegramBlockObligation.count({ where: { userId } })).toBe(0);
     expect((await prisma.telegramDelivery.findUniqueOrThrow({ where: { id: row.id } })).status).toBe('SENT');
   });
 });

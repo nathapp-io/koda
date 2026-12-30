@@ -8,6 +8,7 @@ import {
   TelegramConnectInput,
   TelegramLinkRecord,
   TelegramLinkSettingsUpdate,
+  TelegramOwedBlock,
   TelegramTakenCode,
 } from './domain/telegram.domain';
 
@@ -140,12 +141,48 @@ export class PrismaTelegramLinkRepository implements ITelegramLinkRepository {
     });
   }
 
-  async block(userId: string, chatId: string, now: Date): Promise<boolean> {
+  /**
+   * Blocks the link of a chat Telegram refused. `linkedAt`, when given, is part of the `WHERE`: a block
+   * owed for a connection the user has replaced — another chat, or the same chat connected again —
+   * changes no row instead of blocking the fresh connection.
+   */
+  async block(userId: string, chatId: string, now: Date, linkedAt?: Date): Promise<boolean> {
     const updated = await this.prisma.client.telegramLink.updateMany({
-      where: { userId, chatId },
+      where: { userId, chatId, ...(linkedAt === undefined ? {} : { linkedAt }) },
       data: { blockedAt: now },
     });
     return updated.count > 0;
+  }
+
+  /**
+   * operator-telegram US-007: the durable half of a block that could not be written yet, so a restart of
+   * the API still knows the chat is refused. `userId` is the key, so a second refusal replaces the
+   * user's earlier obligation.
+   */
+  async oweBlock(obligation: TelegramOwedBlock): Promise<void> {
+    await this.prisma.client.telegramBlockObligation.upsert({
+      where: { userId: obligation.userId },
+      create: {
+        userId: obligation.userId,
+        chatId: obligation.chatId,
+        linkedAt: obligation.linkedAt,
+      },
+      update: { chatId: obligation.chatId, linkedAt: obligation.linkedAt },
+    });
+  }
+
+  async owedBlocks(): Promise<TelegramOwedBlock[]> {
+    const rows = await this.prisma.client.telegramBlockObligation.findMany({
+      orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }],
+    });
+    return rows.map((row) => ({ userId: row.userId, chatId: row.chatId, linkedAt: row.linkedAt }));
+  }
+
+  async clearOwedBlock(obligation: TelegramOwedBlock): Promise<boolean> {
+    const cleared = await this.prisma.client.telegramBlockObligation.deleteMany({
+      where: { userId: obligation.userId, chatId: obligation.chatId, linkedAt: obligation.linkedAt },
+    });
+    return cleared.count > 0;
   }
 
   /**
