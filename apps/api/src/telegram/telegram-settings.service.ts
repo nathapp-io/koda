@@ -1,0 +1,131 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import { AppException, ValidationAppException } from '@nathapp/nestjs-common';
+import { AuditRecorder } from '../audit/audit-recorder.service';
+import { ConflictAppException } from '../common/exceptions/conflict-app.exception';
+import { canonicalTimezone, CronInputError } from '../fleet/schedules/cron-schedule';
+import {
+  ITelegramLinkRepository,
+  TELEGRAM_LINK_REPOSITORY,
+  TelegramLinkRecord,
+} from './domain/telegram.domain';
+import type {
+  TelegramLinkSettingsView,
+  TelegramLinkStartView,
+  TelegramSettingsView,
+} from './dto/telegram-settings.dto';
+import { TelegramClient } from './telegram-client';
+
+/** US-003: the code Telegram is sent is 24 random bytes, and it is worth 10 minutes. */
+const CODE_BYTES = 24;
+export const TELEGRAM_CODE_TTL_MS = 10 * 60_000;
+
+/** US-003: the only form of the code koda keeps. */
+export function telegramCodeHash(code: string): string {
+  return createHash('sha256').update(code).digest('hex');
+}
+
+/** The link as the settings page reads it: everything but the chat id. */
+function toLinkView(record: TelegramLinkRecord): TelegramLinkSettingsView {
+  return {
+    chatName: record.chatName,
+    linkedAt: record.linkedAt,
+    blocked: record.blockedAt !== null,
+    minimalText: record.minimalText,
+    digestEnabled: record.digestEnabled,
+    digestTime: record.digestTime,
+    timezone: record.timezone,
+    digestNextAt: record.digestNextAt,
+  };
+}
+
+/** A zone the settings page may store; an unknown one is the caller's mistake, so 400. */
+function zoneOf(timezone: string): string {
+  try {
+    return canonicalTimezone(timezone);
+  } catch (error) {
+    if (error instanceof CronInputError) {
+      throw new ValidationAppException({ reason: error.message }, 'telegram.timezone');
+    }
+    throw error;
+  }
+}
+
+/**
+ * operator-telegram US-003: a user's Telegram settings. Connecting starts with a one-time code the
+ * user hands to the bot (`startLink`), and ends by forgetting the link and any waiting code
+ * (`disconnect`). The code exists in the answer of `startLink` only: the store keeps its SHA-256, and
+ * neither the log nor the audit entry ever sees it.
+ */
+@Injectable()
+export class TelegramSettingsService {
+  constructor(
+    @Inject(TELEGRAM_LINK_REPOSITORY) private readonly links: ITelegramLinkRepository,
+    private readonly client: TelegramClient,
+    private readonly audit: AuditRecorder,
+  ) {}
+
+  /** What the settings page reads: whether a bot is set up, a waiting code and the chat. */
+  async settings(userId: string, now: Date = new Date()): Promise<TelegramSettingsView> {
+    const [link, pendingUntil] = await Promise.all([
+      this.links.find(userId),
+      this.links.pendingCode(userId, now),
+    ]);
+    return {
+      available: this.client.configured,
+      pendingUntil,
+      link: link === null ? null : toLinkView(link),
+    };
+  }
+
+  /**
+   * Starts a connection: one fresh code, replacing any earlier one, and the two forms Telegram takes it
+   * in. The Bot API is asked for the bot's username before anything is written, so a Telegram that
+   * cannot be reached answers 503 and leaves no code behind. That call is outside the transaction that
+   * stores the code and records the audit entry: no network call is ever held across a transaction.
+   */
+  async startLink(userId: string, timezone: string, now: Date = new Date()): Promise<TelegramLinkStartView> {
+    const zone = zoneOf(timezone);
+    if (!this.client.configured) throw new ConflictAppException({}, 'telegram');
+    const bot = await this.botUsername();
+    const code = randomBytes(CODE_BYTES).toString('base64url');
+    const expiresAt = new Date(now.getTime() + TELEGRAM_CODE_TTL_MS);
+
+    await this.audit.audited(
+      () => this.links.saveCode({ userId, codeHash: telegramCodeHash(code), timezone: zone, expiresAt }),
+      () => this.entry(userId, 'connect started'),
+    );
+
+    return { url: `https://t.me/${bot}?start=${code}`, command: `/start ${code}`, expiresAt };
+  }
+
+  /** Ends the connection: the link and any waiting code. Nothing to end records nothing. */
+  async disconnect(userId: string): Promise<void> {
+    await this.audit.audited(
+      () => this.links.disconnect(userId),
+      (deleted) => (deleted ? [this.entry(userId, 'disconnected')] : []),
+    );
+  }
+
+  /** The bot's username, or 503: Telegram is unreachable and no code may be stored. */
+  private async botUsername(): Promise<string> {
+    try {
+      return await this.client.botUsername();
+    } catch {
+      // koda has no service-unavailable AppException, so 503 is built inline as the passkey routes build
+      // theirs. The prefix `telegram` pairs the answer with `telegram.503`.
+      throw new AppException(503, {}, 'telegram', 503);
+    }
+  }
+
+  /** The one audit entry a connect or a disconnect records. */
+  private entry(userId: string, summary: string) {
+    return {
+      key: 'notification.telegram.update',
+      resourceType: 'user',
+      resourceId: userId,
+      projectId: null,
+      summary,
+    };
+  }
+}

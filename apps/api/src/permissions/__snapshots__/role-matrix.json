@@ -302,7 +302,9 @@
     "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["granted","granted"],
     "instance.security.update": ["granted","granted"],
-    "fleet.webhook.ingest": ["public","public"]
+    "fleet.webhook.ingest": ["public","public"],
+    "notification.telegram.read": ["implicit","implicit"],
+    "notification.telegram.update": ["implicit","implicit"]
   },
   "admin": {
     "agent.create": ["granted","granted"],
@@ -607,7 +609,9 @@
     "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["granted","granted"],
     "instance.security.update": ["granted","granted"],
-    "fleet.webhook.ingest": ["public","public"]
+    "fleet.webhook.ingest": ["public","public"],
+    "notification.telegram.read": ["implicit","implicit"],
+    "notification.telegram.update": ["implicit","implicit"]
   },
   "member": {
     "agent.create": ["not-granted","not-granted"],
@@ -912,7 +916,9 @@
     "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
-    "fleet.webhook.ingest": ["public","public"]
+    "fleet.webhook.ingest": ["public","public"],
+    "notification.telegram.read": ["implicit","implicit"],
+    "notification.telegram.update": ["implicit","implicit"]
   },
   "agent": {
     "agent.create": ["not-granted","not-granted"],
@@ -1217,7 +1223,9 @@
     "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
-    "fleet.webhook.ingest": ["public","public"]
+    "fleet.webhook.ingest": ["public","public"],
+    "notification.telegram.read": ["implicit","implicit"],
+    "notification.telegram.update": ["implicit","implicit"]
   },
   "project-admin": {
     "agent.create": ["not-granted","not-granted"],
@@ -1522,7 +1530,9 @@
     "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
-    "fleet.webhook.ingest": ["public","public"]
+    "fleet.webhook.ingest": ["public","public"],
+    "notification.telegram.read": ["implicit","implicit"],
+    "notification.telegram.update": ["implicit","implicit"]
   },
   "developer": {
     "agent.create": ["not-granted","not-granted"],
@@ -1827,7 +1837,9 @@
     "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
-    "fleet.webhook.ingest": ["public","public"]
+    "fleet.webhook.ingest": ["public","public"],
+    "notification.telegram.read": ["implicit","implicit"],
+    "notification.telegram.update": ["implicit","implicit"]
   },
   "reviewer": {
     "agent.create": ["not-granted","not-granted"],
@@ -2132,7 +2144,9 @@
     "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
-    "fleet.webhook.ingest": ["public","public"]
+    "fleet.webhook.ingest": ["public","public"],
+    "notification.telegram.read": ["implicit","implicit"],
+    "notification.telegram.update": ["implicit","implicit"]
   },
   "verifier": {
     "agent.create": ["not-granted","not-granted"],
@@ -2437,7 +2451,9 @@
     "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
-    "fleet.webhook.ingest": ["public","public"]
+    "fleet.webhook.ingest": ["public","public"],
+    "notification.telegram.read": ["implicit","implicit"],
+    "notification.telegram.update": ["implicit","implicit"]
   },
   "triager": {
     "agent.create": ["not-granted","not-granted"],
@@ -2742,7 +2758,9 @@
     "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
-    "fleet.webhook.ingest": ["public","public"]
+    "fleet.webhook.ingest": ["public","public"],
+    "notification.telegram.read": ["implicit","implicit"],
+    "notification.telegram.update": ["implicit","implicit"]
   },
   "approver": {
     "agent.create": ["not-granted","not-granted"],
@@ -3047,7 +3065,9 @@
     "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
-    "fleet.webhook.ingest": ["public","public"]
+    "fleet.webhook.ingest": ["public","public"],
+    "notification.telegram.read": ["implicit","implicit"],
+    "notification.telegram.update": ["implicit","implicit"]
   },
   "viewer": {
     "agent.create": ["not-granted","not-granted"],
@@ -3352,6 +3372,8 @@
     "system.operator.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"],
-    "fleet.webhook.ingest": ["public","public"]
+    "fleet.webhook.ingest": ["public","public"],
+    "notification.telegram.read": ["implicit","implicit"],
+    "notification.telegram.update": ["implicit","implicit"]
   }
 }

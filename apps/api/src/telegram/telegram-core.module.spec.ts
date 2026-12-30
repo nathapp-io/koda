@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { AppModule } from '../app.module';
+import { AuditRecorder } from '../audit/audit-recorder.service';
 import { AppConfigModule } from '../config/app-config.module';
 import { ConfigBridgeModule } from '../config/config-bridge.module';
 import { ITelegramConfig, TELEGRAM_CFG } from '../config/telegram.config';
@@ -23,11 +24,18 @@ import { TelegramCoreModule } from './telegram-core.module';
 })
 class TelegramConfigStubModule {}
 
-/** US-002: the app's global `PrismaModule` supplies this; the stores' collaborators without a database. */
+/**
+ * US-002: the app's global `PrismaModule` supplies this; the stores' collaborators without a database.
+ * US-003: the settings service records its audit entries through `AuditRecorder`, from the global
+ * `AuditLogModule` in the running app.
+ */
 @Global()
 @Module({
-  providers: [{ provide: PrismaService, useValue: { client: {} } }],
-  exports: [PrismaService],
+  providers: [
+    { provide: PrismaService, useValue: { client: {} } },
+    { provide: AuditRecorder, useValue: { audited: vi.fn(), record: vi.fn(), isInTransaction: vi.fn(() => true) } },
+  ],
+  exports: [PrismaService, AuditRecorder],
 })
 class TelegramStoresStubModule {}
 

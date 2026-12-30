@@ -3,11 +3,12 @@ import { TELEGRAM_DELIVERY_REPOSITORY, TELEGRAM_LINK_REPOSITORY } from './domain
 import { PrismaTelegramDeliveryRepository } from './prisma-telegram-delivery.repository';
 import { PrismaTelegramLinkRepository } from './prisma-telegram-link.repository';
 import { TelegramClient } from './telegram-client';
+import { TelegramSettingsService } from './telegram-settings.service';
 
 /**
  * operator-telegram US-001: the Bot API client, global like `EmailCoreModule`, so every module can inject
- * it without importing this one. Later stories add their Telegram services here; a repository token is
- * never exported.
+ * it without importing this one. US-003 adds `TelegramSettingsService`, the settings of a user, which
+ * later stories extend (connecting a chat, the settings write). A repository token is never exported.
  */
 @Global()
 @Module({
@@ -17,7 +18,8 @@ import { TelegramClient } from './telegram-client';
     PrismaTelegramDeliveryRepository,
     { provide: TELEGRAM_LINK_REPOSITORY, useExisting: PrismaTelegramLinkRepository },
     { provide: TELEGRAM_DELIVERY_REPOSITORY, useExisting: PrismaTelegramDeliveryRepository },
+    TelegramSettingsService,
   ],
-  exports: [TelegramClient],
+  exports: [TelegramClient, TelegramSettingsService],
 })
 export class TelegramCoreModule {}

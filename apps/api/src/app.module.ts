@@ -39,6 +39,7 @@ import { LiveModule } from './live/live.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { EmailModule } from './email/email.module';
 import { TelegramCoreModule } from './telegram/telegram-core.module';
+import { TelegramModule } from './telegram/telegram.module';
 import { MemoryModule } from './memory/memory.module';
 import { CodeIntelModule } from './code-intel/code-intel.module';
 import { EntityGraphModule } from './entity-graph/entity-graph.module';
@@ -127,6 +128,8 @@ import { KodaI18nModule } from './common/koda-i18n.module';
     EmailModule,
     // operator-telegram US-001: TelegramClient, global for the modules later stories add.
     TelegramCoreModule,
+    // operator-telegram US-003: the user-facing Telegram settings routes.
+    TelegramModule,
     KodaDomainWriterModule,
     MemoryModule,
     CodeIntelModule,

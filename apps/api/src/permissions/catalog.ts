@@ -110,6 +110,10 @@ export const IMPLICIT_KEYS: ReadonlySet<string> = new Set([
   'notification.mark-read',
   'notification.preference.read',
   'notification.preference.update',
+  // operator-telegram US-003: a user's own Telegram chat. `read` is the settings page, `update` starts a
+  // connection (one fresh code) and ends it.
+  'notification.telegram.read',
+  'notification.telegram.update',
   'agent.self.read',
   'assistant.action.read',
   'mcp.access',
@@ -285,6 +289,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // declared scope is unused — a non-role key's scope derives to `any` — and the key is listed here
   // because the permission inventory predates the route.
   'fleet.webhook.ingest': 'any',
+  // operator-telegram US-003: a user's own Telegram chat. Both are implicit, and the declared scope is
+  // unused for any non-role key; they are listed here because the inventory predates the routes.
+  'notification.telegram.read': 'any',
+  'notification.telegram.update': 'any',
 };
 
 const NEW_KEYS: readonly string[] = Object.keys(NEW_KEY_SCOPES);
