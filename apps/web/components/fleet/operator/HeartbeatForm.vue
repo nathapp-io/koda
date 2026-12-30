@@ -82,7 +82,7 @@
 
         <div class="flex justify-end gap-2">
           <Button type="button" variant="outline" data-testid="fleet-heartbeat-form-cancel" @click="emit('close')">{{ t('common.cancel') }}</Button>
-          <Button type="submit" data-testid="fleet-heartbeat-form-submit">{{ heartbeat ? t('fleet.operator.heartbeats.form.save') : t('fleet.operator.heartbeats.form.submit') }}</Button>
+          <Button type="submit" data-testid="fleet-heartbeat-form-submit" :disabled="busy">{{ heartbeat ? t('fleet.operator.heartbeats.form.save') : t('fleet.operator.heartbeats.form.submit') }}</Button>
         </div>
       </form>
     </DialogContent>
@@ -108,9 +108,11 @@ import type { HeartbeatDto, HeartbeatFormValues, HeartbeatUnit } from '~/lib/hea
  * a bare number.
  *
  * The form only validates and emits: the section owns the write, its toast and the token dialog, so
- * a failed write keeps what was typed here (the caller keeps this form mounted).
+ * a failed write keeps what was typed here (the caller keeps this form mounted). `busy` says a write
+ * this form asked for is still out (review F1): the submit button is disabled until its answer lands,
+ * so a second click cannot send a second create.
  */
-const props = defineProps<{ heartbeat: HeartbeatDto | null }>()
+const props = withDefaults(defineProps<{ heartbeat: HeartbeatDto | null; busy?: boolean }>(), { busy: false })
 const emit = defineEmits<{
   (e: 'submit', payload: { id: string | null; values: HeartbeatFormValues }): void
   (e: 'close'): void

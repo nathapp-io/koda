@@ -2,7 +2,7 @@
   <section class="space-y-3" data-testid="fleet-operator-heartbeats">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-sm font-semibold">{{ t('fleet.operator.heartbeats.title') }}</h2>
-      <Button v-if="canCreate" type="button" data-testid="fleet-heartbeat-add" @click="openCreate">
+      <Button v-if="canCreate" type="button" data-testid="fleet-heartbeat-add" :disabled="isBusy(FORM_WRITE)" @click="openCreate">
         {{ t('fleet.operator.heartbeats.add') }}
       </Button>
     </div>
@@ -39,6 +39,7 @@
               variant="outline"
               data-testid="fleet-heartbeat-edit"
               :data-heartbeat="row.heartbeat.id"
+              :disabled="row.busy"
               @click="openEdit(row.heartbeat)"
             >{{ t('fleet.operator.heartbeats.edit') }}</Button>
             <Button
@@ -47,6 +48,7 @@
               variant="outline"
               data-testid="fleet-heartbeat-token"
               :data-heartbeat="row.heartbeat.id"
+              :disabled="row.busy"
               @click="askRotate(row.heartbeat)"
             >{{ t('fleet.operator.heartbeats.newToken') }}</Button>
             <Button
@@ -55,6 +57,7 @@
               variant="outline"
               data-testid="fleet-heartbeat-delete"
               :data-heartbeat="row.heartbeat.id"
+              :disabled="row.busy"
               @click="askDelete(row.heartbeat)"
             >{{ t('fleet.operator.heartbeats.delete') }}</Button>
           </div>
@@ -63,7 +66,14 @@
     </template>
 
     <!-- The key remounts the form for another heartbeat, so its fields always open on that one's values. -->
-    <HeartbeatForm v-if="formOpen" :key="editing?.id ?? 'new'" :heartbeat="editing" @submit="onFormSubmit" @close="closeForm" />
+    <HeartbeatForm
+      v-if="formOpen"
+      :key="editing?.id ?? 'new'"
+      :heartbeat="editing"
+      :busy="isBusy(FORM_WRITE)"
+      @submit="onFormSubmit"
+      @close="closeForm"
+    />
     <HeartbeatTokenDialog v-if="token !== null" :line="tokenLine" @close="token = null" />
   </section>
 </template>
@@ -107,6 +117,37 @@ const editing = ref<HeartbeatDto | null>(null)
 /** The one token of the last create or rotation, until its dialog is closed. */
 const token = ref<string | null>(null)
 
+/**
+ * Review F1: the writes that are out right now, by key (`form`, `rotate:<id>`, `delete:<id>`).
+ *
+ * A write the API has not answered yet must never be sent twice: a second rotation would replace
+ * the token the first answer is about to show, and two answers arriving in the other order would
+ * leave the dialog showing a token that no longer works. So a click on a write already out is
+ * dropped (no confirm, no request), its row's controls are disabled while it runs, and the key is
+ * cleared in a `finally` so a done, pending or failed write all leave the row usable again.
+ */
+const writes = ref<Record<string, boolean>>({})
+const isBusy = (key: string): boolean => writes.value[key] === true
+
+/** Claims a write key; false when that write is already out. */
+function beginWrite(key: string): boolean {
+  if (isBusy(key)) return false
+  writes.value = { ...writes.value, [key]: true }
+  return true
+}
+
+/** Releases a write key, so the control can be used again whatever the answer was. */
+function endWrite(key: string): void {
+  const next = { ...writes.value }
+  delete next[key]
+  writes.value = next
+}
+
+/** The form's own write, whichever heartbeat (or new one) it is for. */
+const FORM_WRITE = 'form'
+const rotateKey = (id: string): string => `rotate:${id}`
+const deleteKey = (id: string): string => `delete:${id}`
+
 /** The address of the page: the line an operator adds is only ever pinged from inside koda's reach. */
 const origin = computed(() => (typeof window === 'undefined' ? '' : window.location.origin))
 const tokenLine = computed(() => (token.value === null ? '' : heartbeatLine(origin.value, token.value)))
@@ -143,6 +184,8 @@ const rows = computed(() => {
     state: stateText(heartbeat.state),
     ping: pingText(heartbeat, at),
     schedule: scheduleText(heartbeat),
+    /** A write of this row is out: Edit, New token and Delete wait for its answer. */
+    busy: isBusy(rotateKey(heartbeat.id)) || isBusy(deleteKey(heartbeat.id)),
   }))
 })
 
@@ -166,9 +209,10 @@ function closeForm(): void {
 /**
  * The form only validated and handed over the values: the write, its toast and the token dialog are
  * here. A refusal toasts `extractApiError` and leaves the form open with what was typed; a pending
- * approval changes nothing and shows no token.
+ * approval changes nothing and shows no token. A second submit while one is out is dropped (F1).
  */
 async function onFormSubmit(payload: { id: string | null; values: HeartbeatFormValues }): Promise<void> {
+  if (!beginWrite(FORM_WRITE)) return
   try {
     const answer = payload.id === null
       ? await create(payload.values)
@@ -183,11 +227,15 @@ async function onFormSubmit(payload: { id: string | null; values: HeartbeatFormV
     await read()
   } catch (err: unknown) {
     toast.error(extractApiError(err))
+  } finally {
+    endWrite(FORM_WRITE)
   }
 }
 
-/** A new token replaces the old one at once, so it asks first. */
+/** A new token replaces the old one at once, so it asks first, and only one is ever asked for. */
 async function askRotate(heartbeat: HeartbeatDto): Promise<void> {
+  const key = rotateKey(heartbeat.id)
+  if (isBusy(key)) return
   const ok = await confirm({
     title: t('fleet.operator.heartbeats.confirmTokenTitle', { name: heartbeat.name }),
     body: t('fleet.operator.heartbeats.confirmTokenBody'),
@@ -195,6 +243,8 @@ async function askRotate(heartbeat: HeartbeatDto): Promise<void> {
     destructive: true,
   })
   if (!ok) return
+  // The confirm is awaited: another click may have started this same rotation while it was open.
+  if (!beginWrite(key)) return
   try {
     const answer = await rotateToken(heartbeat.id)
     if (answer.kind === 'pending') {
@@ -205,10 +255,14 @@ async function askRotate(heartbeat: HeartbeatDto): Promise<void> {
     await read()
   } catch (err: unknown) {
     toast.error(extractApiError(err))
+  } finally {
+    endWrite(key)
   }
 }
 
 async function askDelete(heartbeat: HeartbeatDto): Promise<void> {
+  const key = deleteKey(heartbeat.id)
+  if (isBusy(key)) return
   const ok = await confirm({
     title: t('fleet.operator.heartbeats.confirmDeleteTitle', { name: heartbeat.name }),
     body: t('fleet.operator.heartbeats.confirmDeleteBody'),
@@ -216,6 +270,7 @@ async function askDelete(heartbeat: HeartbeatDto): Promise<void> {
     destructive: true,
   })
   if (!ok) return
+  if (!beginWrite(key)) return
   try {
     const answer = await remove(heartbeat.id)
     if (answer.kind === 'pending') {
@@ -225,6 +280,8 @@ async function askDelete(heartbeat: HeartbeatDto): Promise<void> {
     await read()
   } catch (err: unknown) {
     toast.error(extractApiError(err))
+  } finally {
+    endWrite(key)
   }
 }
 

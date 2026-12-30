@@ -586,4 +586,111 @@ describe('admin operator page — Heartbeats (US-010)', () => {
     expect(p.byId('fleet-heartbeat-token-line')).toHaveLength(0)
     p.app.unmount()
   })
+
+  /**
+   * Review F1: a write the API has not answered yet must not be sent twice. A second click asks
+   * nothing and posts nothing, the control is disabled while it runs, and the state clears in a
+   * `finally` so it can be tried again when the answer lands (done, pending or failed).
+   */
+  test('F1: a New token click while a rotation is in flight asks nothing more and leaves the row disabled', async () => {
+    const held: Array<(value: unknown) => void> = []
+    const p = mountPage({
+      heartbeats: () => listing([heartbeatRow()]),
+      post: () => new Promise<unknown>((resolve) => { held.push(resolve) }),
+    })
+    await p.settle()
+    p.clickRow('fleet-heartbeat-token')
+    await p.settle()
+
+    expect(p.api.post).toHaveBeenCalledTimes(1)
+    expect(p.confirms).toHaveLength(1)
+    // The row's own controls are unusable until the answer lands.
+    expect(p.rowControl('fleet-heartbeat-token')?.props.disabled).toBe(true)
+    expect(p.rowControl('fleet-heartbeat-delete')?.props.disabled).toBe(true)
+    expect(p.rowControl('fleet-heartbeat-edit')?.props.disabled).toBe(true)
+
+    p.clickRow('fleet-heartbeat-token')
+    await p.settle()
+    expect(p.confirms).toHaveLength(1)
+    expect(p.api.post).toHaveBeenCalledTimes(1)
+
+    held[0]({ heartbeat: heartbeatRow(), token: 'kh_rotated' })
+    await p.settle()
+    expect(p.app.textOf(p.byId('fleet-heartbeat-token-line')[0])).toBe(heartbeatLine(ORIGIN, 'kh_rotated'))
+    expect(p.rowControl('fleet-heartbeat-token')?.props.disabled).toBe(false)
+    p.app.unmount()
+  })
+
+  test('F1: a second Delete click while the delete is in flight sends one DELETE', async () => {
+    const held: Array<(value: unknown) => void> = []
+    const p = mountPage({
+      heartbeats: () => listing([heartbeatRow()]),
+      delete_: () => new Promise<unknown>((resolve) => { held.push(resolve) }),
+    })
+    await p.settle()
+    p.clickRow('fleet-heartbeat-delete')
+    await p.settle()
+    expect(p.api.delete).toHaveBeenCalledTimes(1)
+
+    p.clickRow('fleet-heartbeat-delete')
+    await p.settle()
+    expect(p.confirms).toHaveLength(1)
+    expect(p.api.delete).toHaveBeenCalledTimes(1)
+
+    held[0](undefined)
+    await p.settle()
+    expect(p.rowControl('fleet-heartbeat-delete')?.props.disabled).toBe(false)
+    p.app.unmount()
+  })
+
+  test('F1: submitting the form again while the create is in flight posts once and disables the button', async () => {
+    const held: Array<(value: unknown) => void> = []
+    const p = mountPage({
+      heartbeats: () => listing([heartbeatRow()]),
+      post: () => new Promise<unknown>((resolve) => { held.push(resolve) }),
+    })
+    await p.settle()
+    p.click('fleet-heartbeat-add')
+    await p.settle()
+    p.fillForm()
+    await p.submit()
+    await p.settle()
+
+    expect(p.api.post).toHaveBeenCalledTimes(1)
+    expect(p.field('fleet-heartbeat-form-submit')?.props.disabled).toBe(true)
+    expect(p.field('fleet-heartbeat-add')?.props.disabled).toBe(true)
+
+    await p.submit()
+    await p.settle()
+    expect(p.api.post).toHaveBeenCalledTimes(1)
+
+    held[0]({ heartbeat: heartbeatRow({ id: 'h2', state: 'waiting' }), token: 'kh_new' })
+    await p.settle()
+    expect(p.app.textOf(p.byId('fleet-heartbeat-token-line')[0])).toBe(heartbeatLine(ORIGIN, 'kh_new'))
+    p.app.unmount()
+  })
+
+  test('F1: a failed write clears the in-flight state, so the action can be tried again', async () => {
+    let attempts = 0
+    const p = mountPage({
+      heartbeats: () => listing([heartbeatRow()]),
+      post: () => {
+        attempts += 1
+        if (attempts === 1) throw new ApiError(50000, 'The token could not be rotated')
+        return { heartbeat: heartbeatRow(), token: 'kh_rotated' }
+      },
+    })
+    await p.settle()
+    p.clickRow('fleet-heartbeat-token')
+    await p.settle()
+
+    expect(p.toasts.errors).toEqual(['The token could not be rotated'])
+    expect(p.rowControl('fleet-heartbeat-token')?.props.disabled).toBe(false)
+
+    p.clickRow('fleet-heartbeat-token')
+    await p.settle()
+    expect(p.api.post).toHaveBeenCalledTimes(2)
+    expect(p.app.textOf(p.byId('fleet-heartbeat-token-line')[0])).toBe(heartbeatLine(ORIGIN, 'kh_rotated'))
+    p.app.unmount()
+  })
 })
