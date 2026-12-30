@@ -470,6 +470,39 @@ describe('TelegramSettings chat settings (US-012)', () => {
     m.app.unmount()
   })
 
+  test('two changes in a row are written one at a time, and the last answer is what the section shows', async () => {
+    let releaseFirst!: (value: TelegramSettingsView) => void
+    let releaseSecond!: (value: TelegramSettingsView) => void
+    const answers = [
+      new Promise<TelegramSettingsView>((resolve) => { releaseFirst = resolve }),
+      new Promise<TelegramSettingsView>((resolve) => { releaseSecond = resolve }),
+    ]
+    let call = 0
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ minimalText: false, digestEnabled: false })),
+      patch: () => answers[call++],
+    })
+    await m.settle()
+
+    await m.change('telegram-digest-enabled', { checked: true })
+    await m.change('telegram-minimal-text', { checked: true })
+    // The second change waits for the first: two patches in flight could answer out of order and
+    // the slower, older answer would put the section back to settings the API no longer holds.
+    expect(m.api.patch).toHaveBeenCalledTimes(1)
+    expect(m.api.patch).toHaveBeenCalledWith('/me/telegram', { digestEnabled: true })
+
+    releaseFirst(linkSettings(chat({ minimalText: false, digestEnabled: true })))
+    await m.settle()
+    expect(m.api.patch).toHaveBeenCalledTimes(2)
+    expect(m.api.patch).toHaveBeenLastCalledWith('/me/telegram', { minimalText: true })
+
+    releaseSecond(linkSettings(chat({ minimalText: true, digestEnabled: true })))
+    await m.settle()
+    expect(m.one('telegram-minimal-text')?.props.checked).toBe(true)
+    expect(m.one('telegram-digest-enabled')?.props.checked).toBe(true)
+    m.app.unmount()
+  })
+
   test('AC-11: a failed patch puts the switch back and toasts the text of extractApiError', async () => {
     const failure = Object.assign(new Error('request failed'), {
       data: { ret: 400, message: 'That time zone is unknown' },
@@ -535,6 +568,30 @@ describe('TelegramSettings chat settings (US-012)', () => {
     await m.polling.run()
     await m.settle()
     expect(m.app.emitted('connection-changed')).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('a disconnect waits for a write still on its way, so its answer cannot bring the link back', async () => {
+    let release!: (value: TelegramSettingsView) => void
+    const pending = new Promise<TelegramSettingsView>((resolve) => { release = resolve })
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ minimalText: false })),
+      patch: () => pending,
+      delete: () => undefined,
+    })
+    await m.settle()
+
+    await m.change('telegram-minimal-text', { checked: true })
+    await m.click('telegram-disconnect')
+    // The change is still being written, and its answer is a whole view that still holds the chat:
+    // the disconnect waits, so the answer cannot land after the DELETE and put the chat back.
+    expect(m.api.delete).not.toHaveBeenCalled()
+
+    release(linkSettings(chat({ minimalText: true })))
+    await m.settle()
+    expect(m.api.delete).toHaveBeenCalledWith('/me/telegram')
+    expect(m.one('telegram-connected')).toBeUndefined()
+    expect(m.label('telegram-connect')).toBe('Connect Telegram')
     m.app.unmount()
   })
 

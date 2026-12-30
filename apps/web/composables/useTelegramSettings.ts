@@ -44,6 +44,8 @@ export function useTelegramSettings(hooks: TelegramSettingsHooks = {}) {
   const failed = ref(false)
   /** Every read takes a number; only the newest one may touch what the section shows. */
   let generation = 0
+  /** The settings writes, run in order (see `save`). */
+  let writeQueue: Promise<void> = Promise.resolve()
 
   const link = computed(() => view.value?.link ?? null)
 
@@ -112,16 +114,26 @@ export function useTelegramSettings(hooks: TelegramSettingsHooks = {}) {
    * US-012: writes one change of the connected chat's settings. The answer is the whole view again,
    * so the section shows what the API stored; a read still on its way is dropped so it cannot put
    * the old settings back. Rethrows on failure, so the caller puts its control back.
+   *
+   * The writes run one at a time, as the notification preferences do: two patches in flight could
+   * answer out of order, and the slower, older answer would then replace the newer view with
+   * settings the API no longer holds.
    */
-  async function save(change: TelegramSettingsChange): Promise<void> {
-    const answer = await $api.patch<TelegramSettingsView>(TELEGRAM_SETTINGS_PATH, { ...change })
-    generation += 1
-    view.value = answer
-    failed.value = false
+  function save(change: TelegramSettingsChange): Promise<void> {
+    const request = writeQueue.then(async () => {
+      const answer = await $api.patch<TelegramSettingsView>(TELEGRAM_SETTINGS_PATH, { ...change })
+      generation += 1
+      view.value = answer
+      failed.value = false
+    })
+    writeQueue = request.then(() => undefined, () => undefined)
+    return request
   }
 
   /** Ends the connection. A read already on its way is dropped: it would bring the link back. */
   async function disconnect(): Promise<void> {
+    // A change still waiting to be written would answer with the link that is being removed.
+    await writeQueue
     await $api.delete(TELEGRAM_SETTINGS_PATH)
     generation += 1
     if (view.value !== null) view.value = { ...view.value, link: null, pendingUntil: null }
