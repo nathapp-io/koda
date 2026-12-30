@@ -25,6 +25,20 @@ export class PrismaTelegramLinkRepository implements ITelegramLinkRepository {
     return model === null ? null : this.toRecord(model);
   }
 
+  /**
+   * operator-telegram US-008: the link under `FOR UPDATE`, so a settings change reads, computes and
+   * writes the digest schedule with no other change of the same link in between. Must run inside a
+   * transaction: the lock lasts until it commits.
+   */
+  async lock(userId: string): Promise<TelegramLinkRecord | null> {
+    const rows = await this.prisma.client.$queryRaw<Array<{ userId: string }>>(
+      Prisma.sql`SELECT "userId" FROM "TelegramLink" WHERE "userId" = ${userId} FOR UPDATE`,
+    );
+    if (rows.length === 0) return null;
+    const model = await this.prisma.client.telegramLink.findUnique({ where: { userId } });
+    return model === null ? null : this.toRecord(model);
+  }
+
   async connectedUserIds(userIds: readonly string[]): Promise<ReadonlySet<string>> {
     if (userIds.length === 0) return new Set();
     const rows = await this.prisma.client.telegramLink.findMany({

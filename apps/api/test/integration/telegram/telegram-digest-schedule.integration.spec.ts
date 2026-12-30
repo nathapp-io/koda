@@ -18,6 +18,8 @@ import {
   TELEGRAM_LINK_REPOSITORY,
 } from '../../../src/telegram/domain/telegram.domain';
 import { TelegramDigestScheduler } from '../../../src/telegram/telegram-digest.scheduler';
+import { nextDigestAt } from '../../../src/telegram/next-digest-at';
+import { PrismaTelegramLinkRepository } from '../../../src/telegram/prisma-telegram-link.repository';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { createMemberWithToken } from '../../helpers/user-fixtures';
@@ -282,6 +284,49 @@ describeIntegration('telegram digest settings and scheduling (PG) (operator-tele
       digestNextAt: '2030-01-02T00:00:00.000Z',
     });
     expect(await auditRows(ann.id)).toHaveLength(1);
+  });
+
+  it('F1: two concurrent schedule changes leave digestNextAt consistent with the final digestTime and timezone', async () => {
+    const ann = await newUser('concurrent');
+    await connect(ann.id, { digestTime: '08:00', timezone: 'Asia/Singapore' });
+    const repo = app.get(PrismaTelegramLinkRepository, { strict: false });
+    const write = repo.updateSettings.bind(repo);
+    let writes = 0;
+    let releaseFirst!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const spy = vi.spyOn(repo, 'updateSettings').mockImplementation(async (input) => {
+      writes += 1;
+      // The first change holds its transaction open after it read the link, so the second change
+      // starts while the first is still in flight.
+      if (writes === 1) await gate;
+      return write(input);
+    });
+
+    const start = new Date();
+    try {
+      // `.then` starts the request; awaiting would end the interleaving before it begins.
+      const first = patch(ann.token, { digestTime: '07:30' }).expect(200).then((res) => res);
+      while (writes === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+      const second = patch(ann.token, { timezone: 'Europe/Berlin' }).expect(200).then((res) => res);
+      // Let the second request reach the database before the first commits.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      releaseFirst();
+      await Promise.all([first, second]);
+    } finally {
+      releaseFirst();
+      spy.mockRestore();
+    }
+    const end = new Date();
+
+    const link = await linkRow(ann.id);
+    expect(link.digestTime).toBe('07:30');
+    expect(link.timezone).toBe('Europe/Berlin');
+    const allowed = [start, end].map((at) => nextDigestAt('07:30', 'Europe/Berlin', at).toISOString());
+    expect(allowed).toContain(link.digestNextAt?.toISOString());
+    // The stale pairing of the first change's time with the old zone would be 23:30 UTC.
+    expect(link.digestNextAt).not.toEqual(nextDigestAt('07:30', 'Asia/Singapore', start));
   });
 
   it('AC-8: scheduleDue adds one DIGEST row and moves digestNextAt to the next time after now', async () => {

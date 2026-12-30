@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
+import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
 import { AuditRecorder } from '../audit/audit-recorder.service';
 import { ConflictAppException } from '../common/exceptions/conflict-app.exception';
 import { canonicalTimezone, CronInputError } from '../fleet/schedules/cron-schedule';
@@ -73,6 +74,7 @@ export class TelegramSettingsService {
     @Inject(TELEGRAM_LINK_REPOSITORY) private readonly links: ITelegramLinkRepository,
     private readonly client: TelegramClient,
     private readonly audit: AuditRecorder,
+    @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
   ) {}
 
   /** What the settings page reads: whether a bot is set up, a waiting code and the chat. */
@@ -160,49 +162,51 @@ export class TelegramSettingsService {
    * the zone sets `digestNextAt` to the next such time after `now`, or to null when the digest is off;
    * any other change leaves it as it was. One audit entry names the fields the change carried. No link
    * means there is nothing to change: 404.
+   *
+   * The read, the computation and the write run in one transaction with the link row locked, so two
+   * concurrent schedule changes serialize: the second reads the first one's committed time and zone and
+   * computes `digestNextAt` from the values it ends up storing.
    */
   async updateSettings(
     userId: string,
     change: TelegramSettingsChange,
     now: Date = new Date(),
   ): Promise<TelegramSettingsView> {
-    const link = await this.links.find(userId);
-    if (link === null) throw new NotFoundAppException({}, 'telegram');
-
-    // An unknown zone is the caller's mistake: `zoneOf` answers 400 before anything is written.
+    // An unknown zone is the caller's mistake: `zoneOf` answers 400 before anything is locked or written.
     const timezone = change.timezone === undefined ? undefined : zoneOf(change.timezone);
     const digestTime = change.digestTime;
     const digestEnabled = change.digestEnabled;
-
-    const scheduleChanged =
-      (digestEnabled !== undefined && digestEnabled !== link.digestEnabled) ||
-      (digestTime !== undefined && digestTime !== link.digestTime) ||
-      (timezone !== undefined && timezone !== link.timezone);
-
-    let digestNextAt: Date | null | undefined;
-    if (scheduleChanged) {
-      digestNextAt = (digestEnabled ?? link.digestEnabled)
-        ? nextDigestAt(digestTime ?? link.digestTime, timezone ?? link.timezone, now)
-        : null;
-    }
-
-    const patch: TelegramLinkSettingsUpdate = {
-      userId,
-      ...(change.minimalText === undefined ? {} : { minimalText: change.minimalText }),
-      ...(digestEnabled === undefined ? {} : { digestEnabled }),
-      ...(digestTime === undefined ? {} : { digestTime }),
-      ...(timezone === undefined ? {} : { timezone }),
-      ...(digestNextAt === undefined ? {} : { digestNextAt }),
-    };
     const summary = `fields: ${fieldNames(change)}`;
 
-    await this.audit.audited(
-      async () => {
-        // A link a concurrent disconnect removed between the read and the write is gone, not changed.
-        if (!(await this.links.updateSettings(patch))) throw new NotFoundAppException({}, 'telegram');
-      },
-      () => [this.entry(userId, summary)],
-    );
+    await this.txManager.run(async () => {
+      const link = await this.links.lock(userId);
+      if (link === null) throw new NotFoundAppException({}, 'telegram');
+
+      const scheduleChanged =
+        (digestEnabled !== undefined && digestEnabled !== link.digestEnabled) ||
+        (digestTime !== undefined && digestTime !== link.digestTime) ||
+        (timezone !== undefined && timezone !== link.timezone);
+
+      let digestNextAt: Date | null | undefined;
+      if (scheduleChanged) {
+        digestNextAt = (digestEnabled ?? link.digestEnabled)
+          ? nextDigestAt(digestTime ?? link.digestTime, timezone ?? link.timezone, now)
+          : null;
+      }
+
+      const patch: TelegramLinkSettingsUpdate = {
+        userId,
+        ...(change.minimalText === undefined ? {} : { minimalText: change.minimalText }),
+        ...(digestEnabled === undefined ? {} : { digestEnabled }),
+        ...(digestTime === undefined ? {} : { digestTime }),
+        ...(timezone === undefined ? {} : { timezone }),
+        ...(digestNextAt === undefined ? {} : { digestNextAt }),
+      };
+
+      // A link a concurrent disconnect removed is gone, not changed.
+      if (!(await this.links.updateSettings(patch))) throw new NotFoundAppException({}, 'telegram');
+      await this.audit.record(this.entry(userId, summary));
+    });
 
     return this.settings(userId, now);
   }

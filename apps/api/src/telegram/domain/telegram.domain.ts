@@ -134,6 +134,8 @@ export interface TelegramDeliveryEnd {
  */
 export interface ITelegramLinkRepository {
   find(userId: string): Promise<TelegramLinkRecord | null>;
+  /** The link under a row lock; must be called inside a transaction, which holds the lock. */
+  lock(userId: string): Promise<TelegramLinkRecord | null>;
   /** Unblocked links among these users. */
   connectedUserIds(userIds: readonly string[]): Promise<ReadonlySet<string>>;
   /** Replaces the user's code. */
