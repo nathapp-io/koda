@@ -3,7 +3,7 @@
   "feature": "operator-heartbeats-reminders",
   "branchName": "feat/operator-heartbeats-reminders",
   "createdAt": "2026-12-30T15:12:15.028Z",
-  "updatedAt": "2026-12-30T16:47:53.888Z",
+  "updatedAt": "2026-12-30T17:07:12.367Z",
   "userStories": [
     {
       "id": "US-001",
@@ -831,14 +831,20 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/fleet/operator/operator.ticker.ts",
@@ -925,7 +931,8 @@
         },
         "costUsd": 0.000063105,
         "decidedAt": "2026-12-30T15:13:52.061Z"
-      }
+      },
+      "storyGitRef": "b209d45b1a51e8f97c0e0f1577dc770da99d9565"
     },
     {
       "id": "US-009",
