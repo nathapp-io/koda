@@ -180,6 +180,9 @@ const NUXT_AUTO_IMPORTS = [
   // Permissions P1 US-013: the project members panel lists the project roles through this, so its
   // spec injects the real composable the same way.
   'useProjectRoles',
+  // operator-telegram US-011: the Telegram section of the notification settings reads its calls and
+  // state through this, so a spec supplies the real composable (or a double) through `globals`.
+  'useTelegramSettings',
 ] as const
 
 /** Defaults for auto-imports a test did not supply; `definePageMeta` is a compile-time no-op macro. */

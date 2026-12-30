@@ -96,6 +96,9 @@ export const uiStubs: Record<string, unknown> = Object.fromEntries(
     ['Avatar', 'avatar'], ['AvatarFallback', 'avatar-fallback'], ['AvatarImage', 'avatar-image'],
     ['LoadingState', 'loading-state'], ['EmptyState', 'empty-state'],
     ['ErrorState', 'error-state'],
+    // operator-telegram US-011: the notification settings page mounts the Telegram section; its own
+    // spec registers the real component over this stub.
+    ['TelegramSettings', 'telegram-settings'],
     ['Tabs', 'tabs'], ['TabsList', 'tabs-list'], ['TabsTrigger', 'tabs-trigger'], ['TabsContent', 'tabs-content'],
     ['FormItem', 'form-item'], ['FormLabel', 'form-label'], ['FormControl', 'form-control'],
     ['FormMessage', 'form-message'],

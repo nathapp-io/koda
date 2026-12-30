@@ -132,6 +132,8 @@ async function onBrowserApprovalToggle(event: Event): Promise<void> {
       </li>
     </ul>
     </div>
+    <!-- operator-telegram US-011: the user's Telegram chat, between the categories and the browser section. -->
+    <TelegramSettings />
     <!-- US-004: a local browser preference, so it renders whatever the server preferences above do. -->
     <section
       data-testid="settings-browser-approval-notifications"

@@ -4934,6 +4934,22 @@
       "unsupported": "此浏览器不支持通知。",
       "denied": "此网站的通知已被阻止。请在浏览器的网站设置中允许。"
     },
+    "telegram": {
+      "title": "Telegram",
+      "unavailable": "此 koda 尚未配置 Telegram。",
+      "notConnected": "在 Telegram 聊天中接收需要你处理的事项和每日摘要。",
+      "connect": "连接 Telegram",
+      "connectAgain": "重新连接",
+      "waiting": "打开机器人并按 Start。该代码 10 分钟内有效。",
+      "openTelegram": "打开 Telegram",
+      "commandHint": "或者自己把这条命令发给机器人：",
+      "expired": "该代码已过期，请重新连接获取新的代码。",
+      "connected": "已连接到 {chatName}",
+      "blocked": "Telegram 拒绝向 {chatName} 发送消息。请在那边允许机器人，然后重新连接。",
+      "disconnect": "断开连接",
+      "disconnectConfirm": "断开 Telegram？",
+      "disconnectConfirmBody": "该聊天将不再收到 koda 的通知。"
+    },
     "kinds": {
       "ticket_assigned": "{actorName} 将 {ref} 分配给你：{ticketTitle}",
       "ticket_mentioned": "{actorName} 在 {ref} 中提到了你",

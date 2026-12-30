@@ -4955,6 +4955,22 @@
       "unsupported": "This browser does not support notifications.",
       "denied": "Notifications are blocked for this site. Allow them in your browser's site settings."
     },
+    "telegram": {
+      "title": "Telegram",
+      "unavailable": "Telegram is not set up on this koda.",
+      "notConnected": "Get what needs you, and a daily digest, in a Telegram chat.",
+      "connect": "Connect Telegram",
+      "connectAgain": "Connect again",
+      "waiting": "Open the bot and press Start. The code works for 10 minutes.",
+      "openTelegram": "Open Telegram",
+      "commandHint": "Or send this to the bot yourself:",
+      "expired": "That code has expired. Connect again to get a new one.",
+      "connected": "Connected to {chatName}",
+      "blocked": "Telegram refuses messages to {chatName}. Allow the bot there, then connect again.",
+      "disconnect": "Disconnect",
+      "disconnectConfirm": "Disconnect Telegram?",
+      "disconnectConfirmBody": "This chat stops getting koda notifications."
+    },
     "kinds": {
       "ticket_assigned": "{actorName} assigned you {ref}: {ticketTitle}",
       "ticket_mentioned": "{actorName} mentioned you on {ref}",
