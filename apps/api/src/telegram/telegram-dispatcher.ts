@@ -182,9 +182,11 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * A send that failed. `refused` blocks the link for that chat before failing the row; `rate_limited`
-   * puts this row and the rows claimed behind it back for `retryAfterSec` and ends the tick; anything
-   * else is retried with backoff, unless the row is out of attempts.
+   * A send that failed. `refused` blocks the link for that chat and then fails the row, unless the block
+   * itself cannot be written: then the row goes back like `unavailable`, so the next claim tries the
+   * block again instead of leaving a refused chat reachable. `rate_limited` puts this row and the rows
+   * claimed behind it back for `retryAfterSec` and ends the tick; anything else is retried with backoff,
+   * unless the row is out of attempts.
    */
   private async handleSendFailure(
     row: TelegramDeliveryRow,
@@ -196,7 +198,14 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     const failure = error instanceof TelegramError ? error.failure : { kind: 'unavailable' as const };
     const reason = messageOf(error);
 
-    if (failure.kind === 'refused') await this.blockQuietly(row, chatId, now);
+    if (failure.kind === 'refused') {
+      if (!(await this.blockQuietly(row, chatId, now))) {
+        await this.tryAgain(row, now, `${reason}; the link could not be blocked`);
+        return false;
+      }
+      await this.settleQuietly(row.id, { status: 'FAILED', reason }, now);
+      return false;
+    }
 
     if (failure.kind === 'rate_limited') {
       const dueAt = new Date(now.getTime() + failure.retryAfterSec * 1000);
@@ -209,7 +218,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
       return true;
     }
 
-    if (failure.kind === 'refused' || failure.kind === 'rejected' || row.attempts >= MAX_ATTEMPTS) {
+    if (failure.kind === 'rejected' || row.attempts >= MAX_ATTEMPTS) {
       await this.settleQuietly(row.id, { status: 'FAILED', reason }, now);
       return false;
     }
@@ -232,11 +241,18 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     return new Date(now.getTime() + 2 ** Math.max(1, attempts) * 60_000);
   }
 
-  private async blockQuietly(row: TelegramDeliveryRow, chatId: string, now: Date): Promise<void> {
+  /**
+   * Blocks the link for the chat Telegram refused. Answers whether the write landed: a false answer from
+   * the repository is not a failure (the link no longer has that chat, so there is nothing to block),
+   * while a throw means the block is still owed and the caller must not settle the row as done.
+   */
+  private async blockQuietly(row: TelegramDeliveryRow, chatId: string, now: Date): Promise<boolean> {
     try {
       await this.connections.block(row.userId, chatId, now);
+      return true;
     } catch (error) {
       this.logger.error(`telegram ${row.id} link could not be blocked: ${messageOf(error)}`);
+      return false;
     }
   }
 

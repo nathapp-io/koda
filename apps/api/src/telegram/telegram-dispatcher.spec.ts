@@ -373,16 +373,39 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
     expect(deliveries.settle).toHaveBeenCalledWith('d2', { status: 'SENT' }, T0);
   });
 
-  it('US-007: a block that rejects is logged and the row is still settled as FAILED', async () => {
-    const { dispatcher, deliveries, connections, client } = setupWith([row()]);
+  it('US-007 (F1): when the link cannot be blocked after a refused chat the row goes back so the block is tried again, and the rows after it still go', async () => {
+    const rows = [row({ id: 'd1', attempts: 1 }), row({ id: 'd2', notificationId: 'n2' })];
+    const { dispatcher, deliveries, connections, client } = setupWith(rows);
+    client.sendMessage.mockRejectedValueOnce(telegramError({ kind: 'refused' }));
+    connections.block.mockRejectedValue(new Error('link write failed'));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.settle).not.toHaveBeenCalledWith(
+      'd1',
+      { status: 'FAILED', reason: expect.any(String) },
+      T0,
+    );
+    expect(deliveries.retryAt).toHaveBeenCalledWith(
+      'd1',
+      new Date(T0.getTime() + 2 * 60_000),
+      'telegram sendMessage: refused; the link could not be blocked',
+    );
+    expect(client.sendMessage).toHaveBeenCalledTimes(2);
+    expect(deliveries.settle).toHaveBeenCalledWith('d2', { status: 'SENT' }, T0);
+  });
+
+  it('US-007 (F1): a refused chat whose link still cannot be blocked is FAILED on its fifth attempt', async () => {
+    const { dispatcher, deliveries, connections, client } = setupWith([row({ attempts: 5 })]);
     client.sendMessage.mockRejectedValue(telegramError({ kind: 'refused' }));
     connections.block.mockRejectedValue(new Error('link write failed'));
 
     await dispatcher.tick(T0);
 
+    expect(deliveries.retryAt).not.toHaveBeenCalled();
     expect(deliveries.settle).toHaveBeenCalledWith(
       'd1',
-      { status: 'FAILED', reason: 'telegram sendMessage: refused' },
+      { status: 'FAILED', reason: 'telegram sendMessage: refused; the link could not be blocked' },
       T0,
     );
   });
