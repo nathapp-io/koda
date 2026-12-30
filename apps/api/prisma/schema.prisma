@@ -3048,3 +3048,19 @@ model OperatorFinding {
   @@index([closedAt])
   @@index([projectId, closedAt])
 }
+
+/// Heartbeats (US-001): a machine that pings koda on an interval and its grace period. `tokenHash` is
+/// `hashSecret` of the token; the token is never stored. `expectedFrom` starts every due time together
+/// with `lastPingAt`, and a ping sets the last two columns in one statement.
+model Heartbeat {
+  id           String    @id @default(cuid())
+  name         String    @unique
+  tokenHash    String    @unique
+  intervalSec  Int
+  graceSec     Int
+  expectedFrom DateTime
+  lastPingAt   DateTime?
+  lastPingOk   Boolean?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
