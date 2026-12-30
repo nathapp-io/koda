@@ -23,6 +23,7 @@ import { TicketWatchController } from './ticket-watch.controller';
 import { TicketWatchService } from './ticket-watch.service';
 import { TicketWatchersRepository } from './ticket-watchers.repository';
 import { BudgetStoreModule } from '../fleet/budgets/budget-store.module';
+import { HeartbeatsModule } from '../fleet/heartbeats/heartbeats.module';
 import { MissionNoticeStoreModule } from './fleet/mission-notice-store.module';
 import { FleetBudgetIncidentSubscriber } from './fleet/fleet-budget-incident.subscriber';
 import { FleetCiTargetAddedSubscriber } from './fleet/fleet-ci-target-added.subscriber';
@@ -37,9 +38,11 @@ import { FleetNotificationReader } from './fleet/fleet-notification.reader';
 /**
  * Fleet S4a: in-app notifications. Producers are outbox fan-out handlers (D500); the writer is the
  * only path that inserts rows. Controllers are added in Tasks A8-A9.
+ *
+ * US-005: the health detector reads the heartbeats through `HeartbeatsModule`'s `HeartbeatReader`.
  */
 @Module({
-  imports: [OutboxModule, LiveModule, ProjectAccessModule, BudgetStoreModule, MissionNoticeStoreModule, ApprovalEngineModule, AuthRepositoryModule],
+  imports: [OutboxModule, LiveModule, ProjectAccessModule, BudgetStoreModule, MissionNoticeStoreModule, HeartbeatsModule, ApprovalEngineModule, AuthRepositoryModule],
   controllers: [MeNotificationsController, TicketWatchController],
   providers: [
     MeNotificationsService,

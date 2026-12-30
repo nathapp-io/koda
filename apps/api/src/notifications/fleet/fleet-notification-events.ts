@@ -32,7 +32,7 @@ export interface FleetMissionNoticePayload {
 
 export const JOB_OUTCOMES = ['escalated', 'failed', 'crashed', 'pr_opened'] as const;
 export type JobOutcome = (typeof JOB_OUTCOMES)[number];
-export const HEALTH_ALERT_KINDS = ['runner_offline', 'credential_expiring'] as const;
+export const HEALTH_ALERT_KINDS = ['runner_offline', 'credential_expiring', 'heartbeat_missed'] as const;
 export type HealthAlertKind = (typeof HEALTH_ALERT_KINDS)[number];
 const BUDGET_INCIDENT_KINDS = ['warn', 'hard_stop'] as const;
 export type BudgetIncidentNotifyKind = (typeof BUDGET_INCIDENT_KINDS)[number];
@@ -40,7 +40,18 @@ export type BudgetIncidentNotifyKind = (typeof BUDGET_INCIDENT_KINDS)[number];
 export interface FleetJobOutcomePayload { jobId: string; leaseEpoch: number; projectId: string; requestedById: string;
   outcome: JobOutcome; repo: string; feature: string; resultPrUrl: string | null }
 export interface FleetBudgetIncidentPayload { incidentId: string; kind: BudgetIncidentNotifyKind; scope: string; spentUsd: string; amountUsd: string }
-export interface FleetHealthAlertPayload { alertId: string; kind: HealthAlertKind; runner: string; provider: string | null; expiresAt: string | null }
+/** US-005: what a missed heartbeat says about it — its name, and the state that opened the alert. */
+export const HEARTBEAT_ALERT_STATES = ['late', 'failed'] as const;
+export type HeartbeatAlertState = (typeof HEARTBEAT_ALERT_STATES)[number];
+export interface HeartbeatAlertSubject { name: string; state: HeartbeatAlertState }
+/**
+ * `runner` names the runner for `runner_offline` and `credential_expiring` and is the empty string for
+ * `heartbeat_missed`, which carries `heartbeat` instead.
+ */
+export interface FleetHealthAlertPayload {
+  alertId: string; kind: HealthAlertKind; runner: string; provider: string | null; expiresAt: string | null;
+  heartbeat: HeartbeatAlertSubject | null;
+}
 export interface FleetFlowStoppedPayload {
   flowId: string; projectId: string; feature: string; stopReason: string; detail: string;
   approverId: string | null; creatorType: 'USER' | 'AGENT'; creatorId: string;
@@ -156,11 +167,23 @@ export function parseFlowQuestionsPayload(raw: unknown): FleetFlowQuestionsPaylo
   };
 }
 
+const parseHeartbeatAlert = (raw: unknown): HeartbeatAlertSubject | null => {
+  if (!isObject(raw) || !isText(raw.name) || !oneOf(HEARTBEAT_ALERT_STATES, raw.state)) return null;
+  return { name: raw.name, state: raw.state };
+};
+
+/** US-005: a `runner` only for the two kinds about a runner, a `heartbeat` only for the one about a heartbeat. */
 export function parseHealthAlertPayload(raw: unknown): FleetHealthAlertPayload | null {
   if (!isObject(raw)) return null;
-  const { alertId, kind, runner, provider, expiresAt } = raw;
-  if (!isText(alertId) || !oneOf(HEALTH_ALERT_KINDS, kind) || !isText(runner)) return null;
-  return { alertId, kind, runner, provider: textOrNull(provider), expiresAt: textOrNull(expiresAt) };
+  const { alertId, kind, runner, provider, expiresAt, heartbeat } = raw;
+  if (!isText(alertId) || !oneOf(HEALTH_ALERT_KINDS, kind)) return null;
+  if (kind === 'heartbeat_missed') {
+    const subject = parseHeartbeatAlert(heartbeat);
+    if (subject === null) return null;
+    return { alertId, kind, runner: '', provider: textOrNull(provider), expiresAt: textOrNull(expiresAt), heartbeat: subject };
+  }
+  if (!isText(runner)) return null;
+  return { alertId, kind, runner, provider: textOrNull(provider), expiresAt: textOrNull(expiresAt), heartbeat: null };
 }
 
 export function parseMissionNoticePayload(raw: unknown): FleetMissionNoticePayload | null {
