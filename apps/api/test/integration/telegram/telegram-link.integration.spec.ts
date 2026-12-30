@@ -8,14 +8,19 @@
  */
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
+import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { TelegramLinkPoller } from '../../../src/telegram/telegram-link.poller';
 import { TelegramClient, type TelegramUpdate } from '../../../src/telegram/telegram-client';
+import { nextDigestAt } from '../../../src/telegram/next-digest-at';
+import { PrismaTelegramLinkRepository } from '../../../src/telegram/prisma-telegram-link.repository';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { createMemberWithToken } from '../../helpers/user-fixtures';
 import { expectGuardActive, fixtureDb } from '../../helpers/action-context';
 import { canRunDbTests } from '../../helpers/test-environment';
+import { createTestPrismaClient } from '../../helpers/test-prisma';
+import { backendPid, waitForBlockedWrite } from '../../helpers/wait-for-blocked-write';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -169,5 +174,125 @@ describeIntegration('telegram link poller (PG) (operator-telegram US-004)', () =
     expect(local).toBe('08:00');
     expect(next.getTime()).toBeGreaterThan(before);
     expect(next.getTime()).toBeLessThanOrEqual(after + 24 * 60 * 60 * 1000);
+  });
+
+  /** A code for `token` and the `/start` update Telegram would carry for it, armed for the next `poll`. */
+  const armStartUpdate = async (token: string, timezone: string): Promise<void> => {
+    const answer = data<LinkStartBody>(await startLink(token, timezone));
+    const code = answer.command.replace(/^\/start /, '');
+    updates.mockResolvedValueOnce([
+      {
+        updateId: 1,
+        chatId: '4242',
+        chatType: 'private',
+        chatName: '@ann',
+        text: `/start ${code}`,
+      } satisfies TelegramUpdate,
+    ]);
+  };
+
+  it('B2: a disconnect while a connect holds the taken code leaves neither the link nor the code', async () => {
+    const user = await createMemberWithToken(server, db, {
+      email: 'disconnect-race@telegram.test',
+      name: 'Disconnect Race',
+    });
+    await armStartUpdate(user.token, 'Asia/Singapore');
+
+    // The connect of the poller paused after `takeCode` deleted the code and before the first link is
+    // written, inside its transaction: the state a disconnect raced against.
+    const repo = app.get(PrismaTelegramLinkRepository, { strict: false });
+    const write = repo.connect.bind(repo);
+    let holdingPid = 0;
+    let reached!: () => void;
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => { reached = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const spy = vi.spyOn(repo, 'connect').mockImplementation(async (input) => {
+      const tx = app.get<ITransactionManager>(TRANSACTION_MANAGER).getClient<PrismaClient>();
+      holdingPid = await backendPid(tx);
+      reached();
+      await gate;
+      await write(input);
+    });
+    let polling: Promise<void> | undefined;
+    try {
+      polling = poller.poll(new Date());
+      await paused;
+      const disconnect = request(server)
+        .delete('/api/me/telegram')
+        .set(bearer(user.token))
+        .expect(204)
+        .then(() => undefined);
+      // The disconnect's code delete waits for the connect to commit; only then can its link delete
+      // see the link the connect wrote.
+      await waitForBlockedWrite(db, holdingPid, disconnect, 'the disconnect waiting on the taken code');
+      release();
+      await Promise.all([polling, disconnect]);
+    } finally {
+      release();
+      spy.mockRestore();
+      await polling?.catch(() => undefined);
+    }
+
+    expect(await db.telegramLink.findUnique({ where: { userId: user.id } })).toBeNull();
+    expect(await db.telegramLinkCode.findUnique({ where: { userId: user.id } })).toBeNull();
+  });
+
+  it('B3: a settings change that commits while a connect holds the code is not lost by the connect', async () => {
+    const user = await createMemberWithToken(server, db, {
+      email: 'reconnect-patch@telegram.test',
+      name: 'Reconnect Patch',
+    });
+    await db.telegramLink.create({
+      data: {
+        userId: user.id,
+        chatId: '1',
+        chatName: 'old chat',
+        timezone: 'UTC',
+        linkedAt: new Date('2027-03-01T10:00:00Z'),
+        digestTime: '08:00',
+        digestNextAt: new Date('2027-03-02T08:00:00Z'),
+      },
+    });
+    await armStartUpdate(user.token, 'Asia/Singapore');
+
+    // A PATCH that locked the link row and changed its time and zone, held open across the connect.
+    const patchDb = createTestPrismaClient();
+    let holdingPid = 0;
+    let locked!: () => void;
+    let release!: () => void;
+    const holding = new Promise<void>((resolve) => { locked = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const patch = patchDb.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        UPDATE "TelegramLink" SET "digestTime" = '09:30', "timezone" = 'Asia/Tokyo' WHERE "userId" = ${user.id}`;
+      holdingPid = await backendPid(tx);
+      locked();
+      await gate;
+    });
+    const now = new Date();
+    let polling: Promise<void> | undefined;
+    try {
+      await holding;
+      polling = poller.poll(now);
+      // The connect reads the link under its row lock, so it waits for the change to commit.
+      await waitForBlockedWrite(db, holdingPid, polling, 'the connect waiting on the link row');
+      release();
+      await Promise.all([polling, patch]);
+    } finally {
+      release();
+      await patch.catch(() => undefined);
+      await patchDb.$disconnect();
+      await polling?.catch(() => undefined);
+    }
+
+    const link = await db.telegramLink.findUniqueOrThrow({ where: { userId: user.id } });
+    expect(link).toEqual(expect.objectContaining({
+      chatId: '4242',
+      digestTime: '09:30',
+      timezone: 'Asia/Tokyo',
+    }));
+    // The next time is computed from the committed settings, not from the pair it read before them.
+    expect(link.digestNextAt).toEqual(nextDigestAt('09:30', 'Asia/Tokyo', now));
   });
 });

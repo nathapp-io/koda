@@ -21,6 +21,7 @@ import { asTestActor, expectGuardActive, fixtureDb } from '../../helpers/action-
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { createTestPrismaClient } from '../../helpers/test-prisma';
+import { backendPid, waitForBlockedWrite } from '../../helpers/wait-for-blocked-write';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -62,17 +63,6 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
     const notificationId = await makeNotification(userId);
     await deliveries.queueNotifications([{ notificationId, userId, dueAt }]);
     return notificationId;
-  };
-
-  /** Polls until a backend is waiting on a lock; fails loudly instead of hanging. */
-  const waitForWaitingBackend = async (client: PrismaClient, what: string): Promise<void> => {
-    for (let attempt = 0; attempt < 400; attempt += 1) {
-      const rows = await client.$queryRaw<Array<{ waiting: number }>>`
-        SELECT count(*)::int AS "waiting" FROM pg_locks WHERE NOT granted`;
-      if ((rows[0]?.waiting ?? 0) > 0) return;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    throw new Error(`timed out waiting for ${what}`);
   };
 
   beforeAll(async () => {
@@ -261,14 +251,18 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
     const held = new Promise<void>((resolve) => { release = resolve; });
     let lockTaken = (): void => {};
     const locked = new Promise<void>((resolve) => { lockTaken = resolve; });
+    let holdingPid = 0;
     const settings = settingsDb.$transaction(async (tx) => {
       await tx.$executeRaw`UPDATE "TelegramLink" SET "digestEnabled" = false, "digestNextAt" = NULL WHERE "userId" = ${userId}`;
+      // The pid is read once the row lock is held, so the probe below waits for this very backend.
+      holdingPid = await backendPid(tx);
       lockTaken();
       await held;
     });
+    let connecting: Promise<void> | undefined;
     try {
       await locked;
-      const connecting = links.connect({
+      connecting = links.connect({
         userId,
         chatId: '2',
         chatName: '@new',
@@ -277,11 +271,12 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
         now: T0,
       });
       // The settings transaction holds the row, so `connect` reaches its write and waits on it.
-      await waitForWaitingBackend(settingsDb, 'the blocked connect');
+      await waitForBlockedWrite(settingsDb, holdingPid, connecting, 'the connect');
       release();
       await Promise.all([connecting, settings]);
     } finally {
       release();
+      await settings.catch(() => undefined);
       await settingsDb.$disconnect();
     }
 

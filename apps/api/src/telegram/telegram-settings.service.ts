@@ -116,6 +116,10 @@ export class TelegramSettingsService {
    * transaction with the audit entry. A code that is unknown, used or expired answers false and
    * changes nothing. A wait on a chat that already has a link keeps that link's zone and digest time
    * as its next time; a new link starts at 08:00 in the code's time zone.
+   *
+   * The existing link is read under its row lock, as `updateSettings` reads it: a PATCH that commits a
+   * new time or zone cannot slip between this read and the connect write, so the upsert carries the
+   * settings the locked link still has and a `digestNextAt` computed from them.
    */
   async connectChat(
     input: { code: string; chatId: string; chatName: string },
@@ -127,7 +131,7 @@ export class TelegramSettingsService {
         const taken = await this.links.takeCode(telegramCodeHash(input.code), now);
         if (taken === null) return false;
         userId = taken.userId;
-        const existing = await this.links.find(taken.userId);
+        const existing = await this.links.lock(taken.userId);
         const timezone = existing === null ? taken.timezone : existing.timezone;
         const digestTime = existing === null ? DEFAULT_DIGEST_TIME : existing.digestTime;
         await this.links.connect({

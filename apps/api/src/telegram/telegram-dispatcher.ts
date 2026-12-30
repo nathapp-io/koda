@@ -29,6 +29,9 @@ const CLAIM_KINDS: ReadonlyArray<TelegramDeliveryKind> = ['NOTIFICATION', 'DIGES
 /** A row that fails on this attempt or later is FAILED, whatever the failure (spec §Sending). */
 const MAX_ATTEMPTS = 5;
 
+/** How many refused chats whose link could not be blocked yet the dispatcher keeps. */
+const OWED_BLOCK_MAX = 500;
+
 /** One row is one notification, so the minimal text never counts anything else. */
 const MINIMAL_TEXT = 'koda needs you: 1 notification';
 
@@ -60,6 +63,12 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TelegramDispatcher.name);
   private timer: NodeJS.Timeout | null = null;
   private ticking = false;
+  /**
+   * Chats Telegram refused whose link could not be blocked, as userId → chatId. No message goes to
+   * such a chat until the block lands or the user connects another chat, and the block is retried on
+   * every tick of its own, independent of the delivery rows (`retryOwedBlocks`).
+   */
+  private readonly owedBlocks = new Map<string, string>();
 
   constructor(
     private readonly deliveries: TelegramDeliveryService,
@@ -110,10 +119,12 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * One tick: the due digests are scheduled first, then up to 20 due rows are claimed and sent one
-   * after the other. A `scheduleDue` failure is logged and the tick goes on to the rows.
+   * One tick: the refused chats whose block is still owed are blocked first, then the due digests are
+   * scheduled, then up to 20 due rows are claimed and sent one after the other. A `scheduleDue`
+   * failure is logged and the tick goes on to the rows.
    */
   async tick(now: Date): Promise<void> {
+    await this.retryOwedBlocks(now);
     await this.scheduleDigests(now);
     const rows = await this.deliveries.claimDue(now, CLAIM_LIMIT, CLAIM_KINDS);
     for (let index = 0; index < rows.length; index += 1) {
@@ -153,7 +164,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     }
 
     if ('skip' in plan) {
-      await this.settleQuietly(row.id, { status: 'SKIPPED', reason: plan.skip }, now);
+      await this.settleQuietly(row, { status: 'SKIPPED', reason: plan.skip }, now);
       return false;
     }
 
@@ -163,7 +174,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
       return this.handleSendFailure(row, plan.chatId, error, now, rest);
     }
 
-    await this.settleQuietly(row.id, { status: 'SENT' }, now);
+    await this.settleQuietly(row, { status: 'SENT' }, now);
     return false;
   }
 
@@ -179,6 +190,15 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
 
     const link = await this.connections.find(row.userId);
     if (link === null || link.blockedAt !== null) return { skip: 'NOT_CONNECTED' };
+
+    // A chat Telegram already refused whose block is still owed is treated as blocked: nothing goes
+    // there until the write lands. A new chat of the same user is a new connection, and the old
+    // refusal is not its.
+    const owedChat = this.owedBlocks.get(row.userId);
+    if (owedChat !== undefined) {
+      if (owedChat === link.chatId) return { skip: 'NOT_CONNECTED' };
+      this.owedBlocks.delete(row.userId);
+    }
 
     if (row.kind === 'DIGEST') return this.digestPlan(row, link);
 
@@ -228,11 +248,12 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * A send that failed. `refused` blocks the link for that chat and then fails the row, unless the block
-   * itself cannot be written: then the row goes back like `unavailable`, so the next claim tries the
-   * block again instead of leaving a refused chat reachable. `rate_limited` puts this row and the rows
-   * claimed behind it back for `retryAfterSec` and ends the tick; anything else is retried with backoff,
-   * unless the row is out of attempts.
+   * A send that failed. `refused` blocks the link for that chat and fails the row: a block that cannot
+   * be written is remembered as owed rather than retried through the message, so the chat is refused
+   * no further send and the block is tried again on its own (`retryOwedBlocks`). `rate_limited` puts
+   * this row and the rows claimed behind it back for `retryAfterSec` and ends the tick — each of those
+   * rows was claimed, so a row that is now out of attempts is failed instead; anything else is retried
+   * with backoff, unless the row is out of attempts.
    */
   private async handleSendFailure(
     row: TelegramDeliveryRow,
@@ -245,27 +266,32 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     const reason = messageOf(error);
 
     if (failure.kind === 'refused') {
-      if (!(await this.blockQuietly(row, chatId, now))) {
-        await this.tryAgain(row, now, `${reason}; the link could not be blocked`);
-        return false;
-      }
-      await this.settleQuietly(row.id, { status: 'FAILED', reason }, now);
+      if (!(await this.blockQuietly(row, chatId, now))) this.oweBlock(row.userId, chatId);
+      await this.settleQuietly(row, { status: 'FAILED', reason }, now);
       return false;
     }
 
     if (failure.kind === 'rate_limited') {
       const dueAt = new Date(now.getTime() + failure.retryAfterSec * 1000);
       if (row.attempts >= MAX_ATTEMPTS) {
-        await this.settleQuietly(row.id, { status: 'FAILED', reason }, now);
+        await this.settleQuietly(row, { status: 'FAILED', reason }, now);
       } else {
         await this.retryQuietly(row.id, dueAt, reason);
       }
-      for (const other of rest) await this.retryQuietly(other.id, dueAt, 'rate_limited');
+      for (const other of rest) {
+        // A claim cut short by the row before it still counts as an attempt: out of attempts, the
+        // row is FAILED rather than kept waiting for the next rate limit.
+        if (other.attempts >= MAX_ATTEMPTS) {
+          await this.settleQuietly(other, { status: 'FAILED', reason: 'rate_limited' }, now);
+        } else {
+          await this.retryQuietly(other.id, dueAt, 'rate_limited');
+        }
+      }
       return true;
     }
 
     if (failure.kind === 'rejected' || row.attempts >= MAX_ATTEMPTS) {
-      await this.settleQuietly(row.id, { status: 'FAILED', reason }, now);
+      await this.settleQuietly(row, { status: 'FAILED', reason }, now);
       return false;
     }
 
@@ -276,7 +302,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   /** Puts the row back for a later tick like `unavailable`, or fails it once it is out of attempts. */
   private async tryAgain(row: TelegramDeliveryRow, now: Date, reason: string): Promise<void> {
     if (row.attempts >= MAX_ATTEMPTS) {
-      await this.settleQuietly(row.id, { status: 'FAILED', reason }, now);
+      await this.settleQuietly(row, { status: 'FAILED', reason }, now);
       return;
     }
     await this.retryQuietly(row.id, this.backoffDue(row.attempts, now), reason);
@@ -290,7 +316,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   /**
    * Blocks the link for the chat Telegram refused. Answers whether the write landed: a false answer from
    * the repository is not a failure (the link no longer has that chat, so there is nothing to block),
-   * while a throw means the block is still owed and the caller must not settle the row as done.
+   * while a throw means the block is still owed and the caller remembers it (`oweBlock`).
    */
   private async blockQuietly(row: TelegramDeliveryRow, chatId: string, now: Date): Promise<boolean> {
     try {
@@ -303,14 +329,71 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * A failure to settle is logged and nothing else: the row keeps its claim and the lock of two minutes
-   * hands it back on a later tick, which is the retry a send that already happened can have.
+   * Remembers that a chat Telegram refused still has to be blocked. The map is bounded: the oldest
+   * obligation is dropped with a log when a new one would pass the cap, so a storage that stays
+   * unavailable cannot grow it without limit.
    */
-  private async settleQuietly(id: string, end: TelegramDeliveryEnd, now: Date): Promise<void> {
+  private oweBlock(userId: string, chatId: string): void {
+    if (this.owedBlocks.size >= OWED_BLOCK_MAX && !this.owedBlocks.has(userId)) {
+      const oldest = this.owedBlocks.keys().next().value;
+      if (oldest !== undefined) {
+        this.owedBlocks.delete(oldest);
+        this.logger.error(`telegram link of ${oldest} could not be blocked and is no longer remembered`);
+      }
+    }
+    this.owedBlocks.set(userId, chatId);
+  }
+
+  /**
+   * The refused chats whose block could not be written. Each tick blocks them again, before any row is
+   * claimed and independent of the delivery rows that failed: a landed block (or a link that no longer
+   * has that chat, which answers false) settles the obligation, and a write that fails again leaves it
+   * owed and the chat unsent.
+   */
+  private async retryOwedBlocks(now: Date): Promise<void> {
+    for (const [userId, chatId] of [...this.owedBlocks]) {
+      try {
+        await this.connections.block(userId, chatId, now);
+        this.owedBlocks.delete(userId);
+      } catch (error) {
+        this.logger.error(`telegram link of ${userId} could not be blocked: ${messageOf(error)}`);
+      }
+    }
+  }
+
+  /**
+   * Settles a row. A settle that cannot be written is logged and recovered (see `recoverSettle`), so a
+   * send that already went is not repeated by the mere expiry of the two-minute claim lock.
+   */
+  private async settleQuietly(
+    row: TelegramDeliveryRow,
+    end: TelegramDeliveryEnd,
+    now: Date,
+  ): Promise<void> {
     try {
-      await this.deliveries.settle(id, end, now);
+      await this.deliveries.settle(row.id, end, now);
     } catch (error) {
-      this.logger.error(`telegram ${id} could not be settled as ${end.status}: ${messageOf(error)}`);
+      const reason = messageOf(error);
+      this.logger.error(`telegram ${row.id} could not be settled as ${end.status}: ${reason}`);
+      await this.recoverSettle(row, now, reason);
+    }
+  }
+
+  /**
+   * What a row whose settle could not be written gets instead (spec §Failure Handling: a row that
+   * cannot be settled is tried again like `unavailable`): the same backoff, or — once it is out of
+   * attempts — one attempt at its terminal `FAILED`. A storage that refuses that write too is logged,
+   * and the claim lock of two minutes is the last resort that hands the row back.
+   */
+  private async recoverSettle(row: TelegramDeliveryRow, now: Date, reason: string): Promise<void> {
+    if (row.attempts < MAX_ATTEMPTS) {
+      await this.retryQuietly(row.id, this.backoffDue(row.attempts, now), reason);
+      return;
+    }
+    try {
+      await this.deliveries.settle(row.id, { status: 'FAILED', reason }, now);
+    } catch (error) {
+      this.logger.error(`telegram ${row.id} could not be settled as FAILED: ${messageOf(error)}`);
     }
   }
 

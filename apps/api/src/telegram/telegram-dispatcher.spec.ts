@@ -400,9 +400,57 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
 
     expect(client.sendMessage).toHaveBeenCalledTimes(2);
     expect(deliveries.settle).toHaveBeenCalledWith('d2', { status: 'SENT' }, T0);
+    // The row is not left waiting for its two-minute lock: it goes back like `unavailable`.
+    expect(deliveries.retryAt).toHaveBeenCalledWith(
+      'd1',
+      new Date(T0.getTime() + 2 * 60_000),
+      'settle failed',
+    );
   });
 
-  it('US-007 (F1): when the link cannot be blocked after a refused chat the row goes back so the block is tried again, and the rows after it still go', async () => {
+  it('AC-14: a settle that rejects puts the row back with the unavailable backoff of its attempt', async () => {
+    const { dispatcher, deliveries } = setupWith([row({ attempts: 2 })]);
+    deliveries.settle.mockRejectedValueOnce(new Error('settle failed'));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.retryAt).toHaveBeenCalledWith(
+      'd1',
+      new Date(T0.getTime() + 4 * 60_000),
+      'settle failed',
+    );
+  });
+
+  it('AC-14: a settle that rejects on the fifth attempt settles the row FAILED instead of retrying it', async () => {
+    const { dispatcher, deliveries } = setupWith([row({ attempts: 5 })]);
+    deliveries.settle.mockRejectedValueOnce(new Error('settle failed'));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.retryAt).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenLastCalledWith(
+      'd1',
+      { status: 'FAILED', reason: 'settle failed' },
+      T0,
+    );
+  });
+
+  it('AC-14: when even that FAILED settle rejects the tick is logged and the rows after it still go', async () => {
+    const rows = [row({ id: 'd1', attempts: 5 }), row({ id: 'd2', notificationId: 'n2' })];
+    const { dispatcher, deliveries, client } = setupWith(rows);
+    deliveries.settle.mockImplementation(async (id: string) => {
+      if (id === 'd1') throw new Error('store down');
+    });
+
+    await dispatcher.tick(T0);
+
+    expect(client.sendMessage).toHaveBeenCalledTimes(2);
+    expect(deliveries.retryAt).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'FAILED', reason: 'store down' }, T0);
+    expect(deliveries.settle).toHaveBeenCalledWith('d2', { status: 'SENT' }, T0);
+  });
+
+  it('AC-9: a refused chat whose link cannot be blocked is FAILED, and the rows after it for that chat are skipped', async () => {
     const rows = [row({ id: 'd1', attempts: 1 }), row({ id: 'd2', notificationId: 'n2' })];
     const { dispatcher, deliveries, connections, client } = setupWith(rows);
     client.sendMessage.mockRejectedValueOnce(telegramError({ kind: 'refused' }));
@@ -410,33 +458,90 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
 
     await dispatcher.tick(T0);
 
-    expect(deliveries.settle).not.toHaveBeenCalledWith(
+    // The message is not tried again: the link is what failed to be written, not the send.
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+    expect(deliveries.settle).toHaveBeenCalledWith(
       'd1',
-      { status: 'FAILED', reason: expect.any(String) },
+      { status: 'FAILED', reason: 'telegram sendMessage: refused' },
       T0,
     );
-    expect(deliveries.retryAt).toHaveBeenCalledWith(
-      'd1',
-      new Date(T0.getTime() + 2 * 60_000),
-      'telegram sendMessage: refused; the link could not be blocked',
-    );
-    expect(client.sendMessage).toHaveBeenCalledTimes(2);
-    expect(deliveries.settle).toHaveBeenCalledWith('d2', { status: 'SENT' }, T0);
+    expect(deliveries.retryAt).not.toHaveBeenCalled();
+    // The block is still owed, so the chat stays unreachable for the rows behind it, in this tick.
+    expect(deliveries.settle).toHaveBeenCalledWith('d2', { status: 'SKIPPED', reason: 'NOT_CONNECTED' }, T0);
   });
 
-  it('US-007 (F1): a refused chat whose link still cannot be blocked is FAILED on its fifth attempt', async () => {
-    const { dispatcher, deliveries, connections, client } = setupWith([row({ attempts: 5 })]);
+  it('AC-9: the owed block is retried on its own on the next tick, and lands without another send', async () => {
+    const { dispatcher, deliveries, connections, client } = setupWith([row({ id: 'd1' })]);
     client.sendMessage.mockRejectedValue(telegramError({ kind: 'refused' }));
+    connections.block.mockRejectedValueOnce(new Error('link write failed'));
+
+    await dispatcher.tick(T0);
+    expect(connections.block).toHaveBeenCalledTimes(1);
+
+    const later = new Date(T0.getTime() + 5_000);
+    deliveries.claimDue.mockResolvedValue([]);
+    await dispatcher.tick(later);
+
+    // The block is retried before any row is claimed, with the tick's own clock.
+    expect(connections.block).toHaveBeenCalledTimes(2);
+    expect(connections.block).toHaveBeenLastCalledWith('u1', CHAT_ID, later);
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+
+    // The write landed, so the obligation is gone: no later tick blocks the chat again.
+    await dispatcher.tick(new Date(later.getTime() + 5_000));
+    expect(connections.block).toHaveBeenCalledTimes(2);
+  });
+
+  it('AC-9: while the block still cannot be written the chat keeps sending nothing', async () => {
+    const { dispatcher, deliveries, connections, client } = setupWith([row({ id: 'd1' })]);
+    client.sendMessage.mockRejectedValueOnce(telegramError({ kind: 'refused' }));
     connections.block.mockRejectedValue(new Error('link write failed'));
 
     await dispatcher.tick(T0);
 
-    expect(deliveries.retryAt).not.toHaveBeenCalled();
-    expect(deliveries.settle).toHaveBeenCalledWith(
-      'd1',
-      { status: 'FAILED', reason: 'telegram sendMessage: refused; the link could not be blocked' },
-      T0,
-    );
+    deliveries.claimDue.mockResolvedValue([row({ id: 'd2', notificationId: 'n2', attempts: 1 })]);
+    await dispatcher.tick(new Date(T0.getTime() + 5_000));
+
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+    expect(connections.block).toHaveBeenCalledTimes(2);
+    expect(deliveries.settle).toHaveBeenCalledWith('d2', { status: 'SKIPPED', reason: 'NOT_CONNECTED' }, new Date(T0.getTime() + 5_000));
+  });
+
+  it('AC-9: a new connection of the same user is not held back by the block owed for the old chat', async () => {
+    const { dispatcher, deliveries, connections, client } = setupWith([row({ id: 'd1' })]);
+    client.sendMessage.mockRejectedValueOnce(telegramError({ kind: 'refused' }));
+    connections.block.mockRejectedValue(new Error('link write failed'));
+
+    await dispatcher.tick(T0);
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+
+    const later = new Date(T0.getTime() + 5_000);
+    deliveries.claimDue.mockResolvedValue([row({ id: 'd2', notificationId: 'n2', attempts: 1 })]);
+    connections.find.mockResolvedValue(linkRecord({ chatId: '9999' }));
+    await dispatcher.tick(later);
+
+    expect(client.sendMessage).toHaveBeenCalledTimes(2);
+    expect(client.sendMessage).toHaveBeenLastCalledWith('9999', expect.any(String));
+    expect(deliveries.settle).toHaveBeenCalledWith('d2', { status: 'SENT' }, later);
+  });
+
+  it('AC-12: a rate_limited row fails the rows behind it the claim used up, and retries the rest', async () => {
+    const rows = [
+      row({ id: 'd1', attempts: 1 }),
+      row({ id: 'd2', notificationId: 'n2', attempts: 4 }),
+      row({ id: 'd3', notificationId: 'n3', attempts: 5 }),
+    ];
+    const { dispatcher, deliveries, client } = setupWith(rows);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'rate_limited', retryAfterSec: 7 }));
+
+    await dispatcher.tick(T0);
+
+    const dueAt = new Date(T0.getTime() + 7000);
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+    expect(deliveries.retryAt).toHaveBeenCalledWith('d1', dueAt, 'telegram sendMessage: rate_limited');
+    expect(deliveries.retryAt).toHaveBeenCalledWith('d2', dueAt, 'rate_limited');
+    expect(deliveries.retryAt).toHaveBeenCalledTimes(2);
+    expect(deliveries.settle).toHaveBeenCalledWith('d3', { status: 'FAILED', reason: 'rate_limited' }, T0);
   });
 
   it('US-007, US-009: tick claims at most 20 rows of both kinds at the given time', async () => {

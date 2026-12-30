@@ -19,6 +19,13 @@ describe('notifications OpenAPI contract (S4a §3)', () => {
     expect(Object.keys(spec.paths['/api/projects/{slug}/tickets/{ref}/watchers'] ?? {})).toContain('get');
   });
 
+  it('pins the Telegram settings routes (operator-telegram US-003, US-008)', () => {
+    // `GET` reads the settings, `PATCH` changes the digest settings, `DELETE` ends the connection.
+    expect(Object.keys(spec.paths['/api/me/telegram'] ?? {}).sort()).toEqual(['delete', 'get', 'patch']);
+    // `POST` starts a connection with a one-time code.
+    expect(Object.keys(spec.paths['/api/me/telegram/link'] ?? {}).sort()).toEqual(['post']);
+  });
+
   it('pins the NotificationDto fields the web and CLI read', () => {
     expect(Object.keys(spec.components.schemas['NotificationDto']?.properties ?? {}).sort()).toEqual(
       ['actorId', 'body', 'category', 'createdAt', 'id', 'kind', 'link', 'params', 'projectId', 'readAt', 'resolvedAt', 'title'],

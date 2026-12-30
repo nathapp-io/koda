@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { Prisma, PrismaClient, TelegramLink as TelegramLinkModel } from '../generated/prisma/client';
 import {
@@ -18,7 +19,10 @@ import {
  */
 @Injectable()
 export class PrismaTelegramLinkRepository implements ITelegramLinkRepository {
-  constructor(private readonly prisma: PrismaService<PrismaClient>) {}
+  constructor(
+    private readonly prisma: PrismaService<PrismaClient>,
+    @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+  ) {}
 
   async find(userId: string): Promise<TelegramLinkRecord | null> {
     const model = await this.prisma.client.telegramLink.findUnique({ where: { userId } });
@@ -121,14 +125,19 @@ export class PrismaTelegramLinkRepository implements ITelegramLinkRepository {
         "digestNextAt" = CASE WHEN "TelegramLink"."digestEnabled" THEN EXCLUDED."digestNextAt" ELSE NULL END`);
   }
 
+  /**
+   * Deletes the code first and the link after it, in one transaction — the order `connectChat` takes
+   * (the code, then the link). A connect that has taken the code but not yet inserted the first link
+   * makes the code delete wait for it to commit, and the link delete that follows then finds the link
+   * it wrote, so a disconnect answered 204 cannot leave a freshly connected chat behind. Two
+   * concurrent deletes run in that order too, so neither waits on a lock the other holds.
+   */
   async disconnect(userId: string): Promise<boolean> {
-    // Two filtered deletes rather than one transaction: a failure between them leaves at most a code
-    // whose chat is already gone, which the next connect takes like any other.
-    const [links, codes] = await Promise.all([
-      this.prisma.client.telegramLink.deleteMany({ where: { userId } }),
-      this.prisma.client.telegramLinkCode.deleteMany({ where: { userId } }),
-    ]);
-    return links.count + codes.count > 0;
+    return this.txManager.run(async () => {
+      const codes = await this.prisma.client.telegramLinkCode.deleteMany({ where: { userId } });
+      const links = await this.prisma.client.telegramLink.deleteMany({ where: { userId } });
+      return codes.count + links.count > 0;
+    });
   }
 
   async block(userId: string, chatId: string, now: Date): Promise<boolean> {

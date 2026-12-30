@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { ref } from 'vue'
-import { loadSfc, loadSourceModule, mountSfc, webFile } from '../helpers/mount-sfc'
+import { loadSfc, loadSourceModule, mountSfc, mountSetup, webFile } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
@@ -362,6 +362,78 @@ describe('TelegramSettings section (US-011)', () => {
     expect(m.label('telegram-connect')).toBe('Connect Telegram')
     m.app.unmount()
   })
+
+  test('B7: two rapid clicks on Connect post once and the button is disabled while the request is on its way', async () => {
+    let release!: (value: TelegramLinkStartView) => void
+    const pending = new Promise<TelegramLinkStartView>((resolve) => { release = resolve })
+    const m = mountTelegram({ get: () => linkSettings(null), post: () => pending })
+    await m.settle()
+
+    const button = m.one('telegram-connect')
+    if (!button) throw new Error('missing the connect button')
+    ;(button.props.onClick as () => void)()
+    ;(button.props.onClick as () => void)()
+    await m.settle()
+
+    // The second click is not a second code: one request is on its way and the button says so.
+    expect(m.api.post).toHaveBeenCalledTimes(1)
+    expect(m.one('telegram-connect')?.props.disabled).toBe(true)
+
+    release(start)
+    await m.settle()
+    expect(m.label('telegram-command')).toBe(start.command)
+    m.app.unmount()
+  })
+
+  test('B7: Connect again is disabled while the request is on its way', async () => {
+    let release!: (value: TelegramLinkStartView) => void
+    const pending = new Promise<TelegramLinkStartView>((resolve) => { release = resolve })
+    const m = mountTelegram({ get: () => linkSettings(chat({ blocked: true })), post: () => pending })
+    await m.settle()
+
+    await m.click('telegram-connect-again')
+
+    expect(m.api.post).toHaveBeenCalledTimes(1)
+    expect(m.one('telegram-connect-again')?.props.disabled).toBe(true)
+
+    release(start)
+    await m.settle()
+    expect(m.label('telegram-command')).toBe(start.command)
+    m.app.unmount()
+  })
+
+  test('B8: leaving the page while a code waits stops the reads and forgets the code', async () => {
+    const m = mountTelegram({ get: () => linkSettings(null), post: () => start })
+    await m.settle()
+    await m.click('telegram-connect')
+    expect(m.polling.stopped()).toBe(false)
+
+    m.app.unmount()
+
+    // The interval and the visibility listener are gone with the section, and no read is left behind.
+    expect(m.polling.stopped()).toBe(true)
+    const reads = m.api.get.mock.calls.length
+    await m.polling.tick()
+    await m.settle()
+    expect(m.api.get.mock.calls.length).toBe(reads)
+  })
+
+  test('B8: a connect answer that arrives after the page was left does not restart the reads', async () => {
+    let release!: (value: TelegramLinkStartView) => void
+    const pending = new Promise<TelegramLinkStartView>((resolve) => { release = resolve })
+    const m = mountTelegram({ get: () => linkSettings(null), post: () => pending })
+    await m.settle()
+
+    const button = m.one('telegram-connect')
+    ;(button?.props.onClick as () => void)()
+    await m.settle()
+    m.app.unmount()
+
+    release(start)
+    await m.settle()
+
+    expect(m.polling.stopped()).toBe(true)
+  })
 })
 
 /**
@@ -642,6 +714,35 @@ describe('TelegramSettings chat settings (US-012)', () => {
     m.app.unmount()
   })
 
+  test('B11: a change made while the disconnect is on its way is written once the DELETE is refused', async () => {
+    let releaseFirst!: (value: TelegramSettingsView) => void
+    const first = new Promise<TelegramSettingsView>((resolve) => { releaseFirst = resolve })
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ minimalText: false, digestEnabled: true })),
+      patch: (body) => (body.minimalText === true ? first : linkSettings(chat({ minimalText: true, digestEnabled: false }))),
+      delete: () => { throw new Error('down') },
+    })
+    await m.settle()
+
+    const minimal = { checked: true }
+    await m.change('telegram-minimal-text', minimal)
+    await m.click('telegram-disconnect')
+    // The user turns the digest off while the disconnect waits for the first change.
+    const digest = { checked: false }
+    await m.change('telegram-digest-enabled', digest)
+    expect(m.api.delete).not.toHaveBeenCalled()
+
+    releaseFirst(linkSettings(chat({ minimalText: true, digestEnabled: true })))
+    await m.settle()
+
+    // The DELETE was refused, so the chat is still connected: the change the user made is written
+    // instead of leaving the switch showing a value the API never stored.
+    expect(m.toast.errors).toEqual(['down'])
+    expect(m.api.patch).toHaveBeenLastCalledWith('/me/telegram', { digestEnabled: false })
+    expect(m.one('telegram-digest-enabled')?.props.checked).toBe(false)
+    m.app.unmount()
+  })
+
   test('AC-6: a disconnect emits connection-changed once', async () => {
     const m = mountTelegram({ get: () => linkSettings(chat()), delete: () => undefined })
     await m.settle()
@@ -666,6 +767,73 @@ describe('TelegramSettings chat settings (US-012)', () => {
 
     expect(m.app.emitted('connection-changed')).toHaveLength(1)
     m.app.unmount()
+  })
+})
+
+/**
+ * operator-telegram US-011: the composable on its own — one connect request at a time, an answer that
+ * belongs to an attempt nobody waits for any more, and the scope its state dies with.
+ */
+describe('useTelegramSettings single-flight and cleanup (US-011)', () => {
+  interface Settings {
+    view: { value: TelegramSettingsView | null }
+    code: { value: TelegramLinkStartView | null }
+    state: { value: string }
+    connecting: { value: boolean }
+    load: () => Promise<void>
+    connect: () => Promise<void>
+    cancel: () => void
+    disconnect: () => Promise<void>
+  }
+
+  function setupComposable(handlers: Handlers) {
+    const api = fakeApi(handlers)
+    const polling = fakePolling()
+    const globals: Record<string, unknown> = { useApi: () => ({ $api: api.$api }) }
+    const alias = { '~/composables/useVisiblePolling': polling.module, '~/composables/useApi': apiModule }
+    const { useTelegramSettings } = loadSourceModule(composable, globals, alias)
+    let settings: Settings | undefined
+    const mounted = mountSetup(() => { settings = (useTelegramSettings as () => Settings)() })
+    if (settings === undefined) throw new Error('the composable was not created')
+    return { settings, api, polling, mounted }
+  }
+
+  const answer: TelegramLinkStartView = {
+    url: 'https://t.me/koda_bot?start=Xy9', command: '/start Xy9', expiresAt: future(),
+  }
+
+  test('B7: a connect answer that lands after Cancel shows no code and starts no reads', async () => {
+    let release!: (value: TelegramLinkStartView) => void
+    const pending = new Promise<TelegramLinkStartView>((resolve) => { release = resolve })
+    const c = setupComposable({ get: () => linkSettings(null), post: () => pending })
+    await c.settings.load()
+
+    const attempt = c.settings.connect()
+    expect(c.settings.connecting.value).toBe(true)
+    c.settings.cancel()
+    expect(c.settings.connecting.value).toBe(false)
+
+    release(answer)
+    await attempt
+    await settle()
+
+    expect(c.settings.code.value).toBeNull()
+    expect(c.settings.state.value).toBe('not-connected')
+    expect(c.polling.stopped()).toBe(true)
+    c.mounted.unmount()
+  })
+
+  test('B8: a code waiting when the scope is disposed is forgotten and the reads stop', async () => {
+    const c = setupComposable({ get: () => linkSettings(null), post: () => answer })
+    await c.settings.load()
+    await c.settings.connect()
+    expect(c.settings.code.value).not.toBeNull()
+    expect(c.polling.stopped()).toBe(false)
+
+    c.mounted.unmount()
+
+    expect(c.settings.code.value).toBeNull()
+    expect(c.polling.stopped()).toBe(true)
   })
 })
 

@@ -180,6 +180,21 @@ describeIntegration('notifications API (PG)', () => {
     })).toEqual([{ channel: 'telegram', enabled: false }]);
   });
 
+  it('US-005: a telegram switch sent as null answers 400 and leaves the stored preferences as they were', async () => {
+    const stored = () => prisma.notificationCategoryPreference.findMany({
+      where: { userId: ids.watcher },
+      select: { category: true, channel: true, enabled: true },
+      orderBy: [{ category: 'asc' }, { channel: 'asc' }],
+    });
+    const before = await stored();
+
+    const res = await request(server).put('/api/me/notification-preferences').set(auth('watcher'))
+      .send({ items: [{ category: 'FLEET_HEALTH', telegram: null }] }).expect(400);
+
+    expect(res.body.ret).toBe(-2);
+    expect(await stored()).toEqual(before);
+  });
+
   it('unwatch mutes activity but an assignment still notifies (D502)', async () => {
     const off = data<{ watching: boolean; count: number }>(
       await request(server).delete('/api/projects/notif/tickets/NTF-1/watch').set(auth('watcher')).expect(200));

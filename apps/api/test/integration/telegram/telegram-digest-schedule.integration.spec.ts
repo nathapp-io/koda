@@ -246,6 +246,24 @@ describeIntegration('telegram digest settings and scheduling (PG) (operator-tele
     expect(await auditRows(ann.id)).toEqual([]);
   });
 
+  it('B6: a PATCH with an explicit null in a setting answers 400 and changes nothing', async () => {
+    const ann = await newUser('null-fields');
+    await connect(ann.id, { minimalText: false, digestTime: '08:00', timezone: 'Asia/Singapore' });
+
+    for (const body of [{ minimalText: null }, { digestEnabled: null }, { digestTime: null }, { timezone: null }]) {
+      const res = await patch(ann.token, body).expect(400);
+      expect(res.body.ret).toBe(-2);
+    }
+
+    expect(await linkRow(ann.id)).toMatchObject({
+      minimalText: false,
+      digestEnabled: true,
+      digestTime: '08:00',
+      timezone: 'Asia/Singapore',
+    });
+    expect(await auditRows(ann.id)).toEqual([]);
+  });
+
   it('AC-6: PATCH without a link answers 404', async () => {
     const ann = await newUser('ac6');
 

@@ -80,6 +80,64 @@ describe('useNotificationPreferences (S4a §3)', () => {
     expect(prefs.view.value.items.find((item) => item.category === 'MENTIONED')?.email).toBe(true)
   })
 
+  test('US-012: a reload waits for a write still on its way, so its answer is what the view ends with', async () => {
+    let resolvePut!: (value: typeof VIEW) => void
+    let resolveGet!: (value: typeof VIEW) => void
+    const putResponse = new Promise<typeof VIEW>((resolve) => { resolvePut = resolve })
+    const getResponse = new Promise<typeof VIEW>((resolve) => { resolveGet = resolve })
+    const get = jest.fn()
+      .mockReturnValueOnce(VIEW)
+      .mockReturnValueOnce(getResponse)
+    const put = jest.fn(async () => putResponse)
+    const prefs = await load({ get, put })
+    await prefs.load()
+
+    const write = prefs.setTelegram('FLEET_HEALTH', false)
+    await Promise.resolve()
+    // The connection-changed reload arrives while that write is still in flight.
+    const reload = prefs.load()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(get).toHaveBeenCalledTimes(1)
+
+    resolvePut({ ...VIEW, items: ITEMS.map((i) => (i.category === 'FLEET_HEALTH' ? { ...i, telegram: false } : i)) })
+    await write
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(get).toHaveBeenCalledTimes(2)
+
+    const afterDisconnect = { ...VIEW, telegramConnected: false, items: ITEMS.map((i) => ({ ...i, telegram: false })) }
+    resolveGet(afterDisconnect)
+    await reload
+    expect(prefs.view.value).toEqual(afterDisconnect)
+  })
+
+  test('US-012: a write waits for a reload already on its way, so the older GET cannot replace it', async () => {
+    let resolveGet!: (value: typeof VIEW) => void
+    const getResponse = new Promise<typeof VIEW>((resolve) => { resolveGet = resolve })
+    const get = jest.fn()
+      .mockReturnValueOnce(VIEW)
+      .mockReturnValueOnce(getResponse)
+    const saved = { ...VIEW, items: ITEMS.map((i) => (i.category === 'FLEET_HEALTH' ? { ...i, telegram: true } : i)) }
+    const put = jest.fn(async () => saved)
+    const prefs = await load({ get, put })
+    await prefs.load()
+
+    const reload = prefs.load()
+    await Promise.resolve()
+    const write = prefs.setTelegram('FLEET_HEALTH', true)
+    await Promise.resolve()
+    await Promise.resolve()
+    // The write must not answer before the read: a slow, older GET would then overwrite it.
+    expect(put).not.toHaveBeenCalled()
+
+    resolveGet({ ...VIEW, telegramConnected: false, items: ITEMS.map((i) => ({ ...i, telegram: false })) })
+    await reload
+    await write
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(prefs.view.value).toEqual(saved)
+  })
+
   test('a failed PUT rethrows and keeps the previous list', async () => {
     const prefs = await load({ get: jest.fn(async () => VIEW), put: jest.fn(async () => { throw new Error('down') }) })
     await prefs.load()

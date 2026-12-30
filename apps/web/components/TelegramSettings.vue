@@ -17,7 +17,7 @@ const emit = defineEmits<{ 'connection-changed': [] }>()
 const { t } = useI18n()
 const toast = useAppToast()
 const { confirm } = useConfirm()
-const { state, link, code, expired, load, connect, cancel, disconnect, save } = useTelegramSettings({
+const { state, link, code, expired, connecting, load, connect, cancel, disconnect, save } = useTelegramSettings({
   onConnectionChanged: () => emit('connection-changed'),
 })
 
@@ -192,7 +192,7 @@ async function onDigestTimeZone(event: Event): Promise<void> {
         {{ t('notifications.telegram.blocked', { chatName: link.chatName }) }}
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button data-testid="telegram-connect-again" type="button" @click="onConnect">
+        <Button data-testid="telegram-connect-again" type="button" :disabled="connecting" @click="onConnect">
           {{ t('notifications.telegram.connectAgain') }}
         </Button>
         <Button data-testid="telegram-disconnect" type="button" variant="outline" @click="onDisconnect">
@@ -205,7 +205,7 @@ async function onDigestTimeZone(event: Event): Promise<void> {
         {{ t('notifications.telegram.expired') }}
       </p>
       <p v-else class="text-sm text-muted-foreground">{{ t('notifications.telegram.notConnected') }}</p>
-      <Button data-testid="telegram-connect" type="button" @click="onConnect">
+      <Button data-testid="telegram-connect" type="button" :disabled="connecting" @click="onConnect">
         {{ t('notifications.telegram.connect') }}
       </Button>
     </div>
