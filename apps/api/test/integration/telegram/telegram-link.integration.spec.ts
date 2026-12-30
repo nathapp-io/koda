@@ -19,7 +19,9 @@ import { canRunDbTests } from '../../helpers/test-environment';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
-vi.setConfig({ testTimeout: 30_000 });
+// `beforeAll` resets the schema and boots the whole app; a run sharing the test database may wait
+// a few seconds for the other run's lock on top of that.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 const BOT_TOKEN = '123456789:AAbbCCddEEffGGhhIIjjKKllMMnnOOppQQ';
 const WEB_URL = 'https://koda.example.test';
