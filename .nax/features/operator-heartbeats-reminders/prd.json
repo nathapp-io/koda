@@ -3,7 +3,7 @@
   "feature": "operator-heartbeats-reminders",
   "branchName": "feat/operator-heartbeats-reminders",
   "createdAt": "2026-12-30T15:12:15.028Z",
-  "updatedAt": "2026-12-30T15:53:03.298Z",
+  "updatedAt": "2026-12-30T16:05:22.720Z",
   "userStories": [
     {
       "id": "US-001",
@@ -372,14 +372,20 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 11 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 11 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/fleet/dashboard/dashboard.service.ts",
@@ -458,7 +464,8 @@
         },
         "costUsd": 0.000056679000000000004,
         "decidedAt": "2026-12-30T15:13:52.061Z"
-      }
+      },
+      "storyGitRef": "eef4256772f8e50fbeb53de769b6c0d9262fe114"
     },
     {
       "id": "US-005",
