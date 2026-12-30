@@ -3,7 +3,7 @@
   "feature": "operator-telegram",
   "branchName": "feat/operator-telegram",
   "createdAt": "2026-12-30T03:33:02.941Z",
-  "updatedAt": "2026-12-30T04:13:21.554Z",
+  "updatedAt": "2026-12-30T04:31:09.779Z",
   "userStories": [
     {
       "id": "US-001",
@@ -131,14 +131,20 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/email/schedule/email-schedule.repository.ts",
@@ -199,7 +205,8 @@
         },
         "costUsd": 0.000040509,
         "decidedAt": "2026-12-30T03:57:36.863Z"
-      }
+      },
+      "storyGitRef": "1b0872c55dc2505b97e48f1369fb06c6c0eac4bf"
     },
     {
       "id": "US-003",
