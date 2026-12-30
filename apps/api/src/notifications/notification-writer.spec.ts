@@ -29,6 +29,7 @@ function setup(options: SetupOptions = {}) {
   const preferences = {
     disabledUserIds: vi.fn(async () => new Set(['muted-pref'])),
     emailAllowedUserIds: vi.fn(async (userIds: readonly string[]) => new Set(userIds)),
+    telegramAllowedUserIds: vi.fn(async (userIds: readonly string[]) => new Set(userIds)),
   };
   const repo = {
     insertMany: vi.fn(async (d: readonly NotificationDraft[]) => {
@@ -46,6 +47,12 @@ function setup(options: SetupOptions = {}) {
     scheduleNotifications: vi.fn(async (rows: readonly unknown[]) => { order.push('schedule'); return rows.length; }),
   };
   const recipients = { emails: vi.fn(async (ids: readonly string[]) => new Map(ids.map((id) => [id, `${id}@example.com`]))) };
+  const telegram = {
+    queueNotifications: vi.fn(async (_rows: readonly unknown[]) => { order.push('telegram'); }),
+    claimDue: vi.fn(async () => []),
+    settle: vi.fn(async () => undefined),
+    retryAt: vi.fn(async () => undefined),
+  };
   const txManager = {
     run: vi.fn(async (fn: () => Promise<unknown>) => { order.push('tx-start'); try { return await fn(); } finally { order.push('tx-end'); } }),
     getClient: vi.fn(),
@@ -54,8 +61,9 @@ function setup(options: SetupOptions = {}) {
   const writer = new NotificationWriter(
     eligibility as never, preferences as never, repo as never, bus,
     email as never, schedule as never, recipients as never, txManager as never,
+    telegram as never,
   );
-  return { writer, eligibility, preferences, repo, bus, email, schedule, recipients, txManager, order };
+  return { writer, eligibility, preferences, repo, bus, email, schedule, recipients, telegram, txManager, order };
 }
 
 describe('NotificationWriter (S4a §2.1)', () => {
@@ -205,5 +213,102 @@ describe('NotificationWriter email delays come from config (US-003)', () => {
       const [row] = schedule.scheduleNotifications.mock.calls[0][0] as Array<{ dueAt: Date }>;
       expect(row.dueAt).toEqual(plusSec(CREATED_AT, 45));
     });
+  });
+});
+
+describe('NotificationWriter telegram queueing (operator-telegram US-006)', () => {
+  const needsYou = (userId: string, over: Partial<NotificationDraft> = {}): NotificationDraft =>
+    draft(userId, { category: 'FLEET_NEEDS_YOU', kind: 'approval_requested', sourceType: 'fleet_approval', ...over });
+
+  it('AC-3: deliver for a user who is not connected does not queue a message', async () => {
+    const { writer, preferences, telegram } = setup();
+    preferences.telegramAllowedUserIds.mockResolvedValue(new Set());
+
+    await writer.deliver([needsYou('a')]);
+
+    expect(preferences.telegramAllowedUserIds).toHaveBeenCalledWith(['a'], 'FLEET_NEEDS_YOU');
+    expect(telegram.queueNotifications).not.toHaveBeenCalled();
+  });
+
+  it('AC-4: deliver calls queueNotifications before the transaction ends', async () => {
+    const { writer, order } = setup();
+
+    await writer.deliver([needsYou('a')]);
+
+    const txStart = order.indexOf('tx-start');
+    const txEnd = order.indexOf('tx-end');
+    expect(order.indexOf('telegram')).toBeGreaterThan(txStart);
+    expect(order.indexOf('telegram')).toBeLessThan(txEnd);
+  });
+
+  it('US-006: queues the telegram message after the e-mail rows, in the same transaction', async () => {
+    const { writer, order } = setup();
+
+    await writer.deliver([needsYou('a')]);
+
+    expect(order.indexOf('schedule')).toBeGreaterThan(-1);
+    expect(order.indexOf('telegram')).toBeGreaterThan(order.indexOf('schedule'));
+    expect(order.indexOf('telegram')).toBeLessThan(order.indexOf('tx-end'));
+  });
+
+  it('AC-5: deliver rejects when queueNotifications rejects, and publishes no live event', async () => {
+    const { writer, telegram, bus } = setup();
+    telegram.queueNotifications.mockRejectedValueOnce(new Error('delivery store down'));
+
+    await expect(writer.deliver([needsYou('a')])).rejects.toThrow('delivery store down');
+
+    expect(bus.publish).not.toHaveBeenCalled();
+  });
+
+  it('AC-6: deliver of a draft that inserts no row does not queue a message', async () => {
+    const { writer, repo, telegram } = setup();
+    // A repeat of a delivery already in the store: `insertMany` answers no rows.
+    repo.insertMany.mockResolvedValueOnce([]);
+
+    await expect(writer.deliver([needsYou('a')])).resolves.toBe(0);
+
+    expect(telegram.queueNotifications).not.toHaveBeenCalled();
+    // Control: the same writer does queue once the insert adds a row.
+    await writer.deliver([needsYou('a')]);
+    expect(telegram.queueNotifications).toHaveBeenCalledTimes(1);
+  });
+
+  it('US-006: queues a message with dueAt the notification createdAt, for the users telegramAllowedUserIds answers', async () => {
+    const { writer, preferences, telegram } = setup();
+    preferences.telegramAllowedUserIds.mockResolvedValue(new Set(['a']));
+
+    await writer.deliver([
+      needsYou('a', { sourceId: 'e1' }),
+      needsYou('b', { sourceId: 'e2' }),
+    ]);
+
+    expect(telegram.queueNotifications).toHaveBeenCalledTimes(1);
+    expect(telegram.queueNotifications.mock.calls[0][0]).toEqual([
+      { notificationId: 'n0', userId: 'a', dueAt: CREATED_AT },
+    ]);
+  });
+
+  it('US-006: asks the preference per category of the inserted rows', async () => {
+    const { writer, preferences } = setup();
+
+    await writer.deliver([
+      needsYou('a', { sourceId: 'e1' }),
+      draft('b', { category: 'ASSIGNED', kind: 'ticket_assigned', sourceId: 'e2' }),
+    ]);
+
+    expect(preferences.telegramAllowedUserIds).toHaveBeenCalledWith(['a'], 'FLEET_NEEDS_YOU');
+    expect(preferences.telegramAllowedUserIds).toHaveBeenCalledWith(['b'], 'ASSIGNED');
+  });
+
+  it('AC-8: deliver queues a message for a connected user while e-mail is not configured', async () => {
+    const { writer, schedule, telegram } = setup({ configured: false });
+
+    await writer.deliver([needsYou('a')]);
+
+    expect(schedule.scheduleNotifications).not.toHaveBeenCalled();
+    expect(telegram.queueNotifications).toHaveBeenCalledTimes(1);
+    expect(telegram.queueNotifications.mock.calls[0][0]).toEqual([
+      { notificationId: 'n0', userId: 'a', dueAt: CREATED_AT },
+    ]);
   });
 });

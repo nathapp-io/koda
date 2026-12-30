@@ -33,6 +33,7 @@ import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../../config/two-factor.config
 import { testFleetConfig } from './fleet-config';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { TelegramConnections } from '../../telegram/telegram-connections';
+import { TelegramDeliveryService } from '../../telegram/telegram-delivery.service';
 
 // Defaults are the vi.fn implementation, never mockResolvedValue: unit specs share a module cache, and
 // vi.resetAllMocks() in an earlier file keeps a vi.fn(impl) default but wipes a mockResolvedValue one.
@@ -114,6 +115,14 @@ export const mockNotifyService = {
 export const mockTelegramConnections = {
   connectedUserIds: vi.fn(async (_userIds: readonly string[]) => new Set<string>()),
 } as unknown as TelegramConnections;
+
+/** operator-telegram US-006: `TelegramDeliveryService` is provided by the global `TelegramCoreModule`; nothing is queued here. */
+export const mockTelegramDeliveryService = {
+  queueNotifications: vi.fn(async () => undefined),
+  claimDue: vi.fn(async () => []),
+  settle: vi.fn(async () => undefined),
+  retryAt: vi.fn(async () => undefined),
+} as unknown as TelegramDeliveryService;
 
 /** Permissions P1a US-003: PermissionService is exported by the global PermissionsModule; stub it for module specs. */
 export const mockPermissionService = {
@@ -251,6 +260,7 @@ export const mockTwoFactorConfig: ITwoFactorConfig = { encryptionKey: undefined 
     { provide: PREFERENCE_SERVICE, useValue: mockPreferenceService },
     { provide: NOTIFY_SERVICE, useValue: mockNotifyService },
     { provide: TelegramConnections, useValue: mockTelegramConnections },
+    { provide: TelegramDeliveryService, useValue: mockTelegramDeliveryService },
     { provide: EmailAvailability, useValue: mockEmailAvailability },
     { provide: EmailScheduleService, useValue: mockEmailScheduleService },
     { provide: PermissionService, useValue: mockPermissionService },
@@ -269,6 +279,6 @@ export const mockTwoFactorConfig: ITwoFactorConfig = { encryptionKey: undefined 
     { provide: TWO_FACTOR_CFG, useValue: mockTwoFactorConfig },
     { provide: SECRET_STORES_CFG, useValue: mockSecretStoresConfig },
   ],
-  exports: [AuditRecorder, PrismaService, TRANSACTION_MANAGER, ConfigModule, AgentsService, CacheManager, OutboxService, PREFERENCE_SERVICE, NOTIFY_SERVICE, TelegramConnections, EmailAvailability, EmailScheduleService, PermissionService, MembershipService, RoleAdminService, I18nWrapper, AfterCommitService, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, EMAIL_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG, SECRET_STORES_CFG],
+  exports: [AuditRecorder, PrismaService, TRANSACTION_MANAGER, ConfigModule, AgentsService, CacheManager, OutboxService, PREFERENCE_SERVICE, NOTIFY_SERVICE, TelegramConnections, TelegramDeliveryService, EmailAvailability, EmailScheduleService, PermissionService, MembershipService, RoleAdminService, I18nWrapper, AfterCommitService, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, EMAIL_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG, SECRET_STORES_CFG],
 })
 export class GlobalStubsModule {}

@@ -4,13 +4,15 @@ import { PrismaTelegramDeliveryRepository } from './prisma-telegram-delivery.rep
 import { PrismaTelegramLinkRepository } from './prisma-telegram-link.repository';
 import { TelegramClient } from './telegram-client';
 import { TelegramConnections } from './telegram-connections';
+import { TelegramDeliveryService } from './telegram-delivery.service';
 import { TelegramSettingsService } from './telegram-settings.service';
 
 /**
  * operator-telegram US-001: the Bot API client, global like `EmailCoreModule`, so every module can inject
  * it without importing this one. US-003 adds `TelegramSettingsService`, the settings of a user, which
  * later stories extend (connecting a chat, the settings write). US-005 adds `TelegramConnections`, who
- * has a chat, for the notification preferences and the writer. A repository token is never exported.
+ * has a chat, for the notification preferences and the writer. US-006 adds `TelegramDeliveryService`,
+ * the public face of the queued messages. A repository token is never exported.
  */
 @Global()
 @Module({
@@ -22,7 +24,8 @@ import { TelegramSettingsService } from './telegram-settings.service';
     { provide: TELEGRAM_DELIVERY_REPOSITORY, useExisting: PrismaTelegramDeliveryRepository },
     TelegramSettingsService,
     TelegramConnections,
+    TelegramDeliveryService,
   ],
-  exports: [TelegramClient, TelegramSettingsService, TelegramConnections],
+  exports: [TelegramClient, TelegramSettingsService, TelegramConnections, TelegramDeliveryService],
 })
 export class TelegramCoreModule {}

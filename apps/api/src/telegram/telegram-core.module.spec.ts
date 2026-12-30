@@ -16,6 +16,7 @@ import { PrismaTelegramLinkRepository } from './prisma-telegram-link.repository'
 import { TelegramClient } from './telegram-client';
 import { TelegramConnections } from './telegram-connections';
 import { TelegramCoreModule } from './telegram-core.module';
+import { TelegramDeliveryService } from './telegram-delivery.service';
 
 /** `TELEGRAM_CFG` as the global `ConfigBridgeModule` provides it in the running app: Telegram off. */
 @Global()
@@ -57,6 +58,15 @@ class TelegramConnectionsConsumer {
 
 @Module({ providers: [TelegramConnectionsConsumer], exports: [TelegramConnectionsConsumer] })
 class TelegramConnectionsConsumerModule {}
+
+/** US-006: the same for `TelegramDeliveryService`, which the notification writer injects. */
+@Injectable()
+class TelegramDeliveryConsumer {
+  constructor(readonly deliveries: TelegramDeliveryService) {}
+}
+
+@Module({ providers: [TelegramDeliveryConsumer], exports: [TelegramDeliveryConsumer] })
+class TelegramDeliveryConsumerModule {}
 
 /** `AppModule`'s own imports, as its `@Module()` decorator recorded them (no application graph built). */
 function appModuleImports(): unknown[] {
@@ -150,5 +160,16 @@ describe('TelegramCoreModule stores (operator-telegram US-002 DI wiring, no data
     expect(exported).not.toContain(TELEGRAM_DELIVERY_REPOSITORY);
     expect(exported).not.toContain(PrismaTelegramLinkRepository);
     expect(exported).not.toContain(PrismaTelegramDeliveryRepository);
+  });
+
+  it('US-006: provides and exports TelegramDeliveryService, the public face of the deliveries', async () => {
+    moduleRef = await Test.createTestingModule({
+      imports: [TelegramConfigStubModule, TelegramStoresStubModule, TelegramCoreModule, TelegramDeliveryConsumerModule],
+    }).compile();
+
+    expect(moduleRef.get(TelegramDeliveryService)).toBeInstanceOf(TelegramDeliveryService);
+    expect(moduleRef.get(TelegramDeliveryConsumer).deliveries).toBeInstanceOf(TelegramDeliveryService);
+    const exported = (Reflect.getMetadata('exports', TelegramCoreModule) as unknown[] | undefined) ?? [];
+    expect(exported).toContain(TelegramDeliveryService);
   });
 });
