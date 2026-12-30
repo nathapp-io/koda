@@ -44,7 +44,7 @@ The repository is a deliberate exception to the rule that a new one extends `Abs
 `POST /heartbeats/ping`, a public route with the new public permission key `heartbeat.ping.ingest`. The token arrives in the header `X-Heartbeat-Token`, never in the address, because addresses end up in logs. The optional query value `exit` is the exit code of the script, a whole number from 0 to 255; 0, or no value, is a success and any other number a failure.
 
 - The token is `kh_` and 64 hexadecimal characters, made by `generateHeartbeatToken` in `fleet-keys.ts` beside `generateRunnerKey`. Only `hashSecret` of it is stored.
-- The token is looked at first, with `hasTokenHash`, and `exit` after it, so a caller without a token learns nothing and a wrong `exit` stores nothing. A missing and an unknown token get the same 401.
+- The token is looked at first, with `hasTokenHash`, and `exit` after it, so a caller without a token learns nothing and a wrong `exit` stores nothing. A missing and an unknown token get the same 401, whose words are in `fleet.json` of both API languages, under `heartbeat`.
 - A ping answers 204. It writes through `runAsSystem('heartbeat', …)`, as bookkeeping under the new reason `fleet.heartbeat-ping`: a ping per run would fill the audit log. No `system.` key family gives that id, so it joins `KEYLESS_SYSTEM_ACTOR_IDS`.
 - At most 60 calls a minute from one address, through `@Throttle`.
 
@@ -95,7 +95,7 @@ export function nextOccurrence(schedule: ReminderSchedule, after: Date): Date | 
 
 The occurrences are the date itself and, for `monthly` and `quarterly`, the same day 1, 2, 3 or 3, 6, 9 months later and so on, always counted from `date`. A month that is too short uses its last day, so the 31st of January is followed by the 28th or 29th of February and then the 31st of March. Each is at `time` in `timezone`, turned into an instant with `nextFireAfter` and a cron of that day and month (`<minute> <hour> <day> <month> *`), asked from 48 hours before that date. When a change of the clocks skips the local time, that call can answer a day of a later year. So the local date of the answer is compared with the wanted one, and when they differ the occurrence is the first minute of the wanted date from that hour on (`* <hour>-23 <day> <month> *`, asked in the same way). A local time that occurs twice counts once, the first time.
 
-`IReminderRepository` behind `REMINDER_REPOSITORY`, implemented by `PrismaReminderRepository`, which is the same exception as the repository of the heartbeats. Its writes that depend on a date take the value that was read and answer whether the row still had it: `markDue(id, expectedNextAt, dueAt, nextAt)` and `acknowledge(id, expectedDueAt, doneAt)`. The domain file also has `reminderSourceId(id, dueAt)`, `<id>:<dueAt as ISO text>`. An open reminder has no `doneAt`; a due one also has a `dueAt`. A user has at most `REMINDERS_MAX_OPEN = 200` open ones.
+`IReminderRepository` behind `REMINDER_REPOSITORY`, implemented by `PrismaReminderRepository`, which is the same exception as the repository of the heartbeats. Its writes that depend on a date take the value that was read and answer whether the row still had it: `markDue(id, expectedNextAt, dueAt, nextAt)` and `acknowledge(id, expectedDueAt, doneAt)`. The domain file also has `reminderSourceId(id, dueAt)`, `<id>:<dueAt as ISO text>`. An open reminder has no `doneAt`; a due one also has a `dueAt`. It pages the reminders of one user: open ones with the due ones first, then the earliest `nextAt`, then by id; done ones with the newest `doneAt` first, then by id. A user has at most `REMINDERS_MAX_OPEN = 200` open ones.
 
 ### A user's own reminders (US-007, US-011)
 
@@ -123,7 +123,7 @@ The occurrences are the date itself and, for `monthly` and `quarterly`, the same
 New `ReminderTicker` with `@SystemWriter('system.reminder.due')`, every 60 seconds while `sweepEnabled` is true, wired like `OperatorTicker`, with a `poll()` that answers at once while an earlier one runs. `run(now)` takes at most 100 reminders whose `nextAt` is not after `now`, the oldest first. For each, in a transaction of its own:
 
 1. It sets `dueAt` to the `nextAt` it read and `nextAt` to `nextOccurrence` after `now`, only while `nextAt` is still the value it read. When it is not, the steps below are skipped.
-2. When the reminder was due already, it resolves the notification of the earlier date.
+2. When the reminder was due already, it resolves the notification of the earlier date with `NotificationWriter.resolve(sourceType, sourceIds, now)`.
 3. It records the outbox event `reminder_due` with `{ reminderId, dueAt }`, and one audit entry with the key `system.reminder.due`, the resource type `reminder`, the id and the summary `due`.
 
 So after a time in which koda was down a repeated reminder is due once, not once for each missed date.
@@ -140,7 +140,7 @@ After Operator, the digest gains the section `Reminders due`: one line `- <text>
 
 The mock is `.nax/features/operator-heartbeats-reminders/mocks/screens.html`. Where the mock and this text differ, this text decides.
 
-`/admin/operator` gains a third section, Heartbeats, for whoever holds `fleet.heartbeat.read`. A row shows the name, the state in words, when the last ping came and whether it failed, the interval and the grace period, and *Edit*, *New token* and *Delete*, each only with its own key. The section is the component `HeartbeatList`, which holds `useHeartbeats` with a poll of its own, so nothing is read without the key. It reads when it opens, every 15 seconds while the tab is visible, and after a write. Ages run from `generatedAt`, never from the browser's clock.
+`/admin/operator` gains a third section, Heartbeats, for whoever holds `fleet.heartbeat.read`. A row shows the name, the state in words (`waiting`, `ok`, `failed` or `late`, each with its own words in both locales), when the last ping came and whether it failed, the interval and the grace period, and *Edit*, *New token* and *Delete*, each only with its own key. The section is the component `HeartbeatList`, which holds `useHeartbeats` with a poll of its own, so nothing is read without the key. It reads when it opens, every 15 seconds while the tab is visible, and after a write. Ages run from `generatedAt`, never from the browser's clock.
 
 *Add heartbeat* opens a form with the name, the interval as a number and a unit (minutes, hours or days), and the grace period in the same way. After creating, and after *New token*, a dialog shows the token once, inside the line to add to a script:
 
@@ -469,6 +469,7 @@ Depends on US-004.
 **US-003**
 - `apps/api/src/permissions/catalog.spec.ts` — `NEW_KEY_SCOPES` there is a closed list. It gains the five `fleet.heartbeat.` keys with the scope `global`.
 - `apps/api/src/permissions/__snapshots__/role-matrix.json` — the snapshot holds every key for every role. It gains the rows of the five keys.
+- `apps/api/test/integration/permissions/permission-contract.integration.spec.ts` — it pins the number of gated routes at 184. The four gated heartbeat routes make it 188, and its title and comment follow.
 - `apps/api/src/approvals/approval-openapi.contract.spec.ts` — its list of gated routes is closed, with a pinned count. It gains the four gated heartbeat routes, the two that answer a token also among the redeemable ones, and the count goes up by four.
 - `apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts` — the lifecycle test of all endpoints lacks the five routes. It gains one good and one refused case for each.
 
@@ -500,6 +501,9 @@ Depends on US-004.
 
 **US-009**
 - `apps/api/src/telegram/telegram-digest.builder.spec.ts` — its double of the digest repository lacks `dueReminders`. It gains one that answers no text and the total 0.
+
+**US-010**
+- `apps/web/tests/helpers/mount-sfc.ts` — its table of fleet components is closed. It gains the three heartbeat components.
 
 **US-011**
 - `apps/web/tests/lib/notifications.spec.ts` — it compares `NOTIFICATION_CATEGORIES` with exactly five values. `REMINDERS` is the sixth and last.
