@@ -307,7 +307,12 @@
     "notification.telegram.update": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
     "system.telegram.dispatch": ["non-role-key","non-role-key"],
-    "heartbeat.ping.ingest": ["public","public"]
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["granted","granted"],
+    "fleet.heartbeat.create": ["granted","granted"],
+    "fleet.heartbeat.update": ["granted","granted"],
+    "fleet.heartbeat.token.rotate": ["granted","granted"],
+    "fleet.heartbeat.delete": ["granted","granted"]
   },
   "admin": {
     "agent.create": ["granted","granted"],
@@ -617,7 +622,12 @@
     "notification.telegram.update": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
     "system.telegram.dispatch": ["non-role-key","non-role-key"],
-    "heartbeat.ping.ingest": ["public","public"]
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["granted","granted"],
+    "fleet.heartbeat.create": ["granted","granted"],
+    "fleet.heartbeat.update": ["granted","granted"],
+    "fleet.heartbeat.token.rotate": ["granted","granted"],
+    "fleet.heartbeat.delete": ["granted","granted"]
   },
   "member": {
     "agent.create": ["not-granted","not-granted"],
@@ -927,7 +937,12 @@
     "notification.telegram.update": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
     "system.telegram.dispatch": ["non-role-key","non-role-key"],
-    "heartbeat.ping.ingest": ["public","public"]
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"]
   },
   "agent": {
     "agent.create": ["not-granted","not-granted"],
@@ -1237,7 +1252,12 @@
     "notification.telegram.update": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
     "system.telegram.dispatch": ["non-role-key","non-role-key"],
-    "heartbeat.ping.ingest": ["public","public"]
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"]
   },
   "project-admin": {
     "agent.create": ["not-granted","not-granted"],
@@ -1547,7 +1567,12 @@
     "notification.telegram.update": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
     "system.telegram.dispatch": ["non-role-key","non-role-key"],
-    "heartbeat.ping.ingest": ["public","public"]
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"]
   },
   "developer": {
     "agent.create": ["not-granted","not-granted"],
@@ -1857,7 +1882,12 @@
     "notification.telegram.update": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
     "system.telegram.dispatch": ["non-role-key","non-role-key"],
-    "heartbeat.ping.ingest": ["public","public"]
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"]
   },
   "reviewer": {
     "agent.create": ["not-granted","not-granted"],
@@ -2167,7 +2197,12 @@
     "notification.telegram.update": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
     "system.telegram.dispatch": ["non-role-key","non-role-key"],
-    "heartbeat.ping.ingest": ["public","public"]
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"]
   },
   "verifier": {
     "agent.create": ["not-granted","not-granted"],
@@ -2477,7 +2512,12 @@
     "notification.telegram.update": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
     "system.telegram.dispatch": ["non-role-key","non-role-key"],
-    "heartbeat.ping.ingest": ["public","public"]
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"]
   },
   "triager": {
     "agent.create": ["not-granted","not-granted"],
@@ -2787,7 +2827,12 @@
     "notification.telegram.update": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
     "system.telegram.dispatch": ["non-role-key","non-role-key"],
-    "heartbeat.ping.ingest": ["public","public"]
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"]
   },
   "approver": {
     "agent.create": ["not-granted","not-granted"],
@@ -3097,7 +3142,12 @@
     "notification.telegram.update": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
     "system.telegram.dispatch": ["non-role-key","non-role-key"],
-    "heartbeat.ping.ingest": ["public","public"]
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"]
   },
   "viewer": {
     "agent.create": ["not-granted","not-granted"],
@@ -3407,6 +3457,11 @@
     "notification.telegram.update": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
     "system.telegram.dispatch": ["non-role-key","non-role-key"],
-    "heartbeat.ping.ingest": ["public","public"]
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"]
   }
 }

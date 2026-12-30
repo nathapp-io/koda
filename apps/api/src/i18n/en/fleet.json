@@ -205,6 +205,8 @@
   "operator": { "404": "Operator check not found" },
   "heartbeat": {
     "40000": "This heartbeat ping was not accepted: the X-Heartbeat-Token header is missing or its token is not known",
-    "-2": "exit must be a whole number from 0 to 255"
+    "-2": "exit must be a whole number from 0 to 255",
+    "404": "Heartbeat not found",
+    "409": "Another heartbeat already has this name, or there are already 100 heartbeats"
   }
 }

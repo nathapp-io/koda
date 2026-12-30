@@ -305,6 +305,13 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // `fleet.webhook.ingest` the declared scope is unused — a non-role key derives to `any` — and the key
   // is listed here because the permission inventory predates the route.
   'heartbeat.ping.ingest': 'any',
+  // operator-heartbeats-reminders US-003: managing the heartbeats, for global admins only. The
+  // inventory predates them, so all five are declared here with their scope.
+  'fleet.heartbeat.read': 'global',
+  'fleet.heartbeat.create': 'global',
+  'fleet.heartbeat.update': 'global',
+  'fleet.heartbeat.token.rotate': 'global',
+  'fleet.heartbeat.delete': 'global',
 };
 
 const NEW_KEYS: readonly string[] = Object.keys(NEW_KEY_SCOPES);
