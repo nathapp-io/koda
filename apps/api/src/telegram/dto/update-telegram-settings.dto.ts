@@ -24,7 +24,7 @@ export interface TelegramSettingsChange {
 
 /** US-008: `PATCH /me/telegram` body. The zone is checked by `canonicalTimezone`, which answers 400. */
 export class UpdateTelegramSettingsDto implements TelegramSettingsChange {
-  @ApiPropertyOptional({ description: 'Send only the title and the link' })
+  @ApiPropertyOptional({ description: 'Send only a count and a link, no names or titles' })
   @ValidateIf(supplied)
   @IsBoolean({ message: 'common.validation.isBoolean' })
   minimalText?: boolean;

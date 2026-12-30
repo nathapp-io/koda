@@ -39,7 +39,7 @@ export class TelegramLinkSettingsDto implements TelegramLinkSettingsView {
   @ApiProperty(DATE) declare linkedAt: Date;
   @ApiProperty({ description: 'Telegram refuses messages to this chat until it is connected again' })
   declare blocked: boolean;
-  @ApiProperty({ description: 'Send only the title and the link' }) declare minimalText: boolean;
+  @ApiProperty({ description: 'Send only a count and a link, no names or titles' }) declare minimalText: boolean;
   @ApiProperty() declare digestEnabled: boolean;
   @ApiProperty({ example: '08:00', description: 'HH:MM on a 24-hour clock' }) declare digestTime: string;
   @ApiProperty({ example: 'Asia/Singapore' }) declare timezone: string;

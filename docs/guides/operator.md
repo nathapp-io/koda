@@ -7,7 +7,7 @@ The page is **Operator** in the *Admin* group of the sidebar (`/admin/operator`)
 
 ## What this version does not do
 
-- **No messages.** A finding is not sent anywhere. Look at the page.
+- **No message per finding.** A finding reaches you through the page and the daily digest, see [Telegram](telegram.md).
 - **No actions.** The operator reports. It does not restart a runner, stop a job or rerun CI.
 - **No acknowledging or closing by hand.** A finding closes when its condition is over.
 - **No thresholds on the page.** The checks use the fleet settings of the API, see [the checks](#the-checks).

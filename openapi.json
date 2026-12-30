@@ -29238,7 +29238,7 @@
           },
           "minimalText": {
             "type": "boolean",
-            "description": "Send only the title and the link"
+            "description": "Send only a count and a link, no names or titles"
           },
           "digestEnabled": {
             "type": "boolean"
@@ -29339,7 +29339,7 @@
         "properties": {
           "minimalText": {
             "type": "boolean",
-            "description": "Send only the title and the link"
+            "description": "Send only a count and a link, no names or titles"
           },
           "digestEnabled": {
             "type": "boolean",
