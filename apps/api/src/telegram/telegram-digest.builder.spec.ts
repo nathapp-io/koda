@@ -262,6 +262,22 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     ]);
   });
 
+  it('US-004 AC-11: the Operator section names an open heartbeat finding Heartbeats', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.findingCounts.mockResolvedValue({ open: 1, errors: 1, opened: 1, closed: 0 });
+    repo.openFindings.mockResolvedValue([
+      { checkId: 'heartbeat_late', severity: 'error', subjectName: 'nightly-backup' },
+    ]);
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator').split('\n')).toEqual([
+      'Operator',
+      '- Open findings: 1, 1 error. Opened: 1, closed: 0',
+      '- Heartbeats: nightly-backup',
+    ]);
+  });
+
   it('US-009: the Operator section is left out when open, opened and closed are all zero', async () => {
     const { builder } = setup({ globalKeys: ['fleet.operator.read'] });
 

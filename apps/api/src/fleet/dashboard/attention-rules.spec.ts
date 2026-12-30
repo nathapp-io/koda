@@ -28,6 +28,7 @@ const input = (scope: AttentionInput['scope']): AttentionInput => ({
     bindings: [{ level: 'LOW', storeId: 'bao' }],
   },
   ciFailures: [],
+  heartbeats: [],
 });
 
 describe('buildAttention (S2b (c) §2)', () => {

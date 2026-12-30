@@ -3,6 +3,7 @@ import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { BudgetGate } from '../budgets/budget-gate';
 import { CiSyncFailureReader } from '../ci-sync/ci-sync-failure.reader';
 import { CI_FAILED_TARGETS_MAX } from '../ci-sync/ci-target.domain';
+import { HeartbeatReader } from '../heartbeats/heartbeat.reader';
 import { everyRunnerDelivers, jobVariableScopesOf } from '../common/job-variable-commands';
 import { JobVariableReader } from '../secrets/job-variable.reader';
 import { SECRET_STORE_REGISTRY, type SecretStoreRegistry } from '../secrets/store/secret-store-registry';
@@ -88,6 +89,8 @@ export class FleetDashboardService {
     private readonly jobVariables: JobVariableReader,
     @Inject(SECRET_STORE_REGISTRY) private readonly secretStores: SecretStoreRegistry,
     private readonly ciFailureReader: CiSyncFailureReader,
+    /** US-004: the heartbeats, read in the global scope only — a heartbeat belongs to no project. */
+    private readonly heartbeats: HeartbeatReader,
   ) {}
 
   async snapshot(scope: DashboardScope, now: Date, viewerId: string): Promise<DashboardView> {
@@ -114,7 +117,7 @@ export class FleetDashboardService {
 
   /** The reads and rules both `snapshot` and `attentionCheck` share (US-001). */
   private async readAttention(scope: DashboardScope, now: Date, viewerId: string): Promise<AttentionReads> {
-    const [rawRunners, held, active, queued, pauses, secretStores, ciFailures] = await Promise.all([
+    const [rawRunners, held, active, queued, pauses, secretStores, ciFailures, heartbeats] = await Promise.all([
       this.repo.findRunners(),
       this.repo.findHeldRefs(),
       this.repo.findActiveJobs(scope, DASHBOARD_LIMITS.activeJobs + 1, viewerId),
@@ -122,6 +125,9 @@ export class FleetDashboardService {
       this.budgets.snapshot(now),
       this.secretStoreHealth(scope, now),
       this.ciFailureReader.failing(scope.kind === 'project' ? scope.projectId : null, now),
+      // Unlike a store that cannot be asked, a heartbeat that cannot be read fails the whole read:
+      // the operator's run then saves `failed` for every check that is on.
+      scope.kind === 'global' ? this.heartbeats.list() : Promise.resolve([]),
     ]);
     const listed = active.slice(0, DASHBOARD_LIMITS.activeJobs);
     const pending = new Map((await this.repo.pendingSummaryByJob(listed.map((j) => j.id))).map((p) => [p.jobId, p] as const));
@@ -134,7 +140,7 @@ export class FleetDashboardService {
       runnerOfflineSec: this.cfg.runnerOfflineSec, jobSilentSec: this.cfg.jobSilentSec, jobSilentErrorSec: this.cfg.jobSilentErrorSec,
       jobStartSec: this.cfg.jobStartSec, jobQueuedWarnSec: this.cfg.jobQueuedWarnSec, credentialExpiryWarnDays: this.cfg.credentialExpiryWarnDays,
     };
-    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, secretStores: secretStores.input, ciFailures, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
+    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, secretStores: secretStores.input, ciFailures, heartbeats, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
     return {
       runners, heldByRunner, runLoads: new Map([...loads].map(([id, load]) => [id, load.active] as const)),
       active, pending, attention, partialKinds: partialKindsOf({ activeCount: active.length, queuedCount: queued.length, ciFailureCount: ciFailures.length, secretStoresFailed: secretStores.failed }),

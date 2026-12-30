@@ -141,9 +141,12 @@ export interface PendingSummary {
   oldestRequestedAt: Date;
 }
 
-export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed'] as const;
+export const ATTENTION_KINDS = [
+  'job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed',
+  'heartbeat_late',
+] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
-export const SUBJECT_TYPES = ['job', 'runner', 'secret_store', 'secret', 'ci_target'] as const;
+export const SUBJECT_TYPES = ['job', 'runner', 'secret_store', 'secret', 'ci_target', 'heartbeat'] as const;
 export type SubjectType = (typeof SUBJECT_TYPES)[number];
 export const SECRET_STORE_STATES = ['locked', 'unreachable'] as const;
 export type SecretStoreState = (typeof SECRET_STORE_STATES)[number];
@@ -206,6 +209,9 @@ export interface AttentionItem {
   failure?: CiSyncFailure;
   failedTargets?: number;
   repos?: string[];
+  /** US-004: heartbeat_late — why the heartbeat is reported, and when it last pinged (never, when null). */
+  heartbeat?: 'late' | 'failed';
+  lastPingAt?: string | null;
 }
 
 /** Whole seconds from `at` to `now`, never negative. */

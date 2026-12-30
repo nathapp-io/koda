@@ -110,6 +110,7 @@ const CHECK_NAMES: Record<AttentionKind, string> = {
   runner_unhealthy: 'Runner health',
   secret_store_unavailable: 'Secret stores',
   ci_sync_failed: 'CI secret copies',
+  heartbeat_late: 'Heartbeats',
 };
 
 const NOTHING_TO_REPORT = 'Nothing to report.';

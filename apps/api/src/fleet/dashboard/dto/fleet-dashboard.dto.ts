@@ -110,8 +110,8 @@ export class AttentionItemDto implements AttentionItem {
   @ApiProperty({ enum: SEVERITIES }) severity: Severity;
   @ApiProperty({ enum: SUBJECT_TYPES }) subjectType: SubjectType;
   @ApiProperty() subjectId: string;
-  @ApiProperty({ description: 'Job feature, runner name, secret store id, secret name or CI target name' }) subjectName: string;
-  @ApiProperty({ ...NULLABLE_STRING, description: 'null for runner and secret store items and for a GLOBAL secret' }) projectSlug: string | null;
+  @ApiProperty({ description: 'Job feature, runner name, secret store id, secret name, CI target name or heartbeat name' }) subjectName: string;
+  @ApiProperty({ ...NULLABLE_STRING, description: 'null for runner, secret store and heartbeat items and for a GLOBAL secret' }) projectSlug: string | null;
   @ApiProperty({ ...NULLABLE_DATE, description: 'When the condition started; null when unknown' }) since: string | null;
   @ApiPropertyOptional({ enum: ['starting', 'running'] }) stage?: 'starting' | 'running';
   @ApiPropertyOptional() silentSec?: number;
@@ -128,6 +128,8 @@ export class AttentionItemDto implements AttentionItem {
   @ApiPropertyOptional({ enum: CI_SYNC_FAILURES, description: 'ci_sync_failed: why the oldest failed copy failed' }) failure?: CiSyncFailure;
   @ApiPropertyOptional({ description: 'ci_sync_failed: how many copies have failed' }) failedTargets?: number;
   @ApiPropertyOptional({ type: [String], description: 'ci_sync_failed: at most 3 repositories of the failed copies' }) repos?: string[];
+  @ApiPropertyOptional({ enum: ['late', 'failed'], description: 'heartbeat_late (global admin scope only): why the heartbeat is reported' }) heartbeat?: 'late' | 'failed';
+  @ApiPropertyOptional({ ...NULLABLE_STRING, description: 'heartbeat_late: when the heartbeat last pinged; null when it never did' }) lastPingAt?: string | null;
 }
 
 export class FleetDashboardDto implements DashboardView {

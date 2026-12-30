@@ -1,4 +1,6 @@
 import type { CiFailedTarget } from '../ci-sync/ci-target.domain';
+import type { HeartbeatRecord } from '../heartbeats/domain/heartbeat.domain';
+import { heartbeatItems } from './attention-heartbeats';
 import { ciSyncFailureItems } from './attention-ci-targets';
 import { jobApprovalItems, jobSilentItems } from './attention-jobs';
 import { runnerUnhealthyItems } from './attention-runners';
@@ -23,6 +25,8 @@ export interface AttentionInput {
   secretStores: SecretStoreAttentionInput;
   /** The failed CI copies read for this scope. */
   ciFailures: readonly CiFailedTarget[];
+  /** US-004: the heartbeats, empty for a project — a heartbeat belongs to no project. */
+  heartbeats: readonly HeartbeatRecord[];
 }
 
 const RANK: Record<Severity, number> = { error: 0, warning: 1 };
@@ -63,6 +67,7 @@ export function buildAttention(input: AttentionInput, now: Date, t: AttentionThr
     ...unplaceable,
     ...(projectId === null ? runnerItems : runnerItems.map(forProjectScope)),
     ...(projectId === null ? secretStoreItems(input.secretStores.health, input.secretStores.bindings) : []),
+    ...(projectId === null ? heartbeatItems(input.heartbeats, now) : []),
     ...ciSyncFailureItems(input.ciFailures, input.scope, now),
   ]);
 }
