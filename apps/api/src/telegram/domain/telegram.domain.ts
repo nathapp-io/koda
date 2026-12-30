@@ -2,6 +2,7 @@
  * operator-telegram US-002: what the Telegram stores keep — the records they answer, the values they
  * write, and the two module-private repository tokens.
  */
+import type { NotificationCategory } from '../../notifications/notification.types';
 
 /** What a queued message is for: one notification, or the daily digest. */
 export type TelegramDeliveryKind = 'NOTIFICATION' | 'DIGEST';
@@ -77,6 +78,29 @@ export interface TelegramDeliveryRow {
   createdAt: Date;
 }
 
+/**
+ * operator-telegram US-007: the notification a queued message is for, as the dispatcher reads it. Only
+ * what the text needs: the category decides the switch, the title, body and link make the message and
+ * `readAt` decides whether the reader already has it.
+ */
+export interface TelegramNotificationContent {
+  category: NotificationCategory;
+  title: string;
+  body: string | null;
+  link: string;
+  readAt: Date | null;
+}
+
+/**
+ * operator-telegram US-007: what one claimed row needs of its user and its notification. `userDisabled`
+ * is true for a missing user as well as a disabled one, so the dispatcher never tells them apart;
+ * `notification` is null for a `DIGEST` row, which has no notification of its own.
+ */
+export interface TelegramDeliveryContent {
+  userDisabled: boolean;
+  notification: TelegramNotificationContent | null;
+}
+
 /** How a claimed message ended. `reason` is the skip reason or the error, depending on the status. */
 export interface TelegramDeliveryEnd {
   status: TelegramSettledStatus;
@@ -111,6 +135,8 @@ export interface ITelegramDeliveryRepository {
   /** One row per notification; a repeat is ignored. */
   queueNotifications(rows: ReadonlyArray<NewTelegramNotification>): Promise<void>;
   claimDue(now: Date, limit: number, kinds: ReadonlyArray<TelegramDeliveryKind>): Promise<TelegramDeliveryRow[]>;
+  /** The user's state and the notification of a row; `notification` is null for a `DIGEST` row. */
+  content(row: TelegramDeliveryRow): Promise<TelegramDeliveryContent>;
   settle(id: string, end: TelegramDeliveryEnd, now: Date): Promise<void>;
   retryAt(id: string, dueAt: Date, error: string): Promise<void>;
 }

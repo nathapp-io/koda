@@ -1,0 +1,453 @@
+import type { EmailAvailability } from '../email/email-availability';
+import type { NotificationPreferencesService } from '../notifications/notification-preferences.service';
+import type { TelegramDeliveryService } from './telegram-delivery.service';
+import type { TelegramConnections } from './telegram-connections';
+import type {
+  TelegramDeliveryContent,
+  TelegramDeliveryEnd,
+  TelegramDeliveryKind,
+  TelegramDeliveryRow,
+  TelegramLinkRecord,
+  TelegramNotificationContent,
+} from './domain/telegram.domain';
+import { TelegramClient, TelegramError, type TelegramFailure } from './telegram-client';
+import { TelegramDispatcher } from './telegram-dispatcher';
+
+const T0 = new Date('2027-03-01T10:00:00Z');
+const WEB = 'https://koda.test';
+const CHAT_ID = '4242';
+
+const row = (over: Partial<TelegramDeliveryRow> = {}): TelegramDeliveryRow => ({
+  id: 'd1',
+  userId: 'u1',
+  kind: 'NOTIFICATION',
+  notificationId: 'n1',
+  periodStart: null,
+  periodEnd: null,
+  status: 'SENDING',
+  skipReason: null,
+  attempts: 1,
+  dueAt: new Date(T0.getTime() - 1000),
+  lockedUntil: null,
+  lastError: null,
+  sentAt: null,
+  createdAt: new Date(T0.getTime() - 2000),
+  ...over,
+});
+
+const note = (over: Partial<TelegramNotificationContent> = {}): TelegramNotificationContent => ({
+  category: 'FLEET_NEEDS_YOU',
+  title: 'Needs you',
+  body: 'Approve the pause',
+  link: '/notifications',
+  readAt: null,
+  ...over,
+});
+
+const linkRecord = (over: Partial<TelegramLinkRecord> = {}): TelegramLinkRecord => ({
+  userId: 'u1',
+  chatId: CHAT_ID,
+  chatName: '@ann',
+  linkedAt: new Date(T0.getTime() - 60_000),
+  blockedAt: null,
+  minimalText: false,
+  digestEnabled: true,
+  digestTime: '08:00',
+  timezone: 'Asia/Singapore',
+  digestNextAt: null,
+  digestLastAt: null,
+  ...over,
+});
+
+const telegramError = (failure: TelegramFailure): TelegramError => new TelegramError(failure, 'sendMessage');
+
+interface SetupOptions {
+  configured?: boolean;
+  sweepEnabled?: boolean;
+}
+
+function setup(options: SetupOptions = {}) {
+  const deliveries = {
+    claimDue: vi.fn(async (
+      _now: Date,
+      _limit: number,
+      _kinds: readonly TelegramDeliveryKind[],
+    ): Promise<TelegramDeliveryRow[]> => []),
+    content: vi.fn(async (_row: TelegramDeliveryRow): Promise<TelegramDeliveryContent> => ({
+      userDisabled: false,
+      notification: note(),
+    })),
+    settle: vi.fn(async (_id: string, _end: TelegramDeliveryEnd, _now: Date): Promise<void> => undefined),
+    retryAt: vi.fn(async (_id: string, _dueAt: Date, _error: string): Promise<void> => undefined),
+  };
+  const connections = {
+    find: vi.fn(async (_userId: string): Promise<TelegramLinkRecord | null> => linkRecord()),
+    block: vi.fn(async (_userId: string, _chatId: string, _now: Date): Promise<boolean> => true),
+  };
+  const preferences = {
+    telegramAllowedUserIds: vi.fn(async (userIds: readonly string[]) => new Set(userIds)),
+  };
+  const client = {
+    configured: options.configured ?? true,
+    sendMessage: vi.fn(async (_chatId: string, _text: string): Promise<void> => undefined),
+  };
+  const email = { webUrl: vi.fn((path: string) => `${WEB}${path}`) };
+
+  const dispatcher = new TelegramDispatcher(
+    deliveries as unknown as TelegramDeliveryService,
+    connections as unknown as TelegramConnections,
+    preferences as unknown as NotificationPreferencesService,
+    client as unknown as TelegramClient,
+    email as unknown as EmailAvailability,
+    { sweepEnabled: options.sweepEnabled ?? false },
+  );
+  return { dispatcher, deliveries, connections, preferences, client, email };
+}
+
+/** A dispatcher whose next tick claims `rows` and whose every collaborator answers happily. */
+function setupWith(rows: TelegramDeliveryRow[], options: SetupOptions = {}) {
+  const context = setup(options);
+  context.deliveries.claimDue.mockResolvedValue(rows);
+  return context;
+}
+
+/** The text of the one message sent so far; empty when nothing was sent. */
+function sentText(client: { sendMessage: { mock: { calls: Array<[string, string]> } } }): string {
+  return client.sendMessage.mock.calls[0]?.[1] ?? '';
+}
+
+describe('TelegramDispatcher (operator-telegram US-007)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('AC-3: a notification without a body is sent as two lines', async () => {
+    const { dispatcher, deliveries, client } = setupWith([row()]);
+    deliveries.content.mockResolvedValue({ userDisabled: false, notification: note({ body: null }) });
+
+    await dispatcher.tick(T0);
+
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+    expect(client.sendMessage).toHaveBeenCalledWith(CHAT_ID, `Needs you\n${WEB}/notifications`);
+    expect(sentText(client)).toBe(`Needs you\n${WEB}/notifications`);
+    expect(sentText(client).split('\n')).toHaveLength(2);
+  });
+
+  it('US-007: a notification with a body is sent as title, body and the absolute link on three lines', async () => {
+    const { dispatcher, client } = setupWith([row()]);
+
+    await dispatcher.tick(T0);
+
+    expect(sentText(client)).toBe(`Needs you\nApprove the pause\n${WEB}/notifications`);
+    expect(sentText(client).split('\n')).toHaveLength(3);
+  });
+
+  it('AC-4: minimal text is the fixed first line and the notifications address, and holds no title', async () => {
+    const { dispatcher, connections, client } = setupWith([row()]);
+    connections.find.mockResolvedValue(linkRecord({ minimalText: true }));
+
+    await dispatcher.tick(T0);
+
+    expect(sentText(client)).toBe(`koda needs you: 1 notification\n${WEB}/notifications`);
+    expect(sentText(client)).not.toContain('Needs you');
+  });
+
+  it('AC-5: a row of a read notification is SKIPPED with the reason READ', async () => {
+    const { dispatcher, deliveries, client } = setupWith([row()]);
+    deliveries.content.mockResolvedValue({
+      userDisabled: false,
+      notification: note({ readAt: new Date(T0.getTime() - 1000) }),
+    });
+
+    await dispatcher.tick(T0);
+
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'READ' }, T0);
+  });
+
+  it('AC-6: a row of a disabled user whose notification was read is SKIPPED with the reason USER_DISABLED', async () => {
+    const { dispatcher, deliveries, client } = setupWith([row()]);
+    deliveries.content.mockResolvedValue({
+      userDisabled: true,
+      notification: note({ readAt: new Date(T0.getTime() - 1000) }),
+    });
+
+    await dispatcher.tick(T0);
+
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'USER_DISABLED' }, T0);
+  });
+
+  it('AC-7: a row of a user whose link was blocked is SKIPPED with the reason NOT_CONNECTED', async () => {
+    const { dispatcher, deliveries, connections, client } = setupWith([row()]);
+    connections.find.mockResolvedValue(linkRecord({ blockedAt: new Date(T0.getTime() - 1000) }));
+
+    await dispatcher.tick(T0);
+
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'NOT_CONNECTED' }, T0);
+  });
+
+  it('US-007: a row of a user without a link is SKIPPED with the reason NOT_CONNECTED', async () => {
+    const { dispatcher, deliveries, connections, client } = setupWith([row()]);
+    connections.find.mockResolvedValue(null);
+
+    await dispatcher.tick(T0);
+
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'NOT_CONNECTED' }, T0);
+  });
+
+  it('AC-8: a row whose category was switched off for Telegram since is SKIPPED with the reason CATEGORY_OFF', async () => {
+    const { dispatcher, deliveries, preferences, client } = setupWith([row()]);
+    preferences.telegramAllowedUserIds.mockResolvedValue(new Set<string>());
+
+    await dispatcher.tick(T0);
+
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(preferences.telegramAllowedUserIds).toHaveBeenCalledWith(['u1'], 'FLEET_NEEDS_YOU');
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'CATEGORY_OFF' }, T0);
+  });
+
+  it('US-007: a sent row is settled as SENT', async () => {
+    const { dispatcher, deliveries } = setupWith([row()]);
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SENT' }, T0);
+  });
+
+  it('AC-9: the failure refused settles the row as FAILED and blocks the link for that chat', async () => {
+    const { dispatcher, deliveries, connections, client } = setupWith([row()]);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'refused' }));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.settle).toHaveBeenCalledWith(
+      'd1',
+      { status: 'FAILED', reason: 'telegram sendMessage: refused' },
+      T0,
+    );
+    expect(connections.block).toHaveBeenCalledWith('u1', CHAT_ID, T0);
+  });
+
+  it('US-007: the failure rejected settles the row as FAILED without a block', async () => {
+    const { dispatcher, deliveries, connections, client } = setupWith([row()]);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'rejected' }));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.settle).toHaveBeenCalledWith(
+      'd1',
+      { status: 'FAILED', reason: 'telegram sendMessage: rejected' },
+      T0,
+    );
+    expect(connections.block).not.toHaveBeenCalled();
+  });
+
+  it('AC-10: the failure rate_limited with 7 seconds retries both claimed rows 7 seconds after now and sends once', async () => {
+    const rows = [row({ id: 'd1' }), row({ id: 'd2', userId: 'u2', notificationId: 'n2' })];
+    const { dispatcher, deliveries, client } = setupWith(rows);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'rate_limited', retryAfterSec: 7 }));
+
+    await dispatcher.tick(T0);
+
+    const dueAt = new Date(T0.getTime() + 7000);
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+    expect(deliveries.retryAt).toHaveBeenCalledTimes(2);
+    expect(deliveries.retryAt).toHaveBeenCalledWith('d1', dueAt, 'telegram sendMessage: rate_limited');
+    expect(deliveries.retryAt).toHaveBeenCalledWith('d2', dueAt, 'rate_limited');
+    expect(deliveries.settle).not.toHaveBeenCalled();
+  });
+
+  it('AC-11: the failure unavailable on the first attempt retries the row 2 minutes after now', async () => {
+    const { dispatcher, deliveries, client } = setupWith([row({ attempts: 1 })]);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'unavailable' }));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.retryAt).toHaveBeenCalledWith(
+      'd1',
+      new Date(T0.getTime() + 2 * 60_000),
+      'telegram sendMessage: unavailable',
+    );
+    expect(deliveries.settle).not.toHaveBeenCalled();
+  });
+
+  it('US-007: the failure unavailable on the second attempt retries the row 4 minutes after now', async () => {
+    const { dispatcher, deliveries, client } = setupWith([row({ attempts: 2 })]);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'unavailable' }));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.retryAt).toHaveBeenCalledWith(
+      'd1',
+      new Date(T0.getTime() + 4 * 60_000),
+      'telegram sendMessage: unavailable',
+    );
+  });
+
+  it('AC-12: the failure unavailable on the fifth attempt settles the row as FAILED', async () => {
+    const { dispatcher, deliveries, client } = setupWith([row({ attempts: 5 })]);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'unavailable' }));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.retryAt).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith(
+      'd1',
+      { status: 'FAILED', reason: 'telegram sendMessage: unavailable' },
+      T0,
+    );
+  });
+
+  it('US-007: a rate_limited row on its fifth attempt is FAILED and the tick still ends', async () => {
+    const rows = [row({ id: 'd1', attempts: 5 }), row({ id: 'd2', attempts: 1 })];
+    const { dispatcher, deliveries, client } = setupWith(rows);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'rate_limited', retryAfterSec: 7 }));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.settle).toHaveBeenCalledWith(
+      'd1',
+      { status: 'FAILED', reason: 'telegram sendMessage: rate_limited' },
+      T0,
+    );
+    expect(deliveries.retryAt).toHaveBeenCalledWith('d2', new Date(T0.getTime() + 7000), 'rate_limited');
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('US-007: an error that is not a TelegramError is retried like unavailable', async () => {
+    const { dispatcher, deliveries, client } = setupWith([row({ attempts: 1 })]);
+    client.sendMessage.mockRejectedValue(new Error('socket hang up'));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.retryAt).toHaveBeenCalledWith('d1', new Date(T0.getTime() + 2 * 60_000), 'socket hang up');
+  });
+
+  it('AC-13: when the notification of the first row cannot be read the second row is still sent', async () => {
+    const rows = [row({ id: 'd1', notificationId: 'n1' }), row({ id: 'd2', notificationId: 'n2' })];
+    const { dispatcher, deliveries, client } = setupWith(rows);
+    deliveries.content.mockImplementation(async (claimed: TelegramDeliveryRow) => {
+      if (claimed.notificationId === 'n1') throw new Error('notification read failed');
+      return { userDisabled: false, notification: note({ title: 'Second' }) };
+    });
+
+    await dispatcher.tick(T0);
+
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+    expect(sentText(client)).toContain('Second');
+    expect(deliveries.settle).toHaveBeenCalledWith('d2', { status: 'SENT' }, T0);
+    expect(deliveries.retryAt).toHaveBeenCalledWith(
+      'd1',
+      new Date(T0.getTime() + 2 * 60_000),
+      'notification read failed',
+    );
+  });
+
+  it('US-007: a row whose text cannot be built is FAILED on its fifth attempt', async () => {
+    const { dispatcher, deliveries, client } = setupWith([row({ attempts: 5 })]);
+    deliveries.content.mockRejectedValue(new Error('notification read failed'));
+
+    await dispatcher.tick(T0);
+
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith(
+      'd1',
+      { status: 'FAILED', reason: 'notification read failed' },
+      T0,
+    );
+  });
+
+  it('AC-14: when settle rejects for the first row the second row is still sent', async () => {
+    const rows = [row({ id: 'd1' }), row({ id: 'd2', notificationId: 'n2' })];
+    const { dispatcher, deliveries, client } = setupWith(rows);
+    deliveries.settle.mockImplementation(async (id: string) => {
+      if (id === 'd1') throw new Error('settle failed');
+    });
+
+    await dispatcher.tick(T0);
+
+    expect(client.sendMessage).toHaveBeenCalledTimes(2);
+    expect(deliveries.settle).toHaveBeenCalledWith('d2', { status: 'SENT' }, T0);
+  });
+
+  it('US-007: a block that rejects is logged and the row is still settled as FAILED', async () => {
+    const { dispatcher, deliveries, connections, client } = setupWith([row()]);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'refused' }));
+    connections.block.mockRejectedValue(new Error('link write failed'));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.settle).toHaveBeenCalledWith(
+      'd1',
+      { status: 'FAILED', reason: 'telegram sendMessage: refused' },
+      T0,
+    );
+  });
+
+  it('US-007: tick claims at most 20 NOTIFICATION rows at the given time', async () => {
+    const { dispatcher, deliveries } = setup();
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.claimDue).toHaveBeenCalledWith(T0, 20, ['NOTIFICATION']);
+  });
+
+  it('AC-15: onModuleInit with a token and sweepEnabled claims after 5 seconds and not again while the tick waits on sendMessage', async () => {
+    vi.useFakeTimers();
+    const { dispatcher, deliveries, client } = setupWith([row()], { configured: true, sweepEnabled: true });
+    // The first send never answers, so the tick is still in flight when the next interval fires.
+    client.sendMessage.mockImplementation(() => new Promise<void>(() => undefined));
+
+    dispatcher.onModuleInit();
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(deliveries.claimDue).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(deliveries.claimDue).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(deliveries.claimDue).toHaveBeenCalledTimes(1);
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+
+    dispatcher.onModuleDestroy();
+  });
+
+  it('AC-15: without a token the interval never claims a row', async () => {
+    vi.useFakeTimers();
+    const { dispatcher, deliveries } = setup({ configured: false, sweepEnabled: true });
+
+    dispatcher.onModuleInit();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(deliveries.claimDue).not.toHaveBeenCalled();
+    dispatcher.onModuleDestroy();
+  });
+
+  it('US-007: with sweepEnabled false the interval never claims a row', async () => {
+    vi.useFakeTimers();
+    const { dispatcher, deliveries } = setup({ configured: true, sweepEnabled: false });
+
+    dispatcher.onModuleInit();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(deliveries.claimDue).not.toHaveBeenCalled();
+    dispatcher.onModuleDestroy();
+  });
+
+  it('US-007: a scheduled tick that fails to claim is logged and the next interval tries again', async () => {
+    vi.useFakeTimers();
+    const { dispatcher, deliveries } = setup({ configured: true, sweepEnabled: true });
+    deliveries.claimDue.mockRejectedValueOnce(new Error('store down'));
+
+    dispatcher.onModuleInit();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(deliveries.claimDue).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(deliveries.claimDue).toHaveBeenCalledTimes(2);
+    dispatcher.onModuleDestroy();
+  });
+});

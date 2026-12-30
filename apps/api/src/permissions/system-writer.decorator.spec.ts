@@ -61,6 +61,7 @@ import { PrCommandService } from '../fleet/reviews/pr-command.service';
 import { OperatorTicker } from '../fleet/operator/operator.ticker';
 import { OperatorRetentionProcessor } from '../fleet/operator/operator-retention.processor';
 import { TelegramLinkPoller } from '../telegram/telegram-link.poller';
+import { TelegramDispatcher } from '../telegram/telegram-dispatcher';
 
 const writers = new Map<Function, string>([
   [EmailDispatcher, 'system.email.dispatch'],
@@ -140,6 +141,8 @@ const writers = new Map<Function, string>([
   [OperatorRetentionProcessor, 'system.operator.retention'],
   // operator-telegram US-004: the poller that takes a connect code sent to the bot.
   [TelegramLinkPoller, 'system.telegram.link'],
+  // operator-telegram US-007: the dispatcher of queued Telegram messages.
+  [TelegramDispatcher, 'system.telegram.dispatch'],
 ]);
 
 const reflector = new Reflector();
@@ -164,7 +167,7 @@ describe('@SystemWriter', () => {
   it('AC-4: reads the complete class-to-key declaration map', () => {
     const actual = new Map([...writers].map(([writer]) => [writer.name, reflector.get<string>(SYSTEM_WRITER_METADATA, writer)]));
     const expected = new Map([...writers].map(([writer, key]) => [writer.name, key]));
-    expect(writers).toHaveLength(60);
+    expect(writers).toHaveLength(61);
     expect(actual).toEqual(expected);
   });
 

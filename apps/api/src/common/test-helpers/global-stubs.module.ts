@@ -114,12 +114,15 @@ export const mockNotifyService = {
 /** operator-telegram US-005: `TelegramConnections` is provided by the global `TelegramCoreModule`; nobody is connected here. */
 export const mockTelegramConnections = {
   connectedUserIds: vi.fn(async (_userIds: readonly string[]) => new Set<string>()),
+  find: vi.fn(async () => null),
+  block: vi.fn(async () => false),
 } as unknown as TelegramConnections;
 
 /** operator-telegram US-006: `TelegramDeliveryService` is provided by the global `TelegramCoreModule`; nothing is queued here. */
 export const mockTelegramDeliveryService = {
   queueNotifications: vi.fn(async () => undefined),
   claimDue: vi.fn(async () => []),
+  content: vi.fn(async () => ({ userDisabled: false, notification: null })),
   settle: vi.fn(async () => undefined),
   retryAt: vi.fn(async () => undefined),
 } as unknown as TelegramDeliveryService;

@@ -3,6 +3,7 @@ import {
   ITelegramDeliveryRepository,
   NewTelegramNotification,
   TELEGRAM_DELIVERY_REPOSITORY,
+  TelegramDeliveryContent,
   TelegramDeliveryEnd,
   TelegramDeliveryKind,
   TelegramDeliveryRow,
@@ -35,6 +36,11 @@ export class TelegramDeliveryService {
     kinds: ReadonlyArray<TelegramDeliveryKind>,
   ): Promise<TelegramDeliveryRow[]> {
     return this.deliveries.claimDue(now, limit, kinds);
+  }
+
+  /** operator-telegram US-007: what the dispatcher reads of a row before it builds the message. */
+  content(row: TelegramDeliveryRow): Promise<TelegramDeliveryContent> {
+    return this.deliveries.content(row);
   }
 
   settle(id: string, end: TelegramDeliveryEnd, now: Date): Promise<void> {

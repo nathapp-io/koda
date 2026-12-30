@@ -71,6 +71,7 @@ const EXPECTED_UNAUDITED_SURFACES = [
   'system:outbox',
   'writer:PrismaOutboxStore',
   'writer:EmailDispatcher',
+  'writer:TelegramDispatcher',
   'system:knowledge',
   'system:unknown',
 ] as const;
@@ -173,7 +174,7 @@ describe('audit coverage bookkeeping', () => {
     expect(reasons['auth.two-factor-verify']?.trim()).toBeTruthy();
   });
 
-  it('AC-11: contains exactly the seven unaudited surfaces', () => {
+  it('AC-11: contains exactly the eight unaudited surfaces', () => {
     expect([...UNAUDITED_SURFACES.keys()].sort()).toEqual([...EXPECTED_UNAUDITED_SURFACES].sort());
   });
 

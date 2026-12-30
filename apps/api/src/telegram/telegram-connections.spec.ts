@@ -6,6 +6,8 @@ function setup(options: { configured?: boolean; connected?: readonly string[] } 
   const links = {
     connectedUserIds: vi.fn(async (userIds: readonly string[]) =>
       new Set((options.connected ?? []).filter((id) => userIds.includes(id)))),
+    find: vi.fn(async () => null),
+    block: vi.fn(async () => true),
   };
   const client = { configured: options.configured ?? true };
   const connections = new TelegramConnections(
@@ -32,5 +34,16 @@ describe('TelegramConnections (operator-telegram US-005)', () => {
 
     expect([...connected]).toEqual(['u1']);
     expect(links.connectedUserIds).toHaveBeenCalledWith(['u1', 'u2']);
+  });
+
+  it('US-007: find and block pass through to the link repository', async () => {
+    const { connections, links } = setup();
+    const T0 = new Date('2027-03-01T10:00:00Z');
+
+    await connections.find('u1');
+    await connections.block('u1', '42', T0);
+
+    expect(links.find).toHaveBeenCalledWith('u1');
+    expect(links.block).toHaveBeenCalledWith('u1', '42', T0);
   });
 });

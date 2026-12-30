@@ -8,6 +8,7 @@ function setup(options: { configured?: boolean } = {}) {
   const deliveries = {
     queueNotifications: vi.fn(async () => undefined),
     claimDue: vi.fn(async () => []),
+    content: vi.fn(async () => ({ userDisabled: false, notification: null })),
     settle: vi.fn(async () => undefined),
     retryAt: vi.fn(async () => undefined),
   };
@@ -56,5 +57,16 @@ describe('TelegramDeliveryService (operator-telegram US-006)', () => {
     expect(deliveries.claimDue).toHaveBeenCalledWith(T0, 20, ['NOTIFICATION']);
     expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SENT' }, T0);
     expect(deliveries.retryAt).toHaveBeenCalledWith('d1', T0, 'unavailable');
+  });
+
+  it('US-007: passes content(row) on to the repository and answers what it read', async () => {
+    const { service, deliveries } = setup();
+    const row = { id: 'd1' } as never;
+    const content = { userDisabled: true, notification: null };
+    deliveries.content.mockResolvedValueOnce(content);
+
+    await expect(service.content(row)).resolves.toBe(content);
+
+    expect(deliveries.content).toHaveBeenCalledWith(row);
   });
 });

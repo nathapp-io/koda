@@ -566,4 +566,53 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
     expect(await db.telegramDelivery.count({ where: { status: 'SENDING' } })).toBe(0);
     await expect(deliveries.queueNotifications([])).resolves.toBeUndefined();
   });
+
+  it('content answers the notification of a NOTIFICATION row and that its user may be told', async () => {
+    const notificationId = await queueOne(T0);
+    const [claimed] = await deliveries.claimDue(T0, 20, ['NOTIFICATION']);
+    if (claimed === undefined) throw new Error('no row was claimed');
+
+    expect(claimed.notificationId).toBe(notificationId);
+    expect(await deliveries.content(claimed)).toEqual({
+      userDisabled: false,
+      notification: {
+        category: 'ASSIGNED',
+        title: 'ticket assigned',
+        body: null,
+        link: '/tickets/1',
+        readAt: null,
+      },
+    });
+  });
+
+  it('content answers userDisabled for a disabled user and for a missing one', async () => {
+    const userId = await makeUser();
+    const notificationId = await makeNotification(userId);
+    await deliveries.queueNotifications([{ notificationId, userId, dueAt: T0 }]);
+    const [claimed] = await deliveries.claimDue(T0, 20, ['NOTIFICATION']);
+    if (claimed === undefined) throw new Error('no row was claimed');
+
+    await db.user.update({ where: { id: userId }, data: { disabled: true } });
+    expect(await deliveries.content(claimed)).toEqual(
+      expect.objectContaining({
+        userDisabled: true,
+        notification: expect.objectContaining({ title: 'ticket assigned' }),
+      }),
+    );
+
+    await db.user.delete({ where: { id: userId } });
+    expect(await deliveries.content(claimed)).toEqual({ userDisabled: true, notification: null });
+  });
+
+  it('content answers a null notification for a DIGEST row', async () => {
+    const userId = await makeUser();
+    await db.telegramDelivery.create({
+      data: { userId, kind: 'DIGEST', dueAt: T0, periodStart: min(-1440), periodEnd: T0 },
+    });
+
+    const [digest] = await deliveries.claimDue(T0, 20, ['DIGEST']);
+    if (digest === undefined) throw new Error('no digest row was claimed');
+
+    expect(await deliveries.content(digest)).toEqual({ userDisabled: false, notification: null });
+  });
 });

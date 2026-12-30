@@ -254,6 +254,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'notification.telegram.update': 'any',
   // operator-telegram US-004: the poller that takes a connect code sent to the bot.
   'system.telegram.link': 'any',
+  // operator-telegram US-007: the dispatcher of queued Telegram messages.
+  'system.telegram.dispatch': 'any',
 };
 const NEW_KEY_LIST = Object.keys(NEW_KEY_SCOPES);
 

@@ -6,10 +6,12 @@ import {
   NewTelegramNotification,
   TELEGRAM_LAST_ERROR_MAX,
   TELEGRAM_LOCK_MS,
+  TelegramDeliveryContent,
   TelegramDeliveryEnd,
   TelegramDeliveryKind,
   TelegramDeliveryRow,
 } from './domain/telegram.domain';
+import type { NotificationCategory } from '../notifications/notification.types';
 
 /**
  * operator-telegram US-002: module-private persistence for `TelegramDelivery`.
@@ -68,6 +70,36 @@ export class PrismaTelegramDeliveryRepository implements ITelegramDeliveryReposi
       RETURNING d.*`);
     // RETURNING order is unspecified.
     return [...rows].sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime()).map((row) => this.toRow(row));
+  }
+
+  /**
+   * operator-telegram US-007: what the dispatcher needs of a row — whether its user may be told
+   * anything, and the notification a `NOTIFICATION` row is for. A missing user counts as disabled, so
+   * the dispatcher skips the row instead of sending it; a `DIGEST` row has no notification.
+   */
+  async content(row: TelegramDeliveryRow): Promise<TelegramDeliveryContent> {
+    const [user, notification] = await Promise.all([
+      this.prisma.client.user.findUnique({ where: { id: row.userId }, select: { disabled: true } }),
+      row.kind === 'NOTIFICATION' && row.notificationId !== null
+        ? this.prisma.client.notification.findUnique({
+          where: { id: row.notificationId },
+          select: { category: true, title: true, body: true, link: true, readAt: true },
+        })
+        : Promise.resolve(null),
+    ]);
+
+    return {
+      userDisabled: user === null || user.disabled,
+      notification: notification === null
+        ? null
+        : {
+          category: notification.category as NotificationCategory,
+          title: notification.title,
+          body: notification.body,
+          link: notification.link,
+          readAt: notification.readAt,
+        },
+    };
   }
 
   /** How a claimed message ended: sent, refused, or failed with the reason it gives. */

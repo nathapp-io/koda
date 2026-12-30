@@ -70,6 +70,14 @@ import { FleetNotificationReader } from './fleet/fleet-notification.reader';
     FleetHealthDetector,
     FleetHealthAlertSubscriber,
   ],
-  exports: [NotificationWriter, NotificationEligibility, EmailDispatcher, EmailContentBuilder],
+  // `NotificationPreferencesService` is exported for the Telegram dispatcher (operator-telegram US-007),
+  // which decides a row's CATEGORY_OFF with the same switch the writer queued it by.
+  exports: [
+    NotificationWriter,
+    NotificationEligibility,
+    EmailDispatcher,
+    EmailContentBuilder,
+    NotificationPreferencesService,
+  ],
 })
 export class NotificationsModule {}
