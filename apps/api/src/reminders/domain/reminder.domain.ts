@@ -38,6 +38,11 @@ export interface ReminderRecord {
   updatedAt: Date;
 }
 
+/** What a share-locked read of a reminder answers: its `dueAt`, still holding the lock of the transaction. */
+export interface ReminderDueAt {
+  dueAt: Date | null;
+}
+
 /** What `create` needs; the row's id and timestamps are the database's. */
 export interface NewReminder {
   userId: string;
@@ -66,6 +71,18 @@ export interface IReminderRepository {
   countOpen(userId: string): Promise<number>;
   /** One reminder of this user; null when it is gone or belongs to someone else. */
   find(userId: string, id: string): Promise<ReminderRecord | null>;
+  /** One reminder by id, whoever owns it: the system's read for the ticker's notification (US-008). */
+  findById(id: string): Promise<ReminderRecord | null>;
+  /**
+   * The reminders the ticker has to make due: `nextAt` is not after `now`, the oldest first, at most
+   * `limit` of them (US-008).
+   */
+  dueBefore(now: Date, limit: number): Promise<ReminderRecord[]>;
+  /**
+   * Reads the reminder's `dueAt` under `SELECT … FOR SHARE`, so the row cannot move while the caller
+   * resolves its notification; null when the row is gone. Call inside `txManager.run` (US-008).
+   */
+  shareLockedDueAt(id: string): Promise<ReminderDueAt | null>;
   /** Serializes create/reopen quota checks for this user. Call inside the write transaction. */
   lockUser(userId: string): Promise<void>;
   /** Reads the owned row under SELECT FOR UPDATE in the caller's transaction. */

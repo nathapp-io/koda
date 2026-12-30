@@ -59,6 +59,8 @@ import { ThreadWaitingListener } from '../fleet/threads/thread-waiting.listener'
 import { ThreadWaitingSweeper } from '../fleet/threads/thread-waiting.sweeper';
 import { PrCommandService } from '../fleet/reviews/pr-command.service';
 import { OperatorTicker } from '../fleet/operator/operator.ticker';
+import { ReminderTicker } from '../reminders/reminder.ticker';
+import { ReminderDueSubscriber } from '../reminders/reminder-due.subscriber';
 import { OperatorRetentionProcessor } from '../fleet/operator/operator-retention.processor';
 import { TelegramLinkPoller } from '../telegram/telegram-link.poller';
 import { TelegramDispatcher } from '../telegram/telegram-dispatcher';
@@ -143,6 +145,9 @@ const writers = new Map<Function, string>([
   [TelegramLinkPoller, 'system.telegram.link'],
   // operator-telegram US-007: the dispatcher of queued Telegram messages.
   [TelegramDispatcher, 'system.telegram.dispatch'],
+  // operator-heartbeats-reminders US-008: the reminder ticker and the notification of a due reminder.
+  [ReminderTicker, 'system.reminder.due'],
+  [ReminderDueSubscriber, 'system.reminder.notify'],
 ]);
 
 const reflector = new Reflector();
@@ -167,7 +172,7 @@ describe('@SystemWriter', () => {
   it('AC-4: reads the complete class-to-key declaration map', () => {
     const actual = new Map([...writers].map(([writer]) => [writer.name, reflector.get<string>(SYSTEM_WRITER_METADATA, writer)]));
     const expected = new Map([...writers].map(([writer, key]) => [writer.name, key]));
-    expect(writers).toHaveLength(61);
+    expect(writers).toHaveLength(63);
     expect(actual).toEqual(expected);
   });
 

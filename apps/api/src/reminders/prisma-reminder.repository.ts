@@ -7,6 +7,7 @@ import type { Prisma, PrismaClient } from '../generated/prisma/client';
 import type {
   IReminderRepository,
   NewReminder,
+  ReminderDueAt,
   ReminderPatch,
   ReminderRecord,
   ReminderState,
@@ -97,6 +98,29 @@ export class PrismaReminderRepository implements IReminderRepository {
   async find(userId: string, id: string): Promise<ReminderRecord | null> {
     const row = await this.db.reminder.findFirst({ where: { id, userId }, select: REMINDER_COLUMNS });
     return row === null ? null : toRecord(row);
+  }
+
+  async findById(id: string): Promise<ReminderRecord | null> {
+    const row = await this.db.reminder.findUnique({ where: { id }, select: REMINDER_COLUMNS });
+    return row === null ? null : toRecord(row);
+  }
+
+  async dueBefore(now: Date, limit: number): Promise<ReminderRecord[]> {
+    const rows = await this.db.reminder.findMany({
+      // `nextAt <= now` leaves out a reminder with no next occurrence, which is never due.
+      where: { nextAt: { lte: now } },
+      orderBy: OPEN_ORDER,
+      take: limit,
+      select: REMINDER_COLUMNS,
+    });
+    return rows.map(toRecord);
+  }
+
+  async shareLockedDueAt(id: string): Promise<ReminderDueAt | null> {
+    const rows = await this.db.$queryRaw<Array<{ dueAt: Date | null }>>`
+      SELECT "dueAt" FROM "Reminder" WHERE "id" = ${id} FOR SHARE
+    `;
+    return rows.length === 0 ? null : { dueAt: rows[0].dueAt };
   }
 
   async lockUser(userId: string): Promise<void> {

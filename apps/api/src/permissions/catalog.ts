@@ -316,6 +316,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'fleet.heartbeat.update': 'global',
   'fleet.heartbeat.token.rotate': 'global',
   'fleet.heartbeat.delete': 'global',
+  // operator-heartbeats-reminders US-008: the reminder ticker that makes the due reminders due, and the
+  // outbox subscriber that turns each into its owner's notification. Actor id `reminder` for both.
+  'system.reminder.due': 'any',
+  'system.reminder.notify': 'any',
 };
 
 const NEW_KEYS: readonly string[] = Object.keys(NEW_KEY_SCOPES);

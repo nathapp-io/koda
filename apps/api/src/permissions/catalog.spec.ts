@@ -270,6 +270,9 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.heartbeat.update': 'global',
   'fleet.heartbeat.token.rotate': 'global',
   'fleet.heartbeat.delete': 'global',
+  // operator-heartbeats-reminders US-008: the reminder ticker and the reminder-due subscriber.
+  'system.reminder.due': 'any',
+  'system.reminder.notify': 'any',
 };
 const NEW_KEY_LIST = Object.keys(NEW_KEY_SCOPES);
 

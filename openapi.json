@@ -27075,7 +27075,8 @@
               "MENTIONED",
               "WATCHED_ACTIVITY",
               "FLEET_NEEDS_YOU",
-              "FLEET_HEALTH"
+              "FLEET_HEALTH",
+              "REMINDERS"
             ],
             "type": "string"
           },
@@ -27195,7 +27196,8 @@
               "MENTIONED",
               "WATCHED_ACTIVITY",
               "FLEET_NEEDS_YOU",
-              "FLEET_HEALTH"
+              "FLEET_HEALTH",
+              "REMINDERS"
             ],
             "type": "string"
           },
@@ -27251,7 +27253,8 @@
               "MENTIONED",
               "WATCHED_ACTIVITY",
               "FLEET_NEEDS_YOU",
-              "FLEET_HEALTH"
+              "FLEET_HEALTH",
+              "REMINDERS"
             ],
             "type": "string"
           },

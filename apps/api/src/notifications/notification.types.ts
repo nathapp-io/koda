@@ -1,7 +1,9 @@
 import { NotificationChannel } from '@nathapp/nestjs-notify';
 
 /** Fleet S4a: the notification contract shared by the pipeline, producers and API (spec §1-§3). */
-export const NOTIFICATION_CATEGORIES = ['ASSIGNED', 'MENTIONED', 'WATCHED_ACTIVITY', 'FLEET_NEEDS_YOU', 'FLEET_HEALTH'] as const;
+export const NOTIFICATION_CATEGORIES = [
+  'ASSIGNED', 'MENTIONED', 'WATCHED_ACTIVITY', 'FLEET_NEEDS_YOU', 'FLEET_HEALTH', 'REMINDERS',
+] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
 /** S4b D524: nestjs-notify's lowercase channel values. operator-telegram US-005: koda's own `telegram`. */
@@ -18,6 +20,8 @@ export const EMAIL_CATEGORY_DEFAULTS: Readonly<Record<NotificationCategory, bool
   FLEET_NEEDS_YOU: true,
   WATCHED_ACTIVITY: false,
   FLEET_HEALTH: false,
+  // operator-heartbeats-reminders US-008: a reminder the user set for themselves is on by default.
+  REMINDERS: true,
 };
 
 /**
@@ -30,6 +34,7 @@ export const TELEGRAM_CATEGORY_DEFAULTS: Readonly<Record<NotificationCategory, b
   FLEET_NEEDS_YOU: true,
   WATCHED_ACTIVITY: false,
   FLEET_HEALTH: true,
+  REMINDERS: true,
 };
 
 export const WATCH_REASONS = ['REPORTER', 'ASSIGNEE', 'COMMENTER', 'MENTIONED', 'MANUAL'] as const;
