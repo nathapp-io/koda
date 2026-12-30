@@ -15,7 +15,8 @@ const agent: KodaPrincipal = {
 const view: PreferencesView = {
   emailAvailable: true,
   emailEnabled: true,
-  items: [{ category: 'ASSIGNED', inApp: true, email: true }],
+  telegramConnected: false,
+  items: [{ category: 'ASSIGNED', inApp: true, email: true, telegram: false }],
 };
 
 function setup() {
@@ -86,7 +87,8 @@ describe('MeNotificationsController (S4a §3)', () => {
     expect(res.data).toEqual(expect.objectContaining({
       emailAvailable: true,
       emailEnabled: true,
-      items: [{ category: 'ASSIGNED', inApp: true, email: true }],
+      telegramConnected: false,
+      items: [{ category: 'ASSIGNED', inApp: true, email: true, telegram: false }],
     }));
   });
 

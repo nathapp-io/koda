@@ -1,10 +1,14 @@
-import { BODY_MAX, NOTIFICATION_CATEGORIES, TITLE_MAX, truncate, WATCH_REASONS } from './notification.types';
+import { BODY_MAX, NOTIFICATION_CATEGORIES, NOTIFICATION_CHANNELS, TITLE_MAX, truncate, WATCH_REASONS } from './notification.types';
 
 describe('notification types (S4a)', () => {
   it('pins the categories and watch reasons', () => {
     expect(NOTIFICATION_CATEGORIES).toEqual(['ASSIGNED', 'MENTIONED', 'WATCHED_ACTIVITY', 'FLEET_NEEDS_YOU', 'FLEET_HEALTH']);
     expect(WATCH_REASONS).toEqual(['REPORTER', 'ASSIGNEE', 'COMMENTER', 'MENTIONED', 'MANUAL']);
     expect([TITLE_MAX, BODY_MAX]).toEqual([200, 280]);
+  });
+
+  it('operator-telegram US-005: telegram joins the two nestjs-notify channels', () => {
+    expect(NOTIFICATION_CHANNELS).toEqual(['in_app', 'email', 'telegram']);
   });
 
   it('leaves short text alone and cuts long text to exactly max chars ending in an ellipsis', () => {

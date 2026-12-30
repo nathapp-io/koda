@@ -162,6 +162,24 @@ describeIntegration('notifications API (PG)', () => {
     expect(prefs.items).toContainEqual(expect.objectContaining({ category: 'ASSIGNED', inApp: true }));
   });
 
+  it('US-005 AC-4: a telegram switch of FLEET_HEALTH is answered by the next GET and leaves inApp and email as they were', async () => {
+    interface PrefItem { category: string; inApp: boolean; email: boolean; telegram: boolean }
+    const read = async () => data<{ telegramConnected: boolean; items: PrefItem[] }>(
+      await request(server).get('/api/me/notification-preferences').set(auth('watcher')).expect(200));
+    const before = (await read()).items.find((item) => item.category === 'FLEET_HEALTH');
+    expect(before).toEqual(expect.objectContaining({ inApp: true, email: false, telegram: true }));
+
+    await request(server).put('/api/me/notification-preferences').set(auth('watcher'))
+      .send({ items: [{ category: 'FLEET_HEALTH', telegram: false }] }).expect(200);
+
+    const after = (await read()).items.find((item) => item.category === 'FLEET_HEALTH');
+    expect(after).toEqual(expect.objectContaining({ inApp: before?.inApp, email: before?.email, telegram: false }));
+    expect(await prisma.notificationCategoryPreference.findMany({
+      where: { userId: ids.watcher, category: 'FLEET_HEALTH' },
+      select: { channel: true, enabled: true },
+    })).toEqual([{ channel: 'telegram', enabled: false }]);
+  });
+
   it('unwatch mutes activity but an assignment still notifies (D502)', async () => {
     const off = data<{ watching: boolean; count: number }>(
       await request(server).delete('/api/projects/notif/tickets/NTF-1/watch').set(auth('watcher')).expect(200));

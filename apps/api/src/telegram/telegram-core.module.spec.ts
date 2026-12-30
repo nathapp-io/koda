@@ -14,6 +14,7 @@ import {
 import { PrismaTelegramDeliveryRepository } from './prisma-telegram-delivery.repository';
 import { PrismaTelegramLinkRepository } from './prisma-telegram-link.repository';
 import { TelegramClient } from './telegram-client';
+import { TelegramConnections } from './telegram-connections';
 import { TelegramCoreModule } from './telegram-core.module';
 
 /** `TELEGRAM_CFG` as the global `ConfigBridgeModule` provides it in the running app: Telegram off. */
@@ -47,6 +48,15 @@ class TelegramConsumer {
 
 @Module({ providers: [TelegramConsumer], exports: [TelegramConsumer] })
 class TelegramConsumerModule {}
+
+/** US-005: the same for `TelegramConnections`, which the notification preferences inject. */
+@Injectable()
+class TelegramConnectionsConsumer {
+  constructor(readonly connections: TelegramConnections) {}
+}
+
+@Module({ providers: [TelegramConnectionsConsumer], exports: [TelegramConnectionsConsumer] })
+class TelegramConnectionsConsumerModule {}
 
 /** `AppModule`'s own imports, as its `@Module()` decorator recorded them (no application graph built). */
 function appModuleImports(): unknown[] {
@@ -122,6 +132,15 @@ describe('TelegramCoreModule stores (operator-telegram US-002 DI wiring, no data
 
     expect(moduleRef.get(TELEGRAM_LINK_REPOSITORY)).toBeInstanceOf(PrismaTelegramLinkRepository);
     expect(moduleRef.get(TELEGRAM_DELIVERY_REPOSITORY)).toBeInstanceOf(PrismaTelegramDeliveryRepository);
+  });
+
+  it('US-005: provides and exports TelegramConnections, the public read of who has a chat', async () => {
+    moduleRef = await Test.createTestingModule({
+      imports: [TelegramConfigStubModule, TelegramStoresStubModule, TelegramCoreModule, TelegramConnectionsConsumerModule],
+    }).compile();
+
+    expect(moduleRef.get(TelegramConnections)).toBeInstanceOf(TelegramConnections);
+    expect(moduleRef.get(TelegramConnectionsConsumer).connections).toBeInstanceOf(TelegramConnections);
   });
 
   it('exports no repository token: a store is reachable only inside the module that owns it', () => {

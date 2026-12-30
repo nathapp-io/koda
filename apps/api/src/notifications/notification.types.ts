@@ -4,9 +4,9 @@ import { NotificationChannel } from '@nathapp/nestjs-notify';
 export const NOTIFICATION_CATEGORIES = ['ASSIGNED', 'MENTIONED', 'WATCHED_ACTIVITY', 'FLEET_NEEDS_YOU', 'FLEET_HEALTH'] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
-/** S4b D524: nestjs-notify's lowercase channel values. */
-export type NotificationChannelValue = `${NotificationChannel.IN_APP}` | `${NotificationChannel.EMAIL}`;
-export const NOTIFICATION_CHANNELS: readonly NotificationChannelValue[] = [NotificationChannel.IN_APP, NotificationChannel.EMAIL];
+/** S4b D524: nestjs-notify's lowercase channel values. operator-telegram US-005: koda's own `telegram`. */
+export type NotificationChannelValue = `${NotificationChannel.IN_APP}` | `${NotificationChannel.EMAIL}` | 'telegram';
+export const NOTIFICATION_CHANNELS: readonly NotificationChannelValue[] = [NotificationChannel.IN_APP, NotificationChannel.EMAIL, 'telegram'];
 
 /**
  * S4b D517 (US-001): email default per category when a user has no `(category, 'email')` row. The in-app
@@ -18,6 +18,18 @@ export const EMAIL_CATEGORY_DEFAULTS: Readonly<Record<NotificationCategory, bool
   FLEET_NEEDS_YOU: true,
   WATCHED_ACTIVITY: false,
   FLEET_HEALTH: false,
+};
+
+/**
+ * operator-telegram US-005: telegram default per category when a user has no `(category, 'telegram')`
+ * row. A chat is for what needs a human, so the two fleet categories start on and the rest off.
+ */
+export const TELEGRAM_CATEGORY_DEFAULTS: Readonly<Record<NotificationCategory, boolean>> = {
+  ASSIGNED: false,
+  MENTIONED: false,
+  FLEET_NEEDS_YOU: true,
+  WATCHED_ACTIVITY: false,
+  FLEET_HEALTH: true,
 };
 
 export const WATCH_REASONS = ['REPORTER', 'ASSIGNEE', 'COMMENTER', 'MENTIONED', 'MANUAL'] as const;

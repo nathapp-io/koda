@@ -78,7 +78,7 @@ export class MeNotificationsController {
   @Get('notification-preferences')
   @UseGuards(RequiresGuard)
   @Requires('notification.preference.read')
-  @ApiOperation({ summary: 'My in-app and email notification categories' })
+  @ApiOperation({ summary: 'My in-app, email and Telegram notification categories' })
   @ApiResponse({ status: 200, type: NotificationPreferencesViewDto })
   async getPreferences(@Principal() principal: KodaPrincipal) {
     return JsonResponse.Ok(await this.preferences.list(caller(principal).id));
@@ -87,7 +87,7 @@ export class MeNotificationsController {
   @Put('notification-preferences')
   @UseGuards(RequiresGuard)
   @Requires('notification.preference.update')
-  @ApiOperation({ summary: 'Switch my notification categories and email on or off' })
+  @ApiOperation({ summary: 'Switch my notification categories, email and Telegram on or off' })
   @ApiResponse({ status: 200, type: NotificationPreferencesViewDto })
   @ApiResponse({ status: 400, description: 'Unknown category or malformed body' })
   async updatePreferences(@Body() dto: NotificationPreferencesDto, @Principal() principal: KodaPrincipal) {

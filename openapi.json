@@ -1119,7 +1119,7 @@
             "bearer": []
           }
         ],
-        "summary": "My in-app and email notification categories",
+        "summary": "My in-app, email and Telegram notification categories",
         "tags": [
           "notifications"
         ]
@@ -1157,7 +1157,7 @@
             "bearer": []
           }
         ],
-        "summary": "Switch my notification categories and email on or off",
+        "summary": "Switch my notification categories, email and Telegram on or off",
         "tags": [
           "notifications"
         ]
@@ -26572,12 +26572,16 @@
           },
           "email": {
             "type": "boolean"
+          },
+          "telegram": {
+            "type": "boolean"
           }
         },
         "required": [
           "category",
           "inApp",
-          "email"
+          "email",
+          "telegram"
         ]
       },
       "NotificationPreferencesViewDto": {
@@ -26587,6 +26591,9 @@
             "type": "boolean"
           },
           "emailEnabled": {
+            "type": "boolean"
+          },
+          "telegramConnected": {
             "type": "boolean"
           },
           "items": {
@@ -26599,6 +26606,7 @@
         "required": [
           "emailAvailable",
           "emailEnabled",
+          "telegramConnected",
           "items"
         ]
       },
@@ -26619,6 +26627,9 @@
             "type": "boolean"
           },
           "email": {
+            "type": "boolean"
+          },
+          "telegram": {
             "type": "boolean"
           }
         },
