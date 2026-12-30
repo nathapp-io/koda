@@ -1,0 +1,120 @@
+/**
+ * operator-telegram US-002: what the Telegram stores keep — the records they answer, the values they
+ * write, and the two module-private repository tokens.
+ */
+
+/** What a queued message is for: one notification, or the daily digest. */
+export type TelegramDeliveryKind = 'NOTIFICATION' | 'DIGEST';
+
+export type TelegramDeliveryStatus = 'PENDING' | 'SENDING' | 'SENT' | 'SKIPPED' | 'FAILED';
+
+/** The three outcomes `settle` stores: a message that went, one that was refused, one that failed. */
+export type TelegramSettledStatus = 'SENT' | 'SKIPPED' | 'FAILED';
+
+/** Claim lock: two minutes (spec §Tables), the same as the e-mail schedule. */
+export const TELEGRAM_LOCK_MS = 2 * 60_000;
+/** `lastError` is capped at 500 characters (AC-13). */
+export const TELEGRAM_LAST_ERROR_MAX = 500;
+
+/** The one chat of a user, with the settings the settings page changes. */
+export interface TelegramLinkRecord {
+  userId: string;
+  chatId: string;
+  chatName: string;
+  linkedAt: Date;
+  blockedAt: Date | null;
+  minimalText: boolean;
+  digestEnabled: boolean;
+  digestTime: string;
+  timezone: string;
+  digestNextAt: Date | null;
+  digestLastAt: Date | null;
+}
+
+export interface TelegramCodeInput {
+  userId: string;
+  codeHash: string;
+  timezone: string;
+  expiresAt: Date;
+}
+
+/** Whose code a `takeCode` took. */
+export interface TelegramTakenCode {
+  userId: string;
+  timezone: string;
+}
+
+export interface TelegramConnectInput {
+  userId: string;
+  chatId: string;
+  chatName: string;
+  timezone: string;
+  digestNextAt: Date;
+  now: Date;
+}
+
+/** One notification to queue a message for. `dueAt` is the notification's `createdAt`: there is no delay. */
+export interface NewTelegramNotification {
+  notificationId: string;
+  userId: string;
+  dueAt: Date;
+}
+
+export interface TelegramDeliveryRow {
+  id: string;
+  userId: string;
+  kind: TelegramDeliveryKind;
+  notificationId: string | null;
+  periodStart: Date | null;
+  periodEnd: Date | null;
+  status: TelegramDeliveryStatus;
+  skipReason: string | null;
+  attempts: number;
+  dueAt: Date;
+  lockedUntil: Date | null;
+  lastError: string | null;
+  sentAt: Date | null;
+  createdAt: Date;
+}
+
+/** How a claimed message ended. `reason` is the skip reason or the error, depending on the status. */
+export interface TelegramDeliveryEnd {
+  status: TelegramSettledStatus;
+  reason?: string;
+}
+
+/**
+ * Links and codes. Not an `AbstractPrismaRepository`, like `EmailScheduleRepository`: every method is a
+ * filtered write, a claim or a raw statement instead of a create/read/update/delete of one record.
+ */
+export interface ITelegramLinkRepository {
+  find(userId: string): Promise<TelegramLinkRecord | null>;
+  /** Unblocked links among these users. */
+  connectedUserIds(userIds: readonly string[]): Promise<ReadonlySet<string>>;
+  /** Replaces the user's code. */
+  saveCode(input: TelegramCodeInput): Promise<void>;
+  /** The expiry of the user's code, null when there is none or it has expired. */
+  pendingCode(userId: string, now: Date): Promise<Date | null>;
+  hasPendingCode(now: Date): Promise<boolean>;
+  /** Deletes the unexpired code with this hash and answers whose it was. Only one caller gets the answer. */
+  takeCode(codeHash: string, now: Date): Promise<TelegramTakenCode | null>;
+  /** Creates the link, or gives an existing one the new chat, clears `blockedAt` and keeps its settings. */
+  connect(input: TelegramConnectInput): Promise<void>;
+  /** Deletes the link and the code. False when there was neither. */
+  disconnect(userId: string): Promise<boolean>;
+  /** Only while the link still has this chat. */
+  block(userId: string, chatId: string, now: Date): Promise<boolean>;
+}
+
+/** Queued messages. Claimed with one `FOR UPDATE SKIP LOCKED` statement, like the e-mail schedule. */
+export interface ITelegramDeliveryRepository {
+  /** One row per notification; a repeat is ignored. */
+  queueNotifications(rows: ReadonlyArray<NewTelegramNotification>): Promise<void>;
+  claimDue(now: Date, limit: number, kinds: ReadonlyArray<TelegramDeliveryKind>): Promise<TelegramDeliveryRow[]>;
+  settle(id: string, end: TelegramDeliveryEnd, now: Date): Promise<void>;
+  retryAt(id: string, dueAt: Date, error: string): Promise<void>;
+}
+
+/** Private to `TelegramCoreModule`: a repository token is never exported. */
+export const TELEGRAM_LINK_REPOSITORY = Symbol('TELEGRAM_LINK_REPOSITORY');
+export const TELEGRAM_DELIVERY_REPOSITORY = Symbol('TELEGRAM_DELIVERY_REPOSITORY');

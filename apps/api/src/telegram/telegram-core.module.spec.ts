@@ -1,10 +1,17 @@
 import { Global, Inject, Injectable, Module, type DynamicModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
+import { PrismaService } from '@nathapp/nestjs-prisma';
 import { AppModule } from '../app.module';
 import { AppConfigModule } from '../config/app-config.module';
 import { ConfigBridgeModule } from '../config/config-bridge.module';
 import { ITelegramConfig, TELEGRAM_CFG } from '../config/telegram.config';
+import {
+  TELEGRAM_DELIVERY_REPOSITORY,
+  TELEGRAM_LINK_REPOSITORY,
+} from './domain/telegram.domain';
+import { PrismaTelegramDeliveryRepository } from './prisma-telegram-delivery.repository';
+import { PrismaTelegramLinkRepository } from './prisma-telegram-link.repository';
 import { TelegramClient } from './telegram-client';
 import { TelegramCoreModule } from './telegram-core.module';
 
@@ -15,6 +22,14 @@ import { TelegramCoreModule } from './telegram-core.module';
   exports: [TELEGRAM_CFG],
 })
 class TelegramConfigStubModule {}
+
+/** US-002: the app's global `PrismaModule` supplies this; the stores' collaborators without a database. */
+@Global()
+@Module({
+  providers: [{ provide: PrismaService, useValue: { client: {} } }],
+  exports: [PrismaService],
+})
+class TelegramStoresStubModule {}
 
 /** A module that never imports TelegramCoreModule: it can only reach the client while the module is global. */
 @Injectable()
@@ -51,7 +66,7 @@ describe('TelegramCoreModule (operator-telegram US-001 DI wiring, no database)',
 
   it('provides the TelegramClient', async () => {
     moduleRef = await Test.createTestingModule({
-      imports: [TelegramConfigStubModule, TelegramCoreModule, TelegramConsumerModule],
+      imports: [TelegramConfigStubModule, TelegramStoresStubModule, TelegramCoreModule, TelegramConsumerModule],
     }).compile();
 
     expect(moduleRef.get(TelegramClient)).toBeInstanceOf(TelegramClient);
@@ -59,7 +74,7 @@ describe('TelegramCoreModule (operator-telegram US-001 DI wiring, no database)',
 
   it('is global: a module that does not import it still injects the client', async () => {
     moduleRef = await Test.createTestingModule({
-      imports: [TelegramConfigStubModule, TelegramCoreModule, TelegramConsumerModule],
+      imports: [TelegramConfigStubModule, TelegramStoresStubModule, TelegramCoreModule, TelegramConsumerModule],
     }).compile();
 
     expect(moduleRef.get(TelegramConsumer).client).toBeInstanceOf(TelegramClient);
@@ -74,12 +89,39 @@ describe('TelegramCoreModule (operator-telegram US-001 DI wiring, no database)',
     // the TELEGRAM_CFG token the client injects.
     vi.stubEnv('TELEGRAM_BOT_TOKEN', '');
     moduleRef = await Test.createTestingModule({
-      imports: [await appModuleConfigRegistration(), ConfigBridgeModule, TelegramCoreModule],
+      imports: [await appModuleConfigRegistration(), ConfigBridgeModule, TelegramStoresStubModule, TelegramCoreModule],
     }).compile();
 
     expect(moduleRef.get(ConfigModule)).toBeInstanceOf(ConfigModule);
     const client = moduleRef.get(TelegramClient);
     expect(client).toBeInstanceOf(TelegramClient);
     expect(client.configured).toBe(false);
+  });
+});
+
+describe('TelegramCoreModule stores (operator-telegram US-002 DI wiring, no database)', () => {
+  let moduleRef: TestingModule | undefined;
+
+  afterEach(async () => {
+    await moduleRef?.close();
+    moduleRef = undefined;
+  });
+
+  it('provides both stores behind their private tokens', async () => {
+    moduleRef = await Test.createTestingModule({
+      imports: [TelegramConfigStubModule, TelegramStoresStubModule, TelegramCoreModule],
+    }).compile();
+
+    expect(moduleRef.get(TELEGRAM_LINK_REPOSITORY)).toBeInstanceOf(PrismaTelegramLinkRepository);
+    expect(moduleRef.get(TELEGRAM_DELIVERY_REPOSITORY)).toBeInstanceOf(PrismaTelegramDeliveryRepository);
+  });
+
+  it('exports no repository token: a store is reachable only inside the module that owns it', () => {
+    const exported = (Reflect.getMetadata('exports', TelegramCoreModule) as unknown[] | undefined) ?? [];
+
+    expect(exported).not.toContain(TELEGRAM_LINK_REPOSITORY);
+    expect(exported).not.toContain(TELEGRAM_DELIVERY_REPOSITORY);
+    expect(exported).not.toContain(PrismaTelegramLinkRepository);
+    expect(exported).not.toContain(PrismaTelegramDeliveryRepository);
   });
 });
