@@ -20,21 +20,29 @@ const TICK_INTERVAL_MS = 60_000;
 export const REMINDER_DUE_BATCH = 100;
 const AUDIT_KEY = 'system.reminder.due';
 const AUDIT_RESOURCE_TYPE = 'reminder';
-/** A text shorter than this is not distinctive enough to mask: masking it would mangle the message. */
+/** A text shorter than this cannot be masked out of a message without mangling it: the message is withheld. */
 const MASK_MIN_LENGTH = 3;
 const MASK = '[reminder]';
+/** Stands in for an error message that could hold a short reminder's text. */
+const WITHHELD = '[message withheld]';
 
 type ReminderTickerConfig = Pick<IFleetConfig, 'sweepEnabled'>;
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
- * The error's message with the reminder's text masked: no log line holds a reminder's text (spec
- * §Failure handling), so an error that repeats it is logged without it.
+ * The error to log, with the reminder's text masked: no log line holds a reminder's text (spec
+ * §Failure handling), so an error that repeats it is logged without it. A text too short to cut out of
+ * the message safely (`MASK_MIN_LENGTH`) withholds the whole message, keeping only the error's kind —
+ * masking it instead would mangle the message and still leave the text readable.
  */
-function withoutText(message: string, text: string): string {
+function withoutText(error: unknown, text: string): string {
+  const message = messageOf(error);
   const trimmed = text.trim();
-  return trimmed.length < MASK_MIN_LENGTH ? message : message.split(trimmed).join(MASK);
+  if (trimmed.length === 0) return message;
+  if (trimmed.length >= MASK_MIN_LENGTH) return message.split(trimmed).join(MASK);
+  const kind = error instanceof Error ? error.name : typeof error;
+  return `${kind} ${WITHHELD}`;
 }
 
 const scheduleOf = (row: ReminderRecord): ReminderSchedule =>
@@ -101,7 +109,7 @@ export class ReminderTicker implements OnModuleInit, OnModuleDestroy {
         if (await this.dueOne(row, now)) due += 1;
       } catch (error) {
         // This reminder's transaction rolled back on its own: the reminders after it still run.
-        this.logger.error(`Reminder ${row.id} could not become due: ${withoutText(messageOf(error), row.text)}`);
+        this.logger.error(`Reminder ${row.id} could not become due: ${withoutText(error, row.text)}`);
       }
     }
     return due;

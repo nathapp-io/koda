@@ -170,6 +170,20 @@ describe('ReminderTicker', () => {
     expect(logged).not.toContain(text);
   });
 
+  it('AC-7: a reminder text too short to mask keeps the whole error message out of the log', async () => {
+    const text = 'ab';
+    const h = harness({ rows: [reminder({ id: 'r1', text })] });
+    h.repo.markDue.mockRejectedValue(new Error(`constraint failed for value "${text}"`));
+
+    await expect(h.ticker.run(NOW)).resolves.toBe(0);
+
+    const logged = logError.mock.calls.map(([message]) => String(message)).join('\n');
+    expect(logged).toContain('Reminder r1 could not become due');
+    expect(logged).toContain('[message withheld]');
+    expect(logged).not.toContain(text);
+    expect(logged).not.toContain('constraint failed');
+  });
+
   it('AC-11: a poll started while an earlier poll runs answers at once and reads nothing', async () => {
     const h = harness({ rows: [] });
     let release!: () => void;
