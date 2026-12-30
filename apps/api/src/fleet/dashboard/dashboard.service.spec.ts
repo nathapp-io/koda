@@ -277,3 +277,107 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
     expect(warn.mock.calls).toEqual([['secret store health could not be read: TypeError']]);
   });
 });
+
+describe('FleetDashboardService.attentionCheck (US-001)', () => {
+  const serviceFor = (repo: Mocked<IDashboardRepository>, registry: SecretStoreRegistry = stores) =>
+    new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, registry, ciFailures);
+
+  const ciTarget = (id: string) => ({
+    id, secretId: 's1', targetName: `target-${id}`, secretName: 'S', secretProjectId: 'p1', secretProjectSlug: 'web',
+    globalSecret: false, repo: 'acme/app', repoProjectId: 'p1', repoProjectSlug: 'web',
+    failure: 'token_invalid' as const, failingSince: secAgo(10),
+  });
+
+  const kindsOf = (check: { partialKinds: ReadonlySet<string> }): string[] => [...check.partialKinds].sort();
+
+  it('AC-1: answers the same items as the global snapshot for a silent job and an offline runner', async () => {
+    const repo = fakeRepo({
+      findRunners: vi.fn().mockResolvedValue([rawRunner(), rawRunner({ id: 'r2', name: 'offline', lastSeenAt: secAgo(10_000) })]),
+      findHeldRefs: vi.fn().mockResolvedValue([]),
+      findActiveJobs: vi.fn().mockResolvedValue([dashJob({ lastHeartbeatAt: secAgo(700) })]),
+    });
+    const service = serviceFor(repo);
+
+    const view = await service.snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    const check = await service.attentionCheck(DASH_NOW);
+
+    expect(view.attention.map((item) => item.kind).sort()).toEqual(['job_silent', 'runner_unhealthy']);
+    expect(check.items).toEqual(view.attention);
+  });
+
+  it('AC-2: calls findActiveJobs with the global scope and the empty string as viewer id', async () => {
+    const repo = fakeRepo();
+
+    await serviceFor(repo).attentionCheck(DASH_NOW);
+
+    expect(repo.findActiveJobs).toHaveBeenCalledExactlyOnceWith({ kind: 'global' }, 201, '');
+  });
+
+  it('AC-3: calls neither findRecentJobs nor countActiveByState', async () => {
+    const repo = fakeRepo();
+
+    await serviceFor(repo).attentionCheck(DASH_NOW);
+
+    expect(repo.findRecentJobs).not.toHaveBeenCalled();
+    expect(repo.countActiveByState).not.toHaveBeenCalled();
+  });
+
+  it('AC-4: with 201 active jobs, partialKinds holds exactly job_silent and job_waiting_approval', async () => {
+    const many = Array.from({ length: 201 }, (_, i) => dashJob({ id: `j${i}` }));
+    const repo = fakeRepo({ findActiveJobs: vi.fn().mockResolvedValue(many) });
+
+    const check = await serviceFor(repo).attentionCheck(DASH_NOW);
+
+    expect(kindsOf(check)).toEqual(['job_silent', 'job_waiting_approval']);
+  });
+
+  it('AC-5: with 200 active jobs, partialKinds is empty', async () => {
+    const many = Array.from({ length: 200 }, (_, i) => dashJob({ id: `j${i}` }));
+    const repo = fakeRepo({ findActiveJobs: vi.fn().mockResolvedValue(many) });
+
+    const check = await serviceFor(repo).attentionCheck(DASH_NOW);
+
+    expect(kindsOf(check)).toEqual([]);
+  });
+
+  it('AC-6: with 50 queued jobs, partialKinds holds exactly job_unplaceable', async () => {
+    const queued = Array.from({ length: 50 }, (_, i) =>
+      dashJob({ id: `q${i}`, state: 'QUEUED', runnerId: null, lastHeartbeatAt: null, queuedAt: secAgo(120) }));
+    const repo = fakeRepo({ findQueuedWindow: vi.fn().mockResolvedValue(queued) });
+
+    const check = await serviceFor(repo).attentionCheck(DASH_NOW);
+
+    expect(kindsOf(check)).toEqual(['job_unplaceable']);
+  });
+
+  it('AC-7: with 200 failing CI targets, partialKinds holds exactly ci_sync_failed', async () => {
+    const targets = Array.from({ length: 200 }, (_, i) => ciTarget(`t${i}`));
+    const repo = fakeRepo();
+    const service = new FleetDashboardService(
+      repo, budgets, testFleetConfig(), credentials, variables, stores,
+      { failing: vi.fn(async () => targets) } as unknown as CiSyncFailureReader,
+    );
+
+    const check = await service.attentionCheck(DASH_NOW);
+
+    expect(kindsOf(check)).toEqual(['ci_sync_failed']);
+  });
+
+  it('AC-8: when healthSnapshot rejects, resolves and partialKinds holds exactly secret_store_unavailable', async () => {
+    const registry = {
+      healthSnapshot: vi.fn(async () => { throw new TypeError('https://bao.internal refused'); }),
+      bindings: () => [{ level: 'LOW', storeId: 'bao' }],
+    } as unknown as SecretStoreRegistry;
+
+    const check = await serviceFor(fakeRepo(), registry).attentionCheck(DASH_NOW);
+
+    expect(kindsOf(check)).toEqual(['secret_store_unavailable']);
+  });
+
+  it('AC-9: when findRunners rejects, rejects with that error', async () => {
+    const boom = new Error('runners read failed');
+    const repo = fakeRepo({ findRunners: vi.fn().mockRejectedValue(boom) });
+
+    await expect(serviceFor(repo).attentionCheck(DASH_NOW)).rejects.toBe(boom);
+  });
+});

@@ -266,6 +266,17 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.thread-image.retention': 'any',
   // The reconciler and sweep that keep the CI copies of stored secrets up to date; actor id `secret`.
   'system.secret.ci-sync': 'any',
+  // operator-findings US-003: the operator's run over the checks, every minute; actor id `operator`.
+  'system.operator.check': 'any',
+  // operator-findings US-004: the operator's reads — the checks with their open findings, and the
+  // findings themselves. Global like the fleet dashboard's read.
+  'fleet.operator.read': 'global',
+  // operator-findings US-005: switching one check on or off. Its own global key, a medium-risk write:
+  // nobody is asked unless an approval policy says so, and the gate never asks a person about their
+  // own write.
+  'fleet.operator.check.update': 'global',
+  // operator-findings US-008: nightly removal of closed findings, actor id `operator`.
+  'system.operator.retention': 'any',
   // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,
   // `update` the gated write an approval policy may hold back.
   'instance.security.read': 'global',

@@ -1263,19 +1263,22 @@ describe('abandon and halt', () => {
     const b = build();
     const waitStartMs = b.time.nowMs();
     const deadline = waitStartMs + 120_000;                        // the real tokenWaitMs: the fenced server never mints
-    let polls = 0;
     const originalPrepare = b.ex.prepare.bind(b.ex);
+    // The wait polls with fake sleeps, which end far sooner in real time than a wall-clock poll of this
+    // test would: the test waits on the first poll itself, never on a real timer racing the loop (B1).
+    let firstPoll: () => void = () => undefined;
+    const polling = new Promise<void>((resolve) => { firstPoll = resolve; });
     b.ex.prepare = async (job, options) => {                       // mimics the broker's firstToken poll loop
       await originalPrepare(job, options);
       for (;;) {
         if (options?.isCancelled?.()) return { ok: false, reason: 'cancelled', cancelled: true };
         if (b.time.nowMs() >= deadline) return { ok: false, reason: 'git token: timeout' };
-        polls += 1;
+        firstPoll();                                               // the prepare is inside its token wait, holding the repo mutex
         await b.time.sleep(250);
       }
     };
     const started = b.run.start('prepare');
-    await waitFor(() => polls >= 1);                               // the prepare is inside its token wait, holding the repo mutex
+    await polling;                                                 // the prepare is inside its token wait, holding the repo mutex
     await b.run.abandon();                                         // sets halted, then waits on the mutex the prepare holds
     await started;
     expect(b.time.nowMs()).toBeLessThan(deadline);                 // the wait ended at the next poll, not at tokenWaitMs

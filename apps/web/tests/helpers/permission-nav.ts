@@ -72,6 +72,8 @@ export const ADMIN_NAV_KEYS = [
   'audit.read',
   'outbox.read',
   'fleet.dashboard.read',
+  // US-006: the Operator page, after the fleet overview in the sidebar.
+  'fleet.operator.read',
   'fleet.runner.read',
   'fleet.repo.read',
   'fleet.budget.read',
@@ -123,6 +125,8 @@ export function adminNavFlags(keys: readonly string[]): Record<string, boolean> 
     canReadAudit: held.has('audit.read'),
     canReadOutbox: held.has('outbox.read'),
     canReadFleetDashboard: held.has('fleet.dashboard.read'),
+    // US-006: the Operator page follows the key its reads need.
+    canReadOperator: held.has('fleet.operator.read'),
     canReadFleetRunners: held.has('fleet.runner.read'),
     canReadFleetRepos: held.has('fleet.repo.read'),
     canReadFleetBudgets: held.has('fleet.budget.read'),

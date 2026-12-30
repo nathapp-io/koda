@@ -29,5 +29,7 @@ import { ProjectModelProvidersController } from './project-model-providers.contr
     PrismaDashboardRepository, { provide: DASHBOARD_REPOSITORY, useExisting: PrismaDashboardRepository }, FleetDashboardService,
     CredentialBoardService, ModelProvidersService,
   ],
+  // US-003: the operator's run checks the same attention rules the overview shows.
+  exports: [FleetDashboardService],
 })
 export class DashboardModule {}

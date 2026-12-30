@@ -74,6 +74,8 @@ const gatedOperations = [
   ['post', '/api/fleet/runners/{id}/reprobe'],
   ['delete', '/api/fleet/runners/{id}'],
   ['delete', '/api/fleet/analytics'],
+  // operator-findings US-005: switching one operator check on or off, its own global write key.
+  ['patch', '/api/fleet/operator/checks/{id}'],
   ['delete', '/api/projects/{slug}/fleet/schedules/{id}'],
   ['post', '/api/projects/{slug}/fleet/schedules'],
   ['patch', '/api/projects/{slug}/fleet/schedules/{id}'],
@@ -355,9 +357,9 @@ describe('OpenAPI contract for 183 gated operations', () => {
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 183 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 184 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(183);
+    expect(expected).toHaveLength(184);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });

@@ -359,7 +359,8 @@
     "newPersonalThread": "New personal thread",
     "pinnedThreads": "Pinned this session",
     "approvals": "Approvals",
-    "approvalPolicies": "Approval policies"
+    "approvalPolicies": "Approval policies",
+    "operator": "Operator"
   },
   "palette": {
     "inputLabel": "Search pages, projects and tickets",
@@ -4676,6 +4677,74 @@
           "duration": "Duration",
           "cost": "Cost",
           "finished": "Finished"
+        }
+      }
+    },
+    "operator": {
+      "title": "Operator",
+      "subtitle": "What koda's own checks found, across all projects. They run once a minute.",
+      "stale": "Could not refresh. Showing the last data.",
+      "severity": {
+        "error": "Error",
+        "warning": "Warning"
+      },
+      "findings": {
+        "title": "Findings",
+        "stateLabel": "Findings to show",
+        "open": "Open",
+        "closed": "Closed",
+        "project": "Project",
+        "allProjects": "All projects",
+        "emptyOpen": "No open findings.",
+        "emptyClosed": "No closed findings.",
+        "opened": "opened {age}",
+        "closedAt": "closed {age}",
+        "closeReason": {
+          "cleared": "Condition over",
+          "check_off": "Check switched off"
+        },
+        "more": "and {n} more",
+        "newer": "Newer",
+        "older": "Older"
+      },
+      "checks": {
+        "title": "Checks",
+        "openFindings": "Open findings: {n}",
+        "off": "Switched off.",
+        "neverRan": "Never ran.",
+        "outcome": {
+          "ok": "Ran {age}.",
+          "partial": "Ran {age}. Not every item could be checked.",
+          "failed": "The last run failed, {age}.",
+          "unknown": "Last run {code}, {age}."
+        },
+        "confirmTitle": "Switch off \"{name}\"?",
+        "confirmBody": "Its open findings close, and it finds nothing until you switch it on again. The fleet overview still shows the condition.",
+        "confirmAction": "Switch off",
+        "pending": "Waiting for approval to switch this check. It stays as it was.",
+        "job_silent": {
+          "name": "Silent jobs",
+          "description": "Jobs that started and then sent no sign of life."
+        },
+        "job_waiting_approval": {
+          "name": "Waiting approvals",
+          "description": "Jobs that wait for a person to approve something."
+        },
+        "job_unplaceable": {
+          "name": "Jobs without a runner",
+          "description": "Queued jobs that no runner can take."
+        },
+        "runner_unhealthy": {
+          "name": "Runner health",
+          "description": "Runners that are offline or miss something they need."
+        },
+        "secret_store_unavailable": {
+          "name": "Secret stores",
+          "description": "Stores that are locked or cannot be reached."
+        },
+        "ci_sync_failed": {
+          "name": "CI secret copies",
+          "description": "Secrets that could not be copied to CI."
         }
       }
     },

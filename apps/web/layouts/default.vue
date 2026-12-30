@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, KeySquare, Lock, ChevronDown, X, LayoutTemplate, Target } from 'lucide-vue-next'
+import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, KeySquare, Lock, ChevronDown, X, LayoutTemplate, Target, HeartPulse } from 'lucide-vue-next'
 import { mockCrumb } from '~/lib/mock-crumb'
 import { defaultNavGroupOpen, projectNavGroup, projectNavParent } from '~/lib/nav-groups'
 
@@ -93,6 +93,8 @@ const canReadRoles = computed(() => globalPermissions.value.has('role.read'))
 const canReadAudit = computed(() => globalPermissions.value.has('audit.read'))
 const canReadOutbox = computed(() => globalPermissions.value.has('outbox.read'))
 const canReadFleetDashboard = computed(() => globalPermissions.value.has('fleet.dashboard.read'))
+// US-006: the Operator page follows the key its reads need.
+const canReadOperator = computed(() => globalPermissions.value.has('fleet.operator.read'))
 const canReadFleetRunners = computed(() => globalPermissions.value.has('fleet.runner.read'))
 const canReadFleetRepos = computed(() => globalPermissions.value.has('fleet.repo.read'))
 const canReadFleetBudgets = computed(() => globalPermissions.value.has('fleet.budget.read'))
@@ -116,6 +118,7 @@ const showAdminNav = computed(() =>
   || canReadAudit.value
   || canReadOutbox.value
   || canReadFleetDashboard.value
+  || canReadOperator.value
   || canReadFleetRunners.value
   || canReadFleetRepos.value
   || canReadFleetBudgets.value
@@ -182,6 +185,7 @@ const adminCrumbLeaves: Record<string, string> = {
   skills: 'nav.skills',
   'approval-policies': 'nav.approvalPolicies',
   fleet: 'nav.fleetOverview',
+  operator: 'nav.operator',
   'fleet/analytics': 'nav.fleetAnalytics',
   'fleet/budgets': 'nav.fleetBudgets',
   'fleet/runners': 'nav.fleetRunners',
@@ -461,6 +465,8 @@ const backTo = computed(() => {
         <NuxtLink v-if="canReadOutbox" to="/admin/outbox" :class="navLinkClass" :active-class="activeClass"><Send class="h-4 w-4 shrink-0" />{{ t('nav.outbox') }}</NuxtLink>
 
         <NuxtLink v-if="canReadFleetDashboard" to="/admin/fleet" :class="navLinkClass" :active-class="activeClass"><Gauge class="h-4 w-4 shrink-0" />{{ t('nav.allFleetOverview') }}</NuxtLink>
+
+        <NuxtLink v-if="canReadOperator" to="/admin/operator" :class="navLinkClass" :active-class="activeClass"><HeartPulse class="h-4 w-4 shrink-0" />{{ t('nav.operator') }}</NuxtLink>
 
         <NuxtLink v-if="canReadFleetRunners" to="/admin/fleet/runners" :class="navLinkClass" :active-class="activeClass"><Server class="h-4 w-4 shrink-0" />{{ t('nav.fleetRunners') }}</NuxtLink>
 

@@ -377,6 +377,25 @@ describe('fleet OpenAPI contract', () => {
     expect(spec.components.schemas['AttentionReasonDto']).toBeDefined();
   });
 
+  it('exposes the operator routes and the findings page schema (operator findings US-004)', () => {
+    // B3: the findings answer is a page of OperatorFindingDto, so a schema-based client can read both
+    // the six envelope fields and each finding, whose item is the dashboard's AttentionItemDto.
+    const findings = spec.paths['/api/fleet/operator/findings']?.['get'];
+    expect(findings).toBeDefined();
+    expect(JSON.stringify(findings)).toContain('#/components/schemas/OperatorFindingPageDto');
+    const page = spec.components.schemas['OperatorFindingPageDto'];
+    expect(Object.keys(page?.properties ?? {}).sort())
+      .toEqual(['current', 'hasNext', 'hasPrev', 'records', 'size', 'total']);
+    expect(page?.required ?? []).toEqual(expect.arrayContaining(['records', 'total', 'current', 'size', 'hasNext', 'hasPrev']));
+    expect(JSON.stringify(page?.properties?.['records'])).toContain('#/components/schemas/OperatorFindingDto');
+    const finding = spec.components.schemas['OperatorFindingDto'];
+    expect(Object.keys(finding?.properties ?? {}).sort())
+      .toEqual(['checkId', 'closeReason', 'closedAt', 'id', 'item', 'lastSeenAt', 'openedAt', 'severity']);
+    expect(JSON.stringify(finding?.properties?.['item'])).toContain('#/components/schemas/AttentionItemDto');
+    expect(Object.keys(spec.components.schemas['OperatorOverviewDto']?.properties ?? {}).sort())
+      .toEqual(['checks', 'generatedAt', 'projects']);
+  });
+
   it('documents the CI target and sync token routes, and no token in an answer', () => {
     const routes: Array<[string, string, string]> = [
       ['/api/fleet/secrets/{id}/targets', 'get', 'fleet.secret.read'],
