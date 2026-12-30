@@ -8,12 +8,14 @@ import {
   TelegramDeliveryEnd,
   TelegramDeliveryKind,
   TelegramDeliveryRow,
+  TelegramLinkRecord,
   TelegramNotificationContent,
 } from './domain/telegram.domain';
 import { TelegramClient, TelegramError } from './telegram-client';
 import { TelegramConnections } from './telegram-connections';
 import { TelegramDeliveryService } from './telegram-delivery.service';
 import { TelegramDigestScheduler } from './telegram-digest.scheduler';
+import { TelegramDigestBuilder } from './telegram-digest.builder';
 
 /** Rows claimed per tick (spec §Sending: batch 20), the same as the e-mail dispatcher. */
 const CLAIM_LIMIT = 20;
@@ -21,8 +23,8 @@ const CLAIM_LIMIT = 20;
 /** The scheduled tick every 5 seconds; one API instance, so no lease. */
 const TICK_INTERVAL_MS = 5_000;
 
-/** The kind this dispatcher claims. US-009 adds the digest rows beside these. */
-const CLAIM_KINDS: ReadonlyArray<TelegramDeliveryKind> = ['NOTIFICATION'];
+/** The kinds this dispatcher claims: one notification, or the digest of a day (US-009). */
+const CLAIM_KINDS: ReadonlyArray<TelegramDeliveryKind> = ['NOTIFICATION', 'DIGEST'];
 
 /** A row that fails on this attempt or later is FAILED, whatever the failure (spec §Sending). */
 const MAX_ATTEMPTS = 5;
@@ -31,7 +33,12 @@ const MAX_ATTEMPTS = 5;
 const MINIMAL_TEXT = 'koda needs you: 1 notification';
 
 /** Why a queued message was skipped instead of sent. */
-export type TelegramSkipReason = 'USER_DISABLED' | 'NOT_CONNECTED' | 'READ' | 'CATEGORY_OFF';
+export type TelegramSkipReason =
+  | 'USER_DISABLED'
+  | 'NOT_CONNECTED'
+  | 'READ'
+  | 'CATEGORY_OFF'
+  | 'DIGEST_OFF';
 
 /** What one claimed row will do: be skipped with a reason, or go to a chat as this text. */
 type RowPlan = { skip: TelegramSkipReason } | { chatId: string; text: string };
@@ -62,6 +69,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     private readonly email: EmailAvailability,
     @Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'sweepEnabled'>,
     private readonly digests: TelegramDigestScheduler,
+    private readonly digestBuilder: TelegramDigestBuilder,
   ) {}
 
   onModuleInit(): void {
@@ -161,8 +169,9 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
 
   /**
    * What a row is for, in the order the skip reasons are tested (spec §Sending): a missing or disabled
-   * user, then no link or a blocked one, then a notification that was read, then a category that was
-   * switched off for Telegram since the message was queued. Throws when the text cannot be built.
+   * user, then no link or a blocked one, then — for a notification — one that was read, then a category
+   * that was switched off for Telegram since the message was queued, and for a digest a digest that was
+   * switched off since. Throws when the text cannot be built.
    */
   private async plan(row: TelegramDeliveryRow): Promise<RowPlan> {
     const content = await this.deliveries.content(row);
@@ -170,6 +179,8 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
 
     const link = await this.connections.find(row.userId);
     if (link === null || link.blockedAt !== null) return { skip: 'NOT_CONNECTED' };
+
+    if (row.kind === 'DIGEST') return this.digestPlan(row, link);
 
     const notification = content.notification;
     // A `NOTIFICATION` row always has its notification: the foreign key deletes the row with it. Without
@@ -184,6 +195,23 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
       chatId: link.chatId,
       text: link.minimalText ? this.minimalText() : this.notificationText(notification),
     };
+  }
+
+  /**
+   * operator-telegram US-009: what a `DIGEST` row sends — the digest of its period, built for the time
+   * zone and the minimal-text switch of the link. A row without a period cannot be built: it is thrown
+   * so the row is logged and tried again instead of silently skipped.
+   */
+  private async digestPlan(row: TelegramDeliveryRow, link: TelegramLinkRecord): Promise<RowPlan> {
+    if (!link.digestEnabled) return { skip: 'DIGEST_OFF' };
+    const { periodStart, periodEnd } = row;
+    if (periodStart === null || periodEnd === null) throw new Error(`telegram ${row.id} has no period to digest`);
+
+    const text = await this.digestBuilder.build(
+      { userId: row.userId, timezone: link.timezone, minimalText: link.minimalText },
+      { start: periodStart, end: periodEnd },
+    );
+    return { chatId: link.chatId, text };
   }
 
   /** Title, the body when there is one, then the absolute link: two or three lines. */

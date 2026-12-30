@@ -1,0 +1,334 @@
+import type { EmailAvailability } from '../email/email-availability';
+import type { HomeService } from '../home/home.service';
+import type { HomeMissionView, HomeView } from '../home/home.types';
+import type { PermissionService } from '../permissions/permission.service';
+import {
+  TelegramDigestBuilder,
+  type DigestJobState,
+  type ITelegramDigestRepository,
+  type TelegramDigestFindingCounts,
+  type TelegramDigestJobTotals,
+  type TelegramDigestMissionRuns,
+  type TelegramDigestOpenFinding,
+} from './telegram-digest.builder';
+
+const WEB = 'https://koda.test';
+/** 2026-12-30 20:00 UTC is already the 31st in Asia/Singapore. */
+const START = new Date('2026-12-29T20:00:00Z');
+const END = new Date('2026-12-30T20:00:00Z');
+
+const LINK = { userId: 'u1', timezone: 'Asia/Singapore', minimalText: false };
+const PERIOD = { start: START, end: END };
+
+const emptyJobs = (): TelegramDigestJobTotals => ({
+  counts: { completed: 0, failed: 0, escalated: 0, crashed: 0, cancelled: 0 },
+  costUsd: '0.0000',
+});
+
+const mission = (over: Partial<HomeMissionView> = {}): HomeMissionView => ({
+  id: 'm1',
+  projectId: 'p1',
+  projectSlug: 'acme',
+  name: 'search',
+  state: 'PAUSED',
+  reason: 'budget',
+  detail: null,
+  openItems: 0,
+  ...over,
+});
+
+const view = (needsYou: Partial<HomeView['needsYou']> = {}): HomeView => ({
+  generatedAt: END,
+  needsYou: {
+    tickets: [],
+    ticketsTotal: 0,
+    approvals: [],
+    approvalsTotal: 0,
+    jobs: [],
+    jobsTotal: 0,
+    missions: [],
+    missionsTotal: 0,
+    ...needsYou,
+  },
+  projects: [],
+  activity: [],
+});
+
+interface SetupOptions {
+  globalKeys?: string[];
+  projectKeys?: Record<string, string[]>;
+  home?: HomeView;
+}
+
+function setup(options: SetupOptions = {}) {
+  const repo = {
+    accessibleProjectIds: vi.fn(async (_userId: string): Promise<string[]> => Object.keys(options.projectKeys ?? {})),
+    finishedJobs: vi.fn(async (): Promise<TelegramDigestJobTotals> => emptyJobs()),
+    missionRuns: vi.fn(async (): Promise<TelegramDigestMissionRuns> => ({ missions: [], total: 0 })),
+    findingCounts: vi.fn(async (): Promise<TelegramDigestFindingCounts> => ({ open: 0, errors: 0, opened: 0, closed: 0 })),
+    openFindings: vi.fn(async (): Promise<TelegramDigestOpenFinding[]> => []),
+  };
+  const home = { snapshot: vi.fn(async (): Promise<HomeView> => options.home ?? view()) };
+  const globalKeys = new Set(options.globalKeys ?? []);
+  const permissions = {
+    effectiveKeys: vi.fn(async (_principal: unknown, scope: unknown): Promise<ReadonlySet<string>> => (
+      scope === 'global'
+        ? globalKeys
+        : new Set(options.projectKeys?.[(scope as { projectId: string }).projectId] ?? [])
+    )),
+  };
+  const email = { webUrl: vi.fn((path: string) => `${WEB}${path}`) };
+  const builder = new TelegramDigestBuilder(
+    repo as unknown as ITelegramDigestRepository,
+    home as unknown as HomeService,
+    permissions as unknown as PermissionService,
+    email as unknown as EmailAvailability,
+  );
+  return { builder, repo, home, permissions, email };
+}
+
+/** The section of a digest that starts with `title`, up to the next blank line. */
+function section(text: string, title: string): string {
+  const blocks = text.split('\n\n');
+  return blocks.find((block) => block === title || block.startsWith(`${title}\n`)) ?? '';
+}
+
+describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
+  it('AC-2: a digest with two approvals, a paused mission and one failed job has the three lines of Needs you', async () => {
+    const { builder } = setup({
+      home: view({ approvalsTotal: 2, missions: [mission()], missionsTotal: 1, jobsTotal: 1 }),
+    });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Needs you')).toBe([
+      'Needs you',
+      '- Approvals: 2',
+      '- Mission search (acme): paused, budget',
+      '- Failed or blocked jobs: 1',
+    ].join('\n'));
+  });
+
+  it('AC-3: the line of a mission without a reason and two open items ends with 2 open items', async () => {
+    const { builder } = setup({
+      home: view({
+        missions: [mission({ name: 'search', projectSlug: 'acme', state: 'RUNNING', reason: null, openItems: 2 })],
+        missionsTotal: 1,
+      }),
+    });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    const line = text.split('\n').find((row) => row.startsWith('- Mission search'));
+    expect(line).toBe('- Mission search (acme): running, 2 open items');
+  });
+
+  it('AC-4: a digest over nothing holds Nothing to report., the last line and no section title', async () => {
+    const { builder } = setup();
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(text).toBe(`koda digest, 2026-12-31\n\nNothing to report.\n\n${WEB}/`);
+    expect(text).not.toContain('Needs you');
+    expect(text).not.toContain('What ran');
+    expect(text).not.toContain('Operator');
+  });
+
+  it('AC-5: seven open findings are shown as five lines and "- and 2 more"', async () => {
+    const findings: TelegramDigestOpenFinding[] = Array.from({ length: 5 }, (_, index) => ({
+      checkId: 'runner_unhealthy',
+      subjectName: `runner-${index + 1}`,
+      severity: 'warning' as const,
+    }));
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.findingCounts.mockResolvedValue({ open: 7, errors: 0, opened: 7, closed: 0 });
+    repo.openFindings.mockResolvedValue(findings);
+
+    const text = await builder.build(LINK, PERIOD);
+
+    const operator = section(text, 'Operator');
+    expect(operator.split('\n')).toEqual([
+      'Operator',
+      '- Open findings: 7. Opened: 7, closed: 0',
+      '- Runner health: runner-1',
+      '- Runner health: runner-2',
+      '- Runner health: runner-3',
+      '- Runner health: runner-4',
+      '- Runner health: runner-5',
+      '- and 2 more',
+    ]);
+    expect(repo.openFindings).toHaveBeenCalledWith(5);
+  });
+
+  it('AC-11: a user without fleet.operator.read gets no Operator section and the findings are not read', async () => {
+    const { builder, repo } = setup({ globalKeys: ['project.read'] });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(text).not.toContain('Operator');
+    expect(repo.findingCounts).not.toHaveBeenCalled();
+    expect(repo.openFindings).not.toHaveBeenCalled();
+  });
+
+  it('AC-12: with minimalText the text is "koda digest: 4 need you" and the last line', async () => {
+    const { builder, repo } = setup({
+      home: view({ approvalsTotal: 2, missions: [mission()], missionsTotal: 1, jobsTotal: 1 }),
+    });
+
+    const text = await builder.build({ ...LINK, minimalText: true }, PERIOD);
+
+    expect(text).toBe(`koda digest: 4 need you\n${WEB}/`);
+    expect(repo.finishedJobs).not.toHaveBeenCalled();
+  });
+
+  it('AC-13: the date of the first line is the date of periodEnd in the link time zone', async () => {
+    const { builder } = setup();
+
+    const singapore = await builder.build(LINK, PERIOD);
+    const utc = await builder.build({ ...LINK, timezone: 'UTC' }, PERIOD);
+
+    expect(singapore.split('\n')[0]).toBe('koda digest, 2026-12-31');
+    expect(utc.split('\n')[0]).toBe('koda digest, 2026-12-30');
+  });
+
+  it('US-009: the jobs line names the states in order, leaves out the states without a job, and totals them', async () => {
+    const counts: Record<DigestJobState, number> = {
+      completed: 4,
+      failed: 1,
+      escalated: 2,
+      crashed: 0,
+      cancelled: 1,
+    };
+    const { builder, repo } = setup({ globalKeys: ['fleet.job.read'] });
+    repo.finishedJobs.mockResolvedValue({ counts, costUsd: '0.4250' });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'What ran').split('\n')).toEqual([
+      'What ran',
+      '- Jobs: 8, 4 completed, 1 failed, 2 escalated, 1 cancelled, $0.43',
+    ]);
+  });
+
+  it('US-009: the missions of What ran show the phases, the spend and the cap, five lines then the rest', async () => {
+    const runs = Array.from({ length: 5 }, (_, index) => ({
+      missionId: `m${index + 1}`,
+      name: `mission-${index + 1}`,
+      projectSlug: 'acme',
+      phases: 3,
+      spentUsd: '1.2000',
+      costCapUsd: '5.0000',
+    }));
+    const { builder, repo } = setup({ globalKeys: ['fleet.mission.read'] });
+    repo.missionRuns.mockResolvedValue({ missions: runs, total: 8 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    const lines = section(text, 'What ran').split('\n');
+    expect(lines).toHaveLength(7);
+    expect(lines[1]).toBe('- Mission mission-1 (acme): 3 phases, $1.20 of $5.00');
+    expect(lines[6]).toBe('- and 3 more');
+  });
+
+  it('US-009: a single phase is one phase, and the findings line leaves out zero counts', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.mission.read', 'fleet.operator.read'] });
+    repo.missionRuns.mockResolvedValue({
+      missions: [{ missionId: 'm1', name: 'search', projectSlug: 'acme', phases: 1, spentUsd: '0.5000', costCapUsd: '2.0000' }],
+      total: 1,
+    });
+    repo.findingCounts.mockResolvedValue({ open: 0, errors: 0, opened: 1, closed: 1 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'What ran')).toBe('What ran\n- Mission search (acme): 1 phase, $0.50 of $2.00');
+    expect(section(text, 'Operator')).toBe('Operator\n- Open findings: 0. Opened: 1, closed: 1');
+  });
+
+  it('US-009: the Operator section names the check of every open finding, errors first', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.findingCounts.mockResolvedValue({ open: 2, errors: 1, opened: 3, closed: 1 });
+    repo.openFindings.mockResolvedValue([
+      { checkId: 'job_silent', severity: 'error', subjectName: 'fleet-42' },
+      { checkId: 'runner_unhealthy', severity: 'warning', subjectName: 'wk-mac' },
+    ]);
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator').split('\n')).toEqual([
+      'Operator',
+      '- Open findings: 2, 1 error. Opened: 3, closed: 1',
+      '- Silent jobs: fleet-42',
+      '- Runner health: wk-mac',
+    ]);
+  });
+
+  it('US-009: the Operator section is left out when open, opened and closed are all zero', async () => {
+    const { builder } = setup({ globalKeys: ['fleet.operator.read'] });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(text).not.toContain('Operator');
+  });
+
+  it('US-009: the jobs of a project without fleet.job.read are not counted, and the missions of a project without fleet.mission.read neither', async () => {
+    const { builder, repo } = setup({
+      projectKeys: { p1: ['fleet.job.read'], p2: ['fleet.mission.read'], p3: [] },
+    });
+
+    await builder.build(LINK, PERIOD);
+
+    expect(repo.accessibleProjectIds).toHaveBeenCalledWith('u1');
+    expect(repo.finishedJobs).toHaveBeenCalledWith(['p1'], START, END);
+    expect(repo.missionRuns).toHaveBeenCalledWith(['p2'], START, END, 5);
+  });
+
+  it('US-009: a global read of a section counts every project without asking which ones', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.job.read', 'fleet.mission.read'] });
+
+    await builder.build(LINK, PERIOD);
+
+    expect(repo.accessibleProjectIds).not.toHaveBeenCalled();
+    expect(repo.finishedJobs).toHaveBeenCalledWith('all', START, END);
+    expect(repo.missionRuns).toHaveBeenCalledWith('all', START, END, 5);
+  });
+
+  it('US-009: the whole text of a digest with every section, and the last line of the app', async () => {
+    const { builder, repo } = setup({
+      globalKeys: ['fleet.job.read', 'fleet.mission.read', 'fleet.operator.read'],
+      home: view({ approvalsTotal: 1, missions: [mission()], missionsTotal: 1, jobsTotal: 1 }),
+    });
+    repo.finishedJobs.mockResolvedValue({
+      counts: { completed: 4, failed: 1, escalated: 0, crashed: 0, cancelled: 0 },
+      costUsd: '0.4200',
+    });
+    repo.missionRuns.mockResolvedValue({
+      missions: [{ missionId: 'm1', name: 'search', projectSlug: 'acme', phases: 3, spentUsd: '1.2000', costCapUsd: '5.0000' }],
+      total: 1,
+    });
+    repo.findingCounts.mockResolvedValue({ open: 1, errors: 1, opened: 3, closed: 1 });
+    repo.openFindings.mockResolvedValue([
+      { checkId: 'runner_unhealthy', severity: 'error', subjectName: 'wk-mac' },
+    ]);
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(text).toBe([
+      'koda digest, 2026-12-31',
+      '',
+      'Needs you',
+      '- Approvals: 1',
+      '- Mission search (acme): paused, budget',
+      '- Failed or blocked jobs: 1',
+      '',
+      'What ran',
+      '- Jobs: 5, 4 completed, 1 failed, $0.42',
+      '- Mission search (acme): 3 phases, $1.20 of $5.00',
+      '',
+      'Operator',
+      '- Open findings: 1, 1 error. Opened: 3, closed: 1',
+      '- Runner health: wk-mac',
+      '',
+      `${WEB}/`,
+    ].join('\n'));
+  });
+});

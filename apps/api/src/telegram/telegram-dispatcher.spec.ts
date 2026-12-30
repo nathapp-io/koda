@@ -4,6 +4,11 @@ import type { TelegramDeliveryService } from './telegram-delivery.service';
 import type { TelegramConnections } from './telegram-connections';
 import type { TelegramDigestScheduler } from './telegram-digest.scheduler';
 import type {
+  TelegramDigestBuilder,
+  TelegramDigestLink,
+  TelegramDigestPeriod,
+} from './telegram-digest.builder';
+import type {
   TelegramDeliveryContent,
   TelegramDeliveryEnd,
   TelegramDeliveryKind,
@@ -62,6 +67,21 @@ const linkRecord = (over: Partial<TelegramLinkRecord> = {}): TelegramLinkRecord 
 
 const telegramError = (failure: TelegramFailure): TelegramError => new TelegramError(failure, 'sendMessage');
 
+/** What the digest builder answers: one line and the address of the app, enough to tell a digest from a notification. */
+const DIGEST_TEXT = `koda digest, 2026-12-30\n\n${WEB}/`;
+
+const PERIOD_START = new Date('2026-12-29T08:00:00Z');
+const PERIOD_END = new Date('2026-12-30T08:00:00Z');
+
+/** A claimed `DIGEST` row: no notification, and the period the builder covers. */
+const digestRow = (over: Partial<TelegramDeliveryRow> = {}): TelegramDeliveryRow => row({
+  kind: 'DIGEST',
+  notificationId: null,
+  periodStart: PERIOD_START,
+  periodEnd: PERIOD_END,
+  ...over,
+});
+
 interface SetupOptions {
   configured?: boolean;
   sweepEnabled?: boolean;
@@ -96,6 +116,9 @@ function setup(options: SetupOptions = {}) {
   const digestScheduler = {
     scheduleDue: vi.fn(async (_now: Date): Promise<void> => undefined),
   };
+  const digestBuilder = {
+    build: vi.fn(async (_link: TelegramDigestLink, _period: TelegramDigestPeriod): Promise<string> => DIGEST_TEXT),
+  };
 
   const dispatcher = new TelegramDispatcher(
     deliveries as unknown as TelegramDeliveryService,
@@ -105,8 +128,9 @@ function setup(options: SetupOptions = {}) {
     email as unknown as EmailAvailability,
     { sweepEnabled: options.sweepEnabled ?? false },
     digestScheduler as unknown as TelegramDigestScheduler,
+    digestBuilder as unknown as TelegramDigestBuilder,
   );
-  return { dispatcher, deliveries, connections, preferences, client, email, digestScheduler };
+  return { dispatcher, deliveries, connections, preferences, client, email, digestScheduler, digestBuilder };
 }
 
 /** A dispatcher whose next tick claims `rows` and whose every collaborator answers happily. */
@@ -415,12 +439,92 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
     );
   });
 
-  it('US-007: tick claims at most 20 NOTIFICATION rows at the given time', async () => {
+  it('US-007, US-009: tick claims at most 20 rows of both kinds at the given time', async () => {
     const { dispatcher, deliveries } = setup();
 
     await dispatcher.tick(T0);
 
-    expect(deliveries.claimDue).toHaveBeenCalledWith(T0, 20, ['NOTIFICATION']);
+    expect(deliveries.claimDue).toHaveBeenCalledWith(T0, 20, ['NOTIFICATION', 'DIGEST']);
+  });
+
+  it('US-009: a DIGEST row is sent to the chat with the text of the builder for its period', async () => {
+    const { dispatcher, deliveries, digestBuilder, client, connections } = setupWith([digestRow()]);
+    deliveries.content.mockResolvedValue({ userDisabled: false, notification: null });
+    connections.find.mockResolvedValue(linkRecord({ minimalText: true, timezone: 'Asia/Singapore' }));
+
+    await dispatcher.tick(T0);
+
+    expect(digestBuilder.build).toHaveBeenCalledWith(
+      { userId: 'u1', timezone: 'Asia/Singapore', minimalText: true },
+      { start: PERIOD_START, end: PERIOD_END },
+    );
+    expect(sentText(client)).toBe(DIGEST_TEXT);
+    expect(client.sendMessage).toHaveBeenCalledWith(CHAT_ID, DIGEST_TEXT);
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SENT' }, T0);
+  });
+
+  it('AC-14: a DIGEST row of a disabled user is SKIPPED as USER_DISABLED without building the text', async () => {
+    const { dispatcher, deliveries, digestBuilder, client } = setupWith([digestRow()]);
+    deliveries.content.mockResolvedValue({ userDisabled: true, notification: null });
+
+    await dispatcher.tick(T0);
+
+    expect(digestBuilder.build).not.toHaveBeenCalled();
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'USER_DISABLED' }, T0);
+  });
+
+  it('AC-14: a DIGEST row of a blocked link is SKIPPED as NOT_CONNECTED without building the text', async () => {
+    const { dispatcher, deliveries, digestBuilder, client, connections } = setupWith([digestRow()]);
+    deliveries.content.mockResolvedValue({ userDisabled: false, notification: null });
+    connections.find.mockResolvedValue(linkRecord({ blockedAt: new Date(T0.getTime() - 1000) }));
+
+    await dispatcher.tick(T0);
+
+    expect(digestBuilder.build).not.toHaveBeenCalled();
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'NOT_CONNECTED' }, T0);
+  });
+
+  it('AC-14: a DIGEST row whose digest was switched off since is SKIPPED as DIGEST_OFF without building the text', async () => {
+    const { dispatcher, deliveries, digestBuilder, client, connections } = setupWith([digestRow()]);
+    deliveries.content.mockResolvedValue({ userDisabled: false, notification: null });
+    connections.find.mockResolvedValue(linkRecord({ digestEnabled: false }));
+
+    await dispatcher.tick(T0);
+
+    expect(digestBuilder.build).not.toHaveBeenCalled();
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'DIGEST_OFF' }, T0);
+  });
+
+  it('AC-15: when the digest cannot be built the row is tried again and nothing is sent', async () => {
+    const { dispatcher, deliveries, digestBuilder, client } = setupWith([digestRow({ attempts: 1 })]);
+    deliveries.content.mockResolvedValue({ userDisabled: false, notification: null });
+    digestBuilder.build.mockRejectedValue(new Error('home snapshot failed'));
+
+    await dispatcher.tick(T0);
+
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.settle).not.toHaveBeenCalled();
+    expect(deliveries.retryAt).toHaveBeenCalledWith(
+      'd1',
+      new Date(T0.getTime() + 2 * 60_000),
+      'home snapshot failed',
+    );
+  });
+
+  it('US-009: a DIGEST row whose period is missing cannot be built and is tried again', async () => {
+    const { dispatcher, deliveries, digestBuilder, client } = setupWith([
+      digestRow({ periodStart: null, periodEnd: null, attempts: 1 }),
+    ]);
+    deliveries.content.mockResolvedValue({ userDisabled: false, notification: null });
+
+    await dispatcher.tick(T0);
+
+    expect(digestBuilder.build).not.toHaveBeenCalled();
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.retryAt).toHaveBeenCalledWith('d1', new Date(T0.getTime() + 2 * 60_000), 'telegram d1 has no period to digest');
   });
 
   it('AC-15: onModuleInit with a token and sweepEnabled claims after 5 seconds and not again while the tick waits on sendMessage', async () => {
@@ -502,6 +606,6 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
 
     await dispatcher.tick(T0);
 
-    expect(deliveries.claimDue).toHaveBeenCalledWith(T0, 20, ['NOTIFICATION']);
+    expect(deliveries.claimDue).toHaveBeenCalledWith(T0, 20, ['NOTIFICATION', 'DIGEST']);
   });
 });

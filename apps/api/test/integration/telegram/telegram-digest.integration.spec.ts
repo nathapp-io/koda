@@ -1,0 +1,403 @@
+/**
+ * operator-telegram US-009: the digest a person receives — what one tick sends (AC-1), and what its
+ * reads count against PostgreSQL: the jobs line (AC-6, AC-7, AC-8), the missions line (AC-9) and the
+ * Operator counts (AC-10).
+ *
+ * Run: cd apps/api && bun run test:db:up && bun run test:scoped test/integration/telegram/telegram-digest.integration.spec.ts
+ */
+import { randomUUID } from 'node:crypto';
+import { FastifyAdapter } from '@nestjs/platform-fastify';
+import { Test, TestingModule } from '@nestjs/testing';
+import { AppFactory, NathApplication } from '@nathapp/nestjs-app';
+import { AppModule } from '../../../src/app.module';
+import { Prisma, PrismaClient } from '../../../src/generated/prisma/client';
+import type { AttentionItem } from '../../../src/fleet/dashboard/dashboard.types';
+import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
+import { TelegramClient } from '../../../src/telegram/telegram-client';
+import { TelegramDigestBuilder } from '../../../src/telegram/telegram-digest.builder';
+import { TelegramDispatcher } from '../../../src/telegram/telegram-dispatcher';
+import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
+import { resetDb } from '../../helpers/reset-db';
+import { canRunDbTests } from '../../helpers/test-environment';
+
+// The nax sandbox withholds host Postgres/Docker.
+const describeIntegration = canRunDbTests() ? describe : describe.skip;
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
+
+const BOT_TOKEN = '123456789:AAbbCCddEEffGGhhIIjjKKllMMnnOOppQQ';
+const WEB_URL = 'https://koda.example.test';
+const CHAT_ID = '4242';
+
+/** The period every digest of the reads below covers: 2027-03-01 00:00 UTC included, and not its end. */
+const START = new Date('2027-03-01T00:00:00Z');
+const END = new Date('2027-03-02T00:00:00Z');
+const DIGEST_LINK = { timezone: 'UTC', minimalText: false };
+
+/** A project role that reaches one project and holds no fleet key at all. */
+const NARROW_ROLE = 'digest-narrow';
+/** A project role that reads jobs but not missions. */
+const JOBS_ONLY_ROLE = 'digest-jobs-only';
+
+interface Fixture {
+  projectId: string;
+  repoId: string;
+}
+
+describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
+  let nest: TestingModule;
+  let app: NathApplication;
+  let db: PrismaClient;
+  let builder: TelegramDigestBuilder;
+  let dispatcher: TelegramDispatcher;
+  let client: TelegramClient;
+  const ids = { developer: '', jobsy: '', operator: '', digester: '', quietDev: '' };
+  let acme: Fixture;
+  let other: Fixture;
+  let gone: Fixture;
+  let narrow: Fixture;
+  let quiet: Fixture;
+  const previous = {
+    TELEGRAM_BOT_TOKEN: process.env['TELEGRAM_BOT_TOKEN'],
+    WEB_PUBLIC_URL: process.env['WEB_PUBLIC_URL'],
+    FLEET_SWEEP_ENABLED: process.env['FLEET_SWEEP_ENABLED'],
+  };
+
+  let featureSeq = 0;
+  const feature = (tag: string): string => `${tag}-${++featureSeq}-${randomUUID().slice(0, 8)}`;
+
+  /** A finished job of a project, finished in the middle of the period unless a case says otherwise. */
+  const job = (
+    fixture: Fixture,
+    over: Partial<Prisma.FleetJobUncheckedCreateInput> = {},
+  ): Promise<{ id: string }> => db.fleetJob.create({
+    data: {
+      projectId: fixture.projectId,
+      repoId: fixture.repoId,
+      ref: 'main',
+      command: 'RUN',
+      feature: feature('job'),
+      profiles: [],
+      selectorLabels: [],
+      maxCostUsd: new Prisma.Decimal(10),
+      requestedById: ids.developer,
+      state: 'COMPLETED',
+      finishedAt: new Date(START.getTime() + 10 * 3_600_000),
+      costSpentUsd: new Prisma.Decimal(0),
+      costCarriedUsd: new Prisma.Decimal(0),
+      ...over,
+    },
+    select: { id: true },
+  });
+
+  const user = async (tag: string): Promise<string> => {
+    const row = await db.user.create({
+      data: { email: `${tag}-${randomUUID()}@digest.test`, name: tag, passwordHash: 'x' },
+    });
+    await grantBaseline(db, { type: 'USER', id: row.id });
+    return row.id;
+  };
+
+  const userWithProjectRole = async (tag: string, roleKey: string, fixture: Fixture): Promise<string> => {
+    const userId = await user(tag);
+    await grantRole(db, { type: 'USER', id: userId }, roleKey, fixture.projectId);
+    return userId;
+  };
+
+  const project = async (slug: string, deletedAt: Date | null = null): Promise<Fixture> => {
+    const row = await db.project.create({
+      data: { name: slug, slug, key: slug.toUpperCase(), deletedAt },
+    });
+    const repo = await db.fleetRepo.create({
+      data: {
+        projectId: row.id,
+        provider: 'github',
+        owner: 'acme',
+        name: slug,
+        defaultBranch: 'main',
+        createdById: ids.developer,
+      },
+      select: { id: true },
+    });
+    return { projectId: row.id, repoId: repo.id };
+  };
+
+  const mission = (fixture: Fixture, name: string, spentUsd: string, costCapUsd: string) =>
+    db.fleetMission.create({
+      data: {
+        projectId: fixture.projectId,
+        repoId: fixture.repoId,
+        name,
+        branch: `mission/${name}`,
+        planPath: `docs/${name}.md`,
+        model: 'claude',
+        costCapUsd: new Prisma.Decimal(costCapUsd),
+        spentUsd: new Prisma.Decimal(spentUsd),
+        state: 'RUNNING',
+        createdByType: 'USER',
+        createdById: ids.developer,
+      },
+      select: { id: true },
+    });
+
+  /** A phase row and the job that builds it, finished at `finishedAt`. */
+  const phaseJob = async (fixture: Fixture, missionId: string, number: number, finishedAt: Date): Promise<void> => {
+    const phase = await db.fleetMissionPhase.create({
+      data: { missionId, number, attempt: 1 },
+      select: { id: true },
+    });
+    await job(fixture, {
+      command: 'PHASE',
+      missionId,
+      missionPhaseId: phase.id,
+      finishedAt,
+    });
+  };
+
+  interface FindingSeed {
+    checkId: string;
+    severity: 'error' | 'warning';
+    projectId: string | null;
+    subjectName: string;
+    openedAt: Date;
+    closedAt?: Date | null;
+  }
+
+  const finding = (seed: FindingSeed) => {
+    const evidence: Partial<AttentionItem> = {
+      key: `finding-${randomUUID()}`,
+      kind: seed.checkId as AttentionItem['kind'],
+      severity: seed.severity,
+      subjectName: seed.subjectName,
+    };
+    return db.operatorFinding.create({
+      data: {
+        checkId: seed.checkId,
+        key: evidence.key as string,
+        severity: seed.severity,
+        projectId: seed.projectId,
+        evidence: evidence as Prisma.InputJsonValue,
+        openedAt: seed.openedAt,
+        lastSeenAt: seed.openedAt,
+        closedAt: seed.closedAt ?? null,
+        closeReason: seed.closedAt ? 'cleared' : null,
+      },
+    });
+  };
+
+  /** The digest of a user over the period every case below counts. */
+  const digestOf = (userId: string): Promise<string> =>
+    builder.build({ userId, ...DIGEST_LINK }, { start: START, end: END });
+
+  beforeAll(async () => {
+    process.env['TELEGRAM_BOT_TOKEN'] = BOT_TOKEN;
+    process.env['WEB_PUBLIC_URL'] = WEB_URL;
+    // No scheduled tick while the test drives its own: the timer would claim the same rows.
+    process.env['FLEET_SWEEP_ENABLED'] = 'false';
+    await resetDb();
+    nest = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = AppFactory.useApp(nest.createNestApplication(new FastifyAdapter()));
+    await app.init();
+    db = fixtureDb(app);
+    builder = app.get(TelegramDigestBuilder);
+    dispatcher = app.get(TelegramDispatcher);
+    client = app.get(TelegramClient);
+
+    ids.developer = await user('developer');
+    ids.jobsy = await user('jobsy');
+    ids.operator = await user('operator');
+    ids.digester = await user('digester');
+    ids.quietDev = await user('quiet');
+
+    await db.role.create({
+      data: { key: NARROW_ROLE, name: 'Digest narrow', scope: 'PROJECT', permissions: ['project.read'] },
+    });
+    await db.role.create({
+      data: {
+        key: JOBS_ONLY_ROLE,
+        name: 'Digest jobs only',
+        scope: 'PROJECT',
+        permissions: ['project.read', 'fleet.job.read'],
+      },
+    });
+
+    acme = await project('acme');
+    other = await project('other');
+    gone = await project('gone', new Date('2027-02-01T00:00:00Z'));
+    narrow = await project('narrow');
+    quiet = await project('quiet');
+
+    // The developer reaches acme, the deleted project and the narrow one; jobsy reaches acme without
+    // fleet.mission.read; the operator holds every key through the global admin role.
+    await grantRole(db, { type: 'USER', id: ids.developer }, 'developer', acme.projectId);
+    await grantRole(db, { type: 'USER', id: ids.developer }, 'developer', gone.projectId);
+    await grantRole(db, { type: 'USER', id: ids.developer }, NARROW_ROLE, narrow.projectId);
+    await grantRole(db, { type: 'USER', id: ids.jobsy }, JOBS_ONLY_ROLE, acme.projectId);
+    await grantRole(db, { type: 'USER', id: ids.operator }, 'admin', null);
+    await grantRole(db, { type: 'USER', id: ids.digester }, 'developer', acme.projectId);
+    await grantRole(db, { type: 'USER', id: ids.quietDev }, 'developer', quiet.projectId);
+
+    const inPeriod = new Date(START.getTime() + 10 * 3_600_000);
+
+    // AC-6: a completed job (0.40 spent and 0.10 carried) and a failed one (0.70 spent and 0.05
+    // carried): two jobs of 1.25 in all, which is neither job's own spend.
+    await job(acme, {
+      state: 'COMPLETED',
+      finishedAt: inPeriod,
+      costSpentUsd: new Prisma.Decimal('0.4000'),
+      costCarriedUsd: new Prisma.Decimal('0.1000'),
+    });
+    await job(acme, {
+      state: 'FAILED',
+      finishedAt: new Date(inPeriod.getTime() + 3_600_000),
+      costSpentUsd: new Prisma.Decimal('0.7000'),
+      costCarriedUsd: new Prisma.Decimal('0.0500'),
+    });
+
+    // AC-7: a chat turn, a job of a mission and a job that finished exactly at periodEnd are left out.
+    await job(acme, { command: 'THREAD', finishedAt: inPeriod, costSpentUsd: new Prisma.Decimal('9.0000') });
+    const search = await mission(acme, 'search', '1.2000', '5.0000');
+    await phaseJob(acme, search.id, 1, new Date(START.getTime() + 11 * 3_600_000));
+    await phaseJob(acme, search.id, 2, new Date(START.getTime() + 12 * 3_600_000));
+    await job(acme, { state: 'COMPLETED', finishedAt: END, costSpentUsd: new Prisma.Decimal('8.0000') });
+
+    // ... and the same three kinds of job alone in one project: its jobs line adds up to nothing at all.
+    await job(quiet, { command: 'THREAD', finishedAt: inPeriod, costSpentUsd: new Prisma.Decimal('6.0000') });
+    await job(quiet, { state: 'COMPLETED', finishedAt: END, costSpentUsd: new Prisma.Decimal('7.0000') });
+    const quietMission = await mission(quiet, 'quiet-run', '0.1000', '1.0000');
+    await phaseJob(quiet, quietMission.id, 1, inPeriod);
+
+    // AC-8: a job of a deleted project and one of a project where the user has no fleet.job.read.
+    await job(gone, { state: 'COMPLETED', finishedAt: inPeriod, costSpentUsd: new Prisma.Decimal('4.0000') });
+    await job(narrow, { state: 'COMPLETED', finishedAt: inPeriod, costSpentUsd: new Prisma.Decimal('3.0000') });
+    // ... and one of a project the user has no access to at all.
+    await job(other, { state: 'COMPLETED', finishedAt: inPeriod, costSpentUsd: new Prisma.Decimal('2.0000') });
+
+    // AC-10: two open findings (one of them an error), three opened in the period and two closed in it.
+    await finding({
+      checkId: 'job_silent', severity: 'error', projectId: acme.projectId, subjectName: 'fleet-42',
+      openedAt: new Date(START.getTime() + 3_600_000),
+    });
+    await finding({
+      checkId: 'runner_unhealthy', severity: 'warning', projectId: null, subjectName: 'wk-mac',
+      openedAt: new Date(START.getTime() + 2 * 3_600_000),
+    });
+    await finding({
+      checkId: 'secret_store_unavailable', severity: 'warning', projectId: acme.projectId, subjectName: 'vault',
+      openedAt: new Date(START.getTime() + 3 * 3_600_000), closedAt: new Date(START.getTime() + 4 * 3_600_000),
+    });
+    await finding({
+      checkId: 'ci_sync_failed', severity: 'error', projectId: acme.projectId, subjectName: 'acme/app',
+      openedAt: new Date(START.getTime() - 5 * 86_400_000), closedAt: new Date(START.getTime() + 5 * 3_600_000),
+    });
+    // A finding of a deleted project is left out of every count.
+    await finding({
+      checkId: 'job_unplaceable', severity: 'error', projectId: gone.projectId, subjectName: 'fleet-99',
+      openedAt: new Date(START.getTime() + 3_600_000),
+    });
+
+    // AC-1: a link whose digest time has passed, checked out at the period end.
+    await db.telegramLink.create({
+      data: {
+        userId: ids.digester,
+        chatId: CHAT_ID,
+        chatName: '@ann',
+        digestEnabled: true,
+        digestTime: '08:00',
+        timezone: 'Asia/Singapore',
+        digestNextAt: new Date(END.getTime() - 3_600_000),
+        digestLastAt: START,
+        linkedAt: new Date('2027-01-01T00:00:00Z'),
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('writes need an action context', async () => {
+    await expect(expectGuardActive(app)).resolves.toBeUndefined();
+  });
+
+  it('AC-1: one tick for a link whose digestNextAt has passed sends one message that starts with "koda digest, "', async () => {
+    const send = vi.spyOn(client, 'sendMessage').mockResolvedValue(undefined);
+
+    await withTestActor({ type: 'SYSTEM', id: 'telegram' }, () => dispatcher.tick(END));
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const [chatId, text] = send.mock.calls[0];
+    expect(chatId).toBe(CHAT_ID);
+    expect(text.startsWith('koda digest, ')).toBe(true);
+    expect(text.split('\n')[0]).toBe('koda digest, 2027-03-02');
+    expect(text.endsWith(`\n${WEB_URL}/`)).toBe(true);
+    const row = await db.telegramDelivery.findFirstOrThrow({
+      where: { userId: ids.digester, kind: 'DIGEST' },
+      orderBy: { dueAt: 'desc' },
+    });
+    expect(row).toMatchObject({ status: 'SENT', periodStart: START, periodEnd: END });
+  });
+
+  it('AC-6: the jobs line counts the completed and the failed job with costSpentUsd plus costCarriedUsd', async () => {
+    const text = await digestOf(ids.developer);
+
+    expect(text).toContain('- Jobs: 2, 1 completed, 1 failed, $1.25');
+  });
+
+  it('AC-7: the jobs line leaves out a THREAD job, a job of a mission and a job finished at periodEnd', async () => {
+    // The quiet project holds one chat turn, one job of a mission and one job finished at periodEnd, and
+    // nothing else: the jobs line of its digest has no jobs to count.
+    const text = await digestOf(ids.quietDev);
+
+    expect(text).not.toContain('- Jobs:');
+    // The phase job of that mission is still a phase of its mission's line.
+    expect(text).toContain('- Mission quiet-run (quiet): 1 phase, $0.10 of $1.00');
+  });
+
+  it('AC-8: the jobs line leaves out a job of a deleted project, of a project without fleet.job.read and of an unreachable one', async () => {
+    const developer = await digestOf(ids.developer);
+    const jobsy = await digestOf(ids.jobsy);
+
+    expect(developer).toContain('- Jobs: 2, 1 completed, 1 failed, $1.25');
+    expect(jobsy).toContain('- Jobs: 2, 1 completed, 1 failed, $1.25');
+
+    // The same period for the operator, who reads every project: the deleted project's job is still out,
+    // and every live project's job is in.
+    const operator = await digestOf(ids.operator);
+    expect(operator).toContain('- Jobs: 4, 3 completed, 1 failed, $6.25');
+  });
+
+  it('AC-9: a mission with two phase jobs has a line with 2 phases, spentUsd of costCapUsd, and none without fleet.mission.read', async () => {
+    const developer = await digestOf(ids.developer);
+    const jobsy = await digestOf(ids.jobsy);
+
+    expect(developer).toContain('- Mission search (acme): 2 phases, $1.20 of $5.00');
+    // jobsy holds fleet.job.read in acme but not fleet.mission.read: no missions line at all.
+    expect(jobsy).not.toContain('2 phases');
+    expect(jobsy).not.toContain('Mission search');
+  });
+
+  it('AC-10: the Operator section counts the open findings, the errors among them, and the opened and closed ones', async () => {
+    const text = await digestOf(ids.operator);
+
+    expect(text).toContain('- Open findings: 2, 1 error. Opened: 3, closed: 2');
+    // Errors first, then the oldest: the open findings themselves are one line each.
+    expect(text).toContain('- Silent jobs: fleet-42');
+    expect(text).toContain('- Runner health: wk-mac');
+    expect(text.indexOf('- Silent jobs: fleet-42')).toBeLessThan(text.indexOf('- Runner health: wk-mac'));
+  });
+
+  it('US-009: a user without fleet.operator.read gets no Operator section of a digest built from the database', async () => {
+    const text = await digestOf(ids.developer);
+
+    expect(text).not.toContain('Operator');
+    expect(text).not.toContain('Open findings');
+  });
+});
