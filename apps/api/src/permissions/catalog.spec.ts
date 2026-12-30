@@ -252,6 +252,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   // declared scope is unused, exactly as for `fleet.webhook.ingest`.
   'notification.telegram.read': 'any',
   'notification.telegram.update': 'any',
+  // operator-telegram US-004: the poller that takes a connect code sent to the bot.
+  'system.telegram.link': 'any',
 };
 const NEW_KEY_LIST = Object.keys(NEW_KEY_SCOPES);
 

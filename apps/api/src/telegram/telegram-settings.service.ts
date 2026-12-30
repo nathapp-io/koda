@@ -14,6 +14,7 @@ import type {
   TelegramLinkStartView,
   TelegramSettingsView,
 } from './dto/telegram-settings.dto';
+import { DEFAULT_DIGEST_TIME, nextDigestAt } from './next-digest-at';
 import { TelegramClient } from './telegram-client';
 
 /** US-003: the code Telegram is sent is 24 random bytes, and it is worth 10 minutes. */
@@ -99,6 +100,44 @@ export class TelegramSettingsService {
     return { url: `https://t.me/${bot}?start=${code}`, command: `/start ${code}`, expiresAt };
   }
 
+  /**
+   * operator-telegram US-004: takes a code the chat sent to the bot and connects the chat, in one
+   * transaction with the audit entry. A code that is unknown, used or expired answers false and
+   * changes nothing. A wait on a chat that already has a link keeps that link's zone and digest time
+   * as its next time; a new link starts at 08:00 in the code's time zone.
+   */
+  async connectChat(
+    input: { code: string; chatId: string; chatName: string },
+    now: Date,
+  ): Promise<boolean> {
+    let userId: string | null = null;
+    return this.audit.audited(
+      async () => {
+        const taken = await this.links.takeCode(telegramCodeHash(input.code), now);
+        if (taken === null) return false;
+        userId = taken.userId;
+        const existing = await this.links.find(taken.userId);
+        const timezone = existing === null ? taken.timezone : existing.timezone;
+        const digestTime = existing === null ? DEFAULT_DIGEST_TIME : existing.digestTime;
+        await this.links.connect({
+          userId: taken.userId,
+          chatId: input.chatId,
+          chatName: input.chatName,
+          timezone,
+          digestNextAt: nextDigestAt(digestTime, timezone, now),
+          now,
+        });
+        return true;
+      },
+      (connected) => (connected && userId !== null ? [this.connectEntry(userId)] : []),
+    );
+  }
+
+  /** US-004: whether any unexpired connect code waits, so the poller asks Telegram only while somebody waits. */
+  async hasPendingCode(now: Date): Promise<boolean> {
+    return this.links.hasPendingCode(now);
+  }
+
   /** Ends the connection: the link and any waiting code. Nothing to end records nothing. */
   async disconnect(userId: string): Promise<void> {
     await this.audit.audited(
@@ -126,6 +165,17 @@ export class TelegramSettingsService {
       resourceId: userId,
       projectId: null,
       summary,
+    };
+  }
+
+  /** US-004: the audit entry the poller's connect records, as the `telegram` system component. */
+  private connectEntry(userId: string) {
+    return {
+      key: 'system.telegram.link',
+      resourceType: 'user',
+      resourceId: userId,
+      projectId: null,
+      summary: 'connected',
     };
   }
 }
