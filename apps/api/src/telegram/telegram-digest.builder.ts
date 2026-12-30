@@ -6,6 +6,7 @@ import { HomeService } from '../home/home.service';
 import type { HomeMissionView } from '../home/home.types';
 import { PermissionService } from '../permissions/permission.service';
 import type { PrincipalRef } from '../permissions/permissions.types';
+import { truncate } from '../notifications/notification.types';
 
 /**
  * operator-telegram US-009: what one digest says. `TelegramModule` provides the builder beside the
@@ -69,6 +70,12 @@ export interface TelegramDigestOpenFinding {
   severity: 'error' | 'warning';
 }
 
+/** The user's due reminders: the oldest `dueAt` first, at most `limit` texts and how many are due. */
+export interface TelegramDigestDueReminders {
+  texts: string[];
+  total: number;
+}
+
 /**
  * operator-telegram US-009: the reads of a digest, over jobs, missions, findings and the membership
  * that scopes them. Like `PrismaHomeRepository` a deliberate read model over several tables instead of
@@ -94,6 +101,8 @@ export interface ITelegramDigestRepository {
   findingCounts(start: Date, end: Date): Promise<TelegramDigestFindingCounts>;
   /** Up to `limit` open findings of the live projects: errors first, then the oldest. */
   openFindings(limit: number): Promise<TelegramDigestOpenFinding[]>;
+  /** The user's own reminders that are due, the oldest `dueAt` first, at most `limit` of them. */
+  dueReminders(userId: string, limit: number): Promise<TelegramDigestDueReminders>;
 }
 
 /** Private to `TelegramModule`: a repository token is never exported. */
@@ -101,6 +110,9 @@ export const TELEGRAM_DIGEST_REPOSITORY = Symbol('TELEGRAM_DIGEST_REPOSITORY');
 
 /** Lines a list of missions or findings shows before `- and <n> more` (spec §What a digest says). */
 const LIST_LIMIT = 5;
+
+/** A reminder's text in a digest is one line of at most this many characters (spec §The digest). */
+const REMINDER_TEXT_MAX = 120;
 
 /** A finding's line of a check, in the words of the operator page. */
 const CHECK_NAMES: Record<AttentionKind, string> = {
@@ -162,10 +174,11 @@ export class TelegramDigestBuilder {
 
     const [jobScope, missionScope] = await this.projectScopes(principal, globalKeys);
     const readsOperator = globalKeys.has('fleet.operator.read');
-    const [jobTotals, missionRuns, findingCounts] = await Promise.all([
+    const [jobTotals, missionRuns, findingCounts, dueReminders] = await Promise.all([
       this.repo.finishedJobs(jobScope, period.start, period.end),
       this.repo.missionRuns(missionScope, period.start, period.end, LIST_LIMIT),
       readsOperator ? this.repo.findingCounts(period.start, period.end) : Promise.resolve(null),
+      this.repo.dueReminders(link.userId, LIST_LIMIT),
     ]);
     const openFindings = findingCounts !== null && findingCounts.open > 0
       ? await this.repo.openFindings(LIST_LIMIT)
@@ -175,6 +188,7 @@ export class TelegramDigestBuilder {
       ['Needs you', this.needsYouLines(snapshot.needsYou)],
       ['What ran', this.whatRanLines(jobTotals, missionRuns)],
       ['Operator', findingCounts === null ? [] : this.operatorLines(findingCounts, openFindings)],
+      ['Reminders due', this.reminderLines(dueReminders)],
     ];
     const body = sections
       .filter(([, lines]) => lines.length > 0)
@@ -254,6 +268,17 @@ export class TelegramDigestBuilder {
       lines.push(`- ${missionLabel(run.name, run.projectSlug)}: ${phases}, $${usd(run.spentUsd)} of $${usd(run.costCapUsd)}`);
     }
     const more = missionRuns.total - missionRuns.missions.length;
+    if (more > 0) lines.push(`- and ${more} more`);
+    return lines;
+  }
+
+  /**
+   * One line per reminder that is due: the oldest first, at most `LIST_LIMIT` of them, then the rest
+   * counted. A text is one line of at most `REMINDER_TEXT_MAX` characters, through `truncate`.
+   */
+  private reminderLines(due: TelegramDigestDueReminders): string[] {
+    const lines = due.texts.map((text) => `- ${truncate(text, REMINDER_TEXT_MAX)}`);
+    const more = due.total - due.texts.length;
     if (more > 0) lines.push(`- and ${more} more`);
     return lines;
   }

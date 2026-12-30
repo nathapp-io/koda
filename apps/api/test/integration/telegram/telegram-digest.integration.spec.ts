@@ -55,7 +55,7 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
   let builder: TelegramDigestBuilder;
   let dispatcher: TelegramDispatcher;
   let client: TelegramClient;
-  const ids = { developer: '', jobsy: '', operator: '', digester: '', quietDev: '', bulkDev: '' };
+  const ids = { developer: '', jobsy: '', operator: '', digester: '', quietDev: '', bulkDev: '', reminderOwner: '', reminderOther: '' };
   let acme: Fixture;
   let other: Fixture;
   let gone: Fixture;
@@ -213,6 +213,59 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
     ids.digester = await user('digester');
     ids.quietDev = await user('quiet');
     ids.bulkDev = await user('bulk');
+    ids.reminderOwner = await user('reminders');
+    ids.reminderOther = await user('reminders-other');
+
+    // AC-1, AC-2: one due reminder for two users, and for the owner two reminders that are not due: one
+    // done already and one whose date has not come.
+    await db.reminder.create({
+      data: {
+        userId: ids.reminderOwner,
+        text: 'Renew the passport',
+        date: '2027-03-01',
+        time: '09:00',
+        timezone: 'UTC',
+        repeat: 'none',
+        nextAt: null,
+        dueAt: new Date('2027-03-01T09:00:00Z'),
+      },
+    });
+    await db.reminder.create({
+      data: {
+        userId: ids.reminderOther,
+        text: 'Another user reminder',
+        date: '2027-03-01',
+        time: '10:00',
+        timezone: 'UTC',
+        repeat: 'none',
+        nextAt: null,
+        dueAt: new Date('2027-03-01T10:00:00Z'),
+      },
+    });
+    await db.reminder.create({
+      data: {
+        userId: ids.reminderOwner,
+        text: 'Already acknowledged',
+        date: '2027-02-01',
+        time: '09:00',
+        timezone: 'UTC',
+        repeat: 'none',
+        nextAt: null,
+        dueAt: new Date('2027-02-01T09:00:00Z'),
+        doneAt: new Date('2027-02-01T10:00:00Z'),
+      },
+    });
+    await db.reminder.create({
+      data: {
+        userId: ids.reminderOwner,
+        text: 'Not due yet',
+        date: '2027-04-01',
+        time: '09:00',
+        timezone: 'UTC',
+        repeat: 'none',
+        nextAt: new Date('2027-04-01T09:00:00Z'),
+      },
+    });
 
     await db.role.create({
       data: { key: NARROW_ROLE, name: 'Digest narrow', scope: 'PROJECT', permissions: ['project.read'] },
@@ -462,5 +515,23 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
 
     expect(text).not.toContain('Operator');
     expect(text).not.toContain('Open findings');
+  });
+
+  it('AC-1: a digest for a user with one due reminder has the section Reminders due with the line - <text>', async () => {
+    const text = await digestOf(ids.reminderOwner);
+
+    expect(text).toContain('Reminders due\n- Renew the passport');
+    // The reminders that are done, or not due yet, are left out of the section.
+    expect(text).not.toContain('Already acknowledged');
+    expect(text).not.toContain('Not due yet');
+  });
+
+  it('AC-2: that digest holds no due reminder of another user', async () => {
+    const owner = await digestOf(ids.reminderOwner);
+    const other = await digestOf(ids.reminderOther);
+
+    expect(owner).not.toContain('Another user reminder');
+    // ... and the other user's reminder is due and does show in that user's own digest.
+    expect(other).toContain('Reminders due\n- Another user reminder');
   });
 });
