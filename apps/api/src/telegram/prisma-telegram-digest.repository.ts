@@ -21,10 +21,18 @@ import {
 const FINISHED_JOB_STATES = ['COMPLETED', 'FAILED', 'ESCALATED', 'CRASHED', 'CANCELLED'] as const;
 
 /**
- * Missions one digest counts. A period with more missions than this keeps the count honest only up to
- * the cap, which is far above what one person runs in a day.
+ * One row of the mission read: the mission, how many of its phases finished in the period, and how
+ * many missions the scope holds in all (a window count, taken before the `LIMIT`).
  */
-const MISSION_RUN_CAP = 200;
+interface MissionRunRow {
+  id: string;
+  name: string;
+  projectSlug: string;
+  phases: number;
+  spentUsd: string;
+  costCapUsd: string;
+  total: number;
+}
 
 const EMPTY_COUNTS = (): Record<DigestJobState, number> => ({
   completed: 0,
@@ -82,62 +90,52 @@ export class PrismaTelegramDigestRepository implements ITelegramDigestRepository
     return { counts, costUsd: cost.toFixed(4) };
   }
 
+  /**
+   * The missions with a phase job that finished in the period. One statement answers both the rows a
+   * digest shows — the costliest first, at most `limit` of them — and `total`, the exact number of
+   * missions the scope holds: the window count is taken before `LIMIT`, so `- and <n> more` never
+   * comes from a capped read.
+   */
   async missionRuns(
     scope: TelegramDigestProjectScope,
     start: Date,
     end: Date,
     limit: number,
   ): Promise<TelegramDigestMissionRuns> {
-    const phases = await this.prisma.client.fleetJob.groupBy({
-      by: ['missionId'],
-      where: {
-        missionId: { not: null },
-        missionPhaseId: { not: null },
-        finishedAt: { gte: start, lt: end },
-        state: { in: [...FINISHED_JOB_STATES] },
-        project: { deletedAt: null },
-        ...(scope === 'all' ? {} : { projectId: { in: [...scope] } }),
-      },
-      _count: { _all: true },
-      orderBy: { _count: { missionId: 'desc' } },
-      take: MISSION_RUN_CAP,
-    });
+    if (scope !== 'all' && scope.length === 0) return { missions: [], total: 0 };
 
-    const counted = phases.flatMap((row) => (row.missionId === null ? [] : [{ id: row.missionId, phases: row._count._all }]));
-    if (counted.length === 0) return { missions: [], total: 0 };
+    const rows = await this.prisma.client.$queryRaw<MissionRunRow[]>(Prisma.sql`
+      WITH "phases" AS (
+        SELECT j."missionId" AS "missionId", COUNT(*)::int AS "phases"
+        FROM "FleetJob" j
+        WHERE j."missionId" IS NOT NULL
+          AND j."missionPhaseId" IS NOT NULL
+          AND j."finishedAt" >= ${start} AND j."finishedAt" < ${end}
+          AND j."state" IN (${Prisma.join([...FINISHED_JOB_STATES])})
+        GROUP BY j."missionId"
+      )
+      SELECT m."id", m."name", p."slug" AS "projectSlug", c."phases",
+        (m."spentUsd"::text) AS "spentUsd", (m."costCapUsd"::text) AS "costCapUsd",
+        (COUNT(*) OVER ())::int AS "total"
+      FROM "FleetMission" m
+      JOIN "phases" c ON c."missionId" = m."id"
+      JOIN "Project" p ON p."id" = m."projectId"
+      WHERE p."deletedAt" IS NULL
+        AND ${scope === 'all' ? Prisma.sql`TRUE` : Prisma.sql`m."projectId" IN (${Prisma.join([...scope])})`}
+      ORDER BY m."spentUsd" DESC, m."name" ASC, m."id" ASC
+      LIMIT ${limit}`);
 
-    const rows = await this.prisma.client.fleetMission.findMany({
-      where: {
-        id: { in: counted.map((one) => one.id) },
-        project: { deletedAt: null },
-        ...(scope === 'all' ? {} : { projectId: { in: [...scope] } }),
-      },
-      select: {
-        id: true,
-        name: true,
-        spentUsd: true,
-        costCapUsd: true,
-        project: { select: { slug: true } },
-      },
-      take: counted.length,
-    });
-
-    const missions: TelegramDigestMissionRun[] = rows.map((row) => ({
-      missionId: row.id,
-      name: row.name,
-      projectSlug: row.project.slug,
-      phases: counted.find((one) => one.id === row.id)?.phases ?? 0,
-      spentUsd: row.spentUsd.toString(),
-      costCapUsd: row.costCapUsd.toString(),
-    }));
-    // The costliest mission first: a digest is capped, and the expensive ones are what a person looks for.
-    missions.sort((left, right) => (
-      new Prisma.Decimal(right.spentUsd).comparedTo(new Prisma.Decimal(left.spentUsd))
-      || left.name.localeCompare(right.name)
-      || left.missionId.localeCompare(right.missionId)
-    ));
-
-    return { missions: missions.slice(0, limit), total: missions.length };
+    return {
+      total: rows[0]?.total ?? 0,
+      missions: rows.map((row): TelegramDigestMissionRun => ({
+        missionId: row.id,
+        name: row.name,
+        projectSlug: row.projectSlug,
+        phases: row.phases,
+        spentUsd: row.spentUsd,
+        costCapUsd: row.costCapUsd,
+      })),
+    };
   }
 
   async findingCounts(start: Date, end: Date): Promise<TelegramDigestFindingCounts> {

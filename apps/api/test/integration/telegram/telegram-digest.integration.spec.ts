@@ -33,6 +33,11 @@ const START = new Date('2027-03-01T00:00:00Z');
 const END = new Date('2027-03-02T00:00:00Z');
 const DIGEST_LINK = { timezone: 'UTC', minimalText: false };
 
+/** F1: more missions with a phase job in the period than a digest can list, and more than any read cap. */
+const BULK_MISSIONS = 205;
+/** The five lines a digest shows. */
+const LIST_LIMIT = 5;
+
 /** A project role that reaches one project and holds no fleet key at all. */
 const NARROW_ROLE = 'digest-narrow';
 /** A project role that reads jobs but not missions. */
@@ -50,7 +55,7 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
   let builder: TelegramDigestBuilder;
   let dispatcher: TelegramDispatcher;
   let client: TelegramClient;
-  const ids = { developer: '', jobsy: '', operator: '', digester: '', quietDev: '' };
+  const ids = { developer: '', jobsy: '', operator: '', digester: '', quietDev: '', bulkDev: '' };
   let acme: Fixture;
   let other: Fixture;
   let gone: Fixture;
@@ -207,6 +212,7 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
     ids.operator = await user('operator');
     ids.digester = await user('digester');
     ids.quietDev = await user('quiet');
+    ids.bulkDev = await user('bulk');
 
     await db.role.create({
       data: { key: NARROW_ROLE, name: 'Digest narrow', scope: 'PROJECT', permissions: ['project.read'] },
@@ -271,6 +277,54 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
     await job(narrow, { state: 'COMPLETED', finishedAt: inPeriod, costSpentUsd: new Prisma.Decimal('3.0000') });
     // ... and one of a project the user has no access to at all.
     await job(other, { state: 'COMPLETED', finishedAt: inPeriod, costSpentUsd: new Prisma.Decimal('2.0000') });
+
+    // F1: more missions with a phase job than any read cap, so the "- and <n> more" of a digest that
+    // shows five of them has to be an exact total and not the size of a capped read.
+    const bulk = await project('bulk');
+    await grantRole(db, { type: 'USER', id: ids.bulkDev }, 'developer', bulk.projectId);
+    const bulkIds = Array.from({ length: BULK_MISSIONS }, (_, index) => ({
+      missionId: `bulk-m-${index + 1}`,
+      phaseId: `bulk-p-${index + 1}`,
+      name: `bulk-${String(index + 1).padStart(3, '0')}`,
+    }));
+    await db.fleetMission.createMany({
+      data: bulkIds.map((one) => ({
+        id: one.missionId,
+        projectId: bulk.projectId,
+        repoId: bulk.repoId,
+        name: one.name,
+        branch: `mission/${one.name}`,
+        planPath: `docs/${one.name}.md`,
+        model: 'claude',
+        costCapUsd: new Prisma.Decimal('1.0000'),
+        spentUsd: new Prisma.Decimal('0.0000'),
+        state: 'COMPLETED',
+        createdByType: 'USER',
+        createdById: ids.bulkDev,
+      })),
+    });
+    await db.fleetMissionPhase.createMany({
+      data: bulkIds.map((one) => ({ id: one.phaseId, missionId: one.missionId, number: 1, attempt: 1 })),
+    });
+    await db.fleetJob.createMany({
+      data: bulkIds.map((one) => ({
+        projectId: bulk.projectId,
+        repoId: bulk.repoId,
+        ref: 'main',
+        command: 'PHASE',
+        feature: `bulk-${one.name}`,
+        profiles: [],
+        selectorLabels: [],
+        maxCostUsd: new Prisma.Decimal(1),
+        requestedById: ids.bulkDev,
+        state: 'COMPLETED',
+        missionId: one.missionId,
+        missionPhaseId: one.phaseId,
+        finishedAt: inPeriod,
+        costSpentUsd: new Prisma.Decimal(0),
+        costCarriedUsd: new Prisma.Decimal(0),
+      })),
+    });
 
     // AC-10: two open findings (one of them an error), three opened in the period and two closed in it.
     await finding({
@@ -382,6 +436,15 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
     // jobsy holds fleet.job.read in acme but not fleet.mission.read: no missions line at all.
     expect(jobsy).not.toContain('2 phases');
     expect(jobsy).not.toContain('Mission search');
+  });
+
+  it('F1 (AC-9): more missions than a digest shows answer the exact "- and <n> more"', async () => {
+    const text = await digestOf(ids.bulkDev);
+
+    const missions = text.split('\n').filter((line) => line.startsWith('- Mission bulk-'));
+    expect(missions).toHaveLength(LIST_LIMIT);
+    // 205 missions with a phase job in the period, five of them listed.
+    expect(text).toContain(`- and ${BULK_MISSIONS - LIST_LIMIT} more`);
   });
 
   it('AC-10: the Operator section counts the open findings, the errors among them, and the opened and closed ones', async () => {
