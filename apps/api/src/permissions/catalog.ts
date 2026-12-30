@@ -117,6 +117,8 @@ export const IMPLICIT_KEYS: ReadonlySet<string> = new Set([
   // connection (one fresh code) and ends it.
   'notification.telegram.read',
   'notification.telegram.update',
+  'reminder.read',
+  'reminder.manage',
   'agent.self.read',
   'assistant.action.read',
   'mcp.access',
@@ -296,6 +298,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // unused for any non-role key; they are listed here because the inventory predates the routes.
   'notification.telegram.read': 'any',
   'notification.telegram.update': 'any',
+  'reminder.read': 'any',
+  'reminder.manage': 'any',
   // operator-telegram US-004: the poller that takes a connect code sent to the bot. Its actor id is
   // `telegram`, the second segment of the key.
   'system.telegram.link': 'any',

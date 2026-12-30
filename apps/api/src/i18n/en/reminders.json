@@ -1,0 +1,15 @@
+{
+  "40003": "Only users can keep reminders.",
+  "404": "Reminder not found.",
+  "schedule": { "-2": "Enter a valid date, local time and time zone for the reminder." },
+  "noOccurrence": { "-2": "The reminder must have a future occurrence." },
+  "limit": { "409": "You can keep at most 200 open reminders." },
+  "notDue": { "409": "This reminder is not due, or a later occurrence became due. Refresh and try again." },
+  "project": { "40003": "Choose a project you can read." },
+  "validation": {
+    "state": "Choose open or done reminders.",
+    "date": "Enter a date as YYYY-MM-DD.",
+    "time": "Enter a local time as HH:MM (00:00 to 23:59).",
+    "repeat": "Choose none, monthly or quarterly."
+  }
+}

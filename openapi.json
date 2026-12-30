@@ -1347,6 +1347,347 @@
         ]
       }
     },
+    "/api/heartbeats/ping": {
+      "post": {
+        "operationId": "HeartbeatPingController_ping",
+        "parameters": [
+          {
+            "name": "x-heartbeat-token",
+            "required": true,
+            "in": "header",
+            "description": "The `kh_` token of the heartbeat, shown once when it was created or rotated.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exit",
+            "required": false,
+            "in": "query",
+            "description": "The exit code of the script, a whole number from 0 to 255; 0 or absent is a success.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ping stored"
+          },
+          "400": {
+            "description": "exit is not a whole number from 0 to 255"
+          },
+          "401": {
+            "description": "The X-Heartbeat-Token header is missing or its token is unknown"
+          },
+          "429": {
+            "description": "More than 60 pings in a minute from one address"
+          }
+        },
+        "summary": "Report a run of a script that pings koda on an interval (anonymous)",
+        "tags": [
+          "heartbeats"
+        ]
+      }
+    },
+    "/api/fleet/heartbeats": {
+      "get": {
+        "operationId": "HeartbeatsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatListDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.heartbeat.read is missing globally"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the heartbeats with their state, by name (fleet.heartbeat.read, global)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "post": {
+        "operationId": "HeartbeatsController_create",
+        "parameters": [
+          {
+            "name": "X-Koda-Approval-Request",
+            "in": "header",
+            "description": "Approval request id to redeem an approved request.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateHeartbeatDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatCreatedDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The name, interval or grace period is outside its bounds"
+          },
+          "403": {
+            "description": "fleet.heartbeat.create is missing globally"
+          },
+          "409": {
+            "description": "The name is taken, or there are already 100 heartbeats"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a heartbeat; the token is shown once (fleet.heartbeat.create, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/heartbeats/{id}": {
+      "patch": {
+        "operationId": "HeartbeatsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateHeartbeatDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is outside its bounds"
+          },
+          "403": {
+            "description": "fleet.heartbeat.update is missing globally"
+          },
+          "404": {
+            "description": "No heartbeat has this id"
+          },
+          "409": {
+            "description": "Another heartbeat already has this name"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change the name, interval or grace period of a heartbeat (fleet.heartbeat.update, global)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "delete": {
+        "operationId": "HeartbeatsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "fleet.heartbeat.delete is missing globally"
+          },
+          "404": {
+            "description": "No heartbeat has this id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a heartbeat and stop its pings (fleet.heartbeat.delete, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/heartbeats/{id}/token": {
+      "post": {
+        "operationId": "HeartbeatsController_rotateToken",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Koda-Approval-Request",
+            "in": "header",
+            "description": "Approval request id to redeem an approved request.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatCreatedDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.heartbeat.token.rotate is missing globally"
+          },
+          "404": {
+            "description": "No heartbeat has this id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace the token of a heartbeat; the new token is shown once (fleet.heartbeat.token.rotate, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/auth/passkeys/availability": {
       "get": {
         "operationId": "PasskeysController_availability",
@@ -8127,6 +8468,253 @@
         "summary": "The signed-in user's cross-project dashboard: assigned tickets, pending approvals, attention jobs, projects, recent activity",
         "tags": [
           "home"
+        ]
+      }
+    },
+    "/api/me/reminders": {
+      "get": {
+        "operationId": "MeRemindersController_list",
+        "parameters": [
+          {
+            "name": "current",
+            "required": false,
+            "in": "query",
+            "description": "Page number (1-based)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "description": "Page size",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "open",
+              "type": "string",
+              "enum": [
+                "open",
+                "done"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderPageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Users only"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My reminders (users only)",
+        "tags": [
+          "reminders"
+        ]
+      },
+      "post": {
+        "operationId": "MeRemindersController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReminderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid schedule or no future occurrence"
+          },
+          "403": {
+            "description": "Users only, or project not readable"
+          },
+          "409": {
+            "description": "Open reminder limit reached"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create my reminder",
+        "tags": [
+          "reminders"
+        ]
+      }
+    },
+    "/api/me/reminders/{id}": {
+      "patch": {
+        "operationId": "MeRemindersController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReminderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid schedule or no future occurrence"
+          },
+          "403": {
+            "description": "Users only, or project not readable"
+          },
+          "404": {
+            "description": "Reminder not found"
+          },
+          "409": {
+            "description": "Open reminder limit reached"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change my reminder",
+        "tags": [
+          "reminders"
+        ]
+      },
+      "delete": {
+        "operationId": "MeRemindersController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reminder deleted"
+          },
+          "403": {
+            "description": "Users only"
+          },
+          "404": {
+            "description": "Reminder not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete my reminder",
+        "tags": [
+          "reminders"
+        ]
+      }
+    },
+    "/api/me/reminders/{id}/acknowledge": {
+      "post": {
+        "operationId": "MeRemindersController_acknowledge",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Users only"
+          },
+          "404": {
+            "description": "Reminder not found"
+          },
+          "409": {
+            "description": "Reminder not due, or a later occurrence is due now"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Acknowledge my due reminder",
+        "tags": [
+          "reminders"
         ]
       }
     },
@@ -15145,347 +15733,6 @@
           }
         ],
         "summary": "Known model providers, how each is covered, and whether a model is available (project.credential.read)",
-        "tags": [
-          "fleet"
-        ]
-      }
-    },
-    "/api/heartbeats/ping": {
-      "post": {
-        "operationId": "HeartbeatPingController_ping",
-        "parameters": [
-          {
-            "name": "x-heartbeat-token",
-            "required": true,
-            "in": "header",
-            "description": "The `kh_` token of the heartbeat, shown once when it was created or rotated.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "exit",
-            "required": false,
-            "in": "query",
-            "description": "The exit code of the script, a whole number from 0 to 255; 0 or absent is a success.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Ping stored"
-          },
-          "400": {
-            "description": "exit is not a whole number from 0 to 255"
-          },
-          "401": {
-            "description": "The X-Heartbeat-Token header is missing or its token is unknown"
-          },
-          "429": {
-            "description": "More than 60 pings in a minute from one address"
-          }
-        },
-        "summary": "Report a run of a script that pings koda on an interval (anonymous)",
-        "tags": [
-          "heartbeats"
-        ]
-      }
-    },
-    "/api/fleet/heartbeats": {
-      "get": {
-        "operationId": "HeartbeatsController_list",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HeartbeatListDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "fleet.heartbeat.read is missing globally"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "List the heartbeats with their state, by name (fleet.heartbeat.read, global)",
-        "tags": [
-          "fleet"
-        ]
-      },
-      "post": {
-        "operationId": "HeartbeatsController_create",
-        "parameters": [
-          {
-            "name": "X-Koda-Approval-Request",
-            "in": "header",
-            "description": "Approval request id to redeem an approved request.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateHeartbeatDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HeartbeatCreatedDto"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "The write waits for approval",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ret": {
-                      "type": "number"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The name, interval or grace period is outside its bounds"
-          },
-          "403": {
-            "description": "fleet.heartbeat.create is missing globally"
-          },
-          "409": {
-            "description": "The name is taken, or there are already 100 heartbeats"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Create a heartbeat; the token is shown once (fleet.heartbeat.create, global)",
-        "tags": [
-          "fleet"
-        ]
-      }
-    },
-    "/api/fleet/heartbeats/{id}": {
-      "patch": {
-        "operationId": "HeartbeatsController_update",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateHeartbeatDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HeartbeatDto"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "The write waits for approval",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ret": {
-                      "type": "number"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A field is outside its bounds"
-          },
-          "403": {
-            "description": "fleet.heartbeat.update is missing globally"
-          },
-          "404": {
-            "description": "No heartbeat has this id"
-          },
-          "409": {
-            "description": "Another heartbeat already has this name"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Change the name, interval or grace period of a heartbeat (fleet.heartbeat.update, global)",
-        "tags": [
-          "fleet"
-        ]
-      },
-      "delete": {
-        "operationId": "HeartbeatsController_remove",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "The write waits for approval",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ret": {
-                      "type": "number"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "204": {
-            "description": ""
-          },
-          "403": {
-            "description": "fleet.heartbeat.delete is missing globally"
-          },
-          "404": {
-            "description": "No heartbeat has this id"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Delete a heartbeat and stop its pings (fleet.heartbeat.delete, global)",
-        "tags": [
-          "fleet"
-        ]
-      }
-    },
-    "/api/fleet/heartbeats/{id}/token": {
-      "post": {
-        "operationId": "HeartbeatsController_rotateToken",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Koda-Approval-Request",
-            "in": "header",
-            "description": "Approval request id to redeem an approved request.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HeartbeatCreatedDto"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "The write waits for approval",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ret": {
-                      "type": "number"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "fleet.heartbeat.token.rotate is missing globally"
-          },
-          "404": {
-            "description": "No heartbeat has this id"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Replace the token of a heartbeat; the new token is shown once (fleet.heartbeat.token.rotate, global)",
         "tags": [
           "fleet"
         ]
@@ -27053,6 +27300,147 @@
           "count"
         ]
       },
+      "HeartbeatDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "intervalSec": {
+            "type": "number",
+            "description": "How often the script pings, in seconds"
+          },
+          "graceSec": {
+            "type": "number",
+            "description": "How long after the due time the ping may still arrive, in seconds"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "ok",
+              "failed",
+              "late"
+            ],
+            "type": "string",
+            "description": "What the last ping says"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the next ping is due, plus the grace period"
+          },
+          "lastPingAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "lastPingOk": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "intervalSec",
+          "graceSec",
+          "state",
+          "dueAt",
+          "lastPingAt",
+          "createdAt"
+        ]
+      },
+      "HeartbeatListDto": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The server's time of the answer"
+          },
+          "heartbeats": {
+            "description": "Every heartbeat, by name",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HeartbeatDto"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "heartbeats"
+        ]
+      },
+      "CreateHeartbeatDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "Trimmed before its length is checked"
+          },
+          "intervalSec": {
+            "type": "number",
+            "minimum": 300,
+            "maximum": 31622400
+          },
+          "graceSec": {
+            "type": "number",
+            "minimum": 60,
+            "maximum": 604800
+          }
+        },
+        "required": [
+          "name",
+          "intervalSec",
+          "graceSec"
+        ]
+      },
+      "HeartbeatCreatedDto": {
+        "type": "object",
+        "properties": {
+          "heartbeat": {
+            "$ref": "#/components/schemas/HeartbeatDto"
+          },
+          "token": {
+            "type": "string",
+            "description": "Shown once; koda stores only its hash"
+          }
+        },
+        "required": [
+          "heartbeat",
+          "token"
+        ]
+      },
+      "UpdateHeartbeatDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "Trimmed before its length is checked"
+          },
+          "intervalSec": {
+            "type": "number",
+            "minimum": 300,
+            "maximum": 31622400
+          },
+          "graceSec": {
+            "type": "number",
+            "minimum": 60,
+            "maximum": 604800
+          }
+        }
+      },
       "PasskeyAvailabilityDto": {
         "type": "object",
         "properties": {
@@ -30154,6 +30542,202 @@
           "projects",
           "activity"
         ]
+      },
+      "ReminderProjectDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug"
+        ]
+      },
+      "ReminderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "time": {
+            "type": "string",
+            "example": "09:00"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "repeat": {
+            "enum": [
+              "none",
+              "monthly",
+              "quarterly"
+            ],
+            "type": "string"
+          },
+          "project": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReminderProjectDto"
+              }
+            ]
+          },
+          "nextAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "dueAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "doneAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "date",
+          "time",
+          "timezone",
+          "repeat",
+          "project",
+          "nextAt",
+          "dueAt",
+          "doneAt"
+        ]
+      },
+      "ReminderPageDto": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReminderDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "current": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrev": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "records",
+          "total",
+          "current",
+          "size",
+          "hasNext",
+          "hasPrev"
+        ]
+      },
+      "CreateReminderDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "format": "date"
+          },
+          "time": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "default": "09:00"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repeat": {
+            "enum": [
+              "none",
+              "monthly",
+              "quarterly"
+            ],
+            "type": "string",
+            "default": "none"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "text",
+          "date",
+          "timezone"
+        ]
+      },
+      "UpdateReminderDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "format": "date"
+          },
+          "time": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "default": "09:00"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repeat": {
+            "enum": [
+              "none",
+              "monthly",
+              "quarterly"
+            ],
+            "type": "string",
+            "default": "none"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1
+          }
+        }
       },
       "CreateRulingDto": {
         "type": "object",
@@ -35679,147 +36263,6 @@
           "vaultRunners",
           "modelAvailable"
         ]
-      },
-      "HeartbeatDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "intervalSec": {
-            "type": "number",
-            "description": "How often the script pings, in seconds"
-          },
-          "graceSec": {
-            "type": "number",
-            "description": "How long after the due time the ping may still arrive, in seconds"
-          },
-          "state": {
-            "enum": [
-              "waiting",
-              "ok",
-              "failed",
-              "late"
-            ],
-            "type": "string",
-            "description": "What the last ping says"
-          },
-          "dueAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the next ping is due, plus the grace period"
-          },
-          "lastPingAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "lastPingOk": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "intervalSec",
-          "graceSec",
-          "state",
-          "dueAt",
-          "lastPingAt",
-          "createdAt"
-        ]
-      },
-      "HeartbeatListDto": {
-        "type": "object",
-        "properties": {
-          "generatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "The server's time of the answer"
-          },
-          "heartbeats": {
-            "description": "Every heartbeat, by name",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HeartbeatDto"
-            }
-          }
-        },
-        "required": [
-          "generatedAt",
-          "heartbeats"
-        ]
-      },
-      "CreateHeartbeatDto": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 80,
-            "description": "Trimmed before its length is checked"
-          },
-          "intervalSec": {
-            "type": "number",
-            "minimum": 300,
-            "maximum": 31622400
-          },
-          "graceSec": {
-            "type": "number",
-            "minimum": 60,
-            "maximum": 604800
-          }
-        },
-        "required": [
-          "name",
-          "intervalSec",
-          "graceSec"
-        ]
-      },
-      "HeartbeatCreatedDto": {
-        "type": "object",
-        "properties": {
-          "heartbeat": {
-            "$ref": "#/components/schemas/HeartbeatDto"
-          },
-          "token": {
-            "type": "string",
-            "description": "Shown once; koda stores only its hash"
-          }
-        },
-        "required": [
-          "heartbeat",
-          "token"
-        ]
-      },
-      "UpdateHeartbeatDto": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 80,
-            "description": "Trimmed before its length is checked"
-          },
-          "intervalSec": {
-            "type": "number",
-            "minimum": 300,
-            "maximum": 31622400
-          },
-          "graceSec": {
-            "type": "number",
-            "minimum": 60,
-            "maximum": 604800
-          }
-        }
       },
       "CreateWorkspaceThreadDto": {
         "type": "object",

@@ -66,6 +66,10 @@ export interface IReminderRepository {
   countOpen(userId: string): Promise<number>;
   /** One reminder of this user; null when it is gone or belongs to someone else. */
   find(userId: string, id: string): Promise<ReminderRecord | null>;
+  /** Serializes create/reopen quota checks for this user. Call inside the write transaction. */
+  lockUser(userId: string): Promise<void>;
+  /** Reads the owned row under SELECT FOR UPDATE in the caller's transaction. */
+  lock(userId: string, id: string): Promise<ReminderRecord | null>;
   create(data: NewReminder): Promise<ReminderRecord>;
   /** Answers the updated row, or null when the user has no such reminder. */
   update(userId: string, id: string, patch: ReminderPatch): Promise<ReminderRecord | null>;

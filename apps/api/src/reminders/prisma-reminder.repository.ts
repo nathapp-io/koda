@@ -99,6 +99,17 @@ export class PrismaReminderRepository implements IReminderRepository {
     return row === null ? null : toRecord(row);
   }
 
+  async lockUser(userId: string): Promise<void> {
+    await this.db.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+  }
+
+  async lock(userId: string, id: string): Promise<ReminderRecord | null> {
+    const rows = await this.db.$queryRaw<ReminderRow[]>`
+      SELECT * FROM "Reminder" WHERE "id" = ${id} AND "userId" = ${userId} FOR UPDATE
+    `;
+    return rows[0] === undefined ? null : toRecord(rows[0]);
+  }
+
   async create(data: NewReminder): Promise<ReminderRecord> {
     const row = await this.db.reminder.create({
       data: {

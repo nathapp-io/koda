@@ -12,7 +12,7 @@ import { NotificationPreferencesService } from './notification-preferences.servi
 import { NotificationsRepository } from './notifications.repository';
 import { TelegramDeliveryService } from '../telegram/telegram-delivery.service';
 import type {
-  NotificationCategory, NotificationDraft, NotificationInserted,
+  NotificationCategory, NotificationDraft, NotificationInserted, NotificationSourceType,
 } from './notification.types';
 
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
@@ -43,6 +43,12 @@ export class NotificationWriter {
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly telegram: TelegramDeliveryService,
   ) {}
+
+  /** Resolve and mark read together; joins the domain write's transaction when one is open. */
+  async resolve(sourceType: NotificationSourceType, sourceIds: readonly string[], now: Date): Promise<number> {
+    if (sourceIds.length === 0) return 0;
+    return this.txManager.run(() => this.repo.resolveBySource(sourceType, sourceIds, now));
+  }
 
   async deliver(drafts: readonly NotificationDraft[]): Promise<number> {
     if (drafts.length === 0) return 0;
