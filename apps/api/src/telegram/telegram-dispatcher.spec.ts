@@ -2,6 +2,7 @@ import type { EmailAvailability } from '../email/email-availability';
 import type { NotificationPreferencesService } from '../notifications/notification-preferences.service';
 import type { TelegramDeliveryService } from './telegram-delivery.service';
 import type { TelegramConnections } from './telegram-connections';
+import type { TelegramDigestScheduler } from './telegram-digest.scheduler';
 import type {
   TelegramDeliveryContent,
   TelegramDeliveryEnd,
@@ -92,6 +93,9 @@ function setup(options: SetupOptions = {}) {
     sendMessage: vi.fn(async (_chatId: string, _text: string): Promise<void> => undefined),
   };
   const email = { webUrl: vi.fn((path: string) => `${WEB}${path}`) };
+  const digestScheduler = {
+    scheduleDue: vi.fn(async (_now: Date): Promise<void> => undefined),
+  };
 
   const dispatcher = new TelegramDispatcher(
     deliveries as unknown as TelegramDeliveryService,
@@ -100,8 +104,9 @@ function setup(options: SetupOptions = {}) {
     client as unknown as TelegramClient,
     email as unknown as EmailAvailability,
     { sweepEnabled: options.sweepEnabled ?? false },
+    digestScheduler as unknown as TelegramDigestScheduler,
   );
-  return { dispatcher, deliveries, connections, preferences, client, email };
+  return { dispatcher, deliveries, connections, preferences, client, email, digestScheduler };
 }
 
 /** A dispatcher whose next tick claims `rows` and whose every collaborator answers happily. */
@@ -472,5 +477,31 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(deliveries.claimDue).toHaveBeenCalledTimes(2);
     dispatcher.onModuleDestroy();
+  });
+
+  it('AC-15: tick calls scheduleDue before it claims rows', async () => {
+    const { dispatcher, deliveries, digestScheduler } = setup();
+    const order: string[] = [];
+    digestScheduler.scheduleDue.mockImplementation(async () => {
+      order.push('scheduleDue');
+    });
+    deliveries.claimDue.mockImplementation(async () => {
+      order.push('claimDue');
+      return [];
+    });
+
+    await dispatcher.tick(T0);
+
+    expect(digestScheduler.scheduleDue).toHaveBeenCalledWith(T0);
+    expect(order).toEqual(['scheduleDue', 'claimDue']);
+  });
+
+  it('US-008: when scheduleDue rejects the tick logs and still claims the due rows', async () => {
+    const { dispatcher, deliveries, digestScheduler } = setup();
+    digestScheduler.scheduleDue.mockRejectedValue(new Error('store down'));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.claimDue).toHaveBeenCalledWith(T0, 20, ['NOTIFICATION']);
   });
 });

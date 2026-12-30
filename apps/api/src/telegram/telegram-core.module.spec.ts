@@ -1,6 +1,7 @@
 import { Global, Inject, Injectable, Module, type DynamicModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
+import { TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { AppModule } from '../app.module';
 import { AuditRecorder } from '../audit/audit-recorder.service';
@@ -17,6 +18,7 @@ import { TelegramClient } from './telegram-client';
 import { TelegramConnections } from './telegram-connections';
 import { TelegramCoreModule } from './telegram-core.module';
 import { TelegramDeliveryService } from './telegram-delivery.service';
+import { TelegramDigestScheduler } from './telegram-digest.scheduler';
 
 /** `TELEGRAM_CFG` as the global `ConfigBridgeModule` provides it in the running app: Telegram off. */
 @Global()
@@ -29,15 +31,19 @@ class TelegramConfigStubModule {}
 /**
  * US-002: the app's global `PrismaModule` supplies this; the stores' collaborators without a database.
  * US-003: the settings service records its audit entries through `AuditRecorder`, from the global
- * `AuditLogModule` in the running app.
+ * `AuditLogModule` in the running app. US-008: the digest scheduler opens a transaction per link.
  */
 @Global()
 @Module({
   providers: [
     { provide: PrismaService, useValue: { client: {} } },
     { provide: AuditRecorder, useValue: { audited: vi.fn(), record: vi.fn(), isInTransaction: vi.fn(() => true) } },
+    {
+      provide: TRANSACTION_MANAGER,
+      useValue: { run: vi.fn((fn: () => Promise<unknown>) => fn()), getClient: vi.fn(), isInTransaction: vi.fn(() => false) },
+    },
   ],
-  exports: [PrismaService, AuditRecorder],
+  exports: [PrismaService, AuditRecorder, TRANSACTION_MANAGER],
 })
 class TelegramStoresStubModule {}
 
@@ -160,6 +166,16 @@ describe('TelegramCoreModule stores (operator-telegram US-002 DI wiring, no data
     expect(exported).not.toContain(TELEGRAM_DELIVERY_REPOSITORY);
     expect(exported).not.toContain(PrismaTelegramLinkRepository);
     expect(exported).not.toContain(PrismaTelegramDeliveryRepository);
+  });
+
+  it('US-008: provides and exports TelegramDigestScheduler, the due digests the dispatcher schedules', async () => {
+    moduleRef = await Test.createTestingModule({
+      imports: [TelegramConfigStubModule, TelegramStoresStubModule, TelegramCoreModule],
+    }).compile();
+
+    expect(moduleRef.get(TelegramDigestScheduler)).toBeInstanceOf(TelegramDigestScheduler);
+    const exported = (Reflect.getMetadata('exports', TelegramCoreModule) as unknown[] | undefined) ?? [];
+    expect(exported).toContain(TelegramDigestScheduler);
   });
 
   it('US-006: provides and exports TelegramDeliveryService, the public face of the deliveries', async () => {

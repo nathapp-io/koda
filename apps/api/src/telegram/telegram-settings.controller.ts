@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ForbiddenAppException, JsonResponse } from '@nathapp/nestjs-common';
 import { Principal } from '@nathapp/nestjs-auth';
@@ -11,6 +11,7 @@ import {
   TelegramLinkStartDto,
   TelegramSettingsDto,
 } from './dto/telegram-settings.dto';
+import { UpdateTelegramSettingsDto } from './dto/update-telegram-settings.dto';
 import { TelegramSettingsService } from './telegram-settings.service';
 
 /** Five connect codes a minute: each one is a message a person may send to the bot. */
@@ -56,6 +57,18 @@ export class TelegramSettingsController {
   @ApiResponse({ status: 503, description: 'Telegram cannot be reached; no code was stored' })
   async startLink(@Body() dto: TelegramLinkRequestDto, @Principal() principal: KodaPrincipal) {
     return JsonResponse.Ok(await this.settings.startLink(caller(principal).id, dto.timezone));
+  }
+
+  @Patch()
+  @UseGuards(RequiresGuard)
+  @Requires('notification.telegram.update')
+  @ApiOperation({ summary: 'Change my Telegram chat settings and digest time' })
+  @ApiResponse({ status: 200, type: TelegramSettingsDto })
+  @ApiResponse({ status: 400, description: 'Unknown time zone, malformed digest time or body' })
+  @ApiResponse({ status: 403, description: 'Agents and runners have no Telegram settings' })
+  @ApiResponse({ status: 404, description: 'No Telegram chat is connected' })
+  async update(@Body() dto: UpdateTelegramSettingsDto, @Principal() principal: KodaPrincipal) {
+    return JsonResponse.Ok(await this.settings.updateSettings(caller(principal).id, dto));
   }
 
   @Delete()

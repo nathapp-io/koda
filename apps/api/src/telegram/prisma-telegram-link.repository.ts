@@ -6,6 +6,7 @@ import {
   TelegramCodeInput,
   TelegramConnectInput,
   TelegramLinkRecord,
+  TelegramLinkSettingsUpdate,
   TelegramTakenCode,
 } from './domain/telegram.domain';
 
@@ -122,6 +123,46 @@ export class PrismaTelegramLinkRepository implements ITelegramLinkRepository {
       data: { blockedAt: now },
     });
     return updated.count > 0;
+  }
+
+  /**
+   * operator-telegram US-008: writes the settings of a link that still exists. `updateMany` answers
+   * how many rows it changed instead of throwing for a link a concurrent disconnect already removed.
+   */
+  async updateSettings(input: TelegramLinkSettingsUpdate): Promise<boolean> {
+    const { userId, ...data } = input;
+    const updated = await this.prisma.client.telegramLink.updateMany({ where: { userId }, data });
+    return updated.count > 0;
+  }
+
+  /**
+   * operator-telegram US-008: the links a digest is due for — unblocked, digest on, next time at or
+   * before `now` — oldest next time first, at most `limit` in one call.
+   */
+  async dueDigests(now: Date, limit: number): Promise<TelegramLinkRecord[]> {
+    const rows = await this.prisma.client.telegramLink.findMany({
+      where: { blockedAt: null, digestEnabled: true, digestNextAt: { lte: now } },
+      orderBy: [{ digestNextAt: 'asc' }, { userId: 'asc' }],
+      take: limit,
+    });
+    return rows.map((row) => this.toRecord(row));
+  }
+
+  /**
+   * operator-telegram US-008: the guarded move. The `digestNextAt` that was read is part of the
+   * `WHERE`, so a second tick that read the same link changes no row and adds no second digest.
+   */
+  async moveDigest(input: { userId: string; expectedNextAt: Date; nextNextAt: Date; now: Date }): Promise<boolean> {
+    const moved = await this.prisma.client.telegramLink.updateMany({
+      where: {
+        userId: input.userId,
+        blockedAt: null,
+        digestEnabled: true,
+        digestNextAt: input.expectedNextAt,
+      },
+      data: { digestNextAt: input.nextNextAt, digestLastAt: input.now },
+    });
+    return moved.count === 1;
   }
 
   private toRecord(model: TelegramLinkModel): TelegramLinkRecord {

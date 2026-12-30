@@ -32,6 +32,27 @@ export interface TelegramLinkRecord {
   digestLastAt: Date | null;
 }
 
+/**
+ * The settings `PATCH /me/telegram` writes, with the digest next time it decides. A field that is
+ * absent is left as it is; `digestNextAt: null` clears it.
+ */
+export interface TelegramLinkSettingsUpdate {
+  userId: string;
+  minimalText?: boolean;
+  digestEnabled?: boolean;
+  digestTime?: string;
+  timezone?: string;
+  digestNextAt?: Date | null;
+}
+
+/** One digest to queue for a user's period (`periodEnd` is now). */
+export interface NewTelegramDigest {
+  userId: string;
+  periodStart: Date;
+  periodEnd: Date;
+  dueAt: Date;
+}
+
 export interface TelegramCodeInput {
   userId: string;
   codeHash: string;
@@ -128,12 +149,25 @@ export interface ITelegramLinkRepository {
   disconnect(userId: string): Promise<boolean>;
   /** Only while the link still has this chat. */
   block(userId: string, chatId: string, now: Date): Promise<boolean>;
+  /** Writes the settings of a link that still exists; false when it is gone. */
+  updateSettings(input: TelegramLinkSettingsUpdate): Promise<boolean>;
+  /** Unblocked links with the digest on whose next time is at or before `now`, oldest first. */
+  dueDigests(now: Date, limit: number): Promise<TelegramLinkRecord[]>;
+  /**
+   * Moves the digest on, only while the link still has `expectedNextAt`, and records it as last done
+   * at `now`. False when another tick moved it first, so two ticks add one digest.
+   */
+  moveDigest(input: { userId: string; expectedNextAt: Date; nextNextAt: Date; now: Date }): Promise<boolean>;
 }
 
 /** Queued messages. Claimed with one `FOR UPDATE SKIP LOCKED` statement, like the e-mail schedule. */
 export interface ITelegramDeliveryRepository {
   /** One row per notification; a repeat is ignored. */
   queueNotifications(rows: ReadonlyArray<NewTelegramNotification>): Promise<void>;
+  /** One DUE digest row for the user's period. */
+  queueDigest(row: NewTelegramDigest): Promise<void>;
+  /** Deletes the user's `DIGEST` rows created before `before`; answers how many went. */
+  deleteOldDigests(userId: string, before: Date): Promise<number>;
   claimDue(now: Date, limit: number, kinds: ReadonlyArray<TelegramDeliveryKind>): Promise<TelegramDeliveryRow[]>;
   /** The user's state and the notification of a row; `notification` is null for a `DIGEST` row. */
   content(row: TelegramDeliveryRow): Promise<TelegramDeliveryContent>;

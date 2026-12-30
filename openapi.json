@@ -7985,6 +7985,50 @@
           "telegram"
         ]
       },
+      "patch": {
+        "operationId": "TelegramSettingsController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTelegramSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramSettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown time zone, malformed digest time or body"
+          },
+          "403": {
+            "description": "Agents and runners have no Telegram settings"
+          },
+          "404": {
+            "description": "No Telegram chat is connected"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change my Telegram chat settings and digest time",
+        "tags": [
+          "telegram"
+        ]
+      },
       "delete": {
         "operationId": "TelegramSettingsController_disconnect",
         "parameters": [],
@@ -29289,6 +29333,29 @@
           "command",
           "expiresAt"
         ]
+      },
+      "UpdateTelegramSettingsDto": {
+        "type": "object",
+        "properties": {
+          "minimalText": {
+            "type": "boolean",
+            "description": "Send only the title and the link"
+          },
+          "digestEnabled": {
+            "type": "boolean",
+            "description": "Send the daily digest"
+          },
+          "digestTime": {
+            "type": "string",
+            "example": "07:30",
+            "description": "HH:MM on a 24-hour clock"
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Asia/Singapore",
+            "description": "IANA zone the digest is sent in"
+          }
+        }
       },
       "CreateRulingDto": {
         "type": "object",

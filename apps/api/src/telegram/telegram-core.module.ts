@@ -5,6 +5,7 @@ import { PrismaTelegramLinkRepository } from './prisma-telegram-link.repository'
 import { TelegramClient } from './telegram-client';
 import { TelegramConnections } from './telegram-connections';
 import { TelegramDeliveryService } from './telegram-delivery.service';
+import { TelegramDigestScheduler } from './telegram-digest.scheduler';
 import { TelegramSettingsService } from './telegram-settings.service';
 
 /**
@@ -12,7 +13,8 @@ import { TelegramSettingsService } from './telegram-settings.service';
  * it without importing this one. US-003 adds `TelegramSettingsService`, the settings of a user, which
  * later stories extend (connecting a chat, the settings write). US-005 adds `TelegramConnections`, who
  * has a chat, for the notification preferences and the writer. US-006 adds `TelegramDeliveryService`,
- * the public face of the queued messages. A repository token is never exported.
+ * the public face of the queued messages. US-008 adds `TelegramDigestScheduler`, the due digests, which
+ * the dispatcher's tick calls. A repository token is never exported.
  */
 @Global()
 @Module({
@@ -25,7 +27,14 @@ import { TelegramSettingsService } from './telegram-settings.service';
     TelegramSettingsService,
     TelegramConnections,
     TelegramDeliveryService,
+    TelegramDigestScheduler,
   ],
-  exports: [TelegramClient, TelegramSettingsService, TelegramConnections, TelegramDeliveryService],
+  exports: [
+    TelegramClient,
+    TelegramSettingsService,
+    TelegramConnections,
+    TelegramDeliveryService,
+    TelegramDigestScheduler,
+  ],
 })
 export class TelegramCoreModule {}

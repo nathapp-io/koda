@@ -13,6 +13,7 @@ import {
 import { TelegramClient, TelegramError } from './telegram-client';
 import { TelegramConnections } from './telegram-connections';
 import { TelegramDeliveryService } from './telegram-delivery.service';
+import { TelegramDigestScheduler } from './telegram-digest.scheduler';
 
 /** Rows claimed per tick (spec §Sending: batch 20), the same as the e-mail dispatcher. */
 const CLAIM_LIMIT = 20;
@@ -60,6 +61,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     private readonly client: TelegramClient,
     private readonly email: EmailAvailability,
     @Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'sweepEnabled'>,
+    private readonly digests: TelegramDigestScheduler,
   ) {}
 
   onModuleInit(): void {
@@ -99,14 +101,30 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** One tick: claim up to 20 due rows and send them one after the other. */
+  /**
+   * One tick: the due digests are scheduled first, then up to 20 due rows are claimed and sent one
+   * after the other. A `scheduleDue` failure is logged and the tick goes on to the rows.
+   */
   async tick(now: Date): Promise<void> {
+    await this.scheduleDigests(now);
     const rows = await this.deliveries.claimDue(now, CLAIM_LIMIT, CLAIM_KINDS);
     for (let index = 0; index < rows.length; index += 1) {
       const row = rows[index];
       // The rows already claimed behind this one go back to the queue when Telegram rate-limits us.
       const stop = await this.handleRow(row, now, rows.slice(index + 1));
       if (stop) return;
+    }
+  }
+
+  /**
+   * operator-telegram US-008: the due digests of this tick. A failure of the scheduler is logged, never
+   * thrown: the queued notifications of the same tick still go.
+   */
+  private async scheduleDigests(now: Date): Promise<void> {
+    try {
+      await this.digests.scheduleDue(now);
+    } catch (error) {
+      this.logger.error(`Telegram digest scheduling failed: ${messageOf(error)}`);
     }
   }
 

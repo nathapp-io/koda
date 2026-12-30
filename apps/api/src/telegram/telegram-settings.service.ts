@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { AppException, ValidationAppException } from '@nathapp/nestjs-common';
+import { AppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { AuditRecorder } from '../audit/audit-recorder.service';
 import { ConflictAppException } from '../common/exceptions/conflict-app.exception';
 import { canonicalTimezone, CronInputError } from '../fleet/schedules/cron-schedule';
@@ -8,18 +8,27 @@ import {
   ITelegramLinkRepository,
   TELEGRAM_LINK_REPOSITORY,
   TelegramLinkRecord,
+  TelegramLinkSettingsUpdate,
 } from './domain/telegram.domain';
 import type {
   TelegramLinkSettingsView,
   TelegramLinkStartView,
   TelegramSettingsView,
 } from './dto/telegram-settings.dto';
+import type { TelegramSettingsChange } from './dto/update-telegram-settings.dto';
 import { DEFAULT_DIGEST_TIME, nextDigestAt } from './next-digest-at';
 import { TelegramClient } from './telegram-client';
 
 /** US-003: the code Telegram is sent is 24 random bytes, and it is worth 10 minutes. */
 const CODE_BYTES = 24;
 export const TELEGRAM_CODE_TTL_MS = 10 * 60_000;
+
+/** US-008: the settings a change may carry, in the summary names the audit entry gives them, sorted. */
+const CHANGE_FIELDS = ['minimalText', 'digestEnabled', 'digestTime', 'timezone'] as const;
+
+function fieldNames(change: TelegramSettingsChange): string {
+  return CHANGE_FIELDS.filter((field) => change[field] !== undefined).sort().join(', ');
+}
 
 /** US-003: the only form of the code koda keeps. */
 export function telegramCodeHash(code: string): string {
@@ -144,6 +153,58 @@ export class TelegramSettingsService {
       () => this.links.disconnect(userId),
       (deleted) => (deleted ? [this.entry(userId, 'disconnected')] : []),
     );
+  }
+
+  /**
+   * operator-telegram US-008: changes the chat's settings. A change of the digest switch, the time or
+   * the zone sets `digestNextAt` to the next such time after `now`, or to null when the digest is off;
+   * any other change leaves it as it was. One audit entry names the fields the change carried. No link
+   * means there is nothing to change: 404.
+   */
+  async updateSettings(
+    userId: string,
+    change: TelegramSettingsChange,
+    now: Date = new Date(),
+  ): Promise<TelegramSettingsView> {
+    const link = await this.links.find(userId);
+    if (link === null) throw new NotFoundAppException({}, 'telegram');
+
+    // An unknown zone is the caller's mistake: `zoneOf` answers 400 before anything is written.
+    const timezone = change.timezone === undefined ? undefined : zoneOf(change.timezone);
+    const digestTime = change.digestTime;
+    const digestEnabled = change.digestEnabled;
+
+    const scheduleChanged =
+      (digestEnabled !== undefined && digestEnabled !== link.digestEnabled) ||
+      (digestTime !== undefined && digestTime !== link.digestTime) ||
+      (timezone !== undefined && timezone !== link.timezone);
+
+    let digestNextAt: Date | null | undefined;
+    if (scheduleChanged) {
+      digestNextAt = (digestEnabled ?? link.digestEnabled)
+        ? nextDigestAt(digestTime ?? link.digestTime, timezone ?? link.timezone, now)
+        : null;
+    }
+
+    const patch: TelegramLinkSettingsUpdate = {
+      userId,
+      ...(change.minimalText === undefined ? {} : { minimalText: change.minimalText }),
+      ...(digestEnabled === undefined ? {} : { digestEnabled }),
+      ...(digestTime === undefined ? {} : { digestTime }),
+      ...(timezone === undefined ? {} : { timezone }),
+      ...(digestNextAt === undefined ? {} : { digestNextAt }),
+    };
+    const summary = `fields: ${fieldNames(change)}`;
+
+    await this.audit.audited(
+      async () => {
+        // A link a concurrent disconnect removed between the read and the write is gone, not changed.
+        if (!(await this.links.updateSettings(patch))) throw new NotFoundAppException({}, 'telegram');
+      },
+      () => [this.entry(userId, summary)],
+    );
+
+    return this.settings(userId, now);
   }
 
   /** The bot's username, or 503: Telegram is unreachable and no code may be stored. */

@@ -3,6 +3,7 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import { Prisma, PrismaClient, TelegramDelivery as TelegramDeliveryModel } from '../generated/prisma/client';
 import {
   ITelegramDeliveryRepository,
+  NewTelegramDigest,
   NewTelegramNotification,
   TELEGRAM_LAST_ERROR_MAX,
   TELEGRAM_LOCK_MS,
@@ -38,6 +39,34 @@ export class PrismaTelegramDeliveryRepository implements ITelegramDeliveryReposi
       })),
       skipDuplicates: true,
     });
+  }
+
+  /**
+   * operator-telegram US-008: one `DIGEST` row due now for a user's period. A digest has no
+   * notification id, so it has no uniqueness to skip a repeat: the caller's guarded move of the link
+   * is what keeps two ticks from adding two rows.
+   */
+  async queueDigest(row: NewTelegramDigest): Promise<void> {
+    await this.prisma.client.telegramDelivery.create({
+      data: {
+        userId: row.userId,
+        kind: 'DIGEST' satisfies TelegramDeliveryKind,
+        periodStart: row.periodStart,
+        periodEnd: row.periodEnd,
+        dueAt: row.dueAt,
+        // `createdAt` is the scheduler's `now` the way `dueAt` is, so the 30-day retention of the same
+        // transaction is measured against the same clock as the row it just wrote.
+        createdAt: row.dueAt,
+      },
+    });
+  }
+
+  /** operator-telegram US-008: keeps the last 30 days of a user's digests and deletes the rest. */
+  async deleteOldDigests(userId: string, before: Date): Promise<number> {
+    const deleted = await this.prisma.client.telegramDelivery.deleteMany({
+      where: { userId, kind: 'DIGEST', createdAt: { lt: before } },
+    });
+    return deleted.count;
   }
 
   /**
