@@ -1,0 +1,85 @@
+import { Global, Inject, Injectable, Module, type DynamicModule } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Test, TestingModule } from '@nestjs/testing';
+import { AppModule } from '../app.module';
+import { AppConfigModule } from '../config/app-config.module';
+import { ConfigBridgeModule } from '../config/config-bridge.module';
+import { ITelegramConfig, TELEGRAM_CFG } from '../config/telegram.config';
+import { TelegramClient } from './telegram-client';
+import { TelegramCoreModule } from './telegram-core.module';
+
+/** `TELEGRAM_CFG` as the global `ConfigBridgeModule` provides it in the running app: Telegram off. */
+@Global()
+@Module({
+  providers: [{ provide: TELEGRAM_CFG, useValue: { botToken: null } as ITelegramConfig }],
+  exports: [TELEGRAM_CFG],
+})
+class TelegramConfigStubModule {}
+
+/** A module that never imports TelegramCoreModule: it can only reach the client while the module is global. */
+@Injectable()
+class TelegramConsumer {
+  constructor(@Inject(TelegramClient) readonly client: TelegramClient) {}
+}
+
+@Module({ providers: [TelegramConsumer], exports: [TelegramConsumer] })
+class TelegramConsumerModule {}
+
+/** `AppModule`'s own imports, as its `@Module()` decorator recorded them (no application graph built). */
+function appModuleImports(): unknown[] {
+  return (Reflect.getMetadata('imports', AppModule) as unknown[] | undefined) ?? [];
+}
+
+/**
+ * The config registration `AppModule` imports. `ConfigModule.forRoot` is async in @nestjs/config 12, so
+ * the entry AppModule holds is a promise Nest resolves; resolve that very entry, as `app-config.module.spec.ts` does.
+ */
+async function appModuleConfigRegistration(): Promise<DynamicModule> {
+  const registration = appModuleImports().find((entry) => entry === AppConfigModule);
+  if (registration === undefined) throw new Error('AppModule does not import the app config registration');
+  return (await registration) as DynamicModule;
+}
+
+describe('TelegramCoreModule (operator-telegram US-001 DI wiring, no database)', () => {
+  let moduleRef: TestingModule | undefined;
+
+  afterEach(async () => {
+    await moduleRef?.close();
+    moduleRef = undefined;
+    vi.unstubAllEnvs();
+  });
+
+  it('provides the TelegramClient', async () => {
+    moduleRef = await Test.createTestingModule({
+      imports: [TelegramConfigStubModule, TelegramCoreModule, TelegramConsumerModule],
+    }).compile();
+
+    expect(moduleRef.get(TelegramClient)).toBeInstanceOf(TelegramClient);
+  });
+
+  it('is global: a module that does not import it still injects the client', async () => {
+    moduleRef = await Test.createTestingModule({
+      imports: [TelegramConfigStubModule, TelegramCoreModule, TelegramConsumerModule],
+    }).compile();
+
+    expect(moduleRef.get(TelegramConsumer).client).toBeInstanceOf(TelegramClient);
+  });
+
+  it('is imported by AppModule', () => {
+    expect(appModuleImports()).toContain(TelegramCoreModule);
+  });
+
+  it('resolves the client from the app config registration through ConfigBridgeModule', async () => {
+    // The question a database-free spec can answer for the running app: telegramConfig's namespace reaches
+    // the TELEGRAM_CFG token the client injects.
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', '');
+    moduleRef = await Test.createTestingModule({
+      imports: [await appModuleConfigRegistration(), ConfigBridgeModule, TelegramCoreModule],
+    }).compile();
+
+    expect(moduleRef.get(ConfigModule)).toBeInstanceOf(ConfigModule);
+    const client = moduleRef.get(TelegramClient);
+    expect(client).toBeInstanceOf(TelegramClient);
+    expect(client.configured).toBe(false);
+  });
+});

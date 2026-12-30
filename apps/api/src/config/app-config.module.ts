@@ -13,6 +13,7 @@ import { webhookConfig } from './webhook.config';
 import { fleetConfig } from './fleet.config';
 import { notificationsConfig } from './notifications.config';
 import { emailConfig } from './email.config';
+import { telegramConfig } from './telegram.config';
 import { providerCredentialsConfig } from './provider-credentials.config';
 import { twoFactorConfig } from './two-factor.config';
 import { secretStoresConfig } from './secret-stores.config';
@@ -39,6 +40,7 @@ export const APP_CONFIG_LOAD = [
   fleetConfig,
   notificationsConfig,
   emailConfig,
+  telegramConfig,
   providerCredentialsConfig,
   secretStoresConfig,
   twoFactorConfig,

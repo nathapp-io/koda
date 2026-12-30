@@ -149,6 +149,16 @@ describe('env validation', () => {
     expect(() => validate({ ...REQUIRED, SMTP_URL: '', EMAIL_FROM: '', WEB_PUBLIC_URL: '' })).not.toThrow();
   });
 
+  // operator-telegram US-001: the token's format is checked in telegram.config.ts, because a failed Joi
+  // pattern prints the value and the token is a credential. Here the variable is only an optional string,
+  // blank or not, and the value is kept as it came.
+  it('accepts a blank or malformed TELEGRAM_BOT_TOKEN and keeps the value as it came', () => {
+    for (const value of ['', '   ', 'not-a-bot-token']) {
+      expect(() => validate({ ...REQUIRED, TELEGRAM_BOT_TOKEN: value })).not.toThrow();
+      expect(validate({ ...REQUIRED, TELEGRAM_BOT_TOKEN: value }).TELEGRAM_BOT_TOKEN).toBe(value);
+    }
+  });
+
   /**
    * Review B1: the deployment example documents the three secrets as copy-paste `.env` lines. A placeholder that
    * passed validation would let an operator boot a public deployment with a documented secret, so every value the

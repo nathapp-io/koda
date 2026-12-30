@@ -38,6 +38,7 @@ import { OutboxAdminModule } from './outbox/outbox-admin.module';
 import { LiveModule } from './live/live.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { EmailModule } from './email/email.module';
+import { TelegramCoreModule } from './telegram/telegram-core.module';
 import { MemoryModule } from './memory/memory.module';
 import { CodeIntelModule } from './code-intel/code-intel.module';
 import { EntityGraphModule } from './entity-graph/entity-graph.module';
@@ -124,6 +125,8 @@ import { KodaI18nModule } from './common/koda-i18n.module';
     LiveModule,
     NotificationsModule,
     EmailModule,
+    // operator-telegram US-001: TelegramClient, global for the modules later stories add.
+    TelegramCoreModule,
     KodaDomainWriterModule,
     MemoryModule,
     CodeIntelModule,
