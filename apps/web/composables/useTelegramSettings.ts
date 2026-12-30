@@ -46,6 +46,8 @@ export function useTelegramSettings(hooks: TelegramSettingsHooks = {}) {
   let generation = 0
   /** The settings writes, run in order (see `save`). */
   let writeQueue: Promise<void> = Promise.resolve()
+  /** Set while a disconnect is on its way: no new settings write may start until it settles. */
+  let disconnecting = false
 
   const link = computed(() => view.value?.link ?? null)
 
@@ -118,8 +120,12 @@ export function useTelegramSettings(hooks: TelegramSettingsHooks = {}) {
    * The writes run one at a time, as the notification preferences do: two patches in flight could
    * answer out of order, and the slower, older answer would then replace the newer view with
    * settings the API no longer holds.
+   *
+   * Nothing is written once a disconnect has started: the queue `disconnect` waits for would no
+   * longer cover the later write, and its PATCH would target a chat that is already gone.
    */
   function save(change: TelegramSettingsChange): Promise<void> {
+    if (disconnecting) return Promise.resolve()
     const request = writeQueue.then(async () => {
       const answer = await $api.patch<TelegramSettingsView>(TELEGRAM_SETTINGS_PATH, { ...change })
       generation += 1
@@ -132,15 +138,23 @@ export function useTelegramSettings(hooks: TelegramSettingsHooks = {}) {
 
   /** Ends the connection. A read already on its way is dropped: it would bring the link back. */
   async function disconnect(): Promise<void> {
-    // A change still waiting to be written would answer with the link that is being removed.
-    await writeQueue
-    await $api.delete(TELEGRAM_SETTINGS_PATH)
-    generation += 1
-    if (view.value !== null) view.value = { ...view.value, link: null, pendingUntil: null }
-    code.value = null
-    expired.value = false
-    poller.stop()
-    hooks.onConnectionChanged?.()
+    // No new write may join the queue from here on, so waiting for the queue as it is now waits for
+    // every change the user made before this: the DELETE is the last request of the connection.
+    disconnecting = true
+    try {
+      // A change still waiting to be written would answer with the link that is being removed.
+      await writeQueue
+      await $api.delete(TELEGRAM_SETTINGS_PATH)
+      generation += 1
+      if (view.value !== null) view.value = { ...view.value, link: null, pendingUntil: null }
+      code.value = null
+      expired.value = false
+      poller.stop()
+      hooks.onConnectionChanged?.()
+    } finally {
+      // A refused DELETE leaves the chat connected and its settings writable again.
+      disconnecting = false
+    }
   }
 
   return { view, link, code, state, expired, load: read, connect, cancel, disconnect, save }

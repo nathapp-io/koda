@@ -595,6 +595,53 @@ describe('TelegramSettings chat settings (US-012)', () => {
     m.app.unmount()
   })
 
+  test('a change made while the disconnect is on its way is not written, and the DELETE comes last', async () => {
+    let releaseFirst!: (value: TelegramSettingsView) => void
+    const first = new Promise<TelegramSettingsView>((resolve) => { releaseFirst = resolve })
+    let calls = 0
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ minimalText: false, digestEnabled: true })),
+      patch: () => { calls += 1; return calls === 1 ? first : linkSettings(chat({ minimalText: true })) },
+      delete: () => undefined,
+    })
+    await m.settle()
+
+    await m.change('telegram-minimal-text', { checked: true })
+    await m.click('telegram-disconnect')
+    // The user changes another setting while the disconnect waits for the first patch.
+    await m.change('telegram-digest-enabled', { checked: false })
+    expect(m.api.delete).not.toHaveBeenCalled()
+
+    releaseFirst(linkSettings(chat({ minimalText: true, digestEnabled: true })))
+    await m.settle()
+
+    // No write may be started once the disconnect is under way: a PATCH sent after the DELETE would
+    // target a chat that is already gone.
+    expect(m.api.patch).toHaveBeenCalledTimes(1)
+    expect(m.api.delete).toHaveBeenCalledWith('/me/telegram')
+    expect(m.api.delete.mock.invocationCallOrder[0]).toBeGreaterThan(m.api.patch.mock.invocationCallOrder[0])
+    expect(m.label('telegram-connect')).toBe('Connect Telegram')
+    m.app.unmount()
+  })
+
+  test('a refused disconnect leaves the chat connected and its settings writable', async () => {
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ minimalText: false })),
+      patch: () => linkSettings(chat({ minimalText: true })),
+      delete: () => { throw new Error('down') },
+    })
+    await m.settle()
+
+    await m.click('telegram-disconnect')
+    expect(m.toast.errors).toEqual(['down'])
+    expect(m.label('telegram-connected')).toBe('Connected to @ann')
+
+    // The guard is only for the disconnect itself: a refused one leaves the chat writable.
+    await m.change('telegram-minimal-text', { checked: true })
+    expect(m.api.patch).toHaveBeenCalledWith('/me/telegram', { minimalText: true })
+    m.app.unmount()
+  })
+
   test('AC-6: a disconnect emits connection-changed once', async () => {
     const m = mountTelegram({ get: () => linkSettings(chat()), delete: () => undefined })
     await m.settle()
