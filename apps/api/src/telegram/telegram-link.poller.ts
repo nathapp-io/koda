@@ -112,6 +112,7 @@ export class TelegramLinkPoller implements OnModuleInit, OnModuleDestroy {
   private codeOf(update: TelegramUpdate): string | null {
     if (update.chatType !== 'private' || update.chatId === '') return null;
     const match = START_CODE.exec(update.text);
-    return match === null ? null : match[1];
+    // Require the whole input explicitly, rather than relying on anchor semantics.
+    return match === null || match[0] !== update.text ? null : match[1];
   }
 }

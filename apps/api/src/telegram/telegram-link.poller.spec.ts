@@ -77,6 +77,19 @@ describe('TelegramLinkPoller (operator-telegram US-004)', () => {
     expect(client.sendMessage).not.toHaveBeenCalled();
   });
 
+  it.each(['\n', '\r', '\r\n', '\u2028', '\u2029', ' ', '\t', ' extra', '\nextra'])(
+    'AC-6: a start command with trailing characters %j is ignored without a reply',
+    async (suffix) => {
+      const { poller, settings, client } = setup();
+      client.updates.mockResolvedValue([update({ text: `/start ${CODE}${suffix}` })]);
+
+      await poller.poll(NOW);
+
+      expect(settings.connectChat).not.toHaveBeenCalled();
+      expect(client.sendMessage).not.toHaveBeenCalled();
+    },
+  );
+
   it('AC-7: when connectChat answers false there is no sendMessage', async () => {
     const { poller, settings, client } = setup();
     client.updates.mockResolvedValue([update()]);
