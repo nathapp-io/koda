@@ -103,15 +103,10 @@ function toUpdate(update: JsonObject, updateId: number): TelegramUpdate {
   };
 }
 
-/** `text` without its last UTF-16 unit when that unit is half of a surrogate pair. */
-function trimSurrogate(text: string): string {
-  const last = text.charCodeAt(text.length - 1);
-  return last >= 0xd800 && last <= 0xdbff ? text.slice(0, -1) : text;
-}
-
 /**
  * A text Telegram will take: over 4096 UTF-16 units, whole lines go from its end until the rest and a
- * last line `…` fit. A first line that alone is over the budget is cut, so its start still arrives.
+ * last line `…` fit. Lines are never cut: a line that alone is over the budget is dropped whole, so a
+ * text whose first line is that long answers the `…` line alone.
  */
 function fitText(text: string): string {
   if (text.length <= MAX_TEXT_UNITS) return text;
@@ -124,7 +119,7 @@ function fitText(text: string): string {
     kept.push(line);
     used = next;
   }
-  if (kept.length === 0) return `${trimSurrogate(lines[0].slice(0, MAX_TEXT_UNITS - ELLIPSIS_LINE.length))}${ELLIPSIS_LINE}`;
+  if (kept.length === 0) return '…';
   return `${kept.join('\n')}${ELLIPSIS_LINE}`;
 }
 

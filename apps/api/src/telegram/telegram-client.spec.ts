@@ -61,6 +61,15 @@ describe('TelegramClient (operator-telegram US-001)', () => {
     expect(kept).toHaveLength(40);
   });
 
+  it('AC-5: a first line that alone is over 4096 units goes whole, and only the … line is posted', async () => {
+    fetchStub.mockResolvedValue(json({ ok: true, result: { message_id: 9 } }));
+
+    await client().sendMessage('42', 'x'.repeat(5000));
+
+    // Whole lines only: the overlong line is dropped, not cut, so nothing of it is posted.
+    expect(postedBody()['text']).toBe('…');
+  });
+
   it('AC-6: sendMessage rejects with refused on a 403', async () => {
     fetchStub.mockResolvedValue(
       json({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }, 403),
