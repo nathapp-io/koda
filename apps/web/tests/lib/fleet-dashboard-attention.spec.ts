@@ -2,7 +2,16 @@ import { describe, expect, test } from '@jest/globals'
 import { attentionLink, attentionMessage, digestChips, renderText, severityOf } from '~/lib/fleet-dashboard'
 import type { AttentionMessage } from '~/lib/fleet-dashboard'
 import type { AttentionItem } from '~/lib/fleet-dashboard-types'
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+import enJson from '../../i18n/locales/en.json'
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+import zhJson from '../../i18n/locales/zh.json'
 import { enI18n } from '../helpers/fleet-harness'
+
+/** One key of a locale tree, so an assertion reads the copy a person reads. */
+function copy(locale: Record<string, unknown>, key: string): unknown {
+  return key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], locale)
+}
 
 const GEN = '2026-10-05T12:00:00.000Z'
 const NOW = new Date('2026-10-05T12:00:10.000Z')
@@ -186,6 +195,45 @@ describe('severityOf and attentionLink (D419)', () => {
 
   test('a job item without a project slug has no link', () => {
     expect(attentionLink(item({ projectSlug: null }), 'global')).toBeNull()
+  })
+})
+
+describe('heartbeat_late (US-010)', () => {
+  /** A late heartbeat: due at 07:00, and the item was read at noon. */
+  const beat = (over: Partial<AttentionItem> = {}) => item({
+    key: 'heartbeat_late:h1', kind: 'heartbeat_late', severity: 'error', subjectType: 'heartbeat', subjectId: 'h1',
+    subjectName: 'Database backup', projectSlug: null, since: '2026-10-05T07:00:00.000Z',
+    lastPingAt: '2026-10-04T07:00:00.000Z', heartbeat: 'late', ...over,
+  })
+
+  test('AC-13: a failure reported and a late heartbeat answer two different keys, held by both locales', () => {
+    const late = attentionMessage(beat(), GEN, NOW)
+    const failed = attentionMessage(beat({ heartbeat: 'failed' }), GEN, NOW)
+    expect(late.summary?.key).toBe('fleet.dashboard.attention.heartbeat.late')
+    expect(failed.summary?.key).toBe('fleet.dashboard.attention.heartbeat.failed')
+    expect(late.summary?.key).not.toBe(failed.summary?.key)
+    for (const key of [late.summary?.key, failed.summary?.key]) {
+      expect(String(copy(enJson as Record<string, unknown>, key ?? '') ?? '').trim()).not.toBe('')
+      expect(String(copy(zhJson as Record<string, unknown>, key ?? '') ?? '').trim()).not.toBe('')
+    }
+  })
+
+  test('a late heartbeat says for how long it has been late, measured from `since` to now', () => {
+    expect(words(attentionMessage(beat(), GEN, NOW))).toEqual(['Late since 5h'])
+  })
+
+  test('a failed heartbeat says how long ago it reported the failure', () => {
+    const failed = beat({ heartbeat: 'failed', since: '2026-10-05T11:40:00.000Z', lastPingAt: '2026-10-05T11:40:00.000Z' })
+    expect(words(attentionMessage(failed, GEN, NOW))).toEqual(['Reported a failure 20m ago'])
+  })
+
+  test('a value this web does not know says it needs attention instead of printing a key path', () => {
+    expect(words(attentionMessage(beat({ heartbeat: 'melted' }), GEN, NOW))).toEqual(['Needs attention'])
+  })
+
+  test('AC-14: a heartbeat opens the Operator page in the global scope and has no link in a project scope', () => {
+    expect(attentionLink(beat(), 'global')).toBe('/admin/operator')
+    expect(attentionLink(beat(), 'project')).toBeNull()
   })
 })
 

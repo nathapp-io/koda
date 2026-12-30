@@ -213,6 +213,21 @@ function ciSyncFailure(item: AttentionItem): AttentionMessage {
   }
 }
 
+/**
+ * US-010: a heartbeat that is late or reported a failure. The age runs from `since` — the due time
+ * for a late one, the failed ping for a failure — to `now`, both on the server's clock; a value this
+ * web does not know says it needs attention rather than printing a key path.
+ */
+function heartbeatMessage(item: AttentionItem, now: Date): AttentionMessage {
+  const why = item.heartbeat === 'late' || item.heartbeat === 'failed' ? item.heartbeat : null
+  if (why === null) return { summary: { key: `${A}.unknown` }, details: [], more: 0 }
+  return {
+    summary: { key: `${A}.heartbeat.${why}`, ages: { age: ageParts(item.since, now) ?? secParts(0) } },
+    details: [],
+    more: 0,
+  }
+}
+
 /** D418: the words for one attention item, from its structured fields only (the API sends no prose, spec §2). */
 export function attentionMessage(item: AttentionItem, generatedAt: string, now: Date): AttentionMessage {
   const one = (summary: I18nText): AttentionMessage => ({ summary, details: [], more: 0 })
@@ -231,6 +246,8 @@ export function attentionMessage(item: AttentionItem, generatedAt: string, now: 
       return secretStore(item)
     case 'ci_sync_failed':
       return ciSyncFailure(item)
+    case 'heartbeat_late':
+      return heartbeatMessage(item, now)
     case 'runner_unhealthy': {
       // A runner item without conditions (a newer API) must still say something.
       const details = (item.conditions ?? []).map(conditionText)
@@ -269,6 +286,8 @@ const projectSecretsPath = (slug: string): string => `/${slug}/settings?tab=secr
 /** D419: where an attention item leads; null renders the subject as plain text. */
 export function attentionLink(item: AttentionItem, scope: ScopeKind, canReadSecrets = false): string | null {
   if (item.subjectType === 'runner') return scope === 'global' ? '/admin/fleet/runners' : null
+  // US-010: a heartbeat belongs to the installation, so it is managed on the Operator page, admin only.
+  if (item.subjectType === 'heartbeat') return scope === 'global' ? '/admin/operator' : null
   // The secrets page needs its own permission; the dashboard's alone would lead to a no-access page.
   if (item.subjectType === 'secret_store') return scope === 'global' && canReadSecrets ? '/admin/fleet/secrets' : null
   // The secrets screens: the secret's project, or the admin's for a global one. A left-over copy names its

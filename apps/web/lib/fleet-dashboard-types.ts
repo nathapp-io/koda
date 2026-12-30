@@ -5,7 +5,7 @@
  * are the lists below, pinned against the locale files by tests/i18n/fleet-locale-parity.spec.ts.
  */
 
-export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed'] as const
+export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed', 'heartbeat_late'] as const
 export const SECRET_STORE_STATES = ['locked', 'unreachable'] as const
 export const SEVERITIES = ['error', 'warning'] as const
 export const UNPLACEABLE_VERDICTS = [
@@ -124,12 +124,12 @@ export interface AttentionItem {
   key: string
   kind: string
   severity: string
-  /** `ci_target` is a copy whose secret is gone. */
-  subjectType: 'job' | 'runner' | 'secret_store' | 'secret' | 'ci_target'
+  /** `ci_target` is a copy whose secret is gone; `heartbeat` is a machine's scheduled ping. */
+  subjectType: 'job' | 'runner' | 'secret_store' | 'secret' | 'ci_target' | 'heartbeat'
   subjectId: string
-  /** Job feature, runner name, secret store id, secret name or a left-over copy's name. */
+  /** Job feature, runner name, secret store id, secret name, a left-over copy's name or a heartbeat's name. */
   subjectName: string
-  /** null for runner, secret store and global secret items. */
+  /** null for runner, secret store, heartbeat and global secret items. */
   projectSlug: string | null
   since: string | null
   stage?: string
@@ -149,6 +149,10 @@ export interface AttentionItem {
   failure?: string
   failedTargets?: number
   repos?: string[]
+  /** heartbeat_late: why the heartbeat is reported — late (it stopped pinging) or failed (its last ping said so). */
+  heartbeat?: string
+  /** heartbeat_late: when it last pinged; null when it never did. */
+  lastPingAt?: string | null
 }
 
 export interface FleetDashboard {

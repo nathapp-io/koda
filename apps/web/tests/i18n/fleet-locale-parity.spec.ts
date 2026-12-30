@@ -92,6 +92,12 @@ const ENUMS: Record<string, string[]> = {
   'fleet.dashboard.attention.condition.interaction': ['base', 'profile'],
   'fleet.dashboard.attention.secretStore': ['locked', 'unreachable', 'body', 'levels'],
   'fleet.dashboard.attention.ciSync': ['failed', 'orphan', 'orphanTokenMissing', 'orphanTokenInvalid'],
+  // operator-heartbeats-reminders US-010: a heartbeat item is worded from `heartbeat` (late or failed).
+  'fleet.dashboard.attention.heartbeat': ['late', 'failed'],
+  // The Operator page's Heartbeats section words a heartbeat's state and its two unit selects through
+  // dynamic keys, so the sets are pinned here.
+  'fleet.operator.heartbeats.state': ['waiting', 'ok', 'failed', 'late', 'unknown'],
+  'fleet.operator.heartbeats.unit': ['minutes', 'hours', 'days'],
   'fleet.jobs.detail.pipeline.stage': ['stories', 'acceptance', 'regression', 'finish', 'review', 'gates', 'publish'],
   'fleet.jobs.detail.pipeline.state': ['pending', 'running', 'passed', 'failed', 'skipped', 'unknown'],
   'fleet.jobs.detail.pipeline.view': ['label', 'graph', 'list'],
@@ -316,6 +322,21 @@ describe('Fleet locale parity (en and zh)', () => {
       expect(String(at(zh, `fleet.threads.worktrees.${key}`) ?? '').trim()).not.toBe('')
     }
     expect(leafPaths(at(zh, 'fleet.threads.worktrees')).sort()).toEqual([...enKeys].sort())
+  })
+
+  // operator-heartbeats-reminders US-010: the seventh check's name and sentence, and the two words a
+  // heartbeat item renders through `fleet.dashboard.attention.heartbeat.<heartbeat>` (a dynamic key the
+  // source scan cannot see).
+  test('AC-15: the heartbeat check and the heartbeat attention words exist in both locales', () => {
+    const keys = [
+      'fleet.operator.checks.heartbeat_late.name',
+      'fleet.operator.checks.heartbeat_late.description',
+      'fleet.dashboard.attention.heartbeat.late',
+      'fleet.dashboard.attention.heartbeat.failed',
+    ]
+    for (const locale of [en, zh]) {
+      for (const key of keys) expect(String(at(locale, key) ?? '').trim()).not.toBe('')
+    }
   })
 
   // thread-agents-modes US-012: the thread page's mode control renders `fleet.threads.mode.<mode>` and the approval

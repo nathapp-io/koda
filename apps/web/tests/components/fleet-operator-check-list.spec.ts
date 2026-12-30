@@ -104,7 +104,7 @@ describe('FleetOperatorCheckList (US-007)', () => {
     app.unmount()
   })
 
-  it('AC-4: both locale files have a name and a description for each of the six attention kinds', () => {
+  it('AC-4: both locale files have a name and a description for each attention kind', () => {
     for (const [locale, tree] of [['en', en as Tree], ['zh', zh as Tree]] as const) {
       for (const kind of ATTENTION_KINDS) {
         const name = at(tree, `fleet.operator.checks.${kind}.name`)
