@@ -165,6 +165,31 @@ describeIntegration('PrismaReminderRepository (PG)', () => {
     expect(page.total).toBe(2);
   });
 
+  it('a second open page carries on with the open reminders that are not due', async () => {
+    const dueFirst = await addReminder(owner, {
+      text: 'due first',
+      nextAt: new Date('2027-02-01T09:00:00.000Z'),
+      dueAt: new Date('2027-01-05T09:00:00.000Z'),
+    });
+    const dueSecond = await addReminder(owner, {
+      text: 'due second',
+      nextAt: new Date('2027-02-02T09:00:00.000Z'),
+      dueAt: new Date('2027-01-06T09:00:00.000Z'),
+    });
+    const restingFirst = await addReminder(owner, { text: 'resting first', nextAt: new Date('2027-01-10T09:00:00.000Z') });
+    const restingSecond = await addReminder(owner, { text: 'resting second', nextAt: new Date('2027-01-11T09:00:00.000Z') });
+    await addReminder(owner, { text: 'resting third', nextAt: new Date('2027-01-12T09:00:00.000Z') });
+
+    const first = await openPage(owner, 1, 2);
+    const second = await openPage(owner, 2, 2);
+
+    expect(first.records.map((r) => r.id)).toEqual([dueFirst.id, dueSecond.id]);
+    expect(first.total).toBe(5);
+    expect(first.hasNext).toBe(true);
+    expect(second.records.map((r) => r.id)).toEqual([restingFirst.id, restingSecond.id]);
+    expect(second.hasPrev).toBe(true);
+  });
+
   it('countOpen counts the user\u2019s open reminders and ignores the done ones and other users\u2019', async () => {
     await addReminder(owner, { text: 'first' });
     await addReminder(owner, { text: 'second', dueAt: new Date('2027-01-05T09:00:00.000Z') });
