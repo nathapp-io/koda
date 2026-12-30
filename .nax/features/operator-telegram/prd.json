@@ -3,7 +3,7 @@
   "feature": "operator-telegram",
   "branchName": "feat/operator-telegram",
   "createdAt": "2026-12-30T03:33:02.941Z",
-  "updatedAt": "2026-12-30T07:20:32.862Z",
+  "updatedAt": "2026-12-30T07:43:22.842Z",
   "userStories": [
     {
       "id": "US-001",
@@ -911,14 +911,20 @@
       "dependencies": [
         "US-008"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/home/home.service.ts",
@@ -979,7 +985,8 @@
         },
         "costUsd": 0.000053655,
         "decidedAt": "2026-12-30T03:57:36.863Z"
-      }
+      },
+      "storyGitRef": "ffe1eb1fc8a73dfb85e4f8e1ef62e7575b0ba4ea"
     },
     {
       "id": "US-010",
