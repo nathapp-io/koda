@@ -118,6 +118,7 @@ export const mockTelegramConnections = {
   block: vi.fn(async () => false),
   oweBlock: vi.fn(async () => undefined),
   owedBlocks: vi.fn(async () => []),
+  owedBlock: vi.fn(async () => null),
   clearOwedBlock: vi.fn(async () => false),
 } as unknown as TelegramConnections;
 

@@ -10,6 +10,7 @@ function setup(options: { configured?: boolean; connected?: readonly string[] } 
     block: vi.fn(async () => true),
     oweBlock: vi.fn(async () => undefined),
     owedBlocks: vi.fn(async () => []),
+    owedBlock: vi.fn(async () => null),
     clearOwedBlock: vi.fn(async () => true),
   };
   const client = { configured: options.configured ?? true };
@@ -65,11 +66,13 @@ describe('TelegramConnections (operator-telegram US-005)', () => {
     const obligation = { userId: 'u1', chatId: '42', linkedAt: new Date('2027-02-28T10:00:00Z') };
 
     await connections.oweBlock(obligation);
-    await connections.owedBlocks();
+    await connections.owedBlocks(20, 'u0');
+    await connections.owedBlock('u1');
     await connections.clearOwedBlock(obligation);
 
     expect(links.oweBlock).toHaveBeenCalledWith(obligation);
-    expect(links.owedBlocks).toHaveBeenCalled();
+    expect(links.owedBlocks).toHaveBeenCalledWith(20, 'u0');
+    expect(links.owedBlock).toHaveBeenCalledWith('u1');
     expect(links.clearOwedBlock).toHaveBeenCalledWith(obligation);
   });
 });

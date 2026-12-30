@@ -121,7 +121,13 @@ function setup(options: SetupOptions = {}) {
     oweBlock: vi.fn(async (obligation: TelegramOwedBlock): Promise<void> => {
       obligations.set(obligation.userId, obligation);
     }),
-    owedBlocks: vi.fn(async (): Promise<TelegramOwedBlock[]> => [...obligations.values()]),
+    owedBlocks: vi.fn(async (limit?: number, afterUserId?: string): Promise<TelegramOwedBlock[]> =>
+      [...obligations.values()]
+        .sort((a, b) => a.userId.localeCompare(b.userId))
+        .filter((item) => afterUserId === undefined || item.userId > afterUserId)
+        .slice(0, limit)),
+    owedBlock: vi.fn(async (userId: string): Promise<TelegramOwedBlock | null> =>
+      obligations.get(userId) ?? null),
     clearOwedBlock: vi.fn(async (obligation: TelegramOwedBlock): Promise<boolean> =>
       obligations.delete(obligation.userId)),
   };
@@ -616,9 +622,74 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
     expect(restarted.connections.block).not.toHaveBeenCalled();
   });
 
-  it('B1: at the cap the oldest obligation is stored rather than forgotten, and sending goes on', async () => {
+  it('D-3: a failed per-delivery suppression lookup never sends that row', async () => {
+    const { dispatcher, connections, deliveries, client } = setupWith([row()]);
+    connections.owedBlock.mockRejectedValue(new Error('suppression read failed'));
+    await dispatcher.tick(T0);
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.retryAt).toHaveBeenCalledWith('d1', expect.any(Date), 'suppression read failed');
+  });
+
+  it('D-2: a failed durable read after restart prevents claiming or sending until it recovers', async () => {
+    const { dispatcher, connections, deliveries, client } = setupWith([row()]);
+    connections.owedBlocks.mockRejectedValueOnce(new Error('store read failed'));
+
+    await dispatcher.tick(T0);
+
+    expect(deliveries.claimDue).not.toHaveBeenCalled();
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    await dispatcher.tick(T0);
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('D-2: a memory-only refusal is persisted on a later tick even while blocking keeps failing', async () => {
+    const { dispatcher, connections, deliveries, client, obligations } = setupWith([row()]);
+    client.sendMessage.mockRejectedValueOnce(telegramError({ kind: 'refused' }));
+    connections.block.mockRejectedValue(new Error('block failed'));
+    connections.oweBlock.mockRejectedValueOnce(new Error('store down'));
+    await dispatcher.tick(T0);
+    expect(obligations.size).toBe(0);
+
+    deliveries.claimDue.mockResolvedValue([]);
+    await dispatcher.tick(T0);
+
+    expect(obligations.get('u1')).toEqual({ userId: 'u1', chatId: CHAT_ID, linkedAt: LINKED_AT });
+    const restarted = setupWith([row()], { obligations });
+    restarted.connections.block.mockRejectedValue(new Error('block failed'));
+    await restarted.dispatcher.tick(T0);
+    expect(restarted.client.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('D-3: durable recovery is bounded and advances past failures while suppression covers unvisited users', async () => {
+    const obligations = new Map(Array.from({ length: OWED_BLOCK_MAX + 1 }, (_, index) => {
+      const userId = `u${String(index).padStart(4, '0')}`;
+      return [userId, { userId, chatId: CHAT_ID, linkedAt: LINKED_AT }] as const;
+    }));
+    const { dispatcher, connections, deliveries, client } = setupWith([
+      row({ id: 'refused', userId: 'u0500' }),
+      row({ id: 'fresh', userId: 'fresh' }),
+    ], { obligations });
+    connections.block.mockRejectedValue(new Error('block failed'));
+
+    await dispatcher.tick(T0);
+
+    expect(connections.block.mock.calls.length).toBeLessThanOrEqual(20);
+    expect(connections.owedBlocks).toHaveBeenCalledWith(20, undefined);
+    expect(deliveries.settle).toHaveBeenCalledWith('refused', { status: 'SKIPPED', reason: 'NOT_CONNECTED' }, T0);
+    expect(deliveries.settle).toHaveBeenCalledWith('fresh', { status: 'SENT' }, T0);
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+    deliveries.claimDue.mockResolvedValue([]);
+    for (let index = 0; index < 26; index += 1) await dispatcher.tick(T0);
+    const retried = connections.block.mock.calls.map(([userId]) => userId);
+    expect(new Set(retried).size).toBe(OWED_BLOCK_MAX + 1);
+    expect(retried.filter((userId) => userId === 'u0000')).toHaveLength(2);
+    expect(connections.block.mock.calls.length).toBeLessThanOrEqual(27 * 20);
+  });
+
+  it('D-2: a refused connection remains suppressed after durable eviction in the same batch', async () => {
     const refusedRows = Array.from({ length: OWED_BLOCK_MAX + 1 }, (_, index) =>
       row({ id: `d${index}`, userId: `u${index}`, notificationId: `n${index}` }));
+    refusedRows.push(row({ id: 'repeat', userId: 'u0' }));
     const { dispatcher, deliveries, connections, client, obligations } = setupWith(refusedRows);
     client.sendMessage.mockRejectedValue(telegramError({ kind: 'refused' }));
     connections.block.mockRejectedValue(new Error('link write failed'));
@@ -661,15 +732,18 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
     await dispatcher.tick(later);
 
     expect(deliveries.claimDue).toHaveBeenCalledTimes(1);
-    expect(client.sendMessage).toHaveBeenCalledTimes(OWED_BLOCK_MAX + 1);
+    expect(client.sendMessage).toHaveBeenCalledTimes(OWED_BLOCK_MAX);
+    expect(connections.block.mock.calls.length).toBeLessThanOrEqual(OWED_BLOCK_MAX + 20);
+    expect(deliveries.retryAt).toHaveBeenCalledWith(`d${OWED_BLOCK_MAX}`, expect.any(Date), 'block recovery full');
 
-    // Once the obligations land the halt is lifted and the queue goes on.
+    // Once some obligations land there is room to remember new refusals and the queue goes on.
     connections.block.mockResolvedValue(true);
     const after = new Date(T0.getTime() + 10_000);
     await dispatcher.tick(after);
 
     expect(deliveries.claimDue).toHaveBeenCalledTimes(2);
     expect(deliveries.settle).toHaveBeenLastCalledWith('fresh', { status: 'SENT' }, after);
+    expect(connections.block).toHaveBeenLastCalledWith('u39', CHAT_ID, after, LINKED_AT);
   });
 
   it('B12: the same chat connected again is a new connection and is not blocked or held back', async () => {

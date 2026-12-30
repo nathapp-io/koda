@@ -54,9 +54,14 @@ export class TelegramConnections {
     return this.links.oweBlock(obligation);
   }
 
-  /** The refused chats whose block is still owed, oldest first. */
-  owedBlocks(): Promise<TelegramOwedBlock[]> {
-    return this.links.owedBlocks();
+  /** A bounded recovery page, by userId strictly after the supplied key. */
+  owedBlocks(limit: number, afterUserId?: string): Promise<TelegramOwedBlock[]> {
+    return this.links.owedBlocks(limit, afterUserId);
+  }
+
+  /** Durable suppression is independent of recovery pagination and memory capacity. */
+  owedBlock(userId: string): Promise<TelegramOwedBlock | null> {
+    return this.links.owedBlock(userId);
   }
 
   /** Clears the obligation of this connection, while it is still the recorded one. */

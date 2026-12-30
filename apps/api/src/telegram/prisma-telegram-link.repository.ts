@@ -171,11 +171,18 @@ export class PrismaTelegramLinkRepository implements ITelegramLinkRepository {
     });
   }
 
-  async owedBlocks(): Promise<TelegramOwedBlock[]> {
+  async owedBlocks(limit: number, afterUserId?: string): Promise<TelegramOwedBlock[]> {
     const rows = await this.prisma.client.telegramBlockObligation.findMany({
-      orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }],
+      where: afterUserId === undefined ? {} : { userId: { gt: afterUserId } },
+      orderBy: { userId: 'asc' },
+      take: limit,
     });
     return rows.map((row) => ({ userId: row.userId, chatId: row.chatId, linkedAt: row.linkedAt }));
+  }
+
+  async owedBlock(userId: string): Promise<TelegramOwedBlock | null> {
+    const row = await this.prisma.client.telegramBlockObligation.findUnique({ where: { userId } });
+    return row === null ? null : { userId: row.userId, chatId: row.chatId, linkedAt: row.linkedAt };
   }
 
   async clearOwedBlock(obligation: TelegramOwedBlock): Promise<boolean> {

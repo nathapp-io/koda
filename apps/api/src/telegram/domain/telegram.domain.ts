@@ -167,8 +167,10 @@ export interface ITelegramLinkRepository {
    * the refusal. A repeat replaces the user's earlier obligation: a user has one chat.
    */
   oweBlock(obligation: TelegramOwedBlock): Promise<void>;
-  /** The chats whose block is still owed, oldest first. */
-  owedBlocks(): Promise<TelegramOwedBlock[]>;
+  /** A bounded page by userId, strictly after the supplied key (which need not still exist). */
+  owedBlocks(limit: number, afterUserId?: string): Promise<TelegramOwedBlock[]>;
+  /** Independent suppression lookup, including obligations outside the current recovery page. */
+  owedBlock(userId: string): Promise<TelegramOwedBlock | null>;
   /** Clears the obligation of this connection, only while it is still the recorded one. */
   clearOwedBlock(obligation: TelegramOwedBlock): Promise<boolean>;
   /** Writes the settings of a link that still exists; false when it is gone. */

@@ -379,21 +379,21 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
     const earlier = { userId, chatId: '42', linkedAt: min(-60) };
     const later = { userId, chatId: '43', linkedAt: T0 };
 
-    expect(await links.owedBlocks()).toEqual([]);
+    expect(await links.owedBlocks(20)).toEqual([]);
 
     await links.oweBlock(earlier);
-    expect(await links.owedBlocks()).toEqual([earlier]);
+    expect(await links.owedBlocks(20)).toEqual([earlier]);
 
     await links.oweBlock(later);
-    expect(await links.owedBlocks()).toEqual([later]);
+    expect(await links.owedBlocks(20)).toEqual([later]);
 
     expect(await links.clearOwedBlock(earlier)).toBe(false);
-    expect(await links.owedBlocks()).toEqual([later]);
+    expect(await links.owedBlocks(20)).toEqual([later]);
     expect(await links.clearOwedBlock(later)).toBe(true);
-    expect(await links.owedBlocks()).toEqual([]);
+    expect(await links.owedBlocks(20)).toEqual([]);
   });
 
-  it('B1: owedBlocks answers the obligations oldest first', async () => {
+  it('D-3: owedBlocks pages by userId and resumes even after the cursor row was cleared', async () => {
     const first = await makeUser();
     const second = await makeUser();
     const firstAt = new Date(T0.getTime() + 1000);
@@ -406,8 +406,15 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
       data: { userId: first, chatId: '1', linkedAt: firstAt, createdAt: firstAt },
     });
 
-    const owed = await links.owedBlocks();
-    expect(owed.map((obligation) => obligation.userId)).toEqual([first, second]);
+    const sorted = [first, second].sort();
+    const owed = await links.owedBlocks(1);
+    expect(owed.map((obligation) => obligation.userId)).toEqual([sorted[0]]);
+    expect(await links.owedBlock(sorted[1])).toEqual(expect.objectContaining({ userId: sorted[1] }));
+    expect(owed).toHaveLength(1);
+    await links.clearOwedBlock(owed[0]);
+    const next = await links.owedBlocks(1, sorted[0]);
+    expect(next.map((obligation) => obligation.userId)).toEqual([sorted[1]]);
+    expect(await links.owedBlocks(1, sorted[1])).toEqual([]);
   });
 
   it('AC-9: queueNotifications twice for one notification leaves one TelegramDelivery row', async () => {
