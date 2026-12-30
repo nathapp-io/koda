@@ -1,4 +1,3 @@
-<!-- spec-writing: completed-through-phase-5 -->
 # SPEC: Heartbeats and reminders
 
 UI impact: changes
@@ -19,7 +18,7 @@ Applies to: background.
 
 This is the third slice of the always-on operator: rules on a schedule, no model, no cost. The first stores findings, the second sends messages on Telegram. The owner decided that heartbeats and reminders ship as one feature, and that a reminder belongs to the user who made it. Because findings are for global admins, a due reminder is not a finding; it notifies its owner.
 
-### Heartbeat records and their state (US-001)
+### Heartbeat records and their state (US-001, US-002, US-003, US-004, US-005)
 
 New module `HeartbeatsModule` in `apps/api/src/fleet/heartbeats/`. One migration, `20270301120000_heartbeats`, adds the table `Heartbeat`: `id` (cuid), `name String @unique`, `tokenHash String @unique`, `intervalSec Int`, `graceSec Int`, `expectedFrom DateTime`, `lastPingAt DateTime?`, `lastPingOk Boolean?`, `createdAt`, `updatedAt`.
 
@@ -49,7 +48,7 @@ The repository is a deliberate exception to the rule that a new one extends `Abs
 - A ping answers 204. It writes through `runAsSystem('heartbeat', …)`, as bookkeeping under the new reason `fleet.heartbeat-ping`: a ping per run would fill the audit log. No `system.` key family gives that id, so it joins `KEYLESS_SYSTEM_ACTOR_IDS`.
 - At most 60 calls a minute from one address, through `@Throttle`.
 
-### Managing heartbeats (US-003)
+### Managing heartbeats (US-003, US-010)
 
 `HeartbeatsController`, `fleet/heartbeats`, with new global permission keys. The writes go through the approval gate as the enrollment routes do, with `HeartbeatRouteCommands`; the two that answer a token can be redeemed.
 
@@ -63,14 +62,14 @@ The repository is a deliberate exception to the rule that a new one extends `Abs
 
 - `HeartbeatDto`: `id`, `name`, `intervalSec`, `graceSec`, `state`, `dueAt`, `lastPingAt`, `lastPingOk`, `createdAt`. It never holds the token or its hash.
 - `name` has 1 to 80 characters after trimming. `intervalSec` is 300 to 31622400 (366 days), `graceSec` 60 to 604800 (7 days).
-- Creating sets `expectedFrom` to now. So does a change of `intervalSec` or `graceSec`, so that a shorter interval is not late at once. A new name alone does not.
+- Creating sets `expectedFrom` to now. So does a change of `intervalSec` or `graceSec`, so that a shorter interval is not late at once. A field changes only when its value differs from the stored one: a `PATCH` with a new name and the same interval and grace period leaves `expectedFrom` as it was.
 - A new token replaces the old one at once.
 - The refusals 401, 404 and 409 have their words in `fleet.json` of both API languages, under `heartbeat`.
 - Each write records one audit entry with its key, the resource type `heartbeat`, the id, and the summary `created`, `fields: <names>`, `token rotated` or `deleted`. No entry holds a token.
 
-### The check (US-004)
+### The check (US-004, US-010, US-012)
 
-`ATTENTION_KINDS` gains `heartbeat_late` at its end, and with it the operator gains a seventh check, because `OPERATOR_CHECK_IDS` is that list. `SUBJECT_TYPES` gains `heartbeat`, and `AttentionItem` gains `heartbeat?: 'late' | 'failed'` and `lastPingAt?: string | null`.
+`ATTENTION_KINDS` gains `heartbeat_late` at its end, and with it the operator gains a seventh check, because `OPERATOR_CHECK_IDS` is that list. `SUBJECT_TYPES` gains `heartbeat`, and `AttentionItem` and `AttentionItemDto` gain `heartbeat?: 'late' | 'failed'` and `lastPingAt?: string | null`.
 
 New `attention-heartbeats.ts` with `heartbeatItems(heartbeats, now): AttentionItem[]`: one item for each heartbeat whose state is `late` or `failed`, with the key `heartbeat_late:<id>`, the severity `error`, the subject type `heartbeat`, the heartbeat's id as subject id, its name as subject name, `projectSlug` null, its `lastPingAt`, and `since` from `heartbeatStatus`. The key stays the same when a failed heartbeat becomes late, so it stays one finding.
 
@@ -82,7 +81,7 @@ New `attention-heartbeats.ts` with `heartbeatItems(heartbeats, now): AttentionIt
 
 The payload gains `heartbeat: { name: string; state: 'late' | 'failed' } | null`, and `runner` is the empty string for this kind. `parseHealthAlertPayload` asks for a `runner` only for the two kinds about a runner, and for a `heartbeat` only for this one. A stored event without the field parses as before, with null. The notification goes to every global admin in the category `FLEET_HEALTH`, with the link `/admin/operator` and the parameter `name`: the kind `heartbeat_late` with the title `Heartbeat <name> is late`, or the kind `heartbeat_failed` with the title `Heartbeat <name> reported a failure`. As for a runner that is offline, it does not depend on the switch of the operator's check.
 
-### Reminders and their dates (US-006)
+### Reminders and their dates (US-006, US-007, US-008, US-009)
 
 New module `RemindersModule` in `apps/api/src/reminders/`. One migration, `20270301130000_reminders`, adds the table `Reminder`: `id` (cuid), `userId` (relation to `User`, cascade), `projectId String?` (relation to `Project`, set to null on delete), `text String`, `date String` (`YYYY-MM-DD`), `time String` (`HH:MM`), `timezone String`, `repeat String` (`none`, `monthly` or `quarterly`), `nextAt DateTime?`, `dueAt DateTime?`, `doneAt DateTime?`, `createdAt`, `updatedAt`. Indexes: `[nextAt]` and `[userId, doneAt]`.
 
@@ -94,11 +93,11 @@ export interface ReminderSchedule { date: string; time: string; timezone: string
 export function nextOccurrence(schedule: ReminderSchedule, after: Date): Date | null;
 ```
 
-The occurrences are the date itself and, for `monthly` and `quarterly`, the same day 1, 2, 3 or 3, 6, 9 months later and so on, always counted from `date`. A month that is too short uses its last day, so the 31st of January is followed by the 28th or 29th of February and then the 31st of March. Each is at `time` in `timezone`, turned into an instant by `nextFireAfter`, which also decides about a local time that a change of the clocks skips or repeats.
+The occurrences are the date itself and, for `monthly` and `quarterly`, the same day 1, 2, 3 or 3, 6, 9 months later and so on, always counted from `date`. A month that is too short uses its last day, so the 31st of January is followed by the 28th or 29th of February and then the 31st of March. Each is at `time` in `timezone`, turned into an instant with `nextFireAfter` and a cron of that day and month (`<minute> <hour> <day> <month> *`), asked from 48 hours before that date. When a change of the clocks skips the local time, that call can answer a day of a later year. So the local date of the answer is compared with the wanted one, and when they differ the occurrence is the first minute of the wanted date from that hour on (`* <hour>-23 <day> <month> *`, asked in the same way). A local time that occurs twice counts once, the first time.
 
 `IReminderRepository` behind `REMINDER_REPOSITORY`, implemented by `PrismaReminderRepository`, which is the same exception as the repository of the heartbeats. Its writes that depend on a date take the value that was read and answer whether the row still had it: `markDue(id, expectedNextAt, dueAt, nextAt)` and `acknowledge(id, expectedDueAt, doneAt)`. The domain file also has `reminderSourceId(id, dueAt)`, `<id>:<dueAt as ISO text>`. An open reminder has no `doneAt`; a due one also has a `dueAt`. A user has at most `REMINDERS_MAX_OPEN = 200` open ones.
 
-### A user's own reminders (US-007)
+### A user's own reminders (US-007, US-011)
 
 `MeRemindersController`, `me/reminders`, for users only, as `me/telegram` is: the implicit keys `reminder.read` and `reminder.manage`, and 403 for an agent. A reminder of another user answers 404, like one that does not exist.
 
@@ -114,9 +113,9 @@ The occurrences are the date itself and, for `monthly` and `quarterly`, the same
 - A new reminder has `text` (1 to 500 characters after trimming), `date`, `time` (`09:00` when absent), `timezone`, `repeat` (`none` when absent) and an optional `projectId`, which must be a project the user can read.
 - `nextAt` is `nextOccurrence` after now. A schedule without one, such as a past date without a repeat, is refused with 400, also in a `PATCH`.
 - Open ones: due first, then the earliest `nextAt`, then by id. Done ones: the newest `doneAt` first, then by id.
-- `PATCH` changes only the fields it carries. A change of `date`, `time`, `timezone` or `repeat` works out `nextAt` again and clears `dueAt` and `doneAt`, so a done reminder opens again. A new text or project changes neither.
+- `PATCH` changes only the fields whose value differs from the stored one. `projectId: null` takes the project away, an absent one keeps it, and a project that stays the same is not checked again. A change of `date`, `time`, `timezone` or `repeat` works out `nextAt` again and clears `dueAt` and `doneAt`, so a done reminder opens again. A new text or project changes neither, also when the body carries the unchanged schedule.
 - Acknowledging clears `dueAt`. A reminder without a next occurrence also gets its `doneAt`; a repeated one stays open. One that is not due answers 409, and so does one that became due for a later date while it was being acknowledged.
-- Acknowledging, deleting and changing the schedule of a due reminder resolve its notification, which has the source type `reminder` and the id of `reminderSourceId`, through the new `NotificationWriter.resolve(sourceType, sourceIds, now)`.
+- Acknowledging, deleting and changing the schedule of a due reminder resolve its notification. `PATCH` and `DELETE` lock the row first (`SELECT … FOR UPDATE`) and take `dueAt` from it, in the transaction that writes, so that a run of the ticker cannot come between. The notification has the source type `reminder` and the id of `reminderSourceId`, through the new `NotificationWriter.resolve(sourceType, sourceIds, now)`.
 - Each write records one audit entry with the key `reminder.manage`, the resource type `reminder`, the id and the summary `created`, `fields: <names>`, `acknowledged` or `deleted`. The text of a reminder is in no audit entry and no log line.
 
 ### When a reminder is due (US-008)
@@ -129,7 +128,7 @@ New `ReminderTicker` with `@SystemWriter('system.reminder.due')`, every 60 secon
 
 So after a time in which koda was down a repeated reminder is due once, not once for each missed date.
 
-`ReminderDueSubscriber` with `@SystemWriter('system.reminder.notify')`, built like `FleetHealthAlertSubscriber`, which leaves the action context to the outbox, turns the event into one notification for the owner through `NotificationWriter`: the new category `REMINDERS`, the kind `reminder_due`, the text of the reminder as title, cut with `truncate` to `TITLE_MAX`, no project, the link `/reminders`, the source type `reminder` and the source id of `reminderSourceId`. It sends nothing when the reminder is gone or its `dueAt` is no longer that of the event, and after delivering it reads `dueAt` once more under a share lock, in a transaction, and resolves the notification when that changed.
+`ReminderDueSubscriber` with `@SystemWriter('system.reminder.notify')`, built like `FleetHealthAlertSubscriber`, which leaves the action context to the outbox, turns the event into one notification for the owner through `NotificationWriter`: the new category `REMINDERS`, the kind `reminder_due`, the text of the reminder as title, cut with `truncate` to `TITLE_MAX`, no project, the link `/reminders`, the source type `reminder` and the source id of `reminderSourceId`. It sends nothing when the reminder is gone or its `dueAt` is no longer that of the event, and after delivering it reads `dueAt` once more under a share lock, in a transaction, and resolves the notification when that changed or the reminder is gone.
 
 `NOTIFICATION_CATEGORIES` gains `REMINDERS` at its end, on by default for e-mail and for Telegram.
 
@@ -141,7 +140,7 @@ After Operator, the digest gains the section `Reminders due`: one line `- <text>
 
 The mock is `.nax/features/operator-heartbeats-reminders/mocks/screens.html`. Where the mock and this text differ, this text decides.
 
-`/admin/operator` gains a third section, Heartbeats, for whoever holds `fleet.heartbeat.read`. A row shows the name, the state in words, when the last ping came and whether it failed, the interval and the grace period, and *Edit*, *New token* and *Delete*, each only with its own key. The section reads with the page: when it opens, every 15 seconds while the tab is visible, and after a write. Ages run from `generatedAt`, never from the browser's clock.
+`/admin/operator` gains a third section, Heartbeats, for whoever holds `fleet.heartbeat.read`. A row shows the name, the state in words, when the last ping came and whether it failed, the interval and the grace period, and *Edit*, *New token* and *Delete*, each only with its own key. The section is the component `HeartbeatList`, which holds `useHeartbeats` with a poll of its own, so nothing is read without the key. It reads when it opens, every 15 seconds while the tab is visible, and after a write. Ages run from `generatedAt`, never from the browser's clock.
 
 *Add heartbeat* opens a form with the name, the interval as a number and a unit (minutes, hours or days), and the grace period in the same way. After creating, and after *New token*, a dialog shows the token once, inside the line to add to a script:
 
@@ -149,13 +148,13 @@ The mock is `.nax/features/operator-heartbeats-reminders/mocks/screens.html`. Wh
 your-command; curl -fsS -m 10 --retry 5 --retry-connrefused -X POST -H 'X-Heartbeat-Token: <token>' "<origin>/api/heartbeats/ping?exit=$?"
 ```
 
-`<origin>` is the address of the page. The dialog says that the token is not shown again and has a button to copy the line. Making a new token and deleting ask first through `useConfirm`. A write that answers a pending approval is shown as on the check switch.
+`<origin>` is the address of the page. The dialog says that the token is not shown again, that in a script with `set -e` the line belongs where that script is started, such as in the crontab, because a failing command would end the script before the call, and has a button to copy the line. Making a new token and deleting ask first through `useConfirm`. A write that answers a pending approval is shown as on the check switch.
 
 The web's own `ATTENTION_KINDS` and `AttentionItem` in `lib/fleet-dashboard-types.ts` gain the kind and its fields, and the check gets its name and sentence. `attentionMessage` words the new kind for the Operator page and the fleet overview: late since, or a failure reported. `attentionLink` leads to `/admin/operator` in the global scope.
 
 ### The reminders page (US-011)
 
-`/reminders`, for every signed-in user, linked in the sidebar below the inbox. It shows open or done reminders, with *Add reminder*, and for each its text, date and time in its own time zone, the repeat, the project, and *Edit* and *Delete*. A due one is marked and has *Done*. Deleting asks first. The form has the fields of the route, starts with the browser's time zone and 09:00, and offers the projects the user can read. The list is read again after each write, and every 60 seconds while the tab is visible.
+`/reminders`, for every signed-in user, linked in the sidebar below the inbox. It shows open or done reminders, with *Add reminder*, and for each its text, date and time in its own time zone, the repeat, the project, and *Edit* and *Delete*. *No project* in the form sends `projectId: null` when the reminder had one. A due one is marked and has *Done*. Deleting asks first. The form has the fields of the route, starts with the browser's time zone and 09:00, and offers the projects the user can read. The list is read again after each write, and every 60 seconds while the tab is visible.
 
 The notification settings show the category `REMINDERS` with its three boxes, and the inbox words the kinds `heartbeat_late` and `heartbeat_failed`. It shows the title of `reminder_due`, as for each kind without words of its own.
 
@@ -182,7 +181,7 @@ Symbols this feature changes. The baselines only locate the code:
 - **`PUBLIC_KEYS`** and **`IMPLICIT_KEYS`** in `permissions/catalog.ts`. Target: `heartbeat.ping.ingest` is public (US-002); `reminder.read` and `reminder.manage` are implicit (US-007).
 - **`NEW_KEY_SCOPES`**. Target: also `heartbeat.ping.ingest` with `any` (US-002); the five `fleet.heartbeat.` keys with `global` (US-003); `reminder.read` and `reminder.manage` with `any` (US-007); `system.reminder.due` and `system.reminder.notify` with `any` (US-008).
 - **`FleetModule`** imports `HeartbeatsModule` (US-002). **`DashboardModule`** imports it (US-004), and so does **`NotificationsModule`** (US-005). **`app.module.ts`** imports `RemindersModule` (US-007).
-- **`FleetDashboardService`**. Baseline: eight constructor parameters. Target: `HeartbeatReader` as the ninth (US-004).
+- **`FleetDashboardService`**. Baseline: seven constructor parameters. Target: `HeartbeatReader` as the eighth (US-004).
 - **`AttentionInput`**. Target: also `heartbeats: readonly HeartbeatRecord[]`, empty for a project (US-004).
 - **`FleetHealthDetector`**. Baseline: six constructor parameters. Target: `HeartbeatReader` as the seventh (US-005).
 - **`planHealthChanges`**. Target: its input also has `heartbeats: readonly { id: string; name: string; state: HeartbeatState }[]` (US-005).
@@ -474,7 +473,7 @@ Depends on US-004.
 - `apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts` — the lifecycle test of all endpoints lacks the five routes. It gains one good and one refused case for each.
 
 **US-004**
-- `apps/api/src/fleet/dashboard/dashboard.service.spec.ts` — it builds the service with eight arguments. The ninth is a double of `HeartbeatReader` that answers an empty list.
+- `apps/api/src/fleet/dashboard/dashboard.service.spec.ts` — it builds the service with seven arguments. The eighth is a double of `HeartbeatReader` that answers an empty list.
 - `apps/api/src/fleet/dashboard/attention-rules.spec.ts` — its inputs of `buildAttention` lack the heartbeats. They gain an empty list.
 - `apps/api/src/fleet/operator/operator.ticker.spec.ts` — where it counts six checks, there are seven.
 - `apps/api/src/fleet/operator/operator.service.spec.ts` — where it lists the six checks, `heartbeat_late` is the seventh.
@@ -555,10 +554,10 @@ Depends on US-004.
 2. [integration] The `token` of that answer makes `POST /heartbeats/ping` answer 204, and `GET /fleet/heartbeats` then answers that heartbeat with the state `ok`.
 3. [integration] The heartbeats that `GET /fleet/heartbeats` answers have neither `token` nor `tokenHash`.
 4. [integration] `POST /fleet/heartbeats` with `intervalSec` 299 answers 400.
-5. [integration] `POST /fleet/heartbeats` with a name that exists answers 409.
+5. [integration] `POST /fleet/heartbeats` and `PATCH /fleet/heartbeats/:id` with the name of another heartbeat answer 409.
 6. [integration] `POST /fleet/heartbeats` answers 409 when 100 heartbeats exist.
 7. [integration] `PATCH /fleet/heartbeats/:id` with a new `intervalSec` moves `dueAt` to now plus the new interval and the grace period.
-8. [integration] `PATCH /fleet/heartbeats/:id` with a new name alone leaves `dueAt` as it was.
+8. [integration] `PATCH /fleet/heartbeats/:id` with a new name and the stored `intervalSec` and `graceSec` leaves `dueAt` as it was.
 9. [integration] After `POST /fleet/heartbeats/:id/token` a ping with the earlier token answers 401.
 10. [integration] After `POST /fleet/heartbeats/:id/token` a ping with the new token answers 204.
 11. [integration] `DELETE /fleet/heartbeats/:id` answers 204, and `GET /fleet/heartbeats` no longer answers it.
@@ -569,7 +568,7 @@ Depends on US-004.
 
 ### US-004
 
-1. [unit] `heartbeatItems` answers an item with the key `heartbeat_late:<id>`, the kind `heartbeat_late`, the severity `error` and `heartbeat: 'late'` for a late heartbeat.
+1. [unit] `heartbeatItems` answers an item with the key `heartbeat_late:<id>`, the kind `heartbeat_late`, the severity `error`, `heartbeat: 'late'`, the heartbeat's name as `subjectName`, its `lastPingAt` and `since` equal to its `dueAt` for a late heartbeat.
 2. [unit] `heartbeatItems` answers an item with `heartbeat: 'failed'` and the same key form for a failed one.
 3. [unit] `heartbeatItems` answers nothing for a heartbeat that is `ok` or `waiting`.
 4. [unit] `buildAttention` for the scope of a project answers no item of the kind `heartbeat_late`.
@@ -602,7 +601,7 @@ Depends on US-004.
 1. [unit] `nextOccurrence` for `2027-01-15`, `09:00`, `Asia/Kuala_Lumpur`, `none`, after `2027-01-01T00:00:00Z` answers `2027-01-15T01:00:00Z`.
 2. [unit] `nextOccurrence` for the same schedule after `2027-01-15T01:00:00Z` answers null.
 3. [unit] `nextOccurrence` for `2027-01-31` `monthly` in `UTC` after that date's time answers the 28th of February 2027.
-4. [unit] `nextOccurrence` for `2027-01-31` `monthly` in `UTC` after the 28th of February 2027 answers the 31st of March 2027.
+4. [unit] `nextOccurrence` for `2027-01-31` `09:00` `monthly` in `UTC` after `2027-02-28T09:00:00Z` answers `2027-03-31T09:00:00Z`.
 5. [unit] `nextOccurrence` for `2027-01-31` `quarterly` in `UTC` after that date's time answers the 30th of April 2027.
 6. [unit] `nextOccurrence` for a `monthly` schedule that started 26 months before `after` answers one occurrence later than `after` and at most 31 days later.
 7. [unit] `nextOccurrence` for a `monthly` schedule at `09:00` in `Europe/Berlin` answers 08:00 UTC in January and 07:00 UTC in July.
@@ -612,24 +611,25 @@ Depends on US-004.
 11. [integration] Deleting a user deletes the reminders of that user.
 12. [integration] The repository's `acknowledge` with a `dueAt` that differs from the stored one answers false and changes nothing.
 13. [integration] The repository's `markDue` with a `nextAt` that differs from the stored one answers false and changes nothing.
+14. [unit] `nextOccurrence` for `2027-03-28`, `00:00`, `Asia/Beirut`, `none`, after `2027-01-01T00:00:00Z` answers `2027-03-27T22:00:00Z`, the first minute of that local date.
 
 ### US-007
 
 1. [integration] `POST /me/reminders` with `text`, `date` and `timezone` answers 201 with `time` `09:00`, `repeat` `none` and a `nextAt`.
 2. [integration] `POST /me/reminders` with a past date and `repeat` `none` answers 400.
 3. [integration] `PATCH /me/reminders/:id` of a reminder with `repeat` `none` to a past `date` answers 400 and changes nothing.
-4. [integration] `POST /me/reminders` with the time zone `Mars/Base` answers 400.
+4. [integration] `POST /me/reminders` with the time zone `Mars/Base`, the date `2027-02-30` or the time `25:00` answers 400.
 5. [integration] `POST /me/reminders` with a project the user cannot read answers 403.
 6. [integration] `POST /me/reminders` answers 409 when the user has 200 open reminders.
 7. [integration] `PATCH /me/reminders/:id` with a later `date` on a done reminder clears `doneAt` and sets `nextAt`.
-8. [integration] `PATCH /me/reminders/:id` with a new `text` alone keeps `nextAt` and `dueAt`.
+8. [integration] `PATCH /me/reminders/:id` of a due reminder with a new `text` and its stored `date`, `time`, `timezone` and `repeat` keeps `nextAt` and `dueAt`.
 9. [integration] Acknowledging a due reminder with `repeat` `none` clears `dueAt` and sets `doneAt`.
 10. [integration] Acknowledging a due `monthly` reminder clears `dueAt` and leaves `doneAt` null.
 11. [integration] Acknowledging a reminder that is not due answers 409.
 12. [integration] `PATCH`, `DELETE` and acknowledging answer 404 for a reminder of another user.
 13. [integration] Each of the five routes answers 403 to an agent's API key.
 14. [integration] The audit entry of `POST /me/reminders` has the key `reminder.manage` and the summary `created` and does not hold the text.
-15. [integration] Acknowledging a reminder whose `dueAt` and notification were stored by the test sets `resolvedAt` of that notification.
+15. [integration] For a reminder whose `dueAt` and notification were stored by the test, acknowledging, deleting and a later `date` each set `resolvedAt` of that notification.
 
 ### US-008
 
@@ -642,7 +642,7 @@ Depends on US-004.
 7. [unit] The error that is logged then does not hold the text of the reminder.
 8. [unit] The subscriber delivers nothing when the reminder is gone.
 9. [unit] The subscriber delivers nothing when `dueAt` differs from that of the event.
-10. [unit] The subscriber resolves the notification when `dueAt` changed while it was delivering.
+10. [unit] The subscriber resolves the notification when `dueAt` changed or the reminder was deleted while it was delivering.
 11. [unit] `poll` answers at once while an earlier `poll` runs.
 12. [unit] The ticker starts no timer when `sweepEnabled` is false.
 13. [unit] `REMINDERS` is on by default for e-mail and for Telegram.
