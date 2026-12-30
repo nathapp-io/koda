@@ -307,7 +307,7 @@ describe('SYSTEM_ACTOR_IDS', () => {
     const families = PERMISSION_CATALOG.filter((entry) => entry.access === 'system').map(
       (entry) => entry.key.split('.')[1],
     );
-    const expected = new Set([...families, 'assistant', 'outbox', 'anonymous', 'seed', 'unknown']);
+    const expected = new Set([...families, 'assistant', 'heartbeat', 'outbox', 'anonymous', 'seed', 'unknown']);
 
     expect([...SYSTEM_ACTOR_IDS].sort()).toEqual([...expected].sort());
   });

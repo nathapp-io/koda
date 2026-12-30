@@ -64,11 +64,11 @@ export type ActionContextInput = Omit<ActionContext, 'approval' | 'correlationId
 export const NO_APPROVAL: ActionApproval = Object.freeze({ requiredMode: 'none', satisfiedBy: 'none' });
 
 /**
- * Ids with no `system.*` key family: the assistant (thread tool calls, design §4), a public HTTP
- * request before any principal exists, boot-time seeders, and the context-guard feature's production
- * fallback for a context-less write.
+ * Ids with no `system.*` key family: the assistant (thread tool calls, design §4), the anonymous
+ * ping route's heartbeat (US-002), a public HTTP request before any principal exists, boot-time
+ * seeders, and the context-guard feature's production fallback for a context-less write.
  */
-const KEYLESS_SYSTEM_ACTOR_IDS: readonly string[] = ['assistant', 'outbox', 'anonymous', 'seed', 'unknown'];
+const KEYLESS_SYSTEM_ACTOR_IDS: readonly string[] = ['assistant', 'heartbeat', 'outbox', 'anonymous', 'seed', 'unknown'];
 
 /**
  * System component ids, derived rather than copied: the second segment of every catalog key whose

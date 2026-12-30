@@ -83,6 +83,8 @@ const PUBLIC_KEY_LIST = [
   'vcs.webhook.ingest',
   // US-005 (auto-review-trigger): the GitHub review webhook intake route.
   'fleet.webhook.ingest',
+  // operator-heartbeats-reminders US-002: the anonymous heartbeat ping route.
+  'heartbeat.ping.ingest',
 ];
 
 const IMPLICIT_KEY_LIST = [
@@ -256,6 +258,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'system.telegram.link': 'any',
   // operator-telegram US-007: the dispatcher of queued Telegram messages.
   'system.telegram.dispatch': 'any',
+  // operator-heartbeats-reminders US-002: the heartbeat ping intake, beside `fleet.webhook.ingest`.
+  'heartbeat.ping.ingest': 'any',
 };
 const NEW_KEY_LIST = Object.keys(NEW_KEY_SCOPES);
 

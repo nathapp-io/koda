@@ -8100,6 +8100,36 @@
         ]
       }
     },
+    "/api/home": {
+      "get": {
+        "operationId": "HomeController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDashboardDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Agents have no home dashboard"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The signed-in user's cross-project dashboard: assigned tickets, pending approvals, attention jobs, projects, recent activity",
+        "tags": [
+          "home"
+        ]
+      }
+    },
     "/api/projects/{slug}/fleet/jobs/{id}/rulings": {
       "post": {
         "operationId": "FleetRulingsController_create",
@@ -23173,6 +23203,49 @@
         ]
       }
     },
+    "/api/heartbeats/ping": {
+      "post": {
+        "operationId": "HeartbeatPingController_ping",
+        "parameters": [
+          {
+            "name": "x-heartbeat-token",
+            "required": true,
+            "in": "header",
+            "description": "The `kh_` token of the heartbeat, shown once when it was created or rotated.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exit",
+            "required": false,
+            "in": "query",
+            "description": "The exit code of the script, a whole number from 0 to 255; 0 or absent is a success.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ping stored"
+          },
+          "400": {
+            "description": "exit is not a whole number from 0 to 255"
+          },
+          "401": {
+            "description": "The X-Heartbeat-Token header is missing or its token is unknown"
+          },
+          "429": {
+            "description": "More than 60 pings in a minute from one address"
+          }
+        },
+        "summary": "Report a run of a script that pings koda on an interval (anonymous)",
+        "tags": [
+          "heartbeats"
+        ]
+      }
+    },
     "/api/projects/{slug}/secrets/{id}/targets": {
       "get": {
         "operationId": "ProjectCiTargetsController_list",
@@ -23816,36 +23889,6 @@
         "summary": "Remove a repo's GitLab sync token; the proof goes in a JSON body (project.secret.update)",
         "tags": [
           "fleet"
-        ]
-      }
-    },
-    "/api/home": {
-      "get": {
-        "operationId": "HomeController_get",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HomeDashboardDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Agents have no home dashboard"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "The signed-in user's cross-project dashboard: assigned tickets, pending approvals, attention jobs, projects, recent activity",
-        "tags": [
-          "home"
         ]
       }
     },
@@ -29356,6 +29399,463 @@
             "description": "IANA zone the digest is sent in"
           }
         }
+      },
+      "HomeActivityDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "eventType": {
+            "enum": [
+              "ticket_event",
+              "agent_event",
+              "decision_event"
+            ],
+            "type": "string"
+          },
+          "projectSlug": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "description": "Raw action code (e.g. CREATED, STATUS_CHANGE); the client words it"
+          },
+          "actorId": {
+            "type": "string",
+            "description": "User or agent id of the actor"
+          },
+          "ticketId": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the actor; null when the user or agent no longer exists"
+          },
+          "ticketRef": {
+            "type": "string",
+            "nullable": true,
+            "description": "Project key + number of the ticket the event is about"
+          },
+          "ticketTitle": {
+            "type": "string",
+            "nullable": true,
+            "description": "Title of that ticket"
+          },
+          "ticketDeleted": {
+            "type": "boolean",
+            "description": "Whether the referenced ticket is soft-deleted"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "eventType",
+          "projectSlug",
+          "action",
+          "actorId",
+          "ticketId",
+          "actorName",
+          "ticketRef",
+          "ticketTitle",
+          "ticketDeleted",
+          "createdAt"
+        ]
+      },
+      "HomeTicketDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "projectSlug": {
+            "type": "string",
+            "example": "acme"
+          },
+          "ref": {
+            "type": "string",
+            "example": "ACME-12",
+            "description": "Project key + number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "BUG",
+              "ENHANCEMENT",
+              "TASK",
+              "QUESTION"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CREATED",
+              "VERIFIED",
+              "IN_PROGRESS",
+              "VERIFY_FIX",
+              "CLOSED",
+              "REJECTED"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "projectSlug",
+          "ref",
+          "title",
+          "type",
+          "status",
+          "priority",
+          "updatedAt"
+        ]
+      },
+      "HomeApprovalDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "budget_override_required",
+              "nax_bash_escalate"
+            ]
+          },
+          "permissionKey": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true,
+            "description": "null for a no-project (requeue-candidate) approval"
+          },
+          "projectSlug": {
+            "type": "string",
+            "nullable": true,
+            "description": "null when the project row is gone"
+          },
+          "jobId": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "permissionKey",
+          "projectId",
+          "projectSlug",
+          "jobId",
+          "requestedAt",
+          "expiresAt"
+        ]
+      },
+      "HomeJobDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "projectSlug": {
+            "type": "string"
+          },
+          "feature": {
+            "type": "string"
+          },
+          "threadTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "command": {
+            "type": "string",
+            "enum": [
+              "RUN",
+              "PLAN"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "QUEUED",
+              "ASSIGNED",
+              "RUNNING",
+              "UPLOADING",
+              "COMPLETED",
+              "FAILED",
+              "ESCALATED",
+              "CRASHED",
+              "CANCELLED"
+            ]
+          },
+          "stateReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "pendingApprovals": {
+            "type": "number",
+            "description": "Pending approvals counted across the scanned pending list"
+          },
+          "costSpentUsd": {
+            "type": "string",
+            "example": "0.42",
+            "description": "Decimal as string"
+          },
+          "resultPrUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "queuedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "reason": {
+            "enum": [
+              "failed",
+              "blocked"
+            ],
+            "type": "string",
+            "description": "failed = newest unresolved FAILED/ESCALATED/CRASHED attempt within the window, with an open or unknown pull request and no dismissal; blocked = waiting on a pending approval"
+          },
+          "canDismiss": {
+            "type": "boolean",
+            "description": "Whether the caller can dismiss this failed job in its project; always false for blocked jobs"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "projectSlug",
+          "feature",
+          "threadTitle",
+          "command",
+          "state",
+          "stateReason",
+          "pendingApprovals",
+          "costSpentUsd",
+          "resultPrUrl",
+          "queuedAt",
+          "finishedAt",
+          "reason",
+          "canDismiss"
+        ]
+      },
+      "HomeMissionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "projectSlug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "RUNNING",
+              "PAUSED"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "openItems": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "projectSlug",
+          "name",
+          "state",
+          "reason",
+          "detail",
+          "openItems"
+        ]
+      },
+      "HomeNeedsYouDto": {
+        "type": "object",
+        "properties": {
+          "tickets": {
+            "description": "Assigned to the caller, open, newest update first, capped",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeTicketDto"
+            }
+          },
+          "ticketsTotal": {
+            "type": "number",
+            "description": "Exact count behind the cap"
+          },
+          "approvals": {
+            "description": "Pending in the caller's projects (plus no-project ones for a global admin), newest first, capped",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeApprovalDto"
+            }
+          },
+          "approvalsTotal": {
+            "type": "number"
+          },
+          "jobs": {
+            "description": "Blocked first, then failed, both newest first, capped",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeJobDto"
+            }
+          },
+          "jobsTotal": {
+            "type": "number"
+          },
+          "missions": {
+            "description": "Paused or running missions requiring a person, capped",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeMissionDto"
+            }
+          },
+          "missionsTotal": {
+            "type": "number",
+            "description": "Exact count behind the cap"
+          }
+        },
+        "required": [
+          "tickets",
+          "ticketsTotal",
+          "approvals",
+          "approvalsTotal",
+          "jobs",
+          "jobsTotal",
+          "missions",
+          "missionsTotal"
+        ]
+      },
+      "HomeProjectDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "example": "ACME"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "openTickets": {
+            "type": "number",
+            "description": "Tickets in CREATED/VERIFIED/IN_PROGRESS/VERIFY_FIX"
+          },
+          "attentionJobs": {
+            "type": "number",
+            "description": "Unresolved failed jobs (newest attempt, pull request not merged or closed, not dismissed) within the 7-day window, plus jobs waiting on a pending approval"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "key",
+          "slug",
+          "description",
+          "openTickets",
+          "attentionJobs"
+        ]
+      },
+      "HomeDashboardDto": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Server time every age is measured against"
+          },
+          "needsYou": {
+            "$ref": "#/components/schemas/HomeNeedsYouDto"
+          },
+          "projects": {
+            "description": "Attention first, then open tickets, then name",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeProjectDto"
+            }
+          },
+          "activity": {
+            "description": "Merged ticket/agent/decision events, newest first, capped",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeActivityDto"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "needsYou",
+          "projects",
+          "activity"
+        ]
       },
       "CreateRulingDto": {
         "type": "object",
@@ -41789,463 +42289,6 @@
             "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
           }
         }
-      },
-      "HomeActivityDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "eventType": {
-            "enum": [
-              "ticket_event",
-              "agent_event",
-              "decision_event"
-            ],
-            "type": "string"
-          },
-          "projectSlug": {
-            "type": "string"
-          },
-          "action": {
-            "type": "string",
-            "description": "Raw action code (e.g. CREATED, STATUS_CHANGE); the client words it"
-          },
-          "actorId": {
-            "type": "string",
-            "description": "User or agent id of the actor"
-          },
-          "ticketId": {
-            "type": "string",
-            "nullable": true
-          },
-          "actorName": {
-            "type": "string",
-            "nullable": true,
-            "description": "Display name of the actor; null when the user or agent no longer exists"
-          },
-          "ticketRef": {
-            "type": "string",
-            "nullable": true,
-            "description": "Project key + number of the ticket the event is about"
-          },
-          "ticketTitle": {
-            "type": "string",
-            "nullable": true,
-            "description": "Title of that ticket"
-          },
-          "ticketDeleted": {
-            "type": "boolean",
-            "description": "Whether the referenced ticket is soft-deleted"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "eventType",
-          "projectSlug",
-          "action",
-          "actorId",
-          "ticketId",
-          "actorName",
-          "ticketRef",
-          "ticketTitle",
-          "ticketDeleted",
-          "createdAt"
-        ]
-      },
-      "HomeTicketDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "projectId": {
-            "type": "string"
-          },
-          "projectSlug": {
-            "type": "string",
-            "example": "acme"
-          },
-          "ref": {
-            "type": "string",
-            "example": "ACME-12",
-            "description": "Project key + number"
-          },
-          "title": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "BUG",
-              "ENHANCEMENT",
-              "TASK",
-              "QUESTION"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "CREATED",
-              "VERIFIED",
-              "IN_PROGRESS",
-              "VERIFY_FIX",
-              "CLOSED",
-              "REJECTED"
-            ]
-          },
-          "priority": {
-            "type": "string",
-            "enum": [
-              "LOW",
-              "MEDIUM",
-              "HIGH",
-              "CRITICAL"
-            ]
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "projectId",
-          "projectSlug",
-          "ref",
-          "title",
-          "type",
-          "status",
-          "priority",
-          "updatedAt"
-        ]
-      },
-      "HomeApprovalDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "nullable": true,
-            "enum": [
-              "budget_override_required",
-              "nax_bash_escalate"
-            ]
-          },
-          "permissionKey": {
-            "type": "string"
-          },
-          "projectId": {
-            "type": "string",
-            "nullable": true,
-            "description": "null for a no-project (requeue-candidate) approval"
-          },
-          "projectSlug": {
-            "type": "string",
-            "nullable": true,
-            "description": "null when the project row is gone"
-          },
-          "jobId": {
-            "type": "string",
-            "nullable": true
-          },
-          "requestedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "type",
-          "permissionKey",
-          "projectId",
-          "projectSlug",
-          "jobId",
-          "requestedAt",
-          "expiresAt"
-        ]
-      },
-      "HomeJobDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "projectId": {
-            "type": "string"
-          },
-          "projectSlug": {
-            "type": "string"
-          },
-          "feature": {
-            "type": "string"
-          },
-          "threadTitle": {
-            "type": "string",
-            "nullable": true
-          },
-          "command": {
-            "type": "string",
-            "enum": [
-              "RUN",
-              "PLAN"
-            ]
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "QUEUED",
-              "ASSIGNED",
-              "RUNNING",
-              "UPLOADING",
-              "COMPLETED",
-              "FAILED",
-              "ESCALATED",
-              "CRASHED",
-              "CANCELLED"
-            ]
-          },
-          "stateReason": {
-            "type": "string",
-            "nullable": true
-          },
-          "pendingApprovals": {
-            "type": "number",
-            "description": "Pending approvals counted across the scanned pending list"
-          },
-          "costSpentUsd": {
-            "type": "string",
-            "example": "0.42",
-            "description": "Decimal as string"
-          },
-          "resultPrUrl": {
-            "type": "string",
-            "nullable": true
-          },
-          "queuedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "finishedAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "reason": {
-            "enum": [
-              "failed",
-              "blocked"
-            ],
-            "type": "string",
-            "description": "failed = newest unresolved FAILED/ESCALATED/CRASHED attempt within the window, with an open or unknown pull request and no dismissal; blocked = waiting on a pending approval"
-          },
-          "canDismiss": {
-            "type": "boolean",
-            "description": "Whether the caller can dismiss this failed job in its project; always false for blocked jobs"
-          }
-        },
-        "required": [
-          "id",
-          "projectId",
-          "projectSlug",
-          "feature",
-          "threadTitle",
-          "command",
-          "state",
-          "stateReason",
-          "pendingApprovals",
-          "costSpentUsd",
-          "resultPrUrl",
-          "queuedAt",
-          "finishedAt",
-          "reason",
-          "canDismiss"
-        ]
-      },
-      "HomeMissionDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "projectId": {
-            "type": "string"
-          },
-          "projectSlug": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "state": {
-            "enum": [
-              "RUNNING",
-              "PAUSED"
-            ],
-            "type": "string"
-          },
-          "reason": {
-            "type": "string",
-            "nullable": true
-          },
-          "detail": {
-            "type": "string",
-            "nullable": true
-          },
-          "openItems": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "id",
-          "projectId",
-          "projectSlug",
-          "name",
-          "state",
-          "reason",
-          "detail",
-          "openItems"
-        ]
-      },
-      "HomeNeedsYouDto": {
-        "type": "object",
-        "properties": {
-          "tickets": {
-            "description": "Assigned to the caller, open, newest update first, capped",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeTicketDto"
-            }
-          },
-          "ticketsTotal": {
-            "type": "number",
-            "description": "Exact count behind the cap"
-          },
-          "approvals": {
-            "description": "Pending in the caller's projects (plus no-project ones for a global admin), newest first, capped",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeApprovalDto"
-            }
-          },
-          "approvalsTotal": {
-            "type": "number"
-          },
-          "jobs": {
-            "description": "Blocked first, then failed, both newest first, capped",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeJobDto"
-            }
-          },
-          "jobsTotal": {
-            "type": "number"
-          },
-          "missions": {
-            "description": "Paused or running missions requiring a person, capped",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeMissionDto"
-            }
-          },
-          "missionsTotal": {
-            "type": "number",
-            "description": "Exact count behind the cap"
-          }
-        },
-        "required": [
-          "tickets",
-          "ticketsTotal",
-          "approvals",
-          "approvalsTotal",
-          "jobs",
-          "jobsTotal",
-          "missions",
-          "missionsTotal"
-        ]
-      },
-      "HomeProjectDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string",
-            "example": "ACME"
-          },
-          "slug": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string",
-            "nullable": true
-          },
-          "openTickets": {
-            "type": "number",
-            "description": "Tickets in CREATED/VERIFIED/IN_PROGRESS/VERIFY_FIX"
-          },
-          "attentionJobs": {
-            "type": "number",
-            "description": "Unresolved failed jobs (newest attempt, pull request not merged or closed, not dismissed) within the 7-day window, plus jobs waiting on a pending approval"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "key",
-          "slug",
-          "description",
-          "openTickets",
-          "attentionJobs"
-        ]
-      },
-      "HomeDashboardDto": {
-        "type": "object",
-        "properties": {
-          "generatedAt": {
-            "format": "date-time",
-            "type": "string",
-            "description": "Server time every age is measured against"
-          },
-          "needsYou": {
-            "$ref": "#/components/schemas/HomeNeedsYouDto"
-          },
-          "projects": {
-            "description": "Attention first, then open tickets, then name",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeProjectDto"
-            }
-          },
-          "activity": {
-            "description": "Merged ticket/agent/decision events, newest first, capped",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeActivityDto"
-            }
-          }
-        },
-        "required": [
-          "generatedAt",
-          "needsYou",
-          "projects",
-          "activity"
-        ]
       },
       "InviteDto": {
         "type": "object",

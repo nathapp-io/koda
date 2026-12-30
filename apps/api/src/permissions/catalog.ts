@@ -50,6 +50,9 @@ export const PUBLIC_KEYS: ReadonlySet<string> = new Set([
   'invite.accept',
   'ci.webhook.ingest',
   'vcs.webhook.ingest',
+  // US-002 (operator-heartbeats-reminders): the anonymous ping a script sends when it finishes. The
+  // request authenticates itself with the heartbeat token in its header.
+  'heartbeat.ping.ingest',
   // US-005 (auto-review-trigger): the GitHub review webhook intake. GitHub cannot authenticate, and
   // the delivery authenticates itself with the App's webhook secret.
   'fleet.webhook.ingest',
@@ -298,6 +301,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.telegram.link': 'any',
   // operator-telegram US-007: the dispatcher of queued Telegram messages, actor id `telegram` as well.
   'system.telegram.dispatch': 'any',
+  // operator-heartbeats-reminders US-002: the heartbeat ping intake, beside `ci.webhook.ingest`. Like
+  // `fleet.webhook.ingest` the declared scope is unused — a non-role key derives to `any` — and the key
+  // is listed here because the permission inventory predates the route.
+  'heartbeat.ping.ingest': 'any',
 };
 
 const NEW_KEYS: readonly string[] = Object.keys(NEW_KEY_SCOPES);

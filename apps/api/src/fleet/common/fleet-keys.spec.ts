@@ -1,5 +1,12 @@
 import { createHmac } from 'crypto';
-import { ENROLLMENT_TOKEN_PREFIX, generateEnrollmentToken, generateRunnerKey, hashSecret } from './fleet-keys';
+import {
+  ENROLLMENT_TOKEN_PREFIX,
+  generateEnrollmentToken,
+  generateHeartbeatToken,
+  generateRunnerKey,
+  HEARTBEAT_TOKEN_PREFIX,
+  hashSecret,
+} from './fleet-keys';
 import { RUNNER_KEY_PREFIX } from '../../auth/guards/runner-route.decorator';
 
 describe('fleet keys', () => {
@@ -19,5 +26,13 @@ describe('fleet keys', () => {
 
   it('refuses to generate without a secret', () => {
     expect(() => generateRunnerKey('')).toThrow('API_KEY_SECRET is not configured');
+  });
+
+  it('AC-1: generates a kh_ heartbeat token of 64 hex chars and its HMAC hash', () => {
+    const { raw, hash } = generateHeartbeatToken('secret');
+
+    expect(HEARTBEAT_TOKEN_PREFIX).toBe('kh_');
+    expect(raw).toMatch(/^kh_[0-9a-f]{64}$/);
+    expect(hash).toBe(hashSecret('secret', raw));
   });
 });
