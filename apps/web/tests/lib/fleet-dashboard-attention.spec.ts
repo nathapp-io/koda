@@ -53,7 +53,10 @@ describe('attentionMessage (D418)', () => {
     expect(message.summary?.params).toEqual({ runner: 'worker-7' })
     expect(message.summary?.ages).toEqual({ age: { n: 1, unit: 'h' } })
     for (const locale of [enJson as Record<string, unknown>, zhJson as Record<string, unknown>]) {
-      expect(String(copy(locale, message.summary?.key ?? '') ?? '').trim()).not.toBe('')
+      const template = String(copy(locale, message.summary?.key ?? '') ?? '').trim()
+      expect(template).not.toBe('')
+      expect(template).toContain('{age}')
+      expect(template).toContain('{runner}')
     }
     expect(words(message)).toEqual(['Running for 1h on worker-7'])
   })
@@ -62,7 +65,9 @@ describe('attentionMessage (D418)', () => {
     const message = attentionMessage(item({ kind: 'runner_unhealthy', conditions: [{ type: 'unresponsive', ignoredCancels: 3 }] }), GEN, NOW)
     expect(message.details[0]).toEqual({ key: 'fleet.dashboard.attention.condition.unresponsive', params: { n: 3 } })
     for (const locale of [enJson as Record<string, unknown>, zhJson as Record<string, unknown>]) {
-      expect(String(copy(locale, message.details[0].key) ?? '').trim()).not.toBe('')
+      const template = String(copy(locale, message.details[0].key) ?? '').trim()
+      expect(template).not.toBe('')
+      expect(template).toContain('{n}')
     }
   })
 
