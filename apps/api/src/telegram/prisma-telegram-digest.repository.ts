@@ -9,6 +9,7 @@ import {
   DIGEST_JOB_STATES,
   type DigestJobState,
   type ITelegramDigestRepository,
+  type TelegramDigestActionCounts,
   type TelegramDigestDueReminders,
   type TelegramDigestFindingCounts,
   type TelegramDigestJobTotals,
@@ -172,6 +173,26 @@ export class PrismaTelegramDigestRepository implements ITelegramDigestRepository
         subjectName,
       }];
     });
+  }
+
+  /** Actions finished in the half-open period, excluding ended, pending and deleted projects. */
+  async actionCounts(start: Date, end: Date): Promise<TelegramDigestActionCounts> {
+    const rows = await this.prisma.client.operatorAction.groupBy({
+      by: ['outcome'],
+      where: {
+        finishedAt: { gte: start, lt: end },
+        outcome: { in: ['stopped', 'restarted', 'not_stopped', 'not_restarted'] },
+        OR: [{ projectId: null }, { project: { deletedAt: null } }],
+      },
+      _count: { _all: true },
+    });
+    const counts: TelegramDigestActionCounts = { stopped: 0, restarted: 0, failed: 0 };
+    for (const row of rows) {
+      if (row.outcome === 'stopped') counts.stopped += row._count._all;
+      else if (row.outcome === 'restarted') counts.restarted += row._count._all;
+      else counts.failed += row._count._all;
+    }
+    return counts;
   }
 
   /**

@@ -88,9 +88,10 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // 182 after the per-repo mission-merge switch (missions merge US-002);
   // 183 after the mission limits change route (missions limits US-004); 184 after the operator check
   // switch (operator-findings US-005); 188 after the four gated heartbeat writes (operator-heartbeats-
-  // reminders US-003: create, update, token rotate and delete).
-  it('AC-12 (US-007): collects exactly 188 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(188);
+  // reminders US-003: create, update, token rotate and delete); 189 after the operator action switch
+  // (operator-actions US-011).
+  it('AC-12 (US-007): collects exactly 189 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(189);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

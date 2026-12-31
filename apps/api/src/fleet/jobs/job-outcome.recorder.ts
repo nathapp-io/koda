@@ -9,6 +9,7 @@ import { isThreadKind } from '../common/thread-jobs';
 import { buildFixFollowUpPayload, FIX_FOLLOW_UP, fixFollowUpEventId } from '../common/fix-follow-up-events';
 import { prNumberOfReviewFeature } from '../common/review-jobs';
 import { FLEET_THREAD_OUTCOME, jobThreadNote } from '../common/thread-outcome-events';
+import { OPERATOR_STOPPED_REASON } from './cancel-reasons';
 
 /** US-002: an agent requested the job, so nothing that reads a user is meaningful for its requester. */
 const isAgentRequested = (job: Pick<FleetJobRecord, 'requestedByType'>): boolean => job.requestedByType === 'AGENT';
@@ -39,6 +40,9 @@ export class FleetJobOutcomeRecorder {
       const requesterCancelled = job.state === FleetJobState.CANCELLED
         && job.cancelRequestedById === job.requestedById
         && job.cancelRequestedByType === requestedByType;
+      // US-004: the operator stopped a job that went silent. The thread still gets the note — it started the
+      // work and must hear how it ended — but no model turn is started on a job the operator ended.
+      const operatorStopped = job.cancelReason === OPERATOR_STOPPED_REASON;
       await this.outbox.record({
         type: FLEET_THREAD_OUTCOME,
         payload: {
@@ -46,7 +50,7 @@ export class FleetJobOutcomeRecorder {
           threadId: job.originThreadId,
           projectId: job.projectId,
           note: jobThreadNote(job, repo),
-          wake: !requesterCancelled && (job.state === FleetJobState.FAILED || job.state === FleetJobState.CRASHED ||
+          wake: !requesterCancelled && !operatorStopped && (job.state === FleetJobState.FAILED || job.state === FleetJobState.CRASHED ||
             job.state === FleetJobState.ESCALATED || job.state === FleetJobState.CANCELLED),
           requester: { type: requestedByType, id: job.requestedById },
         },

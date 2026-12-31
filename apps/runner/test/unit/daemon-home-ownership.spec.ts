@@ -568,7 +568,11 @@ describe('US-001 ownership across daemon startup, recovery and shutdown', () => 
       await Bun.sleep(50);
       expect(daemon.journal.getJob('j1', 1)).not.toBeNull();
       const log: MemoryLogger = createMemoryLogger();
-      const code = await runCommand(home.dir, { env: {}, log, start: startDaemon, onSignal: () => undefined });
+      const code = await runCommand(home.dir, {
+        env: {}, log, start: startDaemon, onSignal: () => undefined,
+        // operator-actions US-008: this runner is never asked to restart; the test reads the returned code.
+        exit: () => undefined, sleep: async () => undefined,
+      });
       expect(code).toBe(1);
       expect(log.lines.some((line) => line.level === 'error' && line.message === occupied(home.dir))).toBe(true);
     } finally {

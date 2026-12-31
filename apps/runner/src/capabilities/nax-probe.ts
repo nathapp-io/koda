@@ -110,6 +110,11 @@ export interface NaxProbeDeps {
   readonly missionsReady?: boolean;
   /** Default `canListProcesses`: a phase ends what it left, which needs a process listing. */
   readonly listsProcesses?: () => Promise<boolean>;
+  /**
+   * operator-actions US-008: true when a service manager starts this runner again after it exits. A runner started
+   * by hand (or under a unit written before the supervisor variable) would stay down, so it reports no `restart`.
+   */
+  readonly supervised?: boolean;
 }
 
 export async function makeEmptyDir(): Promise<EmptyDir> {
@@ -290,6 +295,9 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         configJobs: true,
         // This runner sets a job's variables on the nax process it starts, so the API may place such a job here.
         jobVariables: true,
+        // operator-actions US-008: a service manager starts this runner again after it exits, so the API may ask it
+        // to restart. A runner started by hand reports no `restart` and is never asked.
+        ...(this.deps.supervised === true ? { restart: true as const } : {}),
         // And it opens an ask or full thread session with that thread's variables.
         threadVariables: true,
         threadWrite: true,

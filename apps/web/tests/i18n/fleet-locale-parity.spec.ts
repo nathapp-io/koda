@@ -1,7 +1,7 @@
 import { describe, test, expect } from '@jest/globals'
 import { createI18n } from 'vue-i18n'
 import { CELL_STATES } from '~/lib/fleet-credential-board'
-import { CREDENTIAL_WHY, SEVERITIES, TILE_IDS, UNPLACEABLE_VERDICTS } from '~/lib/fleet-dashboard-types'
+import { ATTENTION_KINDS, CONDITION_TYPES, CREDENTIAL_WHY, SEVERITIES, TILE_IDS, UNPLACEABLE_VERDICTS } from '~/lib/fleet-dashboard-types'
 
 const en = require('../../i18n/locales/en.json') as Record<string, unknown>
 const zh = require('../../i18n/locales/zh.json') as Record<string, unknown>
@@ -98,6 +98,11 @@ const ENUMS: Record<string, string[]> = {
   // dynamic keys, so the sets are pinned here.
   'fleet.operator.heartbeats.state': ['waiting', 'ok', 'failed', 'late', 'unknown'],
   'fleet.operator.heartbeats.unit': ['minutes', 'hours', 'days'],
+  // operator-actions US-013: the Actions section words an action's name through `switch.<id>.*` and a
+  // log row through `log.<kind>.<outcome>`, both dynamic keys the source scan cannot see.
+  'fleet.operator.actions.switch': ['stop_job', 'restart_runner'],
+  'fleet.operator.actions.log.stop_job': ['pending', 'stopped', 'ended', 'not_stopped'],
+  'fleet.operator.actions.log.restart_runner': ['pending', 'restarted', 'not_restarted'],
   'fleet.jobs.detail.pipeline.stage': ['stories', 'acceptance', 'regression', 'finish', 'review', 'gates', 'publish'],
   'fleet.jobs.detail.pipeline.state': ['pending', 'running', 'passed', 'failed', 'skipped', 'unknown'],
   'fleet.jobs.detail.pipeline.view': ['label', 'graph', 'list'],
@@ -240,9 +245,17 @@ describe('Fleet locale parity (en and zh)', () => {
     }
   })
 
+  test.each(ATTENTION_KINDS)('operator check %s has a name and sentence in both locales', (kind) => {
+    for (const locale of [en, zh]) {
+      expect(String(at(locale, `fleet.operator.checks.${kind}.name`) ?? '').trim()).not.toBe('')
+      expect(String(at(locale, `fleet.operator.checks.${kind}.description`) ?? '').trim()).not.toBe('')
+    }
+  })
+
   test('the dashboard pins match the wire value lists (D415)', () => {
     expect([...ENUMS['fleet.dashboard.severity']].sort()).toEqual([...SEVERITIES].sort())
     expect([...ENUMS['fleet.dashboard.tiles']].sort()).toEqual([...TILE_IDS].sort())
+    expect(['offline', 'credential', 'interaction', 'stale_nax', 'configuration', 'unresponsive'].sort()).toEqual([...CONDITION_TYPES].sort())
     expect(ENUMS['fleet.dashboard.attention.verdict'].filter((v) => v !== 'unknown').sort()).toEqual([...UNPLACEABLE_VERDICTS].sort())
     expect([...ENUMS['fleet.dashboard.attention.condition.credential']].sort()).toEqual([...CREDENTIAL_WHY].sort())
     expect(ENUMS['fleet.credentials.state'].filter((s) => s !== 'unknown').sort()).toEqual([...CELL_STATES].sort())

@@ -33,6 +33,7 @@ import { FleetHealthDetector } from './fleet/fleet-health.detector';
 import { FleetJobOutcomeSubscriber } from './fleet/fleet-job-outcome.subscriber';
 import { FleetFlowStoppedSubscriber } from './fleet/fleet-flow-stopped.subscriber';
 import { FleetMissionNoticeSubscriber } from './fleet/fleet-mission-notice.subscriber';
+import { OperatorActionSubscriber } from './fleet/operator-action.subscriber';
 import { FleetNotificationReader } from './fleet/fleet-notification.reader';
 
 /**
@@ -72,6 +73,7 @@ import { FleetNotificationReader } from './fleet/fleet-notification.reader';
     FleetCiTargetAddedSubscriber,
     FleetHealthDetector,
     FleetHealthAlertSubscriber,
+    OperatorActionSubscriber,
   ],
   // `NotificationPreferencesService` is exported for the Telegram dispatcher (operator-telegram US-007),
   // which decides a row's CATEGORY_OFF with the same switch the writer queued it by.

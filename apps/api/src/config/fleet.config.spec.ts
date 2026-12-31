@@ -252,13 +252,46 @@ describe('fleet config', () => {
     expect(fleetConfig().jobSilentSec).toBe(240);
   });
 
+  it('US-001 AC-10: defaults the long job threshold to 3600 and reads FLEET_JOB_LONG_SEC', () => {
+    delete process.env.FLEET_JOB_LONG_SEC;
+    expect(fleetConfig().jobLongSec).toBe(3600);
+    process.env.FLEET_JOB_LONG_SEC = '900';
+    expect(fleetConfig().jobLongSec).toBe(900);
+    delete process.env.FLEET_JOB_LONG_SEC;
+  });
+
   it.each([
     ['FLEET_JOB_SILENT_SEC', 'abc'],
     ['FLEET_JOB_SILENT_ERROR_SEC', '5'],
     ['FLEET_JOB_START_SEC', '-1'],
     ['FLEET_JOB_QUEUED_WARN_SEC', '1.5'],
+    ['FLEET_JOB_LONG_SEC', 'abc'],
   ])('refuses boot on a bad dashboard threshold %s', (key, value) => {
     expect(() => validate({ ...BASE, [key]: value })).toThrow();
+  });
+
+  it('US-002 AC-9: defaults the runner cancel threshold to 600 and reads FLEET_RUNNER_CANCEL_SEC', () => {
+    delete process.env.FLEET_RUNNER_CANCEL_SEC;
+    expect(fleetConfig().runnerCancelSec).toBe(600);
+    process.env.FLEET_RUNNER_CANCEL_SEC = '300';
+    expect(fleetConfig().runnerCancelSec).toBe(300);
+    delete process.env.FLEET_RUNNER_CANCEL_SEC;
+  });
+
+  it('US-002 AC-9: refuses boot on FLEET_RUNNER_CANCEL_SEC=abc', () => {
+    expect(() => validate({ ...BASE, FLEET_RUNNER_CANCEL_SEC: 'abc' })).toThrow();
+  });
+
+  it('US-004 AC-12: defaults jobStopSilentSec to 1800 and reads FLEET_JOB_STOP_SILENT_SEC', () => {
+    delete process.env.FLEET_JOB_STOP_SILENT_SEC;
+    expect(fleetConfig().jobStopSilentSec).toBe(1800);
+    process.env.FLEET_JOB_STOP_SILENT_SEC = '2400';
+    expect(fleetConfig().jobStopSilentSec).toBe(2400);
+    delete process.env.FLEET_JOB_STOP_SILENT_SEC;
+  });
+
+  it('US-004 AC-13: refuses boot on FLEET_JOB_STOP_SILENT_SEC=abc', () => {
+    expect(() => validate({ ...BASE, FLEET_JOB_STOP_SILENT_SEC: 'abc' })).toThrow();
   });
 
   it('defaults the fleet PR refresh to 10 minutes and reads an override (C9 D456)', () => {

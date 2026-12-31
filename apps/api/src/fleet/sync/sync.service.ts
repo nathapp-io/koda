@@ -230,7 +230,10 @@ export class SyncService {
         ? Math.min(this.fleetConfig.syncWaitMs, reservation.retryInMs)
         : this.fleetConfig.syncWaitMs;
       await this.notifier.wait(runnerId, waitMs, async () =>
-        (await this.repo.findPendingCommands(runnerId)).length > 0 || (await this.repo.hasPendingReprobe(runnerId)), signal);
+        (await this.repo.findPendingCommands(runnerId)).length > 0
+        || (await this.repo.hasPendingReprobe(runnerId))
+        // operator-actions US-007: a restart request wakes the poll too, so it is answered by this sync.
+        || (await this.repo.hasPendingRestart(runnerId, new Date())), signal);
       if (!signal?.aborted) commands = await this.deliver(runnerId, new Date());
     }
     // US-005: a re-probe request is a command handed to the runner, so taking it is bookkeeping. It is taken last,
@@ -238,6 +241,18 @@ export class SyncService {
     // returns rather than in a response the runner would have to poll again for. A lost response loses that request
     // (the operator presses Re-check again) — the column is already cleared and that is deliberate.
     const reprobe = signal?.aborted ? false : await bookkeeping('runner.command-delivery', () => this.repo.takeReprobeRequest(runnerId));
+    // operator-actions US-007: the operator's restart request, taken last, right after the re-probe request, for the
+    // same reasons — it travels in this response, and a response lost on the way loses the request (the operator
+    // asks again). Taking it clears the column whatever its age; only a request at most RESTART_REQUEST_TTL_MS old
+    // answers true, so a request the runner never came for is dropped instead of restarting it later. Review B2: the
+    // request names the boot it was made for, and the take runs after `recordRunnerSync` wrote this request's boot
+    // id, so a request whose boot is gone — the daemon restarted on its own — is discarded instead of restarting
+    // the daemon that came back. Review B2 (re-review): the take is given this request's boot, not the boot stored
+    // on the row at the moment of the take, so an overlapping poll of a boot that is gone leaves the request for the
+    // poll of the boot it names instead of consuming it into a response nobody reads.
+    const restart = signal?.aborted
+      ? false
+      : await bookkeeping('runner.command-delivery', () => this.repo.takeRestartRequest(runnerId, new Date(), req.bootId));
     const threadCapacityPressure = reservation && 'capacity' in reservation ? reservation.capacity : undefined;
     // worktree-cleanup US-003: the done worktrees of this runner, only when its stored capabilities advertise the
     // cleanup — a runner that cannot prune them is never sent the list. `seen.capabilities` is what is stored after
@@ -261,6 +276,8 @@ export class SyncService {
       // Strictly `=== true`: the repository answers a boolean, and a truthy non-boolean from a mis-wired double
       // must not put a `reprobe` key on the wire.
       ...(reprobe === true ? { reprobe: true as const } : {}),
+      // operator-actions US-007: the same strictness for the restart request — absent unless this sync took one.
+      ...(restart === true ? { restart: true as const } : {}),
     };
   }
 

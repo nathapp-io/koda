@@ -16,6 +16,13 @@ import type { FlowStep } from '../../flows/flow-steps';
 
 export const FLEET_JOB_REPOSITORY = Symbol('FLEET_JOB_REPOSITORY');
 
+/**
+ * operator-actions US-007: how long an operator's restart request stays good for delivery. A request the runner
+ * did not take within five minutes is cleared and not sent: by then the runner it was meant for is a different
+ * process (or a different problem), and a restart it no longer needs would interrupt whatever it is doing.
+ */
+export const RESTART_REQUEST_TTL_MS = 5 * 60_000;
+
 /** mock-publish: the approved mocks of the worktree a PUBLISH turn addresses, and what it last published. */
 export interface PublishMockSource {
   approved: ThreadMockRef[];
@@ -622,6 +629,25 @@ export interface IFleetJobRepository {
    * cleared it, so two concurrent syncs deliver one request exactly once; false when there was none.
    */
   takeReprobeRequest(runnerId: string): Promise<boolean>;
+  /**
+   * operator-actions US-007: whether the runner has an operator restart request waiting that is still within
+   * `RESTART_REQUEST_TTL_MS` of `now` and was made for the boot the runner runs now. Read by the idle long poll's
+   * ready predicate, so a request wakes a waiting sync instead of waiting out the poll. A request older than that,
+   * or one made for a boot the runner left, answers false: it is cleared by the take that follows and never sent.
+   */
+  hasPendingRestart(runnerId: string, now: Date): Promise<boolean>;
+  /**
+   * operator-actions US-007: takes the runner's pending restart request, clearing `restartRequestedAt` and the boot
+   * it was made for in one conditional statement. True only for a request at most `RESTART_REQUEST_TTL_MS` old and
+   * made for the boot the runner runs now, so two concurrent syncs deliver one request exactly once; an older
+   * request, and one whose boot was replaced, is cleared and answers false.
+   *
+   * `bootId` is the boot of the sync that is taking, when the caller knows it (`SyncService` always does). With it
+   * the same statement leaves the row untouched whenever the stored boot is another one: a request created for boot
+   * B is answered to a request of boot B only, so a poll of boot A that was still open cannot consume it (review B2).
+   * Without it the take compares the request with the boot stored on the row, as the spec's two-argument call does.
+   */
+  takeRestartRequest(runnerId: string, now: Date, bootId?: string): Promise<boolean>;
 
   findPlacementRunners(ids?: readonly string[]): Promise<PlacementRunnerRow[]>;
   /** Locks runner rows in id order (all when ids is undefined); returns the locked ids. */

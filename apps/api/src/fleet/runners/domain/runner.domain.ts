@@ -78,6 +78,22 @@ export interface IRunnerRepository {
    * only moves the timestamp — the runner's capability reporter queues at most one extra probe.
    */
   requestReprobe(id: string, now: Date): Promise<boolean>;
+  /**
+   * operator-actions US-009: stamps the operator's restart request for the boot the runner runs now; false when no
+   * runner has the id. The runner's next sync takes it and clears the columns again.
+   */
+  requestRestart(id: string, now: Date, bootId: string): Promise<boolean>;
+  /**
+   * operator-actions US-009: moves the runner's restart watermark to `at` — durable deduplication evidence that
+   * outlives the purge of the action log (review B4). Written in the transaction that stores the action.
+   */
+  markRestartStarted(id: string, at: Date): Promise<void>;
+  /**
+   * operator-actions US-009: clears the restart request stamped at `requestedAt` — the one the settling action made
+   * — so a later sync cannot deliver a restart the operator has already given up on. A request another cancel
+   * episode stamped meanwhile stays where it is. Nothing happens for a missing runner.
+   */
+  clearRestartRequest(id: string, requestedAt: Date): Promise<void>;
   /** Number of the runner's jobs in an active state, as runner or as pin (plan D15). */
   countUnfinishedJobs(runnerId: string): Promise<number>;
   /**

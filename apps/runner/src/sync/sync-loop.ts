@@ -11,7 +11,7 @@ import { ServerError } from './http';
 export const PENDING_ACK_TTL_MS = 60 * 60 * 1000;
 
 export interface StopReason {
-  readonly kind: 'protocol' | 'auth';
+  readonly kind: 'protocol' | 'auth' | 'restart';
   readonly message: string;
 }
 
@@ -104,6 +104,12 @@ export interface SyncLoopDeps {
   readonly housekeeping?: { next(): RunnerHousekeepingReport | undefined; settle(status: number | null): void };
   /** US-006: the server requested an immediate capability re-probe. */
   readonly onReprobe?: () => void;
+  /**
+   * operator-actions US-008: the answer carried `restart: true`, so koda asks this runner to exit and be started
+   * again by its service manager. Called after the commands of the same answer were handled. The daemon decides
+   * whether it may restart and stops the loop when it may; a daemon that refuses keeps syncing.
+   */
+  readonly onRestart?: () => void;
   /**
    * US-003: the idle, non-closing thread sessions this runner holds (Supervisor.idleThreadSessions). Read once per
    * sync; absent, the request carries no count.
@@ -302,6 +308,10 @@ export class SyncLoop {
     }
     // A THREAD_INPUT delivered with this response gets first use of its session.
     if (response.threadCapacityPressure !== undefined) this.deps.onThreadCapacityPressure?.(response.threadCapacityPressure);
+    // operator-actions US-008: koda asks this runner to exit so a service manager starts it again. The loop only
+    // reports the request, once the commands of this answer were handled: the daemon decides whether it may restart
+    // (it must be supervised and hold no job a restart would strand) and stops the loop when it may.
+    if (response.restart === true) this.deps.onRestart?.();
     return { kind: 'ok' };
   }
 

@@ -16,6 +16,8 @@ const FLEET_KINDS: Record<string, string[]> = {
   ci_target_added: ['name', 'repo', 'place'],
   // operator-heartbeats-reminders US-011: the two heartbeat kinds, named after the heartbeat.
   heartbeat_late: ['name'], heartbeat_failed: ['name'],
+  operator_job_stopped: ['repo', 'feature'], operator_job_not_stopped: ['repo', 'feature'],
+  operator_runner_not_restarted: ['runner'],
 }
 
 describe('notifications.kinds fleet strings (S4a Part D)', () => {

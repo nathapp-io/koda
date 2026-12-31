@@ -7,7 +7,7 @@ import type { ThreadAction, ThreadBackend, ThreadMode } from '../common/thread-j
 import { type ActiveJobRef, agentInputOf, type FleetJobPrRulings, type FleetJobStory } from '../jobs/domain/fleet-job.domain';
 import { jobFeatureFor, readableThreadWhere } from '../common/readable-thread';
 import { ACTIVE_STATES, RUNNER_HELD_STATES, TERMINAL_STATES } from '../jobs/job-state';
-import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardScope, DashboardThreadTurn, PendingSummary } from './dashboard.types';
+import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardScope, DashboardThreadTurn, IgnoredCancel, PendingSummary } from './dashboard.types';
 import type { IDashboardRepository, RawRunnerRow } from './domain/dashboard.domain';
 
 const JOB_SELECT = {
@@ -118,6 +118,20 @@ export class PrismaDashboardRepository implements IDashboardRepository {
       select: { runnerId: true, repoId: true, command: true, projectId: true, bashMode: true },
     });
     return rows.map((r) => ({ runnerId: r.runnerId as string, repoId: r.repoId, command: r.command, projectId: r.projectId, bashMode: r.bashMode }));
+  }
+
+  /** US-002: an ignored cancel is still held (ASSIGNED or RUNNING) by a runner long after the request. Oldest first. */
+  async findIgnoredCancels(before: Date): Promise<IgnoredCancel[]> {
+    const rows = await this.db.fleetJob.findMany({
+      where: {
+        state: { in: [FleetJobState.ASSIGNED, FleetJobState.RUNNING] },
+        runnerId: { not: null },
+        cancelRequestedAt: { not: null, lt: before },
+      },
+      orderBy: [{ cancelRequestedAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, runnerId: true, cancelRequestedAt: true },
+    });
+    return rows.map((r) => ({ jobId: r.id, runnerId: r.runnerId as string, cancelRequestedAt: r.cancelRequestedAt as Date }));
   }
 
   async findActiveJobs(scope: DashboardScope, limit: number, viewerId: string): Promise<DashboardJobRow[]> {

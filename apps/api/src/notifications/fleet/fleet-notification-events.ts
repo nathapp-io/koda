@@ -2,6 +2,7 @@ import { FleetJobState } from '../../common/enums';
 import type { BudgetScopeType } from '../../fleet/budgets/domain/budget.domain';
 import { CI_TARGET_KINDS, type CiTargetKind } from '../../fleet/ci-sync/ci-target.domain';
 import type { FlowQuestion } from '../../fleet/flows/flow-calls';
+import { OPERATOR_ACTION_KINDS, type OperatorActionKind } from '../../fleet/operator/domain/operator-action.domain';
 import { SECRET_SCOPES, type SecretScope } from '../../fleet/secrets/secret.domain';
 
 /**
@@ -16,6 +17,7 @@ export const FLEET_FLOW_STOPPED = 'fleet_flow_stopped';
 export const FLEET_FLOW_QUESTIONS = 'fleet_flow_questions';
 export const FLEET_CI_TARGET_ADDED = 'fleet_ci_target_added';
 export const FLEET_MISSION_NOTICE = 'fleet_mission_notice';
+export const FLEET_OPERATOR_ACTION = 'fleet_operator_action';
 
 export type MissionNotice =
   | { kind: 'items'; count: number; text: string }
@@ -224,4 +226,59 @@ export function parseCiTargetAddedPayload(raw: unknown): FleetCiTargetAddedPaylo
     || !oneOf(SECRET_SCOPES, scope) || !oneOf(CI_TARGET_KINDS, kind) || !isText(repo) || typeof environment !== 'string'
     || !isText(projectId) || (actorType !== 'USER' && actorType !== 'AGENT') || !isText(actorId)) return null;
   return { targetId, revision, secretName, scope, kind, repo, environment, projectId, actorType, actorId };
+}
+
+/**
+ * US-010: the outcomes of an operator action that a person hears about. `ended` and `restarted` tell
+ * nobody, so they are none of the event's business.
+ */
+export const OPERATOR_ACTION_EVENT_OUTCOMES = ['stopped', 'not_stopped', 'not_restarted'] as const;
+export type OperatorActionEventOutcome = (typeof OPERATOR_ACTION_EVENT_OUTCOMES)[number];
+
+/**
+ * The outcomes each kind of action can settle with for a person to hear about: a stop only stops or fails to
+ * stop, and a restart only ever reaches a person as its failure. Anything else is no event of this type.
+ */
+const OPERATOR_ACTION_EVENT_OUTCOMES_OF: Record<OperatorActionKind, readonly OperatorActionEventOutcome[]> = {
+  stop_job: ['stopped', 'not_stopped'],
+  restart_runner: ['not_restarted'],
+};
+
+/**
+ * US-010: the settled operator action. A job's stop carries its project, repo and requester; a runner's
+ * restart has no project at all, so those four are null.
+ */
+export interface FleetOperatorActionPayload {
+  actionId: string;
+  kind: OperatorActionKind;
+  outcome: OperatorActionEventOutcome;
+  subjectId: string;
+  subjectName: string;
+  projectId: string | null;
+  /** `<owner>/<name>` of the job's repo; null for a restart. */
+  repo: string | null;
+  requestedById: string | null;
+  requestedByType: 'USER' | 'AGENT' | null;
+}
+
+/**
+ * US-010: the payload of a `fleet_operator_action`. A job's stop names its project: its notification
+ * links to the job's page, and a payload without one is malformed rather than a notice about nowhere.
+ */
+export function parseOperatorActionPayload(raw: unknown): FleetOperatorActionPayload | null {
+  if (!isObject(raw)) return null;
+  const { actionId, kind, outcome, subjectId, subjectName, projectId, repo, requestedById, requestedByType } = raw;
+  if (!isText(actionId) || !oneOf(OPERATOR_ACTION_KINDS, kind) || !oneOf(OPERATOR_ACTION_EVENT_OUTCOMES, outcome)) return null;
+  // A kind and an outcome that cannot settle together are malformed, not a notice about something else.
+  if (!oneOf(OPERATOR_ACTION_EVENT_OUTCOMES_OF[kind], outcome)) return null;
+  if (!isText(subjectId) || !isText(subjectName)) return null;
+  if (kind === 'restart_runner') {
+    return {
+      actionId, kind, outcome, subjectId, subjectName,
+      projectId: null, repo: null, requestedById: null, requestedByType: null,
+    };
+  }
+  if (!isText(projectId) || !isText(repo) || !isText(requestedById)) return null;
+  if (requestedByType !== 'USER' && requestedByType !== 'AGENT') return null;
+  return { actionId, kind, outcome, subjectId, subjectName, projectId, repo, requestedById, requestedByType };
 }

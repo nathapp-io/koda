@@ -1,4 +1,6 @@
-import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardRunnerRow, DashboardScope, PendingSummary } from '../dashboard.types';
+import type {
+  DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardRunnerRow, DashboardScope, IgnoredCancel, PendingSummary,
+} from '../dashboard.types';
 import type { ActiveJobRef } from '../../jobs/domain/fleet-job.domain';
 
 export const DASHBOARD_REPOSITORY = Symbol('DASHBOARD_REPOSITORY');
@@ -14,6 +16,11 @@ export interface IDashboardRepository {
   findRunners(): Promise<RawRunnerRow[]>;
   /** Every runner-held job (ASSIGNED, RUNNING, UPLOADING) across all projects, with the project and bash mode the trust-domain rule reads (US-004). */
   findHeldRefs(): Promise<ActiveJobRef[]>;
+  /**
+   * US-002: ASSIGNED or RUNNING jobs with a runner whose cancel was requested before `before`, oldest request first.
+   * Bounded by what runners hold, like `findHeldRefs`.
+   */
+  findIgnoredCancels(before: Date): Promise<IgnoredCancel[]>;
   /** Active jobs in scope, oldest queuedAt first then id; at most `limit`. */
   findActiveJobs(scope: DashboardScope, limit: number, viewerId: string): Promise<DashboardJobRow[]>;
   /** The globally oldest QUEUED jobs (any project, soft-deleted included): the window fillRunner scans (D407). */

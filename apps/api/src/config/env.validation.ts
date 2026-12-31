@@ -138,6 +138,12 @@ const envSchema = Joi.object({
   FLEET_JOB_SILENT_ERROR_SEC: Joi.number().integer().min(30).max(86_400).optional(),
   FLEET_JOB_START_SEC: Joi.number().integer().min(30).max(86_400).optional(),
   FLEET_JOB_QUEUED_WARN_SEC: Joi.number().integer().min(10).max(86_400).optional(),
+  // US-001: how long a job that sends no heartbeat runs before the dashboard reports it.
+  FLEET_JOB_LONG_SEC: Joi.number().integer().min(30).max(86_400).optional(),
+  // Operator actions US-004: how long a heartbeating job may stay silent before the operator stops it.
+  FLEET_JOB_STOP_SILENT_SEC: Joi.number().integer().min(30).max(86_400).optional(),
+  // US-002: how long a cancel may go unanswered before the runner is reported as unresponsive.
+  FLEET_RUNNER_CANCEL_SEC: Joi.number().integer().min(30).max(86_400).optional(),
   FLEET_PR_REFRESH_MS: Joi.number().integer().min(60_000).max(86_400_000).optional(),
   FLEET_PR_REVIEW_ENABLED: Joi.string().pattern(/^(true|false)$/i).optional(),
   FLEET_PR_REVIEW_POLL_MS: Joi.number().integer().min(60_000).max(86_400_000).optional(),

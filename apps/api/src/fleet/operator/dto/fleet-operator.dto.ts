@@ -10,6 +10,7 @@ import {
   type OperatorFindingProject,
   type OperatorFindingRecord,
 } from '../domain/operator.domain';
+import { OperatorActionSwitchDto } from './operator-action.dto';
 
 const DATE = { format: 'date-time' } as const;
 const NULLABLE_DATE = { type: String, format: 'date-time', nullable: true } as const;
@@ -44,10 +45,12 @@ export class OperatorProjectDto {
   }
 }
 
-/** `GET /fleet/operator`: every check and the projects that have a finding. */
+/** `GET /fleet/operator`: every check, every action's switch and the projects that have a finding. */
 export class OperatorOverviewDto {
   @ApiProperty({ ...DATE, description: "The server's time of the answer" }) declare generatedAt: string;
   @ApiProperty({ type: [OperatorCheckDto], description: 'Every check, in the order of `OPERATOR_CHECK_IDS`' }) declare checks: OperatorCheckDto[];
+  @ApiProperty({ type: [OperatorActionSwitchDto], description: "Each action's switch, in the order of `OPERATOR_ACTION_KINDS`" })
+  declare actions: OperatorActionSwitchDto[];
   @ApiProperty({ type: [OperatorProjectDto], description: 'Each project that has a stored finding, by slug' }) declare projects: OperatorProjectDto[];
 }
 

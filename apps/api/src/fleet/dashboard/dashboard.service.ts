@@ -20,7 +20,7 @@ import {
 } from './dashboard.types';
 import { DASHBOARD_REPOSITORY, IDashboardRepository } from './domain/dashboard.domain';
 
-type DashboardConfig = Pick<IFleetConfig, 'runnerOfflineSec' | 'jobSilentSec' | 'jobSilentErrorSec' | 'jobStartSec' | 'jobQueuedWarnSec' | 'credentialExpiryWarnDays' | 'threadsEnabled'>;
+type DashboardConfig = Pick<IFleetConfig, 'runnerOfflineSec' | 'jobSilentSec' | 'jobSilentErrorSec' | 'jobStartSec' | 'jobQueuedWarnSec' | 'jobLongSec' | 'runnerCancelSec' | 'credentialExpiryWarnDays' | 'threadsEnabled'>;
 
 /** US-001: the attention list the operator checks against, and where its evidence was cut short. */
 export interface AttentionCheck {
@@ -64,6 +64,7 @@ function partialKindsOf(counts: { activeCount: number; queuedCount: number; ciFa
   if (counts.activeCount > DASHBOARD_LIMITS.activeJobs) {
     partial.add('job_silent');
     partial.add('job_waiting_approval');
+    partial.add('job_long');
   }
   // The read asks for `QUEUED_SCAN_LIMIT` rows, so a full answer means there may be more.
   if (counts.queuedCount >= QUEUED_SCAN_LIMIT) partial.add('job_unplaceable');
@@ -117,7 +118,7 @@ export class FleetDashboardService {
 
   /** The reads and rules both `snapshot` and `attentionCheck` share (US-001). */
   private async readAttention(scope: DashboardScope, now: Date, viewerId: string): Promise<AttentionReads> {
-    const [rawRunners, held, active, queued, pauses, secretStores, ciFailures, heartbeats] = await Promise.all([
+    const [rawRunners, held, active, queued, pauses, secretStores, ciFailures, heartbeats, ignoredCancels] = await Promise.all([
       this.repo.findRunners(),
       this.repo.findHeldRefs(),
       this.repo.findActiveJobs(scope, DASHBOARD_LIMITS.activeJobs + 1, viewerId),
@@ -128,6 +129,8 @@ export class FleetDashboardService {
       // Unlike a store that cannot be asked, a heartbeat that cannot be read fails the whole read:
       // the operator's run then saves `failed` for every check that is on.
       scope.kind === 'global' ? this.heartbeats.list() : Promise.resolve([]),
+      // US-002: cancels the runner has not answered within the threshold, read once for every scope.
+      this.repo.findIgnoredCancels(new Date(now.getTime() - this.cfg.runnerCancelSec * 1000)),
     ]);
     const listed = active.slice(0, DASHBOARD_LIMITS.activeJobs);
     const pending = new Map((await this.repo.pendingSummaryByJob(listed.map((j) => j.id))).map((p) => [p.jobId, p] as const));
@@ -138,9 +141,19 @@ export class FleetDashboardService {
     for (const ref of held) heldByRunner.set(ref.runnerId, (heldByRunner.get(ref.runnerId) ?? 0) + 1);
     const thresholds: AttentionThresholds = {
       runnerOfflineSec: this.cfg.runnerOfflineSec, jobSilentSec: this.cfg.jobSilentSec, jobSilentErrorSec: this.cfg.jobSilentErrorSec,
-      jobStartSec: this.cfg.jobStartSec, jobQueuedWarnSec: this.cfg.jobQueuedWarnSec, credentialExpiryWarnDays: this.cfg.credentialExpiryWarnDays,
+      jobStartSec: this.cfg.jobStartSec, jobQueuedWarnSec: this.cfg.jobQueuedWarnSec, jobLongSec: this.cfg.jobLongSec,
+      runnerCancelSec: this.cfg.runnerCancelSec,
+      credentialExpiryWarnDays: this.cfg.credentialExpiryWarnDays,
     };
-    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, secretStores: secretStores.input, ciFailures, heartbeats, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
+    // US-002: the runner-health rule reads how many cancels each runner ignored and the oldest of them.
+    const ignoredByRunner = new Map<string, { count: number; oldest: Date }>();
+    for (const cancel of ignoredCancels) {
+      const seen = ignoredByRunner.get(cancel.runnerId);
+      ignoredByRunner.set(cancel.runnerId, seen === undefined
+        ? { count: 1, oldest: cancel.cancelRequestedAt }
+        : { count: seen.count + 1, oldest: cancel.cancelRequestedAt < seen.oldest ? cancel.cancelRequestedAt : seen.oldest });
+    }
+    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, secretStores: secretStores.input, ciFailures, heartbeats, ignoredCancels: ignoredByRunner, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
     return {
       runners, heldByRunner, runLoads: new Map([...loads].map(([id, load]) => [id, load.active] as const)),
       active, pending, attention, partialKinds: partialKindsOf({ activeCount: active.length, queuedCount: queued.length, ciFailureCount: ciFailures.length, secretStoresFailed: secretStores.failed }),

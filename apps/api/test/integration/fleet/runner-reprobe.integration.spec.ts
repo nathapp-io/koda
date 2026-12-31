@@ -1,7 +1,8 @@
 import { canRunDbTests } from '../../helpers/test-environment';
 /**
  * US-005 (ACP probe) — the operator's re-probe request over HTTP on PG: the gated route, its audit
- * entry, the atomic consumption by the next sync, and the concurrent take.
+ * entry, the atomic consumption by the next sync, and the concurrent take. operator-actions US-007
+ * adds the restart request's take beside it: its five-minute window and the clearing of an old one.
  * Run: cd apps/api && bun run test:scoped test/integration/fleet/runner-reprobe.integration.spec.ts
  */
 import request from 'supertest';
@@ -19,7 +20,7 @@ import type { SyncResponse } from '../../../src/fleet/common/protocol';
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 
-describeIntegration('runner re-probe request (PG)', () => {
+describeIntegration('runner re-probe and restart requests (PG)', () => {
   let app: NathApplication;
   let server: ReturnType<NathApplication['getHttpServer']>;
   let prisma: PrismaClient;
@@ -140,5 +141,104 @@ describeIntegration('runner re-probe request (PG)', () => {
     expect(results.filter((result) => result === false)).toHaveLength(1);
     expect(await jobs.hasPendingReprobe(target.id)).toBe(false);
     expect(await jobs.takeReprobeRequest(target.id)).toBe(false);
+  });
+
+  /**
+   * operator-actions US-007: the restart request is taken the same way the re-probe one is, with a five-minute
+   * window on its age. The take clears the column either way; only a request still inside the window, and made for
+   * the boot the runner runs now, is sent. A take that names the boot of its own sync (`SyncService` always does)
+   * clears nothing while the row is on another boot, so an overlapping poll of a boot that is gone cannot consume a
+   * request created for the boot that replaced it (review B2, re-review).
+   */
+  describe('operator-actions US-007: the restart request', () => {
+    const now = new Date('2027-03-01T12:00:00.000Z');
+    const storedRestart = async (id: string) =>
+      (await prisma.runner.findUniqueOrThrow({ where: { id }, select: { restartRequestedAt: true } })).restartRequestedAt;
+    /** A request stamped for a boot, as `requestOperatorRestart` writes it. */
+    const stamp = (id: string, at: Date, bootId: string) =>
+      prisma.runner.update({ where: { id }, data: { restartRequestedAt: at, restartRequestedBootId: bootId } });
+
+    it('AC-3: answers true for a request 299 seconds old, clears it, and a second take answers false', async () => {
+      // The repository writes through PrismaService, so its calls need the principal an entry point gives them.
+      const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
+      const target = await insertRunner(prisma);
+      await stamp(target.id, new Date(now.getTime() - 299_000), 'boot-1');
+      expect(await jobs.hasPendingRestart(target.id, now)).toBe(true);
+
+      expect(await jobs.takeRestartRequest(target.id, now)).toBe(true);
+      expect(await storedRestart(target.id)).toBeNull();
+      // The single conditional statement cleared the column, so nothing is left for a second sync to send.
+      expect(await jobs.takeRestartRequest(target.id, now)).toBe(false);
+    });
+
+    it('AC-4: answers false for a request 301 seconds old and clears it', async () => {
+      const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
+      const target = await insertRunner(prisma);
+      await stamp(target.id, new Date(now.getTime() - 301_000), 'boot-1');
+      // A request too old to send does not wake a waiting sync either.
+      expect(await jobs.hasPendingRestart(target.id, now)).toBe(false);
+
+      expect(await jobs.takeRestartRequest(target.id, now)).toBe(false);
+      // Cleared all the same: it must not sit on the row to be sent by a later sync.
+      expect(await storedRestart(target.id)).toBeNull();
+    });
+
+    it('review B2: answers false and clears a fresh request made for a boot the runner no longer runs', async () => {
+      const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
+      const target = await insertRunner(prisma);
+      // The operator asked boot-1 to restart; by the time the runner synced it was already boot-2.
+      await stamp(target.id, new Date(now.getTime() - 1_000), 'boot-1');
+      await prisma.runner.update({ where: { id: target.id }, data: { bootId: 'boot-2' } });
+
+      // A request for a boot that is gone wakes no poll and is not delivered: that daemon restarted already.
+      expect(await jobs.hasPendingRestart(target.id, now)).toBe(false);
+      expect(await jobs.takeRestartRequest(target.id, now)).toBe(false);
+      expect(await storedRestart(target.id)).toBeNull();
+    });
+
+    it('review B2: delivers a fresh request made for the replacement boot', async () => {
+      const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
+      const target = await insertRunner(prisma);
+      await prisma.runner.update({ where: { id: target.id }, data: { bootId: 'boot-2' } });
+      await stamp(target.id, new Date(now.getTime() - 1_000), 'boot-2');
+
+      expect(await jobs.hasPendingRestart(target.id, now)).toBe(true);
+      expect(await jobs.takeRestartRequest(target.id, now)).toBe(true);
+      expect(await storedRestart(target.id)).toBeNull();
+    });
+
+    it('review B2 (re-review): an overlapping poll of the boot that is gone leaves the request for the boot it names', async () => {
+      const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
+      const target = await insertRunner(prisma);
+      // The runner came back on boot-2 and recorded its sync, the operator stamped the request for boot-2, and the
+      // long poll that started on boot-1 is still open: it reaches its take now, with the row already on boot-2.
+      await prisma.runner.update({ where: { id: target.id }, data: { bootId: 'boot-2' } });
+      const requestedAt = new Date(now.getTime() - 1_000);
+      await stamp(target.id, requestedAt, 'boot-2');
+
+      // boot-1's take answers false and touches nothing: the statement filters on the calling boot.
+      expect(await jobs.takeRestartRequest(target.id, now, 'boot-1')).toBe(false);
+      expect(await prisma.runner.findUniqueOrThrow({
+        where: { id: target.id }, select: { restartRequestedAt: true, restartRequestedBootId: true },
+      })).toEqual({ restartRequestedAt: requestedAt, restartRequestedBootId: 'boot-2' });
+
+      // So the overlapping sync of boot-2 still receives it — that is the request the operator asked for.
+      expect(await jobs.takeRestartRequest(target.id, now, 'boot-2')).toBe(true);
+      expect(await storedRestart(target.id)).toBeNull();
+    });
+
+    it('two concurrent takes of one fresh request resolve exactly one true and one false', async () => {
+      const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
+      const target = await insertRunner(prisma);
+      await stamp(target.id, new Date(now.getTime() - 1_000), 'boot-1');
+
+      const results = await Promise.all([
+        jobs.takeRestartRequest(target.id, now),
+        jobs.takeRestartRequest(target.id, now),
+      ]);
+      expect(results.filter((result) => result === true)).toHaveLength(1);
+      expect(results.filter((result) => result === false)).toHaveLength(1);
+      expect(await storedRestart(target.id)).toBeNull();
+    });
   });
 });

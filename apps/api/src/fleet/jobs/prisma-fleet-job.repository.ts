@@ -32,6 +32,7 @@ import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
   ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, DuplicatePhaseJobError, DuplicateMissionReviewError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
   FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobPrAttempt, JobRuleOverrideSummary, NewFleetJob,
+  RESTART_REQUEST_TTL_MS,
   ThreadAssignSource, PublishMockSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCandidate, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
 
@@ -644,6 +645,57 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       UPDATE "Runner" SET "reprobeRequestedAt" = NULL
        WHERE "id" = ${runnerId} AND "reprobeRequestedAt" IS NOT NULL`;
     return changed === 1;
+  }
+
+  /**
+   * operator-actions US-007: the runner's waiting restart request, only while a take would still deliver it. A
+   * request older than `RESTART_REQUEST_TTL_MS` is deliberately not "pending": it wakes nothing and the take that
+   * follows clears it. A request made for a boot the runner no longer runs is not pending either: the daemon it was
+   * meant for is gone (review B2).
+   */
+  async hasPendingRestart(runnerId: string, now: Date): Promise<boolean> {
+    const row = await this.db.runner.findUnique({
+      where: { id: runnerId },
+      select: { restartRequestedAt: true, restartRequestedBootId: true, bootId: true },
+    });
+    const requestedAt = row?.restartRequestedAt;
+    if (requestedAt == null || row.restartRequestedBootId !== row.bootId) return false;
+    return requestedAt.getTime() >= now.getTime() - RESTART_REQUEST_TTL_MS;
+  }
+
+  /**
+   * operator-actions US-007: one statement, so the row lock decides the race — the CTE reads the request under
+   * `FOR UPDATE` and the UPDATE clears it, and a second concurrent take finds the column null and updates nothing.
+   * The old value travels back with the clearing row, which is what tells a request still worth sending from one
+   * that is already too old: either way the column ends up null, but only the fresh one answers true.
+   *
+   * Review B2: the boot the request was made for travels back too. A runner that already came back on another boot
+   * moved past the problem on its own, so the request is discarded — cleared, and answered false — while a request
+   * created for that replacement boot carries its id and is delivered normally.
+   *
+   * Review B2 (re-review): `bootId` is the boot of the sync taking the request, and it filters both CTEs, so the
+   * statement touches nothing at all when the runner row is on another boot. An overlapping poll of a boot that is
+   * gone then leaves the request where it is, for the poll of the boot it names to take and answer with.
+   */
+  async takeRestartRequest(runnerId: string, now: Date, bootId?: string): Promise<boolean> {
+    // The two-argument call the spec writes keeps comparing the request with the boot stored on the row.
+    const bootFilter = bootId === undefined ? Prisma.empty : Prisma.sql`AND "bootId" = ${bootId}`;
+    const rows = await this.db.$queryRaw<Array<{ requestedAt: Date; requestedBootId: string | null; bootId: string }>>`
+      WITH current AS (
+        SELECT "restartRequestedAt" AS "requestedAt", "restartRequestedBootId" AS "requestedBootId", "bootId"
+          FROM "Runner"
+         WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL ${bootFilter}
+           FOR UPDATE
+      ), cleared AS (
+        UPDATE "Runner" SET "restartRequestedAt" = NULL, "restartRequestedBootId" = NULL
+         WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL ${bootFilter}
+        RETURNING "id"
+      )
+      SELECT current."requestedAt", current."requestedBootId", current."bootId" FROM current, cleared`;
+    const row = rows[0];
+    if (row === undefined) return false;
+    if (row.requestedBootId !== row.bootId) return false;
+    return row.requestedAt.getTime() >= now.getTime() - RESTART_REQUEST_TTL_MS;
   }
 
   async findPlacementRunners(ids?: readonly string[]): Promise<PlacementRunnerRow[]> {

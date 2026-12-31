@@ -68,6 +68,22 @@ describe('FleetJobOutcomeRecorder (S4a §2.4, D513)', () => {
       expect(parseThreadOutcomePayload(threadEvent()?.payload)?.wake).toBe(true);
     });
 
+    it('US-004 AC-10: suppresses wake for a job the operator stopped', async () => {
+      await recorder.onTerminal(job({
+        originThreadId: 't1', flowId: null, state: 'CANCELLED', requestedById: 'u1', requestedByType: 'USER',
+        cancelReason: 'stopped by operator',
+      }));
+      expect(parseThreadOutcomePayload(threadEvent()?.payload)?.wake).toBe(false);
+    });
+
+    it('US-004 AC-11: keeps wake for a job cancelled by a budget policy', async () => {
+      await recorder.onTerminal(job({
+        originThreadId: 't1', flowId: null, state: 'CANCELLED', requestedById: 'u1', requestedByType: 'USER',
+        cancelReason: 'budget:p1',
+      }));
+      expect(parseThreadOutcomePayload(threadEvent()?.payload)?.wake).toBe(true);
+    });
+
     it.each([['ESCALATED', true], ['COMPLETED', false]] as const)('uses wake=%s for %s', async (state, wake) => {
       await recorder.onTerminal(job({ originThreadId: 't1', flowId: null, state }));
       expect(parseThreadOutcomePayload(threadEvent()?.payload)?.wake).toBe(wake);

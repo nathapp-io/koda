@@ -6,6 +6,7 @@ import {
   TelegramDigestBuilder,
   type DigestJobState,
   type ITelegramDigestRepository,
+  type TelegramDigestActionCounts,
   type TelegramDigestDueReminders,
   type TelegramDigestFindingCounts,
   type TelegramDigestJobTotals,
@@ -68,6 +69,7 @@ function setup(options: SetupOptions = {}) {
     missionRuns: vi.fn(async (): Promise<TelegramDigestMissionRuns> => ({ missions: [], total: 0 })),
     findingCounts: vi.fn(async (): Promise<TelegramDigestFindingCounts> => ({ open: 0, errors: 0, opened: 0, closed: 0 })),
     openFindings: vi.fn(async (): Promise<TelegramDigestOpenFinding[]> => []),
+    actionCounts: vi.fn(async (): Promise<TelegramDigestActionCounts> => ({ stopped: 0, restarted: 0, failed: 0 })),
     dueReminders: vi.fn(async (_userId: string, _limit: number): Promise<TelegramDigestDueReminders> => ({ texts: [], total: 0 })),
   };
   const home = { snapshot: vi.fn(async (): Promise<HomeView> => options.home ?? view()) };
@@ -280,6 +282,22 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     ]);
   });
 
+  it('US-001 AC-11: the Operator section names an open job_long finding Long jobs', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.findingCounts.mockResolvedValue({ open: 1, errors: 0, opened: 1, closed: 0 });
+    repo.openFindings.mockResolvedValue([
+      { checkId: 'job_long', severity: 'warning', subjectName: 'add-auth' },
+    ]);
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator').split('\n')).toEqual([
+      'Operator',
+      '- Open findings: 1. Opened: 1, closed: 0',
+      '- Long jobs: add-auth',
+    ]);
+  });
+
   it('US-009: the Operator section is left out when open, opened and closed are all zero', async () => {
     const { builder } = setup({ globalKeys: ['fleet.operator.read'] });
 
@@ -380,6 +398,55 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     repo.dueReminders.mockRejectedValue(new Error('reminders unreadable'));
 
     await expect(builder.build(LINK, PERIOD)).rejects.toThrow('reminders unreadable');
+  });
+
+  it('AC-3: actions are appended after findings with plural and singular wording', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.findingCounts.mockResolvedValue({ open: 1, errors: 0, opened: 1, closed: 0 });
+    repo.openFindings.mockResolvedValue([{ checkId: 'job_silent', subjectName: 'job-1', severity: 'warning' }]);
+    repo.actionCounts.mockResolvedValue({ stopped: 2, restarted: 1, failed: 1 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator').split('\n')).toEqual([
+      'Operator',
+      '- Open findings: 1. Opened: 1, closed: 0',
+      '- Silent jobs: job-1',
+      '- Actions: 2 jobs stopped, 1 runner restarted, 1 failed',
+    ]);
+    expect(repo.actionCounts).toHaveBeenCalledWith(START, END);
+  });
+
+  it('AC-4: a single stopped job is singular and zero action parts are omitted', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.actionCounts.mockResolvedValue({ stopped: 1, restarted: 0, failed: 0 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator')).toBe('Operator\n- Actions: 1 job stopped');
+  });
+
+  it('AC-5: zero action counts do not add an Actions line', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator')).toBe('');
+  });
+
+  it('AC-6: a user without fleet.operator.read does not read action counts', async () => {
+    const { builder, repo } = setup({ globalKeys: ['project.read'] });
+
+    await builder.build(LINK, PERIOD);
+
+    expect(repo.actionCounts).not.toHaveBeenCalled();
+  });
+
+  it('AC-7: an unreadable action count rejects the digest build', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.actionCounts.mockRejectedValue(new Error('actions unreadable'));
+
+    await expect(builder.build(LINK, PERIOD)).rejects.toThrow('actions unreadable');
   });
 
   it('US-009: the whole text of a digest with every section, and the last line of the app', async () => {

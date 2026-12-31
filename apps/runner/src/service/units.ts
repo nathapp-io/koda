@@ -13,6 +13,7 @@ const LAUNCHD_DIR = '/Library/LaunchDaemons';
  */
 export const SUPERVISOR_ENV = 'KODA_RUNNER_SUPERVISOR';
 export const LAUNCHD_SUPERVISOR = 'launchd';
+export const SYSTEMD_SUPERVISOR = 'systemd';
 
 export interface ServiceSpec {
   readonly user: string;
@@ -103,6 +104,9 @@ export function systemdUnit(spec: ServiceSpec): string {
     `WorkingDirectory=${spec.runnerHome}`,
     `Environment=HOME=${spec.userHome}`,
     `Environment=PATH=${spec.path}`,
+    // operator-actions US-008: a systemd runner may restart itself on an operator's request. A unit written before
+    // this line existed names no supervisor, so that runner reports no `restart` until install-service runs again.
+    `Environment=${SUPERVISOR_ENV}=${SYSTEMD_SUPERVISOR}`,
     `ExecStart=${programArguments(spec).join(' ')}`,
     'ExecReload=/bin/kill -HUP $MAINPID',
     '# nax jobs run detached: a stop or restart must leave them running so the next daemon readopts them.',

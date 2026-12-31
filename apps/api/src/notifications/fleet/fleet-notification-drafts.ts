@@ -1,6 +1,6 @@
 import { BODY_MAX, NotificationDraft, TITLE_MAX, truncate } from '../notification.types';
 import type {
-  FleetBudgetIncidentPayload, FleetCiTargetAddedPayload, FleetFlowQuestionsPayload, FleetFlowStoppedPayload, FleetHealthAlertPayload, FleetJobOutcomePayload, FleetMissionNoticePayload,
+  FleetBudgetIncidentPayload, FleetCiTargetAddedPayload, FleetFlowQuestionsPayload, FleetFlowStoppedPayload, FleetHealthAlertPayload, FleetJobOutcomePayload, FleetMissionNoticePayload, FleetOperatorActionPayload,
 } from './fleet-notification-events';
 
 /** Fleet S4a contract "Kinds, links and params": pure builders, English fallback titles (D510: no command text). */
@@ -108,4 +108,29 @@ export function ciTargetAddedDrafts(
     params: { name: p.secretName, repo: p.repo, kind: p.kind, environment: p.environment, scope: p.scope },
     sourceType: 'fleet_ci_target', sourceId: `${p.targetId}:${p.revision}`,
   }));
+}
+
+/** US-010: a job whose stop an operator settled: stopped or not, the person or admins are sent to the job. */
+export function operatorJobActionDraft(
+  p: FleetOperatorActionPayload, slug: string, userId: string,
+): NotificationDraft {
+  const stopped = p.outcome === 'stopped';
+  return fleetDraft({
+    userId, projectId: p.projectId,
+    category: stopped ? 'FLEET_NEEDS_YOU' : 'FLEET_HEALTH',
+    kind: stopped ? 'operator_job_stopped' : 'operator_job_not_stopped',
+    title: stopped ? `Operator stopped a silent job on ${p.repo}` : `Operator could not stop a job on ${p.repo}`,
+    link: `/${slug}/fleet/jobs/${p.subjectId}`,
+    params: { repo: p.repo ?? '', feature: p.subjectName },
+    sourceType: 'operator_action', sourceId: p.actionId,
+  });
+}
+
+/** US-010: a runner restart the operator could not confirm: every admin, on the operator page. */
+export function operatorRunnerNotRestartedDraft(p: FleetOperatorActionPayload, userId: string): NotificationDraft {
+  return fleetDraft({
+    userId, projectId: null, category: 'FLEET_HEALTH', kind: 'operator_runner_not_restarted',
+    title: `Operator could not restart runner ${p.subjectName}`, link: '/admin/operator',
+    params: { runner: p.subjectName }, sourceType: 'operator_action', sourceId: p.actionId,
+  });
 }

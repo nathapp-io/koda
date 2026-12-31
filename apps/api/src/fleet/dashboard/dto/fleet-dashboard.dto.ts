@@ -94,6 +94,7 @@ export class AttentionReasonDto implements AttentionReason {
 export class RunnerConditionDto implements RunnerCondition {
   @ApiProperty({ enum: CONDITION_TYPES, description: 'Project scope sees only offline and configuration' }) type: ConditionType;
   @ApiPropertyOptional({ description: 'offline: runner-held jobs of every project' }) jobsHeld?: number;
+  @ApiPropertyOptional({ description: 'unresponsive: how many cancels the runner has not answered (global admin scope only)' }) ignoredCancels?: number;
   @ApiPropertyOptional({ description: 'credential (global admin scope only)' }) providerId?: string;
   @ApiPropertyOptional({ enum: CREDENTIAL_WHY }) why?: CredentialWhy;
   @ApiPropertyOptional({ description: 'stale_nax: this runner (global admin scope only)' }) version?: string;
@@ -115,6 +116,7 @@ export class AttentionItemDto implements AttentionItem {
   @ApiProperty({ ...NULLABLE_DATE, description: 'When the condition started; null when unknown' }) since: string | null;
   @ApiPropertyOptional({ enum: ['starting', 'running'] }) stage?: 'starting' | 'running';
   @ApiPropertyOptional() silentSec?: number;
+  @ApiPropertyOptional({ description: 'job_long: how long the job has been running (from `startedAt`)' }) runningSec?: number;
   @ApiPropertyOptional(NULLABLE_STRING) runnerName?: string | null;
   @ApiPropertyOptional() pending?: number;
   @ApiPropertyOptional() oldestSec?: number;

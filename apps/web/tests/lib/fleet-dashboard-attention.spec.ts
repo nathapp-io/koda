@@ -47,6 +47,30 @@ describe('attentionMessage (D418)', () => {
     expect(words(m)).toEqual(['No heartbeat for 3m on Unknown'])
   })
 
+  test('AC-2: job_long includes its running duration and runner in both locales', () => {
+    const message = attentionMessage(item({ kind: 'job_long', runningSec: 3900, runnerName: 'worker-7' }), GEN, NOW)
+    expect(message.summary?.key).toBe('fleet.dashboard.attention.jobLong.body')
+    expect(message.summary?.params).toEqual({ runner: 'worker-7' })
+    expect(message.summary?.ages).toEqual({ age: { n: 1, unit: 'h' } })
+    for (const locale of [enJson as Record<string, unknown>, zhJson as Record<string, unknown>]) {
+      const template = String(copy(locale, message.summary?.key ?? '') ?? '').trim()
+      expect(template).not.toBe('')
+      expect(template).toContain('{age}')
+      expect(template).toContain('{runner}')
+    }
+    expect(words(message)).toEqual(['Running for 1h on worker-7'])
+  })
+
+  test('AC-3: unresponsive condition includes the ignored job count in both locales', () => {
+    const message = attentionMessage(item({ kind: 'runner_unhealthy', conditions: [{ type: 'unresponsive', ignoredCancels: 3 }] }), GEN, NOW)
+    expect(message.details[0]).toEqual({ key: 'fleet.dashboard.attention.condition.unresponsive', params: { n: 3 } })
+    for (const locale of [enJson as Record<string, unknown>, zhJson as Record<string, unknown>]) {
+      const template = String(copy(locale, message.details[0].key) ?? '').trim()
+      expect(template).not.toBe('')
+      expect(template).toContain('{n}')
+    }
+  })
+
   test('approvals: count and the oldest age', () => {
     const m = attentionMessage(item({ kind: 'job_waiting_approval', key: 'job_waiting_approval:j1', pending: 2, oldestSec: 170 }), GEN, NOW)
     expect(words(m)).toEqual(['2 approval(s) pending, oldest 3m'])

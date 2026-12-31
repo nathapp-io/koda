@@ -102,6 +102,22 @@ describe('NaxCapabilityProbe native catalog (US-004)', () => {
   });
 });
 
+describe('NaxCapabilityProbe restart (operator-actions US-008)', () => {
+  // The runner restarts itself only under a service manager; a runner started by hand would stay down, so it
+  // reports no `restart` and the API never asks it.
+  test('AC-2: reports restart: true when it was built as supervised', async () => {
+    const home = await naxHome([]);
+    const { capabilities } = await probeWith(home, new FakeNaxCli(), undefined, undefined, undefined, undefined, undefined, true).run();
+    expect(capabilities.restart).toBe(true);
+  });
+
+  test('AC-2: carries no restart key when it was not built as supervised', async () => {
+    const home = await naxHome([]);
+    const { capabilities } = await probeWith(home, new FakeNaxCli()).run();
+    expect('restart' in capabilities).toBe(false);
+  });
+});
+
 describe('NaxCapabilityProbe thread images (US-011)', () => {
   test('AC-8 advertises thread image support', async () => {
     const home = await naxHome([]);
@@ -156,7 +172,7 @@ async function naxHome(profiles: readonly string[]): Promise<string> {
   return home;
 }
 
-function probeWith(home: string, nax: FakeNaxCli, have: readonly string[] = ['git', 'gh'], acpProbe?: AcpAgentProbe, vaultHelper?: () => Promise<boolean>, loadCatalog?: () => Promise<Catalog>, acpModelVariants?: AcpModelVariantStore) {
+function probeWith(home: string, nax: FakeNaxCli, have: readonly string[] = ['git', 'gh'], acpProbe?: AcpAgentProbe, vaultHelper?: () => Promise<boolean>, loadCatalog?: () => Promise<Catalog>, acpModelVariants?: AcpModelVariantStore, supervised?: boolean) {
   const removed: string[] = [];
   const empty = join(home, 'empty');
   const prober = new NaxCapabilityProbe({
@@ -164,6 +180,7 @@ function probeWith(home: string, nax: FakeNaxCli, have: readonly string[] = ['gi
     ...(acpProbe === undefined ? {} : { acpProbe }),
     ...(vaultHelper === undefined ? {} : { vaultHelper }),
     ...(acpModelVariants === undefined ? {} : { acpModelVariants }),
+    ...(supervised === undefined ? {} : { supervised }),
     loadCatalog: loadCatalog ?? (async () => normaliseCatalog([])),
     makeEmptyDir: async () => {
       await mkdir(empty, { recursive: true });

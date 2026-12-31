@@ -11,19 +11,22 @@ const row = (over = {}) => ({
 });
 
 describe('RunnersService', () => {
-  const repo = { findRunnerById: vi.fn(), findRunnerPage: vi.fn(), updateRunner: vi.fn(), deleteRunner: vi.fn(), lockForUpdate: vi.fn(), lockForNoKeyUpdate: vi.fn(), countUnfinishedJobs: vi.fn(), requestReprobe: vi.fn() };
+  const repo = { findRunnerById: vi.fn(), findRunnerPage: vi.fn(), updateRunner: vi.fn(), deleteRunner: vi.fn(), lockForUpdate: vi.fn(), lockForNoKeyUpdate: vi.fn(), countUnfinishedJobs: vi.fn(), requestReprobe: vi.fn(), requestRestart: vi.fn(), clearRestartRequest: vi.fn() };
   const activity = { record: vi.fn() };
   const jobs = { cancelForRunnerDisabled: vi.fn() };
   const live = { publish: vi.fn() };
   const notifier = { notify: vi.fn() };
+  const jobRepo = { lockRunners: vi.fn(), findRunnerHeld: vi.fn() };
   const tx = { run: <T>(fn: () => Promise<T>) => fn(), isInTransaction: () => false };
-  const service = new RunnersService(repo as never, activity as never, tx as never, testFleetConfig({ runnerOfflineSec: 90 }), mockAuditRecorder, jobs as never, live as never, notifier as never);
+  const service = new RunnersService(repo as never, activity as never, tx as never, testFleetConfig({ runnerOfflineSec: 90 }), mockAuditRecorder, jobs as never, live as never, notifier as never, jobRepo as never);
 
   beforeEach(() => {
     vi.clearAllMocks();
     jobs.cancelForRunnerDisabled.mockReset().mockResolvedValue({ cancelled: [], requested: [], live: [], wake: [] });
     live.publish.mockReset();
     notifier.notify.mockReset();
+    jobRepo.lockRunners.mockReset().mockResolvedValue(['r1']);
+    jobRepo.findRunnerHeld.mockReset().mockResolvedValue([]);
     tx.run = <T>(fn: () => Promise<T>) => fn();
   });
 
@@ -182,5 +185,71 @@ describe('RunnersService', () => {
     repo.countUnfinishedJobs.mockResolvedValue(2);
     await expect(service.remove('u9', 'r1')).rejects.toBeInstanceOf(ConflictAppException);
     expect(repo.deleteRunner).not.toHaveBeenCalled();
+  });
+
+  /** operator-actions US-009: a stored capabilities blob, as `parseCapabilitiesCore` accepts it. */
+  const caps = (over: Record<string, unknown> = {}) => ({
+    nax: { version: '0.83.0', protocols: ['native'] },
+    sandbox: { available: true, probedAt: '2026-10-01T00:00:00.000Z' },
+    profiles: {}, credentials: [], tools: { git: true, gh: true, glab: true }, executors: ['host'], restart: true, ...over,
+  });
+
+  it('US-009: stamps the restart request for an online supervised runner holding only ignored cancels', async () => {
+    const now = new Date('2027-03-01T12:00:00.000Z');
+    const ignoredBefore = new Date(now.getTime() - 600_000);
+    const cancelAt = new Date(now.getTime() - 650_000);
+    repo.findRunnerById.mockResolvedValue(row({ lastSeenAt: now, capabilities: caps() }));
+    repo.requestRestart.mockResolvedValue(true);
+    jobRepo.findRunnerHeld.mockResolvedValue([{ id: 'j1', state: 'RUNNING', cancelRequestedAt: cancelAt }]);
+
+    await expect(service.requestOperatorRestart('r1', ignoredBefore, now)).resolves.toEqual({
+      name: 'box', bootId: 'b', ignoredCancels: 1, oldestCancelAt: cancelAt,
+    });
+    // The runner's row is locked before the jobs it holds are read.
+    expect(jobRepo.lockRunners).toHaveBeenCalledWith(['r1']);
+    expect(jobRepo.lockRunners.mock.invocationCallOrder[0]).toBeLessThan(jobRepo.findRunnerHeld.mock.invocationCallOrder[0]);
+    expect(repo.requestRestart).toHaveBeenCalledWith('r1', now, 'b');
+  });
+
+  it('US-009: writes nothing when the runner may not be restarted or holds a job that is no ignored cancel', async () => {
+    const now = new Date('2027-03-01T12:00:00.000Z');
+    const ignoredBefore = new Date(now.getTime() - 600_000);
+    const cancelAt = new Date(now.getTime() - 650_000);
+    const ignored = { id: 'j1', state: 'RUNNING', cancelRequestedAt: cancelAt };
+    const cases: Array<[string, ReturnType<typeof row>, unknown[]]> = [
+      ['without restart', row({ lastSeenAt: now, capabilities: caps({ restart: undefined }) }), [ignored]],
+      ['disabled', row({ lastSeenAt: now, enabled: false, capabilities: caps() }), [ignored]],
+      ['offline', row({ lastSeenAt: new Date(now.getTime() - 90_001), capabilities: caps() }), [ignored]],
+      ['holding nothing', row({ lastSeenAt: now, capabilities: caps() }), []],
+      ['holding an uncancelled job', row({ lastSeenAt: now, capabilities: caps() }), [ignored, { id: 'j2', state: 'RUNNING', cancelRequestedAt: null }]],
+      ['holding an uploading job', row({ lastSeenAt: now, capabilities: caps() }), [ignored, { id: 'j3', state: 'UPLOADING', cancelRequestedAt: cancelAt }]],
+      ['holding a cancel after the cutoff', row({ lastSeenAt: now, capabilities: caps() }), [ignored, { id: 'j4', state: 'ASSIGNED', cancelRequestedAt: new Date(now.getTime() - 599_000) }]],
+    ];
+
+    for (const [name, runnerRow, held] of cases) {
+      repo.findRunnerById.mockResolvedValue(runnerRow);
+      jobRepo.findRunnerHeld.mockResolvedValue(held);
+      await expect(service.requestOperatorRestart('r1', ignoredBefore, now), name).resolves.toBeNull();
+    }
+    expect(repo.requestRestart).not.toHaveBeenCalled();
+  });
+
+  it('US-009: reads the boot id a restart settles against, wakes through the notifier and clears a request', async () => {
+    repo.findRunnerById.mockResolvedValue(row({ bootId: 'boot-7' }));
+    await expect(service.restartState('r1')).resolves.toEqual({ bootId: 'boot-7' });
+    // Review B5: the boot is read under the runner's row lock, so a boot that arrives at the boundary is seen.
+    expect(jobRepo.lockRunners).toHaveBeenCalledWith(['r1']);
+    const lockedAt = jobRepo.lockRunners.mock.invocationCallOrder.at(-1) as number;
+    const readAt = repo.findRunnerById.mock.invocationCallOrder.at(-1) as number;
+    expect(lockedAt).toBeLessThan(readAt);
+    repo.findRunnerById.mockResolvedValue(null);
+    await expect(service.restartState('nope')).resolves.toBeNull();
+
+    service.wakeRunner('r1');
+    expect(notifier.notify).toHaveBeenCalledWith('r1');
+
+    const requestedAt = new Date('2027-03-01T12:00:00.000Z');
+    await service.clearRestartRequest('r1', requestedAt);
+    expect(repo.clearRestartRequest).toHaveBeenCalledWith('r1', requestedAt);
   });
 });

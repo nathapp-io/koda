@@ -268,6 +268,43 @@ describe('parseCapabilitiesCore', () => {
   });
 
   /**
+   * operator-actions US-007: `restart` says a service manager starts the runner again after it exits, so the sync
+   * may answer `restart: true`. Strict like `worktreeCleanup`: a report the API accepts is what the operator trusts,
+   * so a value other than the literal `true` is a malformed report and not a supported "off".
+   */
+  describe('restart (operator-actions US-007)', () => {
+    it('AC-1: keeps restart: true', () => {
+      expect(parseCapabilities({ ...valid, restart: true }).restart).toBe(true);
+    });
+
+    it("AC-2: rejects restart: false with reason 'restart'", () => {
+      try {
+        parseCapabilities({ ...valid, restart: false });
+        throw new Error('expected validation failure');
+      } catch (error) {
+        expect(error).toBeInstanceOf(ValidationAppException);
+        expect((error as ValidationAppException).args).toMatchObject({ reason: 'restart' });
+      }
+    });
+
+    it("AC-2: rejects restart: 'yes' with reason 'restart'", () => {
+      try {
+        parseCapabilities({ ...valid, restart: 'yes' });
+        throw new Error('expected validation failure');
+      } catch (error) {
+        expect(error).toBeInstanceOf(ValidationAppException);
+        expect((error as ValidationAppException).args).toMatchObject({ reason: 'restart' });
+      }
+    });
+
+    it('omits restart when absent (a runner no service manager restarts)', () => {
+      const parsed = parseCapabilitiesCore(valid);
+      expect(parsed).not.toHaveProperty('restart');
+      expect(parsed).toEqual(valid);
+    });
+  });
+
+  /**
    * thread-spec-panel-flow US-002: `threadSpecVersions` says the runner can upload a thread worktree's spec draft.
    * It is dropped rather than fatal for anything but the literal `true` (the `threadWorktrees` / `threadModes`
    * precedent): the board then simply reads the runner as "no drafts", and an older runner reports no key at all.

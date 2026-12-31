@@ -1,4 +1,4 @@
-import { describe, expect, jest, test, afterEach, beforeEach } from '@jest/globals'
+import { describe, expect, jest, test, afterEach, beforeAll, beforeEach } from '@jest/globals'
 import * as Vue from 'vue'
 import { computed, defineComponent, ref, watch } from 'vue'
 import { useField } from 'vee-validate'
@@ -21,7 +21,7 @@ import type { HeartbeatDto, HeartbeatList } from '~/lib/heartbeat-types'
  * token or a delete, and every refusal.
  */
 const operatorPage = webFile('pages', 'admin', 'operator.vue')
-const REAL: FleetComponentName[] = ['FleetOperatorFindingList', 'FleetOperatorCheckList', 'FleetNativeSelect', 'FleetOperatorHeartbeatList']
+const REAL: FleetComponentName[] = ['FleetOperatorFindingList', 'FleetOperatorCheckList', 'FleetOperatorActionList', 'FleetNativeSelect', 'FleetOperatorHeartbeatList']
 
 /**
  * `FormField` hands its slot the vee-validate binding. The default stub is inert, so a spec that
@@ -231,6 +231,17 @@ function mountPage(o: PageOptions = {}) {
 /** The page reads `window.location.origin` for the line it shows, as the browser would. */
 beforeEach(() => { (globalThis as Record<string, unknown>).window = { location: { origin: ORIGIN } } })
 afterEach(() => { delete (globalThis as Record<string, unknown>).window })
+
+/**
+ * The first mount of the real page compiles it and every module it imports, which is slow on a loaded
+ * machine (the repo gate runs every package's suite at once). The warm-up pays that cost in a hook with
+ * its own budget, so no test's own budget carries it.
+ */
+beforeAll(async () => {
+  const warm = mountPage()
+  await warm.settle()
+  warm.app.unmount()
+}, 60_000)
 
 describe('admin operator page — Heartbeats (US-010)', () => {
   test('AC-1: a row shows the name, the state in words and the age of its last ping, counted from generatedAt', async () => {

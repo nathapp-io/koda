@@ -4594,6 +4594,7 @@
           "offlineHolding": "离线，持有 {n} 个任务",
           "staleNax": "nax {version} 落后于 {latest}",
           "configuration": "配置有问题（请联系集群管理员）",
+          "unresponsive": "已连接，但有 {n} 个任务忽略了取消请求",
           "unknown": "问题：{code}",
           "interaction": {
             "base": "nax 交互插件 {plugin} 无法启动（{code}）",
@@ -4611,6 +4612,9 @@
           "orphan": "无法从 {repos} 移除一个已删除机密的副本：{reason}。Koda 会继续重试：请排除原因；如果 {name} 不应保留，请在该处手动删除。",
           "orphanTokenMissing": "无法从 {repos} 移除一个已删除机密的副本：{reason}。请在集群管理的“仓库”页面中，于该仓库的凭据里设置 CI 同步令牌；也可以在为任一机密添加 CI 目标时选择该仓库来设置。之后 Koda 会移除 {name}。",
           "orphanTokenInvalid": "无法从 {repos} 移除一个已删除机密的副本：{reason}。GitLab 仓库：请在集群管理的“仓库”页面中，于该仓库的凭据里设置新的 CI 同步令牌；也可以在为任一机密添加 CI 目标时选择该仓库来设置。GitHub 仓库：请检查 GitHub App 的安装。之后 Koda 会移除 {name}。"
+        },
+        "jobLong": {
+          "body": "已运行 {age}，执行机：{runner}"
         },
         "heartbeat": {
           "late": "已迟到 {age}",
@@ -4691,6 +4695,39 @@
         "newer": "较新",
         "older": "更早"
       },
+      "actions": {
+        "title": "操作",
+        "subtitle": "操作员可自行执行的动作，每个问题最多执行一次。",
+        "pending": "等待批准以切换此操作，操作保持原样。",
+        "switch": {
+          "stop_job": {
+            "name": "停止静默任务",
+            "description": "长时间没有任何动静的 nax 运行会被取消。你可以在它的页面上重新启动它。"
+          },
+          "restart_runner": {
+            "name": "重启执行机",
+            "description": "已连接但忽略取消请求的执行机会被重启，前提是它没有持有其他任务。"
+          }
+        },
+        "log": {
+          "title": "操作日志",
+          "empty": "还没有任何操作。",
+          "newer": "较新",
+          "older": "更早",
+          "unknown": "结果：{code}。",
+          "stop_job": {
+            "pending": "正在停止任务，已无动静 {silent}。",
+            "stopped": "任务已停止，已无动静 {silent}。",
+            "ended": "任务在停止前已自行结束，已无动静 {silent}。",
+            "not_stopped": "任务未能停止，已无动静 {silent}。"
+          },
+          "restart_runner": {
+            "pending": "正在重启执行机，忽略的取消请求：{n}。",
+            "restarted": "执行机已重启，忽略的取消请求：{n}。",
+            "not_restarted": "执行机未能重启，忽略的取消请求：{n}。"
+          }
+        }
+      },
       "checks": {
         "title": "检查",
         "openFindings": "未关闭的发现：{n}",
@@ -4733,6 +4770,10 @@
         "heartbeat_late": {
           "name": "心跳",
           "description": "停止上报或上报了失败的机器。"
+        },
+        "job_long": {
+          "name": "长时间运行的任务",
+          "description": "运行时间超过配置时限的任务。"
         }
       },
       "heartbeats": {
@@ -5043,7 +5084,10 @@
       "mission_budget": "任务 {mission} 已花费 {spentUsd}，共 {costCapUsd} USD",
       "ci_target_added": "机密 {name} 现在会复制到 {repo}（{place}）",
       "heartbeat_late": "心跳 {name} 已逾期未上报",
-      "heartbeat_failed": "心跳 {name} 报告了失败"
+      "heartbeat_failed": "心跳 {name} 报告了失败",
+      "operator_job_stopped": "Operator 已停止 {repo} 中的 {feature}",
+      "operator_job_not_stopped": "Operator 未能停止 {repo} 中的 {feature}",
+      "operator_runner_not_restarted": "Operator 未能重启执行机 {runner}"
     },
     "categories": {
       "ASSIGNED": {

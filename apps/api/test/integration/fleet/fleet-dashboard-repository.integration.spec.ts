@@ -179,4 +179,35 @@ describeIntegration('fleet dashboard repository (PG)', () => {
       runnerId: threadRunnerId, repoId: web.repoId, command: 'THREAD', projectId: web.projectId, bashMode: 'raw',
     });
   });
+
+  describe('US-002 ignored cancels', () => {
+    it('AC-1: answers an ASSIGNED and a RUNNING job cancelled before the date, the older request first', async () => {
+      const before = minutesAgo(10);
+      const older = minutesAgo(40);
+      const newer = minutesAgo(25);
+      const running = await job(web, { state: 'RUNNING', runnerId, cancelRequestedAt: older });
+      const assigned = await job(web, { state: 'ASSIGNED', runnerId, cancelRequestedAt: newer });
+      try {
+        expect(await repo.findIgnoredCancels(before)).toEqual([
+          { jobId: running.id, runnerId, cancelRequestedAt: older },
+          { jobId: assigned.id, runnerId, cancelRequestedAt: newer },
+        ]);
+      } finally {
+        await prisma.fleetJob.deleteMany({ where: { id: { in: [running.id, assigned.id] } } });
+      }
+    });
+
+    it('AC-2: leaves out an UPLOADING job, a CANCELLED job and a cancel requested after the date', async () => {
+      const before = minutesAgo(10);
+      const past = minutesAgo(40);
+      const uploading = await job(web, { state: 'UPLOADING', runnerId, cancelRequestedAt: past });
+      const cancelled = await job(web, { state: 'CANCELLED', runnerId, cancelRequestedAt: past, finishedAt: minutesAgo(20) });
+      const after = await job(web, { state: 'RUNNING', runnerId, cancelRequestedAt: minutesAgo(2) });
+      try {
+        expect(await repo.findIgnoredCancels(before)).toEqual([]);
+      } finally {
+        await prisma.fleetJob.deleteMany({ where: { id: { in: [uploading.id, cancelled.id, after.id] } } });
+      }
+    });
+  });
 });

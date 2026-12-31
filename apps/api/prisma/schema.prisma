@@ -284,6 +284,7 @@ model Project {
   roleBindings       RoleBinding[]
   mcpServers         ProjectMcpServer[]
   operatorFindings   OperatorFinding[]
+  operatorActions    OperatorAction[]
   reminders          Reminder[]
 
   @@index([deletedAt])
@@ -1128,6 +1129,14 @@ model Runner {
   lastSeenAt      DateTime
   /// US-005 (ACP probe): set by an operator's re-probe request, cleared atomically by the sync that delivers it.
   reprobeRequestedAt DateTime?
+  /// operator-actions US-003: set by the operator's restart request, cleared by the sync that takes it.
+  restartRequestedAt DateTime?
+  /// operator-actions US-007: the boot the outstanding restart request was made for. A sync that finds the runner
+  /// on another boot discards the request instead of restarting the daemon that came back on its own.
+  restartRequestedBootId String?
+  /// operator-actions US-009: the start of the newest restart the operator asked for. Outlives the action log's
+  /// retention, so a cancel that is still ignored stays deduplicated after the action row is purged.
+  lastRestartAt   DateTime?
   /// worktree-cleanup US-003: the disk usage the runner last reported (`RunnerDiskUsage`: threadsBytes, workspaceBytes,
   /// measuredAt). Null until a runner reports one.
   diskUsage       Json?
@@ -3049,6 +3058,36 @@ model OperatorFinding {
   @@index([checkId, closedAt])
   @@index([closedAt])
   @@index([projectId, closedAt])
+}
+
+/// Operator actions (US-003): one thing the operator did for one problem. `key` is the dedup key of the
+/// action (`<kind>:<subjectId>:<what>`), so the same problem is acted on once; `outcome` is `pending`
+/// until the action settles, and only `pending` has no `finishedAt`. `evidence` is the
+/// `OperatorActionEvidence` the action recorded when it started.
+model OperatorAction {
+  id          String    @id @default(cuid())
+  kind        String // stop_job | restart_runner
+  key         String    @unique
+  subjectId   String
+  subjectName String
+  projectId   String?
+  evidence    Json
+  outcome     String // pending | stopped | ended | not_stopped | restarted | not_restarted
+  startedAt   DateTime
+  finishedAt  DateTime?
+
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([finishedAt])
+  @@index([projectId, startedAt])
+  @@index([startedAt])
+}
+
+/// Operator actions (US-003): the switch of one action. Its id is the kind
+/// (`OPERATOR_ACTION_KINDS`); a kind without a row is on.
+model OperatorActionSwitch {
+  id      String  @id
+  enabled Boolean @default(true)
 }
 
 /// Heartbeats (US-001): a machine that pings koda on an interval and its grace period. `tokenHash` is

@@ -167,6 +167,8 @@ function conditionText(c: RunnerCondition): I18nText {
     }
     case 'configuration':
       return { key: `${A}.condition.configuration` }
+    case 'unresponsive':
+      return { key: `${A}.condition.unresponsive`, params: { n: c.ignoredCancels ?? 0 } }
     default:
       return { key: `${A}.condition.unknown`, params: { code: c.type } }
   }
@@ -240,6 +242,12 @@ export function attentionMessage(item: AttentionItem, generatedAt: string, now: 
       })
     case 'job_waiting_approval':
       return one({ key: `${A}.approvals`, params: { n: item.pending ?? 0 }, ages: { age: secParts(liveSec(item.oldestSec, generatedAt, now)) } })
+    case 'job_long':
+      return one({
+        key: `${A}.jobLong.body`,
+        ...runnerArg(item.runnerName),
+        ages: { age: secParts(liveSec(item.runningSec, generatedAt, now)) },
+      })
     case 'job_unplaceable':
       return unplaceable(item)
     case 'secret_store_unavailable':

@@ -27,6 +27,7 @@ import type { LiveFleetJobEvent } from '../../live/live-event';
 import { isThreadKind } from '../common/thread-jobs';
 import type { FlowStep } from '../flows/flow-steps';
 import { canTransition, isTerminal } from './job-state';
+import { OPERATOR_STOPPED_REASON } from './cancel-reasons';
 import { JobTransitionsService, SYSTEM_ACTOR, type TransitionActorRef } from './job-transitions.service';
 import { RunnerNotifier } from './runner-notifier';
 import { lacksBuiltinExplore, PERMANENT_MISFITS, toPlacementJob } from './placement-rules';
@@ -70,6 +71,10 @@ export const RUNNER_DISABLED_REASON = 'runner_disabled';
 export const FLOW_STOPPED_REASON = 'flow stopped';
 /** Missions: the cancelReason (and stateReason) of a phase job a stopped mission asked to end. */
 export const MISSION_STOPPED_REASON = 'mission stopped';
+// Operator actions US-004: the reason lives in its leaf module, so the outcomes recorder can read it without
+// importing this service (jobs -> job-transitions -> job-outcome -> jobs would be a file-level cycle); it is
+// re-exported here beside the other reasons.
+export { OPERATOR_STOPPED_REASON };
 
 /** What a project-delete quiesce did: the ids it ended, and the live events to publish after the commit. */
 export interface ProjectQuiesceResult {
@@ -79,6 +84,22 @@ export interface ProjectQuiesceResult {
 
 /** A job requeued in a transaction that may not have committed yet, with the event to publish once it has. */
 export interface RequeuedJob { job: FleetJobRecord; live: LiveFleetJobEvent }
+
+/**
+ * Operator actions US-004: the one job the operator may stop. Everything else has an owner with rules of its
+ * own, so it is left alone:
+ * - only a `RUNNING` job of a `RUN` command beats, and only a beating command can be judged silent (US-001);
+ * - a job of a flow or a mission, and a mission review, end on their owner's stop;
+ * - a job whose cancel was already requested needs no second request;
+ * - silence is the last heartbeat, or the start when the job never beat, before `silentBefore`.
+ */
+function isSilentRunForOperator(job: FleetJobRecord, silentBefore: Date): boolean {
+  if (job.state !== FleetJobState.RUNNING || job.command !== FleetJobKind.RUN) return false;
+  if (job.flowId || job.missionId || job.missionReviewKey) return false;
+  if (job.cancelRequestedAt) return false;
+  const silentSince = job.lastHeartbeatAt ?? job.startedAt;
+  return silentSince !== null && silentSince < silentBefore;
+}
 
 @Injectable()
 export class FleetJobsService {
@@ -498,6 +519,36 @@ export class FleetJobsService {
     flowId: string, jobIds: readonly string[], actor: TransitionActorRef, now: Date,
   ): Promise<BudgetCancelResult> {
     return this.cancelOwnedJobs(jobIds, (job) => job.flowId === flowId, FLOW_STOPPED_REASON, actor, now);
+  }
+
+  /**
+   * Operator actions US-004: asks for the cancel of a job the operator found silent, in the caller's transaction.
+   *
+   * It goes through `cancelOwnedJobs`, so the job is read again under its row lock and the decision is made on
+   * that row: `isSilentRunForOperator` decides whether the job is one the operator may stop at all. When it is
+   * not, the answer is null and nothing is written — no cancel request, no command, no event, no activity.
+   * The reason is `OPERATOR_STOPPED_REASON` and the actor is the system, so no requester is stored.
+   *
+   * The answered job is the row as this transaction left it, and the cancellation is the caller's to publish
+   * with `publishCancellation` once the transaction committed.
+   */
+  async cancelForOperator(
+    jobId: string, silentBefore: Date, now: Date,
+  ): Promise<{ job: FleetJobRecord; cancellation: BudgetCancelResult } | null> {
+    const qualified: { job: FleetJobRecord | null } = { job: null };
+    const cancellation = await this.cancelOwnedJobs(
+      [jobId],
+      (job) => {
+        if (!isSilentRunForOperator(job, silentBefore)) return false;
+        qualified.job = job;
+        return true;
+      },
+      OPERATOR_STOPPED_REASON, SYSTEM_ACTOR, now,
+    );
+    // A job that qualified but got nothing written — a RUNNING row without a runner — is not a stop either.
+    const job = qualified.job;
+    if (!job || (cancellation.cancelled.length === 0 && cancellation.requested.length === 0)) return null;
+    return { job: (await this.repo.findById(jobId)) ?? job, cancellation };
   }
 
   /** The shared body of the flow-stop and mission-stop cancels: each job re-read under its row lock, in job-id order. */

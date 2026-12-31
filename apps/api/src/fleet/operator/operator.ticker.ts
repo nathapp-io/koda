@@ -16,6 +16,7 @@ import {
   type OperatorCheckRecord,
 } from './domain/operator.domain';
 import { planFindings } from './finding-plan';
+import { OperatorActions } from './operator-actions';
 
 const CHECK_INTERVAL_MS = 60_000;
 /** The bookkeeping reason of the run's uncounted writes (US-002). */
@@ -62,6 +63,7 @@ export class OperatorTicker implements OnModuleInit, OnModuleDestroy {
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     @Inject(FLEET_CFG) private readonly config: OperatorConfig,
     private readonly audit: AuditRecorder,
+    private readonly actions: OperatorActions,
   ) {}
 
   onModuleInit(): void {
@@ -123,6 +125,14 @@ export class OperatorTicker implements OnModuleInit, OnModuleDestroy {
         this.logger.error(`Operator check ${id} failed: ${messageOf(error)}`);
         await this.saveFailure(id, now);
       }
+    }
+
+    // US-005: the actions follow the checks, in every run that read the dashboard. Their failure is
+    // logged and not the run's: the outcomes the checks saved stand, and the next tick tries again.
+    try {
+      await this.actions.run(check, new Set(on), now);
+    } catch (error) {
+      this.logger.error(`Operator actions failed: ${messageOf(error)}`);
     }
     return result;
   }

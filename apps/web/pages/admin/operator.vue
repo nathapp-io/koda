@@ -9,17 +9,20 @@ definePageMeta({ layout: 'default' })
  * US-006: what koda's own checks found, across every project (global admins; others see the 403 note).
  * US-007 adds the Checks section: switching a check off asks first, because it closes that check's
  * open findings; the write is approval-gated, so it can answer a pending approval instead of a check.
+ * US-013 adds the Actions section between Findings and Checks: one switch per action the operator
+ * may do by itself (neither direction asks first, because switching off closes nothing) and the log
+ * of what it did.
  *
  * Both sections wait for the overview's `generatedAt`: ages are measured from the server's time, and
  * until that reference arrives — or when the overview fails — the browser's clock is never used in its
- * place, so no finding or check renders an age at all (B2).
+ * place, so no finding, action or check renders an age at all (B2).
  */
 const { t } = useI18n()
 const toast = useAppToast()
 const { confirm } = useConfirm()
 const {
-  data, findings, findingState, projectId, page, forbidden, stale, now,
-  start, stop, setFindingState, setProjectId, setPage, refresh, setCheckEnabled,
+  data, findings, actionLog, findingState, projectId, page, actionPage, forbidden, stale, now, hasActions,
+  start, stop, setFindingState, setProjectId, setPage, setActionPage, refresh, setCheckEnabled, setActionEnabled,
 } = useFleetOperator()
 
 /** The secret store subject links to the admin secrets page, which needs its own permission. */
@@ -27,6 +30,8 @@ const { permissions } = useGlobalPermissions()
 const canReadSecrets = computed(() => permissions.value.has('fleet.secret.read'))
 /** The check switch's own key: without it a switch is shown disabled (`useConfirm` and the write both need it). */
 const canUpdateChecks = computed(() => permissions.value.has('fleet.operator.check.update'))
+/** US-013: the action switch's own key; without it the action switches are shown disabled. */
+const canUpdateActions = computed(() => permissions.value.has('fleet.operator.action.update'))
 /**
  * US-010: the Heartbeats section is its own component with its own poll, so it is mounted only for a
  * viewer who may read heartbeats — nothing is ever read from `/fleet/heartbeats` without the key.
@@ -34,6 +39,8 @@ const canUpdateChecks = computed(() => permissions.value.has('fleet.operator.che
 const canReadHeartbeats = computed(() => permissions.value.has('fleet.heartbeat.read'))
 
 const checks = computed(() => data.value?.checks ?? [])
+/** US-013: the switches come from the overview; an overview without `actions` shows no section. */
+const actionSwitches = computed(() => data.value?.actions ?? [])
 
 const projectOptions = computed(() => [
   { value: '', label: t('fleet.operator.findings.allProjects') },
@@ -61,6 +68,26 @@ async function toggleCheck(payload: { id: string; name: string; enabled: boolean
     const result = await setCheckEnabled(payload.id, payload.enabled)
     if (result.kind === 'pending') {
       toast.success(t('fleet.operator.checks.pending'))
+      return
+    }
+    await refresh()
+  } catch (err: unknown) {
+    toast.error(extractApiError(err))
+  }
+}
+
+/**
+ * US-013: switch one action. Unlike a check, neither direction asks first: switching an action off
+ * starts nothing new and closes nothing. A pending approval changes nothing and a failure changes
+ * nothing either, so the switch keeps the value the overview still carries — a done write is the
+ * action itself, applied in `useFleetOperator`, and the page's routes are read again after it.
+ */
+async function toggleAction(payload: { id: string; name: string; enabled: boolean }): Promise<void> {
+  if (!canUpdateActions.value) return
+  try {
+    const result = await setActionEnabled(payload.id, payload.enabled)
+    if (result.kind === 'pending') {
+      toast.success(t('fleet.operator.actions.pending'))
       return
     }
     await refresh()
@@ -118,6 +145,20 @@ onBeforeUnmount(stop)
           :can-read-secrets="canReadSecrets"
           @newer="setPage(page - 1)"
           @older="setPage(page + 1)"
+        />
+      </section>
+
+      <!-- US-013: only an overview that carries `actions` has this section; an API without it never is asked for the log. -->
+      <section v-if="hasActions && now !== null" class="space-y-3" data-testid="fleet-operator-actions">
+        <h2 class="text-sm font-semibold">{{ t('fleet.operator.actions.title') }}</h2>
+        <FleetOperatorActionList
+          :actions="actionSwitches"
+          :log="actionLog"
+          :now="now"
+          :disabled="!canUpdateActions"
+          @toggle="toggleAction"
+          @newer="setActionPage(actionPage - 1)"
+          @older="setActionPage(actionPage + 1)"
         />
       </section>
 

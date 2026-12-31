@@ -393,7 +393,33 @@ describe('fleet OpenAPI contract', () => {
       .toEqual(['checkId', 'closeReason', 'closedAt', 'id', 'item', 'lastSeenAt', 'openedAt', 'severity']);
     expect(JSON.stringify(finding?.properties?.['item'])).toContain('#/components/schemas/AttentionItemDto');
     expect(Object.keys(spec.components.schemas['OperatorOverviewDto']?.properties ?? {}).sort())
-      .toEqual(['checks', 'generatedAt', 'projects']);
+      .toEqual(['actions', 'checks', 'generatedAt', 'projects']);
+  });
+
+  it('exposes the operator action log and the action switch routes (operator-actions US-011)', () => {
+    const list = spec.paths['/api/fleet/operator/actions']?.['get'];
+    expect(list).toBeDefined();
+    expect(JSON.stringify(list)).toContain('#/components/schemas/OperatorActionPageDto');
+    expect((list?.parameters ?? []).map((p) => p.name)).toEqual(
+      expect.arrayContaining(['current', 'size', 'projectId']),
+    );
+    const page = spec.components.schemas['OperatorActionPageDto'];
+    expect(Object.keys(page?.properties ?? {}).sort())
+      .toEqual(['current', 'hasNext', 'hasPrev', 'records', 'size', 'total']);
+    expect(JSON.stringify(page?.properties?.['records'])).toContain('#/components/schemas/OperatorActionDto');
+    // No user and no boot id: the ten fields of the log row, and nothing of the stored evidence else.
+    expect(Object.keys(spec.components.schemas['OperatorActionDto']?.properties ?? {}).sort()).toEqual([
+      'finishedAt', 'id', 'ignoredCancels', 'kind', 'outcome', 'projectSlug',
+      'silentSec', 'startedAt', 'subjectId', 'subjectName',
+    ]);
+    const patch = spec.paths['/api/fleet/operator/actions/{id}']?.['patch'];
+    expect(patch).toBeDefined();
+    expect(JSON.stringify(patch)).toContain('#/components/schemas/UpdateOperatorActionDto');
+    expect(JSON.stringify(patch)).toContain('#/components/schemas/OperatorActionSwitchDto');
+    expect(JSON.stringify(patch)).toContain('202');
+    expect(Object.keys(spec.components.schemas['UpdateOperatorActionDto']?.properties ?? {})).toEqual(['enabled']);
+    expect(Object.keys(spec.components.schemas['OperatorActionSwitchDto']?.properties ?? {}).sort())
+      .toEqual(['enabled', 'id']);
   });
 
   it('documents the CI target and sync token routes, and no token in an answer', () => {

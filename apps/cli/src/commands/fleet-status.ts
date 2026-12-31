@@ -44,6 +44,7 @@ function conditionText(c: RunnerConditionDto): string {
     case 'stale_nax': return `nax ${c.version ?? '?'} behind ${c.latest ?? '?'}`;
     case 'interaction':
       return `interaction ${c.plugin ?? '?'} ${c.code ?? 'failed'} (${c.profile ? `profile ${c.profile}` : 'base config'})`;
+    case 'unresponsive': return `connected, but ${c.ignoredCancels ?? 0} job(s) ignore their cancel`;
     default: return 'configuration problem';
   }
 }
@@ -90,6 +91,7 @@ export function describeAttention(a: AttentionItemDto, now: Date = new Date()): 
       return a.stage === 'starting'
         ? `Assigned to ${a.runnerName ?? '?'} ${secText(a.silentSec)} ago, not started`
         : `No heartbeat for ${secText(a.silentSec)} on ${a.runnerName ?? '?'}`;
+    case 'job_long': return `Running for ${secText(a.runningSec)} on ${a.runnerName ?? '?'}`;
     case 'job_waiting_approval': return `${a.pending ?? 0} approval(s) pending, oldest ${secText(a.oldestSec)}`;
     case 'job_unplaceable': return unplaceableText(a);
     case 'ci_sync_failed': return ciSyncText(a);
