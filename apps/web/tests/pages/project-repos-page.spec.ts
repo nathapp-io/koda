@@ -13,7 +13,7 @@ function repo(id: string, name: string): Record<string, unknown> {
 async function flush(): Promise<void> {
   await Vue.nextTick(); await Promise.resolve(); await Vue.nextTick(); await Promise.resolve(); await Vue.nextTick()
 }
-function mountInteractive(options: { get: jest.Mock; route?: { params: { project: string } }; canRead: boolean; canCreate?: boolean; globalKeys?: string[] }) {
+function mountInteractive(options: { get: jest.Mock; route?: { params: { project: string } }; canRead: boolean; canCreate?: boolean; projectKeys?: string[]; globalKeys?: string[] }) {
   const route = options.route ?? Vue.reactive({ params: { project: 'koda' } })
   const projectScopes: string[] = []
   const app = mountSfc(webFile('pages', '[project]', 'repos.vue'), {
@@ -24,7 +24,7 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
       useRoute: () => route,
       useProjectPermissionsFor: (getSlug: () => string) => {
         Vue.watch(getSlug, (slug) => projectScopes.push(slug), { immediate: true })
-        return { permissions: Vue.computed(() => ({ has: (key: string) => key === 'fleet.repo.read' && options.canRead })) }
+        return { permissions: Vue.computed(() => ({ has: (key: string) => (key === 'fleet.repo.read' && options.canRead) || (options.projectKeys ?? []).includes(key) })) }
       },
       useGlobalPermissions: () => ({ permissions: Vue.ref({ has: (key: string) => key === 'fleet.repo.create' ? Boolean(options.canCreate) : (options.globalKeys ?? []).includes(key) }) }),
       useApi: () => ({ $api: { get: options.get } }),
@@ -37,6 +37,14 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
       EmptyState: { props: ['message'], setup: (props: { message: string }, { slots }: { slots: Record<string, (() => unknown) | undefined> }) => () => Vue.h('empty-state', [props.message, slots.action?.()] as never) },
       FleetRepoReachabilityBadge: 'badge', FleetRepoAutoReview: 'review', FleetRepoFixChecks: 'checks',
       FleetRepoCommentCommands: 'commands', FleetRepoFixUnprotected: 'unprotected', FleetRepoMissionMerge: 'mission-merge',
+      FleetRepoCiRerun: {
+        props: ['repo', 'allowed'],
+        setup: (props: { repo: { id: string }; allowed: boolean }) => () => Vue.h('button', {
+          'data-testid': `ci-rerun-${props.repo.id}`,
+          'data-allowed': String(props.allowed),
+          role: 'switch',
+        }, 'Rerun CI after a timeout'),
+      },
       Switch: 'switch',
       NuxtLink: { props: ['to'], setup: (props: { to: string }, { slots }: { slots: { default?: () => unknown } }) => () => Vue.h('a', { href: props.to }, slots.default?.() as never) },
       FleetAddRepoDialog: { props: ['open', 'projects', 'projectSlug'], setup: (props: { projectSlug: string; open: boolean }, { attrs }: { attrs: Record<string, unknown> }) => () => Vue.h('dialog-stub', { 'data-project-slug': props.projectSlug, 'data-open': String(props.open), onCreated: attrs.onCreated }) },
@@ -47,6 +55,24 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
 }
 
 describe('project repositories page', () => {
+  test('AC-7: viewer with only the project CI rerun key sees the GitHub switch', async () => {
+    const get = jest.fn().mockResolvedValue({ records: [
+      { ...repo('gh', 'app'), githubInstallationId: '7' },
+      { ...repo('gl', 'tools'), provider: 'gitlab', githubInstallationId: null },
+    ], hasNext: false })
+    const page = mountInteractive({ get, canRead: true, projectKeys: ['fleet.repo.ci.rerun'] })
+    await flush()
+    const automation = page.app.find('button').find((button) => page.app.textOf(button) === 'fleet.repos.project.automation')
+    expect(automation).toBeDefined()
+    ;(automation?.props.onClick as () => void)()
+    await flush()
+    expect(page.app.find('[data-testid="ci-rerun-gh"]')).toHaveLength(1)
+    expect(page.app.one('[data-testid="ci-rerun-gh"]')?.props['data-allowed']).toBe('true')
+    expect(page.app.find('[data-testid="ci-rerun-gl"]')).toHaveLength(0)
+    expect(page.app.find('[data-testid="project-repo-gl"]')).toHaveLength(1)
+    page.app.unmount()
+  })
+
   test('project read alone grants no actions and makes no global requests', async () => {
     const get = jest.fn().mockResolvedValue({ records: [{ ...repo('r', 'app'), githubInstallationId: '7' }], hasNext: false })
     const { app } = mountInteractive({ get, canRead: true })

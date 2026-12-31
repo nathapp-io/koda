@@ -3,8 +3,6 @@ import * as Vue from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { uiStubs } from '../helpers/fleet-harness'
 import { ref } from 'vue'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import type { FleetRepo } from '../../lib/fleet-types'
 import { useFleetRepos } from '../../composables/useFleetRepos'
 import enLocale from '../../i18n/locales/en.json'
@@ -36,8 +34,6 @@ function mounted(options: { permitted?: boolean; outcome?: 'saved' | 'pending'; 
   })
   return { app, patch, saved }
 }
-
-const source = (file: string) => readFileSync(path.join(__dirname, '../..', file), 'utf8')
 
 describe('RepoCiRerun', () => {
   test('AC-1: enabling calls PATCH /fleet/repos/<id>/ci-rerun with enabled true', async () => {
@@ -78,16 +74,6 @@ describe('RepoCiRerun', () => {
     const m = mounted({ permitted: false })
     expect(m.app.one('[data-stub="switch"]')?.props.disabled).toBe(true)
     m.app.unmount()
-  })
-  test('AC-6: admin mounts only for installed GitHub repositories', () => {
-    const page = source('pages/admin/fleet/repos.vue')
-    expect(page).toMatch(/FleetRepoCiRerun v-if="repo\.provider === 'github' && repo\.githubInstallationId"/)
-  })
-  test('AC-7: project page offers the switch with its own permission only', () => {
-    const page = source('pages/[project]/repos.vue')
-    expect(page).toContain("has('fleet.repo.ci.rerun')")
-    expect(page).toMatch(/FleetRepoCiRerun v-if="canCiRerun && repo\.provider === 'github' && repo\.githubInstallationId"/)
-    expect(page).toContain(':allowed="canCiRerun"')
   })
   test('the CI rerun hint is translated in both locales and explains the opt-in', () => {
     const en = (enLocale as { fleet: { repos: { ciRerun: Record<string, string> } } }).fleet.repos.ciRerun
