@@ -4,6 +4,7 @@
  */
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
+import type { OutboxEventInput, OutboxService } from '@nathapp/nestjs-outbox';
 import { currentContext } from '../../action-context/action-context';
 import type { AuditRecordInput } from '../../audit/audit-recorder.service';
 import { testFleetConfig } from '../../common/test-helpers/fleet-config';
@@ -12,6 +13,7 @@ import type { AttentionCheck } from '../dashboard/dashboard.service';
 import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types';
 import type { FleetJobRecord, IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import type { BudgetCancelResult, FleetJobsService } from '../jobs/fleet-jobs.service';
+import { FLEET_OPERATOR_ACTION } from '../../notifications/fleet/fleet-notification-events';
 import type { RunnersService } from '../runners/runners.service';
 import type { IOperatorActionRepository, OperatorActionRecord } from './domain/operator-action.domain';
 import { OperatorActions } from './operator-actions';
@@ -131,6 +133,7 @@ function harness(over: {
     ),
   };
   const audit = { record: vi.fn<(entry: AuditRecordInput) => Promise<void>>(async () => undefined) };
+  const outbox = { record: vi.fn<(event: OutboxEventInput) => Promise<void>>(async () => undefined) };
   const runners = {
     requestOperatorRestart: vi.fn<RunnersService['requestOperatorRestart']>(async () => null),
     wakeRunner: vi.fn<RunnersService['wakeRunner']>(() => undefined),
@@ -152,8 +155,9 @@ function harness(over: {
     audit as never,
     config,
     runners as unknown as RunnersService,
+    outbox as unknown as OutboxService,
   );
-  return { actions, repo, jobs, jobRepo, audit, runners };
+  return { actions, repo, jobs, jobRepo, audit, outbox, runners };
 }
 
 describe('OperatorActions', () => {
@@ -441,7 +445,7 @@ describe('OperatorActions', () => {
     const actions = new OperatorActions(
       h.repo as unknown as IOperatorActionRepository, txManager as never, h.jobs as unknown as FleetJobsService,
       h.jobRepo as unknown as IFleetJobRepository, h.audit as never, testFleetConfig(),
-      h.runners as unknown as RunnersService,
+      h.runners as unknown as RunnersService, h.outbox as unknown as OutboxService,
     );
     h.runners.requestOperatorRestart.mockResolvedValue({
       name: 'box-1', bootId: 'boot-1', ignoredCancels: 2, oldestCancelAt: IGNORED_CANCEL,
@@ -518,5 +522,91 @@ describe('OperatorActions', () => {
     expect(h.repo.create).toHaveBeenCalledWith(expect.objectContaining({ subjectId: 'runner-2' }));
     expect(h.runners.wakeRunner).toHaveBeenCalledTimes(1);
     expect(h.runners.wakeRunner).toHaveBeenCalledWith('runner-2');
+  });
+
+  it('records a fleet_operator_action for a stopped job, naming the person who asked and its repo', async () => {
+    const h = harness({
+      pending: [pendingStop('act-1', 'job-1')],
+      jobs: { 'job-1': jobRecord({ state: 'CANCELLED' }) },
+    });
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.outbox.record).toHaveBeenCalledTimes(1);
+    expect(h.outbox.record).toHaveBeenCalledWith({
+      type: FLEET_OPERATOR_ACTION,
+      payload: {
+        actionId: 'act-1', kind: 'stop_job', outcome: 'stopped', subjectId: 'job-1', subjectName: 'feature-job-1',
+        projectId: 'p1', repo: 'acme/app', requestedById: 'user-1', requestedByType: 'USER',
+      },
+      metadata: { projectId: 'p1', eventId: 'act-1' },
+    });
+  });
+
+  it('records fleet_operator_action for a stop that failed, and for a restart that never came', async () => {
+    const h = harness({
+      pending: [pendingStop('act-1', 'job-1', { startedAt: NOW }), pendingRestart('act-2', 'runner-1', { subjectName: 'box-1' })],
+      jobs: { 'job-1': jobRecord() },
+    });
+    h.runners.restartState.mockResolvedValue({ bootId: 'boot-1' });
+    const later = new Date(NOW.getTime() + 1_201_000);
+
+    await h.actions.run(check(), ON, later);
+
+    expect(h.outbox.record.mock.calls.map(([event]) => event)).toEqual([
+      {
+        type: FLEET_OPERATOR_ACTION,
+        payload: {
+          actionId: 'act-1', kind: 'stop_job', outcome: 'not_stopped', subjectId: 'job-1', subjectName: 'feature-job-1',
+          projectId: 'p1', repo: 'acme/app', requestedById: 'user-1', requestedByType: 'USER',
+        },
+        metadata: { projectId: 'p1', eventId: 'act-1' },
+      },
+      {
+        type: FLEET_OPERATOR_ACTION,
+        payload: {
+          actionId: 'act-2', kind: 'restart_runner', outcome: 'not_restarted', subjectId: 'runner-1', subjectName: 'box-1',
+          projectId: null, repo: null, requestedById: null, requestedByType: null,
+        },
+        metadata: { projectId: null, eventId: 'act-2' },
+      },
+    ]);
+  });
+
+  it('AC-5: records no fleet_operator_action event for an ended stop or a restarted runner', async () => {
+    const h = harness({
+      pending: [
+        pendingStop('act-1', 'job-1'),
+        pendingStop('act-2', 'job-2'),
+        pendingRestart('act-3', 'runner-1'),
+      ],
+      jobs: { 'job-1': jobRecord({ state: 'COMPLETED' }), 'job-2': jobRecord({ id: 'job-2', state: 'CANCELLED' }) },
+    });
+    h.runners.restartState.mockResolvedValue({ bootId: 'boot-2' });
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.repo.finish.mock.calls).toEqual([
+      ['act-1', 'ended', NOW], ['act-2', 'stopped', NOW], ['act-3', 'restarted', NOW],
+    ]);
+    // Only the stop that tells a person: nothing for the ended one and nothing for the restart.
+    expect(h.outbox.record).toHaveBeenCalledTimes(1);
+    expect(h.outbox.record).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ actionId: 'act-2', outcome: 'stopped' }),
+    }));
+  });
+
+  it('records no event while an action runs and none when one is started', async () => {
+    const pending = harness({
+      pending: [pendingStop('act-1', 'job-1', { startedAt: NOW })],
+      jobs: { 'job-1': jobRecord() },
+    });
+
+    await pending.actions.run(check(), ON, new Date(NOW.getTime() + 60_000));
+    const starting = harness();
+    await starting.actions.run(check([silentItem('job-1', 1801), unresponsiveItem('runner-1')]), ON, NOW);
+
+    expect(pending.outbox.record).not.toHaveBeenCalled();
+    expect(starting.outbox.record).not.toHaveBeenCalled();
   });
 });

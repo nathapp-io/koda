@@ -42,7 +42,7 @@ export type WatchReason = (typeof WATCH_REASONS)[number];
 
 export type NotificationSourceType =
   'ticket_event' | 'fleet_job' | 'fleet_flow' | 'fleet_approval' | 'fleet_budget_incident' | 'fleet_health_alert' | 'approval_request'
-  | 'fleet_ci_target' | 'fleet_mission' | 'reminder';
+  | 'fleet_ci_target' | 'fleet_mission' | 'reminder' | 'operator_action';
 
 export type NotificationParams = Readonly<Record<string, string | number>>;
 

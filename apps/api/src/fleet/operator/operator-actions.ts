@@ -1,10 +1,17 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
+import { OutboxService } from '@nathapp/nestjs-outbox';
 import { runAsSystemWriter } from '../../action-context/action-context';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { FleetJobState } from '../../common/enums';
 import { FLEET_CFG, type IFleetConfig } from '../../config/fleet.config';
+import {
+  FLEET_OPERATOR_ACTION,
+  OPERATOR_ACTION_EVENT_OUTCOMES,
+  type FleetOperatorActionPayload,
+  type OperatorActionEventOutcome,
+} from '../../notifications/fleet/fleet-notification-events';
 import { SystemWriter } from '../../permissions/system-writer.decorator';
 import type { AttentionCheck } from '../dashboard/dashboard.service';
 import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types';
@@ -86,6 +93,7 @@ export class OperatorActions {
     private readonly audit: AuditRecorder,
     @Inject(FLEET_CFG) private readonly config: OperatorActionsConfig,
     private readonly runners: RunnersService,
+    private readonly outbox: OutboxService,
   ) {}
 
   /** One run as the `operator` system component; its entries carry this class's own key. */
@@ -265,6 +273,8 @@ export class OperatorActions {
     await this.txManager.run(async () => {
       // A row another run settled meanwhile changes nothing, so it records no entry either.
       if (!(await this.actions.finish(action.id, outcome, now))) return;
+      // US-010: the outcome commits with its notification event, in the transaction that settles it.
+      await this.recordOperatorEvent(action, outcome);
       await this.audit.record({
         key: AUDIT_KEY, resourceType: AUDIT_RESOURCE_TYPE, resourceId: action.subjectId, projectId: action.projectId,
         summary: `stop: ${outcome}`,
@@ -281,10 +291,25 @@ export class OperatorActions {
       if (!(await this.actions.finish(action.id, outcome, now))) return;
       // The runner never got the request: nothing is left on its row for a later sync to deliver.
       if (outcome === 'not_restarted') await this.runners.clearRestartRequest(action.subjectId);
+      // US-010: the failure commits with its notification event, in the transaction that settles it.
+      await this.recordOperatorEvent(action, outcome);
       await this.audit.record({
         key: AUDIT_KEY, resourceType: AUDIT_RUNNER_RESOURCE_TYPE, resourceId: action.subjectId, projectId: null,
         summary: `restart: ${outcome}`,
       });
+    });
+  }
+
+  /**
+   * US-010: the settled action a person hears about, recorded in this transaction. The outcomes nobody
+   * needs to hear about — `ended` and `restarted` — record nothing.
+   */
+  private async recordOperatorEvent(action: OperatorActionRecord, outcome: SettledOperatorActionOutcome): Promise<void> {
+    if (!notifiesOutcome(outcome)) return;
+    await this.outbox.record({
+      type: FLEET_OPERATOR_ACTION,
+      payload: operatorActionPayload(action, outcome),
+      metadata: { projectId: action.projectId, eventId: action.id },
     });
   }
 
@@ -349,4 +374,33 @@ function restartBootIdOf(action: OperatorActionRecord): string {
     throw new Error(`action ${action.id} holds no restart evidence`);
   }
   return evidence.bootId;
+}
+
+/** US-010: whether a settled outcome is one a person hears about; `ended` and `restarted` are not. */
+function notifiesOutcome(outcome: SettledOperatorActionOutcome): outcome is OperatorActionEventOutcome {
+  return (OPERATOR_ACTION_EVENT_OUTCOMES as readonly string[]).includes(outcome);
+}
+
+/**
+ * US-010: what the notification event carries. A stop names its project, repo and requester; a restart is
+ * about a runner, which belongs to no project, so those four are null.
+ */
+function operatorActionPayload(
+  action: OperatorActionRecord, outcome: OperatorActionEventOutcome,
+): FleetOperatorActionPayload {
+  if (action.kind === RESTART_RUNNER) {
+    return {
+      actionId: action.id, kind: action.kind, outcome, subjectId: action.subjectId, subjectName: action.subjectName,
+      projectId: null, repo: null, requestedById: null, requestedByType: null,
+    };
+  }
+  const evidence = action.evidence as Partial<StopJobEvidence>;
+  if (typeof evidence.repo !== 'string' || typeof evidence.requestedById !== 'string') {
+    throw new Error(`action ${action.id} holds no stop evidence`);
+  }
+  return {
+    actionId: action.id, kind: action.kind, outcome, subjectId: action.subjectId, subjectName: action.subjectName,
+    projectId: action.projectId, repo: evidence.repo,
+    requestedById: evidence.requestedById, requestedByType: evidence.requestedByType === 'AGENT' ? 'AGENT' : 'USER',
+  };
 }

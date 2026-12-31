@@ -45,6 +45,7 @@ import { FleetHealthAlertSubscriber } from '../notifications/fleet/fleet-health-
 import { FleetJobOutcomeSubscriber } from '../notifications/fleet/fleet-job-outcome.subscriber';
 import { FleetFlowStoppedSubscriber } from '../notifications/fleet/fleet-flow-stopped.subscriber';
 import { FleetMissionNoticeSubscriber } from '../notifications/fleet/fleet-mission-notice.subscriber';
+import { OperatorActionSubscriber } from '../notifications/fleet/operator-action.subscriber';
 import { AssistantActionOutcomeSubscriber } from '../fleet/assistant/requests/assistant-action-outcome.subscriber';
 import { ThreadIngestHook } from '../fleet/threads/ingest/thread-ingest.module';
 import { FanOutPublisher } from '../outbox/fan-out-publisher';
@@ -117,6 +118,8 @@ const writers = new Map<Function, string>([
   [FleetJobOutcomeSubscriber, 'system.notification.fleet'],
   [FleetFlowStoppedSubscriber, 'system.notification.fleet'],
   [FleetMissionNoticeSubscriber, 'system.notification.fleet'],
+  // operator-actions US-010: the notification of a settled operator action.
+  [OperatorActionSubscriber, 'system.notification.fleet'],
   [ThreadIngestHook, 'system.thread.ingest'],
   [AssistantActionOutcomeSubscriber, 'system.thread.ingest'],
   [FanOutPublisher, 'system.outbox.dispatch'],
@@ -175,7 +178,7 @@ describe('@SystemWriter', () => {
   it('AC-4: reads the complete class-to-key declaration map', () => {
     const actual = new Map([...writers].map(([writer]) => [writer.name, reflector.get<string>(SYSTEM_WRITER_METADATA, writer)]));
     const expected = new Map([...writers].map(([writer, key]) => [writer.name, key]));
-    expect(writers).toHaveLength(64);
+    expect(writers).toHaveLength(65);
     expect(actual).toEqual(expected);
   });
 

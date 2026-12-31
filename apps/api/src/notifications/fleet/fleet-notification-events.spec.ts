@@ -2,6 +2,7 @@ import { parseCiTargetAddedPayload } from './fleet-notification-events';
 import {
   budgetIncidentId, budgetScopeLabel, buildJobOutcomePayload, jobOutcomeOf,
   parseBudgetIncidentPayload, parseFlowQuestionsPayload, parseFlowStoppedPayload, parseHealthAlertPayload, parseJobOutcomePayload,
+  parseOperatorActionPayload,
 } from './fleet-notification-events';
 
 describe('jobOutcomeOf (S4a §2.4)', () => {
@@ -179,5 +180,45 @@ describe('parseCiTargetAddedPayload', () => {
   it('refuses what is not an object', () => {
     expect(parseCiTargetAddedPayload(null)).toBeNull();
     expect(parseCiTargetAddedPayload('t1')).toBeNull();
+  });
+});
+
+describe('parseOperatorActionPayload (US-010)', () => {
+  const stop = {
+    actionId: 'act-1', kind: 'stop_job', outcome: 'stopped', subjectId: 'job-1', subjectName: 'add-feature',
+    projectId: 'p1', repo: 'acme/app', requestedById: 'u1', requestedByType: 'USER',
+  };
+  const restart = {
+    actionId: 'act-2', kind: 'restart_runner', outcome: 'not_restarted', subjectId: 'runner-1', subjectName: 'box-1',
+    projectId: null, repo: null, requestedById: null, requestedByType: null,
+  };
+
+  it('reads a stop and a restart with the outcomes people hear about', () => {
+    expect(parseOperatorActionPayload(stop)).toEqual(stop);
+    for (const outcome of ['stopped', 'not_stopped'] as const) {
+      expect(parseOperatorActionPayload({ ...stop, outcome })).toEqual({ ...stop, outcome });
+    }
+    expect(parseOperatorActionPayload(restart)).toEqual(restart);
+  });
+
+  it('AC-8: answers null for an unknown outcome', () => {
+    expect(parseOperatorActionPayload({ ...stop, outcome: 'ended' })).toBeNull();
+    expect(parseOperatorActionPayload({ ...stop, outcome: 'pending' })).toBeNull();
+    expect(parseOperatorActionPayload({ ...restart, outcome: 'restarted' })).toBeNull();
+    expect(parseOperatorActionPayload({ ...stop, outcome: 'exploded' })).toBeNull();
+  });
+
+  it('AC-8: answers null for a job without a projectId', () => {
+    expect(parseOperatorActionPayload({ ...stop, projectId: null })).toBeNull();
+    expect(parseOperatorActionPayload({ ...stop, projectId: '' })).toBeNull();
+  });
+
+  it('refuses what is not a payload of the event', () => {
+    expect(parseOperatorActionPayload(null)).toBeNull();
+    expect(parseOperatorActionPayload('act-1')).toBeNull();
+    expect(parseOperatorActionPayload({ ...stop, kind: 'other_job' })).toBeNull();
+    expect(parseOperatorActionPayload({ ...stop, actionId: '' })).toBeNull();
+    expect(parseOperatorActionPayload({ ...stop, subjectId: '' })).toBeNull();
+    expect(parseOperatorActionPayload({ ...stop, requestedByType: 'RUNNER' })).toBeNull();
   });
 });
