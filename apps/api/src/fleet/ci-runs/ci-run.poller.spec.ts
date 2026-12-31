@@ -15,7 +15,7 @@ function deferred<T>() {
 }
 
 describe('CiRunPoller', () => {
-  let repo: { listWatchedRepos: ReturnType<typeof vi.fn> };
+  let repo: { listWatchedRepos: ReturnType<typeof vi.fn>; pruneCleared: ReturnType<typeof vi.fn> };
   let config: PollerConfig;
   let poller: CiRunPoller;
 
@@ -29,7 +29,10 @@ describe('CiRunPoller', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    repo = { listWatchedRepos: vi.fn(async (): Promise<WatchedCiRepo[]> => []) };
+    repo = {
+      listWatchedRepos: vi.fn(async (): Promise<WatchedCiRepo[]> => []),
+      pruneCleared: vi.fn(async () => 0),
+    };
     config = { sweepEnabled: true, ciPollSec: 7 };
     poller = build();
   });
