@@ -243,6 +243,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.operator.read': 'global',
   // operator-findings US-005: switching one check on or off.
   'fleet.operator.check.update': 'global',
+  // operator-actions US-011: switching one action on or off.
+  'fleet.operator.action.update': 'global',
   // operator-findings US-008: nightly removal of closed findings.
   'system.operator.retention': 'any',
   // account-2fa US-007: the instance-wide security setting's read and write.
@@ -1248,6 +1250,13 @@ describe('operator keys', () => {
     });
     expect(findCatalogEntry('fleet.operator.check.update')).toMatchObject({
       key: 'fleet.operator.check.update', access: 'role', scope: 'global', risk: 'medium',
+      approval: { approvable: true, floor: 'none', default: 'none' },
+    });
+  });
+
+  it('US-011: the action switch is its own global, medium-risk approvable write', () => {
+    expect(findCatalogEntry('fleet.operator.action.update')).toMatchObject({
+      key: 'fleet.operator.action.update', access: 'role', scope: 'global', risk: 'medium',
       approval: { approvable: true, floor: 'none', default: 'none' },
     });
   });

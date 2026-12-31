@@ -287,6 +287,9 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // nobody is asked unless an approval policy says so, and the gate never asks a person about their
   // own write.
   'fleet.operator.check.update': 'global',
+  // operator-actions US-011: switching one action on or off. Its own global key, a medium-risk write
+  // like the check's, so a grant or policy for the checks never reaches the actions.
+  'fleet.operator.action.update': 'global',
   // operator-findings US-008: nightly removal of closed findings, actor id `operator`.
   'system.operator.retention': 'any',
   // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,

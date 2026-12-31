@@ -8,6 +8,11 @@ export const OPERATOR_ACTION_REPOSITORY = Symbol('OPERATOR_ACTION_REPOSITORY');
 export const OPERATOR_ACTION_KINDS = ['stop_job', 'restart_runner'] as const;
 export type OperatorActionKind = (typeof OPERATOR_ACTION_KINDS)[number];
 
+/** US-011: whether the text names one of the operator's actions. */
+export function isOperatorActionKind(id: string): id is OperatorActionKind {
+  return (OPERATOR_ACTION_KINDS as readonly string[]).includes(id);
+}
+
 /**
  * US-003: how an action ended. `not_stopped` and `not_restarted` are the failures, and `pending` is the
  * only outcome without a `finishedAt`.

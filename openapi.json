@@ -23632,7 +23632,7 @@
             "bearer": []
           }
         ],
-        "summary": "The operator's checks and the projects that have findings (fleet.operator.read, global)",
+        "summary": "The operator's checks, its actions and the projects that have findings (fleet.operator.read, global)",
         "tags": [
           "fleet"
         ]
@@ -23718,6 +23718,69 @@
         ]
       }
     },
+    "/api/fleet/operator/actions": {
+      "get": {
+        "operationId": "FleetOperatorController_actions",
+        "parameters": [
+          {
+            "name": "current",
+            "required": false,
+            "in": "query",
+            "description": "Page number (1-based)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "description": "Page size",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "description": "Only the actions of this project; a runner's action has no project and is left out",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorActionPageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.operator.read is missing globally"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A page of actions, the newest first (fleet.operator.read, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/operator/checks/{id}": {
       "patch": {
         "operationId": "FleetOperatorController_setEnabled",
@@ -23786,6 +23849,79 @@
           }
         ],
         "summary": "Switch one check on or off (fleet.operator.check.update, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/operator/actions/{id}": {
+      "patch": {
+        "operationId": "FleetOperatorController_setActionEnabled",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOperatorActionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorActionSwitchDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "enabled is missing or not a boolean"
+          },
+          "403": {
+            "description": "fleet.operator.action.update is missing globally"
+          },
+          "404": {
+            "description": "No action has this id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Switch one action on or off (fleet.operator.action.update, global)",
         "tags": [
           "fleet"
         ]
@@ -42745,6 +42881,27 @@
           "openFindings"
         ]
       },
+      "OperatorActionSwitchDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "enum": [
+              "stop_job",
+              "restart_runner"
+            ],
+            "type": "string",
+            "description": "The action, which is the switch id"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "A switch without a row is on"
+          }
+        },
+        "required": [
+          "id",
+          "enabled"
+        ]
+      },
       "OperatorProjectDto": {
         "type": "object",
         "properties": {
@@ -42775,6 +42932,13 @@
               "$ref": "#/components/schemas/OperatorCheckDto"
             }
           },
+          "actions": {
+            "description": "Each action's switch, in the order of `OPERATOR_ACTION_KINDS`",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorActionSwitchDto"
+            }
+          },
           "projects": {
             "description": "Each project that has a stored finding, by slug",
             "type": "array",
@@ -42786,6 +42950,7 @@
         "required": [
           "generatedAt",
           "checks",
+          "actions",
           "projects"
         ]
       },
@@ -42890,12 +43055,126 @@
           "hasPrev"
         ]
       },
+      "OperatorActionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "stop_job",
+              "restart_runner"
+            ],
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "pending",
+              "stopped",
+              "ended",
+              "not_stopped",
+              "restarted",
+              "not_restarted"
+            ],
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string"
+          },
+          "subjectName": {
+            "type": "string"
+          },
+          "projectSlug": {
+            "type": "string",
+            "nullable": true,
+            "description": "The slug of the action's project of today; null for a restart"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "silentSec": {
+            "type": "number",
+            "nullable": true,
+            "description": "How long the job had been silent when the stop started; null for a restart"
+          },
+          "ignoredCancels": {
+            "type": "number",
+            "nullable": true,
+            "description": "How many cancels the runner had ignored when the restart started; null for a stop"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "outcome",
+          "subjectId",
+          "subjectName",
+          "projectSlug",
+          "startedAt",
+          "finishedAt",
+          "silentSec",
+          "ignoredCancels"
+        ]
+      },
+      "OperatorActionPageDto": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorActionDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "current": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrev": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "records",
+          "total",
+          "current",
+          "size",
+          "hasNext",
+          "hasPrev"
+        ]
+      },
       "UpdateOperatorCheckDto": {
         "type": "object",
         "properties": {
           "enabled": {
             "type": "boolean",
             "description": "Whether the operator runs this check"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "UpdateOperatorActionDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the operator runs this action"
           }
         },
         "required": [
