@@ -573,6 +573,14 @@ function operatorActionPayload(
       projectId: null, repo: null, requestedById: null, requestedByType: null,
     };
   }
+  if (action.kind === RERUN_CI) {
+    const evidence = action.evidence as Partial<RerunCiEvidence>;
+    if (typeof evidence.repo !== 'string') throw new Error(`action ${action.id} holds no rerun CI evidence`);
+    return {
+      actionId: action.id, kind: action.kind, outcome, subjectId: action.subjectId, subjectName: action.subjectName,
+      projectId: action.projectId, repo: evidence.repo, requestedById: null, requestedByType: null,
+    };
+  }
   const evidence = action.evidence as Partial<StopJobEvidence>;
   if (typeof evidence.repo !== 'string' || typeof evidence.requestedById !== 'string') {
     throw new Error(`action ${action.id} holds no stop evidence`);
