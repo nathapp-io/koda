@@ -436,6 +436,20 @@ The runner reports what this machine can really do, bounded by what the server a
 providers each, 64 credentials, and 64 KiB for the whole report. Anything that does not fit is dropped and named in
 `journalctl` as a capability-probe warning, because a report the server rejects leaves the runner unplaceable.
 
+### Let koda restart the runner
+
+koda can restart a runner that is connected but ignores a cancel, see [Operator](../guides/operator.md#restart-a-runner).
+The runner then exits with code 75 and its service starts it again. Upgrade the **API first**, then the runner.
+
+- **macOS:** nothing more to do when `install-service` wrote the service.
+- **Linux:** a unit that an older version wrote lacks the line that allows this. Run `uninstall-service`, then
+  [`install-service`](#install-the-service) with the same options as before: it does not replace a service that exists.
+  Running nax jobs go on. Check: `systemctl cat koda-runner | grep KODA_RUNNER_SUPERVISOR` shows `systemd`.
+- **A service you wrote yourself:** set `KODA_RUNNER_SUPERVISOR` to `systemd` or `launchd` in its environment, and only
+  when it starts the runner again after exit code 75.
+
+A runner without the variable works as before and is never asked to restart.
+
 ### Upgrading an older runner: private files
 
 Upgrade while no job runs: a fix job that an older runner prepared fails its fix step with
