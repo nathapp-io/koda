@@ -175,15 +175,17 @@ const RERUN_SETTLE_MS = 5 * 60_000;
  * US-009: what the stored run makes of a pending rerun, the spec's rows applied in their order; null leaves
  * the action pending for a later run. A second attempt that finished decides first, so a rerun that passed or
  * failed is that answer whatever the poller did with the row afterwards; only then does the row no longer
- * being followed supersede it.
+ * being followed supersede it. A missing conclusion is not `cancelled`, so it counts as the second attempt
+ * having failed.
  */
 export function rerunOutcomeOf(row: CiRerunOutcomeRow | null, startedAt: Date): CiRerunOutcome | null {
   if (row !== null && row.attempt > 1 && row.status === 'completed' && row.conclusion === 'success') return 'passed';
-  if (row !== null && row.attempt > 1 && row.status === 'completed'
-    && row.conclusion !== null && row.conclusion !== 'cancelled') return 'failed_again';
+  if (row !== null && row.attempt > 1 && row.status === 'completed' && row.conclusion !== 'cancelled') {
+    return 'failed_again';
+  }
   // Nothing of the run is followed any more: it is gone, it was cleared, or its repository opted out.
   if (row === null || row.clearedAt !== null || !row.ciRerun || row.projectDeleted) return 'superseded';
-  // A second attempt that ran out of time again.
+  // A second attempt that ran out of time again, or that a person stopped while the row was still followed.
   if (row.attempt > 1 && row.status === 'completed') return 'failed_again';
   // Still at the first attempt, and the repository was looked at five minutes on: the rerun never ran.
   if (row.attempt === 1 && row.ciCheckedAt !== null

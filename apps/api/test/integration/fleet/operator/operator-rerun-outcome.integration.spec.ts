@@ -226,6 +226,16 @@ describeDb('operator rerun outcome (PG)', () => {
     expect(forge.requests).toEqual([]);
   });
 
+  it('F1: becomes failed_again for a cleared row at attempt 2, completed with no conclusion at all', async () => {
+    const { action } = await pendingOverRow({
+      attempt: 2, status: 'completed', conclusion: null, clearedAt: at(6),
+    });
+
+    await ticker.run(TICK());
+
+    expect(await settled(action.id)).toMatchObject({ outcome: 'failed_again', finishedAt: TICK() });
+  });
+
   it('AC-3: becomes failed_again for an open row at attempt 2, completed with cancelled', async () => {
     const { action } = await pendingOverRow({
       attempt: 2, status: 'completed', conclusion: 'cancelled', clearedAt: null,

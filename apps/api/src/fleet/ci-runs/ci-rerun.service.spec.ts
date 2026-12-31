@@ -290,6 +290,14 @@ describe('CiRerunService', () => {
     await expect(service.outcome('row-1', STARTED)).resolves.toBe('failed_again');
   });
 
+  it('F1: outcome answers failed_again for a cleared row at attempt 2, completed with no conclusion at all', async () => {
+    repo.findOutcomeRow.mockResolvedValueOnce(
+      outcomeRow({ attempt: 2, conclusion: null, clearedAt: new Date('2027-03-02T12:06:00.000Z') }),
+    );
+
+    await expect(service.outcome('row-1', STARTED)).resolves.toBe('failed_again');
+  });
+
   it('AC-3: outcome answers failed_again for an open row at attempt 2, completed with cancelled', async () => {
     repo.findOutcomeRow.mockResolvedValueOnce(outcomeRow({ attempt: 2, conclusion: 'cancelled' }));
 
