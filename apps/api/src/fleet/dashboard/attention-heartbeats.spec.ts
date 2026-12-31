@@ -45,6 +45,7 @@ const attentionInput = (scope: AttentionInput['scope'], heartbeats: HeartbeatRec
   secretStores: { health: [], bindings: [] },
   ciFailures: [],
   heartbeats,
+  ignoredCancels: new Map(),
 });
 
 describe('heartbeatItems (US-004)', () => {

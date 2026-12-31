@@ -32,6 +32,7 @@ export function testFleetConfig(overrides: Partial<IFleetConfig> = {}): IFleetCo
     jobStartSec: 300,
     jobQueuedWarnSec: 60,
     jobLongSec: 3600,
+    runnerCancelSec: 600,
     prRefreshMs: 600_000,
     credentialExpiryWarnDays: 7,
     threadsEnabled: false,

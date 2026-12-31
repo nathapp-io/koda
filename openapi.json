@@ -35329,6 +35329,7 @@
           "type": {
             "enum": [
               "offline",
+              "unresponsive",
               "credential",
               "interaction",
               "stale_nax",
@@ -35340,6 +35341,10 @@
           "jobsHeld": {
             "type": "number",
             "description": "offline: runner-held jobs of every project"
+          },
+          "ignoredCancels": {
+            "type": "number",
+            "description": "unresponsive: how many cancels the runner has not answered (global admin scope only)"
           },
           "providerId": {
             "type": "string",

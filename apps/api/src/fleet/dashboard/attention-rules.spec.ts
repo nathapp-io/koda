@@ -29,6 +29,7 @@ const input = (scope: AttentionInput['scope']): AttentionInput => ({
   },
   ciFailures: [],
   heartbeats: [],
+  ignoredCancels: new Map(),
 });
 
 describe('buildAttention (S2b (c) §2)', () => {
@@ -63,6 +64,33 @@ describe('buildAttention (S2b (c) §2)', () => {
     expect(items[0].conditions).toEqual([{ type: 'offline', jobsHeld: 1 }, { type: 'configuration' }]);
     const json = JSON.stringify(items);
     for (const leak of ['secret-feature', 'j9', 'ops', 'deepseek', '0.82.0', '0.83.3', 'bao', 'secret_store']) expect(json).not.toContain(leak);
+  });
+});
+
+describe('unresponsive in project scope (US-002)', () => {
+  const ignored = new Map([['r3', { count: 2, oldest: secAgo(1200) }]]);
+  const projectItems = () => buildAttention(
+    { ...input({ kind: 'project', projectId: 'p1' }), ignoredCancels: ignored },
+    DASH_NOW, DASH_THRESHOLDS,
+  );
+
+  it('AC-7: carries neither the type unresponsive nor ignoredCancels in any item', () => {
+    const items = projectItems();
+    const runner = items.find((i) => i.key === 'runner_unhealthy:r3');
+    expect(runner?.conditions).toEqual([{ type: 'configuration' }]);
+    const json = JSON.stringify(items);
+    expect(json).not.toContain('unresponsive');
+    expect(json).not.toContain('ignoredCancels');
+  });
+
+  it('AC-10: since is null for the online ignored-cancel runner and kept for the offline runner', () => {
+    const items = projectItems();
+    const online = items.find((i) => i.key === 'runner_unhealthy:r3');
+    const offline = items.find((i) => i.key === 'runner_unhealthy:r2');
+    expect(online?.conditions).toEqual([{ type: 'configuration' }]);
+    expect(online?.since).toBeNull();
+    expect(offline?.conditions).toEqual([{ type: 'offline', jobsHeld: 1 }, { type: 'configuration' }]);
+    expect(offline?.since).toBe(secAgo(500).toISOString());
   });
 });
 

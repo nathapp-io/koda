@@ -27,6 +27,7 @@ function fakeRepo(over: Partial<IDashboardRepository> = {}): Mocked<IDashboardRe
     findRecentJobs: vi.fn().mockResolvedValue([]),
     countActiveByState: vi.fn().mockResolvedValue(new Map([['RUNNING', 1]])),
     pendingSummaryByJob: vi.fn().mockResolvedValue([]),
+    findIgnoredCancels: vi.fn().mockResolvedValue([]),
     ...over,
   } as Mocked<IDashboardRepository>;
 }
@@ -383,6 +384,31 @@ describe('FleetDashboardService.attentionCheck (US-001)', () => {
     const repo = fakeRepo({ findRunners: vi.fn().mockRejectedValue(boom) });
 
     await expect(serviceFor(repo).attentionCheck(DASH_NOW)).rejects.toBe(boom);
+  });
+});
+
+describe('FleetDashboardService ignored cancels (US-002)', () => {
+  it('AC-8: attentionCheck reads ignored cancels runnerCancelSec before now and reports the runner', async () => {
+    const older = secAgo(1200);
+    const newer = secAgo(700);
+    const repo = fakeRepo({
+      findActiveJobs: vi.fn().mockResolvedValue([]),
+      findIgnoredCancels: vi.fn().mockResolvedValue([
+        { jobId: 'j1', runnerId: 'r1', cancelRequestedAt: older },
+        { jobId: 'j2', runnerId: 'r1', cancelRequestedAt: newer },
+      ]),
+    });
+    const service = new FleetDashboardService(
+      repo, budgets, testFleetConfig({ runnerCancelSec: 300 }), credentials, variables, stores, ciFailures, heartbeats,
+    );
+
+    const check = await service.attentionCheck(DASH_NOW);
+
+    expect(repo.findIgnoredCancels).toHaveBeenCalledExactlyOnceWith(new Date(DASH_NOW.getTime() - 300_000));
+    expect(check.items).toContainEqual(expect.objectContaining({
+      key: 'runner_unhealthy:r1', severity: 'error', since: older.toISOString(),
+      conditions: [{ type: 'unresponsive', ignoredCancels: 2 }],
+    }));
   });
 });
 

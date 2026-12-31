@@ -270,6 +270,18 @@ describe('fleet config', () => {
     expect(() => validate({ ...BASE, [key]: value })).toThrow();
   });
 
+  it('US-002 AC-9: defaults the runner cancel threshold to 600 and reads FLEET_RUNNER_CANCEL_SEC', () => {
+    delete process.env.FLEET_RUNNER_CANCEL_SEC;
+    expect(fleetConfig().runnerCancelSec).toBe(600);
+    process.env.FLEET_RUNNER_CANCEL_SEC = '300';
+    expect(fleetConfig().runnerCancelSec).toBe(300);
+    delete process.env.FLEET_RUNNER_CANCEL_SEC;
+  });
+
+  it('US-002 AC-9: refuses boot on FLEET_RUNNER_CANCEL_SEC=abc', () => {
+    expect(() => validate({ ...BASE, FLEET_RUNNER_CANCEL_SEC: 'abc' })).toThrow();
+  });
+
   it('defaults the fleet PR refresh to 10 minutes and reads an override (C9 D456)', () => {
     delete process.env.FLEET_PR_REFRESH_MS;
     expect(fleetConfig().prRefreshMs).toBe(600_000);

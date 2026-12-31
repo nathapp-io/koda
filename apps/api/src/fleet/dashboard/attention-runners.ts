@@ -1,7 +1,7 @@
 import type { InteractionCheck, RunnerCapabilities } from '../common/protocol';
 import { isRunnerOnline } from '../common/runner-online';
 import { isExpiring } from './credential-board';
-import { AttentionItem, AttentionThresholds, DashboardRunnerRow, RunnerCondition, Severity } from './dashboard.types';
+import { AttentionItem, AttentionThresholds, DashboardRunnerRow, IgnoredCancelSummary, RunnerCondition, Severity } from './dashboard.types';
 import { compareCore, CoreVersion, formatCore, parseCoreVersion } from './nax-version';
 
 /** D414: the newest core version among enabled, online runners with readable, parsable versions. */
@@ -70,6 +70,7 @@ export function runnerUnhealthyItems(
   fixableBlocked: ReadonlySet<string>,
   now: Date,
   t: AttentionThresholds,
+  ignoredCancels: IgnoredCancelSummary,
 ): AttentionItem[] {
   const latest = latestOnlineCore(runners, now, t.runnerOfflineSec);
   return runners.flatMap((r): AttentionItem[] => {
@@ -79,20 +80,27 @@ export function runnerUnhealthyItems(
     // reports those jobs (job_silent skips offline runners), so it keeps its offline condition only.
     if (!r.enabled && (online || jobsHeld === 0)) return [];
     const offline: RunnerCondition[] = online ? [] : [{ type: 'offline', jobsHeld }];
+    // US-002: only an enabled, online runner can ignore a cancel — an offline one is reported as offline instead.
+    const ignored = r.enabled && online ? ignoredCancels.get(r.id) : undefined;
+    const unresponsive: RunnerCondition[] = ignored && ignored.count > 0
+      ? [{ type: 'unresponsive', ignoredCancels: ignored.count }]
+      : [];
     const caps = r.enabled ? r.capabilities : null;
     const credentials = caps ? credentialConditions(caps, now, t.credentialExpiryWarnDays) : [];
     const interaction = caps ? interactionConditions(caps) : [];
     const stale = caps ? staleCondition(caps, latest) : null;
-    const conditions = [...offline, ...credentials, ...interaction, ...(stale ? [stale] : [])];
+    const conditions = [...offline, ...unresponsive, ...credentials, ...interaction, ...(stale ? [stale] : [])];
     if (conditions.length === 0) return [];
     // A runner-fixable condition is an error once it keeps a queued job unplaced (spec §2.4; #207 adds interaction).
     // `expiring` blocks no placement, so it never makes the item an error (S3 §4.4).
     const fixable = credentials.filter((c) => c.why !== 'expiring').length + interaction.length > 0;
-    const error = (!online && jobsHeld > 0) || (fixable && fixableBlocked.has(r.id));
+    // US-002: an ignored cancel is always an error, and the oldest of them dates the item.
+    const error = unresponsive.length > 0 || (!online && jobsHeld > 0) || (fixable && fixableBlocked.has(r.id));
     const severity: Severity = error ? 'error' : 'warning';
+    const since = online ? (ignored && ignored.count > 0 ? ignored.oldest.toISOString() : null) : r.lastSeenAt.toISOString();
     return [{
       key: `runner_unhealthy:${r.id}`, kind: 'runner_unhealthy', severity, subjectType: 'runner', subjectId: r.id, subjectName: r.name,
-      projectSlug: null, since: online ? null : r.lastSeenAt.toISOString(), conditions,
+      projectSlug: null, since, conditions,
     }];
   });
 }

@@ -24,6 +24,8 @@ export interface AttentionThresholds {
   jobQueuedWarnSec: number;
   /** US-001: how long an AGENT, PLAN, REVIEW or FIX job runs before `job_long` reports it. */
   jobLongSec: number;
+  /** US-002: how long a cancel may sit unanswered on a held job before the runner is `unresponsive`. */
+  runnerCancelSec: number;
   /** S3 §4.4 (D473): OAuth expiry window (days) for the `expiring` credential condition. */
   credentialExpiryWarnDays: number;
 }
@@ -143,6 +145,16 @@ export interface PendingSummary {
   oldestRequestedAt: Date;
 }
 
+/** US-002: a held job whose cancel the runner has not answered by the cutoff, oldest request first. */
+export interface IgnoredCancel {
+  jobId: string;
+  runnerId: string;
+  cancelRequestedAt: Date;
+}
+
+/** US-002: what the runner-health rule reads per runner id: how many cancels it ignored and the oldest one. */
+export type IgnoredCancelSummary = ReadonlyMap<string, { count: number; oldest: Date }>;
+
 export const ATTENTION_KINDS = [
   'job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed',
   'heartbeat_late', 'job_long',
@@ -154,7 +166,7 @@ export const SECRET_STORE_STATES = ['locked', 'unreachable'] as const;
 export type SecretStoreState = (typeof SECRET_STORE_STATES)[number];
 export const SEVERITIES = ['error', 'warning'] as const;
 export type Severity = (typeof SEVERITIES)[number];
-export const CONDITION_TYPES = ['offline', 'credential', 'interaction', 'stale_nax', 'configuration'] as const;
+export const CONDITION_TYPES = ['offline', 'unresponsive', 'credential', 'interaction', 'stale_nax', 'configuration'] as const;
 export type ConditionType = (typeof CONDITION_TYPES)[number];
 export const CREDENTIAL_WHY = ['missing', 'unavailable', 'expired', 'expiring'] as const;
 export type CredentialWhy = (typeof CREDENTIAL_WHY)[number];
@@ -174,6 +186,8 @@ export interface AttentionReason {
 export interface RunnerCondition {
   type: ConditionType;
   jobsHeld?: number;
+  /** US-002: unresponsive — how many cancels the runner has not answered. */
+  ignoredCancels?: number;
   providerId?: string;
   why?: CredentialWhy;
   version?: string;

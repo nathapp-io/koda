@@ -7,7 +7,8 @@ import { runnerUnhealthyItems } from './attention-runners';
 import { SecretStoreAttentionInput, secretStoreItems } from './attention-secret-stores';
 import { DryRunInput, jobUnplaceableItems } from './attention-unplaceable';
 import {
-  AttentionItem, AttentionThresholds, DashboardJobRow, DashboardRunnerRow, DashboardScope, PendingSummary, RunnerCondition, Severity,
+  AttentionItem, AttentionThresholds, DashboardJobRow, DashboardRunnerRow, DashboardScope, IgnoredCancelSummary, PendingSummary,
+  RunnerCondition, Severity,
 } from './dashboard.types';
 
 export interface AttentionInput {
@@ -27,6 +28,8 @@ export interface AttentionInput {
   ciFailures: readonly CiFailedTarget[];
   /** US-004: the heartbeats, empty for a project — a heartbeat belongs to no project. */
   heartbeats: readonly HeartbeatRecord[];
+  /** US-002: cancels that a runner has not answered, counted per runner id. */
+  ignoredCancels: IgnoredCancelSummary;
 }
 
 const RANK: Record<Severity, number> = { error: 0, warning: 1 };
@@ -52,7 +55,10 @@ export function forProjectScope(item: AttentionItem): AttentionItem {
   const offline = item.conditions.filter((c) => c.type === 'offline');
   const configuration: RunnerCondition[] = item.conditions.some((c) => c.type !== 'offline') ? [{ type: 'configuration' }] : [];
   const severity: Severity = offline.some((c) => (c.jobsHeld ?? 0) > 0) ? 'error' : 'warning';
-  return { ...item, severity, conditions: [...offline, ...configuration] };
+  // US-002: the time of an ignored cancel can belong to a job of another project, so only an offline item
+  // keeps its `since`; every other item's `since` describes a condition the project does not see.
+  const since = offline.length > 0 ? item.since : null;
+  return { ...item, severity, since, conditions: [...offline, ...configuration] };
 }
 
 export function buildAttention(input: AttentionInput, now: Date, t: AttentionThresholds): AttentionItem[] {
@@ -60,7 +66,7 @@ export function buildAttention(input: AttentionInput, now: Date, t: AttentionThr
   const dry = jobUnplaceableItems({ ...input.dryRun, runners: input.runners }, now, t);
   const projectId = input.scope.kind === 'project' ? input.scope.projectId : null;
   const unplaceable = dry.items.filter((s) => projectId === null || s.projectId === projectId).map((s) => s.item);
-  const runnerItems = runnerUnhealthyItems(input.runners, input.heldByRunner, dry.fixableBlockedRunnerIds, now, t);
+  const runnerItems = runnerUnhealthyItems(input.runners, input.heldByRunner, dry.fixableBlockedRunnerIds, now, t, input.ignoredCancels);
   return sortAttention([
     ...jobSilentItems(input.activeJobs, runnersById, now, t),
     ...jobLongItems(input.activeJobs, runnersById, now, t),

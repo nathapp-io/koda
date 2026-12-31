@@ -3,8 +3,12 @@ import type { InteractionCheck } from '../common/protocol';
 import { latestOnlineCore, runnerUnhealthyItems } from './attention-runners';
 import type { DashboardRunnerRow } from './dashboard.types';
 
-const run = (runners: DashboardRunnerRow[], held = new Map<string, number>(), blocked = new Set<string>()) =>
-  runnerUnhealthyItems(runners, held, blocked, DASH_NOW, DASH_THRESHOLDS);
+const run = (
+  runners: DashboardRunnerRow[],
+  held = new Map<string, number>(),
+  blocked = new Set<string>(),
+  ignored = new Map<string, { count: number; oldest: Date }>(),
+) => runnerUnhealthyItems(runners, held, blocked, DASH_NOW, DASH_THRESHOLDS, ignored);
 const nax = (version: string) => dashCaps({ nax: { version, protocols: ['native'] } });
 
 describe('runner_unhealthy (S2b (c) §2.4)', () => {
@@ -114,8 +118,42 @@ describe('runner_unhealthy (S2b (c) §2.4)', () => {
     const in10 = new Date(DASH_NOW.getTime() + 10 * 86_400_000).toISOString();
     const caps = dashCaps({ credentials: [{ providerId: 'deepseek', available: true, stored: { kind: 'oauth', expires: in10, expired: false }, ambient: false }] });
     expect(run([dashRunner({ capabilities: caps })])).toEqual([]);
-    expect(runnerUnhealthyItems([dashRunner({ capabilities: caps })], new Map(), new Set(), DASH_NOW, { ...DASH_THRESHOLDS, credentialExpiryWarnDays: 14 }))
+    expect(runnerUnhealthyItems([dashRunner({ capabilities: caps })], new Map(), new Set(), DASH_NOW, { ...DASH_THRESHOLDS, credentialExpiryWarnDays: 14 }, new Map()))
       .toHaveLength(1);
+  });
+
+  describe('US-002: unresponsive (a runner that ignores a cancel)', () => {
+    const ignoredBy = (count: number, oldest: Date) => new Map([['r1', { count, oldest }]]);
+
+    it('AC-3: answers one error item whose only condition is unresponsive, since the oldest cancel', () => {
+      const older = secAgo(1200);
+      expect(run([dashRunner()], new Map(), new Set(), ignoredBy(2, older))).toEqual([{
+        key: 'runner_unhealthy:r1', kind: 'runner_unhealthy', severity: 'error', subjectType: 'runner', subjectId: 'r1',
+        subjectName: 'wk-mac', projectSlug: null, since: older.toISOString(),
+        conditions: [{ type: 'unresponsive', ignoredCancels: 2 }],
+      }]);
+    });
+
+    it('AC-4: puts unresponsive before a credential condition of the same runner', () => {
+      const caps = dashCaps({
+        profiles: { fast: { protocol: 'native', providers: ['anthropic'], sandbox: false } },
+        credentials: [],
+      });
+      const items = run([dashRunner({ capabilities: caps })], new Map(), new Set(), ignoredBy(1, secAgo(900)));
+      expect(items[0].conditions).toEqual([
+        { type: 'unresponsive', ignoredCancels: 1 },
+        { type: 'credential', providerId: 'anthropic', why: 'missing' },
+      ]);
+    });
+
+    it('AC-5: answers no unresponsive condition for a runner that is offline', () => {
+      const items = run([dashRunner({ lastSeenAt: secAgo(91) })], new Map(), new Set(), ignoredBy(1, secAgo(900)));
+      expect(items[0].conditions).toEqual([{ type: 'offline', jobsHeld: 0 }]);
+    });
+
+    it('AC-6: answers nothing for a disabled online runner with an ignored cancel', () => {
+      expect(run([dashRunner({ enabled: false })], new Map(), new Set(), ignoredBy(2, secAgo(1200)))).toEqual([]);
+    });
   });
 
   describe('#207: interaction', () => {
