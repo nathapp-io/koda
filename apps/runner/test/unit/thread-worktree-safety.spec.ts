@@ -1,14 +1,20 @@
-import { beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { threadMetaPath } from '../../src/thread/thread-paths';
 import type { Git, GitOptions, GitResult } from '../../src/executor/git';
 import { createGit } from '../../src/executor/git';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stampProjectWorktreeUse, updateThreadWorktrees, writeThreadMeta } from '../../src/thread/thread-worktree';
 import { worktreeIsSafe } from '../../src/thread/thread-worktree-cleanup';
 import { git, isolateGit, makeOrigin } from '../helpers/git-fixture';
+import { makeTempDirs } from '../helpers/tmp';
 
 beforeAll(isolateGit);
+
+// Fixtures live in the OS temp dir, never under test/unit: a failed or interrupted run must not
+// leave git repositories inside the checkout for an auto-commit to sweep up.
+const tmp = makeTempDirs();
+afterAll(() => tmp.cleanup());
 
 function failingGit(failedCommand: string): Git {
   const real = createGit();
@@ -22,8 +28,7 @@ function failingGit(failedCommand: string): Git {
 }
 
 async function worktreeFixture() {
-  const root = join(import.meta.dir, `.worktree-safety-${crypto.randomUUID()}`);
-  await mkdir(root, { recursive: true });
+  const root = await tmp.make('worktree-safety');
   const origin = await makeOrigin(root, 'origin', { files: { 'README.md': 'base\n' } });
   const clone = join(root, 'clone');
   const dir = join(root, 'worktree');
@@ -32,7 +37,6 @@ async function worktreeFixture() {
   return { root, clone, dir };
 }
 
-const home = join(import.meta.dir, `.worktree-last-use-${crypto.randomUUID()}`);
 const threadId = 'thread-1';
 const original = { repoId: 'repo-1', repoDir: '/workspace/repo', dir: '/threads/thread-1/worktree', lastUsedAt: 123 };
 
@@ -94,6 +98,7 @@ describe('worktree safety predicate', () => {
 
 describe('PROJECT worktree last-use metadata', () => {
   test('AC-7: read-modify-write preserves each existing metadata field and timestamp', async () => {
+    const home = await tmp.make('worktree-last-use');
     try {
       await writeThreadMeta(home, threadId, { worktrees: [original] });
       await updateThreadWorktrees(home, threadId, (entries) => entries);
@@ -103,6 +108,7 @@ describe('PROJECT worktree last-use metadata', () => {
   });
 
   test('AC-8: completed-turn stamping updates every assigned repository and keeps unrelated entries', async () => {
+    const home = await tmp.make('worktree-last-use');
     try {
       await writeThreadMeta(home, threadId, { worktrees: [
         original,
