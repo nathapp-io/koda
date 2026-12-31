@@ -147,12 +147,22 @@ describe('runner_unhealthy (S2b (c) §2.4)', () => {
     });
 
     it('AC-5: answers no unresponsive condition for a runner that is offline', () => {
-      const items = run([dashRunner({ lastSeenAt: secAgo(91) })], new Map(), new Set(), ignoredBy(1, secAgo(900)));
+      const ignored = ignoredBy(1, secAgo(900));
+      // The same ignored cancel is unresponsive on an online runner: online is what decides, not the map.
+      expect(run([dashRunner()], new Map(), new Set(), ignored)).toEqual([expect.objectContaining({
+        severity: 'error', conditions: [{ type: 'unresponsive', ignoredCancels: 1 }],
+      })]);
+      const items = run([dashRunner({ lastSeenAt: secAgo(91) })], new Map(), new Set(), ignored);
       expect(items[0].conditions).toEqual([{ type: 'offline', jobsHeld: 0 }]);
     });
 
     it('AC-6: answers nothing for a disabled online runner with an ignored cancel', () => {
-      expect(run([dashRunner({ enabled: false })], new Map(), new Set(), ignoredBy(2, secAgo(1200)))).toEqual([]);
+      const ignored = ignoredBy(2, secAgo(1200));
+      // An enabled online runner with the same cancels is reported, so enabled is what leaves the disabled one out.
+      expect(run([dashRunner()], new Map(), new Set(), ignored)).toEqual([expect.objectContaining({
+        severity: 'error', conditions: [{ type: 'unresponsive', ignoredCancels: 2 }],
+      })]);
+      expect(run([dashRunner({ enabled: false })], new Map(), new Set(), ignored)).toEqual([]);
     });
   });
 
