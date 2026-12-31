@@ -235,7 +235,10 @@ describeIntegration('operator restart of an unresponsive runner (PG)', () => {
     expect(await restartRequestedAt(runner.id)).toBeNull();
 
     // Thirty-one days on, retention purges the action: the runner's watermark is the evidence that is left.
-    await retention.purge(new Date(settled.getTime() + 31 * 86_400_000));
+    // Its purge is a system write, so it runs under the actor `scheduledPurge` sets (the API's Prisma client
+    // refuses a context-less write); the retention unit of the processor is the operator's own.
+    await withTestActor({ type: 'SYSTEM', id: 'operator' }, () =>
+      retention.purge(new Date(settled.getTime() + 31 * 86_400_000)));
     expect(await restartActions(runner.id)).toHaveLength(0);
 
     const later = new Date(settled.getTime() + 60_000);
