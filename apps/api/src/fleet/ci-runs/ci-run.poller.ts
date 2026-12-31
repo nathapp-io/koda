@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { runAsSystemWriter } from '../../action-context/action-context';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { FLEET_CFG, type IFleetConfig } from '../../config/fleet.config';
@@ -10,6 +11,7 @@ import {
   classifyCiRun,
   type CiRunJob,
   type ICiRunRepository,
+  type NewCiRun,
   type WatchedCiRepo,
 } from './ci-run.domain';
 import { GithubCiRunsClient, type CiRunFacts } from './github-ci-runs.client';
@@ -43,6 +45,7 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
     @Inject(CI_RUN_REPOSITORY) private readonly repo: ICiRunRepository,
     private readonly github: GitHubAppClient,
     private readonly ciRuns: GithubCiRunsClient,
+    @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     @Inject(FLEET_CFG) private readonly config: PollerConfig,
   ) {}
 
@@ -87,29 +90,45 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** Steps 1, 2, 3 and 7 of the pass over one repository. */
+  /**
+   * Steps 1, 2, 3 and 7 of the pass over one repository. Every read happens before the first write, and the
+   * writes then commit together: a read that fails leaves the repository's rows and `ciCheckedAt` as they are.
+   */
   private async watchRepo(repo: WatchedCiRepo, now: Date): Promise<void> {
-    const { token } = await this.github.mintCiReadToken(repo.githubInstallationId, repo.name);
-    const pullRequests = await this.github.listOpenPullRequests(token, repo.owner, repo.name);
-    for (const pullRequest of pullRequests) {
-      if (!this.isOwnHead(repo, pullRequest)) continue;
-      await this.watchPullRequest(repo, pullRequest, token);
-    }
-    await this.repo.markChecked(repo.id, now);
+    const rows = await this.findNewRuns(repo);
+    await this.txManager.run(async () => {
+      for (const row of rows) await this.repo.insert(row);
+      await this.repo.markChecked(repo.id, now);
+    });
   }
 
-  /** Step 2 and 3 of one pull request: the runs of its head commit that ended badly and have no row yet. */
-  private async watchPullRequest(repo: WatchedCiRepo, pullRequest: OpenPullRequest, token: string): Promise<void> {
-    const runs = await this.ciRuns.listPullRequestRuns(token, repo.owner, repo.name, pullRequest.headSha);
-    const candidates = runs.filter((run) => this.isWatched(repo, run));
-    if (candidates.length === 0) return;
+  /**
+   * Steps 1, 2 and 3 of one repository as reads only: the rows of the runs that ended badly at their first
+   * attempt and have no row yet. Nothing is stored until every read of the repository has answered.
+   */
+  private async findNewRuns(repo: WatchedCiRepo): Promise<NewCiRun[]> {
+    const { token } = await this.github.mintCiReadToken(repo.githubInstallationId, repo.name);
+    const pullRequests = await this.github.listOpenPullRequests(token, repo.owner, repo.name);
 
-    const known = new Set(await this.repo.knownRunIds(repo.id, candidates.map((run) => run.runId)));
-    for (const run of candidates) {
+    const candidates: { pullRequest: OpenPullRequest; run: CiRunFacts }[] = [];
+    for (const pullRequest of pullRequests) {
+      if (!this.isOwnHead(repo, pullRequest)) continue;
+      const runs = await this.ciRuns.listPullRequestRuns(token, repo.owner, repo.name, pullRequest.headSha);
+      for (const run of runs) {
+        if (this.isWatched(repo, run)) candidates.push({ pullRequest, run });
+      }
+    }
+    if (candidates.length === 0) return [];
+
+    const known = new Set(await this.repo.knownRunIds(repo.id, candidates.map(({ run }) => run.runId)));
+    const rows: NewCiRun[] = [];
+    for (const { pullRequest, run } of candidates) {
       if (known.has(run.runId)) continue;
+      // Two pull requests can name the same head commit: its run is read and staged once.
+      known.add(run.runId);
       const jobs = await this.readJobs(repo, run, token);
       const { timedOutJobs, blockedBy } = classifyCiRun(jobs);
-      await this.repo.insert({
+      rows.push({
         repoId: repo.id,
         runId: run.runId,
         workflow: run.workflow,
@@ -124,6 +143,7 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
         conclusion: run.conclusion,
       });
     }
+    return rows;
   }
 
   /** A fork's pull request never counts: only a head that is the repository itself, compared without case. */

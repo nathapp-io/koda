@@ -156,7 +156,10 @@ describeDb('CiRunPoller (PG)', () => {
     const http = new FleetHttpClient(config);
     const github = new GitHubAppClient(config, { githubApiUrl: forge.url }, http, {} as never);
     const ciRuns = new GithubCiRunsClient(http, { githubApiUrl: forge.url });
-    poller = new CiRunPoller(repository, github, ciRuns, { sweepEnabled: false, ciPollSec: 300 });
+    // The repository is built on a plain test client, not the transaction-scoped `PrismaService`, so the
+    // transaction manager here only runs the callback (api-data-testing: `run` calls the callback at once).
+    const txManager = { run: <T>(fn: () => Promise<T>): Promise<T> => fn() } as never;
+    poller = new CiRunPoller(repository, github, ciRuns, txManager, { sweepEnabled: false, ciPollSec: 300 });
   }, 60_000);
 
   beforeEach(async () => {
@@ -320,6 +323,39 @@ describeDb('CiRunPoller (PG)', () => {
     expect(warnings.some((line) => line.includes('acme/alpha'))).toBe(true);
     expect(warnings.some((line) => line.includes('provider_error'))).toBe(true);
     expect(warnings.join(' ')).not.toContain(MINTED);
+  });
+
+  it('leaves a repository untouched when a later read of the same repository fails', async () => {
+    const repo = await watchedRepo();
+    publish(repo, {
+      prs: [
+        { number: 12, headSha: 'sha-12', headRepo: 'acme/web' },
+        { number: 13, headSha: 'sha-13', headRepo: 'acme/web' },
+      ],
+      runs: [
+        { id: '1001', headSha: 'sha-12', conclusion: 'cancelled', updatedAt: minutes(-5) },
+        { id: '1002', headSha: 'sha-13', conclusion: 'cancelled', updatedAt: minutes(-5) },
+      ],
+      jobs: {
+        1001: [{ id: '201', name: 'test', conclusion: 'cancelled', notes: [TIME_LIMIT_NOTE] }],
+        1002: [{ id: '202', name: 'test', conclusion: 'cancelled', notes: [TIME_LIMIT_NOTE] }],
+      },
+    });
+    // The second pull request's runs cannot be read: the first one's row must not be stored either.
+    const runsPath = `GET /repos/${repo.owner}/${repo.name}/actions/runs`;
+    const runs = forge.routes.get(runsPath);
+    if (runs === undefined) throw new Error('the runs route was not published');
+    forge.routes.set(runsPath, (request) => (
+      new URLSearchParams(request.query).get('head_sha') === 'sha-13'
+        ? { status: 500, body: { message: 'boom' } }
+        : runs(request)
+    ));
+
+    await poller.poll(T0);
+
+    const rows = await prisma.fleetCiRun.findMany({ where: { repoId: repo.id } });
+    expect(rows).toEqual([]);
+    expect((await prisma.fleetRepo.findUniqueOrThrow({ where: { id: repo.id } })).ciCheckedAt).toBeNull();
   });
 
   it('stamps ciCheckedAt when the repository has no open pull requests at all', async () => {

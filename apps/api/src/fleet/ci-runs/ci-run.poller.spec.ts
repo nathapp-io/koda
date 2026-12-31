@@ -23,6 +23,7 @@ describe('CiRunPoller', () => {
     repo as unknown as ICiRunRepository,
     {} as never,
     {} as never,
+    { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) } as never,
     { ...config, ...over },
   );
 
