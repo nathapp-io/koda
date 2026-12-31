@@ -3,7 +3,7 @@
   "feature": "operator-ci-rerun",
   "branchName": "feat/operator-ci-rerun",
   "createdAt": "2026-12-31T11:47:51.040Z",
-  "updatedAt": "2026-12-31T13:32:39.948Z",
+  "updatedAt": "2026-12-31T13:49:21.135Z",
   "userStories": [
     {
       "id": "US-001",
@@ -803,14 +803,20 @@
         "US-006",
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/fleet/operator/operator-actions.ts",
@@ -886,7 +892,8 @@
         },
         "costUsd": 0.000038073,
         "decidedAt": "2026-12-31T12:03:02.602Z"
-      }
+      },
+      "storyGitRef": "e2424fdfd9d22cac3d485cc4872ce2638d1bdac5"
     },
     {
       "id": "US-009",
