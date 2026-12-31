@@ -245,6 +245,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.operator.read': 'global',
   // operator-findings US-005: switching one check on or off.
   'fleet.operator.check.update': 'global',
+  // operator-ci-rerun US-004: the CI watch over the watched repositories.
+  'system.ci.watch': 'any',
   // operator-actions US-011: switching one action on or off.
   'fleet.operator.action.update': 'global',
   // operator-findings US-008: nightly removal of closed findings.

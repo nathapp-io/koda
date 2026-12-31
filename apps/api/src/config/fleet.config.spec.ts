@@ -354,4 +354,20 @@ describe('fleet config', () => {
     expect(cfg.knowledgeIndexEnabled).toBe(true);
     expect(cfg.knowledgePollMs).toBe(60_000);
   });
+
+  it('US-004 AC-13: answers ciPollSec 300 without FLEET_CI_POLL_SEC, and reads an override', () => {
+    delete process.env.FLEET_CI_POLL_SEC;
+    expect(fleetConfig().ciPollSec).toBe(300);
+    process.env.FLEET_CI_POLL_SEC = '600';
+    expect(fleetConfig().ciPollSec).toBe(600);
+    delete process.env.FLEET_CI_POLL_SEC;
+  });
+
+  it.each(['30', '3601', '1.5', 'abc'])('US-004 AC-14: refuses boot on FLEET_CI_POLL_SEC=%s', (value) => {
+    expect(() => validate({ ...BASE, FLEET_CI_POLL_SEC: value })).toThrow();
+  });
+
+  it.each(['60', '3600'])('US-004 AC-14: accepts the bounds FLEET_CI_POLL_SEC=%s', (value) => {
+    expect(() => validate({ ...BASE, FLEET_CI_POLL_SEC: value })).not.toThrow();
+  });
 });
