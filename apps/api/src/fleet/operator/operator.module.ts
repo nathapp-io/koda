@@ -4,6 +4,7 @@ import { ApprovalEngineModule } from '../../approvals/approval-engine.module';
 import { AuthRepositoryModule } from '../../auth/auth-repository.module';
 import { DashboardModule } from '../dashboard/dashboard.module';
 import { FleetJobsModule } from '../jobs/fleet-jobs.module';
+import { RunnersModule } from '../runners/runners.module';
 import { OPERATOR_ACTION_REPOSITORY } from './domain/operator-action.domain';
 import { OPERATOR_REPOSITORY } from './domain/operator.domain';
 import { FleetOperatorController } from './fleet-operator.controller';
@@ -27,9 +28,11 @@ import { PrismaOperatorRepository } from './prisma-operator.repository';
  * operator-actions US-005: `FleetJobsModule` gives `OperatorActions` `FleetJobsService.cancelForOperator`
  * and the job repository its settle reads — the operator stops a job through the jobs module, never
  * through its repository directly.
+ * operator-actions US-009: `RunnersModule` gives `OperatorActions` the runner's restart request — the
+ * operator restarts a runner through the runners module, which owns the runner row and its lock.
  */
 @Module({
-  imports: [PrismaModule, DashboardModule, ApprovalEngineModule, AuthRepositoryModule, FleetJobsModule],
+  imports: [PrismaModule, DashboardModule, ApprovalEngineModule, AuthRepositoryModule, FleetJobsModule, RunnersModule],
   controllers: [FleetOperatorController],
   providers: [
     PrismaOperatorRepository,

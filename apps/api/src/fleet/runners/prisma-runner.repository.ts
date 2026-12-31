@@ -109,6 +109,17 @@ export class PrismaRunnerRepository implements IRunnerRepository {
     return count === 1;
   }
 
+  /** operator-actions US-009: the same conditional UPDATE as the re-probe request. */
+  async requestRestart(id: string, now: Date): Promise<boolean> {
+    const { count } = await this.db.runner.updateMany({ where: { id }, data: { restartRequestedAt: now } });
+    return count === 1;
+  }
+
+  /** operator-actions US-009: only a row that still holds a request is written; a deleted runner answers nothing. */
+  async clearRestartRequest(id: string): Promise<void> {
+    await this.db.runner.updateMany({ where: { id, restartRequestedAt: { not: null } }, data: { restartRequestedAt: null } });
+  }
+
   countUnfinishedJobs(runnerId: string): Promise<number> {
     return this.db.fleetJob.count({ where: { OR: [{ runnerId }, { pinnedRunnerId: runnerId }], state: { in: [...ACTIVE_STATES] } } });
   }

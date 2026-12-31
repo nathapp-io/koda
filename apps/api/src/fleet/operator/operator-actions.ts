@@ -10,25 +10,35 @@ import type { AttentionCheck } from '../dashboard/dashboard.service';
 import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types';
 import { OPERATOR_STOPPED_REASON } from '../jobs/cancel-reasons';
 import { FLEET_JOB_REPOSITORY, type FleetJobRecord, type IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
-// `FleetJobsService` is a value import: the DI token is the class itself.
+// `FleetJobsService` and `RunnersService` are value imports: the DI token is the class itself.
 import { FleetJobsService, type BudgetCancelResult } from '../jobs/fleet-jobs.service';
 import { isTerminal } from '../jobs/job-state';
+import { RunnersService } from '../runners/runners.service';
 import {
   OPERATOR_ACTION_REPOSITORY,
   type IOperatorActionRepository,
   type OperatorActionRecord,
+  type RestartRunnerEvidence,
   type SettledOperatorActionOutcome,
   type StopJobEvidence,
 } from './domain/operator-action.domain';
 
 const AUDIT_KEY = 'system.operator.act';
 const AUDIT_RESOURCE_TYPE = 'fleet-job';
+/** The resource type of a runner's entry: a restart is a fleet runner's action (US-009). */
+const AUDIT_RUNNER_RESOURCE_TYPE = 'fleet-runner';
 /** The kind and the switch id of a stop (US-003). */
 const STOP_JOB = 'stop_job';
+/** The kind and the switch id of a restart (US-003, US-009). */
+const RESTART_RUNNER = 'restart_runner';
 /** The check whose `running` items a stop is started for (US-001). */
 const SILENT_CHECK: AttentionKind = 'job_silent';
+/** The check whose `unresponsive` items a restart is started for (US-002, US-009). */
+const UNHEALTHY_CHECK: AttentionKind = 'runner_unhealthy';
 /** How many pending actions one run settles (spec US-005). */
 const PENDING_LIMIT = 100;
+/** US-009: how long a started restart may stay unanswered before it is `not_restarted` (spec: five minutes). */
+const RESTART_SETTLE_MS = 5 * 60_000;
 /** The bookkeeping reason of the switch row a lock creates (US-003). */
 const BOOKKEEPING_REASON = 'fleet.operator-action';
 
@@ -47,8 +57,18 @@ class ActionExistsError extends Error {
 }
 
 /**
+ * US-009: a restart the runner was already asked for — the oldest ignored cancel predates the last restart —
+ * so the request this transaction just stored would be a second restart for one problem. Thrown to roll it back.
+ */
+class RestartAlreadyAskedError extends Error {
+  constructor(readonly runnerId: string, readonly lastRestartAt: Date) {
+    super(`runner ${runnerId} was already restarted at ${lastRestartAt.toISOString()}`);
+  }
+}
+
+/**
  * Operator actions US-005: settles the pending actions and starts a stop for each run the operator
- * found silent for longer than its limit.
+ * found silent for longer than its limit. US-009 adds the restart of a runner that ignored its cancels.
  *
  * Nothing here runs on its own: `OperatorTicker.run` calls `run` once after its checks, in every run
  * that read the dashboard, so the boot grace and an unreadable dashboard hold the actions back too.
@@ -65,6 +85,7 @@ export class OperatorActions {
     @Inject(FLEET_JOB_REPOSITORY) private readonly jobRepo: Pick<IFleetJobRepository, 'findById' | 'findRepo'>,
     private readonly audit: AuditRecorder,
     @Inject(FLEET_CFG) private readonly config: OperatorActionsConfig,
+    private readonly runners: RunnersService,
   ) {}
 
   /** One run as the `operator` system component; its entries carry this class's own key. */
@@ -73,11 +94,13 @@ export class OperatorActions {
   }
 
   private async runActions(check: AttentionCheck, on: ReadonlySet<AttentionKind>, now: Date): Promise<void> {
-    // Settling needs no check to be on: a stop that already started is followed to its end whatever
+    // Settling needs no check to be on: an action that already started is followed to its end whatever
     // the switches say now (US-011).
     await this.settlePending(now);
-    if (!on.has(SILENT_CHECK)) return;
-    await this.startStops(check.items, now);
+    if (on.has(SILENT_CHECK)) await this.startStops(check.items, now);
+    // US-009: the restarts follow the stops, so a runner the operator just asked to stop is not restarted
+    // in the same run.
+    if (on.has(UNHEALTHY_CHECK)) await this.startRestarts(check.items, now);
   }
 
   /** One stop per silent item, each in a transaction of its own: a failure leaves the others alone. */
@@ -94,6 +117,73 @@ export class OperatorActions {
         this.logger.error(`Operator stop of job ${item.subjectId} failed: ${messageOf(error)}`);
       }
     }
+  }
+
+  /** One restart per unresponsive runner, each in a transaction of its own: a failure leaves the others alone. */
+  private async startRestarts(items: readonly AttentionItem[], now: Date): Promise<void> {
+    const ignoredBefore = new Date(now.getTime() - this.config.runnerCancelSec * 1000);
+
+    for (const item of items) {
+      if (!isUnresponsiveRunner(item)) continue;
+      try {
+        await this.startRestart(item.subjectId, ignoredBefore, now);
+      } catch (error) {
+        this.logger.error(`Operator restart of runner ${item.subjectId} failed: ${messageOf(error)}`);
+      }
+    }
+  }
+
+  /**
+   * One restart, in a transaction of its own: lock the action's switch, ask for the request (which locks the
+   * runner's row and stamps it), store the pending action and record it. A cancel that was already ignored at
+   * the last restart of that runner, or an action that exists already, rolls all of it back — no restart request
+   * is stored (US-009).
+   */
+  private async startRestart(runnerId: string, ignoredBefore: Date, now: Date): Promise<void> {
+    let started: boolean;
+    try {
+      started = await this.txManager.run(async () => {
+        // The row the lock creates is bookkeeping: nobody knows yet whether an entry follows it.
+        const enabled = await bookkeeping(BOOKKEEPING_REASON, () => this.actions.lockSwitch(RESTART_RUNNER));
+        if (!enabled) return false;
+
+        const restart = await this.runners.requestOperatorRestart(runnerId, ignoredBefore, now);
+        if (restart === null) return false;
+
+        // Never twice for one problem: a cancel ignored at the last restart is not a new one. Read after the
+        // runner's row is locked, so a restart another run started cannot slip between the read and the write.
+        const lastRestartAt = await this.actions.lastRestartAt(runnerId);
+        if (lastRestartAt !== null && lastRestartAt.getTime() >= restart.oldestCancelAt.getTime()) {
+          throw new RestartAlreadyAskedError(runnerId, lastRestartAt);
+        }
+
+        const key = `${RESTART_RUNNER}:${runnerId}:${restart.oldestCancelAt.toISOString()}`;
+        const created = await this.actions.create({
+          kind: RESTART_RUNNER,
+          key,
+          subjectId: runnerId,
+          subjectName: restart.name,
+          projectId: null,
+          evidence: { ignoredCancels: restart.ignoredCancels, bootId: restart.bootId },
+          startedAt: now,
+        });
+        // The request this transaction just stamped is rolled back with the throw, so a runner whose restart
+        // already has an action is not asked again.
+        if (created === null) throw new ActionExistsError(key);
+
+        await this.audit.record({
+          key: AUDIT_KEY, resourceType: AUDIT_RUNNER_RESOURCE_TYPE, resourceId: runnerId, projectId: null,
+          summary: 'restart requested',
+        });
+        return true;
+      });
+    } catch (error) {
+      // A refusal is not a failure: the runner already had its restart for this problem.
+      if (error instanceof RestartAlreadyAskedError || error instanceof ActionExistsError) return;
+      throw error;
+    }
+    // Only after the commit: a rolled-back request must not wake the runner.
+    if (started) this.runners.wakeRunner(runnerId);
   }
 
   /**
@@ -160,10 +250,9 @@ export class OperatorActions {
   private async settlePending(now: Date): Promise<void> {
     const pending = await this.actions.findPending(PENDING_LIMIT);
     for (const action of pending) {
-      // US-009 settles a restart; this slice knows only a stop.
-      if (action.kind !== STOP_JOB) continue;
       try {
-        await this.settleStop(action, now);
+        if (action.kind === STOP_JOB) await this.settleStop(action, now);
+        else if (action.kind === RESTART_RUNNER) await this.settleRestart(action, now);
       } catch (error) {
         this.logger.error(`Operator action ${action.id} could not be settled: ${messageOf(error)}`);
       }
@@ -181,6 +270,35 @@ export class OperatorActions {
         summary: `stop: ${outcome}`,
       });
     });
+  }
+
+  /** US-009: a pending restart, settled in a transaction of its own with one entry of the runner's action. */
+  private async settleRestart(action: OperatorActionRecord, now: Date): Promise<void> {
+    const outcome = await this.restartOutcome(action, now);
+    if (outcome === null) return;
+    await this.txManager.run(async () => {
+      // A row another run settled meanwhile changes nothing, so it records no entry either.
+      if (!(await this.actions.finish(action.id, outcome, now))) return;
+      // The runner never got the request: nothing is left on its row for a later sync to deliver.
+      if (outcome === 'not_restarted') await this.runners.clearRestartRequest(action.subjectId);
+      await this.audit.record({
+        key: AUDIT_KEY, resourceType: AUDIT_RUNNER_RESOURCE_TYPE, resourceId: action.subjectId, projectId: null,
+        summary: `restart: ${outcome}`,
+      });
+    });
+  }
+
+  /**
+   * What the runner as it is now makes of a pending restart (spec US-009), the rows in order; null leaves the
+   * action pending for a later run.
+   */
+  private async restartOutcome(action: OperatorActionRecord, now: Date): Promise<SettledOperatorActionOutcome | null> {
+    const bootId = restartBootIdOf(action);
+    const runner = await this.runners.restartState(action.subjectId);
+    // A different boot id is the restart itself: it settled the moment the runner came back.
+    if (runner !== null && runner.bootId !== bootId) return 'restarted';
+    if (runner === null) return 'not_restarted';
+    return now.getTime() - action.startedAt.getTime() > RESTART_SETTLE_MS ? 'not_restarted' : null;
   }
 
   /**
@@ -209,6 +327,12 @@ function stopSilentSecOf(item: AttentionItem, limitSec: number): number | null {
   return silentSec;
 }
 
+/** Whether the item is a runner the operator restarts (US-009): unhealthy because it ignores its cancels. */
+function isUnresponsiveRunner(item: AttentionItem): boolean {
+  if (item.kind !== UNHEALTHY_CHECK) return false;
+  return (item.conditions ?? []).some((condition) => condition.type === 'unresponsive');
+}
+
 /** The lease epoch a stop recorded; the stored evidence is JSON no schema constrains, so it is checked. */
 function stopLeaseEpochOf(action: OperatorActionRecord): number {
   const evidence = action.evidence as Partial<StopJobEvidence>;
@@ -216,4 +340,13 @@ function stopLeaseEpochOf(action: OperatorActionRecord): number {
     throw new Error(`action ${action.id} holds no stop evidence`);
   }
   return evidence.leaseEpoch;
+}
+
+/** The boot id a restart recorded; the stored evidence is JSON no schema constrains, so it is checked. */
+function restartBootIdOf(action: OperatorActionRecord): string {
+  const evidence = action.evidence as Partial<RestartRunnerEvidence>;
+  if (typeof evidence.bootId !== 'string') {
+    throw new Error(`action ${action.id} holds no restart evidence`);
+  }
+  return evidence.bootId;
 }

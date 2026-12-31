@@ -12,12 +12,16 @@ import type { AttentionCheck } from '../dashboard/dashboard.service';
 import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types';
 import type { FleetJobRecord, IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import type { BudgetCancelResult, FleetJobsService } from '../jobs/fleet-jobs.service';
+import type { RunnersService } from '../runners/runners.service';
 import type { IOperatorActionRepository, OperatorActionRecord } from './domain/operator-action.domain';
 import { OperatorActions } from './operator-actions';
 
 const NOW = new Date('2027-05-01T12:00:00.000Z');
+/** The oldest cancel the restart tests are asked for: a minute and a half before `NOW`. */
+const IGNORED_CANCEL = new Date('2027-05-01T11:58:30.000Z');
 
 const ON: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['job_silent']);
+const RESTART_ON: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['runner_unhealthy']);
 
 const check = (items: AttentionItem[] = []): AttentionCheck => ({
   items,
@@ -66,6 +70,34 @@ const pendingStop = (id: string, jobId: string, over: Partial<OperatorActionReco
   ...over,
 });
 
+const pendingRestart = (id: string, runnerId: string, over: Partial<OperatorActionRecord> = {}): OperatorActionRecord => ({
+  id,
+  kind: 'restart_runner',
+  key: `restart_runner:${runnerId}:${IGNORED_CANCEL.toISOString()}`,
+  subjectId: runnerId,
+  subjectName: `runner-${runnerId}`,
+  projectId: null,
+  projectSlug: null,
+  evidence: { ignoredCancels: 1, bootId: 'boot-1' },
+  outcome: 'pending',
+  startedAt: NOW,
+  finishedAt: null,
+  ...over,
+});
+
+/** A runner item of the condition a restart is started for (US-002). */
+const unresponsiveItem = (runnerId: string): AttentionItem => ({
+  key: `runner_unhealthy:${runnerId}`,
+  kind: 'runner_unhealthy',
+  severity: 'error',
+  subjectType: 'runner',
+  subjectId: runnerId,
+  subjectName: `runner-${runnerId}`,
+  projectSlug: null,
+  since: IGNORED_CANCEL.toISOString(),
+  conditions: [{ type: 'unresponsive', ignoredCancels: 1 }],
+});
+
 const CANCELLATION: BudgetCancelResult = { cancelled: [], requested: ['job-1'], live: [], wake: ['runner-1'] };
 
 /** Nothing is stored and no read fails: every test overrides what it is about. */
@@ -99,6 +131,12 @@ function harness(over: {
     ),
   };
   const audit = { record: vi.fn<(entry: AuditRecordInput) => Promise<void>>(async () => undefined) };
+  const runners = {
+    requestOperatorRestart: vi.fn<RunnersService['requestOperatorRestart']>(async () => null),
+    wakeRunner: vi.fn<RunnersService['wakeRunner']>(() => undefined),
+    restartState: vi.fn<RunnersService['restartState']>(async () => null),
+    clearRestartRequest: vi.fn<RunnersService['clearRestartRequest']>(async () => undefined),
+  };
   const txManager = {
     // Every transaction is the caller's: the callback's own rejections roll the work back.
     run: <T>(fn: () => Promise<T>): Promise<T> => fn(),
@@ -113,8 +151,9 @@ function harness(over: {
     jobRepo as unknown as IFleetJobRepository,
     audit as never,
     config,
+    runners as unknown as RunnersService,
   );
-  return { actions, repo, jobs, jobRepo, audit };
+  return { actions, repo, jobs, jobRepo, audit, runners };
 }
 
 describe('OperatorActions', () => {
@@ -297,16 +336,42 @@ describe('OperatorActions', () => {
     expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'not_stopped', later);
   });
 
-  it('leaves an action of another kind alone', async () => {
-    const h = harness({
-      pending: [pendingStop('act-1', 'runner-1', { kind: 'restart_runner', evidence: { ignoredCancels: 1, bootId: 'boot-1' } })],
-      jobs: {},
-    });
+  it('settles a pending restart with the runner, never with the job a stop reads', async () => {
+    const h = harness({ pending: [pendingRestart('act-1', 'runner-1')] });
+    h.runners.restartState.mockResolvedValue({ bootId: 'boot-2' });
 
     await h.actions.run(check(), ON, NOW);
 
     expect(h.jobRepo.findById).not.toHaveBeenCalled();
+    expect(h.runners.restartState).toHaveBeenCalledWith('runner-1');
+    expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'restarted', NOW);
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'system.operator.act', resourceType: 'fleet-runner', resourceId: 'runner-1', projectId: null,
+      summary: 'restart: restarted',
+    }));
+  });
+
+  it('a pending restart of a runner that kept its boot id stays pending until the limit passes', async () => {
+    const h = harness({ pending: [pendingRestart('act-1', 'runner-1')] });
+    h.runners.restartState.mockResolvedValue({ bootId: 'boot-1' });
+
+    await h.actions.run(check(), ON, new Date(NOW.getTime() + 300_000));
+
+    expect(h.runners.restartState).toHaveBeenCalledWith('runner-1');
     expect(h.repo.finish).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('settles a restart as not_restarted one second past five minutes and clears the request', async () => {
+    const h = harness({ pending: [pendingRestart('act-1', 'runner-1')] });
+    h.runners.restartState.mockResolvedValue({ bootId: 'boot-1' });
+    const later = new Date(NOW.getTime() + 301_000);
+
+    await h.actions.run(check(), ON, later);
+
+    expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'not_restarted', later);
+    expect(h.runners.clearRestartRequest).toHaveBeenCalledWith('runner-1');
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ summary: 'restart: not_restarted' }));
   });
 
   it('AC-13: a stop that fails to settle is logged and the next pending action still settles', async () => {
@@ -358,5 +423,100 @@ describe('OperatorActions', () => {
 
     const order = [...h.audit.record.mock.calls.map(([entry]) => entry.summary)];
     expect(order).toEqual(['stop: stopped', 'stop requested']);
+  });
+
+  it('starts one pending restart with the runner evidence, one audit entry, and wakes the runner after the commit', async () => {
+    const h = harness();
+    let committed = false;
+    const runner = 'runner-1';
+    const txManager = {
+      run: async <T>(fn: () => Promise<T>): Promise<T> => {
+        const value = await fn();
+        committed = true;
+        return value;
+      },
+      getClient: () => undefined,
+      isInTransaction: () => true,
+    };
+    const actions = new OperatorActions(
+      h.repo as unknown as IOperatorActionRepository, txManager as never, h.jobs as unknown as FleetJobsService,
+      h.jobRepo as unknown as IFleetJobRepository, h.audit as never, testFleetConfig(),
+      h.runners as unknown as RunnersService,
+    );
+    h.runners.requestOperatorRestart.mockResolvedValue({
+      name: 'box-1', bootId: 'boot-1', ignoredCancels: 2, oldestCancelAt: IGNORED_CANCEL,
+    });
+    h.runners.wakeRunner.mockImplementation(() => expect(committed).toBe(true));
+
+    await actions.run(check([unresponsiveItem(runner)]), RESTART_ON, NOW);
+
+    expect(h.runners.requestOperatorRestart).toHaveBeenCalledWith(runner, new Date(NOW.getTime() - 600_000), NOW);
+    expect(h.repo.create).toHaveBeenCalledWith({
+      kind: 'restart_runner',
+      key: `restart_runner:${runner}:${IGNORED_CANCEL.toISOString()}`,
+      subjectId: runner,
+      subjectName: 'box-1',
+      projectId: null,
+      evidence: { ignoredCancels: 2, bootId: 'boot-1' },
+      startedAt: NOW,
+    });
+    expect(h.audit.record).toHaveBeenCalledWith({
+      key: 'system.operator.act', resourceType: 'fleet-runner', resourceId: runner, projectId: null, summary: 'restart requested',
+    });
+    expect(h.runners.wakeRunner).toHaveBeenCalledWith(runner);
+  });
+
+  it('starts no restart while the switch restart_runner is off', async () => {
+    const h = harness();
+    h.repo.lockSwitch.mockResolvedValue(false);
+
+    await h.actions.run(check([unresponsiveItem('runner-1')]), RESTART_ON, NOW);
+
+    expect(h.repo.lockSwitch).toHaveBeenCalledWith('restart_runner');
+    expect(h.runners.requestOperatorRestart).not.toHaveBeenCalled();
+    expect(h.repo.create).not.toHaveBeenCalled();
+  });
+
+  it('starts no restart for a runner item of another condition, kind, or check that is on', async () => {
+    const h = harness();
+
+    await h.actions.run(check([{ ...unresponsiveItem('runner-1'), conditions: [{ type: 'offline' }] }]), RESTART_ON, NOW);
+    await h.actions.run(check([{ ...unresponsiveItem('runner-2'), kind: 'job_silent' }]), RESTART_ON, NOW);
+    await h.actions.run(check([unresponsiveItem('runner-3')]), ON, NOW);
+
+    expect(h.runners.requestOperatorRestart).not.toHaveBeenCalled();
+  });
+
+  it('starts no restart for a cancel that was already ignored at the last restart', async () => {
+    const h = harness();
+    h.runners.requestOperatorRestart.mockResolvedValue({
+      name: 'box-1', bootId: 'boot-1', ignoredCancels: 1, oldestCancelAt: IGNORED_CANCEL,
+    });
+    h.repo.lastRestartAt.mockResolvedValue(new Date(IGNORED_CANCEL.getTime() + 1_000));
+
+    await h.actions.run(check([unresponsiveItem('runner-1')]), RESTART_ON, NOW);
+
+    expect(h.repo.create).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+    expect(h.runners.wakeRunner).not.toHaveBeenCalled();
+  });
+
+  it('AC-12: a restart that fails to start is logged and the next one still starts', async () => {
+    const h = harness();
+    h.runners.requestOperatorRestart.mockImplementation(async (runnerId) => {
+      if (runnerId === 'runner-1') throw new Error('runner row unavailable');
+      return { name: `name-${runnerId}`, bootId: 'boot-1', ignoredCancels: 1, oldestCancelAt: IGNORED_CANCEL };
+    });
+    const logged = vi.mocked(Logger.prototype.error);
+
+    await expect(
+      h.actions.run(check([unresponsiveItem('runner-1'), unresponsiveItem('runner-2')]), RESTART_ON, NOW),
+    ).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('runner row unavailable'));
+    expect(h.repo.create).toHaveBeenCalledTimes(1);
+    expect(h.repo.create).toHaveBeenCalledWith(expect.objectContaining({ subjectId: 'runner-2' }));
+    expect(h.runners.wakeRunner).toHaveBeenCalledTimes(1);
+    expect(h.runners.wakeRunner).toHaveBeenCalledWith('runner-2');
   });
 });

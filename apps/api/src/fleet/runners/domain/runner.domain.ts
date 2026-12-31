@@ -78,6 +78,16 @@ export interface IRunnerRepository {
    * only moves the timestamp — the runner's capability reporter queues at most one extra probe.
    */
   requestReprobe(id: string, now: Date): Promise<boolean>;
+  /**
+   * operator-actions US-009: stamps the operator's restart request; false when no runner has the id. The
+   * runner's next sync takes it and clears the column again.
+   */
+  requestRestart(id: string, now: Date): Promise<boolean>;
+  /**
+   * operator-actions US-009: clears a restart request the runner will not get, so a later sync cannot
+   * deliver a restart the operator has already given up on. Nothing happens for a missing runner.
+   */
+  clearRestartRequest(id: string): Promise<void>;
   /** Number of the runner's jobs in an active state, as runner or as pin (plan D15). */
   countUnfinishedJobs(runnerId: string): Promise<number>;
   /**

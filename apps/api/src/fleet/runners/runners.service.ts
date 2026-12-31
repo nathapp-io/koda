@@ -5,7 +5,10 @@ import type { IPageOption } from '@nathapp/nestjs-common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import { remapPage } from '../../common/dto/koda-page.query';
+import { FleetJobState } from '../../common/enums';
 import { FleetActivityService } from '../activity/fleet-activity.service';
+import { readCapabilities } from '../dashboard/dashboard-view';
+import { FLEET_JOB_REPOSITORY, type FleetJobRecord, type IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import { IRunnerRepository, RUNNER_REPOSITORY, RunnerPatch } from './domain/runner.domain';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { RunnerDto, RunnerView } from './dto/runner.dto';
@@ -15,6 +18,35 @@ import { fieldsSummary } from '../../audit/audit-summary';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { FleetJobLivePublisher } from '../jobs/fleet-job-live.publisher';
 import { RunnerNotifier } from '../jobs/runner-notifier';
+import { isRunnerOnline } from '../common/runner-online';
+
+/**
+ * operator-actions US-009: what a restart the operator asked for answers. The name and the boot id are what
+ * the action records; the oldest ignored cancel is half of its dedup key.
+ */
+export interface OperatorRestart {
+  name: string;
+  bootId: string;
+  ignoredCancels: number;
+  oldestCancelAt: Date;
+}
+
+/**
+ * operator-actions US-009: the oldest cancel the runner ignored, or null when this runner may not be
+ * restarted for them: no job is held, or one is not `ASSIGNED`/`RUNNING` (a thread session included — an
+ * upload is a run finishing its own work) or was not asked to stop before the cutoff.
+ */
+function oldestIgnoredCancel(held: readonly FleetJobRecord[], ignoredBefore: Date): Date | null {
+  if (held.length === 0) return null;
+  let oldest: Date | null = null;
+  for (const job of held) {
+    if (job.state !== FleetJobState.ASSIGNED && job.state !== FleetJobState.RUNNING) return null;
+    const cancelAt = job.cancelRequestedAt;
+    if (cancelAt === null || cancelAt.getTime() >= ignoredBefore.getTime()) return null;
+    if (oldest === null || cancelAt.getTime() < oldest.getTime()) oldest = cancelAt;
+  }
+  return oldest;
+}
 
 @Injectable()
 export class RunnersService {
@@ -27,6 +59,7 @@ export class RunnersService {
     private readonly jobs: FleetJobsService,
     private readonly live: FleetJobLivePublisher,
     private readonly notifier: RunnerNotifier,
+    @Inject(FLEET_JOB_REPOSITORY) private readonly jobRepo: Pick<IFleetJobRepository, 'lockRunners' | 'findRunnerHeld'>,
   ) {}
 
   private view(now: Date): RunnerView {
@@ -101,6 +134,43 @@ export class RunnersService {
     // Only after the transaction commits: a wake that read the row before the write would wait out the poll.
     this.notifier.notify(id);
     return { requestedAt: requestedAt.toISOString() };
+  }
+
+  /**
+   * operator-actions US-009: asks an unresponsive runner to restart, for a caller that holds the transaction.
+   * The runner's row is locked first and the jobs it holds are read after it, so a job placed meanwhile is seen.
+   * Only a runner that may be restarted — enabled, online, and supervised — and that holds at least one job and
+   * only jobs whose cancels it ignored gets `restartRequestedAt`; anything else answers null and writes nothing.
+   */
+  async requestOperatorRestart(runnerId: string, ignoredBefore: Date, now: Date): Promise<OperatorRestart | null> {
+    // The same lock placement takes on runner rows, before the read of what the runner holds.
+    await this.jobRepo.lockRunners([runnerId]);
+    const runner = await this.repo.findRunnerById(runnerId);
+    if (runner === null || !runner.enabled) return null;
+    if (!isRunnerOnline(runner.lastSeenAt, now, this.fleetConfig.runnerOfflineSec)) return null;
+    // A stored blob that does not parse is no `restart`: a runner started by hand is never asked to.
+    if (readCapabilities(runner.capabilities)?.restart !== true) return null;
+    const held = await this.jobRepo.findRunnerHeld(runnerId);
+    const oldestCancelAt = oldestIgnoredCancel(held, ignoredBefore);
+    if (oldestCancelAt === null) return null;
+    await this.repo.requestRestart(runnerId, now);
+    return { name: runner.name, bootId: runner.bootId, ignoredCancels: held.length, oldestCancelAt };
+  }
+
+  /** operator-actions US-009: wakes the runner's idle long poll, for the caller to call once its transaction committed. */
+  wakeRunner(runnerId: string): void {
+    this.notifier.notify(runnerId);
+  }
+
+  /** operator-actions US-009: the boot id a pending restart is settled against; null when the runner is gone. */
+  async restartState(runnerId: string): Promise<{ bootId: string } | null> {
+    const runner = await this.repo.findRunnerById(runnerId);
+    return runner === null ? null : { bootId: runner.bootId };
+  }
+
+  /** operator-actions US-009: clears a request the runner never got; a deleted runner answers nothing. */
+  clearRestartRequest(runnerId: string): Promise<void> {
+    return this.repo.clearRestartRequest(runnerId);
   }
 
   /**
