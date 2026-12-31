@@ -23,6 +23,7 @@ const canCheck = computed(() => globalPermissions.value.has('fleet.repo.check'))
 const canReview = computed(() => globalPermissions.value.has('fleet.repo.review.configure'))
 const canFix = computed(() => globalPermissions.value.has('fleet.repo.fix.unprotected'))
 const canMissionMerge = computed(() => globalPermissions.value.has('fleet.repo.mission.merge'))
+const canCiRerun = computed(() => projectPermissions.value.has('fleet.repo.ci.rerun'))
 const { checks, check, getReviewSettings } = useFleetRepos()
 const query = ref('')
 const filtered = computed(() => {
@@ -258,7 +259,7 @@ function dispatchHref(repo: FleetRepo): string {
             </template>
           </div>
         </div>
-        <template v-if="canReview || canFix || canMissionMerge">
+        <template v-if="canReview || canFix || canMissionMerge || canCiRerun">
           <button v-if="connected(repo)" type="button" class="flex min-h-9 items-center gap-1 font-medium text-link hover:underline"
             :aria-expanded="expanded === repo.id" @click="toggleAutomation(repo.id)">
             {{ t('fleet.repos.project.automation') }}
@@ -266,7 +267,7 @@ function dispatchHref(repo: FleetRepo): string {
           </button>
           <p v-else class="text-xs text-muted-foreground">{{ t('fleet.repos.project.connect') }}</p>
         </template>
-        <div v-if="expanded === repo.id && connected(repo) && (canReview || canFix || canMissionMerge)" class="grid gap-4 border-t pt-4 md:grid-cols-2">
+        <div v-if="expanded === repo.id && connected(repo) && (canReview || canFix || canMissionMerge || canCiRerun)" class="grid gap-4 border-t pt-4 md:grid-cols-2">
           <template v-if="canReview">
             <p v-if="loadingDefaults" role="status">{{ t('common.loading') }}</p>
             <FleetRepoAutoReview v-else project-view :repo="repo" :review-settings="defaults" :commit="updateRepo" />
@@ -276,6 +277,7 @@ function dispatchHref(repo: FleetRepo): string {
           </template>
           <FleetRepoFixUnprotected v-if="canFix" :repo="repo" :commit="updateRepo" />
           <FleetRepoMissionMerge v-if="canMissionMerge && repo.provider === 'github' && repo.githubInstallationId" :repo="repo" :commit="updateRepo" />
+          <FleetRepoCiRerun v-if="canCiRerun && repo.provider === 'github' && repo.githubInstallationId" :allowed="canCiRerun" :repo="repo" :commit="updateRepo" />
         </div>
       </article>
     </section>

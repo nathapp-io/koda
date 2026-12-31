@@ -3822,6 +3822,11 @@
         "pending": "审批待处理；已保存的设置尚未更改。",
         "hint": "启用后，koda 会在无人操作的情况下合并已审查的任务拉取请求。合并会触发此仓库在默认分支上运行的所有操作，例如部署。开启此设置不会影响正在运行的任务。"
       },
+      "ciRerun": {
+        "label": "超时后重新运行 CI",
+        "pending": "审批待处理；已保存的设置尚未更改。",
+        "hint": "当拉取请求的 GitHub Actions 运行中的任务达到时间限制时，koda 会将该次运行中失败的任务重新运行一次。这会消耗 CI 分钟数。GitHub App 需要 Actions: write 权限。"
+      },
       "commentCommands": {
         "label": "评论命令",
         "enabledAt": "启用于 {date}",

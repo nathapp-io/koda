@@ -3843,6 +3843,11 @@
         "pending": "Approval is pending; the saved setting has not changed.",
         "hint": "When enabled, koda merges reviewed mission pull requests without a person. A merge starts everything this repository runs on its default branch, such as a deploy. Switching this on does not affect running missions."
       },
+      "ciRerun": {
+        "label": "Rerun CI after a timeout",
+        "pending": "Approval is pending; the saved setting has not changed.",
+        "hint": "When a job in a pull request's GitHub Actions run hits its time limit, koda reruns that run's failed jobs once. This uses CI minutes. The GitHub App needs the Actions: write permission."
+      },
       "commentCommands": {
         "label": "Comment commands",
         "enabledAt": "Enabled {date}",
