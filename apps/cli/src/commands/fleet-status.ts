@@ -68,6 +68,20 @@ const CI_FAILURE_WORDS: Readonly<Record<NonNullable<AttentionItemDto['failure']>
   token_scope_missing: 'the CI sync token does not have the api scope',
 };
 
+function ciTimeoutText(a: AttentionItemDto): string {
+  const ciRun = a.ciRun;
+  if (!ciRun) return '';
+  if (ciRun.state === 'rerunning') return `CI is running again after a time limit: ${ciRun.jobs.join(', ')}`;
+  if (ciRun.state === 'failed_again') return `CI failed again after a rerun: ${ciRun.jobs.join(', ')}`;
+  const blockedBy = ciRun.blockedBy as string | null | undefined;
+  const blocked = blockedBy === 'failure'
+    ? '; not rerun, another job failed'
+    : blockedBy === 'cancelled'
+      ? '; not rerun, a person cancelled the run'
+      : '';
+  return `CI hit its time limit: ${ciRun.jobs.join(', ')}${blocked}`;
+}
+
 function ciSyncText(a: AttentionItemDto): string {
   const copies = `${a.failedTargets ?? 0} ${a.failedTargets === 1 ? 'copy' : 'copies'}`;
   // A target on its own is one whose secret is gone.
@@ -95,6 +109,7 @@ export function describeAttention(a: AttentionItemDto, now: Date = new Date()): 
     case 'job_waiting_approval': return `${a.pending ?? 0} approval(s) pending, oldest ${secText(a.oldestSec)}`;
     case 'job_unplaceable': return unplaceableText(a);
     case 'ci_sync_failed': return ciSyncText(a);
+    case 'ci_timed_out': return ciTimeoutText(a);
     default: return (a.conditions ?? []).map(conditionText).join('; ');
   }
 }
