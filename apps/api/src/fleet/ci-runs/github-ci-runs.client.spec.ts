@@ -238,6 +238,17 @@ describe('GithubCiRunsClient', () => {
     expect(http.request).toHaveBeenCalledTimes(1);
   });
 
+  it('rerunFailedJobs rejects when a non-201 answer carries no body, because GitHub may have taken the request', async () => {
+    forge.routes.set('POST /repos/acme/web/actions/runs/4242/rerun-failed-jobs', () => ({ status: 202 }));
+
+    await expect(client.rerunFailedJobs('tok-rerun', 'acme', 'web', '4242'))
+      .rejects.toMatchObject({ reason: 'provider_unreachable' });
+
+    // A 201 may legitimately answer with no body; GitHub sends none for a rerun that started.
+    forge.routes.set('POST /repos/acme/web/actions/runs/4242/rerun-failed-jobs', () => ({ status: 201 }));
+    await expect(client.rerunFailedJobs('tok-rerun', 'acme', 'web', '4242')).resolves.toBe(true);
+  });
+
   it('rerunFailedJobs rejects when GitHub redirects, because the request may have arrived', async () => {
     forge.routes.set('POST /repos/acme/web/actions/runs/4242/rerun-failed-jobs', () => ({
       status: 302,

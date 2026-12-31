@@ -174,13 +174,16 @@ export class GithubCiRunsClient {
 
   /**
    * Asks GitHub to rerun the failed jobs of a run. True only for a 201: any other JSON answer says GitHub did not
-   * start it. A request without an answer, a redirect or an unreadable body rejects in `FleetHttpClient`, because
-   * GitHub may have taken the request.
+   * start it. A request without an answer, a redirect or an unreadable body rejects in `FleetHttpClient`, and so
+   * does a non-201 answer with no body — GitHub may have taken the request and said nothing back.
    */
   async rerunFailedJobs(token: string, owner: string, name: string, runId: string): Promise<boolean> {
     const res = await this.http.request(
       'POST', `${this.repoUrl(owner, name)}/actions/runs/${segment(runId)}/rerun-failed-jobs`, this.headers(token),
     );
-    return res.status === 201;
+    if (res.status === 201) return true;
+    // A 201 may legitimately carry no body; any other status without one is no answer at all.
+    if (res.body === undefined) throw new RepoCheckException('provider_unreachable');
+    return false;
   }
 }
