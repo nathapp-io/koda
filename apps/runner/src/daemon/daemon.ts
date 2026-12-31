@@ -43,6 +43,7 @@ import { rotateLogFile } from '../service/log-rotate';
 import { CommandHandler } from '../supervisor/command-handler';
 import { RepoMutex } from '../supervisor/repo-mutex';
 import { Supervisor } from '../supervisor/supervisor';
+import { isTerminalState } from '../supervisor/transitions';
 import type { BundleUploader } from '../supervisor/job-run';
 import { ServerClient, type FetchFn } from '../sync/http';
 import { SyncLoop, type StopReason } from '../sync/sync-loop';
@@ -106,6 +107,12 @@ export interface DaemonOptions {
    * does not probe ACP agents, whose report carries no `threadAcpModelEfforts`.
    */
   readonly acpModelVariants?: AcpModelVariantStore;
+  /**
+   * operator-actions US-008: a service manager starts this runner again after it exits, so it may report `restart`
+   * and may restart itself on koda's request. `runCommand` sets it from `KODA_RUNNER_SUPERVISOR`; unset means a
+   * runner started by hand, which would stay down, so it refuses a restart.
+   */
+  readonly supervised?: boolean;
 }
 
 /**
@@ -349,7 +356,7 @@ async function startOwnedDaemon(
   const self = options.selfCommand ?? helperCommand();
   const vaultHelper = vaultHelperProbe(config.naxHome, self, log);
   const reporter = new CapabilityReporter(
-    createCapabilityProbe(config, now, nax, options.acpProbe, vaultHelper, options.acpModelVariants), journal, log,
+    createCapabilityProbe(config, now, nax, options.acpProbe, vaultHelper, options.acpModelVariants, options.supervised), journal, log,
   );
   // US-001: no cleanup of its own — a probe or trust failure is retired with everything else by the entry point.
   await reporter.refresh();   // D97, D102: nax missing or older than 0.83.1 stops the start
@@ -575,6 +582,34 @@ async function startOwnedDaemon(
 
   let stopReason: StopReason | null = null;
   let wakeLoop = (): void => undefined;
+  let stopForRestart = (): void => undefined;
+  /**
+   * operator-actions US-008: koda asked this runner to restart, and the loop reported it after the commands of the
+   * same answer were handled. The daemon decides whether it may. It may not when it is not supervised — a runner
+   * started by hand would stay down — nor while it holds a job a restart would strand: one neither done nor in a
+   * terminal state with no cancel recorded. The API checked before it asked, but the request takes a round trip and
+   * a job may have arrived in between. A refusal is one warning; the request is not tried again.
+   */
+  let restartRefused: string | null = null;
+  const refuseRestart = (reason: string): void => {
+    if (restartRefused === reason) return;
+    restartRefused = reason;
+    log.warn(`refusing to restart: ${reason}`);
+  };
+  const restart = (): void => {
+    if (options.supervised !== true) {
+      refuseRestart('this runner is not supervised, so it would stay down');
+      return;
+    }
+    const stranded = journal.activeJobs().filter((job) => job.doneAt === null && !isTerminalState(job.state) && job.cancelRequestedAt === null);
+    if (stranded.length > 0) {
+      refuseRestart(`holding ${stranded.length} job(s) that a restart would strand: no cancel was recorded`);
+      return;
+    }
+    log.warn('koda asked for a restart; stopping so a service manager starts this runner again');
+    stopReason = { kind: 'restart', message: 'koda asked for a restart' };
+    stopForRestart();
+  };
   const reprobe = async (): Promise<void> => {
     try {
       if (await reporter.refresh()) wakeLoop();
@@ -620,6 +655,7 @@ async function startOwnedDaemon(
     },
     housekeeping: housekeepingReport,
     onReprobe: () => { void reprobe(); },
+    onRestart: restart,
     onTokens: (requested, granted, errors) => {
       tokens.apply(requested, granted, errors, Date.now());
       for (const error of errors) log.warn('git token refused', { jobId: error.jobId, reason: error.reason });
@@ -631,6 +667,7 @@ async function startOwnedDaemon(
     log, sleep, random: Math.random, nowMs: () => performance.now(), minGapMs: tuning.syncMinGapMs,
   });
   wakeLoop = () => loop.wake();
+  stopForRestart = () => { loop.stop(); };
   deferredAck.sink = (ack) => { loop.queueAck(ack); };
   const stopNeedListener = tokens.onNeed(() => loop.wake());
   const stopThreadIdleListener = wireThreadIdleWake(supervisor, loop);

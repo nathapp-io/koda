@@ -1129,6 +1129,50 @@ describe('requested capability re-probes (US-006)', () => {
   });
 });
 
+// operator-actions US-008: koda asks the runner to exit so a service manager starts it again. The loop only reports
+// the request: the daemon decides whether it may restart, and stops the loop when it may.
+describe('requested restart (operator-actions US-008)', () => {
+  test('AC-4: calls onRestart once for an answer with restart: true, after handleCommands settled', async () => {
+    const order: string[] = [];
+    script.push(ok({ restart: true, commands: [assignCmd] }));
+    let restarts = 0;
+    const loop = makeLoop({
+      handleCommands: async (cmds) => {
+        order.push(`commands:${cmds.length}`);
+        await Promise.resolve();
+        order.push('commands-settled');
+        return [];
+      },
+      onRestart: () => { restarts += 1; order.push('restart'); },
+    });
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect(restarts).toBe(1);
+    expect(order).toEqual(['commands:1', 'commands-settled', 'restart']);
+  });
+
+  test('does not call onRestart when the answer carries no restart', async () => {
+    script.push(ok());
+    let restarts = 0;
+    await makeLoop({ onRestart: () => { restarts += 1; } }).syncOnce();
+    expect(restarts).toBe(0);
+  });
+
+  test('processes the response commands when a restart is requested without a callback', async () => {
+    script.push(ok({ restart: true, commands: [assignCmd] }));
+    await makeLoop().syncOnce();
+    expect(handled).toEqual([[assignCmd]]);
+  });
+
+  test('a restart the daemon refuses does not stop the loop from syncing again', async () => {
+    script.push(ok({ restart: true }), ok({}));
+    const loop = makeLoop({ onRestart: () => undefined });
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect(calls).toHaveLength(2);
+    expect(stops).toEqual([]);
+  });
+});
+
 describe('idle thread sessions on the wire (US-003)', () => {
   test('US-003 AC-15: reports the idle session count its dependency returns, read once per sync', async () => {
     script.push(ok());

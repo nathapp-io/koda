@@ -26,6 +26,7 @@ describe('systemdUnit (design §3.3, D105)', () => {
       'WorkingDirectory=/home/koda-runner/.koda-runner',
       'Environment=HOME=/home/koda-runner',
       'Environment=PATH=/home/koda-runner/.bun/bin:/usr/local/bin:/usr/bin:/bin',
+      'Environment=KODA_RUNNER_SUPERVISOR=systemd',
       'ExecStart=/usr/local/bin/koda-runner --home /home/koda-runner/.koda-runner run',
       'ExecReload=/bin/kill -HUP $MAINPID',
       '# nax jobs run detached: a stop or restart must leave them running so the next daemon readopts them.',
@@ -45,10 +46,14 @@ describe('systemdUnit (design §3.3, D105)', () => {
       .toContain('ExecStart=/home/u/.bun/bin/bun /repo/apps/runner/src/main.ts --home /home/koda-runner/.koda-runner run');
   });
   // OPS-1: only launchd needs the exit-0 server stop; systemd's RestartPreventExitStatus=2 already covers it.
-  test('AC-3: keeps RestartPreventExitStatus=2 and never names KODA_RUNNER_SUPERVISOR', () => {
-    const unit = systemdUnit(SPEC);
-    expect(unit).toContain('RestartPreventExitStatus=2');
-    expect(unit).not.toContain('KODA_RUNNER_SUPERVISOR');
+  test('AC-3: keeps RestartPreventExitStatus=2', () => {
+    expect(systemdUnit(SPEC)).toContain('RestartPreventExitStatus=2');
+  });
+  // operator-actions US-008: a systemd runner restarts itself on an operator's request, so the unit says it is
+  // supervised. A unit installed before this line existed reports no `restart` and is never restarted, until
+  // `install-service` runs again.
+  test('US-008 AC-1: the unit names its supervisor so the runner reports that it may restart itself', () => {
+    expect(systemdUnit(SPEC).split('\n')).toContain('Environment=KODA_RUNNER_SUPERVISOR=systemd');
   });
 });
 

@@ -28,6 +28,7 @@ import { assertMinGitVersion, createGit } from '../../src/executor/git';
 import { Journal } from '../../src/journal/journal';
 import { createConsoleLogger } from '../../src/logger';
 import type { FetchFn } from '../../src/sync/http';
+import { systemSleep } from '../../src/time';
 import { FakeExecutor } from '../helpers/fake-executor';
 
 const GATE_MS = 60_000;
@@ -132,6 +133,8 @@ async function runMode(
   const code = await runCommand(spec.home, {
     env: process.env, log: createConsoleLogger(), start: startDaemon,
     onSignal: (signal, handler) => { process.on(signal, handler); },
+    // operator-actions US-008: exactly what `koda-runner run` passes. This worker never asks for a restart.
+    exit: (code) => process.exit(code), sleep: systemSleep,
   });
   await writeState({ ok: code === 0, code });
   return code;

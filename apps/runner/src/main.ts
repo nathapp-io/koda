@@ -14,7 +14,7 @@ import { helperCommand } from './self-command';
 import { ServiceError } from './service/units';
 import { systemServiceDeps } from './service/system-deps';
 import { ServerClient } from './sync/http';
-import { systemNow } from './time';
+import { systemNow, systemSleep } from './time';
 import { DAEMON_VERSION } from './version';
 
 const internal = await dispatchInternal(process.argv.slice(2));
@@ -66,6 +66,9 @@ program
   .action(async () => {
     process.exitCode = await runCommand(home(), {
       env: process.env, log: createConsoleLogger(), start: startDaemon, onSignal: (signal, handler) => { process.on(signal, handler); },
+      // operator-actions US-008: a restart ends the process itself, because an open handle of the hung job run
+      // that caused it would keep the process alive.
+      exit: (code) => process.exit(code), sleep: systemSleep,
     });
   });
 

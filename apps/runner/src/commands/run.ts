@@ -7,13 +7,34 @@ import { setDiagnosticLocalPaths } from '../diagnostics';
 import { errorMessage, StartupError } from '../errors';
 import { IdentityError, readIdentity } from '../identity/identity-store';
 import type { Logger } from '../logger';
-import { LAUNCHD_SUPERVISOR, SUPERVISOR_ENV } from '../service/units';
+import { LAUNCHD_SUPERVISOR, SUPERVISOR_ENV, SYSTEMD_SUPERVISOR } from '../service/units';
+import type { Sleep } from '../time';
+
+/**
+ * operator-actions US-008: a runner asked to restart exits with this code under every supervisor. launchd restarts
+ * on a failed exit only (KeepAlive/SuccessfulExit=false) and systemd on every exit but 2 (RestartPreventExitStatus),
+ * so 75 is the one value that restarts under both.
+ */
+export const RESTART_EXIT_CODE = 75;
+
+/**
+ * operator-actions US-008: how long `runCommand` waits for `daemon.stop()` before it exits anyway. `stop()` waits for
+ * every job run to end, and a job run that hangs is why the restart was asked for.
+ */
+export const RESTART_STOP_TIMEOUT_MS = 30_000;
 
 export interface RunDeps {
   readonly env: NodeJS.ProcessEnv;
   readonly log: Logger;
   readonly start: (options: DaemonOptions) => Promise<DaemonHandle>;
   readonly onSignal: (signal: 'SIGINT' | 'SIGTERM' | 'SIGHUP', handler: () => void) => void;
+  /**
+   * operator-actions US-008: how a restart ends the process itself. `main.ts` passes `process.exit`: an open handle
+   * of the hung job run would keep the process alive after `stop()` gave up on it.
+   */
+  readonly exit: (code: number) => void;
+  /** operator-actions US-008: the wait for `daemon.stop()` that `RESTART_STOP_TIMEOUT_MS` bounds. */
+  readonly sleep: Sleep;
   /**
    * US-004: the probe the offer memory wraps. Production leaves it unset, which probes the real ACP agents; a spec
    * injects a fake so it can watch the remembered offer without starting an agent.
@@ -26,9 +47,12 @@ export interface RunDeps {
   readonly probeAcpAgents?: typeof probeAcpAgents;
 }
 
-/** Exit codes: 0 clean stop (also a server stop under launchd, which must not be restarted), 1 not enrolled, bad config, nax missing or too old, or workspace untrusted, 2 stopped by the server (426 or 401). */
+/** Exit codes: 0 clean stop (also a server stop under launchd, which must not be restarted), 1 not enrolled, bad config, nax missing or too old, or workspace untrusted, 2 stopped by the server (426 or 401), 75 a restart koda asked for. */
 export async function runCommand(homeOverride: string | undefined, deps: RunDeps): Promise<number> {
   const home = resolveHome(deps.env, homeOverride);
+  // operator-actions US-008: a service manager starts this runner again after it exits. A runner started by hand is
+  // not supervised: it reports no `restart` and refuses one, because it would stay down.
+  const supervised = deps.env[SUPERVISOR_ENV] === LAUNCHD_SUPERVISOR || deps.env[SUPERVISOR_ENV] === SYSTEMD_SUPERVISOR;
   let daemon: DaemonHandle;
   try {
     const config = await loadRunnerConfig(home.configPath, deps.env);
@@ -48,7 +72,7 @@ export async function runCommand(homeOverride: string | undefined, deps: RunDeps
     const acpModelVariants = createAcpModelVariantStore();
     const acpProbe = deps.acpProbe ?? (() => (deps.probeAcpAgents ?? probeAcpAgents)({ variants: acpModelVariants }));
     daemon = await deps.start({
-      home, config, identity, log: deps.log, acpProbe: createAcpOfferMemory(acpProbe), acpModelVariants,
+      home, config, identity, log: deps.log, acpProbe: createAcpOfferMemory(acpProbe), acpModelVariants, supervised,
     });
   } catch (error) {
     if (error instanceof ConfigError || error instanceof IdentityError || error instanceof StartupError) {
@@ -63,6 +87,7 @@ export async function runCommand(homeOverride: string | undefined, deps: RunDeps
   deps.onSignal('SIGINT', stopOnSignal);
   deps.onSignal('SIGHUP', () => { void daemon.reprobe(); });   // D102: systemctl reload, launchctl kill HUP
   const reason = await daemon.stopped;
+  if (reason !== 'stopped' && reason.kind === 'restart') return await restartExit(daemon, reason.message, deps);
   await daemon.stop();
   if (reason === 'stopped') return 0;
   deps.log.error(`stopped by the server (${reason.kind}): ${reason.message}`);
@@ -70,4 +95,22 @@ export async function runCommand(homeOverride: string | undefined, deps: RunDeps
   // refusal — which no restart can fix — is reported as success and launchd stops restarting it. systemd gets the
   // same meaning from `RestartPreventExitStatus=2`, so every other supervisor keeps exit 2.
   return deps.env[SUPERVISOR_ENV] === LAUNCHD_SUPERVISOR ? 0 : 2;
+}
+
+/**
+ * operator-actions US-008: koda asked this runner to restart. `stop()` waits for every job run to end, and a job run
+ * that hangs is why the restart was asked for, so the wait is bounded by `RESTART_STOP_TIMEOUT_MS`. Ending without a
+ * clean stop is safe — every journal row is written before the send that reports it, nax runs in a process group of
+ * its own and survives, and the next start re-adopts or ends each job as after a crash.
+ *
+ * `exit` is called here, not left to the return value: an open handle of the hung run would keep the process alive.
+ */
+async function restartExit(daemon: DaemonHandle, message: string, deps: RunDeps): Promise<number> {
+  deps.log.warn('koda asked for a restart; stopping', { message });
+  await Promise.race([
+    daemon.stop().catch((error: unknown) => { deps.log.warn('could not stop cleanly before the restart', { error: errorMessage(error) }); }),
+    deps.sleep(RESTART_STOP_TIMEOUT_MS),
+  ]);
+  deps.exit(RESTART_EXIT_CODE);
+  return RESTART_EXIT_CODE;
 }

@@ -6,6 +6,7 @@ import { writeIdentity } from '../identity/identity-store';
 import { createMemoryLogger } from '../logger';
 import { makeTempDirs } from '../../test/helpers/tmp';
 import { runCommand, type RunDeps } from './run';
+import type { StopReason } from '../sync/sync-loop';
 import { NaxUnavailableError } from '../nax/nax-cli';
 import { probeAcpAgents, type AcpAgentProbe } from '../capabilities/acp-agent-probe';
 import type { ThreadAcpOffer } from '@nathapp/fleet-protocol';
@@ -25,7 +26,7 @@ async function enrolledHome(serverUrl = 'https://koda.example.com') {
   await writeIdentity(home.identityPath, { runnerId: 'r1', apiKey: 'kr_x', serverUrl, name: 'box', enrolledAt: 't' });
   return home;
 }
-function harness(stopper: (resolve: (v: 'stopped' | { kind: 'protocol' | 'auth'; message: string }) => void) => void, env: NodeJS.ProcessEnv = {}) {
+function harness(stopper: (resolve: (v: 'stopped' | StopReason) => void) => void, env: NodeJS.ProcessEnv = {}, over: Partial<RunDeps> = {}) {
   const handlers: Array<() => void> = [];
   const signals = new Map<string, () => void>();
   let resolveReady: () => void = () => undefined;
@@ -35,14 +36,16 @@ function harness(stopper: (resolve: (v: 'stopped' | { kind: 'protocol' | 'auth';
   let stopped = 0;
   let reprobes = 0;
   let stoppedOnce = false;
+  const exits: number[] = [];
+  const sleeps: number[] = [];
   const log = createMemoryLogger();
   const started: DaemonOptions[] = [];
   const deps: RunDeps = {
     env, log,
     start: async (options) => {
       started.push(options);
-      let resolveStopped: (v: 'stopped' | { kind: 'protocol' | 'auth'; message: string }) => void = () => undefined;
-      const stoppedPromise = new Promise<'stopped' | { kind: 'protocol' | 'auth'; message: string }>((r) => { resolveStopped = r; });
+      let resolveStopped: (v: 'stopped' | StopReason) => void = () => undefined;
+      const stoppedPromise = new Promise<'stopped' | StopReason>((r) => { resolveStopped = r; });
       stopper(resolveStopped);
       return {
         bootId: 'b', journal: null as never, supervisor: null as never, stopped: stoppedPromise as never,
@@ -56,8 +59,12 @@ function harness(stopper: (resolve: (v: 'stopped' | { kind: 'protocol' | 'auth';
       signals.set(signal, handler);
       if (signals.size === 3) resolveReady();
     },
+    // US-008: a restart calls `exit` itself, and waits for the stop at most `RESTART_STOP_TIMEOUT_MS` of `sleep`.
+    exit: (code) => { exits.push(code); },
+    sleep: async (ms) => { sleeps.push(ms); },
+    ...over,
   };
-  return { deps, ready, handlers, signals, log, started, get stopped() { return stopped; }, get reprobes() { return reprobes; } };
+  return { deps, ready, handlers, signals, log, started, exits, sleeps, get stopped() { return stopped; }, get reprobes() { return reprobes; } };
 }
 
 describe('runCommand', () => {
@@ -191,5 +198,69 @@ describe('runCommand', () => {
     expect(probed[0]?.variants).toBe(started?.acpModelVariants);
     h.signals.get('SIGTERM')?.();
     expect(await finished).toBe(0);
+  });
+});
+
+// operator-actions US-008: a runner restarts itself only when a service manager starts it again. The variable the
+// service units set is what tells the daemon and the capability report so.
+describe('runCommand supervised flag (operator-actions US-008)', () => {
+  test.each([
+    ['launchd', { KODA_RUNNER_SUPERVISOR: 'launchd' }, true],
+    ['systemd', { KODA_RUNNER_SUPERVISOR: 'systemd' }, true],
+    ['absent', {}, false],
+  ] as const)('AC-3: KODA_RUNNER_SUPERVISOR %s starts the daemon with supervised %p', async (_what, env, expected) => {
+    const home = await enrolledHome();
+    const h = harness(() => undefined, env);
+    const finished = runCommand(home.dir, h.deps);
+    await Promise.race([h.ready, finished]);
+    expect(h.started).toHaveLength(1);
+    expect(h.started[0]?.supervised).toBe(expected);
+    h.signals.get('SIGTERM')?.();
+    expect(await finished).toBe(0);
+  });
+});
+
+// operator-actions US-008: launchd restarts on a failed exit only and systemd on every exit but 2, so a restart is
+// always exit 75. `runCommand` calls `exit` itself: a hung job run holds an open handle that would keep the process
+// alive. It waits for `stop()` at most `RESTART_STOP_TIMEOUT_MS`, because the hung run is why the restart was asked for.
+describe('runCommand restart exit (operator-actions US-008)', () => {
+  test('AC-9: calls exit(75) after daemon.stop() resolved under launchd', async () => {
+    const home = await enrolledHome();
+    const order: string[] = [];
+    const h = harness((resolve) => resolve({ kind: 'restart', message: 'requested by an operator' }), { KODA_RUNNER_SUPERVISOR: 'launchd' }, {
+      exit: (code) => { order.push(`exit:${code}`); },
+      // The timeout never fires: the stop resolves first.
+      sleep: async () => { await new Promise(() => undefined); },
+    });
+    const base = h.deps;
+    const deps: RunDeps = { ...base, start: async (options) => { const handle = await base.start(options); return { ...handle, stop: async () => { order.push('stop'); await handle.stop(); } }; } };
+    expect(await runCommand(home.dir, deps)).toBe(75);
+    expect(order).toEqual(['stop', 'exit:75']);
+  });
+
+  test('AC-10: calls exit(75) after RESTART_STOP_TIMEOUT_MS of sleep when daemon.stop() never resolves', async () => {
+    const home = await enrolledHome();
+    const h = harness((resolve) => resolve({ kind: 'restart', message: 'requested by an operator' }), { KODA_RUNNER_SUPERVISOR: 'launchd' });
+    const base = h.deps;
+    const deps: RunDeps = { ...base, start: async (options) => { const handle = await base.start(options); return { ...handle, stop: async () => await new Promise<void>(() => undefined) }; } };
+    expect(await runCommand(home.dir, deps)).toBe(75);
+    expect(h.sleeps).toEqual([30_000]);
+    expect(h.exits).toEqual([75]);
+  });
+
+  test('AC-11: a server stop (auth) never calls exit and answers 0 under launchd and 2 under systemd', async () => {
+    for (const [supervisor, expected] of [['launchd', 0], ['systemd', 2]] as const) {
+      const env = { KODA_RUNNER_SUPERVISOR: supervisor };
+      // Control: the same supervisor and the same harness do call exit for a restart, so the empty list below is
+      // an assertion about the reason and not about this harness.
+      const restartHome = await enrolledHome();
+      const restart = harness((resolve) => resolve({ kind: 'restart', message: 'requested by an operator' }), env);
+      expect(await runCommand(restartHome.dir, restart.deps)).toBe(75);
+      expect(restart.exits).toEqual([75]);
+      const home = await enrolledHome();
+      const h = harness((resolve) => resolve({ kind: 'auth', message: 'runner key rejected' }), env);
+      expect(await runCommand(home.dir, h.deps)).toBe(expected);
+      expect(h.exits).toEqual([]);
+    }
   });
 });
