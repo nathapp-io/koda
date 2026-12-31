@@ -127,6 +127,8 @@ export interface RunnerCapabilities {
   threadWorktrees?: true;
   /** The runner cleans up completed and idle thread worktrees. Absent on older runners. */
   worktreeCleanup?: true;
+  /** A service manager starts the runner again after it exits; a runner without this field is never asked to restart. */
+  restart?: true;
   /** The runner uploads thread spec versions and reports their committed hashes. Absent on older runners. */
   threadSpecVersions?: true;
   /** Fleet PR review: nax supports injected bot forge identity and `nax bot review`. */
@@ -548,6 +550,8 @@ export interface SyncResponse {
    * the protocol version does not move: a peer that does not know it ignores it.
    */
   reprobe?: true;
+  /** The runner should exit so that it is started again; a runner that does not know this field ignores it. */
+  restart?: true;
   nextPollAfterMs?: number;
 }
 
