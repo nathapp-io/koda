@@ -47,8 +47,9 @@ describeIntegration('thread worktree spec refusal migration (PG, US-002)', () =>
     scratch = await scratchSchemaBefore(process.env.DATABASE_URL as string, SCHEMA, MIGRATION);
     await applyMigration(scratch.db, MIGRATION);
     // The generated client knows every column a later migration adds, and a `FleetRepo` create sends
-    // the ones with a default, so the scratch schema must carry `missionMerge` too.
+    // the ones with a default, so the scratch schema must carry `missionMerge` and `ciRerun` too.
     await applyMigration(scratch.db, '20270223090000_fleet_repo_mission_merge');
+    await applyMigration(scratch.db, '20270304120000_fleet_ci_runs');
     refusalColumns = (await readColumns('ThreadWorktree'))
       .filter((column) => REFUSAL_COLUMNS.includes(column.column_name))
       .sort((left, right) => left.column_name.localeCompare(right.column_name));
