@@ -19,6 +19,12 @@ export type CheckOutcome = (typeof CHECK_OUTCOMES)[number]
 export const CLOSE_REASONS = ['cleared', 'check_off'] as const
 export type CloseReason = (typeof CLOSE_REASONS)[number]
 
+/**
+ * The outcomes of an action that are failures (`FAILED_OPERATOR_ACTION_OUTCOMES` on the API); a log
+ * row with one of them is marked as an error.
+ */
+export const FAILED_ACTION_OUTCOMES = ['not_stopped', 'not_restarted'] as const
+
 /** One of the operator's checks, as `GET /fleet/operator` answers it. */
 export interface OperatorCheck {
   /** The check's id, which is the attention kind it watches. */
@@ -36,11 +42,45 @@ export interface OperatorProject {
   slug: string
 }
 
-/** `GET /fleet/operator`: every check and the projects that have a finding. */
+/** US-013: one action's switch, as `GET /fleet/operator` answers it. A switch without a row is on. */
+export interface OperatorActionSwitch {
+  /** The action, which is the switch id: `stop_job` or `restart_runner`. */
+  id: string
+  enabled: boolean
+}
+
+/**
+ * US-013: one stored action, as `GET /fleet/operator/actions` answers it. It holds no user and no
+ * boot id: `silentSec` is a stop's silent time and `ignoredCancels` a restart's ignored cancels, and
+ * each is null when it does not apply.
+ */
+export interface OperatorAction {
+  id: string
+  /** `stop_job` or `restart_runner`; a newer kind stays readable through `humanizeCode`. */
+  kind: string
+  /** `pending`, `stopped`, `ended`, `not_stopped`, `restarted` or `not_restarted`. */
+  outcome: string
+  subjectId: string
+  subjectName: string
+  /** The slug of the action's project of today; null for a restart. */
+  projectSlug: string | null
+  startedAt: string
+  /** Null while the action is still `pending`. */
+  finishedAt: string | null
+  silentSec: number | null
+  ignoredCancels: number | null
+}
+
+/** `GET /fleet/operator`: every check, each action's switch and the projects that have a finding. */
 export interface OperatorOverview {
   /** The server's time of the answer; every age is measured against it, never the browser's clock. */
   generatedAt: string
   checks: OperatorCheck[]
+  /**
+   * US-013: optional. An API that does not send it has no action switches, so the page shows no
+   * Actions section and never reads the action log.
+   */
+  actions?: OperatorActionSwitch[]
   projects: OperatorProject[]
 }
 
@@ -76,6 +116,22 @@ export interface FindingsQuery {
 export function findingsQuery(q: FindingsQuery): Record<string, string> {
   return {
     state: q.state,
+    current: String(q.current),
+    ...(q.projectId === null ? {} : { projectId: q.projectId }),
+  }
+}
+
+/** What the action log asks for. */
+export interface ActionsQuery {
+  /** A project to narrow to; null asks for every action (`All projects`). */
+  projectId: string | null
+  /** 1-based page. */
+  current: number
+}
+
+/** The log query: `current` always travels; `projectId` only when a project is chosen. */
+export function actionsQuery(q: ActionsQuery): Record<string, string> {
+  return {
     current: String(q.current),
     ...(q.projectId === null ? {} : { projectId: q.projectId }),
   }

@@ -4712,6 +4712,39 @@
         "newer": "Newer",
         "older": "Older"
       },
+      "actions": {
+        "title": "Actions",
+        "subtitle": "What the operator may do by itself, at most once for each problem.",
+        "pending": "Waiting for approval to switch this action. It stays as it was.",
+        "switch": {
+          "stop_job": {
+            "name": "Stop a silent job",
+            "description": "A nax run without a sign of life for a long time is cancelled. You can start it again on its page."
+          },
+          "restart_runner": {
+            "name": "Restart a runner",
+            "description": "A runner that is connected but ignores a cancel is restarted, when it holds no other job."
+          }
+        },
+        "log": {
+          "title": "Action log",
+          "empty": "No actions yet.",
+          "newer": "Newer",
+          "older": "Older",
+          "unknown": "Outcome: {code}.",
+          "stop_job": {
+            "pending": "Stopping the job. No sign of life for {silent}.",
+            "stopped": "Job stopped. No sign of life for {silent}.",
+            "ended": "The job ended by itself before it was stopped.",
+            "not_stopped": "The job did not stop."
+          },
+          "restart_runner": {
+            "pending": "Restarting the runner. Ignored cancels: {n}.",
+            "restarted": "Runner restarted. Ignored cancels: {n}.",
+            "not_restarted": "The runner did not restart."
+          }
+        }
+      },
       "checks": {
         "title": "Checks",
         "openFindings": "Open findings: {n}",

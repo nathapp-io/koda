@@ -6,16 +6,20 @@ import { apiPath } from '~/lib/api-path'
 import { pendingApproval } from '~/lib/approval-requests'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 import { serverNow } from '~/lib/fleet-dashboard'
-import { findingsQuery } from '~/lib/fleet-operator-types'
-import type { FindingState, OperatorCheck, OperatorFinding, OperatorOverview } from '~/lib/fleet-operator-types'
+import { actionsQuery, findingsQuery } from '~/lib/fleet-operator-types'
+import type {
+  FindingState, OperatorAction, OperatorActionSwitch, OperatorCheck, OperatorFinding, OperatorOverview,
+} from '~/lib/fleet-operator-types'
 import type { FleetPage } from '~/lib/fleet-types'
 
-/** US-006: the page reads both routes every 15 s while the tab is visible. */
+/** US-006: the page reads its routes every 15 s while the tab is visible. */
 export const OPERATOR_POLL_MS = 15_000
 /** The client clock that advances the ages between polls (the same 1 s tick as the fleet overview). */
 export const OPERATOR_CLOCK_MS = 1_000
 /** The permission key the switch's route needs; a pending approval answers under this key. */
 export const OPERATOR_CHECK_UPDATE_KEY = 'fleet.operator.check.update'
+/** US-013: the key the action switch's route needs. */
+export const OPERATOR_ACTION_UPDATE_KEY = 'fleet.operator.action.update'
 
 /**
  * What switching a check answered: the switched check, or the approval request the gated route
@@ -23,6 +27,9 @@ export const OPERATOR_CHECK_UPDATE_KEY = 'fleet.operator.check.update'
  * caller leaves its switch where it was and says so.
  */
 export type OperatorCheckWrite = { kind: 'done'; value: OperatorCheck } | { kind: 'pending' }
+
+/** US-013: what switching an action answered — the switched action, or the approval request. */
+export type OperatorActionWrite = { kind: 'done'; value: OperatorActionSwitch } | { kind: 'pending' }
 
 /**
  * US-006: the operator page's reads and the state they feed.
@@ -35,6 +42,10 @@ export type OperatorCheckWrite = { kind: 'done'; value: OperatorCheck } | { kind
  * A read after a filter, a page or (US-007) a switch starts at once, directly, so it runs even while
  * a poll is under way (`useVisiblePolling.runNow` would skip it). A failed read keeps the last data
  * and marks it stale; a 403 stops the polling.
+ *
+ * US-013: the action log is its own route, read only once an overview has carried `actions`: an API
+ * without that field never sees a request for it. The first page is read right after that overview,
+ * and from then on the log is read with the page's other reads.
  */
 export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => number } = {}) {
   const { $api } = useApi()
@@ -42,21 +53,29 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
 
   const data = shallowRef<OperatorOverview | null>(null)
   const findings = shallowRef<FleetPage<OperatorFinding> | null>(null)
+  const actionLog = shallowRef<FleetPage<OperatorAction> | null>(null)
   const findingState = ref<FindingState>('open')
   const projectId = ref<string | null>(null)
   const page = ref(1)
+  const actionPage = ref(1)
 
   const forbidden = ref(false)
   const overviewFailed = ref(false)
   const findingsFailed = ref(false)
+  const actionsFailed = ref(false)
   const receivedAt = ref(0)
   const clientNow = ref(clock())
 
   let overviewSeq = 0
   let findingsSeq = 0
+  let actionsSeq = 0
 
   /** A failed read keeps the last data and says so; a forbidden one replaces the page with the note. */
-  const stale = computed(() => !forbidden.value && (overviewFailed.value || findingsFailed.value))
+  const stale = computed(() =>
+    !forbidden.value && (overviewFailed.value || findingsFailed.value || actionsFailed.value))
+
+  /** US-013: the overview carries the action switches, and only an overview that has them is read further. */
+  const hasActions = computed(() => data.value?.actions !== undefined)
 
   /**
    * D416: server time now — the browser clock is never compared with the server's, only elapsed time is.
@@ -105,10 +124,35 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
     }
   }
 
-  /** Reads both routes; a call made by a filter, page or switch change runs beside a poll, not through it. */
+  /** US-013: one page of the action log, filtered by the page's project and paged on its own. */
+  async function readActions(): Promise<void> {
+    const seq = ++actionsSeq
+    const query = actionsQuery({ projectId: projectId.value, current: actionPage.value })
+    try {
+      const next = await $api.get<FleetPage<OperatorAction>>('/fleet/operator/actions', { query })
+      if (seq !== actionsSeq) return
+      actionLog.value = next
+      actionsFailed.value = false
+    } catch (err: unknown) {
+      if (seq !== actionsSeq) return
+      fail(err)
+      if (!forbidden.value) actionsFailed.value = true
+    }
+  }
+
+  /**
+   * Reads the page's routes; a call made by a filter, page or switch change runs beside a poll, not
+   * through it. US-013: the log joins the other reads once an overview has carried `actions`, and
+   * its first page is read after the overview that first brings the field.
+   */
   async function refresh(): Promise<void> {
     if (forbidden.value) return
+    if (hasActions.value) {
+      await Promise.all([readOverview(), readFindings(), readActions()])
+      return
+    }
     await Promise.all([readOverview(), readFindings()])
+    if (hasActions.value) await readActions()
   }
 
   /**
@@ -127,6 +171,27 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
       data.value = { ...current, checks: current.checks.map((row) => (row.id === check.id ? check : row)) }
     }
     return { kind: 'done', value: check }
+  }
+
+  /**
+   * US-013: switch one action. The route is approval-gated on `fleet.operator.action.update`, so the
+   * answer is either the switched action or the request the gate opened. A done answer is applied to
+   * the overview at once, so the switch shows its new state before the read that follows it lands; a
+   * pending answer changes nothing. The caller reads the routes again after a done answer.
+   */
+  async function setActionEnabled(id: string, enabled: boolean): Promise<OperatorActionWrite> {
+    const answer = await $api.patch<OperatorActionSwitch | ApprovalRequestSummary>(
+      apiPath`/fleet/operator/actions/${id}`, { enabled })
+    if (pendingApproval(answer, OPERATOR_ACTION_UPDATE_KEY)) return { kind: 'pending' }
+    const switched = answer as OperatorActionSwitch
+    const current = data.value
+    if (current !== null && current.actions !== undefined) {
+      data.value = {
+        ...current,
+        actions: current.actions.map((row) => (row.id === switched.id ? switched : row)),
+      }
+    }
+    return { kind: 'done', value: switched }
   }
 
   const poller = useVisiblePolling(refresh, OPERATOR_POLL_MS, deps.polling)
@@ -154,6 +219,8 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
     if (projectId.value === next) return
     projectId.value = next
     page.value = 1
+    // US-013: the action log follows the page's project filter, so it starts at its first page too.
+    actionPage.value = 1
     void refresh()
   }
 
@@ -163,8 +230,15 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
     void refresh()
   }
 
+  /** US-013: the action log's own pages, independent of the findings list. */
+  function setActionPage(next: number): void {
+    if (next < 1 || next === actionPage.value) return
+    actionPage.value = next
+    void refresh()
+  }
+
   return {
-    data, findings, findingState, projectId, page, forbidden, stale, now,
-    refresh, start, stop, setFindingState, setProjectId, setPage, setCheckEnabled,
+    data, findings, actionLog, findingState, projectId, page, actionPage, forbidden, stale, now, hasActions,
+    refresh, start, stop, setFindingState, setProjectId, setPage, setActionPage, setCheckEnabled, setActionEnabled,
   }
 }

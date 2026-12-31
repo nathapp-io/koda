@@ -15,7 +15,7 @@ import type { OperatorFinding, OperatorOverview } from '~/lib/fleet-operator-typ
  * filters, paging, 403, the stale note and the server-time ages.
  */
 const operatorPage = webFile('pages', 'admin', 'operator.vue')
-const REAL: FleetComponentName[] = ['FleetOperatorFindingList', 'FleetOperatorCheckList', 'FleetOperatorHeartbeatList', 'FleetNativeSelect']
+const REAL: FleetComponentName[] = ['FleetOperatorFindingList', 'FleetOperatorCheckList', 'FleetOperatorActionList', 'FleetOperatorHeartbeatList', 'FleetNativeSelect']
 /** The real FleetNativeSelect is mounted, so drop its uiStubs placeholder. */
 const { FleetNativeSelect: _selectStub, ...stubs } = uiStubs
 

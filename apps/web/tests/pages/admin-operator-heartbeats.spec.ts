@@ -21,7 +21,7 @@ import type { HeartbeatDto, HeartbeatList } from '~/lib/heartbeat-types'
  * token or a delete, and every refusal.
  */
 const operatorPage = webFile('pages', 'admin', 'operator.vue')
-const REAL: FleetComponentName[] = ['FleetOperatorFindingList', 'FleetOperatorCheckList', 'FleetNativeSelect', 'FleetOperatorHeartbeatList']
+const REAL: FleetComponentName[] = ['FleetOperatorFindingList', 'FleetOperatorCheckList', 'FleetOperatorActionList', 'FleetNativeSelect', 'FleetOperatorHeartbeatList']
 
 /**
  * `FormField` hands its slot the vee-validate binding. The default stub is inert, so a spec that

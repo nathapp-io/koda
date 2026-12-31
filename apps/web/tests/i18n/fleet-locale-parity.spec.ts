@@ -98,6 +98,11 @@ const ENUMS: Record<string, string[]> = {
   // dynamic keys, so the sets are pinned here.
   'fleet.operator.heartbeats.state': ['waiting', 'ok', 'failed', 'late', 'unknown'],
   'fleet.operator.heartbeats.unit': ['minutes', 'hours', 'days'],
+  // operator-actions US-013: the Actions section words an action's name through `switch.<id>.*` and a
+  // log row through `log.<kind>.<outcome>`, both dynamic keys the source scan cannot see.
+  'fleet.operator.actions.switch': ['stop_job', 'restart_runner'],
+  'fleet.operator.actions.log.stop_job': ['pending', 'stopped', 'ended', 'not_stopped'],
+  'fleet.operator.actions.log.restart_runner': ['pending', 'restarted', 'not_restarted'],
   'fleet.jobs.detail.pipeline.stage': ['stories', 'acceptance', 'regression', 'finish', 'review', 'gates', 'publish'],
   'fleet.jobs.detail.pipeline.state': ['pending', 'running', 'passed', 'failed', 'skipped', 'unknown'],
   'fleet.jobs.detail.pipeline.view': ['label', 'graph', 'list'],
