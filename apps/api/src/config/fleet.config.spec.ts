@@ -282,6 +282,18 @@ describe('fleet config', () => {
     expect(() => validate({ ...BASE, FLEET_RUNNER_CANCEL_SEC: 'abc' })).toThrow();
   });
 
+  it('US-004 AC-12: defaults jobStopSilentSec to 1800 and reads FLEET_JOB_STOP_SILENT_SEC', () => {
+    delete process.env.FLEET_JOB_STOP_SILENT_SEC;
+    expect(fleetConfig().jobStopSilentSec).toBe(1800);
+    process.env.FLEET_JOB_STOP_SILENT_SEC = '2400';
+    expect(fleetConfig().jobStopSilentSec).toBe(2400);
+    delete process.env.FLEET_JOB_STOP_SILENT_SEC;
+  });
+
+  it('US-004 AC-13: refuses boot on FLEET_JOB_STOP_SILENT_SEC=abc', () => {
+    expect(() => validate({ ...BASE, FLEET_JOB_STOP_SILENT_SEC: 'abc' })).toThrow();
+  });
+
   it('defaults the fleet PR refresh to 10 minutes and reads an override (C9 D456)', () => {
     delete process.env.FLEET_PR_REFRESH_MS;
     expect(fleetConfig().prRefreshMs).toBe(600_000);
