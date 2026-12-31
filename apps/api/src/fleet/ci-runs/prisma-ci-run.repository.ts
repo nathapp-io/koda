@@ -1,0 +1,154 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '@nathapp/nestjs-prisma';
+import { PrismaClient, type FleetCiRun as CiRunRow } from '../../generated/prisma/client';
+import {
+  type CiRunBlockedBy,
+  type CiRunRecord,
+  type CiRunSeenPatch,
+  type ICiRunRepository,
+  type NewCiRun,
+  type WatchedCiRepo,
+} from './ci-run.domain';
+
+/** What a watched repository's row answers; the installation is filtered non-null in the query. */
+interface WatchedRepoRow {
+  id: string;
+  projectId: string;
+  owner: string;
+  name: string;
+  githubInstallationId: bigint | null;
+  ciRerunEnabledAt: Date | null;
+  ciCheckedAt: Date | null;
+}
+
+const toWatchedRepo = (row: WatchedRepoRow): WatchedCiRepo | null => {
+  if (row.githubInstallationId === null) return null;
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    owner: row.owner,
+    name: row.name,
+    githubInstallationId: row.githubInstallationId,
+    enabledAt: row.ciRerunEnabledAt,
+    checkedAt: row.ciCheckedAt,
+  };
+};
+
+const toCiRunRecord = (row: CiRunRow): CiRunRecord => ({
+  id: row.id,
+  repoId: row.repoId,
+  runId: row.runId,
+  workflow: row.workflow,
+  prNumber: row.prNumber,
+  headSha: row.headSha,
+  url: row.url,
+  timedOutJobs: row.timedOutJobs,
+  blockedBy: row.blockedBy as CiRunBlockedBy | null,
+  endedAt: row.endedAt,
+  attempt: row.attempt,
+  status: row.status,
+  conclusion: row.conclusion,
+  rerunRequestedAt: row.rerunRequestedAt,
+  clearedAt: row.clearedAt,
+  createdAt: row.createdAt,
+});
+
+/**
+ * US-003: the stored CI runs of the repositories that opted in. Transaction-scoped inside `txManager.run`
+ * (nestjs-prisma ALS proxy), like `PrismaOperatorActionRepository`. Not an `AbstractPrismaRepository`: every
+ * method is a filtered read, a conditional insert or a bookkeeping write.
+ */
+@Injectable()
+export class PrismaCiRunRepository implements ICiRunRepository {
+  constructor(private readonly prisma: PrismaService<PrismaClient>) {}
+
+  private get db() {
+    return this.prisma.client;
+  }
+
+  async listWatchedRepos(): Promise<WatchedCiRepo[]> {
+    const rows = await this.db.fleetRepo.findMany({
+      where: {
+        ciRerun: true,
+        provider: 'github',
+        githubInstallationId: { not: null },
+        project: { deletedAt: null },
+      },
+      select: {
+        id: true, projectId: true, owner: true, name: true,
+        githubInstallationId: true, ciRerunEnabledAt: true, ciCheckedAt: true,
+      },
+      orderBy: { id: 'asc' },
+    });
+    return rows.flatMap((row) => {
+      const watched = toWatchedRepo(row);
+      return watched === null ? [] : [watched];
+    });
+  }
+
+  async findOpen(repoId: string): Promise<CiRunRecord[]> {
+    const rows = await this.db.fleetCiRun.findMany({
+      where: { repoId, clearedAt: null },
+      orderBy: [{ endedAt: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map(toCiRunRecord);
+  }
+
+  async knownRunIds(repoId: string, runIds: readonly string[]): Promise<string[]> {
+    if (runIds.length === 0) return [];
+    const rows = await this.db.fleetCiRun.findMany({
+      where: { repoId, runId: { in: [...runIds] } },
+      select: { runId: true },
+    });
+    return rows.map((row) => row.runId);
+  }
+
+  async insert(data: NewCiRun): Promise<boolean> {
+    // `skipDuplicates` keeps a second row for the same run from aborting the caller's transaction: the unique
+    // index on (repoId, runId) skips the insert and no row answers.
+    const rows = await this.db.fleetCiRun.createManyAndReturn({
+      data: [{
+        repoId: data.repoId,
+        runId: data.runId,
+        workflow: data.workflow,
+        prNumber: data.prNumber,
+        headSha: data.headSha,
+        url: data.url,
+        timedOutJobs: [...data.timedOutJobs],
+        blockedBy: data.blockedBy,
+        endedAt: data.endedAt,
+        attempt: data.attempt,
+        status: data.status,
+        conclusion: data.conclusion,
+      }],
+      skipDuplicates: true,
+      select: { id: true },
+    });
+    return rows.length > 0;
+  }
+
+  async updateSeen(id: string, seen: CiRunSeenPatch): Promise<void> {
+    await this.db.fleetCiRun.updateMany({
+      where: { id },
+      data: { attempt: seen.attempt, status: seen.status, conclusion: seen.conclusion },
+    });
+  }
+
+  async clear(ids: readonly string[], now: Date): Promise<void> {
+    if (ids.length === 0) return;
+    // Only an open row is stamped: a row that was cleared before keeps the moment it was cleared at.
+    await this.db.fleetCiRun.updateMany({
+      where: { id: { in: [...ids] }, clearedAt: null },
+      data: { clearedAt: now },
+    });
+  }
+
+  async markChecked(repoId: string, now: Date): Promise<void> {
+    await this.db.fleetRepo.updateMany({ where: { id: repoId }, data: { ciCheckedAt: now } });
+  }
+
+  async pruneCleared(before: Date): Promise<number> {
+    const { count } = await this.db.fleetCiRun.deleteMany({ where: { clearedAt: { lt: before } } });
+    return count;
+  }
+}

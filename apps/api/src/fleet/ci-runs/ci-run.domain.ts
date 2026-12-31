@@ -1,0 +1,157 @@
+/**
+ * The repository token, wired in `CiRunsCoreModule`. It is private to the module that provides it: the
+ * core module exports services only, and `CiRunsModule` provides the repository again for itself.
+ */
+export const CI_RUN_REPOSITORY = Symbol('CI_RUN_REPOSITORY');
+
+/** What stopped a run from being rerun. `failure` is a job that really failed, `cancelled` a person. */
+export const CI_RUN_BLOCKED_BY = ['failure', 'cancelled'] as const;
+export type CiRunBlockedBy = (typeof CI_RUN_BLOCKED_BY)[number];
+
+/** The note GitHub leaves on a job that hit its own time limit. */
+const TIMEOUT_NOTE = 'The job has exceeded the maximum execution time of';
+/** The note GitHub leaves on a run a person stopped. */
+const CANCELED_BY_PERSON_NOTE = 'The run was canceled by';
+
+/** One job of a run as the classification reads it: what it concluded, when, and what its notes say. */
+export interface CiRunJob {
+  name: string;
+  conclusion: string | null;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  /** The messages of the job's check-run annotations, in the order GitHub gave them. */
+  notes: readonly string[];
+}
+
+/** What a run's jobs say about it: which jobs hit their time limit, and what else stopped the run. */
+export interface CiRunClassification {
+  /** The names of the timed-out jobs, in the order the jobs came. Empty when none ran out of time. */
+  timedOutJobs: string[];
+  blockedBy: CiRunBlockedBy | null;
+}
+
+/** One stored CI run as a read answers it. */
+export interface CiRunRecord {
+  id: string;
+  repoId: string;
+  /** The run's id on GitHub; unique within its repository. */
+  runId: string;
+  workflow: string;
+  prNumber: number;
+  headSha: string;
+  url: string;
+  /** The names of the jobs that hit their time limit; empty for a run that failed for another reason. */
+  timedOutJobs: string[];
+  blockedBy: CiRunBlockedBy | null;
+  /** When the run last changed on GitHub. */
+  endedAt: Date;
+  attempt: number;
+  status: string;
+  conclusion: string | null;
+  /** When koda asked GitHub to rerun the failed jobs; null until then, and it never goes back. */
+  rerunRequestedAt: Date | null;
+  /** When the row stopped being followed; null while it is open. */
+  clearedAt: Date | null;
+  createdAt: Date;
+}
+
+/** What the poller stores for a run that ended badly at its first attempt. */
+export interface NewCiRun {
+  repoId: string;
+  runId: string;
+  workflow: string;
+  prNumber: number;
+  headSha: string;
+  url: string;
+  timedOutJobs: readonly string[];
+  blockedBy: CiRunBlockedBy | null;
+  endedAt: Date;
+  attempt: number;
+  status: string;
+  conclusion: string | null;
+}
+
+/** What a later read of an open row's run stores about it. */
+export interface CiRunSeenPatch {
+  attempt: number;
+  status: string;
+  conclusion: string | null;
+}
+
+/** A repository the poller watches: its switch for CI rerun is on, and it is a GitHub repository. */
+export interface WatchedCiRepo {
+  id: string;
+  projectId: string;
+  owner: string;
+  name: string;
+  /** The GitHub App installation of the repository; it always has one, or it is not watched. */
+  githubInstallationId: bigint;
+  /** When the switch was turned on; a run updated before it is not watched. */
+  enabledAt: Date | null;
+  /** When a pass last looked at this repository; null until the first one ends. */
+  checkedAt: Date | null;
+}
+
+/**
+ * The stored CI runs of the watched repositories. Deliberately not an `AbstractPrismaRepository`, like
+ * `PrismaOperatorRepository`: every method is a filtered read, a conditional insert or a bookkeeping write.
+ * The stories that read rows for the check, the claim and the outcome add their own methods to it.
+ */
+export interface ICiRunRepository {
+  /** The repositories to watch: `ciRerun` on, GitHub, an installation and a project that is not deleted, by id. */
+  listWatchedRepos(): Promise<WatchedCiRepo[]>;
+  /** The rows of one repository that are still followed — those without `clearedAt`. */
+  findOpen(repoId: string): Promise<CiRunRecord[]>;
+  /** Which of the supplied run ids already have a row in that repository. */
+  knownRunIds(repoId: string, runIds: readonly string[]): Promise<string[]>;
+  /** Inserts a row; answers false, changing nothing, when the run already has one. */
+  insert(row: NewCiRun): Promise<boolean>;
+  /** Stores the attempt, status and conclusion of a run that was read again. */
+  updateSeen(id: string, seen: CiRunSeenPatch): Promise<void>;
+  /** Stops following those rows, stamping them with the same moment. */
+  clear(ids: readonly string[], now: Date): Promise<void>;
+  /** Stamps the repository as looked at, so a pass that stalled can be told apart. */
+  markChecked(repoId: string, now: Date): Promise<void>;
+  /** Permanently removes the rows cleared strictly before the supplied cutoff; answers how many went. */
+  pruneCleared(before: Date): Promise<number>;
+}
+
+const hasNoteStartingWith = (job: CiRunJob, prefix: string): boolean =>
+  job.notes.some((note) => note.startsWith(prefix));
+
+/** A job that passed its time limit is either `timed_out`, or `cancelled` with the time-limit note. */
+const timedOut = (job: CiRunJob): boolean =>
+  job.conclusion === 'timed_out'
+  || (job.conclusion === 'cancelled' && hasNoteStartingWith(job, TIMEOUT_NOTE));
+
+/** The latest end of the timed-out jobs; null when none of them says when it ended. */
+function lastTimeoutEnd(jobs: readonly CiRunJob[]): Date | null {
+  let last: Date | null = null;
+  for (const job of jobs) {
+    if (job.completedAt !== null && (last === null || job.completedAt.getTime() > last.getTime())) {
+      last = job.completedAt;
+    }
+  }
+  return last;
+}
+
+/**
+ * US-003: what a run's jobs say about it. A job that ran out of time never failed by itself; the jobs that
+ * depend on it fail afterwards, so a failure job is only another reason the run could not be rerun when it
+ * started before the last of the timed-out jobs ended (or never started at all). A person who stopped the
+ * run is reported ahead of it.
+ */
+export function classifyCiRun(jobs: readonly CiRunJob[]): CiRunClassification {
+  const timedOutJobs = jobs.filter(timedOut);
+  if (timedOutJobs.length === 0) return { timedOutJobs: [], blockedBy: null };
+  const names = timedOutJobs.map((job) => job.name);
+  if (jobs.some((job) => hasNoteStartingWith(job, CANCELED_BY_PERSON_NOTE))) {
+    return { timedOutJobs: names, blockedBy: 'cancelled' };
+  }
+  const lastEnd = lastTimeoutEnd(timedOutJobs);
+  const blocked = jobs.some((job) => job.conclusion === 'failure' && (
+    job.startedAt === null
+    || (lastEnd !== null && job.startedAt.getTime() < lastEnd.getTime())
+  ));
+  return { timedOutJobs: names, blockedBy: blocked ? 'failure' : null };
+}
