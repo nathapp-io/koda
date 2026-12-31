@@ -69,11 +69,13 @@ One migration, `20270304120000_fleet_ci_runs`, for US-002 and US-003 together. I
 
 The 422 is a `CiRerunException`, `fleet.ciRerun` in both languages. `FleetRepoDto` gains `ciRerun: boolean`.
 
-### Stored CI runs (US-003)
+### The table of CI runs (US-002, US-003)
 
 New table `FleetCiRun`: `id` (cuid), `repoId` (relation to `FleetRepo`, cascade), `runId String`, `workflow String`, `prNumber Int`, `headSha String`, `url String`, `timedOutJobs String[]`, `blockedBy String?`, `endedAt DateTime`, `attempt Int`, `status String`, `conclusion String?`, `rerunRequestedAt DateTime?`, `clearedAt DateTime?`, `createdAt DateTime @default(now())`. Unique `[repoId, runId]`, index `[clearedAt]`.
 
 A row is a run that ended badly at its first attempt and was looked at. A run without a timed-out job gets a row too, with an empty `timedOutJobs`: it is never reported, and its jobs are not read again.
+
+### Stored CI runs (US-003)
 
 `ICiRunRepository` behind `CI_RUN_REPOSITORY`, implemented by `PrismaCiRunRepository`, a deliberate exception to `AbstractPrismaRepository` like `PrismaOperatorRepository`:
 
