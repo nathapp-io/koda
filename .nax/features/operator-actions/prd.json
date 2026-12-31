@@ -3,7 +3,7 @@
   "feature": "operator-actions",
   "branchName": "feat/operator-actions",
   "createdAt": "2026-12-31T04:48:05.466Z",
-  "updatedAt": "2026-12-31T08:19:43.370Z",
+  "updatedAt": "2026-12-31T08:23:18.104Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1507,14 +1507,20 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "simple",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 2 criteria -> simple (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 2 criteria -> simple (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/cli/src/commands/fleet-status.ts"
@@ -1566,7 +1572,8 @@
         },
         "costUsd": 0.000014532,
         "decidedAt": "2026-12-31T05:04:51.765Z"
-      }
+      },
+      "storyGitRef": "faad67cc3966de450e4a5ad3d511b3cc413a36f4"
     }
   ],
   "outOfScope": [
