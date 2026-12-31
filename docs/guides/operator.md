@@ -3,6 +3,8 @@
 The operator is the part of koda that watches the fleet when nobody is looking. Once a minute it runs a fixed list of
 checks and stores what they find. It uses rules only: no model, so it costs nothing to run.
 
+It can also watch work that runs outside koda, such as a nightly backup: see [Heartbeats](heartbeats.md).
+
 The page is **Operator** in the *Admin* group of the sidebar (`/admin/operator`).
 
 ## What this version does not do
@@ -42,6 +44,7 @@ open it, and the operator stores the answer of the same rules once a minute, so 
 | Runner health | A runner is offline, a credential is missing, unavailable, expired or about to expire, its interaction plugin does not work, or its nax is older than that of another online runner. A runner that you disabled is reported only when it went offline while it held jobs. | `FLEET_RUNNER_OFFLINE_SEC` (90), `FLEET_CREDENTIAL_EXPIRY_WARN_DAYS` (7) |
 | Secret stores | A store that a secret level uses is locked or cannot be reached. | none |
 | CI secret copies | A secret could not be copied to CI. A temporary failure counts after 15 minutes. | none |
+| Heartbeats | A script outside koda did not call in time, or reported a failure. See [Heartbeats](heartbeats.md). | none, set per heartbeat |
 
 Each check shows how many findings it has open, when it last ran and how that ended:
 
@@ -68,7 +71,7 @@ The operator runs inside the API. When the API is down, it is down too, and noth
 
 ## Permissions
 
-Both keys are global. A role in a project does not give them.
+Both keys are global. A role in a project does not give them. Heartbeats have [keys of their own](heartbeats.md#permissions).
 
 | Key | Allows |
 |---|---|
