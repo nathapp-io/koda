@@ -42,6 +42,12 @@ describe('reminder-types', () => {
     expect(reminderWhen(reminder(), 'zh')).toBe('2027年1月30日 09:00 (Asia/Kuala_Lumpur)')
   })
 
+  test('a due repeating reminder reads the occurrence that became due, not the next one', () => {
+    // The ticker set dueAt to the occurrence it made due and moved nextAt on to the following month.
+    const due = reminder({ dueAt: '2027-01-30T01:00:00.000Z', nextAt: '2027-02-28T01:00:00.000Z' })
+    expect(reminderWhen(due, 'en')).toBe('30 Jan 2027, 09:00 (Asia/Kuala_Lumpur)')
+  })
+
   test('a reminder with no occurrence left shows the date and time its owner picked', () => {
     const done = reminder({ nextAt: null, doneAt: '2027-03-31T01:00:00.000Z', date: '2027-03-31', repeat: 'none' })
     expect(reminderWhen(done, 'en')).toBe('31 Mar 2027, 09:00 (Asia/Kuala_Lumpur)')

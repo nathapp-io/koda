@@ -91,14 +91,18 @@ function intlLocale(locale: string | undefined): string {
 }
 
 /**
- * The date and time of a reminder read in its own time zone — never the browser's. `nextAt` is the
- * instant the API worked out for the next occurrence; a reminder with no occurrence left (a done
- * one-off) shows the `date` and `time` its owner picked, which are that zone's own wall clock.
+ * The date and time of a reminder read in its own time zone — never the browser's. The row names the
+ * occurrence it is about: when the reminder is due that is `dueAt` (the ticker sets it to the
+ * occurrence that became due and moves `nextAt` on to the following one, so a repeating reminder that
+ * is due would otherwise show a date it is not due on yet), otherwise `nextAt`. A reminder with no
+ * occurrence left (a done one-off) shows the `date` and `time` its owner picked, which are that zone's
+ * own wall clock.
  */
 export function reminderWhen(reminder: ReminderDto, locale?: string): string {
   const tag = intlLocale(locale)
   const zone = reminder.timezone
-  if (reminder.nextAt === null) {
+  const at = reminder.dueAt ?? reminder.nextAt
+  if (at === null) {
     // The pair is a wall clock in `zone`, so read it as UTC and format it in UTC: the digits stay.
     const wall = new Date(`${reminder.date}T${reminder.time}:00Z`)
     const text = Number.isNaN(wall.getTime())
@@ -106,5 +110,5 @@ export function reminderWhen(reminder: ReminderDto, locale?: string): string {
       : formatInZone(wall.toISOString(), 'UTC', tag)
     return `${text} (${zone})`
   }
-  return `${formatInZone(reminder.nextAt, zone, tag)} (${zone})`
+  return `${formatInZone(at, zone, tag)} (${zone})`
 }

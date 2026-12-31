@@ -237,6 +237,24 @@ describe('/reminders (US-011)', () => {
     p.app.unmount()
   })
 
+  test('AC-1: a due repeating reminder shows the occurrence that became due, not the one after it', async () => {
+    // The ticker made it due on 30 Jan 2027 09:00 (Kuala Lumpur) and moved nextAt on to the following
+    // month, so a rendering from nextAt would name a date the reminder is not due on yet.
+    const p = mountPage({
+      reminders: () => listing([reminderRow({
+        dueAt: '2027-01-30T01:00:00.000Z',
+        nextAt: '2027-02-28T01:00:00.000Z',
+      })]),
+    })
+    await p.settle()
+
+    expect(p.inRow('reminder-due')).toHaveLength(1)
+    expect(p.app.textOf(p.byId('reminder-when')[0])).toMatch(/30 Jan 2027.*09:00 \(Asia\/Kuala_Lumpur\)/)
+    expect(p.app.textOf(p.byId('reminder-when')[0])).not.toContain('Feb')
+    expect(p.app.textOf(p.byId('reminder-repeat')[0])).toBe('Every month')
+    p.app.unmount()
+  })
+
   test('the state of a reminder: a due one is marked, a one-off with no occurrence left shows its own date', async () => {
     const p = mountPage({
       reminders: () => listing([
