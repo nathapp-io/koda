@@ -16,6 +16,13 @@ import type { FlowStep } from '../../flows/flow-steps';
 
 export const FLEET_JOB_REPOSITORY = Symbol('FLEET_JOB_REPOSITORY');
 
+/**
+ * operator-actions US-007: how long an operator's restart request stays good for delivery. A request the runner
+ * did not take within five minutes is cleared and not sent: by then the runner it was meant for is a different
+ * process (or a different problem), and a restart it no longer needs would interrupt whatever it is doing.
+ */
+export const RESTART_REQUEST_TTL_MS = 5 * 60_000;
+
 /** mock-publish: the approved mocks of the worktree a PUBLISH turn addresses, and what it last published. */
 export interface PublishMockSource {
   approved: ThreadMockRef[];
@@ -622,6 +629,19 @@ export interface IFleetJobRepository {
    * cleared it, so two concurrent syncs deliver one request exactly once; false when there was none.
    */
   takeReprobeRequest(runnerId: string): Promise<boolean>;
+  /**
+   * operator-actions US-007: whether the runner has an operator restart request waiting that is still within
+   * `RESTART_REQUEST_TTL_MS` of `now`. Read by the idle long poll's ready predicate, so a request wakes a waiting
+   * sync instead of waiting out the poll. A request older than that answers false: it is cleared by the take that
+   * follows and is never sent.
+   */
+  hasPendingRestart(runnerId: string, now: Date): Promise<boolean>;
+  /**
+   * operator-actions US-007: takes the runner's pending restart request, clearing `restartRequestedAt` in one
+   * conditional statement. True only for a request at most `RESTART_REQUEST_TTL_MS` old, so two concurrent syncs
+   * deliver one request exactly once; an older request is cleared and answers false.
+   */
+  takeRestartRequest(runnerId: string, now: Date): Promise<boolean>;
 
   findPlacementRunners(ids?: readonly string[]): Promise<PlacementRunnerRow[]>;
   /** Locks runner rows in id order (all when ids is undefined); returns the locked ids. */

@@ -32,6 +32,7 @@ import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
   ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, DuplicatePhaseJobError, DuplicateMissionReviewError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
   FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobPrAttempt, JobRuleOverrideSummary, NewFleetJob,
+  RESTART_REQUEST_TTL_MS,
   ThreadAssignSource, PublishMockSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCandidate, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
 
@@ -644,6 +645,40 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       UPDATE "Runner" SET "reprobeRequestedAt" = NULL
        WHERE "id" = ${runnerId} AND "reprobeRequestedAt" IS NOT NULL`;
     return changed === 1;
+  }
+
+  /**
+   * operator-actions US-007: the runner's waiting restart request, only while a take would still deliver it. A
+   * request older than `RESTART_REQUEST_TTL_MS` is deliberately not "pending": it wakes nothing and the take that
+   * follows clears it.
+   */
+  async hasPendingRestart(runnerId: string, now: Date): Promise<boolean> {
+    const row = await this.db.runner.findUnique({ where: { id: runnerId }, select: { restartRequestedAt: true } });
+    const requestedAt = row?.restartRequestedAt;
+    return requestedAt != null && requestedAt.getTime() >= now.getTime() - RESTART_REQUEST_TTL_MS;
+  }
+
+  /**
+   * operator-actions US-007: one statement, so the row lock decides the race — the CTE reads the request under
+   * `FOR UPDATE` and the UPDATE clears it, and a second concurrent take finds the column null and updates nothing.
+   * The old value travels back with the clearing row, which is what tells a request still worth sending from one
+   * that is already too old: either way the column ends up null, but only the fresh one answers true.
+   */
+  async takeRestartRequest(runnerId: string, now: Date): Promise<boolean> {
+    const rows = await this.db.$queryRaw<Array<{ requestedAt: Date }>>`
+      WITH current AS (
+        SELECT "restartRequestedAt" AS "requestedAt" FROM "Runner"
+         WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL
+           FOR UPDATE
+      ), cleared AS (
+        UPDATE "Runner" SET "restartRequestedAt" = NULL
+         WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL
+        RETURNING "id"
+      )
+      SELECT current."requestedAt" FROM current, cleared`;
+    const requestedAt = rows[0]?.requestedAt;
+    if (requestedAt === undefined) return false;
+    return requestedAt.getTime() >= now.getTime() - RESTART_REQUEST_TTL_MS;
   }
 
   async findPlacementRunners(ids?: readonly string[]): Promise<PlacementRunnerRow[]> {
