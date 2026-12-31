@@ -33,16 +33,16 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 /**
  * The error to log, with the reminder's text masked: no log line holds a reminder's text (spec
  * §Failure handling), so an error that repeats it is logged without it. A text too short to cut out of
- * the message safely (`MASK_MIN_LENGTH`) withholds the whole message, keeping only the error's kind —
- * masking it instead would mangle the message and still leave the text readable.
+ * the message safely (`MASK_MIN_LENGTH`) withholds the whole error, kind included: masking the message
+ * instead would mangle it and still leave the text readable, and the kind is the mutable `name` of an
+ * Error, so it can carry the text too (`ab` as both the text and the name).
  */
 function withoutText(error: unknown, text: string): string {
   const message = messageOf(error);
   const trimmed = text.trim();
   if (trimmed.length === 0) return message;
   if (trimmed.length >= MASK_MIN_LENGTH) return message.split(trimmed).join(MASK);
-  const kind = error instanceof Error ? error.name : typeof error;
-  return `${kind} ${WITHHELD}`;
+  return WITHHELD;
 }
 
 const scheduleOf = (row: ReminderRecord): ReminderSchedule =>

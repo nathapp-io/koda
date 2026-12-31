@@ -184,6 +184,21 @@ describe('ReminderTicker', () => {
     expect(logged).not.toContain('constraint failed');
   });
 
+  it('AC-7: an error whose name holds the short reminder text is withheld whole', async () => {
+    const text = 'ab';
+    const h = harness({ rows: [reminder({ id: 'r2', text })] });
+    const leaky = new Error('constraint failed');
+    leaky.name = text;
+    h.repo.markDue.mockRejectedValue(leaky);
+
+    await expect(h.ticker.run(NOW)).resolves.toBe(0);
+
+    const logged = logError.mock.calls.map(([message]) => String(message)).join('\n');
+    expect(logged).toContain('Reminder r2 could not become due');
+    expect(logged).toContain('[message withheld]');
+    expect(logged).not.toContain(text);
+  });
+
   it('AC-11: a poll started while an earlier poll runs answers at once and reads nothing', async () => {
     const h = harness({ rows: [] });
     let release!: () => void;
