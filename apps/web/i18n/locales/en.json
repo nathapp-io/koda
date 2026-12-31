@@ -4615,6 +4615,7 @@
           "offlineHolding": "Offline, holding {n} job(s)",
           "staleNax": "nax {version} is behind {latest}",
           "configuration": "Configuration problem (ask a fleet admin)",
+          "unresponsive": "Connected, but {n} job(s) ignore their cancel",
           "unknown": "Problem: {code}",
           "interaction": {
             "base": "nax interaction plugin {plugin} cannot start ({code})",
@@ -4632,6 +4633,9 @@
           "orphan": "A copy of a deleted secret could not be removed from {repos}: {reason}. Koda keeps trying: fix the cause, and delete {name} there by hand if it must not stay.",
           "orphanTokenMissing": "A copy of a deleted secret could not be removed from {repos}: {reason}. Set the CI sync token in that repository's credentials on the fleet Repos page in the admin area, or by choosing the repository while adding a CI target to any secret. Koda then removes {name}.",
           "orphanTokenInvalid": "A copy of a deleted secret could not be removed from {repos}: {reason}. On GitLab, set a new CI sync token in that repository's credentials on the fleet Repos page in the admin area, or by choosing the repository while adding a CI target to any secret. On GitHub, check the GitHub App installation. Koda then removes {name}."
+        },
+        "jobLong": {
+          "body": "Running for {age} on {runner}"
         },
         "heartbeat": {
           "late": "Late since {age}",
@@ -4787,6 +4791,10 @@
         "heartbeat_late": {
           "name": "Heartbeats",
           "description": "Machines that stopped pinging, or pinged a failure."
+        },
+        "job_long": {
+          "name": "Long jobs",
+          "description": "Jobs that have run longer than the configured limit."
         }
       },
       "heartbeats": {
@@ -5097,7 +5105,10 @@
       "mission_budget": "Mission {mission} has spent {spentUsd} of {costCapUsd} USD",
       "ci_target_added": "Secret {name} is now copied to {repo} ({place})",
       "heartbeat_late": "Heartbeat {name} is late",
-      "heartbeat_failed": "Heartbeat {name} reported a failure"
+      "heartbeat_failed": "Heartbeat {name} reported a failure",
+      "operator_job_stopped": "Operator stopped {feature} in {repo}",
+      "operator_job_not_stopped": "Operator could not stop {feature} in {repo}",
+      "operator_runner_not_restarted": "Operator could not restart runner {runner}"
     },
     "categories": {
       "ASSIGNED": {

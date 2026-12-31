@@ -67,6 +67,7 @@ describe('FleetOperatorCheckList (US-007)', () => {
         check('job_silent', { lastOutcome: 'ok' }),
         check('job_waiting_approval', { lastOutcome: 'partial' }),
         check('job_unplaceable', { lastOutcome: 'failed' }),
+        check('job_long'),
       ],
       now: NOW,
     })
@@ -74,6 +75,8 @@ describe('FleetOperatorCheckList (US-007)', () => {
     expect(rows[0]).toContain('Ran 20s ago.')
     expect(rows[1]).toContain('Ran 20s ago. Not every item could be checked.')
     expect(rows[2]).toContain('The last run failed, 20s ago.')
+    expect(rows[3]).toContain('Long jobs')
+    expect(rows[3]).toContain('Jobs that have run longer than the configured limit.')
     app.unmount()
   })
 

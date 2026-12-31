@@ -4594,6 +4594,7 @@
           "offlineHolding": "离线，持有 {n} 个任务",
           "staleNax": "nax {version} 落后于 {latest}",
           "configuration": "配置有问题（请联系集群管理员）",
+          "unresponsive": "已连接，但有 {n} 个任务忽略了取消请求",
           "unknown": "问题：{code}",
           "interaction": {
             "base": "nax 交互插件 {plugin} 无法启动（{code}）",
@@ -4611,6 +4612,9 @@
           "orphan": "无法从 {repos} 移除一个已删除机密的副本：{reason}。Koda 会继续重试：请排除原因；如果 {name} 不应保留，请在该处手动删除。",
           "orphanTokenMissing": "无法从 {repos} 移除一个已删除机密的副本：{reason}。请在集群管理的“仓库”页面中，于该仓库的凭据里设置 CI 同步令牌；也可以在为任一机密添加 CI 目标时选择该仓库来设置。之后 Koda 会移除 {name}。",
           "orphanTokenInvalid": "无法从 {repos} 移除一个已删除机密的副本：{reason}。GitLab 仓库：请在集群管理的“仓库”页面中，于该仓库的凭据里设置新的 CI 同步令牌；也可以在为任一机密添加 CI 目标时选择该仓库来设置。GitHub 仓库：请检查 GitHub App 的安装。之后 Koda 会移除 {name}。"
+        },
+        "jobLong": {
+          "body": "已运行 {age}，执行机：{runner}"
         },
         "heartbeat": {
           "late": "已迟到 {age}",
@@ -4766,6 +4770,10 @@
         "heartbeat_late": {
           "name": "心跳",
           "description": "停止上报或上报了失败的机器。"
+        },
+        "job_long": {
+          "name": "长时间运行的任务",
+          "description": "运行时间超过配置时限的任务。"
         }
       },
       "heartbeats": {
@@ -5076,7 +5084,10 @@
       "mission_budget": "任务 {mission} 已花费 {spentUsd}，共 {costCapUsd} USD",
       "ci_target_added": "机密 {name} 现在会复制到 {repo}（{place}）",
       "heartbeat_late": "心跳 {name} 已逾期未上报",
-      "heartbeat_failed": "心跳 {name} 报告了失败"
+      "heartbeat_failed": "心跳 {name} 报告了失败",
+      "operator_job_stopped": "Operator 已停止 {repo} 中的 {feature}",
+      "operator_job_not_stopped": "Operator 未能停止 {repo} 中的 {feature}",
+      "operator_runner_not_restarted": "Operator 未能重启执行机 {runner}"
     },
     "categories": {
       "ASSIGNED": {

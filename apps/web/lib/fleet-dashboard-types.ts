@@ -5,13 +5,13 @@
  * are the lists below, pinned against the locale files by tests/i18n/fleet-locale-parity.spec.ts.
  */
 
-export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed', 'heartbeat_late'] as const
+export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed', 'heartbeat_late', 'job_long'] as const
 export const SECRET_STORE_STATES = ['locked', 'unreachable'] as const
 export const SEVERITIES = ['error', 'warning'] as const
 export const UNPLACEABLE_VERDICTS = [
   'never', 'budget_paused', 'runners_paused', 'waiting_capacity', 'no_fit', 'no_runners', 'fits_not_placed',
 ] as const
-export const CONDITION_TYPES = ['offline', 'credential', 'interaction', 'stale_nax', 'configuration'] as const
+export const CONDITION_TYPES = ['offline', 'credential', 'interaction', 'stale_nax', 'configuration', 'unresponsive'] as const
 export const CREDENTIAL_WHY = ['missing', 'unavailable', 'expired', 'expiring'] as const
 export const TILE_IDS = ['runners', 'queued', 'running', 'attention'] as const
 
@@ -108,6 +108,7 @@ export interface AttentionReason {
 export interface RunnerCondition {
   type: string
   jobsHeld?: number
+  ignoredCancels?: number
   providerId?: string
   why?: string
   version?: string
@@ -134,6 +135,7 @@ export interface AttentionItem {
   since: string | null
   stage?: string
   silentSec?: number
+  runningSec?: number
   runnerName?: string | null
   pending?: number
   oldestSec?: number
