@@ -11938,6 +11938,82 @@
         ]
       }
     },
+    "/api/fleet/repos/{id}/ci-rerun": {
+      "patch": {
+        "operationId": "FleetReposController_configureCiRerun",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCiRerunDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetRepoDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid: { enabled } is required and must be a boolean"
+          },
+          "403": {
+            "description": "fleet.repo.ci.rerun is missing globally"
+          },
+          "404": {
+            "description": "No such repo"
+          },
+          "422": {
+            "description": "CI rerun cannot be allowed for this repo: { reason }"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Allow koda to rerun timed-out CI runs of a registered repo (fleet.repo.ci.rerun, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/repos/{id}/gitlab-credentials": {
       "patch": {
         "operationId": "FleetReposController_rotateGitlabCredentials",
@@ -32918,6 +32994,10 @@
             "type": "boolean",
             "description": "Whether this repo accepts `/koda review` and `/koda fix` in its pull request comments (its own switch, default off)"
           },
+          "ciRerun": {
+            "type": "boolean",
+            "description": "Whether koda may rerun the timed-out CI runs of this repo's pull requests (its own switch, default off)"
+          },
           "commentCommandsEnabledAt": {
             "type": "string",
             "nullable": true,
@@ -32970,7 +33050,8 @@
           "fixTrustDetectedChecks",
           "fixAllowUnprotected",
           "missionMerge",
-          "commentCommands"
+          "commentCommands",
+          "ciRerun"
         ]
       },
       "RepoCheckResultDto": {
@@ -33102,6 +33183,18 @@
           "enabled": {
             "type": "boolean",
             "description": "Allow koda to merge a mission's checkpoint when the mission's other gates are met"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "UpdateCiRerunDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Allow koda to rerun the timed-out CI runs of this repository's pull requests"
           }
         },
         "required": [

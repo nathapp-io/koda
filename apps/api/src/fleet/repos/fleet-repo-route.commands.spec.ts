@@ -16,6 +16,8 @@ describe('FleetRepoRouteCommands', () => {
   const unprotectedPatch = { allowUnprotected: true };
   /** The mission-merge route's `{ id, patch }` frozen input (missions merge US-002). */
   const missionMergePatch = { enabled: true };
+  /** The ci-rerun route's `{ id, patch }` frozen input (operator-ci-rerun US-002). */
+  const ciRerunPatch = { enabled: true };
   /** The comment-commands route's `{ id, patch }` frozen input (US-002). */
   const commentCommandsPatch = { enabled: true };
   /** The rule-override set route's `{ id, body }` frozen input (US-007). */
@@ -38,6 +40,8 @@ describe('FleetRepoRouteCommands', () => {
       configureFixUnprotected: vi.fn().mockResolvedValue(result),
       // missions merge US-002: the per-repo mission-merge switch.
       configureMissionMerge: vi.fn().mockResolvedValue(result),
+      // operator-ci-rerun US-002: the per-repo automatic CI rerun switch.
+      configureCiRerun: vi.fn().mockResolvedValue(result),
       // US-002: the per-repo comment-command switch.
       configureCommentCommands: vi.fn().mockResolvedValue(result),
       setRuleOverride: vi.fn().mockResolvedValue(result),
@@ -81,6 +85,11 @@ describe('FleetRepoRouteCommands', () => {
       action: 'missionMerge', key: 'fleet.repo.mission.merge', variant: 'rest:fleet-repos.mission-merge',
       raw: { id: 'r1', patch: { ...missionMergePatch, extra: 1 } }, parsed: { id: 'r1', patch: missionMergePatch },
     },
+    // operator-ci-rerun US-002: the per-repo automatic CI rerun switch, under its own critical key.
+    {
+      action: 'ciRerun', key: 'fleet.repo.ci.rerun', variant: 'rest:fleet-repos.ci-rerun',
+      raw: { id: 'r1', patch: { ...ciRerunPatch, extra: 1 } }, parsed: { id: 'r1', patch: ciRerunPatch },
+    },
     // US-002: the per-repo comment-command switch, its own variant of the review key.
     {
       action: 'commentCommands', key: 'fleet.repo.review.configure', variant: 'rest:fleet-repos.comment-commands',
@@ -116,6 +125,7 @@ describe('FleetRepoRouteCommands', () => {
     ...(action === 'fixChecks' ? [{ id: 'r1' }, { id: 'r1', patch: { trustDetectedChecks: 'yes' } }] : []),
     ...(action === 'fixUnprotected' ? [{ id: 'r1' }, { id: 'r1', patch: { allowUnprotected: 'yes' } }] : []),
     ...(action === 'missionMerge' ? [{ id: 'r1' }, { id: 'r1', patch: { enabled: 'yes' } }] : []),
+    ...(action === 'ciRerun' ? [{ id: 'r1' }, { id: 'r1', patch: { enabled: 'yes' } }] : []),
     ...(action === 'commentCommands' ? [{ id: 'r1' }, { id: 'r1', patch: { enabled: 'yes' } }] : []),
     ...(action === 'ruleOverrideSet' ? [{ id: 'r1' }, { id: 'r1', body: { rules: 'nope' } }] : []),
     ...(action === 'gitlabCredentials' ? [{ id: 'r1', patch: { writeToken: 5 } }, { id: 'r1', patch: { confirmBotAccount: 'yes' } }] : []),
@@ -124,9 +134,9 @@ describe('FleetRepoRouteCommands', () => {
       : []),
   ];
 
-  it('AC-12: registers the thirteen matching variants', () => {
+  it('AC-12: registers the fourteen matching variants', () => {
     const { registry } = build();
-    expect(Object.values(FLEET_REPO_ROUTE_VARIANTS)).toHaveLength(13);
+    expect(Object.values(FLEET_REPO_ROUTE_VARIANTS)).toHaveLength(14);
     for (const { action, key, variant } of cases) {
       expect(registry.get(key, FLEET_REPO_ROUTE_VARIANTS[action])).toMatchObject({ key, variant });
     }
@@ -232,6 +242,7 @@ describe('FleetRepoRouteCommands', () => {
       if (action === 'fixChecks') expect(repos.configureFixChecks).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', fixPatch);
       if (action === 'fixUnprotected') expect(repos.configureFixUnprotected).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', unprotectedPatch);
       if (action === 'missionMerge') expect(repos.configureMissionMerge).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', missionMergePatch);
+      if (action === 'ciRerun') expect(repos.configureCiRerun).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', ciRerunPatch);
       if (action === 'commentCommands') expect(repos.configureCommentCommands).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', commentCommandsPatch);
       if (action === 'ruleOverrideSet') expect(repos.setRuleOverride).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', ruleBody);
       if (action === 'ruleOverrideClear') expect(repos.clearRuleOverride).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1');

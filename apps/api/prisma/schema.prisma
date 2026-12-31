@@ -1213,6 +1213,15 @@ model FleetRepo {
   /// met. Read again for every merge, so switching it off stops merges at once. Off by default;
   /// audited. Missions are GitHub only, so enabling it needs a GitHub App installation.
   missionMerge Boolean @default(false)
+  /// Operator CI rerun (US-002): allow koda to rerun the failed jobs of a pull request's timed-out
+  /// CI run for this repo. Off by default and audited. Enabling needs a GitHub App installation that
+  /// holds Actions: write; disabling is always allowed and keeps the stored runs.
+  ciRerun Boolean @default(false)
+  /// Operator CI rerun (US-002): when the switch was switched on; null while it is off.
+  ciRerunEnabledAt DateTime?
+  /// Operator CI rerun: when a CI run of this repo was last looked at, so a run that ended badly is
+  /// read once. Cleared whenever the switch changes, because the settings it was read under moved.
+  ciCheckedAt DateTime?
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
@@ -1232,6 +1241,7 @@ model FleetRepo {
   vcsConnection      VcsConnection?
   ciTargets          SecretCiTarget[]
   ciCredential       FleetRepoCiCredential?
+  ciRuns             FleetCiRun[]
 
   @@unique([provider, host, owner, name])
   @@index([projectId])
@@ -2835,6 +2845,34 @@ model FleetRepoCiCredential {
   updatedById String
 
   repo FleetRepo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+}
+
+// operator-ci-rerun US-002: one look at a pull-request run of a repo that ended badly at its first
+// attempt. A run without a timed-out job gets a row too, with an empty `timedOutJobs`: it is never
+// reported, and its jobs are not read again. The unique run id makes the row once-only, and
+// `clearedAt` marks a row that no longer counts (the run moved on or the PR merged).
+model FleetCiRun {
+  id               String    @id @default(cuid())
+  repoId           String
+  runId            String
+  workflow         String
+  prNumber         Int
+  headSha          String
+  url              String
+  timedOutJobs     String[]
+  blockedBy        String?
+  endedAt          DateTime
+  attempt          Int
+  status           String
+  conclusion       String?
+  rerunRequestedAt DateTime?
+  clearedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  repo FleetRepo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@unique([repoId, runId])
+  @@index([clearedAt])
 }
 
 // account-passkeys US-001: a registered WebAuthn credential. credentialId and publicKey are base64url text.

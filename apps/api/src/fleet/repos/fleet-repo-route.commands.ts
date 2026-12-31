@@ -16,6 +16,7 @@ import { UpdateCommentCommandsDto } from './dto/update-comment-commands.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import { UpdateMissionMergeDto } from './dto/update-mission-merge.dto';
+import { UpdateCiRerunDto } from './dto/update-ci-rerun.dto';
 import { UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { validateRuleOverride } from './rule-override';
@@ -31,6 +32,8 @@ export const FLEET_REPO_ROUTE_VARIANTS = {
   fixUnprotected: 'rest:fleet-repos.fix-unprotected',
   /** US-002 (missions merge): the repo's mission-merge switch, under its own critical key. */
   missionMerge: 'rest:fleet-repos.mission-merge',
+  /** US-002 (operator-ci-rerun): the repo's automatic CI rerun switch, its own critical key. */
+  ciRerun: 'rest:fleet-repos.ci-rerun',
   gitlabCredentials: 'rest:fleet-repos.gitlab-credentials',
   /** US-006: the GitLab webhook secret, whose redemption is the one answer that carries it. */
   gitlabWebhookSecret: 'rest:fleet-repos.gitlab-webhook-secret',
@@ -77,6 +80,12 @@ interface FixUnprotectedInput {
 interface MissionMergeInput {
   id: string;
   patch: UpdateMissionMergeDto;
+}
+
+/** The same `{ id, patch }` shape for the automatic CI rerun switch (operator-ci-rerun US-002). */
+interface CiRerunInput {
+  id: string;
+  patch: UpdateCiRerunDto;
 }
 
 /** The same `{ id, patch }` shape for the GitLab credential rotation (US-005). */
@@ -183,6 +192,18 @@ export class FleetRepoRouteCommands implements OnModuleInit {
         return { id, patch: parseBody(UpdateMissionMergeDto, (input as { patch?: unknown }).patch) };
       },
       run: (principal, input) => this.repos.configureMissionMerge(principal, input.id, input.patch),
+      toResult: (result) => result,
+    }, this.loader));
+    // Operator CI rerun US-002: the repo's automatic CI rerun switch. It holds its own critical key
+    // — no grant or policy for the other repo toggles can reach it — under its own variant, so an
+    // approval frozen for one repo write never runs another.
+    this.commands.register(routeCommand<CiRerunInput, FleetRepoDto>({
+      key: 'fleet.repo.ci.rerun', variant: FLEET_REPO_ROUTE_VARIANTS.ciRerun,
+      parse: (input) => {
+        const { id } = parseRouteInput(input, ['id']);
+        return { id, patch: parseBody(UpdateCiRerunDto, (input as { patch?: unknown }).patch) };
+      },
+      run: (principal, input) => this.repos.configureCiRerun(principal, input.id, input.patch),
       toResult: (result) => result,
     }, this.loader));
     this.commands.register(routeCommand<RuleOverrideSetInput, FleetRepoDto>({

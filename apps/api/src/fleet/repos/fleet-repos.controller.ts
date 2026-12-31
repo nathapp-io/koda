@@ -19,6 +19,7 @@ import { UpdateCommentCommandsDto } from './dto/update-comment-commands.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import { UpdateMissionMergeDto } from './dto/update-mission-merge.dto';
+import { UpdateCiRerunDto } from './dto/update-ci-rerun.dto';
 import { assertRotationGiven, UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { validateRuleOverride } from './rule-override';
@@ -232,6 +233,34 @@ export class FleetReposController {
     const outcome = await this.routeGate.run<FleetRepoDto>({
       key: 'fleet.repo.mission.merge',
       variant: FLEET_REPO_ROUTE_VARIANTS.missionMerge,
+      projectId: null,
+      input: { id, patch: dto },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
+  /**
+   * Operator CI rerun (US-002): the repo's automatic CI rerun switch — whether koda may rerun the
+   * failed jobs of a pull request's timed-out run. Off by default and read again for every poll, so
+   * switching it off stops reruns at once; the runs the repo stores stay. It holds its own critical
+   * key, so an agent's request waits for a person whatever policy the agent has.
+   */
+  @Patch(':id/ci-rerun')
+  @HttpCode(200)
+  @UseGuards(RequiresGuard)
+  @Requires('fleet.repo.ci.rerun')
+  @ApprovalGated()
+  @ApiOperation({ summary: 'Allow koda to rerun timed-out CI runs of a registered repo (fleet.repo.ci.rerun, global)' })
+  @ApiResponse({ status: 200, type: FleetRepoDto })
+  @ApiResponse({ status: 400, description: 'The body is not valid: { enabled } is required and must be a boolean' })
+  @ApiResponse({ status: 403, description: 'fleet.repo.ci.rerun is missing globally' })
+  @ApiResponse({ status: 404, description: 'No such repo' })
+  @ApiResponse({ status: 422, description: 'CI rerun cannot be allowed for this repo: { reason }' })
+  async configureCiRerun(@Param('id') id: string, @Body() dto: UpdateCiRerunDto) {
+    const outcome = await this.routeGate.run<FleetRepoDto>({
+      key: 'fleet.repo.ci.rerun',
+      variant: FLEET_REPO_ROUTE_VARIANTS.ciRerun,
       projectId: null,
       input: { id, patch: dto },
     });

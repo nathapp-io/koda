@@ -9,6 +9,7 @@ import type { FleetReviewSettingValue } from '../reviews/review-timing';
 import type { RuleOverrideInput } from './rule-override';
 import type {
   AutoReviewPatch,
+  CiRerunPatch,
   CommentCommandPatch,
   FleetRepoRecord,
   FleetRepoRuleOverrideRecord,
@@ -188,6 +189,10 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
       // US-002: the switch is a boolean and its attribution is either a real principal type or nothing,
       // so a row written by hand cannot leak a third value into the answer.
       commentCommands: row.commentCommands === true,
+      // Operator CI rerun (US-002): the same rule for the CI rerun switch and its two moments.
+      ciRerun: row.ciRerun === true,
+      ciRerunEnabledAt: row.ciRerunEnabledAt ?? null,
+      ciCheckedAt: row.ciCheckedAt ?? null,
       commentCommandsEnabledById: row.commentCommandsEnabledById ?? null,
       commentCommandsEnabledByType: row.commentCommandsEnabledByType === 'USER' || row.commentCommandsEnabledByType === 'AGENT' ? row.commentCommandsEnabledByType : null,
       commentCommandsEnabledAt: row.commentCommandsEnabledAt ?? null,
@@ -198,7 +203,7 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
         : null };
   }
 
-  async create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'missionMerge' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord> {
+  async create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'missionMerge' | 'ciRerun' | 'ciRerunEnabledAt' | 'ciCheckedAt' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord> {
     try {
       return this.toDomain(await this.db.fleetRepo.create({ data }));
     } catch (error) {
@@ -226,6 +231,19 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
   /** US-002 (missions merge): the one-column write behind `PATCH /fleet/repos/:id/mission-merge`. */
   async updateMissionMerge(id: string, value: boolean): Promise<FleetRepoRecord> {
     return this.toDomain(await this.db.fleetRepo.update({ where: { id }, data: { missionMerge: value }, include: REPO_WRITE_INCLUDE }));
+  }
+
+  /**
+   * Operator CI rerun (US-002): the switch and the moment it was turned on, behind
+   * `PATCH /fleet/repos/:id/ci-rerun`. `ciCheckedAt` is cleared in the same statement: the runs the
+   * repo stores were read under the settings the switch has just moved.
+   */
+  async updateCiRerun(id: string, patch: CiRerunPatch): Promise<FleetRepoRecord> {
+    return this.toDomain(await this.db.fleetRepo.update({
+      where: { id },
+      data: { ciRerun: patch.ciRerun, ciRerunEnabledAt: patch.ciRerunEnabledAt, ciCheckedAt: null },
+      include: REPO_WRITE_INCLUDE,
+    }));
   }
 
   /**

@@ -99,6 +99,19 @@ export interface FleetRepoRecord {
    */
   missionMerge?: boolean;
   /**
+   * Operator CI rerun (US-002): whether koda may rerun the failed jobs of this repo's timed-out
+   * pull-request CI runs. Optional so older fixtures stay valid; absent means `false` (the
+   * migration default).
+   */
+  ciRerun?: boolean;
+  /** Operator CI rerun (US-002): when the switch was turned on; null while it is off. */
+  ciRerunEnabledAt?: Date | null;
+  /**
+   * Operator CI rerun: when a CI run of this repo was last looked at. Written null by every change
+   * of the switch, so a run that was read under the old settings is read again.
+   */
+  ciCheckedAt?: Date | null;
+  /**
    * US-002 (PR comment commands): whether this repo accepts `/koda review` and `/koda fix` in its PR
    * comments. Optional so a fixture written before the column stays valid; absent means `false` (the
    * migration default). It is its own switch — never derived from `autoReview`.
@@ -169,6 +182,16 @@ export type AutoReviewPatch = Partial<Pick<FleetRepoRecord,
 >>;
 
 /**
+ * Operator CI rerun (US-002): the two columns one switch write stores. `ciCheckedAt` is not part of
+ * it — every change of the switch clears it, so the repository does that itself and a caller cannot
+ * forget it.
+ */
+export interface CiRerunPatch {
+  ciRerun: boolean;
+  ciRerunEnabledAt: Date | null;
+}
+
+/**
  * US-002: the comment-command columns one write changes together — the switch and, in the same
  * statement, who turned it on and when (all four on enable, the switch alone plus three nulls on
  * disable), so a reader never sees an enabled row without its enabler.
@@ -180,7 +203,7 @@ export type CommentCommandPatch = Partial<Pick<FleetRepoRecord,
 export interface IFleetRepoRepository {
   findProject(slug: string): Promise<{ id: string; slug: string } | null>;
   /** Throws ConflictAppException(fleet.repos) on a duplicate (provider, owner, name). */
-  create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'missionMerge' | 'commentCommands' | 'commentCommandsEnabledById' | 'commentCommandsEnabledByType' | 'commentCommandsEnabledAt' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord>;
+  create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'missionMerge' | 'ciRerun' | 'ciRerunEnabledAt' | 'ciCheckedAt' | 'commentCommands' | 'commentCommandsEnabledById' | 'commentCommandsEnabledByType' | 'commentCommandsEnabledAt' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord>;
   findById(id: string): Promise<FleetRepoRecord | null>;
   /**
    * US-002: the repo, only while its owning project is live. A repo whose project was soft-deleted
@@ -227,6 +250,12 @@ export interface IFleetRepoRepository {
   updateFixUnprotected(id: string, value: boolean): Promise<FleetRepoRecord>;
   /** Missions merge (US-002): the mission-merge switch, one boolean column, answered as the updated record. */
   updateMissionMerge(id: string, value: boolean): Promise<FleetRepoRecord>;
+  /**
+   * Operator CI rerun (US-002): the switch and the moment it was switched on, in one statement. It
+   * always clears `ciCheckedAt`, because the runs the repo stores were read under the settings the
+   * switch just moved. Answers the hydrated record, the way every other repo write does.
+   */
+  updateCiRerun(id: string, patch: CiRerunPatch): Promise<FleetRepoRecord>;
   /**
    * US-002: writes the comment-command columns in one statement — the switch together with the
    * enabler's id, type and time on enable, and the switch alone with three nulls on disable — and
