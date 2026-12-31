@@ -399,7 +399,7 @@ describe('admin operator page actions (US-013)', () => {
     p.app.unmount()
   })
 
-  test('AC-9: the CI rerun switch sits after the other two and says what it does', async () => {
+  test('US-013 AC-9: the CI rerun switch sits after the other two and says what it does', async () => {
     const withRerun: OperatorActionSwitch[] = [...ACTIONS, { id: 'rerun_ci', enabled: true }]
     const p = mountPage({ get: apiGet({ onOverview: () => overview(withRerun) }) })
     await p.settle()
@@ -412,7 +412,7 @@ describe('admin operator page actions (US-013)', () => {
     p.app.unmount()
   })
 
-  test('AC-10: a passed rerun links to its run and names the jobs that hit the time limit', async () => {
+  test('US-013 AC-10: a passed rerun links to its run and names the jobs that hit the time limit', async () => {
     const p = mountPage({ get: apiGet({ onActions: () => pageOf([passedRerun]) }) })
     await p.settle()
 
@@ -429,7 +429,7 @@ describe('admin operator page actions (US-013)', () => {
     p.app.unmount()
   })
 
-  test('AC-11: a failed_again and a not_rerun rerun are marked as errors', async () => {
+  test('US-013 AC-11: a failed_again and a not_rerun rerun are marked as errors', async () => {
     const again: OperatorAction = { ...passedRerun, id: 'a7', outcome: 'failed_again' }
     const refused: OperatorAction = { ...passedRerun, id: 'a8', outcome: 'not_rerun' }
     const p = mountPage({ get: apiGet({ onActions: () => pageOf([again, refused]) }) })
@@ -443,7 +443,7 @@ describe('admin operator page actions (US-013)', () => {
     p.app.unmount()
   })
 
-  test('a rerun whose url is not https keeps its subject as plain text, and one still running says so', async () => {
+  test('US-013: a rerun whose url is not https keeps its subject as plain text, and one still running says so', async () => {
     const unsafe: OperatorAction = { ...passedRerun, id: 'a10', outcome: 'pending', url: 'javascript:alert(1)' }
     const p = mountPage({ get: apiGet({ onActions: () => pageOf([unsafe]) }) })
     await p.settle()
