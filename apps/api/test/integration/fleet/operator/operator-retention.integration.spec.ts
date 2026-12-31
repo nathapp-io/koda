@@ -1,4 +1,5 @@
 import { OperatorRetentionProcessor } from '../../../../src/fleet/operator/operator-retention.processor';
+import { PrismaOperatorActionRepository } from '../../../../src/fleet/operator/prisma-operator-action.repository';
 import { PrismaOperatorRepository } from '../../../../src/fleet/operator/prisma-operator.repository';
 import { resetDb } from '../../../helpers/reset-db';
 import { canRunDbTests } from '../../../helpers/test-environment';
@@ -10,14 +11,18 @@ const NOW = new Date('2027-04-01T04:40:00.000Z');
 describeIntegration('OperatorRetentionProcessor (PG)', () => {
   const prisma = createTestPrismaClient();
   const repo = new PrismaOperatorRepository({ client: prisma } as never);
+  const actionRepo = new PrismaOperatorActionRepository({ client: prisma } as never);
   const audit = { audited: async <T>(work: () => Promise<T>, entries: (result: T) => unknown[]) => {
     const result = await work();
     return { result, entries: entries(result) };
   } };
-  const processor = new OperatorRetentionProcessor(repo, audit as never);
+  const processor = new OperatorRetentionProcessor(repo, audit as never, actionRepo);
 
   beforeAll(async () => resetDb());
-  beforeEach(async () => prisma.operatorFinding.deleteMany());
+  beforeEach(async () => {
+    await prisma.operatorFinding.deleteMany();
+    await prisma.operatorAction.deleteMany();
+  });
   afterAll(async () => prisma.$disconnect());
 
   async function finding(key: string, over: { openedAt?: Date; closedAt?: Date | null } = {}) {
