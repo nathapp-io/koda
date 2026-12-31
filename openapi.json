@@ -43267,6 +43267,19 @@
             "type": "number",
             "nullable": true,
             "description": "How many cancels the runner had ignored when the restart started; null for a stop"
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "The GitHub Actions run URL for a CI rerun"
+          },
+          "ciJobs": {
+            "nullable": true,
+            "description": "The CI jobs retried by a rerun",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -43279,7 +43292,9 @@
           "startedAt",
           "finishedAt",
           "silentSec",
-          "ignoredCancels"
+          "ignoredCancels",
+          "url",
+          "ciJobs"
         ]
       },
       "OperatorActionPageDto": {

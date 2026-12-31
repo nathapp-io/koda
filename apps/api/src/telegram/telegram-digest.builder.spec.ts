@@ -69,7 +69,7 @@ function setup(options: SetupOptions = {}) {
     missionRuns: vi.fn(async (): Promise<TelegramDigestMissionRuns> => ({ missions: [], total: 0 })),
     findingCounts: vi.fn(async (): Promise<TelegramDigestFindingCounts> => ({ open: 0, errors: 0, opened: 0, closed: 0 })),
     openFindings: vi.fn(async (): Promise<TelegramDigestOpenFinding[]> => []),
-    actionCounts: vi.fn(async (): Promise<TelegramDigestActionCounts> => ({ stopped: 0, restarted: 0, failed: 0 })),
+    actionCounts: vi.fn(async (): Promise<TelegramDigestActionCounts> => ({ stopped: 0, restarted: 0, ciPassed: 0, failed: 0 })),
     dueReminders: vi.fn(async (_userId: string, _limit: number): Promise<TelegramDigestDueReminders> => ({ texts: [], total: 0 })),
   };
   const home = { snapshot: vi.fn(async (): Promise<HomeView> => options.home ?? view()) };
@@ -440,6 +440,24 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     const text = await builder.build(LINK, PERIOD);
 
     expect(section(text, 'Operator')).toBe('Operator\n- Actions: 1 job stopped');
+  });
+
+  it('US-011 AC-6: a passed rerun appears between restarted runners and failures', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.actionCounts.mockResolvedValue({ stopped: 1, restarted: 0, ciPassed: 1, failed: 1 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator')).toContain('- Actions: 1 job stopped, 1 CI run passed after a rerun, 1 failed');
+  });
+
+  it('US-011 AC-7: multiple passed reruns use plural wording', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.actionCounts.mockResolvedValue({ stopped: 0, restarted: 0, ciPassed: 2, failed: 0 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator')).toBe('Operator\n- Actions: 2 CI runs passed after a rerun');
   });
 
   it('AC-5: zero action counts do not add an Actions line', async () => {

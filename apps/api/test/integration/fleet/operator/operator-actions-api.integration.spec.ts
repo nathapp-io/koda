@@ -51,6 +51,8 @@ interface ActionView {
   finishedAt: string | null;
   silentSec: number | null;
   ignoredCancels: number | null;
+  url: string | null;
+  ciJobs: string[] | null;
 }
 
 interface PageView<T> {
@@ -229,6 +231,31 @@ describeIntegration('fleet operator actions API (PG)', () => {
     });
   });
 
+  it('US-011 AC-1: a rerun action answers its URL and CI job names', async () => {
+    await db.operatorAction.create({
+      data: {
+        kind: 'rerun_ci', key: `rerun-${++seq}`, subjectId: 'run-1', subjectName: 'CI on #12',
+        projectId: world.projectId,
+        evidence: { repo: 'acme/app', prNumber: 12, url: 'https://github.com/acme/app/actions/runs/12', jobs: ['test', 'lint'] },
+        outcome: 'passed', startedAt: minute(0), finishedAt: minute(3),
+      },
+    });
+
+    const page = await actionsPage();
+
+    expect(page.records[0]).toMatchObject({
+      kind: 'rerun_ci', url: 'https://github.com/acme/app/actions/runs/12', ciJobs: ['test', 'lint'],
+    });
+  });
+
+  it('US-011 AC-2: stop action answers null URL and CI jobs', async () => {
+    await createStop({ projectId: world.projectId, startedAt: minute(0) });
+
+    const page = await actionsPage();
+
+    expect(page.records[0]).toMatchObject({ kind: 'stop_job', url: null, ciJobs: null });
+  });
+
   it('AC-3: the answer of GET /fleet/operator/actions holds neither the requester id nor the runner boot id', async () => {
     await createStop({ projectId: world.projectId, startedAt: minute(0) });
     await createRestart({ startedAt: minute(1), finishedAt: minute(2) });
@@ -239,12 +266,12 @@ describeIntegration('fleet operator actions API (PG)', () => {
     expect(serialised).not.toContain(world.ids.root);
     expect(serialised).not.toContain('boot-secret-9');
     expect(Object.keys(page.records[0] ?? {}).sort()).toEqual([
-      'finishedAt', 'id', 'ignoredCancels', 'kind', 'outcome', 'projectSlug',
-      'silentSec', 'startedAt', 'subjectId', 'subjectName',
+      'ciJobs', 'finishedAt', 'id', 'ignoredCancels', 'kind', 'outcome', 'projectSlug',
+      'silentSec', 'startedAt', 'subjectId', 'subjectName', 'url',
     ]);
     // The restart carries its ignored cancels and no silent time.
     const restart = page.records.find((record) => record.kind === 'restart_runner');
-    expect(restart).toMatchObject({ silentSec: null, ignoredCancels: 2, projectSlug: null });
+    expect(restart).toMatchObject({ silentSec: null, ignoredCancels: 2, projectSlug: null, url: null, ciJobs: null });
   });
 
   it('AC-4: GET /fleet/operator/actions with a projectId answers only the actions of that project', async () => {
