@@ -22,6 +22,8 @@ export interface AttentionThresholds {
   jobSilentErrorSec: number;
   jobStartSec: number;
   jobQueuedWarnSec: number;
+  /** US-001: how long an AGENT, PLAN, REVIEW or FIX job runs before `job_long` reports it. */
+  jobLongSec: number;
   /** S3 §4.4 (D473): OAuth expiry window (days) for the `expiring` credential condition. */
   credentialExpiryWarnDays: number;
 }
@@ -143,7 +145,7 @@ export interface PendingSummary {
 
 export const ATTENTION_KINDS = [
   'job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed',
-  'heartbeat_late',
+  'heartbeat_late', 'job_long',
 ] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 export const SUBJECT_TYPES = ['job', 'runner', 'secret_store', 'secret', 'ci_target', 'heartbeat'] as const;
@@ -196,6 +198,8 @@ export interface AttentionItem {
   since: string | null;
   stage?: 'starting' | 'running';
   silentSec?: number;
+  /** US-001: job_long — how long the job has been running (from `startedAt`). */
+  runningSec?: number;
   runnerName?: string | null;
   pending?: number;
   oldestSec?: number;

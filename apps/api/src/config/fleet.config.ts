@@ -54,6 +54,8 @@ export interface IFleetConfig {
   jobStartSec: number;
   /** S2b (c) §2.3: QUEUED job age (s) before the dashboard dry-run reports it. */
   jobQueuedWarnSec: number;
+  /** US-001: how long an AGENT, PLAN, REVIEW or FIX job runs (s) before `job_long` reports it. */
+  jobLongSec: number;
   /** C9 §3.4 (D456): fleet PR-state refresher interval (ms); min 60 000 enforced at boot. */
   prRefreshMs: number;
   /** S3 §4.4 (D473): an OAuth credential expiring within this many days shows as `expiring` on the board and dashboard. */
@@ -113,6 +115,7 @@ export class FleetConfigSchema {
   @IsOptional() @IsString() FLEET_JOB_SILENT_ERROR_SEC: string;
   @IsOptional() @IsString() FLEET_JOB_START_SEC: string;
   @IsOptional() @IsString() FLEET_JOB_QUEUED_WARN_SEC: string;
+  @IsOptional() @IsString() FLEET_JOB_LONG_SEC: string;
   @IsOptional() @IsString() FLEET_PR_REFRESH_MS: string;
   @IsOptional() @IsString() FLEET_CREDENTIAL_EXPIRY_WARN_DAYS: string;
   @IsOptional() @IsString() FLEET_THREADS_ENABLED: string;
@@ -191,6 +194,7 @@ export const fleetConfig = registerAs(FLEET_CFG, (): IFleetConfig => {
     jobSilentErrorSec: int('FLEET_JOB_SILENT_ERROR_SEC', 600),
     jobStartSec: int('FLEET_JOB_START_SEC', 300),
     jobQueuedWarnSec: int('FLEET_JOB_QUEUED_WARN_SEC', 60),
+    jobLongSec: int('FLEET_JOB_LONG_SEC', 3_600),
     prRefreshMs: int('FLEET_PR_REFRESH_MS', 600_000),
     credentialExpiryWarnDays: int('FLEET_CREDENTIAL_EXPIRY_WARN_DAYS', 7),
     threadsEnabled: process.env['FLEET_THREADS_ENABLED'] === 'true',

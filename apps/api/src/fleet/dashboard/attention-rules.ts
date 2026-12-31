@@ -2,7 +2,7 @@ import type { CiFailedTarget } from '../ci-sync/ci-target.domain';
 import type { HeartbeatRecord } from '../heartbeats/domain/heartbeat.domain';
 import { heartbeatItems } from './attention-heartbeats';
 import { ciSyncFailureItems } from './attention-ci-targets';
-import { jobApprovalItems, jobSilentItems } from './attention-jobs';
+import { jobApprovalItems, jobLongItems, jobSilentItems } from './attention-jobs';
 import { runnerUnhealthyItems } from './attention-runners';
 import { SecretStoreAttentionInput, secretStoreItems } from './attention-secret-stores';
 import { DryRunInput, jobUnplaceableItems } from './attention-unplaceable';
@@ -63,6 +63,7 @@ export function buildAttention(input: AttentionInput, now: Date, t: AttentionThr
   const runnerItems = runnerUnhealthyItems(input.runners, input.heldByRunner, dry.fixableBlockedRunnerIds, now, t);
   return sortAttention([
     ...jobSilentItems(input.activeJobs, runnersById, now, t),
+    ...jobLongItems(input.activeJobs, runnersById, now, t),
     ...jobApprovalItems(input.activeJobs, input.pending, now),
     ...unplaceable,
     ...(projectId === null ? runnerItems : runnerItems.map(forProjectScope)),

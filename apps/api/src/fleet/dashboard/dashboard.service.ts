@@ -20,7 +20,7 @@ import {
 } from './dashboard.types';
 import { DASHBOARD_REPOSITORY, IDashboardRepository } from './domain/dashboard.domain';
 
-type DashboardConfig = Pick<IFleetConfig, 'runnerOfflineSec' | 'jobSilentSec' | 'jobSilentErrorSec' | 'jobStartSec' | 'jobQueuedWarnSec' | 'credentialExpiryWarnDays' | 'threadsEnabled'>;
+type DashboardConfig = Pick<IFleetConfig, 'runnerOfflineSec' | 'jobSilentSec' | 'jobSilentErrorSec' | 'jobStartSec' | 'jobQueuedWarnSec' | 'jobLongSec' | 'credentialExpiryWarnDays' | 'threadsEnabled'>;
 
 /** US-001: the attention list the operator checks against, and where its evidence was cut short. */
 export interface AttentionCheck {
@@ -64,6 +64,7 @@ function partialKindsOf(counts: { activeCount: number; queuedCount: number; ciFa
   if (counts.activeCount > DASHBOARD_LIMITS.activeJobs) {
     partial.add('job_silent');
     partial.add('job_waiting_approval');
+    partial.add('job_long');
   }
   // The read asks for `QUEUED_SCAN_LIMIT` rows, so a full answer means there may be more.
   if (counts.queuedCount >= QUEUED_SCAN_LIMIT) partial.add('job_unplaceable');
@@ -138,7 +139,8 @@ export class FleetDashboardService {
     for (const ref of held) heldByRunner.set(ref.runnerId, (heldByRunner.get(ref.runnerId) ?? 0) + 1);
     const thresholds: AttentionThresholds = {
       runnerOfflineSec: this.cfg.runnerOfflineSec, jobSilentSec: this.cfg.jobSilentSec, jobSilentErrorSec: this.cfg.jobSilentErrorSec,
-      jobStartSec: this.cfg.jobStartSec, jobQueuedWarnSec: this.cfg.jobQueuedWarnSec, credentialExpiryWarnDays: this.cfg.credentialExpiryWarnDays,
+      jobStartSec: this.cfg.jobStartSec, jobQueuedWarnSec: this.cfg.jobQueuedWarnSec, jobLongSec: this.cfg.jobLongSec,
+      credentialExpiryWarnDays: this.cfg.credentialExpiryWarnDays,
     };
     const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, secretStores: secretStores.input, ciFailures, heartbeats, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
     return {

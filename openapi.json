@@ -35730,7 +35730,8 @@
               "runner_unhealthy",
               "secret_store_unavailable",
               "ci_sync_failed",
-              "heartbeat_late"
+              "heartbeat_late",
+              "job_long"
             ],
             "type": "string"
           },
@@ -35779,6 +35780,10 @@
           },
           "silentSec": {
             "type": "number"
+          },
+          "runningSec": {
+            "type": "number",
+            "description": "job_long: how long the job has been running (from `startedAt`)"
           },
           "runnerName": {
             "type": "string",
@@ -42698,7 +42703,8 @@
               "runner_unhealthy",
               "secret_store_unavailable",
               "ci_sync_failed",
-              "heartbeat_late"
+              "heartbeat_late",
+              "job_long"
             ],
             "type": "string",
             "description": "The check, which is the attention kind it watches"
@@ -42792,7 +42798,8 @@
               "runner_unhealthy",
               "secret_store_unavailable",
               "ci_sync_failed",
-              "heartbeat_late"
+              "heartbeat_late",
+              "job_long"
             ],
             "type": "string"
           },

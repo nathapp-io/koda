@@ -115,6 +115,7 @@ export class AttentionItemDto implements AttentionItem {
   @ApiProperty({ ...NULLABLE_DATE, description: 'When the condition started; null when unknown' }) since: string | null;
   @ApiPropertyOptional({ enum: ['starting', 'running'] }) stage?: 'starting' | 'running';
   @ApiPropertyOptional() silentSec?: number;
+  @ApiPropertyOptional({ description: 'job_long: how long the job has been running (from `startedAt`)' }) runningSec?: number;
   @ApiPropertyOptional(NULLABLE_STRING) runnerName?: string | null;
   @ApiPropertyOptional() pending?: number;
   @ApiPropertyOptional() oldestSec?: number;

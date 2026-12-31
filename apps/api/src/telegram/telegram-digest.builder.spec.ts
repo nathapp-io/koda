@@ -280,6 +280,22 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     ]);
   });
 
+  it('US-001 AC-11: the Operator section names an open job_long finding Long jobs', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.findingCounts.mockResolvedValue({ open: 1, errors: 0, opened: 1, closed: 0 });
+    repo.openFindings.mockResolvedValue([
+      { checkId: 'job_long', severity: 'warning', subjectName: 'add-auth' },
+    ]);
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator').split('\n')).toEqual([
+      'Operator',
+      '- Open findings: 1. Opened: 1, closed: 0',
+      '- Long jobs: add-auth',
+    ]);
+  });
+
   it('US-009: the Operator section is left out when open, opened and closed are all zero', async () => {
     const { builder } = setup({ globalKeys: ['fleet.operator.read'] });
 

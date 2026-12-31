@@ -326,13 +326,13 @@ describe('FleetDashboardService.attentionCheck (US-001)', () => {
     expect(repo.countActiveByState).not.toHaveBeenCalled();
   });
 
-  it('AC-4: with 201 active jobs, partialKinds holds exactly job_silent and job_waiting_approval', async () => {
+  it('AC-4: with 201 active jobs, partialKinds holds exactly job_silent, job_waiting_approval and job_long', async () => {
     const many = Array.from({ length: 201 }, (_, i) => dashJob({ id: `j${i}` }));
     const repo = fakeRepo({ findActiveJobs: vi.fn().mockResolvedValue(many) });
 
     const check = await serviceFor(repo).attentionCheck(DASH_NOW);
 
-    expect(kindsOf(check)).toEqual(['job_silent', 'job_waiting_approval']);
+    expect(kindsOf(check)).toEqual(['job_long', 'job_silent', 'job_waiting_approval']);
   });
 
   it('AC-5: with 200 active jobs, partialKinds is empty', async () => {

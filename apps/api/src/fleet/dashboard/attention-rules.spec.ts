@@ -66,6 +66,30 @@ describe('buildAttention (S2b (c) §2)', () => {
   });
 });
 
+describe('job_long (US-001)', () => {
+  const longJob = dashJob({ command: 'REVIEW', runnerId: 'r3', startedAt: secAgo(3601), lastHeartbeatAt: null });
+
+  it('AC-8: a project scope holds the job_long item of a job of that project', () => {
+    const items = buildAttention(
+      { ...input({ kind: 'project', projectId: 'p1' }), activeJobs: [longJob] },
+      DASH_NOW, DASH_THRESHOLDS,
+    );
+
+    expect(items.find((i) => i.key === 'job_long:j1')).toMatchObject({
+      kind: 'job_long', severity: 'warning', subjectType: 'job', runningSec: 3601, runnerName: 'new-box',
+    });
+  });
+
+  it('the global scope holds it as well', () => {
+    const items = buildAttention(
+      { ...input({ kind: 'global' }), activeJobs: [longJob] },
+      DASH_NOW, DASH_THRESHOLDS,
+    );
+
+    expect(items.map((i) => i.key)).toContain('job_long:j1');
+  });
+});
+
 describe('forProjectScope', () => {
   const runnerItem = (conditions: AttentionItem['conditions'], severity: AttentionItem['severity'] = 'error'): AttentionItem => ({
     key: 'runner_unhealthy:r1', kind: 'runner_unhealthy', severity, subjectType: 'runner', subjectId: 'r1', subjectName: 'wk-mac',
