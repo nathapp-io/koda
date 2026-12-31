@@ -35552,6 +35552,54 @@
           "reason"
         ]
       },
+      "AttentionCiRunDto": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "example": "acme/app"
+          },
+          "prNumber": {
+            "type": "number"
+          },
+          "url": {
+            "type": "string"
+          },
+          "jobs": {
+            "description": "The jobs that hit their time limit",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blockedBy": {
+            "enum": [
+              "failure",
+              "cancelled"
+            ],
+            "type": "string",
+            "nullable": true,
+            "description": "What stopped the run from being rerun"
+          },
+          "state": {
+            "enum": [
+              "timed_out",
+              "rerunning",
+              "failed_again"
+            ],
+            "type": "string",
+            "description": "timed_out at attempt 1, rerunning at a higher attempt that is not completed, else failed_again"
+          }
+        },
+        "required": [
+          "repo",
+          "prNumber",
+          "url",
+          "jobs",
+          "blockedBy",
+          "state"
+        ]
+      },
       "RunnerConditionDto": {
         "type": "object",
         "properties": {
@@ -35965,7 +36013,8 @@
               "secret_store_unavailable",
               "ci_sync_failed",
               "heartbeat_late",
-              "job_long"
+              "job_long",
+              "ci_timed_out"
             ],
             "type": "string"
           },
@@ -35983,7 +36032,8 @@
               "secret_store",
               "secret",
               "ci_target",
-              "heartbeat"
+              "heartbeat",
+              "ci_run"
             ],
             "type": "string"
           },
@@ -36125,6 +36175,14 @@
             "type": "string",
             "nullable": true,
             "description": "heartbeat_late: when the heartbeat last pinged; null when it never did"
+          },
+          "ciRun": {
+            "description": "ci_timed_out: the run that ran out of time and what has happened to it since",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttentionCiRunDto"
+              }
+            ]
           }
         },
         "required": [
@@ -42938,7 +42996,8 @@
               "secret_store_unavailable",
               "ci_sync_failed",
               "heartbeat_late",
-              "job_long"
+              "job_long",
+              "ci_timed_out"
             ],
             "type": "string",
             "description": "The check, which is the attention kind it watches"
@@ -43062,7 +43121,8 @@
               "secret_store_unavailable",
               "ci_sync_failed",
               "heartbeat_late",
-              "job_long"
+              "job_long",
+              "ci_timed_out"
             ],
             "type": "string"
           },

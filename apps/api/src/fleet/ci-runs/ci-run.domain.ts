@@ -55,6 +55,26 @@ export interface CiRunRecord {
   createdAt: Date;
 }
 
+/** US-006: one stored CI run that ran out of time, as the dashboard's check reads it. */
+export interface CiTimeout {
+  id: string;
+  projectId: string;
+  projectSlug: string;
+  /** `owner/name` of the repository. */
+  repo: string;
+  workflow: string;
+  prNumber: number;
+  url: string;
+  /** The names of the jobs that hit their time limit; never empty. */
+  jobs: string[];
+  blockedBy: CiRunBlockedBy | null;
+  /** When the run last changed on GitHub; the `since` of the item. */
+  endedAt: Date;
+  attempt: number;
+  status: string;
+  conclusion: string | null;
+}
+
 /** What the poller stores for a run that ended badly at its first attempt. */
 export interface NewCiRun {
   repoId: string;
@@ -114,6 +134,12 @@ export interface ICiRunRepository {
   markChecked(repoId: string, now: Date): Promise<void>;
   /** Permanently removes the rows cleared strictly before the supplied cutoff; answers how many went. */
   pruneCleared(before: Date): Promise<number>;
+  /**
+   * US-006: the open rows with a timed-out job whose repository has the switch on and a project that is
+   * not deleted, whose `endedAt` is after the repository's `ciRerunEnabledAt`, oldest first, at most
+   * `limit` of them. `projectId: null` is the global dashboard.
+   */
+  listTimeouts(projectId: string | null, limit: number): Promise<CiTimeout[]>;
 }
 
 const hasNoteStartingWith = (job: CiRunJob, prefix: string): boolean =>

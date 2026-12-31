@@ -29,6 +29,7 @@ const input = (scope: AttentionInput['scope']): AttentionInput => ({
   },
   ciFailures: [],
   heartbeats: [],
+  ciTimeouts: [],
   ignoredCancels: new Map(),
 });
 

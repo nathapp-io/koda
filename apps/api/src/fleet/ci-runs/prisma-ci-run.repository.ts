@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nathapp/nestjs-prisma';
-import { PrismaClient, type FleetCiRun as CiRunRow } from '../../generated/prisma/client';
+import { Prisma, PrismaClient, type FleetCiRun as CiRunRow } from '../../generated/prisma/client';
 import {
   type CiRunBlockedBy,
   type CiRunRecord,
   type CiRunSeenPatch,
+  type CiTimeout,
   type ICiRunRepository,
   type NewCiRun,
   type WatchedCiRepo,
@@ -51,6 +52,43 @@ const toCiRunRecord = (row: CiRunRow): CiRunRecord => ({
   rerunRequestedAt: row.rerunRequestedAt,
   clearedAt: row.clearedAt,
   createdAt: row.createdAt,
+});
+
+/**
+ * US-006: one row of the timeout read. `endedAt` is compared with its repository's `ciRerunEnabledAt`,
+ * which Prisma's `where` cannot express across two tables, so the read is one raw statement.
+ */
+interface TimeoutRow {
+  id: string;
+  workflow: string;
+  prNumber: number;
+  url: string;
+  timedOutJobs: string[];
+  blockedBy: string | null;
+  endedAt: Date;
+  attempt: number;
+  status: string;
+  conclusion: string | null;
+  projectId: string;
+  owner: string;
+  name: string;
+  projectSlug: string;
+}
+
+const toCiTimeout = (row: TimeoutRow): CiTimeout => ({
+  id: row.id,
+  projectId: row.projectId,
+  projectSlug: row.projectSlug,
+  repo: `${row.owner}/${row.name}`,
+  workflow: row.workflow,
+  prNumber: row.prNumber,
+  url: row.url,
+  jobs: row.timedOutJobs,
+  blockedBy: row.blockedBy as CiRunBlockedBy | null,
+  endedAt: row.endedAt,
+  attempt: row.attempt,
+  status: row.status,
+  conclusion: row.conclusion,
 });
 
 /**
@@ -150,5 +188,26 @@ export class PrismaCiRunRepository implements ICiRunRepository {
   async pruneCleared(before: Date): Promise<number> {
     const { count } = await this.db.fleetCiRun.deleteMany({ where: { clearedAt: { lt: before } } });
     return count;
+  }
+
+  async listTimeouts(projectId: string | null, limit: number): Promise<CiTimeout[]> {
+    const inProject = projectId === null ? Prisma.empty : Prisma.sql`AND repo."projectId" = ${projectId}`;
+    const rows = await this.db.$queryRaw<TimeoutRow[]>(Prisma.sql`
+      SELECT run."id", run."workflow", run."prNumber", run."url", run."timedOutJobs", run."blockedBy",
+             run."endedAt", run."attempt", run."status", run."conclusion",
+             repo."projectId", repo."owner", repo."name", project."slug" AS "projectSlug"
+      FROM "FleetCiRun" run
+      JOIN "FleetRepo" repo ON repo."id" = run."repoId"
+      JOIN "Project" project ON project."id" = repo."projectId"
+      WHERE run."clearedAt" IS NULL
+        AND cardinality(run."timedOutJobs") > 0
+        AND repo."ciRerun" = true
+        AND run."endedAt" > repo."ciRerunEnabledAt"
+        AND project."deletedAt" IS NULL
+        ${inProject}
+      ORDER BY run."endedAt" ASC, run."id" ASC
+      LIMIT ${limit}
+    `);
+    return rows.map(toCiTimeout);
   }
 }

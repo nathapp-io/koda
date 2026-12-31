@@ -133,6 +133,7 @@ const CHECK_NAMES: Record<AttentionKind, string> = {
   ci_sync_failed: 'CI secret copies',
   heartbeat_late: 'Heartbeats',
   job_long: 'Long jobs',
+  ci_timed_out: 'CI time limits',
 };
 
 const NOTHING_TO_REPORT = 'Nothing to report.';
