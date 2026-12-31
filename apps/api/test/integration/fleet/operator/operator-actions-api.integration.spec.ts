@@ -198,12 +198,14 @@ describeIntegration('fleet operator actions API (PG)', () => {
     await db.runner.deleteMany();
   });
 
-  it('AC-1: GET /fleet/operator answers actions stop_job then restart_runner, both enabled, on an empty database', async () => {
+  it('AC-1: GET /fleet/operator answers every action in order, all enabled, on an empty database', async () => {
     const body = await overview();
 
     expect(body.actions).toEqual([
       { id: 'stop_job', enabled: true },
       { id: 'restart_runner', enabled: true },
+      // operator-ci-rerun US-008: the CI rerun's switch, on without a row.
+      { id: 'rerun_ci', enabled: true },
     ]);
     expect(body.actions.map((action) => action.id)).toEqual([...OPERATOR_ACTION_KINDS]);
   });
@@ -269,6 +271,7 @@ describeIntegration('fleet operator actions API (PG)', () => {
     expect((await overview()).actions).toEqual([
       { id: 'stop_job', enabled: false },
       { id: 'restart_runner', enabled: true },
+      { id: 'rerun_ci', enabled: true },
     ]);
   });
 
@@ -316,6 +319,7 @@ describeIntegration('fleet operator actions API (PG)', () => {
     expect((await overview()).actions).toEqual([
       { id: 'stop_job', enabled: true },
       { id: 'restart_runner', enabled: true },
+      { id: 'rerun_ci', enabled: true },
     ]);
     expect(await db.operatorActionSwitch.count()).toBe(0);
   });

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '@nathapp/nestjs-prisma';
 import { ApprovalEngineModule } from '../../approvals/approval-engine.module';
 import { AuthRepositoryModule } from '../../auth/auth-repository.module';
+import { CiRunsModule } from '../ci-runs/ci-runs.module';
 import { DashboardModule } from '../dashboard/dashboard.module';
 import { FleetJobsModule } from '../jobs/fleet-jobs.module';
 import { RunnersModule } from '../runners/runners.module';
@@ -30,9 +31,14 @@ import { PrismaOperatorRepository } from './prisma-operator.repository';
  * through its repository directly.
  * operator-actions US-009: `RunnersModule` gives `OperatorActions` the runner's restart request — the
  * operator restarts a runner through the runners module, which owns the runner row and its lock.
+ * operator-ci-rerun US-008: `CiRunsModule` gives `OperatorActions` `CiRerunService` — the operator reruns a
+ * timed-out CI run through the CI runs module, which owns the stored row and the GitHub call that claims it.
  */
 @Module({
-  imports: [PrismaModule, DashboardModule, ApprovalEngineModule, AuthRepositoryModule, FleetJobsModule, RunnersModule],
+  imports: [
+    PrismaModule, DashboardModule, ApprovalEngineModule, AuthRepositoryModule, FleetJobsModule, RunnersModule,
+    CiRunsModule,
+  ],
   controllers: [FleetOperatorController],
   providers: [
     PrismaOperatorRepository,

@@ -43039,7 +43039,8 @@
           "id": {
             "enum": [
               "stop_job",
-              "restart_runner"
+              "restart_runner",
+              "rerun_ci"
             ],
             "type": "string",
             "description": "The action, which is the switch id"
@@ -43217,7 +43218,8 @@
           "kind": {
             "enum": [
               "stop_job",
-              "restart_runner"
+              "restart_runner",
+              "rerun_ci"
             ],
             "type": "string"
           },
@@ -43228,7 +43230,11 @@
               "ended",
               "not_stopped",
               "restarted",
-              "not_restarted"
+              "not_restarted",
+              "passed",
+              "failed_again",
+              "not_rerun",
+              "superseded"
             ],
             "type": "string"
           },
