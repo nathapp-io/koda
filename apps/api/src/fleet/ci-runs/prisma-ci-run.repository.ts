@@ -4,6 +4,7 @@ import { Prisma, PrismaClient, type FleetCiRun as CiRunRow } from '../../generat
 import {
   type CiRunBlockedBy,
   type CiRunRecord,
+  type CiRerunOutcomeRow,
   type CiRerunRow,
   type CiRunSeenPatch,
   type CiTimeout,
@@ -289,5 +290,25 @@ export class PrismaCiRunRepository implements ICiRunRepository {
 
   async markRerunRequested(id: string, now: Date): Promise<void> {
     await this.db.fleetCiRun.updateMany({ where: { id }, data: { rerunRequestedAt: now } });
+  }
+
+  async findOutcomeRow(id: string): Promise<CiRerunOutcomeRow | null> {
+    const row = await this.db.fleetCiRun.findUnique({
+      where: { id },
+      select: {
+        attempt: true, status: true, conclusion: true, clearedAt: true,
+        repo: { select: { ciRerun: true, ciCheckedAt: true, project: { select: { deletedAt: true } } } },
+      },
+    });
+    if (row === null) return null;
+    return {
+      attempt: row.attempt,
+      status: row.status,
+      conclusion: row.conclusion,
+      clearedAt: row.clearedAt,
+      ciRerun: row.repo.ciRerun,
+      ciCheckedAt: row.repo.ciCheckedAt,
+      projectDeleted: row.repo.project.deletedAt !== null,
+    };
   }
 }

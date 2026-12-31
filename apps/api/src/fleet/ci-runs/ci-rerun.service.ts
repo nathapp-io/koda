@@ -4,6 +4,8 @@ import { RepoCheckException } from '../git-broker/repo-check.exception';
 import {
   CI_RUN_REPOSITORY,
   canClaimCiRerun,
+  rerunOutcomeOf,
+  type CiRerunOutcome,
   type CiRerunRow,
   type ICiRunRepository,
 } from './ci-run.domain';
@@ -96,6 +98,14 @@ export class CiRerunService {
     if (prepared.token === null) return 'refused';
     const asked = await this.ciRuns.rerunFailedJobs(prepared.token, prepared.owner, prepared.name, prepared.runId);
     return asked ? 'sent' : 'refused';
+  }
+
+  /**
+   * US-009: how the rerun of this row ended, answered from what the poller stored — never from a call to
+   * GitHub, so a repository koda cannot read decides nothing. Null leaves the action pending for a later run.
+   */
+  async outcome(id: string, startedAt: Date): Promise<CiRerunOutcome | null> {
+    return rerunOutcomeOf(await this.repo.findOutcomeRow(id), startedAt);
   }
 
   /** Whether GitHub still answers the run as one koda may rerun: open pull request, same head, first attempt. */

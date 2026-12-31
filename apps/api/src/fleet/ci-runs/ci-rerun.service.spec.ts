@@ -1,6 +1,6 @@
 import type { VcsPrStatus } from '../../vcs/types';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
-import type { CiRerunRow, ICiRunRepository } from './ci-run.domain';
+import type { CiRerunOutcomeRow, CiRerunRow, ICiRunRepository } from './ci-run.domain';
 import { CiRerunService, type PreparedCiRerun } from './ci-rerun.service';
 import { CiRunsModule } from './ci-runs.module';
 import type { CiRunFacts } from './github-ci-runs.client';
@@ -9,6 +9,9 @@ const INSTALLATION_ID = 77n;
 const READ_TOKEN = 'read-token';
 const RERUN_TOKEN = 'rerun-token';
 const EXPIRES_AT = new Date('2027-03-02T13:00:00.000Z');
+/** When the rerun of the row was started: the outcome read is measured from it. */
+const STARTED = new Date('2027-03-02T12:00:00.000Z');
+const secondsAfterStart = (seconds: number): Date => new Date(STARTED.getTime() + seconds * 1000);
 
 /** The stored row every case starts from: a timed-out run of an open pull request, claimable. */
 const row = (over: Partial<CiRerunRow> = {}): CiRerunRow => ({
@@ -57,6 +60,18 @@ const runFacts = (over: Partial<CiRunFacts> = {}): CiRunFacts => ({
   ...over,
 });
 
+/** US-009: one stored run as the outcome read answers it: followed, switch on, project alive. */
+const outcomeRow = (over: Partial<CiRerunOutcomeRow> = {}): CiRerunOutcomeRow => ({
+  attempt: 1,
+  status: 'completed',
+  conclusion: 'cancelled',
+  clearedAt: null,
+  ciRerun: true,
+  ciCheckedAt: STARTED,
+  projectDeleted: false,
+  ...over,
+});
+
 const prepared = (over: Partial<PreparedCiRerun> = {}): PreparedCiRerun => ({
   id: 'row-1',
   projectId: 'project-1',
@@ -77,6 +92,7 @@ describe('CiRerunService', () => {
     findRerunRow: ReturnType<typeof vi.fn>;
     lockRerunRow: ReturnType<typeof vi.fn>;
     markRerunRequested: ReturnType<typeof vi.fn>;
+    findOutcomeRow: ReturnType<typeof vi.fn>;
   };
   let github: {
     mintCiReadToken: ReturnType<typeof vi.fn>;
@@ -91,6 +107,7 @@ describe('CiRerunService', () => {
       findRerunRow: vi.fn(async () => row()),
       lockRerunRow: vi.fn(async () => row()),
       markRerunRequested: vi.fn(async () => undefined),
+      findOutcomeRow: vi.fn(async () => outcomeRow()),
     };
     github = {
       mintCiReadToken: vi.fn(async () => ({ token: READ_TOKEN, expiresAt: EXPIRES_AT })),
@@ -251,6 +268,67 @@ describe('CiRerunService', () => {
     await expect(service.claim('missing', new Date('2027-03-02T12:00:00.000Z'))).resolves.toBe(false);
 
     expect(repo.markRerunRequested).not.toHaveBeenCalled();
+  });
+
+  it('AC-1: outcome answers passed for a cleared row at attempt 2, completed with success', async () => {
+    repo.findOutcomeRow.mockResolvedValueOnce(
+      outcomeRow({ attempt: 2, conclusion: 'success', clearedAt: new Date('2027-03-02T12:06:00.000Z') }),
+    );
+
+    await expect(service.outcome('row-1', STARTED)).resolves.toBe('passed');
+    expect(repo.findOutcomeRow).toHaveBeenCalledWith('row-1');
+    // The answer is the stored row's: not one call of GitHub decided it.
+    expect(github.mintCiReadToken).not.toHaveBeenCalled();
+    expect(ciRuns.getRun).not.toHaveBeenCalled();
+  });
+
+  it('AC-2: outcome answers failed_again for a cleared row at attempt 2, completed with failure', async () => {
+    repo.findOutcomeRow.mockResolvedValueOnce(
+      outcomeRow({ attempt: 2, conclusion: 'failure', clearedAt: new Date('2027-03-02T12:06:00.000Z') }),
+    );
+
+    await expect(service.outcome('row-1', STARTED)).resolves.toBe('failed_again');
+  });
+
+  it('AC-3: outcome answers failed_again for an open row at attempt 2, completed with cancelled', async () => {
+    repo.findOutcomeRow.mockResolvedValueOnce(outcomeRow({ attempt: 2, conclusion: 'cancelled' }));
+
+    await expect(service.outcome('row-1', STARTED)).resolves.toBe('failed_again');
+  });
+
+  it('AC-4: outcome answers superseded for a cleared row at attempt 2, completed with cancelled', async () => {
+    repo.findOutcomeRow.mockResolvedValueOnce(
+      outcomeRow({ attempt: 2, conclusion: 'cancelled', clearedAt: new Date('2027-03-02T12:06:00.000Z') }),
+    );
+
+    await expect(service.outcome('row-1', STARTED)).resolves.toBe('superseded');
+  });
+
+  it.each<[string, CiRerunOutcomeRow | null]>([
+    ['the row was cleared at attempt 1', outcomeRow({ clearedAt: new Date('2027-03-02T12:06:00.000Z') })],
+    ['the row does not exist', null],
+    ['the repository switch is off', outcomeRow({ ciRerun: false, ciCheckedAt: null })],
+    ['the project of the row is deleted', outcomeRow({ projectDeleted: true })],
+  ])('AC-5: outcome answers superseded when %s', async (_case, stored) => {
+    repo.findOutcomeRow.mockResolvedValueOnce(stored);
+
+    await expect(service.outcome('row-1', STARTED)).resolves.toBe('superseded');
+  });
+
+  it('AC-7: outcome answers not_rerun at attempt 1 when the repository was looked at 300 seconds on', async () => {
+    repo.findOutcomeRow.mockResolvedValueOnce(outcomeRow({ attempt: 1, ciCheckedAt: secondsAfterStart(300) }));
+
+    await expect(service.outcome('row-1', STARTED)).resolves.toBe('not_rerun');
+  });
+
+  it.each<[string, CiRerunOutcomeRow]>([
+    ['the repository was looked at 299 seconds on', outcomeRow({ ciCheckedAt: secondsAfterStart(299) })],
+    ['the repository was never looked at', outcomeRow({ ciCheckedAt: null })],
+    ['attempt 2 is still in_progress', outcomeRow({ attempt: 2, status: 'in_progress', conclusion: null })],
+  ])('stays pending when %s', async (_case, stored) => {
+    repo.findOutcomeRow.mockResolvedValueOnce(stored);
+
+    await expect(service.outcome('row-1', STARTED)).resolves.toBeNull();
   });
 });
 

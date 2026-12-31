@@ -150,6 +150,47 @@ export function canClaimCiRerun(row: CiRerunRow): boolean {
     && row.ciRerun;
 }
 
+/** US-009: how a rerun ended, as what the poller stored says — never as a call to GitHub says. */
+export type CiRerunOutcome = 'passed' | 'failed_again' | 'superseded' | 'not_rerun';
+
+/** US-009: what a read of one stored run says about the rerun of it: the row, its repository and its project. */
+export interface CiRerunOutcomeRow {
+  attempt: number;
+  status: string;
+  conclusion: string | null;
+  /** When the row stopped being followed; null while it is open. */
+  clearedAt: Date | null;
+  /** The repository's switch: off means the run is not followed any more. */
+  ciRerun: boolean;
+  /** When a pass last looked at the repository; null until one did. */
+  ciCheckedAt: Date | null;
+  /** Whether the run's project was soft-deleted. */
+  projectDeleted: boolean;
+}
+
+/** US-009: how long after its start a repository must have been looked at again for `not_rerun`. */
+const RERUN_SETTLE_MS = 5 * 60_000;
+
+/**
+ * US-009: what the stored run makes of a pending rerun, the spec's rows applied in their order; null leaves
+ * the action pending for a later run. A second attempt that finished decides first, so a rerun that passed or
+ * failed is that answer whatever the poller did with the row afterwards; only then does the row no longer
+ * being followed supersede it.
+ */
+export function rerunOutcomeOf(row: CiRerunOutcomeRow | null, startedAt: Date): CiRerunOutcome | null {
+  if (row !== null && row.attempt > 1 && row.status === 'completed' && row.conclusion === 'success') return 'passed';
+  if (row !== null && row.attempt > 1 && row.status === 'completed'
+    && row.conclusion !== null && row.conclusion !== 'cancelled') return 'failed_again';
+  // Nothing of the run is followed any more: it is gone, it was cleared, or its repository opted out.
+  if (row === null || row.clearedAt !== null || !row.ciRerun || row.projectDeleted) return 'superseded';
+  // A second attempt that ran out of time again.
+  if (row.attempt > 1 && row.status === 'completed') return 'failed_again';
+  // Still at the first attempt, and the repository was looked at five minutes on: the rerun never ran.
+  if (row.attempt === 1 && row.ciCheckedAt !== null
+    && row.ciCheckedAt.getTime() - startedAt.getTime() >= RERUN_SETTLE_MS) return 'not_rerun';
+  return null;
+}
+
 /**
  * The stored CI runs of the watched repositories. Deliberately not an `AbstractPrismaRepository`, like
  * `PrismaOperatorRepository`: every method is a filtered read, a conditional insert or a bookkeeping write.
@@ -184,6 +225,8 @@ export interface ICiRunRepository {
   lockRerunRow(id: string): Promise<CiRerunRow | null>;
   /** US-007: stores when koda asked GitHub to rerun the row's failed jobs; it never goes back. */
   markRerunRequested(id: string, now: Date): Promise<void>;
+  /** US-009: what the stored run says about the rerun of it; null when no such row exists. */
+  findOutcomeRow(id: string): Promise<CiRerunOutcomeRow | null>;
 }
 
 const hasNoteStartingWith = (job: CiRunJob, prefix: string): boolean =>

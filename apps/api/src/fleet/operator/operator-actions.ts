@@ -13,6 +13,7 @@ import {
   type OperatorActionEventOutcome,
 } from '../../notifications/fleet/fleet-notification-events';
 import { SystemWriter } from '../../permissions/system-writer.decorator';
+import type { CiRerunOutcome } from '../ci-runs/ci-run.domain';
 import { CiRerunService, type PreparedCiRerun } from '../ci-runs/ci-rerun.service';
 import type { AttentionCheck } from '../dashboard/dashboard.service';
 import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types';
@@ -58,6 +59,14 @@ const RESTART_SETTLE_MS = 5 * 60_000;
 const BOOKKEEPING_REASON = 'fleet.operator-action';
 
 type OperatorActionsConfig = Pick<IFleetConfig, 'jobStopSilentSec' | 'jobSilentErrorSec' | 'runnerCancelSec'>;
+
+/**
+ * What finishing an action reads of its record: the fields its notification event and its audit entry are
+ * made of. A rerun the same run started has its record written by `create`, so it needs no read back.
+ */
+type FinishSubject = Pick<
+  OperatorActionRecord, 'id' | 'kind' | 'subjectId' | 'subjectName' | 'projectId' | 'evidence'
+>;
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -239,13 +248,14 @@ export class OperatorActions {
    * US-008: one rerun. `prepare` reads GitHub before anything is written; the row is then claimed, the action
    * stored and recorded in a transaction of its own, and only once that committed is GitHub asked. A crash
    * between the commit and the call loses the rerun and never doubles it, and a call that rejects leaves the
-   * action pending, because GitHub may have taken the request.
+   * action pending, because GitHub may have taken the request. US-009: a rerun GitHub refused outright is
+   * finished as `not_rerun` at once, because it will never land.
    */
   private async startRerun(rowId: string, now: Date): Promise<void> {
     const prepared = await this.ciReruns.prepare(rowId);
     if (prepared === null) return;
 
-    let started: PreparedCiRerun | null;
+    let started: { prepared: PreparedCiRerun; action: FinishSubject } | null;
     try {
       started = await this.txManager.run(async () => {
         // The row the lock creates is bookkeeping: nobody knows yet whether an entry follows it.
@@ -272,7 +282,7 @@ export class OperatorActions {
           key: AUDIT_KEY, resourceType: AUDIT_CI_RUN_RESOURCE_TYPE, resourceId: prepared.id,
           projectId: prepared.projectId, summary: 'rerun requested',
         });
-        return prepared;
+        return { prepared, action: rerunActionOf(created, prepared) };
       });
     } catch (error) {
       if (error instanceof ActionExistsError) return;
@@ -281,12 +291,15 @@ export class OperatorActions {
     // Only after the commit: a rolled-back rerun must not be sent, and a sent one that was never stored
     // would be a rerun nobody can follow.
     if (started === null) return;
+    let sent: 'sent' | 'refused';
     try {
-      await this.ciReruns.send(started);
+      sent = await this.ciReruns.send(started.prepared);
     } catch (error) {
       // GitHub may have taken the request: the action stays pending for a later pass to settle (US-009).
-      this.logger.error(`Operator CI rerun of ${started.id} could not be sent: ${messageOf(error)}`);
+      this.logger.error(`Operator CI rerun of ${started.prepared.id} could not be sent: ${messageOf(error)}`);
+      return;
     }
+    if (sent === 'refused') await this.finishRerun(started.action, 'not_rerun', now);
   }
 
   /**
@@ -356,6 +369,7 @@ export class OperatorActions {
       try {
         if (action.kind === STOP_JOB) await this.settleStop(action, now);
         else if (action.kind === RESTART_RUNNER) await this.settleRestart(action, now);
+        else if (action.kind === RERUN_CI) await this.settleRerun(action, now);
       } catch (error) {
         this.logger.error(`Operator action ${action.id} could not be settled: ${messageOf(error)}`);
       }
@@ -409,10 +423,37 @@ export class OperatorActions {
   }
 
   /**
+   * US-009: a pending rerun, settled in a transaction of its own from what the poller stored — never from a
+   * call to GitHub, so a repository that cannot be read leaves the action pending.
+   */
+  private async settleRerun(action: OperatorActionRecord, now: Date): Promise<void> {
+    const outcome = await this.ciReruns.outcome(action.subjectId, action.startedAt);
+    if (outcome === null) return;
+    await this.finishRerun(action, outcome, now);
+  }
+
+  /**
+   * US-009: one settled rerun, in a transaction of its own: `finish`, the action's event and one entry of the
+   * CI run. The rerun GitHub refused at once takes this same path.
+   */
+  private async finishRerun(action: FinishSubject, outcome: CiRerunOutcome, now: Date): Promise<void> {
+    await this.txManager.run(async () => {
+      // A row another run settled meanwhile changes nothing, so it records no entry either.
+      if (!(await this.actions.finish(action.id, outcome, now))) return;
+      // US-010: the failure commits with its notification event, in the transaction that settles it.
+      await this.recordOperatorEvent(action, outcome);
+      await this.audit.record({
+        key: AUDIT_KEY, resourceType: AUDIT_CI_RUN_RESOURCE_TYPE, resourceId: action.subjectId,
+        projectId: action.projectId, summary: `rerun: ${outcome}`,
+      });
+    });
+  }
+
+  /**
    * US-010: the settled action a person hears about, recorded in this transaction. The outcomes nobody
    * needs to hear about — `ended` and `restarted` — record nothing.
    */
-  private async recordOperatorEvent(action: OperatorActionRecord, outcome: SettledOperatorActionOutcome): Promise<void> {
+  private async recordOperatorEvent(action: FinishSubject, outcome: SettledOperatorActionOutcome): Promise<void> {
     if (!notifiesOutcome(outcome)) return;
     await this.outbox.record({
       type: FLEET_OPERATOR_ACTION,
@@ -505,11 +546,26 @@ function notifiesOutcome(outcome: SettledOperatorActionOutcome): outcome is Oper
 }
 
 /**
+ * US-009: the action a rerun just stored, as finishing it reads it — what `create` wrote, without reading the
+ * row back for a finish that may follow at once.
+ */
+function rerunActionOf(id: string, prepared: PreparedCiRerun): FinishSubject {
+  return {
+    id,
+    kind: RERUN_CI,
+    subjectId: prepared.id,
+    subjectName: prepared.subjectName,
+    projectId: prepared.projectId,
+    evidence: rerunEvidenceOf(prepared),
+  };
+}
+
+/**
  * US-010: what the notification event carries. A stop names its project, repo and requester; a restart is
  * about a runner, which belongs to no project, so those four are null.
  */
 function operatorActionPayload(
-  action: OperatorActionRecord, outcome: OperatorActionEventOutcome,
+  action: FinishSubject, outcome: OperatorActionEventOutcome,
 ): FleetOperatorActionPayload {
   if (action.kind === RESTART_RUNNER) {
     return {
