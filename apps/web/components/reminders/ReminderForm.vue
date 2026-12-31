@@ -143,6 +143,24 @@ function initialValues(): Record<string, string> {
   }
 }
 
+const initial = initialValues()
+
+/**
+ * The project a write sends, or `undefined` when it must leave the stored one alone.
+ *
+ * The API answers `project: null` for a project the user can no longer read while keeping the stored
+ * `projectId`, so the selector opens on *No project* for a reminder that still has one. Sending that
+ * empty selection back would clear the association on a text-only edit (branch review B6). So an
+ * untouched selector sends no `projectId` at all, and only a change sends one: *No project* chosen by
+ * the user is an explicit `null`, any other project its id. A new reminder has nothing stored, so
+ * its choice is always sent (`null` for none).
+ */
+function projectForSubmit(chosen: string): string | null | undefined {
+  if (props.reminder === null) return chosen === '' ? null : chosen
+  if (chosen === initial.projectId) return undefined
+  return chosen === '' ? null : chosen
+}
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 
@@ -164,10 +182,11 @@ const schema = computed(() => toTypedSchema(z.object({
 
 const { handleSubmit, errors } = useForm({
   validationSchema: schema,
-  initialValues: initialValues(),
+  initialValues: initial,
 })
 
 const onSubmit = handleSubmit((values) => {
+  const projectId = projectForSubmit(values.projectId)
   emit('submit', {
     id: props.reminder?.id ?? null,
     values: {
@@ -176,7 +195,7 @@ const onSubmit = handleSubmit((values) => {
       time: values.time.trim(),
       timezone: values.timezone.trim(),
       repeat: repeatOf(values.repeat),
-      projectId: values.projectId === '' ? null : values.projectId,
+      ...(projectId === undefined ? {} : { projectId }),
     },
   })
 })

@@ -8,6 +8,7 @@ import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import type { PrismaClient } from '../../../../src/generated/prisma/client';
 import { grantKeys } from '../../../../src/approvals/test-helpers/approval-fixtures';
+import { GlobalLock, KODA_LOCK_CLASS } from '../../../../src/common/utils/advisory-lock';
 import { HEARTBEATS_MAX } from '../../../../src/fleet/heartbeats/domain/heartbeat.domain';
 import { PermissionCache } from '../../../../src/permissions/permission-cache';
 import { fixtureDb } from '../../../helpers/action-context';
@@ -106,6 +107,39 @@ describeIntegration('fleet heartbeats API (PG) (US-003)', () => {
     },
   });
 
+  /** `count` seeded heartbeats, written straight to the table so no route or audit entry is involved. */
+  const seedBeats = (count: number): Promise<unknown> => db.heartbeat.createMany({
+    data: Array.from({ length: count }, (_, index) => ({
+      name: `seeded-${String(index).padStart(3, '0')}`,
+      tokenHash: `seeded-hash-${index}`,
+      intervalSec: HOUR,
+      graceSec: GRACE,
+      expectedFrom: new Date('2027-03-01T00:00:00.000Z'),
+    })),
+  });
+
+  /**
+   * How many backends hold (granted) or wait on the transaction-scoped advisory lock a create takes
+   * before counting the rows (`PrismaHeartbeatRepository.lockQuota`).
+   */
+  const quotaLockBackends = async (granted: boolean): Promise<number> => {
+    const rows = await db.$queryRaw<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM pg_locks
+      WHERE locktype = 'advisory' AND granted = ${granted} AND objsubid = 2
+        AND classid = ${KODA_LOCK_CLASS.GLOBAL}::int4 AND objid = ${GlobalLock.HEARTBEAT_QUOTA}::int4
+    `;
+    return rows[0]?.count ?? 0;
+  };
+
+  /** Polls until at least `expected` backends are in that state; fails loudly instead of hanging. */
+  const waitForQuotaLock = async (granted: boolean, expected: number, what: string): Promise<void> => {
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      if ((await quotaLockBackends(granted)) >= expected) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+
   beforeAll(async () => {
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false });
@@ -189,20 +223,56 @@ describeIntegration('fleet heartbeats API (PG) (US-003)', () => {
   });
 
   it('AC-6: POST answers 409 when 100 heartbeats exist', async () => {
-    await db.heartbeat.createMany({
-      data: Array.from({ length: HEARTBEATS_MAX }, (_, index) => ({
-        name: `seeded-${String(index).padStart(3, '0')}`,
-        tokenHash: `seeded-hash-${index}`,
-        intervalSec: HOUR,
-        graceSec: GRACE,
-        expectedFrom: new Date('2027-03-01T00:00:00.000Z'),
-      })),
-    });
+    await seedBeats(HEARTBEATS_MAX);
 
     await create({ name: 'one-too-many', intervalSec: HOUR, graceSec: GRACE }).expect(409);
 
     expect(await db.heartbeat.count()).toBe(HEARTBEATS_MAX);
   });
+
+  /**
+   * The quota is only reachable under concurrency: with 99 rows, two creates with different names
+   * both read 99 unless they serialize, and the 101st row is then read by nothing — the list, the
+   * findings and the alert all stop at `HEARTBEATS_MAX`.
+   *
+   * Held deterministically: the test takes the quota lock first, so both requests finish their work
+   * up to the count and queue on it; whichever wins inserts, and the other counts 100 and is refused.
+   * Without the lock both would count 99 inside the barrier and both would insert.
+   */
+  it('AC-6: two concurrent creates at 99 heartbeats accept one and refuse the other', async () => {
+    await seedBeats(HEARTBEATS_MAX - 1);
+
+    let release = (): void => {};
+    const barrier = new Promise<void>((resolve) => { release = resolve; });
+    const holder = db.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe(
+        `SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(` +
+          `${KODA_LOCK_CLASS.GLOBAL}::int4, ${GlobalLock.HEARTBEAT_QUOTA}::int4)) AS l`,
+      );
+      await barrier;
+    }, { maxWait: 20_000, timeout: 60_000 });
+    holder.catch(() => undefined);
+
+    try {
+      await waitForQuotaLock(true, 1, 'the test to hold the quota lock');
+
+      const pending = Promise.all([
+        create({ name: 'concurrent-a', intervalSec: HOUR, graceSec: GRACE }),
+        create({ name: 'concurrent-b', intervalSec: HOUR, graceSec: GRACE }),
+      ]);
+      pending.catch(() => undefined);
+
+      await waitForQuotaLock(false, 2, 'both creates to queue on the quota lock');
+      release();
+
+      const [a, b] = await pending;
+      expect([a.status, b.status].sort()).toEqual([201, 409]);
+      expect(await db.heartbeat.count()).toBe(HEARTBEATS_MAX);
+    } finally {
+      release();
+      await holder.catch(() => undefined);
+    }
+  }, 30_000);
 
   it('AC-7: PATCH with a new intervalSec moves dueAt to now plus the new interval and grace', async () => {
     const { heartbeat } = await createBeat({ name: 'nightly-backup', intervalSec: MINUTE * 10 });

@@ -145,6 +145,25 @@ function initialValues(): Record<string, string> {
   }
 }
 
+const initial = initialValues()
+
+/**
+ * The seconds one period sends.
+ *
+ * The API stores whole seconds, but the form offers minutes, hours and days, so a stored value that
+ * is not a whole number of minutes (301 s, 61 s) is shown rounded. Sending that rounded number back
+ * would rewrite the stored interval and reset `expectedFrom` (and with it `dueAt`) on a write that
+ * only renamed the heartbeat (branch review B4). So a period the operator did not touch is sent as
+ * it was stored, and only a period they changed is computed from what they typed.
+ */
+function submittedSec(kind: 'interval' | 'grace', amount: string, unit: string): number {
+  const heartbeat = props.heartbeat
+  const stored = kind === 'interval' ? heartbeat?.intervalSec : heartbeat?.graceSec
+  if (stored !== undefined && amount === initial[`${kind}Amount`] && unit === initial[`${kind}Unit`]) return stored
+  const n = parseAmount(amount)
+  return n === null ? 0 : toSec(n, unitOf(unit))
+}
+
 const schema = computed(() => toTypedSchema(z.object({
   name: z.string(),
   intervalAmount: z.string(),
@@ -180,7 +199,7 @@ const schema = computed(() => toTypedSchema(z.object({
 
 const { handleSubmit, errors } = useForm({
   validationSchema: schema,
-  initialValues: initialValues(),
+  initialValues: initial,
 })
 
 const onSubmit = handleSubmit((values) => {
@@ -191,8 +210,8 @@ const onSubmit = handleSubmit((values) => {
     id: props.heartbeat?.id ?? null,
     values: {
       name: values.name.trim(),
-      intervalSec: toSec(interval, unitOf(values.intervalUnit)),
-      graceSec: toSec(grace, unitOf(values.graceUnit)),
+      intervalSec: submittedSec('interval', values.intervalAmount, values.intervalUnit),
+      graceSec: submittedSec('grace', values.graceAmount, values.graceUnit),
     },
   })
 })

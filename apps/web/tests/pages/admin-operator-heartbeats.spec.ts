@@ -534,6 +534,49 @@ describe('admin operator page — Heartbeats (US-010)', () => {
     p.app.unmount()
   })
 
+  /**
+   * B4: the API stores whole seconds, the form offers minutes, hours and days. A stored 301 s and
+   * 61 s show as 5 minutes and 1 minute, but a rename must send the stored seconds back — a rounded
+   * 300 and 60 would change both periods and move `dueAt` (and so `expectedFrom`) on a write that
+   * only renamed the heartbeat.
+   */
+  test('a rename of a heartbeat whose periods are not whole minutes sends the stored seconds back', async () => {
+    const p = mountPage({ heartbeats: () => listing([heartbeatRow({ intervalSec: 301, graceSec: 61 })]) })
+    await p.settle()
+    p.clickRow('fleet-heartbeat-edit')
+    await p.settle()
+
+    expect(p.fieldValue('fleet-heartbeat-interval-amount')).toBe('5')
+    expect(p.fieldValue('fleet-heartbeat-interval-unit')).toBe('minutes')
+    expect(p.fieldValue('fleet-heartbeat-grace-amount')).toBe('1')
+    expect(p.fieldValue('fleet-heartbeat-grace-unit')).toBe('minutes')
+
+    p.set('fleet-heartbeat-form-name', 'Renamed backup')
+    await p.submit()
+    await p.settle()
+
+    expect(p.api.patch.mock.calls).toEqual([
+      ['/fleet/heartbeats/h1', { name: 'Renamed backup', intervalSec: 301, graceSec: 61 }],
+    ])
+    p.app.unmount()
+  })
+
+  test('a period the operator does change is sent as what they typed', async () => {
+    const p = mountPage({ heartbeats: () => listing([heartbeatRow({ intervalSec: 301, graceSec: 61 })]) })
+    await p.settle()
+    p.clickRow('fleet-heartbeat-edit')
+    await p.settle()
+
+    p.set('fleet-heartbeat-interval-amount', '10')
+    await p.submit()
+    await p.settle()
+
+    expect(p.api.patch.mock.calls).toEqual([
+      ['/fleet/heartbeats/h1', { name: 'Database backup', intervalSec: 600, graceSec: 61 }],
+    ])
+    p.app.unmount()
+  })
+
   test('AC-11: a create that answers a pending approval toasts the pending text and opens no dialog', async () => {
     const p = mountPage({
       heartbeats: () => listing([heartbeatRow()]),

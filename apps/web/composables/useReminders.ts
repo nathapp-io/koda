@@ -13,14 +13,18 @@ export const REMINDER_POLL_MS = 60_000
 /**
  * US-011: a user's own reminders — the list (`open` or `done`) and its five writes.
  *
- * The list is read again after every write, and on the poller while the tab is visible. A failed
- * read keeps the rows it already had and marks them stale; a first read that failed leaves nothing
- * to show, which the page renders as its error state.
+ * The list is paged: the API answers 20 rows a page and a user may keep 200 open reminders, so the
+ * page number is read with the listing and the page renders the API's `hasNext`/`hasPrev` as
+ * navigation (branch review B5). The list is read again after every write, and on the poller while
+ * the tab is visible. A failed read keeps the rows it already had and marks them stale; a first read
+ * that failed leaves nothing to show, which the page renders as its error state.
  */
 export function useReminders(deps: { polling?: PollingDeps } = {}) {
   const { $api } = useApi()
 
   const state = ref<ReminderState>('open')
+  /** The page of the listing that is shown; the first page when the page opens or the listing changes. */
+  const current = ref(1)
   const data = shallowRef<ReminderPage | null>(null)
   const failed = ref(false)
   /** The projects the form may offer; a failed read leaves it empty and the page says so. */
@@ -29,14 +33,32 @@ export function useReminders(deps: { polling?: PollingDeps } = {}) {
 
   const rows = computed<ReminderDto[]>(() => data.value?.records ?? [])
   const stale = computed(() => failed.value && data.value !== null)
+  const hasNext = computed(() => data.value?.hasNext === true)
+  const hasPrev = computed(() => current.value > 1)
+  /** The page the rows on screen came from, and how many there are: the answer's own numbers. */
+  const page = computed(() => data.value?.current ?? current.value)
+  const pageCount = computed(() => {
+    const total = data.value?.total ?? 0
+    const size = data.value?.size ?? 0
+    return size > 0 ? Math.max(1, Math.ceil(total / size)) : 1
+  })
 
   let seq = 0
 
   async function read(): Promise<void> {
     const started = ++seq
     try {
-      const next = await $api.get<ReminderPage>(REMINDERS_PATH, { query: { state: state.value } })
+      const next = await $api.get<ReminderPage>(REMINDERS_PATH, {
+        query: { state: state.value, current: String(current.value) },
+      })
       if (started !== seq) return
+      // A page that a delete emptied steps back to the last page that has rows: the last page can be
+      // short, and an empty one leaves nothing to show and nothing to page from.
+      if (next.records.length === 0 && current.value > 1 && next.total > 0) {
+        current.value = Math.max(1, Math.ceil(next.total / Math.max(1, next.size)))
+        await read()
+        return
+      }
       data.value = next
       failed.value = false
     } catch {
@@ -56,14 +78,29 @@ export function useReminders(deps: { polling?: PollingDeps } = {}) {
     }
   }
 
-  /** Another listing: the rows of the one before are gone until its own answer lands. */
+  /** Another listing: the rows of the one before are gone until its own answer lands, from page one. */
   async function setState(next: ReminderState): Promise<void> {
     if (state.value === next) return
     state.value = next
+    current.value = 1
     data.value = null
     failed.value = false
     await read()
   }
+
+  /**
+   * Another page of the same listing. The rows on screen stay until the answer lands, so the list
+   * does not flash a loading state between pages; a failed read marks them stale.
+   */
+  async function goToPage(page: number): Promise<void> {
+    const next = Math.max(1, page)
+    if (next === current.value) return
+    current.value = next
+    await read()
+  }
+
+  const nextPage = (): Promise<void> => goToPage(current.value + 1)
+  const prevPage = (): Promise<void> => goToPage(current.value - 1)
 
   const poller = useVisiblePolling(read, REMINDER_POLL_MS, deps.polling)
 
@@ -78,13 +115,20 @@ export function useReminders(deps: { polling?: PollingDeps } = {}) {
   }
 
   /**
-   * The body of a write. A new reminder without a project sends no `projectId` at all; an edit does,
-   * so *No project* on a reminder that had one sends `projectId: null` and takes it away.
+   * The body of a write.
+   *
+   * `projectId` is sent only when the form says which one: `undefined` means the selector was not
+   * changed, so the PATCH leaves the stored project alone — a reminder whose project the user can no
+   * longer read answers `project: null` while keeping its `projectId`, and sending that empty
+   * selection back would clear the association on a text-only edit (branch review B6). Choosing
+   * *No project* is an explicit `null`, which takes the project away; a new reminder without one
+   * sends no `projectId` at all.
    */
   function body(values: ReminderFormValues, forUpdate: boolean): Record<string, unknown> {
     const fields: Record<string, unknown> = {
       text: values.text, date: values.date, time: values.time, timezone: values.timezone, repeat: values.repeat,
     }
+    if (values.projectId === undefined) return fields
     if (values.projectId !== null) fields.projectId = values.projectId
     else if (forUpdate) fields.projectId = null
     return fields
@@ -111,7 +155,9 @@ export function useReminders(deps: { polling?: PollingDeps } = {}) {
   }
 
   return {
-    state, data, rows, failed, stale, projects, projectsFailed,
-    read, loadProjects, setState, start, stop, create, update, acknowledge, remove,
+    state, current, data, rows, failed, stale, hasNext, hasPrev, page, pageCount,
+    projects, projectsFailed,
+    read, loadProjects, setState, goToPage, nextPage, prevPage, start, stop,
+    create, update, acknowledge, remove,
   }
 }

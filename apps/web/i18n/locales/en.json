@@ -5123,6 +5123,12 @@
     "empty": "No reminders.",
     "stale": "Could not refresh. Showing the last data.",
     "projectsUnavailable": "Could not load your projects. You can still save a reminder without one.",
+    "page": {
+      "label": "Pages of reminders",
+      "prev": "Previous",
+      "next": "Next",
+      "current": "Page {current} of {pages}"
+    },
     "state": {
       "label": "Which reminders",
       "open": "Open",

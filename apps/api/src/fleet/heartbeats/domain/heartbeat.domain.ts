@@ -50,6 +50,13 @@ export interface IHeartbeatRepository {
   list(): Promise<HeartbeatRecord[]>;
   find(id: string): Promise<HeartbeatRecord | null>;
   count(): Promise<number>;
+  /**
+   * Serializes the `HEARTBEATS_MAX` quota. A create counts and inserts inside one transaction that
+   * takes this lock first, so two concurrent creates cannot both read 99 and leave 101 rows (which
+   * would hide the extra one from the list, the findings and the alert, all of which read at most
+   * `HEARTBEATS_MAX`). Call only inside `txManager.run`.
+   */
+  lockQuota(): Promise<void>;
   /** Throws P2002 on a name or hash that already exists. */
   create(data: NewHeartbeat): Promise<HeartbeatRecord>;
   /** Answers the updated row, or null when the row no longer exists. */

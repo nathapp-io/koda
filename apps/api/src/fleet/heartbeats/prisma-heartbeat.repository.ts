@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import type { PrismaClient } from '../../generated/prisma/client';
+import { GlobalLock, lockGlobal } from '../../common/utils/advisory-lock';
 import {
   HEARTBEATS_MAX,
   type HeartbeatPatch,
@@ -60,6 +61,11 @@ export class PrismaHeartbeatRepository implements IHeartbeatRepository {
 
   count(): Promise<number> {
     return this.db.heartbeat.count();
+  }
+
+  /** Serializes the `HEARTBEATS_MAX` quota. Call inside `txManager.run` only. */
+  async lockQuota(): Promise<void> {
+    await lockGlobal(this.db, GlobalLock.HEARTBEAT_QUOTA);
   }
 
   async create(data: NewHeartbeat): Promise<HeartbeatRecord> {

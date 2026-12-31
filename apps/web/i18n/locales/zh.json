@@ -5102,6 +5102,12 @@
     "empty": "还没有提醒。",
     "stale": "无法刷新，显示的是上次的数据。",
     "projectsUnavailable": "无法加载你的项目，你仍然可以保存不带项目的提醒。",
+    "page": {
+      "label": "提醒分页",
+      "prev": "上一页",
+      "next": "下一页",
+      "current": "第 {current} 页，共 {pages} 页"
+    },
     "state": {
       "label": "哪些提醒",
       "open": "未完成",

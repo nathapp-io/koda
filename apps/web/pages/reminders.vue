@@ -23,8 +23,8 @@ const toast = useAppToast()
 const { confirm } = useConfirm()
 
 const {
-  state, data, rows, failed, stale, projects, projectsFailed,
-  read, setState, start, stop, create, update, acknowledge, remove,
+  state, data, rows, failed, stale, hasNext, hasPrev, page, pageCount, projects, projectsFailed,
+  read, setState, nextPage, prevPage, start, stop, create, update, acknowledge, remove,
 } = useReminders()
 
 const formOpen = ref(false)
@@ -225,6 +225,32 @@ onBeforeUnmount(stop)
         </div>
       </li>
     </ul>
+
+    <!-- B5: the API answers 20 rows a page and a user may keep 200 open reminders, so the listing pages. -->
+    <nav
+      v-if="data !== null && (hasPrev || hasNext)"
+      class="flex flex-wrap items-center justify-end gap-2"
+      data-testid="reminders-pagination"
+      :aria-label="t('reminders.page.label')"
+    >
+      <Button
+        type="button"
+        variant="outline"
+        data-testid="reminders-prev"
+        :disabled="!hasPrev"
+        @click="prevPage()"
+      >{{ t('reminders.page.prev') }}</Button>
+      <span class="text-sm text-muted-foreground" data-testid="reminders-page">
+        {{ t('reminders.page.current', { current: page, pages: pageCount }) }}
+      </span>
+      <Button
+        type="button"
+        variant="outline"
+        data-testid="reminders-next"
+        :disabled="!hasNext"
+        @click="nextPage()"
+      >{{ t('reminders.page.next') }}</Button>
+    </nav>
 
     <!-- The key remounts the form for another reminder, so its fields always open on that one's values. -->
     <ReminderForm

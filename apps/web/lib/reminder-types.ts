@@ -56,17 +56,24 @@ export interface ReminderPage {
   size: number
   current: number
   hasNext: boolean
-  hasPrev?: boolean
+  hasPrev: boolean
 }
 
-/** What the form sends: the route's five fields, and the chosen project (null takes one away). */
+/**
+ * What the form sends: the route's five fields, and the project it chose.
+ *
+ * `projectId` is left out when the form's project selector was not changed: the API answers
+ * `project: null` for a project the user can no longer read while keeping the stored `projectId`, so
+ * an untouched selector must not send that empty selection back and clear it. `null` is *No project*
+ * chosen by the user, which does take the project away.
+ */
 export interface ReminderFormValues {
   text: string
   date: string
   time: string
   timezone: string
   repeat: ReminderRepeat
-  projectId: string | null
+  projectId?: string | null
 }
 
 /** A project the form may offer: the ones `GET /projects` answers for the signed-in user. */

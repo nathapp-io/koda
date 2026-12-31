@@ -59,12 +59,17 @@ export class HeartbeatsService {
   /**
    * `POST /fleet/heartbeats`: a new heartbeat with its first token, `expectedFrom` now. Refused with
    * 409 when the name is taken or `HEARTBEATS_MAX` heartbeats already exist.
+   *
+   * The quota lock is taken before the count, in the same transaction as the insert: two concurrent
+   * creates at 99 rows would otherwise both read 99 and leave 101, and the row past `HEARTBEATS_MAX`
+   * is read by nothing (the list, the findings and the alert all stop at the limit).
    */
   async create(input: CreateHeartbeatDto, now = new Date()): Promise<HeartbeatCreatedDto> {
     const { raw, hash } = generateHeartbeatToken(this.authConfig.apiKeySecret ?? '');
     const name = input.name.trim();
     try {
       const row = await this.txManager.run(async () => {
+        await this.repo.lockQuota();
         if ((await this.repo.count()) >= HEARTBEATS_MAX) throw new ConflictAppException({}, I18N_PREFIX);
         const created = await this.repo.create({
           name,

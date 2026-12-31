@@ -83,8 +83,8 @@ function fakePolling() {
 }
 
 interface PageOptions {
-  /** What `GET /me/reminders` answers. */
-  reminders?: () => Promise<unknown> | unknown
+  /** What `GET /me/reminders` answers; the query it was read with (`state`, `current`). */
+  reminders?: (query?: Record<string, string>) => Promise<unknown> | unknown
   /** What `GET /projects` answers. */
   projects?: () => Promise<unknown> | unknown
   post?: (path: string, body: Record<string, unknown>) => Promise<unknown>
@@ -101,8 +101,8 @@ function mountPage(o: PageOptions = {}) {
   const order: string[] = []
   const answer = o.confirmAnswer ?? true
   const api: Api = {
-    get: jest.fn(async (path: string) => {
-      if (path === '/me/reminders') return await (o.reminders ?? (() => listing([])))()
+    get: jest.fn(async (path: string, opts?: { query?: Record<string, string> }) => {
+      if (path === '/me/reminders') return await (o.reminders ?? (() => listing([])))(opts?.query)
       if (path === '/projects') return await (o.projects ?? (() => PROJECTS))()
       throw new Error(`unexpected ${path}`)
     }) as unknown as Api['get'],
@@ -151,6 +151,9 @@ function mountPage(o: PageOptions = {}) {
   /** The queries `GET /me/reminders` was read with, in order. */
   const stateQueries = (): Array<string | undefined> =>
     api.get.mock.calls.filter(([path]) => path === '/me/reminders').map(([, opts]) => opts?.query?.state)
+  /** The page number `GET /me/reminders` was read with, in order. */
+  const pageQueries = (): Array<string | undefined> =>
+    api.get.mock.calls.filter(([path]) => path === '/me/reminders').map(([, opts]) => opts?.query?.current)
   const toastMessages = (): string[] => toasts.calls.map((call) => call.message)
   /** One control of a row, by the reminder it belongs to. */
   const rowControl = (testid: string, id = 'r1') =>
@@ -210,8 +213,9 @@ function mountPage(o: PageOptions = {}) {
     await settle()
   }
   return {
-    app, api, toasts, confirms, order, settle, byId, paths, listReads, stateQueries, toastMessages,
-    rowControl, inRow, optionsOf, field, fieldValue, set, click, clickRow, submit, poll, pollerCount: polling.count,
+    app, api, toasts, confirms, order, settle, byId, paths, listReads, stateQueries, pageQueries,
+    toastMessages, rowControl, inRow, optionsOf, field, fieldValue, set, click, clickRow, submit, poll,
+    pollerCount: polling.count,
   }
 }
 
@@ -540,5 +544,160 @@ describe('/reminders (US-011)', () => {
     expect(p.byId('reminder-row')).toHaveLength(1)
     expect(p.app.textOf(p.byId('reminders-stale')[0])).toBe('Could not refresh. Showing the last data.')
     p.app.unmount()
+  })
+
+  /**
+   * B5: the API answers 20 rows a page and a user may keep 200 open reminders, so the listing pages.
+   * Without the page number and its navigation the 21st reminder could not be reached at all.
+   */
+  describe('paging (B5)', () => {
+    const many = (count: number): ReminderDto[] =>
+      Array.from({ length: count }, (_, index) => reminderRow({ id: `r${index + 1}`, text: `Reminder ${index + 1}` }))
+
+    /** What the API answers for one page of that list: 20 rows a page, in the order given. */
+    const paged = (all: readonly ReminderDto[], query?: Record<string, string>) => {
+      const current = Number(query?.current ?? '1')
+      return {
+        records: all.slice((current - 1) * 20, current * 20),
+        total: all.length,
+        size: 20,
+        current,
+        hasNext: current * 20 < all.length,
+        hasPrev: current > 1,
+      }
+    }
+
+    test('the 21st reminder is on the second page, which Next reads', async () => {
+      const p = mountPage({ reminders: (query) => paged(many(21), query) })
+      await p.settle()
+
+      expect(p.byId('reminder-row')).toHaveLength(20)
+      expect(p.app.text()).not.toContain('Reminder 21')
+      expect(p.app.textOf(p.byId('reminders-page')[0])).toBe('Page 1 of 2')
+      expect(p.field('reminders-prev')?.props.disabled).toBe(true)
+      expect(p.field('reminders-next')?.props.disabled).toBe(false)
+
+      p.click('reminders-next')
+      await p.settle()
+
+      expect(p.pageQueries()).toEqual(['1', '2'])
+      expect(p.byId('reminder-row')).toHaveLength(1)
+      expect(p.app.textOf(p.byId('reminder-text')[0])).toBe('Reminder 21')
+      expect(p.app.textOf(p.byId('reminders-page')[0])).toBe('Page 2 of 2')
+      expect(p.field('reminders-next')?.props.disabled).toBe(true)
+
+      p.click('reminders-prev')
+      await p.settle()
+
+      expect(p.pageQueries()).toEqual(['1', '2', '1'])
+      expect(p.byId('reminder-row')).toHaveLength(20)
+      p.app.unmount()
+    })
+
+    test('a single page of reminders has no navigation at all', async () => {
+      const p = mountPage({ reminders: () => listing([reminderRow()]) })
+      await p.settle()
+
+      expect(p.byId('reminders-pagination')).toHaveLength(0)
+      p.app.unmount()
+    })
+
+    test('switching to done goes back to the first page of that listing', async () => {
+      const p = mountPage({
+        reminders: (query) => query?.state === 'done'
+          ? listing([reminderRow({ id: 'd1', text: 'Done one', doneAt: '2027-01-31T01:00:00.000Z' })])
+          : paged(many(40), query),
+      })
+      await p.settle()
+      p.click('reminders-next')
+      await p.settle()
+      expect(p.pageQueries()).toEqual(['1', '2'])
+
+      p.click('reminders-state-done')
+      await p.settle()
+
+      expect(p.stateQueries()).toEqual(['open', 'open', 'done'])
+      expect(p.pageQueries()).toEqual(['1', '2', '1'])
+      expect(p.app.textOf(p.byId('reminder-text')[0])).toBe('Done one')
+      p.app.unmount()
+    })
+
+    test('a page a delete emptied steps back to the last page that has rows', async () => {
+      let deleted = false
+      const p = mountPage({
+        reminders: (query) => paged(many(deleted ? 20 : 21), query),
+        delete_: () => { deleted = true },
+      })
+      await p.settle()
+      p.click('reminders-next')
+      await p.settle()
+      expect(p.app.textOf(p.byId('reminder-text')[0])).toBe('Reminder 21')
+
+      p.clickRow('reminder-delete', 'r21')
+      await p.settle()
+
+      // Page 2 was read again and came back empty, so the list steps back to page 1.
+      expect(p.pageQueries()).toEqual(['1', '2', '2', '1'])
+      expect(p.byId('reminder-row')).toHaveLength(20)
+      expect(p.byId('reminders-pagination')).toHaveLength(0)
+      p.app.unmount()
+    })
+  })
+
+  /**
+   * B6: the API answers `project: null` for a project the user can no longer read while keeping the
+   * stored `projectId`, so the selector opens on *No project* for a reminder that still has one. An
+   * edit that does not touch the selector must not send that empty selection back and clear it.
+   */
+  describe('an untouched project selector (B6)', () => {
+    test('a text edit of a reminder whose project is hidden sends no projectId', async () => {
+      const p = mountPage({ reminders: () => listing([reminderRow({ project: null })]) })
+      await p.settle()
+      p.clickRow('reminder-edit')
+      await p.settle()
+
+      expect(p.fieldValue('reminder-form-project')).toBe('')
+      p.set('reminder-form-text', 'Refresh the snapshot again')
+      await p.submit()
+      await p.settle()
+
+      expect(p.api.patch.mock.calls).toEqual([
+        ['/me/reminders/r1', {
+          text: 'Refresh the snapshot again', date: '2027-01-30', time: '09:00',
+          timezone: 'Asia/Kuala_Lumpur', repeat: 'monthly',
+        }],
+      ])
+      expect(p.api.patch.mock.calls[0][1]).not.toHaveProperty('projectId')
+      p.app.unmount()
+    })
+
+    test('a text edit of a reminder whose project is visible also sends no projectId', async () => {
+      const p = mountPage({ reminders: () => listing([reminderRow()]) })
+      await p.settle()
+      p.clickRow('reminder-edit')
+      await p.settle()
+
+      expect(p.fieldValue('reminder-form-project')).toBe('p1')
+      p.set('reminder-form-text', 'Refresh the snapshot again')
+      await p.submit()
+      await p.settle()
+
+      expect(p.api.patch.mock.calls[0][1]).not.toHaveProperty('projectId')
+      p.app.unmount()
+    })
+
+    test('choosing another project sends its id', async () => {
+      const p = mountPage({ reminders: () => listing([reminderRow({ project: null })]) })
+      await p.settle()
+      p.clickRow('reminder-edit')
+      await p.settle()
+
+      p.set('reminder-form-project', 'p2')
+      await p.submit()
+      await p.settle()
+
+      expect(p.api.patch.mock.calls[0][1]).toMatchObject({ projectId: 'p2' })
+      p.app.unmount()
+    })
   })
 })
