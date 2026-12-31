@@ -110,6 +110,8 @@ const commands = computed<Command[]>(() => {
   } else {
     list.push({ id: 'inbox', label: t('inbox.title'), hint: t('notifications.title'), icon: Inbox, run: go('/notifications') })
   }
+  // operator-heartbeats-reminders US-011: a user's own reminders, a top-level destination like the inbox.
+  list.push({ id: 'reminders', label: t('nav.reminders'), hint: t('reminders.subtitle'), icon: CalendarClock, run: go('/reminders') })
   // US-006: the Operator page, right before model access.
   if (canReadOperator.value) {
     list.push({ id: 'operator', label: t('nav.operator'), icon: HeartPulse, run: go('/admin/operator') })

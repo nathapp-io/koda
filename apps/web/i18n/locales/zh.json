@@ -360,7 +360,8 @@
     "pinnedThreads": "本次会话置顶",
     "approvals": "审批",
     "approvalPolicies": "审批策略",
-    "operator": "操作员"
+    "operator": "操作员",
+    "reminders": "提醒"
   },
   "palette": {
     "inputLabel": "搜索页面、项目和工单",
@@ -4610,6 +4611,10 @@
           "orphan": "无法从 {repos} 移除一个已删除机密的副本：{reason}。Koda 会继续重试：请排除原因；如果 {name} 不应保留，请在该处手动删除。",
           "orphanTokenMissing": "无法从 {repos} 移除一个已删除机密的副本：{reason}。请在集群管理的“仓库”页面中，于该仓库的凭据里设置 CI 同步令牌；也可以在为任一机密添加 CI 目标时选择该仓库来设置。之后 Koda 会移除 {name}。",
           "orphanTokenInvalid": "无法从 {repos} 移除一个已删除机密的副本：{reason}。GitLab 仓库：请在集群管理的“仓库”页面中，于该仓库的凭据里设置新的 CI 同步令牌；也可以在为任一机密添加 CI 目标时选择该仓库来设置。GitHub 仓库：请检查 GitHub App 的安装。之后 Koda 会移除 {name}。"
+        },
+        "heartbeat": {
+          "late": "已迟到 {age}",
+          "failed": "{age}前上报了失败"
         }
       },
       "active": {
@@ -4724,6 +4729,59 @@
         "ci_sync_failed": {
           "name": "CI 机密副本",
           "description": "无法复制到 CI 的机密。"
+        },
+        "heartbeat_late": {
+          "name": "心跳",
+          "description": "停止上报或上报了失败的机器。"
+        }
+      },
+      "heartbeats": {
+        "title": "心跳",
+        "add": "添加心跳",
+        "empty": "还没有心跳。",
+        "state": {
+          "waiting": "等待首次上报",
+          "ok": "按时",
+          "failed": "上报了失败",
+          "late": "已迟到",
+          "unknown": "状态：{code}"
+        },
+        "lastPing": "上次上报：{age}",
+        "lastPingFailed": "上次上报：{age}，结果为失败",
+        "neverPinged": "从未上报",
+        "schedule": "期望每 {interval}，宽限 {grace}",
+        "edit": "编辑",
+        "newToken": "新令牌",
+        "delete": "删除",
+        "confirmTokenTitle": "为“{name}”生成新令牌？",
+        "confirmTokenBody": "旧令牌会立即失效：仍在使用它的脚本下一次上报会失败。",
+        "confirmTokenAction": "新令牌",
+        "confirmDeleteTitle": "删除“{name}”？",
+        "confirmDeleteBody": "它的上报将停止，任何未处理的告警也会关闭。此操作无法撤销。",
+        "confirmDeleteAction": "删除",
+        "form": {
+          "createTitle": "添加心跳",
+          "editTitle": "编辑心跳",
+          "name": "名称",
+          "interval": "期望每",
+          "grace": "宽限期",
+          "submit": "添加",
+          "save": "保存",
+          "nameRequired": "请输入名称。",
+          "nameTooLong": "名称最多 80 个字符。",
+          "amountRequired": "请输入整数。",
+          "intervalRange": "间隔必须在 5 分钟到 366 天之间。",
+          "graceRange": "宽限期必须在 1 分钟到 7 天之间。"
+        },
+        "unit": {
+          "minutes": "分钟",
+          "hours": "小时",
+          "days": "天"
+        },
+        "token": {
+          "title": "将这行加入你的脚本",
+          "hint": "用你自己的命令替换 your-command。令牌不会再显示。",
+          "setE": "在使用 `set -e` 的脚本中，这行应放在脚本启动的位置（例如 crontab 中）：否则命令失败时脚本会在调用之前结束。"
         }
       }
     },
@@ -4983,7 +5041,9 @@
       "mission_merged": "任务 {mission}：koda 已合并拉取请求 #{prNumber}",
       "mission_to_merge": "任务 {mission}：拉取请求 #{prNumber} 等待人工合并",
       "mission_budget": "任务 {mission} 已花费 {spentUsd}，共 {costCapUsd} USD",
-      "ci_target_added": "机密 {name} 现在会复制到 {repo}（{place}）"
+      "ci_target_added": "机密 {name} 现在会复制到 {repo}（{place}）",
+      "heartbeat_late": "心跳 {name} 已逾期未上报",
+      "heartbeat_failed": "心跳 {name} 报告了失败"
     },
     "categories": {
       "ASSIGNED": {
@@ -5005,6 +5065,10 @@
       "FLEET_HEALTH": {
         "label": "集群健康",
         "description": "预算告警、Runner 离线和凭据即将过期（管理员）。"
+      },
+      "REMINDERS": {
+        "label": "提醒",
+        "description": "你自己设置的提醒到期时通知你。"
       }
     },
     "preferences": {
@@ -5028,6 +5092,55 @@
       "GITHUB_ENVIRONMENT": "环境机密，{environment}",
       "GITLAB_PROJECT": "项目变量，所有环境",
       "unknown": "CI"
+    }
+  },
+  "reminders": {
+    "title": "提醒",
+    "subtitle": "只有你能看到自己的提醒。",
+    "add": "添加提醒",
+    "due": "已到期",
+    "empty": "还没有提醒。",
+    "stale": "无法刷新，显示的是上次的数据。",
+    "projectsUnavailable": "无法加载你的项目，你仍然可以保存不带项目的提醒。",
+    "page": {
+      "label": "提醒分页",
+      "prev": "上一页",
+      "next": "下一页",
+      "current": "第 {current} 页，共 {pages} 页"
+    },
+    "state": {
+      "label": "哪些提醒",
+      "open": "未完成",
+      "done": "已完成"
+    },
+    "repeat": {
+      "none": "不重复",
+      "monthly": "每月",
+      "quarterly": "每 3 个月",
+      "unknown": "重复（{code}）"
+    },
+    "form": {
+      "createTitle": "添加提醒",
+      "editTitle": "编辑提醒",
+      "text": "内容",
+      "date": "日期",
+      "time": "时间",
+      "timezone": "时区",
+      "repeat": "重复",
+      "project": "项目（可选）",
+      "noProject": "不关联项目",
+      "submit": "添加",
+      "save": "保存",
+      "textRequired": "请输入提醒内容。",
+      "textTooLong": "内容最多 500 个字符。",
+      "dateRequired": "请按 YYYY-MM-DD 输入日期。",
+      "timeRequired": "请按 HH:MM 输入时间。",
+      "timezoneRequired": "请输入时区。"
+    },
+    "confirmDelete": {
+      "title": "删除“{text}”？",
+      "body": "该提醒会被永久删除。",
+      "action": "删除"
     }
   },
   "invite": {

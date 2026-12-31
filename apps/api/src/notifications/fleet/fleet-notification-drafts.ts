@@ -71,7 +71,20 @@ export function budgetDrafts(adminIds: readonly string[], p: FleetBudgetIncident
   }));
 }
 
+/** US-005: a missed heartbeat tells every admin, in the two kinds its state names, on the operator page. */
+function heartbeatHealthDraft(userId: string, p: FleetHealthAlertPayload): NotificationDraft {
+  // `parseHealthAlertPayload` requires `heartbeat` for this kind, so the fallback only guards a direct caller.
+  const { name, state } = p.heartbeat ?? { name: '', state: 'failed' as const };
+  const late = state === 'late';
+  return fleetDraft({
+    userId, projectId: null, category: 'FLEET_HEALTH', kind: late ? 'heartbeat_late' : 'heartbeat_failed',
+    title: late ? `Heartbeat ${name} is late` : `Heartbeat ${name} reported a failure`,
+    link: '/admin/operator', params: { name }, sourceType: 'fleet_health_alert', sourceId: p.alertId,
+  });
+}
+
 export function healthDrafts(adminIds: readonly string[], p: FleetHealthAlertPayload): NotificationDraft[] {
+  if (p.kind === 'heartbeat_missed') return adminIds.map((userId) => heartbeatHealthDraft(userId, p));
   const offline = p.kind === 'runner_offline';
   const provider = p.provider ?? '';
   const expiresAt = (p.expiresAt ?? '').slice(0, 10);

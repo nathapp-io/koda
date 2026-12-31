@@ -360,7 +360,8 @@
     "pinnedThreads": "Pinned this session",
     "approvals": "Approvals",
     "approvalPolicies": "Approval policies",
-    "operator": "Operator"
+    "operator": "Operator",
+    "reminders": "Reminders"
   },
   "palette": {
     "inputLabel": "Search pages, projects and tickets",
@@ -4631,6 +4632,10 @@
           "orphan": "A copy of a deleted secret could not be removed from {repos}: {reason}. Koda keeps trying: fix the cause, and delete {name} there by hand if it must not stay.",
           "orphanTokenMissing": "A copy of a deleted secret could not be removed from {repos}: {reason}. Set the CI sync token in that repository's credentials on the fleet Repos page in the admin area, or by choosing the repository while adding a CI target to any secret. Koda then removes {name}.",
           "orphanTokenInvalid": "A copy of a deleted secret could not be removed from {repos}: {reason}. On GitLab, set a new CI sync token in that repository's credentials on the fleet Repos page in the admin area, or by choosing the repository while adding a CI target to any secret. On GitHub, check the GitHub App installation. Koda then removes {name}."
+        },
+        "heartbeat": {
+          "late": "Late since {age}",
+          "failed": "Reported a failure {age} ago"
         }
       },
       "active": {
@@ -4745,6 +4750,59 @@
         "ci_sync_failed": {
           "name": "CI secret copies",
           "description": "Secrets that could not be copied to CI."
+        },
+        "heartbeat_late": {
+          "name": "Heartbeats",
+          "description": "Machines that stopped pinging, or pinged a failure."
+        }
+      },
+      "heartbeats": {
+        "title": "Heartbeats",
+        "add": "Add heartbeat",
+        "empty": "No heartbeats yet.",
+        "state": {
+          "waiting": "Waiting for the first ping",
+          "ok": "On time",
+          "failed": "Reported a failure",
+          "late": "Late",
+          "unknown": "State: {code}"
+        },
+        "lastPing": "Last ping {age}",
+        "lastPingFailed": "Last ping {age}, and it failed",
+        "neverPinged": "Never pinged",
+        "schedule": "Expected every {interval}, {grace} grace",
+        "edit": "Edit",
+        "newToken": "New token",
+        "delete": "Delete",
+        "confirmTokenTitle": "Make a new token for \"{name}\"?",
+        "confirmTokenBody": "The old token stops working at once: a script that still uses it fails its next ping.",
+        "confirmTokenAction": "New token",
+        "confirmDeleteTitle": "Delete \"{name}\"?",
+        "confirmDeleteBody": "Its pings stop and any open finding closes. This cannot be undone.",
+        "confirmDeleteAction": "Delete",
+        "form": {
+          "createTitle": "Add heartbeat",
+          "editTitle": "Edit heartbeat",
+          "name": "Name",
+          "interval": "Expected every",
+          "grace": "Grace period",
+          "submit": "Add",
+          "save": "Save",
+          "nameRequired": "Enter a name.",
+          "nameTooLong": "The name has at most 80 characters.",
+          "amountRequired": "Enter a whole number.",
+          "intervalRange": "The interval must be from 5 minutes to 366 days.",
+          "graceRange": "The grace period must be from 1 minute to 7 days."
+        },
+        "unit": {
+          "minutes": "minutes",
+          "hours": "hours",
+          "days": "days"
+        },
+        "token": {
+          "title": "Add this line to your script",
+          "hint": "Put your own command in place of your-command. The token is not shown again.",
+          "setE": "In a script with `set -e` this line belongs where the script is started, such as in the crontab: a failing command would end the script before the call."
         }
       }
     },
@@ -5004,7 +5062,9 @@
       "mission_merged": "Mission {mission}: koda merged pull request #{prNumber}",
       "mission_to_merge": "Mission {mission}: pull request #{prNumber} waits for a person to merge it",
       "mission_budget": "Mission {mission} has spent {spentUsd} of {costCapUsd} USD",
-      "ci_target_added": "Secret {name} is now copied to {repo} ({place})"
+      "ci_target_added": "Secret {name} is now copied to {repo} ({place})",
+      "heartbeat_late": "Heartbeat {name} is late",
+      "heartbeat_failed": "Heartbeat {name} reported a failure"
     },
     "categories": {
       "ASSIGNED": {
@@ -5026,6 +5086,10 @@
       "FLEET_HEALTH": {
         "label": "Fleet health",
         "description": "Budget alerts, offline runners and expiring credentials (admins)."
+      },
+      "REMINDERS": {
+        "label": "Reminders",
+        "description": "Your own reminders when they are due."
       }
     },
     "preferences": {
@@ -5049,6 +5113,55 @@
       "GITHUB_ENVIRONMENT": "environment secret, {environment}",
       "GITLAB_PROJECT": "project variable, all environments",
       "unknown": "CI"
+    }
+  },
+  "reminders": {
+    "title": "Reminders",
+    "subtitle": "Only you see your reminders.",
+    "add": "Add reminder",
+    "due": "Due",
+    "empty": "No reminders.",
+    "stale": "Could not refresh. Showing the last data.",
+    "projectsUnavailable": "Could not load your projects. You can still save a reminder without one.",
+    "page": {
+      "label": "Pages of reminders",
+      "prev": "Previous",
+      "next": "Next",
+      "current": "Page {current} of {pages}"
+    },
+    "state": {
+      "label": "Which reminders",
+      "open": "Open",
+      "done": "Done"
+    },
+    "repeat": {
+      "none": "Does not repeat",
+      "monthly": "Every month",
+      "quarterly": "Every 3 months",
+      "unknown": "Repeats ({code})"
+    },
+    "form": {
+      "createTitle": "Add reminder",
+      "editTitle": "Edit reminder",
+      "text": "Text",
+      "date": "Date",
+      "time": "Time",
+      "timezone": "Time zone",
+      "repeat": "Repeat",
+      "project": "Project (optional)",
+      "noProject": "No project",
+      "submit": "Add",
+      "save": "Save",
+      "textRequired": "Enter a reminder text.",
+      "textTooLong": "The text may be at most 500 characters.",
+      "dateRequired": "Enter a date as YYYY-MM-DD.",
+      "timeRequired": "Enter a time as HH:MM.",
+      "timezoneRequired": "Enter a time zone."
+    },
+    "confirmDelete": {
+      "title": "Delete “{text}”?",
+      "body": "The reminder is deleted for good.",
+      "action": "Delete"
     }
   },
   "invite": {

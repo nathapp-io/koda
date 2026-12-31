@@ -10,7 +10,12 @@ import type { PrismaClient } from '../../generated/prisma/client';
  */
 export const KODA_LOCK_CLASS = { GLOBAL: 72400, PROJECT_MEMBERS: 72401, PROJECT_AGENTS: 72402, THREAD_MOCKS: 72403 } as const;
 
-export const GlobalLock = { USER_BOOTSTRAP: 1, USER_ADMINISTRATION: 2 } as const;
+export const GlobalLock = {
+  USER_BOOTSTRAP: 1,
+  USER_ADMINISTRATION: 2,
+  /** The `HEARTBEATS_MAX` quota: a create counts the rows and inserts under this lock. */
+  HEARTBEAT_QUOTA: 3,
+} as const;
 export type GlobalLockKey = (typeof GlobalLock)[keyof typeof GlobalLock];
 
 type RawQueryClient = Pick<PrismaClient, '$queryRaw'>;

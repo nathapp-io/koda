@@ -9,6 +9,7 @@ import {
   DIGEST_JOB_STATES,
   type DigestJobState,
   type ITelegramDigestRepository,
+  type TelegramDigestDueReminders,
   type TelegramDigestFindingCounts,
   type TelegramDigestJobTotals,
   type TelegramDigestMissionRun,
@@ -171,6 +172,24 @@ export class PrismaTelegramDigestRepository implements ITelegramDigestRepository
         subjectName,
       }];
     });
+  }
+
+  /**
+   * The user's own reminders that are due — open, with a `dueAt` — the oldest `dueAt` first, at most
+   * `limit` of them, and how many the user holds in all. A reminder is never read across users.
+   */
+  async dueReminders(userId: string, limit: number): Promise<TelegramDigestDueReminders> {
+    const where: Prisma.ReminderWhereInput = { userId, doneAt: null, dueAt: { not: null } };
+    const [rows, total] = await Promise.all([
+      this.prisma.client.reminder.findMany({
+        where,
+        select: { text: true },
+        orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
+        take: limit,
+      }),
+      this.prisma.client.reminder.count({ where }),
+    ]);
+    return { texts: rows.map((row) => row.text), total };
   }
 }
 

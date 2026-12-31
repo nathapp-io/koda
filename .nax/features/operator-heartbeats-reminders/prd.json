@@ -1,0 +1,1374 @@
+{
+  "project": "koda",
+  "feature": "operator-heartbeats-reminders",
+  "branchName": "feat/operator-heartbeats-reminders",
+  "createdAt": "2026-12-30T15:12:15.028Z",
+  "updatedAt": "2026-12-31T02:16:43.137Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Store heartbeats and work out their state",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd the table with its migration, the domain file with `heartbeatStatus`, the repository, `HeartbeatReader` and `HeartbeatsModule`.\n\nDesign rules:\n\n**Heartbeat records and their state**\n\nNew module `HeartbeatsModule` in `apps/api/src/fleet/heartbeats/`. One migration, `20270301120000_heartbeats`, adds the table `Heartbeat`: `id` (cuid), `name String @unique`, `tokenHash String @unique`, `intervalSec Int`, `graceSec Int`, `expectedFrom DateTime`, `lastPingAt DateTime?`, `lastPingOk Boolean?`, `createdAt`, `updatedAt`.\n\nThe domain file `domain/heartbeat.domain.ts` holds the record type, the token `HEARTBEAT_REPOSITORY`, `HEARTBEATS_MAX = 100` and:\n\n```ts\nexport type HeartbeatState = 'waiting' | 'ok' | 'failed' | 'late';\nexport interface HeartbeatStatus { state: HeartbeatState; dueAt: Date; since: Date | null }\nexport function heartbeatStatus(h: HeartbeatRecord, now: Date): HeartbeatStatus;\n```\n\n- `dueAt` is the later of `lastPingAt` and `expectedFrom`, plus `intervalSec` and `graceSec`.\n- The rules apply in this order. `late`: `now` is after `dueAt`; `since` is `dueAt`. `failed`: the last ping reported a failure; `since` is `lastPingAt`. `waiting`: there was never a ping; `since` is null. Otherwise `ok`, with `since` null.\n\n`IHeartbeatRepository`, implemented by `PrismaHeartbeatRepository`: `list()` (by name, at most `HEARTBEATS_MAX`), `find(id)`, `count()`, `create(data)`, `update(id, patch)`, `delete(id)`, `hasTokenHash(tokenHash)`, and `ping(tokenHash, ok, now)`, which sets `lastPingAt` and `lastPingOk` in one statement and answers whether a row had that hash.\n\nThe repository is a deliberate exception to the rule that a new one extends `AbstractPrismaRepository`, like `PrismaOperatorRepository`, because its methods are filtered writes over a small list.\n\n`HeartbeatReader.list()` is the public read for other modules; the module exports it and never the repository.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`fleet-keys.ts`**. Target: also `generateHeartbeatToken` (US-002).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.heartbeat-ping` (US-002).\n- **`KEYLESS_SYSTEM_ACTOR_IDS`** in `action-context.ts`. Target: also `heartbeat` (US-002).\n- **`PUBLIC_KEYS`** and **`IMPLICIT_KEYS`** in `permissions/catalog.ts`. Target: `heartbeat.ping.ingest` is public (US-002); `reminder.read` and `reminder.manage` are implicit (US-007).\n- **`NEW_KEY_SCOPES`**. Target: also `heartbeat.ping.ingest` with `any` (US-002); the five `fleet.heartbeat.` keys with `global` (US-003); `reminder.read` and `reminder.manage` with `any` (US-007); `system.reminder.due` and `system.reminder.notify` with `any` (US-008).\n- **`FleetModule`** imports `HeartbeatsModule` (US-002). **`DashboardModule`** imports it (US-004), and so does **`NotificationsModule`** (US-005). **`app.module.ts`** imports `RemindersModule` (US-007).\n- **`FleetDashboardService`**. Baseline: seven constructor parameters. Target: `HeartbeatReader` as the eighth (US-004).\n- **`AttentionInput`**. Target: also `heartbeats: readonly HeartbeatRecord[]`, empty for a project (US-004).\n- **`FleetHealthDetector`**. Baseline: six constructor parameters. Target: `HeartbeatReader` as the seventh (US-005).\n- **`planHealthChanges`**. Target: its input also has `heartbeats: readonly { id: string; name: string; state: HeartbeatState }[]` (US-005).\n- **`HealthOpenRequest`** and **`FleetHealthAlertPayload`**. Target: both also have `heartbeat` (US-005).\n- **`NotificationWriter`**. Target: also `resolve` (US-007).\n- **`NotificationSourceType`**. Target: also `reminder` (US-007).\n\nUsed as they are: `hashSecret`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `runAsSystem`, `FanOutPublisher`, `OutboxService`, `canonicalTimezone`, `nextFireAfter`, `ProjectAccessService`, `KodaPageQuery`, `toPageResult`, `truncate`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `pendingApproval`.\n\nFiles to read:\n- `apps/api/src/fleet/operator/domain/operator.domain.ts` — a domain file with its token\n- `apps/api/src/fleet/operator/prisma-operator.repository.ts` — a repository of the operator\n- `apps/api/src/fleet/ci-sync/ci-sync-failure.reader.ts` — a reader for other modules\n- `apps/api/test/integration/fleet/operator/operator-repository.integration.spec.ts` — such a store against PostgreSQL\n\nFiles to create:\n- `apps/api/prisma/migrations/20270301120000_heartbeats/migration.sql` — the table\n- `apps/api/src/fleet/heartbeats/domain/heartbeat.domain.ts` — records, state and token\n- `apps/api/src/fleet/heartbeats/domain/heartbeat.domain.spec.ts` — the tests of the state\n- `apps/api/src/fleet/heartbeats/prisma-heartbeat.repository.ts` — the store\n- `apps/api/src/fleet/heartbeats/heartbeat.reader.ts` — the public read\n- `apps/api/src/fleet/heartbeats/heartbeats.module.ts` — the module\n- `apps/api/test/integration/fleet/heartbeats/heartbeat-repository.integration.spec.ts` — the store against PostgreSQL",
+      "acceptanceCriteria": [
+        "[unit] `heartbeatStatus` for a heartbeat that was never pinged, before `expectedFrom` plus interval and grace, answers `waiting` with `since` null.",
+        "[unit] `heartbeatStatus` for a heartbeat that was never pinged, one second after `expectedFrom` plus interval and grace, answers `late` with `since` equal to `dueAt`.",
+        "[unit] `heartbeatStatus` exactly at `dueAt` after a good ping answers `ok`.",
+        "[unit] `heartbeatStatus` after a failed ping, before `dueAt`, answers `failed` with `since` equal to `lastPingAt`.",
+        "[unit] `heartbeatStatus` after a failed ping, after `dueAt`, answers `late`.",
+        "[unit] `heartbeatStatus` counts `dueAt` from `expectedFrom` when that is later than `lastPingAt`.",
+        "[integration] `ping` with a stored hash answers true and sets `lastPingAt` and `lastPingOk`.",
+        "[integration] `ping` with an unknown hash answers false and changes no row.",
+        "[integration] `create` with a name that exists rejects with a unique violation of the database.",
+        "[integration] `HeartbeatReader.list` answers the stored heartbeats by name.",
+        "[integration] `hasTokenHash` answers true for a stored hash and leaves `lastPingAt` as it was."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 11 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/operator/domain/operator.domain.ts",
+        "apps/api/src/fleet/operator/prisma-operator.repository.ts",
+        "apps/api/src/fleet/ci-sync/ci-sync-failure.reader.ts",
+        "apps/api/test/integration/fleet/operator/operator-repository.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270301120000_heartbeats/migration.sql",
+        "apps/api/src/fleet/heartbeats/domain/heartbeat.domain.ts",
+        "apps/api/src/fleet/heartbeats/domain/heartbeat.domain.spec.ts",
+        "apps/api/src/fleet/heartbeats/prisma-heartbeat.repository.ts",
+        "apps/api/src/fleet/heartbeats/heartbeat.reader.ts",
+        "apps/api/src/fleet/heartbeats/heartbeats.module.ts",
+        "apps/api/test/integration/fleet/heartbeats/heartbeat-repository.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.56,
+        "answers": {
+          "difficulty": 2.56,
+          "config_or_rename": 0,
+          "new_subsystem": 1,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.49
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2269,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000047649000000000004,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "4b6de7600e3488a18bb62846200a54c741257a5c"
+    },
+    {
+      "id": "US-002",
+      "title": "Report a run",
+      "description": "Workdir: `apps/api`\n\nDepends on US-001.\n\nAdd the token, the ping route with its public key, and import the module in `FleetModule`. Run `bun run generate:spec` at the repository root, so that `openapi.json` holds the route.\n\nDesign rules:\n\n**Heartbeat records and their state**\n\nNew module `HeartbeatsModule` in `apps/api/src/fleet/heartbeats/`. One migration, `20270301120000_heartbeats`, adds the table `Heartbeat`: `id` (cuid), `name String @unique`, `tokenHash String @unique`, `intervalSec Int`, `graceSec Int`, `expectedFrom DateTime`, `lastPingAt DateTime?`, `lastPingOk Boolean?`, `createdAt`, `updatedAt`.\n\nThe domain file `domain/heartbeat.domain.ts` holds the record type, the token `HEARTBEAT_REPOSITORY`, `HEARTBEATS_MAX = 100` and:\n\n```ts\nexport type HeartbeatState = 'waiting' | 'ok' | 'failed' | 'late';\nexport interface HeartbeatStatus { state: HeartbeatState; dueAt: Date; since: Date | null }\nexport function heartbeatStatus(h: HeartbeatRecord, now: Date): HeartbeatStatus;\n```\n\n- `dueAt` is the later of `lastPingAt` and `expectedFrom`, plus `intervalSec` and `graceSec`.\n- The rules apply in this order. `late`: `now` is after `dueAt`; `since` is `dueAt`. `failed`: the last ping reported a failure; `since` is `lastPingAt`. `waiting`: there was never a ping; `since` is null. Otherwise `ok`, with `since` null.\n\n`IHeartbeatRepository`, implemented by `PrismaHeartbeatRepository`: `list()` (by name, at most `HEARTBEATS_MAX`), `find(id)`, `count()`, `create(data)`, `update(id, patch)`, `delete(id)`, `hasTokenHash(tokenHash)`, and `ping(tokenHash, ok, now)`, which sets `lastPingAt` and `lastPingOk` in one statement and answers whether a row had that hash.\n\nThe repository is a deliberate exception to the rule that a new one extends `AbstractPrismaRepository`, like `PrismaOperatorRepository`, because its methods are filtered writes over a small list.\n\n`HeartbeatReader.list()` is the public read for other modules; the module exports it and never the repository.\n\n**Reporting a run**\n\n`POST /heartbeats/ping`, a public route with the new public permission key `heartbeat.ping.ingest`. The token arrives in the header `X-Heartbeat-Token`, never in the address, because addresses end up in logs. The optional query value `exit` is the exit code of the script, a whole number from 0 to 255; 0, or no value, is a success and any other number a failure.\n\n- The token is `kh_` and 64 hexadecimal characters, made by `generateHeartbeatToken` in `fleet-keys.ts` beside `generateRunnerKey`. Only `hashSecret` of it is stored.\n- The token is looked at first, with `hasTokenHash`, and `exit` after it, so a caller without a token learns nothing and a wrong `exit` stores nothing. A missing and an unknown token get the same 401, whose words are in `fleet.json` of both API languages, under `heartbeat`.\n- A ping answers 204. It writes through `runAsSystem('heartbeat', …)`, as bookkeeping under the new reason `fleet.heartbeat-ping`: a ping per run would fill the audit log. No `system.` key family gives that id, so it joins `KEYLESS_SYSTEM_ACTOR_IDS`.\n- At most 60 calls a minute from one address, through `@Throttle`.\n\n**Failure Handling**\n\n- When storing a ping fails the route answers 500, so that `curl` fails and tries again (US-002).\n- When the heartbeats cannot be read, the overview fails like for any other read, and the operator's run saves `failed` for every check that is on (US-004).\n- When the heartbeats cannot be read, the health detector changes nothing in that run (US-005).\n- When one reminder fails to become due, its transaction is rolled back, the error is logged without its text, and the others go on (US-008).\n- When the reminders cannot be read, the digest is not sent and is tried again, as for its other reads (US-009).\n- When a write fails in the browser, a toast shows `extractApiError` of the error and the form keeps what was typed (US-010, US-011).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`fleet-keys.ts`**. Target: also `generateHeartbeatToken` (US-002).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.heartbeat-ping` (US-002).\n- **`KEYLESS_SYSTEM_ACTOR_IDS`** in `action-context.ts`. Target: also `heartbeat` (US-002).\n- **`PUBLIC_KEYS`** and **`IMPLICIT_KEYS`** in `permissions/catalog.ts`. Target: `heartbeat.ping.ingest` is public (US-002); `reminder.read` and `reminder.manage` are implicit (US-007).\n- **`NEW_KEY_SCOPES`**. Target: also `heartbeat.ping.ingest` with `any` (US-002); the five `fleet.heartbeat.` keys with `global` (US-003); `reminder.read` and `reminder.manage` with `any` (US-007); `system.reminder.due` and `system.reminder.notify` with `any` (US-008).\n- **`FleetModule`** imports `HeartbeatsModule` (US-002). **`DashboardModule`** imports it (US-004), and so does **`NotificationsModule`** (US-005). **`app.module.ts`** imports `RemindersModule` (US-007).\n- **`FleetDashboardService`**. Baseline: seven constructor parameters. Target: `HeartbeatReader` as the eighth (US-004).\n- **`AttentionInput`**. Target: also `heartbeats: readonly HeartbeatRecord[]`, empty for a project (US-004).\n- **`FleetHealthDetector`**. Baseline: six constructor parameters. Target: `HeartbeatReader` as the seventh (US-005).\n- **`planHealthChanges`**. Target: its input also has `heartbeats: readonly { id: string; name: string; state: HeartbeatState }[]` (US-005).\n- **`HealthOpenRequest`** and **`FleetHealthAlertPayload`**. Target: both also have `heartbeat` (US-005).\n- **`NotificationWriter`**. Target: also `resolve` (US-007).\n- **`NotificationSourceType`**. Target: also `reminder` (US-007).\n\nUsed as they are: `hashSecret`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `runAsSystem`, `FanOutPublisher`, `OutboxService`, `canonicalTimezone`, `nextFireAfter`, `ProjectAccessService`, `KodaPageQuery`, `toPageResult`, `truncate`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `pendingApproval`.\n\nFiles to read:\n- `apps/api/src/fleet/common/fleet-keys.ts` — how a token is made and hashed\n- `apps/api/src/ci-webhook/ci-webhook.controller.ts` — a public route that authenticates itself\n- `apps/api/src/permissions/catalog.ts` — the public keys and the new scopes\n- `apps/api/src/action-context/action-context.ts` — the system actor ids\n- `apps/api/src/fleet/heartbeats/domain/heartbeat.domain.ts` — created by US-001\n\nFiles to create:\n- `apps/api/src/fleet/heartbeats/heartbeat-ping.controller.ts` — the public route\n- `apps/api/src/fleet/heartbeats/heartbeat-ping.service.ts` — what a ping does\n- `apps/api/test/integration/fleet/heartbeats/heartbeat-ping.integration.spec.ts` — the route in the started application",
+      "acceptanceCriteria": [
+        "[unit] `generateHeartbeatToken('secret')` answers a `raw` of `kh_` and 64 hexadecimal characters, and a `hash` equal to `hashSecret('secret', raw)`.",
+        "[integration] `POST /heartbeats/ping` with a stored token and no `exit` answers 204 and stores a good ping.",
+        "[integration] `POST /heartbeats/ping?exit=1` with a stored token answers 204 and stores a failed ping.",
+        "[integration] `POST /heartbeats/ping?exit=0` with a stored token stores a good ping.",
+        "[integration] `POST /heartbeats/ping` without the header answers 401.",
+        "[integration] `POST /heartbeats/ping` with an unknown token answers 401 with the same body as without the header.",
+        "[integration] `POST /heartbeats/ping?exit=abc` with an unknown token answers 401.",
+        "[integration] `POST /heartbeats/ping?exit=abc` with a stored token answers 400 and stores no ping.",
+        "[integration] `POST /heartbeats/ping?exit=256` with a stored token answers 400.",
+        "[integration] A stored ping leaves no audit entry.",
+        "[integration] `POST /heartbeats/ping` answers 500 when the repository's `ping` rejects.",
+        "[integration] The 61st `POST /heartbeats/ping` within a minute from one address answers 429."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 12 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/common/fleet-keys.ts",
+        "apps/api/src/ci-webhook/ci-webhook.controller.ts",
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/src/action-context/action-context.ts",
+        "apps/api/src/fleet/heartbeats/domain/heartbeat.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/heartbeats/heartbeat-ping.controller.ts",
+        "apps/api/src/fleet/heartbeats/heartbeat-ping.service.ts",
+        "apps/api/test/integration/fleet/heartbeats/heartbeat-ping.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its lists of public keys and of `NEW_KEY_SCOPES` are closed. Both gain `heartbeat.ping.ingest`."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot holds every key for every role. It gains the rows of `heartbeat.ping.ingest`."
+        },
+        {
+          "path": "apps/api/src/action-context/action-context.spec.ts",
+          "reason": "it compares the system actor ids with a closed list of ids without a key family. `heartbeat` joins it."
+        },
+        {
+          "path": "apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts",
+          "reason": "`EXPECTED_REASON_IDS` is a closed list. It gains `fleet.heartbeat-ping`."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the lifecycle test of all endpoints lacks the ping route. It gains one good and one refused case."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.55,
+        "answers": {
+          "difficulty": 2.45,
+          "config_or_rename": 0,
+          "new_subsystem": 1,
+          "security_critical": 1,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.58
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2716,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00005703600000000001,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "30f4f06016ddcb10283618a4dd1847ecd46b8037"
+    },
+    {
+      "id": "US-003",
+      "title": "Manage heartbeats",
+      "description": "Workdir: `apps/api`\n\nDepends on US-002.\n\nAdd the service, the controller, the route commands and the five keys. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**Heartbeat records and their state**\n\nNew module `HeartbeatsModule` in `apps/api/src/fleet/heartbeats/`. One migration, `20270301120000_heartbeats`, adds the table `Heartbeat`: `id` (cuid), `name String @unique`, `tokenHash String @unique`, `intervalSec Int`, `graceSec Int`, `expectedFrom DateTime`, `lastPingAt DateTime?`, `lastPingOk Boolean?`, `createdAt`, `updatedAt`.\n\nThe domain file `domain/heartbeat.domain.ts` holds the record type, the token `HEARTBEAT_REPOSITORY`, `HEARTBEATS_MAX = 100` and:\n\n```ts\nexport type HeartbeatState = 'waiting' | 'ok' | 'failed' | 'late';\nexport interface HeartbeatStatus { state: HeartbeatState; dueAt: Date; since: Date | null }\nexport function heartbeatStatus(h: HeartbeatRecord, now: Date): HeartbeatStatus;\n```\n\n- `dueAt` is the later of `lastPingAt` and `expectedFrom`, plus `intervalSec` and `graceSec`.\n- The rules apply in this order. `late`: `now` is after `dueAt`; `since` is `dueAt`. `failed`: the last ping reported a failure; `since` is `lastPingAt`. `waiting`: there was never a ping; `since` is null. Otherwise `ok`, with `since` null.\n\n`IHeartbeatRepository`, implemented by `PrismaHeartbeatRepository`: `list()` (by name, at most `HEARTBEATS_MAX`), `find(id)`, `count()`, `create(data)`, `update(id, patch)`, `delete(id)`, `hasTokenHash(tokenHash)`, and `ping(tokenHash, ok, now)`, which sets `lastPingAt` and `lastPingOk` in one statement and answers whether a row had that hash.\n\nThe repository is a deliberate exception to the rule that a new one extends `AbstractPrismaRepository`, like `PrismaOperatorRepository`, because its methods are filtered writes over a small list.\n\n`HeartbeatReader.list()` is the public read for other modules; the module exports it and never the repository.\n\n**Managing heartbeats**\n\n`HeartbeatsController`, `fleet/heartbeats`, with new global permission keys. The writes go through the approval gate as the enrollment routes do, with `HeartbeatRouteCommands`; the two that answer a token can be redeemed.\n\n| Route | Key | Answers |\n|---|---|---|\n| `GET /fleet/heartbeats` | `fleet.heartbeat.read` | `{ generatedAt, heartbeats: HeartbeatDto[] }`, by name |\n| `POST /fleet/heartbeats` | `fleet.heartbeat.create` | 201, `{ heartbeat, token }` |\n| `PATCH /fleet/heartbeats/:id` | `fleet.heartbeat.update` | the `HeartbeatDto` |\n| `POST /fleet/heartbeats/:id/token` | `fleet.heartbeat.token.rotate` | 201, `{ heartbeat, token }` |\n| `DELETE /fleet/heartbeats/:id` | `fleet.heartbeat.delete` | 204 |\n\n- `HeartbeatDto`: `id`, `name`, `intervalSec`, `graceSec`, `state`, `dueAt`, `lastPingAt`, `lastPingOk`, `createdAt`. It never holds the token or its hash.\n- `name` has 1 to 80 characters after trimming. `intervalSec` is 300 to 31622400 (366 days), `graceSec` 60 to 604800 (7 days).\n- Creating sets `expectedFrom` to now. So does a change of `intervalSec` or `graceSec`, so that a shorter interval is not late at once. A field changes only when its value differs from the stored one: a `PATCH` with a new name and the same interval and grace period leaves `expectedFrom` as it was.\n- A new token replaces the old one at once.\n- The refusals 401, 404 and 409 have their words in `fleet.json` of both API languages, under `heartbeat`.\n- Each write records one audit entry with its key, the resource type `heartbeat`, the id, and the summary `created`, `fields: <names>`, `token rotated` or `deleted`. No entry holds a token.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`fleet-keys.ts`**. Target: also `generateHeartbeatToken` (US-002).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.heartbeat-ping` (US-002).\n- **`KEYLESS_SYSTEM_ACTOR_IDS`** in `action-context.ts`. Target: also `heartbeat` (US-002).\n- **`PUBLIC_KEYS`** and **`IMPLICIT_KEYS`** in `permissions/catalog.ts`. Target: `heartbeat.ping.ingest` is public (US-002); `reminder.read` and `reminder.manage` are implicit (US-007).\n- **`NEW_KEY_SCOPES`**. Target: also `heartbeat.ping.ingest` with `any` (US-002); the five `fleet.heartbeat.` keys with `global` (US-003); `reminder.read` and `reminder.manage` with `any` (US-007); `system.reminder.due` and `system.reminder.notify` with `any` (US-008).\n- **`FleetModule`** imports `HeartbeatsModule` (US-002). **`DashboardModule`** imports it (US-004), and so does **`NotificationsModule`** (US-005). **`app.module.ts`** imports `RemindersModule` (US-007).\n- **`FleetDashboardService`**. Baseline: seven constructor parameters. Target: `HeartbeatReader` as the eighth (US-004).\n- **`AttentionInput`**. Target: also `heartbeats: readonly HeartbeatRecord[]`, empty for a project (US-004).\n- **`FleetHealthDetector`**. Baseline: six constructor parameters. Target: `HeartbeatReader` as the seventh (US-005).\n- **`planHealthChanges`**. Target: its input also has `heartbeats: readonly { id: string; name: string; state: HeartbeatState }[]` (US-005).\n- **`HealthOpenRequest`** and **`FleetHealthAlertPayload`**. Target: both also have `heartbeat` (US-005).\n- **`NotificationWriter`**. Target: also `resolve` (US-007).\n- **`NotificationSourceType`**. Target: also `reminder` (US-007).\n\nUsed as they are: `hashSecret`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `runAsSystem`, `FanOutPublisher`, `OutboxService`, `canonicalTimezone`, `nextFireAfter`, `ProjectAccessService`, `KodaPageQuery`, `toPageResult`, `truncate`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `pendingApproval`.\n\nFiles to read:\n- `apps/api/src/fleet/runners/enrollments.controller.ts` — a gated route that answers a token once\n- `apps/api/src/fleet/runners/runner-route.commands.ts` — route commands\n- `apps/api/src/fleet/operator/operator.service.ts` — a service that records its writes\n- `apps/api/src/fleet/heartbeats/domain/heartbeat.domain.ts` — created by US-001\n- `apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts` — the lifecycle test of all endpoints\n\nFiles to create:\n- `apps/api/src/fleet/heartbeats/heartbeats.service.ts` — the writes\n- `apps/api/src/fleet/heartbeats/heartbeats.controller.ts` — the routes\n- `apps/api/src/fleet/heartbeats/heartbeat-route.commands.ts` — the gated writes\n- `apps/api/src/fleet/heartbeats/dto/heartbeat.dto.ts` — the answers and bodies\n- `apps/api/test/integration/fleet/heartbeats/heartbeats-api.integration.spec.ts` — the routes in the started application",
+      "acceptanceCriteria": [
+        "[integration] `POST /fleet/heartbeats` as a global admin answers 201 with a `heartbeat` in the state `waiting` and a `token` that starts with `kh_`.",
+        "[integration] The `token` of that answer makes `POST /heartbeats/ping` answer 204, and `GET /fleet/heartbeats` then answers that heartbeat with the state `ok`.",
+        "[integration] The heartbeats that `GET /fleet/heartbeats` answers have neither `token` nor `tokenHash`.",
+        "[integration] `POST /fleet/heartbeats` with `intervalSec` 299 answers 400.",
+        "[integration] `POST /fleet/heartbeats` and `PATCH /fleet/heartbeats/:id` with the name of another heartbeat answer 409.",
+        "[integration] `POST /fleet/heartbeats` answers 409 when 100 heartbeats exist.",
+        "[integration] `PATCH /fleet/heartbeats/:id` with a new `intervalSec` moves `dueAt` to now plus the new interval and the grace period.",
+        "[integration] `PATCH /fleet/heartbeats/:id` with a new name and the stored `intervalSec` and `graceSec` leaves `dueAt` as it was.",
+        "[integration] After `POST /fleet/heartbeats/:id/token` a ping with the earlier token answers 401.",
+        "[integration] After `POST /fleet/heartbeats/:id/token` a ping with the new token answers 204.",
+        "[integration] `DELETE /fleet/heartbeats/:id` answers 204, and `GET /fleet/heartbeats` no longer answers it.",
+        "[integration] `PATCH`, `DELETE` and the token route answer 404 for an unknown id.",
+        "[integration] Each of the five routes answers 403 to a user without its key.",
+        "[integration] The audit entry of `POST /fleet/heartbeats` has the summary `created` and does not hold the token.",
+        "[integration] `DELETE /fleet/heartbeats/:id` by an agent that holds `fleet.heartbeat.delete`, under a policy for agents with the mode `human`, answers 202 and the heartbeat stays."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/runners/enrollments.controller.ts",
+        "apps/api/src/fleet/runners/runner-route.commands.ts",
+        "apps/api/src/fleet/operator/operator.service.ts",
+        "apps/api/src/fleet/heartbeats/domain/heartbeat.domain.ts",
+        "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/heartbeats/heartbeats.service.ts",
+        "apps/api/src/fleet/heartbeats/heartbeats.controller.ts",
+        "apps/api/src/fleet/heartbeats/heartbeat-route.commands.ts",
+        "apps/api/src/fleet/heartbeats/dto/heartbeat.dto.ts",
+        "apps/api/test/integration/fleet/heartbeats/heartbeats-api.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "`NEW_KEY_SCOPES` there is a closed list. It gains the five `fleet.heartbeat.` keys with the scope `global`."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot holds every key for every role. It gains the rows of the five keys."
+        },
+        {
+          "path": "apps/api/test/integration/permissions/permission-contract.integration.spec.ts",
+          "reason": "it pins the number of gated routes at 184. The four gated heartbeat routes make it 188, and its title and comment follow."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "its list of gated routes is closed, with a pinned count. It gains the four gated heartbeat routes, the two that answer a token also among the redeemable ones, and the count goes up by four."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the lifecycle test of all endpoints lacks the five routes. It gains one good and one refused case for each."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.74,
+        "answers": {
+          "difficulty": 2.74,
+          "config_or_rename": 0,
+          "new_subsystem": 1,
+          "security_critical": 1,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.67
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2757,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000057897000000000005,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "109f051c7c1ba3fdc7b28c4f91b851c24df29b48"
+    },
+    {
+      "id": "US-004",
+      "title": "Check heartbeats",
+      "description": "Workdir: `apps/api`\n\nDepends on US-001.\n\nAdd the attention kind with its rule, the read in `FleetDashboardService` and the name in the digest. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**Heartbeat records and their state**\n\nNew module `HeartbeatsModule` in `apps/api/src/fleet/heartbeats/`. One migration, `20270301120000_heartbeats`, adds the table `Heartbeat`: `id` (cuid), `name String @unique`, `tokenHash String @unique`, `intervalSec Int`, `graceSec Int`, `expectedFrom DateTime`, `lastPingAt DateTime?`, `lastPingOk Boolean?`, `createdAt`, `updatedAt`.\n\nThe domain file `domain/heartbeat.domain.ts` holds the record type, the token `HEARTBEAT_REPOSITORY`, `HEARTBEATS_MAX = 100` and:\n\n```ts\nexport type HeartbeatState = 'waiting' | 'ok' | 'failed' | 'late';\nexport interface HeartbeatStatus { state: HeartbeatState; dueAt: Date; since: Date | null }\nexport function heartbeatStatus(h: HeartbeatRecord, now: Date): HeartbeatStatus;\n```\n\n- `dueAt` is the later of `lastPingAt` and `expectedFrom`, plus `intervalSec` and `graceSec`.\n- The rules apply in this order. `late`: `now` is after `dueAt`; `since` is `dueAt`. `failed`: the last ping reported a failure; `since` is `lastPingAt`. `waiting`: there was never a ping; `since` is null. Otherwise `ok`, with `since` null.\n\n`IHeartbeatRepository`, implemented by `PrismaHeartbeatRepository`: `list()` (by name, at most `HEARTBEATS_MAX`), `find(id)`, `count()`, `create(data)`, `update(id, patch)`, `delete(id)`, `hasTokenHash(tokenHash)`, and `ping(tokenHash, ok, now)`, which sets `lastPingAt` and `lastPingOk` in one statement and answers whether a row had that hash.\n\nThe repository is a deliberate exception to the rule that a new one extends `AbstractPrismaRepository`, like `PrismaOperatorRepository`, because its methods are filtered writes over a small list.\n\n`HeartbeatReader.list()` is the public read for other modules; the module exports it and never the repository.\n\n**The check**\n\n`ATTENTION_KINDS` gains `heartbeat_late` at its end, and with it the operator gains a seventh check, because `OPERATOR_CHECK_IDS` is that list. `SUBJECT_TYPES` gains `heartbeat`, and `AttentionItem` and `AttentionItemDto` gain `heartbeat?: 'late' | 'failed'` and `lastPingAt?: string | null`.\n\nNew `attention-heartbeats.ts` with `heartbeatItems(heartbeats, now): AttentionItem[]`: one item for each heartbeat whose state is `late` or `failed`, with the key `heartbeat_late:<id>`, the severity `error`, the subject type `heartbeat`, the heartbeat's id as subject id, its name as subject name, `projectSlug` null, its `lastPingAt`, and `since` from `heartbeatStatus`. The key stays the same when a failed heartbeat becomes late, so it stays one finding.\n\n`FleetDashboardService` reads the heartbeats through `HeartbeatReader` for the global scope only, and `buildAttention` adds their items there. So the fleet overview shows them as well, a project's overview does not, and `heartbeat_late` is never partial, because at most `HEARTBEATS_MAX` exist. The digest calls the check `Heartbeats`.\n\n**Failure Handling**\n\n- When storing a ping fails the route answers 500, so that `curl` fails and tries again (US-002).\n- When the heartbeats cannot be read, the overview fails like for any other read, and the operator's run saves `failed` for every check that is on (US-004).\n- When the heartbeats cannot be read, the health detector changes nothing in that run (US-005).\n- When one reminder fails to become due, its transaction is rolled back, the error is logged without its text, and the others go on (US-008).\n- When the reminders cannot be read, the digest is not sent and is tried again, as for its other reads (US-009).\n- When a write fails in the browser, a toast shows `extractApiError` of the error and the form keeps what was typed (US-010, US-011).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`fleet-keys.ts`**. Target: also `generateHeartbeatToken` (US-002).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.heartbeat-ping` (US-002).\n- **`KEYLESS_SYSTEM_ACTOR_IDS`** in `action-context.ts`. Target: also `heartbeat` (US-002).\n- **`PUBLIC_KEYS`** and **`IMPLICIT_KEYS`** in `permissions/catalog.ts`. Target: `heartbeat.ping.ingest` is public (US-002); `reminder.read` and `reminder.manage` are implicit (US-007).\n- **`NEW_KEY_SCOPES`**. Target: also `heartbeat.ping.ingest` with `any` (US-002); the five `fleet.heartbeat.` keys with `global` (US-003); `reminder.read` and `reminder.manage` with `any` (US-007); `system.reminder.due` and `system.reminder.notify` with `any` (US-008).\n- **`FleetModule`** imports `HeartbeatsModule` (US-002). **`DashboardModule`** imports it (US-004), and so does **`NotificationsModule`** (US-005). **`app.module.ts`** imports `RemindersModule` (US-007).\n- **`FleetDashboardService`**. Baseline: seven constructor parameters. Target: `HeartbeatReader` as the eighth (US-004).\n- **`AttentionInput`**. Target: also `heartbeats: readonly HeartbeatRecord[]`, empty for a project (US-004).\n- **`FleetHealthDetector`**. Baseline: six constructor parameters. Target: `HeartbeatReader` as the seventh (US-005).\n- **`planHealthChanges`**. Target: its input also has `heartbeats: readonly { id: string; name: string; state: HeartbeatState }[]` (US-005).\n- **`HealthOpenRequest`** and **`FleetHealthAlertPayload`**. Target: both also have `heartbeat` (US-005).\n- **`NotificationWriter`**. Target: also `resolve` (US-007).\n- **`NotificationSourceType`**. Target: also `reminder` (US-007).\n\nUsed as they are: `hashSecret`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `runAsSystem`, `FanOutPublisher`, `OutboxService`, `canonicalTimezone`, `nextFireAfter`, `ProjectAccessService`, `KodaPageQuery`, `toPageResult`, `truncate`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `pendingApproval`.\n\nFiles to read:\n- `apps/api/src/fleet/dashboard/dashboard.service.ts` — the reads of the rules\n- `apps/api/src/fleet/dashboard/attention-rules.ts` — where the rules are joined\n- `apps/api/src/fleet/dashboard/attention-secret-stores.ts` — a rule of the global scope\n- `apps/api/src/fleet/dashboard/dto/fleet-dashboard.dto.ts` — the answer\n- `apps/api/src/fleet/heartbeats/domain/heartbeat.domain.ts` — created by US-001\n\nFiles to create:\n- `apps/api/src/fleet/dashboard/attention-heartbeats.ts` — the rule\n- `apps/api/src/fleet/dashboard/attention-heartbeats.spec.ts` — its tests\n- `apps/api/test/integration/fleet/heartbeats/heartbeat-check.integration.spec.ts` — a late heartbeat that becomes a finding",
+      "acceptanceCriteria": [
+        "[unit] `heartbeatItems` answers an item with the key `heartbeat_late:<id>`, the kind `heartbeat_late`, the severity `error`, `heartbeat: 'late'`, the heartbeat's name as `subjectName`, its `lastPingAt` and `since` equal to its `dueAt` for a late heartbeat.",
+        "[unit] `heartbeatItems` answers an item with `heartbeat: 'failed'` and the same key form for a failed one.",
+        "[unit] `heartbeatItems` answers nothing for a heartbeat that is `ok` or `waiting`.",
+        "[unit] `buildAttention` for the scope of a project answers no item of the kind `heartbeat_late`.",
+        "[unit] `OPERATOR_CHECK_IDS` has `heartbeat_late` as its last of seven entries.",
+        "[unit] `snapshot` for a project does not call `HeartbeatReader.list`.",
+        "[integration] `OperatorTicker.run` with a stored late heartbeat opens a finding with the key `heartbeat_late:<id>` that `GET /fleet/operator/findings` answers.",
+        "[integration] After a good ping the next `OperatorTicker.run` closes that finding with the reason `cleared`.",
+        "[integration] A failed heartbeat that becomes late keeps its one open finding.",
+        "[unit] When `HeartbeatReader.list` rejects, `attentionCheck` rejects.",
+        "[unit] A digest with an open finding of the check `heartbeat_late` names it `Heartbeats`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 11 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/dashboard/dashboard.service.ts",
+        "apps/api/src/fleet/dashboard/attention-rules.ts",
+        "apps/api/src/fleet/dashboard/attention-secret-stores.ts",
+        "apps/api/src/fleet/dashboard/dto/fleet-dashboard.dto.ts",
+        "apps/api/src/fleet/heartbeats/domain/heartbeat.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/dashboard/attention-heartbeats.ts",
+        "apps/api/src/fleet/dashboard/attention-heartbeats.spec.ts",
+        "apps/api/test/integration/fleet/heartbeats/heartbeat-check.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/dashboard/dashboard.service.spec.ts",
+          "reason": "it builds the service with seven arguments. The eighth is a double of `HeartbeatReader` that answers an empty list."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/attention-rules.spec.ts",
+          "reason": "its inputs of `buildAttention` lack the heartbeats. They gain an empty list."
+        },
+        {
+          "path": "apps/api/src/fleet/operator/operator.ticker.spec.ts",
+          "reason": "where it counts six checks, there are seven."
+        },
+        {
+          "path": "apps/api/src/fleet/operator/operator.service.spec.ts",
+          "reason": "where it lists the six checks, `heartbeat_late` is the seventh."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.68,
+        "answers": {
+          "difficulty": 2.31,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.41
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2699,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000056679000000000004,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "eef4256772f8e50fbeb53de769b6c0d9262fe114"
+    },
+    {
+      "id": "US-005",
+      "title": "Tell the admins about a missed heartbeat",
+      "description": "Workdir: `apps/api`\n\nDepends on US-001.\n\nAdd the alert kind to the detector, the plan, the payload and the draft.\n\nDesign rules:\n\n**Heartbeat records and their state**\n\nNew module `HeartbeatsModule` in `apps/api/src/fleet/heartbeats/`. One migration, `20270301120000_heartbeats`, adds the table `Heartbeat`: `id` (cuid), `name String @unique`, `tokenHash String @unique`, `intervalSec Int`, `graceSec Int`, `expectedFrom DateTime`, `lastPingAt DateTime?`, `lastPingOk Boolean?`, `createdAt`, `updatedAt`.\n\nThe domain file `domain/heartbeat.domain.ts` holds the record type, the token `HEARTBEAT_REPOSITORY`, `HEARTBEATS_MAX = 100` and:\n\n```ts\nexport type HeartbeatState = 'waiting' | 'ok' | 'failed' | 'late';\nexport interface HeartbeatStatus { state: HeartbeatState; dueAt: Date; since: Date | null }\nexport function heartbeatStatus(h: HeartbeatRecord, now: Date): HeartbeatStatus;\n```\n\n- `dueAt` is the later of `lastPingAt` and `expectedFrom`, plus `intervalSec` and `graceSec`.\n- The rules apply in this order. `late`: `now` is after `dueAt`; `since` is `dueAt`. `failed`: the last ping reported a failure; `since` is `lastPingAt`. `waiting`: there was never a ping; `since` is null. Otherwise `ok`, with `since` null.\n\n`IHeartbeatRepository`, implemented by `PrismaHeartbeatRepository`: `list()` (by name, at most `HEARTBEATS_MAX`), `find(id)`, `count()`, `create(data)`, `update(id, patch)`, `delete(id)`, `hasTokenHash(tokenHash)`, and `ping(tokenHash, ok, now)`, which sets `lastPingAt` and `lastPingOk` in one statement and answers whether a row had that hash.\n\nThe repository is a deliberate exception to the rule that a new one extends `AbstractPrismaRepository`, like `PrismaOperatorRepository`, because its methods are filtered writes over a small list.\n\n`HeartbeatReader.list()` is the public read for other modules; the module exports it and never the repository.\n\n**The message**\n\n`HEALTH_ALERT_KINDS` gains `heartbeat_missed`. `planHealthChanges` takes the heartbeats as well: one that is `late` or `failed` wants an open alert with its id as `subjectKey`, and during the boot grace such an alert is held, because a ping that was sent while koda was down never arrived. The alert closes when the state is `ok` or `waiting` again, or the heartbeat is gone. A failed heartbeat that becomes late stays one alert and sends no second message.\n\nThe payload gains `heartbeat: { name: string; state: 'late' | 'failed' } | null`, and `runner` is the empty string for this kind. `parseHealthAlertPayload` asks for a `runner` only for the two kinds about a runner, and for a `heartbeat` only for this one. A stored event without the field parses as before, with null. The notification goes to every global admin in the category `FLEET_HEALTH`, with the link `/admin/operator` and the parameter `name`: the kind `heartbeat_late` with the title `Heartbeat <name> is late`, or the kind `heartbeat_failed` with the title `Heartbeat <name> reported a failure`. As for a runner that is offline, it does not depend on the switch of the operator's check.\n\n**Failure Handling**\n\n- When storing a ping fails the route answers 500, so that `curl` fails and tries again (US-002).\n- When the heartbeats cannot be read, the overview fails like for any other read, and the operator's run saves `failed` for every check that is on (US-004).\n- When the heartbeats cannot be read, the health detector changes nothing in that run (US-005).\n- When one reminder fails to become due, its transaction is rolled back, the error is logged without its text, and the others go on (US-008).\n- When the reminders cannot be read, the digest is not sent and is tried again, as for its other reads (US-009).\n- When a write fails in the browser, a toast shows `extractApiError` of the error and the form keeps what was typed (US-010, US-011).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`fleet-keys.ts`**. Target: also `generateHeartbeatToken` (US-002).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.heartbeat-ping` (US-002).\n- **`KEYLESS_SYSTEM_ACTOR_IDS`** in `action-context.ts`. Target: also `heartbeat` (US-002).\n- **`PUBLIC_KEYS`** and **`IMPLICIT_KEYS`** in `permissions/catalog.ts`. Target: `heartbeat.ping.ingest` is public (US-002); `reminder.read` and `reminder.manage` are implicit (US-007).\n- **`NEW_KEY_SCOPES`**. Target: also `heartbeat.ping.ingest` with `any` (US-002); the five `fleet.heartbeat.` keys with `global` (US-003); `reminder.read` and `reminder.manage` with `any` (US-007); `system.reminder.due` and `system.reminder.notify` with `any` (US-008).\n- **`FleetModule`** imports `HeartbeatsModule` (US-002). **`DashboardModule`** imports it (US-004), and so does **`NotificationsModule`** (US-005). **`app.module.ts`** imports `RemindersModule` (US-007).\n- **`FleetDashboardService`**. Baseline: seven constructor parameters. Target: `HeartbeatReader` as the eighth (US-004).\n- **`AttentionInput`**. Target: also `heartbeats: readonly HeartbeatRecord[]`, empty for a project (US-004).\n- **`FleetHealthDetector`**. Baseline: six constructor parameters. Target: `HeartbeatReader` as the seventh (US-005).\n- **`planHealthChanges`**. Target: its input also has `heartbeats: readonly { id: string; name: string; state: HeartbeatState }[]` (US-005).\n- **`HealthOpenRequest`** and **`FleetHealthAlertPayload`**. Target: both also have `heartbeat` (US-005).\n- **`NotificationWriter`**. Target: also `resolve` (US-007).\n- **`NotificationSourceType`**. Target: also `reminder` (US-007).\n\nUsed as they are: `hashSecret`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `runAsSystem`, `FanOutPublisher`, `OutboxService`, `canonicalTimezone`, `nextFireAfter`, `ProjectAccessService`, `KodaPageQuery`, `toPageResult`, `truncate`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `pendingApproval`.\n\nFiles to read:\n- `apps/api/src/notifications/fleet/fleet-health.detector.ts` — the detector\n- `apps/api/src/notifications/fleet/fleet-health-plan.ts` — the plan\n- `apps/api/src/notifications/fleet/fleet-notification-events.ts` — the payload and its parser\n- `apps/api/src/notifications/fleet/fleet-notification-drafts.ts` — the words\n- `apps/api/src/fleet/heartbeats/domain/heartbeat.domain.ts` — created by US-001\n\nFiles to create:\n- `apps/api/test/integration/fleet/heartbeats/heartbeat-alert.integration.spec.ts` — a late heartbeat that becomes a notification",
+      "acceptanceCriteria": [
+        "[integration] `FleetHealthDetector.detect` with a stored late heartbeat leads to one notification for each global admin, with the category `FLEET_HEALTH`, the kind `heartbeat_late` and the link `/admin/operator`.",
+        "[unit] `healthDrafts` for a late heartbeat has the kind `heartbeat_late` and the title `Heartbeat <name> is late`.",
+        "[unit] `healthDrafts` for a failed one has the kind `heartbeat_failed` and the title `Heartbeat <name> reported a failure`.",
+        "[unit] `planHealthChanges` with an open alert for a late heartbeat opens nothing and closes nothing.",
+        "[unit] `planHealthChanges` with an open alert whose heartbeat is `ok` closes it.",
+        "[unit] `planHealthChanges` with an open alert whose heartbeat is gone closes it.",
+        "[unit] `planHealthChanges` in the boot grace opens nothing for a late heartbeat.",
+        "[unit] `planHealthChanges` in the boot grace keeps the open alert of a late heartbeat.",
+        "[unit] `planHealthChanges` keeps one alert when a failed heartbeat becomes late.",
+        "[unit] `parseHealthAlertPayload` answers `heartbeat: null` for a stored event of a runner without that field.",
+        "[unit] `parseHealthAlertPayload` answers null for the kind `heartbeat_missed` without a `heartbeat`.",
+        "[unit] When `HeartbeatReader.list` rejects, `detect` rejects and opens and closes nothing.",
+        "[unit] `parseHealthAlertPayload` answers the name and the state of a `heartbeat_missed` event whose `runner` is empty."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/notifications/fleet/fleet-health.detector.ts",
+        "apps/api/src/notifications/fleet/fleet-health-plan.ts",
+        "apps/api/src/notifications/fleet/fleet-notification-events.ts",
+        "apps/api/src/notifications/fleet/fleet-notification-drafts.ts",
+        "apps/api/src/fleet/heartbeats/domain/heartbeat.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/heartbeats/heartbeat-alert.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-health.detector.spec.ts",
+          "reason": "it builds the detector with six arguments and compares whole payloads. The seventh argument is a double of `HeartbeatReader`, and a payload also holds `heartbeat: null`."
+        },
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-health-plan.spec.ts",
+          "reason": "its inputs lack the heartbeats and its open requests lack `heartbeat`. They gain an empty list and null."
+        },
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-notification-events.spec.ts",
+          "reason": "it compares whole parsed payloads. They also hold `heartbeat: null`."
+        },
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-notification-drafts.spec.ts",
+          "reason": "its payloads lack the new field. They gain `heartbeat: null`."
+        },
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-health-alert.subscriber.spec.ts",
+          "reason": "its payloads lack the new field. They gain `heartbeat: null`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.7,
+        "answers": {
+          "difficulty": 2.3,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.93,
+          "novel_algorithm": 0.05,
+          "convention_heavy": 0.41
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2622,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00005506200000000001,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "b108f974cf0feb08166543e32cc47bfc1f669847"
+    },
+    {
+      "id": "US-006",
+      "title": "Store reminders and work out their dates",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd the table with its migration, the domain file, `nextOccurrence` and the repository.\n\nDesign rules:\n\n**Reminders and their dates**\n\nNew module `RemindersModule` in `apps/api/src/reminders/`. One migration, `20270301130000_reminders`, adds the table `Reminder`: `id` (cuid), `userId` (relation to `User`, cascade), `projectId String?` (relation to `Project`, set to null on delete), `text String`, `date String` (`YYYY-MM-DD`), `time String` (`HH:MM`), `timezone String`, `repeat String` (`none`, `monthly` or `quarterly`), `nextAt DateTime?`, `dueAt DateTime?`, `doneAt DateTime?`, `createdAt`, `updatedAt`. Indexes: `[nextAt]` and `[userId, doneAt]`.\n\nNew `reminder-dates.ts`, pure:\n\n```ts\nexport interface ReminderSchedule { date: string; time: string; timezone: string; repeat: ReminderRepeat }\n/** The first occurrence strictly after `after`, or null when there is none. */\nexport function nextOccurrence(schedule: ReminderSchedule, after: Date): Date | null;\n```\n\nThe occurrences are the date itself and, for `monthly` and `quarterly`, the same day 1, 2, 3 or 3, 6, 9 months later and so on, always counted from `date`. A month that is too short uses its last day, so the 31st of January is followed by the 28th or 29th of February and then the 31st of March. Each is at `time` in `timezone`, turned into an instant with `nextFireAfter` and a cron of that day and month (`<minute> <hour> <day> <month> *`), asked from 48 hours before that date. When a change of the clocks skips the local time, that call can answer a day of a later year. So the local date of the answer is compared with the wanted one, and when they differ the occurrence is the first minute of the wanted date from that hour on (`* <hour>-23 <day> <month> *`, asked in the same way). A local time that occurs twice counts once, the first time.\n\n`IReminderRepository` behind `REMINDER_REPOSITORY`, implemented by `PrismaReminderRepository`, which is the same exception as the repository of the heartbeats. Its writes that depend on a date take the value that was read and answer whether the row still had it: `markDue(id, expectedNextAt, dueAt, nextAt)` and `acknowledge(id, expectedDueAt, doneAt)`. The domain file also has `reminderSourceId(id, dueAt)`, `<id>:<dueAt as ISO text>`. An open reminder has no `doneAt`; a due one also has a `dueAt`. It pages the reminders of one user: open ones with the due ones first, then the earliest `nextAt`, then by id; done ones with the newest `doneAt` first, then by id. A user has at most `REMINDERS_MAX_OPEN = 200` open ones.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`fleet-keys.ts`**. Target: also `generateHeartbeatToken` (US-002).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.heartbeat-ping` (US-002).\n- **`KEYLESS_SYSTEM_ACTOR_IDS`** in `action-context.ts`. Target: also `heartbeat` (US-002).\n- **`PUBLIC_KEYS`** and **`IMPLICIT_KEYS`** in `permissions/catalog.ts`. Target: `heartbeat.ping.ingest` is public (US-002); `reminder.read` and `reminder.manage` are implicit (US-007).\n- **`NEW_KEY_SCOPES`**. Target: also `heartbeat.ping.ingest` with `any` (US-002); the five `fleet.heartbeat.` keys with `global` (US-003); `reminder.read` and `reminder.manage` with `any` (US-007); `system.reminder.due` and `system.reminder.notify` with `any` (US-008).\n- **`FleetModule`** imports `HeartbeatsModule` (US-002). **`DashboardModule`** imports it (US-004), and so does **`NotificationsModule`** (US-005). **`app.module.ts`** imports `RemindersModule` (US-007).\n- **`FleetDashboardService`**. Baseline: seven constructor parameters. Target: `HeartbeatReader` as the eighth (US-004).\n- **`AttentionInput`**. Target: also `heartbeats: readonly HeartbeatRecord[]`, empty for a project (US-004).\n- **`FleetHealthDetector`**. Baseline: six constructor parameters. Target: `HeartbeatReader` as the seventh (US-005).\n- **`planHealthChanges`**. Target: its input also has `heartbeats: readonly { id: string; name: string; state: HeartbeatState }[]` (US-005).\n- **`HealthOpenRequest`** and **`FleetHealthAlertPayload`**. Target: both also have `heartbeat` (US-005).\n- **`NotificationWriter`**. Target: also `resolve` (US-007).\n- **`NotificationSourceType`**. Target: also `reminder` (US-007).\n\nUsed as they are: `hashSecret`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `runAsSystem`, `FanOutPublisher`, `OutboxService`, `canonicalTimezone`, `nextFireAfter`, `ProjectAccessService`, `KodaPageQuery`, `toPageResult`, `truncate`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `pendingApproval`.\n\nFiles to read:\n- `apps/api/src/fleet/schedules/cron-schedule.ts` — `nextFireAfter` and `canonicalTimezone`\n- `apps/api/src/telegram/next-digest-at.ts` — a local time turned into an instant\n- `apps/api/src/telegram/domain/telegram.domain.ts` — a domain file of a user's own rows\n\nFiles to create:\n- `apps/api/prisma/migrations/20270301130000_reminders/migration.sql` — the table\n- `apps/api/src/reminders/domain/reminder.domain.ts` — records and token\n- `apps/api/src/reminders/reminder-dates.ts` — the dates\n- `apps/api/src/reminders/reminder-dates.spec.ts` — their tests\n- `apps/api/src/reminders/prisma-reminder.repository.ts` — the store\n- `apps/api/test/integration/reminders/reminder-repository.integration.spec.ts` — the store against PostgreSQL",
+      "acceptanceCriteria": [
+        "[unit] `nextOccurrence` for `2027-01-15`, `09:00`, `Asia/Kuala_Lumpur`, `none`, after `2027-01-01T00:00:00Z` answers `2027-01-15T01:00:00Z`.",
+        "[unit] `nextOccurrence` for the same schedule after `2027-01-15T01:00:00Z` answers null.",
+        "[unit] `nextOccurrence` for `2027-01-31` `monthly` in `UTC` after that date's time answers the 28th of February 2027.",
+        "[unit] `nextOccurrence` for `2027-01-31` `09:00` `monthly` in `UTC` after `2027-02-28T09:00:00Z` answers `2027-03-31T09:00:00Z`.",
+        "[unit] `nextOccurrence` for `2027-01-31` `quarterly` in `UTC` after that date's time answers the 30th of April 2027.",
+        "[unit] `nextOccurrence` for a `monthly` schedule that started 26 months before `after` answers one occurrence later than `after` and at most 31 days later.",
+        "[unit] `nextOccurrence` for a `monthly` schedule at `09:00` in `Europe/Berlin` answers 08:00 UTC in January and 07:00 UTC in July.",
+        "[unit] `nextOccurrence` rejects the date `2027-02-30` with an error that names the date.",
+        "[integration] The repository's page of open reminders lists a due one before one with an earlier `nextAt`.",
+        "[integration] The repository's page of open reminders of one user holds none of another user.",
+        "[integration] Deleting a user deletes the reminders of that user.",
+        "[integration] The repository's `acknowledge` with a `dueAt` that differs from the stored one answers false and changes nothing.",
+        "[integration] The repository's `markDue` with a `nextAt` that differs from the stored one answers false and changes nothing.",
+        "[unit] `nextOccurrence` for `2027-03-28`, `00:00`, `Asia/Beirut`, `none`, after `2027-01-01T00:00:00Z` answers `2027-03-27T22:00:00Z`, the first minute of that local date."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/schedules/cron-schedule.ts",
+        "apps/api/src/telegram/next-digest-at.ts",
+        "apps/api/src/telegram/domain/telegram.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270301130000_reminders/migration.sql",
+        "apps/api/src/reminders/domain/reminder.domain.ts",
+        "apps/api/src/reminders/reminder-dates.ts",
+        "apps/api/src/reminders/reminder-dates.spec.ts",
+        "apps/api/src/reminders/prisma-reminder.repository.ts",
+        "apps/api/test/integration/reminders/reminder-repository.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.79,
+        "answers": {
+          "difficulty": 2.79,
+          "config_or_rename": 0,
+          "new_subsystem": 1,
+          "security_critical": 0.87,
+          "novel_algorithm": 0.19,
+          "convention_heavy": 0.27
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2334,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00004901400000000001,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "a66a64bd42ef76418b2c7328ea761468642382e6"
+    },
+    {
+      "id": "US-007",
+      "title": "Keep one's own reminders",
+      "description": "Workdir: `apps/api`\n\nDepends on US-006.\n\nAdd `RemindersService`, the controller, both implicit keys, `NotificationWriter.resolve` and `RemindersModule`, which exports the service. The refusals are in both languages in a new `reminders.json` of the API's i18n folders. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**Reminders and their dates**\n\nNew module `RemindersModule` in `apps/api/src/reminders/`. One migration, `20270301130000_reminders`, adds the table `Reminder`: `id` (cuid), `userId` (relation to `User`, cascade), `projectId String?` (relation to `Project`, set to null on delete), `text String`, `date String` (`YYYY-MM-DD`), `time String` (`HH:MM`), `timezone String`, `repeat String` (`none`, `monthly` or `quarterly`), `nextAt DateTime?`, `dueAt DateTime?`, `doneAt DateTime?`, `createdAt`, `updatedAt`. Indexes: `[nextAt]` and `[userId, doneAt]`.\n\nNew `reminder-dates.ts`, pure:\n\n```ts\nexport interface ReminderSchedule { date: string; time: string; timezone: string; repeat: ReminderRepeat }\n/** The first occurrence strictly after `after`, or null when there is none. */\nexport function nextOccurrence(schedule: ReminderSchedule, after: Date): Date | null;\n```\n\nThe occurrences are the date itself and, for `monthly` and `quarterly`, the same day 1, 2, 3 or 3, 6, 9 months later and so on, always counted from `date`. A month that is too short uses its last day, so the 31st of January is followed by the 28th or 29th of February and then the 31st of March. Each is at `time` in `timezone`, turned into an instant with `nextFireAfter` and a cron of that day and month (`<minute> <hour> <day> <month> *`), asked from 48 hours before that date. When a change of the clocks skips the local time, that call can answer a day of a later year. So the local date of the answer is compared with the wanted one, and when they differ the occurrence is the first minute of the wanted date from that hour on (`* <hour>-23 <day> <month> *`, asked in the same way). A local time that occurs twice counts once, the first time.\n\n`IReminderRepository` behind `REMINDER_REPOSITORY`, implemented by `PrismaReminderRepository`, which is the same exception as the repository of the heartbeats. Its writes that depend on a date take the value that was read and answer whether the row still had it: `markDue(id, expectedNextAt, dueAt, nextAt)` and `acknowledge(id, expectedDueAt, doneAt)`. The domain file also has `reminderSourceId(id, dueAt)`, `<id>:<dueAt as ISO text>`. An open reminder has no `doneAt`; a due one also has a `dueAt`. It pages the reminders of one user: open ones with the due ones first, then the earliest `nextAt`, then by id; done ones with the newest `doneAt` first, then by id. A user has at most `REMINDERS_MAX_OPEN = 200` open ones.\n\n**A user's own reminders**\n\n`MeRemindersController`, `me/reminders`, for users only, as `me/telegram` is: the implicit keys `reminder.read` and `reminder.manage`, and 403 for an agent. A reminder of another user answers 404, like one that does not exist.\n\n| Route | Answers |\n|---|---|\n| `GET /me/reminders` with `state` (`open`, the default, or `done`) | a page of `ReminderDto` |\n| `POST /me/reminders` | 201, the `ReminderDto` |\n| `PATCH /me/reminders/:id` | the `ReminderDto` |\n| `POST /me/reminders/:id/acknowledge` | 200, the `ReminderDto` |\n| `DELETE /me/reminders/:id` | 204 |\n\n- `ReminderDto`: `id`, `text`, `date`, `time`, `timezone`, `repeat`, `project` (`{ id, slug }` or null), `nextAt`, `dueAt`, `doneAt`. `project` is null when the project is deleted or the user can no longer read it.\n- A new reminder has `text` (1 to 500 characters after trimming), `date`, `time` (`09:00` when absent), `timezone`, `repeat` (`none` when absent) and an optional `projectId`, which must be a project the user can read.\n- `nextAt` is `nextOccurrence` after now. A schedule without one, such as a past date without a repeat, is refused with 400, also in a `PATCH`.\n- Open ones: due first, then the earliest `nextAt`, then by id. Done ones: the newest `doneAt` first, then by id.\n- `PATCH` changes only the fields whose value differs from the stored one. `projectId: null` takes the project away, an absent one keeps it, and a project that stays the same is not checked again. A change of `date`, `time`, `timezone` or `repeat` works out `nextAt` again and clears `dueAt` and `doneAt`, so a done reminder opens again. A new text or project changes neither, also when the body carries the unchanged schedule.\n- Acknowledging clears `dueAt`. A reminder without a next occurrence also gets its `doneAt`; a repeated one stays open. One that is not due answers 409, and so does one that became due for a later date while it was being acknowledged.\n- Acknowledging, deleting and changing the schedule of a due reminder resolve its notification. `PATCH` and `DELETE` lock the row first (`SELECT … FOR UPDATE`) and take `dueAt` from it, in the transaction that writes, so that a run of the ticker cannot come between. The notification has the source type `reminder` and the id of `reminderSourceId`, through the new `NotificationWriter.resolve(sourceType, sourceIds, now)`.\n- Each write records one audit entry with the key `reminder.manage`, the resource type `reminder`, the id and the summary `created`, `fields: <names>`, `acknowledged` or `deleted`. The text of a reminder is in no audit entry and no log line.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`fleet-keys.ts`**. Target: also `generateHeartbeatToken` (US-002).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.heartbeat-ping` (US-002).\n- **`KEYLESS_SYSTEM_ACTOR_IDS`** in `action-context.ts`. Target: also `heartbeat` (US-002).\n- **`PUBLIC_KEYS`** and **`IMPLICIT_KEYS`** in `permissions/catalog.ts`. Target: `heartbeat.ping.ingest` is public (US-002); `reminder.read` and `reminder.manage` are implicit (US-007).\n- **`NEW_KEY_SCOPES`**. Target: also `heartbeat.ping.ingest` with `any` (US-002); the five `fleet.heartbeat.` keys with `global` (US-003); `reminder.read` and `reminder.manage` with `any` (US-007); `system.reminder.due` and `system.reminder.notify` with `any` (US-008).\n- **`FleetModule`** imports `HeartbeatsModule` (US-002). **`DashboardModule`** imports it (US-004), and so does **`NotificationsModule`** (US-005). **`app.module.ts`** imports `RemindersModule` (US-007).\n- **`FleetDashboardService`**. Baseline: seven constructor parameters. Target: `HeartbeatReader` as the eighth (US-004).\n- **`AttentionInput`**. Target: also `heartbeats: readonly HeartbeatRecord[]`, empty for a project (US-004).\n- **`FleetHealthDetector`**. Baseline: six constructor parameters. Target: `HeartbeatReader` as the seventh (US-005).\n- **`planHealthChanges`**. Target: its input also has `heartbeats: readonly { id: string; name: string; state: HeartbeatState }[]` (US-005).\n- **`HealthOpenRequest`** and **`FleetHealthAlertPayload`**. Target: both also have `heartbeat` (US-005).\n- **`NotificationWriter`**. Target: also `resolve` (US-007).\n- **`NotificationSourceType`**. Target: also `reminder` (US-007).\n\nUsed as they are: `hashSecret`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `runAsSystem`, `FanOutPublisher`, `OutboxService`, `canonicalTimezone`, `nextFireAfter`, `ProjectAccessService`, `KodaPageQuery`, `toPageResult`, `truncate`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `pendingApproval`.\n\nFiles to read:\n- `apps/api/src/telegram/telegram-settings.controller.ts` — routes for users only\n- `apps/api/src/notifications/notification-writer.ts` — gains `resolve`\n- `apps/api/src/projects/project-access.service.ts` — whether a user can read a project\n- `apps/api/src/reminders/reminder-dates.ts` — created by US-006\n- `apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts` — the lifecycle test of all endpoints\n\nFiles to create:\n- `apps/api/src/reminders/reminders.service.ts` — the reminders of a user\n- `apps/api/src/reminders/me-reminders.controller.ts` — the routes\n- `apps/api/src/reminders/dto/reminder.dto.ts` — the answers and bodies\n- `apps/api/src/reminders/reminders.module.ts` — the module\n- `apps/api/src/i18n/en/reminders.json` — the refusals in English\n- `apps/api/src/i18n/zh/reminders.json` — the refusals in Chinese\n- `apps/api/test/integration/reminders/reminders-api.integration.spec.ts` — the routes in the started application",
+      "acceptanceCriteria": [
+        "[integration] `POST /me/reminders` with `text`, `date` and `timezone` answers 201 with `time` `09:00`, `repeat` `none` and a `nextAt`.",
+        "[integration] `POST /me/reminders` with a past date and `repeat` `none` answers 400.",
+        "[integration] `PATCH /me/reminders/:id` of a reminder with `repeat` `none` to a past `date` answers 400 and changes nothing.",
+        "[integration] `POST /me/reminders` with the time zone `Mars/Base`, the date `2027-02-30` or the time `25:00` answers 400.",
+        "[integration] `POST /me/reminders` with a project the user cannot read answers 403.",
+        "[integration] `POST /me/reminders` answers 409 when the user has 200 open reminders.",
+        "[integration] `PATCH /me/reminders/:id` with a later `date` on a done reminder clears `doneAt` and sets `nextAt`.",
+        "[integration] `PATCH /me/reminders/:id` of a due reminder with a new `text` and its stored `date`, `time`, `timezone` and `repeat` keeps `nextAt` and `dueAt`.",
+        "[integration] Acknowledging a due reminder with `repeat` `none` clears `dueAt` and sets `doneAt`.",
+        "[integration] Acknowledging a due `monthly` reminder clears `dueAt` and leaves `doneAt` null.",
+        "[integration] Acknowledging a reminder that is not due answers 409.",
+        "[integration] `PATCH`, `DELETE` and acknowledging answer 404 for a reminder of another user.",
+        "[integration] Each of the five routes answers 403 to an agent's API key.",
+        "[integration] The audit entry of `POST /me/reminders` has the key `reminder.manage` and the summary `created` and does not hold the text.",
+        "[integration] For a reminder whose `dueAt` and notification were stored by the test, acknowledging, deleting and a later `date` each set `resolvedAt` of that notification."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "powerful",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "powerful",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/telegram/telegram-settings.controller.ts",
+        "apps/api/src/notifications/notification-writer.ts",
+        "apps/api/src/projects/project-access.service.ts",
+        "apps/api/src/reminders/reminder-dates.ts",
+        "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/reminders/reminders.service.ts",
+        "apps/api/src/reminders/me-reminders.controller.ts",
+        "apps/api/src/reminders/dto/reminder.dto.ts",
+        "apps/api/src/reminders/reminders.module.ts",
+        "apps/api/src/i18n/en/reminders.json",
+        "apps/api/src/i18n/zh/reminders.json",
+        "apps/api/test/integration/reminders/reminders-api.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "`IMPLICIT_KEY_LIST` and `NEW_KEY_SCOPES` there are closed lists. Both gain `reminder.read` and `reminder.manage`, the second with the scope `any`."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot holds every key for every role. It gains the rows of both keys."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the lifecycle test of all endpoints lacks the five routes. It gains one good and one refused case for each."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 3,
+        "complexity": "complex",
+        "rung": {
+          "tier": "powerful",
+          "agent": "native"
+        },
+        "confidence": 0.92,
+        "answers": {
+          "difficulty": 2.92,
+          "config_or_rename": 0,
+          "new_subsystem": 1,
+          "security_critical": 1,
+          "novel_algorithm": 0.19,
+          "convention_heavy": 0.35
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 3171,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00006659100000000001,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "c58dd316491e48ae8f27a0a26da3ee8fb9a87edc"
+    },
+    {
+      "id": "US-008",
+      "title": "Notify when a reminder is due",
+      "description": "Workdir: `apps/api`\n\nDepends on US-007.\n\nAdd the ticker, the event, the subscriber and the notification category. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**Reminders and their dates**\n\nNew module `RemindersModule` in `apps/api/src/reminders/`. One migration, `20270301130000_reminders`, adds the table `Reminder`: `id` (cuid), `userId` (relation to `User`, cascade), `projectId String?` (relation to `Project`, set to null on delete), `text String`, `date String` (`YYYY-MM-DD`), `time String` (`HH:MM`), `timezone String`, `repeat String` (`none`, `monthly` or `quarterly`), `nextAt DateTime?`, `dueAt DateTime?`, `doneAt DateTime?`, `createdAt`, `updatedAt`. Indexes: `[nextAt]` and `[userId, doneAt]`.\n\nNew `reminder-dates.ts`, pure:\n\n```ts\nexport interface ReminderSchedule { date: string; time: string; timezone: string; repeat: ReminderRepeat }\n/** The first occurrence strictly after `after`, or null when there is none. */\nexport function nextOccurrence(schedule: ReminderSchedule, after: Date): Date | null;\n```\n\nThe occurrences are the date itself and, for `monthly` and `quarterly`, the same day 1, 2, 3 or 3, 6, 9 months later and so on, always counted from `date`. A month that is too short uses its last day, so the 31st of January is followed by the 28th or 29th of February and then the 31st of March. Each is at `time` in `timezone`, turned into an instant with `nextFireAfter` and a cron of that day and month (`<minute> <hour> <day> <month> *`), asked from 48 hours before that date. When a change of the clocks skips the local time, that call can answer a day of a later year. So the local date of the answer is compared with the wanted one, and when they differ the occurrence is the first minute of the wanted date from that hour on (`* <hour>-23 <day> <month> *`, asked in the same way). A local time that occurs twice counts once, the first time.\n\n`IReminderRepository` behind `REMINDER_REPOSITORY`, implemented by `PrismaReminderRepository`, which is the same exception as the repository of the heartbeats. Its writes that depend on a date take the value that was read and answer whether the row still had it: `markDue(id, expectedNextAt, dueAt, nextAt)` and `acknowledge(id, expectedDueAt, doneAt)`. The domain file also has `reminderSourceId(id, dueAt)`, `<id>:<dueAt as ISO text>`. An open reminder has no `doneAt`; a due one also has a `dueAt`. It pages the reminders of one user: open ones with the due ones first, then the earliest `nextAt`, then by id; done ones with the newest `doneAt` first, then by id. A user has at most `REMINDERS_MAX_OPEN = 200` open ones.\n\n**When a reminder is due**\n\nNew `ReminderTicker` with `@SystemWriter('system.reminder.due')`, every 60 seconds while `sweepEnabled` is true, wired like `OperatorTicker`, with a `poll()` that answers at once while an earlier one runs. `run(now)` takes at most 100 reminders whose `nextAt` is not after `now`, the oldest first. For each, in a transaction of its own:\n\n1. It sets `dueAt` to the `nextAt` it read and `nextAt` to `nextOccurrence` after `now`, only while `nextAt` is still the value it read. When it is not, the steps below are skipped.\n2. When the reminder was due already, it resolves the notification of the earlier date with `NotificationWriter.resolve(sourceType, sourceIds, now)`.\n3. It records the outbox event `reminder_due` with `{ reminderId, dueAt }`, and one audit entry with the key `system.reminder.due`, the resource type `reminder`, the id and the summary `due`.\n\nSo after a time in which koda was down a repeated reminder is due once, not once for each missed date.\n\n`ReminderDueSubscriber` with `@SystemWriter('system.reminder.notify')`, built like `FleetHealthAlertSubscriber`, which leaves the action context to the outbox, turns the event into one notification for the owner through `NotificationWriter`: the new category `REMINDERS`, the kind `reminder_due`, the text of the reminder as title, cut with `truncate` to `TITLE_MAX`, no project, the link `/reminders`, the source type `reminder` and the source id of `reminderSourceId`. It sends nothing when the reminder is gone or its `dueAt` is no longer that of the event, and after delivering it reads `dueAt` once more under a share lock, in a transaction, and resolves the notification when that changed or the reminder is gone.\n\n`NOTIFICATION_CATEGORIES` gains `REMINDERS` at its end, on by default for e-mail and for Telegram.\n\n**Failure Handling**\n\n- When storing a ping fails the route answers 500, so that `curl` fails and tries again (US-002).\n- When the heartbeats cannot be read, the overview fails like for any other read, and the operator's run saves `failed` for every check that is on (US-004).\n- When the heartbeats cannot be read, the health detector changes nothing in that run (US-005).\n- When one reminder fails to become due, its transaction is rolled back, the error is logged without its text, and the others go on (US-008).\n- When the reminders cannot be read, the digest is not sent and is tried again, as for its other reads (US-009).\n- When a write fails in the browser, a toast shows `extractApiError` of the error and the form keeps what was typed (US-010, US-011).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`fleet-keys.ts`**. Target: also `generateHeartbeatToken` (US-002).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.heartbeat-ping` (US-002).\n- **`KEYLESS_SYSTEM_ACTOR_IDS`** in `action-context.ts`. Target: also `heartbeat` (US-002).\n- **`PUBLIC_KEYS`** and **`IMPLICIT_KEYS`** in `permissions/catalog.ts`. Target: `heartbeat.ping.ingest` is public (US-002); `reminder.read` and `reminder.manage` are implicit (US-007).\n- **`NEW_KEY_SCOPES`**. Target: also `heartbeat.ping.ingest` with `any` (US-002); the five `fleet.heartbeat.` keys with `global` (US-003); `reminder.read` and `reminder.manage` with `any` (US-007); `system.reminder.due` and `system.reminder.notify` with `any` (US-008).\n- **`FleetModule`** imports `HeartbeatsModule` (US-002). **`DashboardModule`** imports it (US-004), and so does **`NotificationsModule`** (US-005). **`app.module.ts`** imports `RemindersModule` (US-007).\n- **`FleetDashboardService`**. Baseline: seven constructor parameters. Target: `HeartbeatReader` as the eighth (US-004).\n- **`AttentionInput`**. Target: also `heartbeats: readonly HeartbeatRecord[]`, empty for a project (US-004).\n- **`FleetHealthDetector`**. Baseline: six constructor parameters. Target: `HeartbeatReader` as the seventh (US-005).\n- **`planHealthChanges`**. Target: its input also has `heartbeats: readonly { id: string; name: string; state: HeartbeatState }[]` (US-005).\n- **`HealthOpenRequest`** and **`FleetHealthAlertPayload`**. Target: both also have `heartbeat` (US-005).\n- **`NotificationWriter`**. Target: also `resolve` (US-007).\n- **`NotificationSourceType`**. Target: also `reminder` (US-007).\n\nUsed as they are: `hashSecret`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `runAsSystem`, `FanOutPublisher`, `OutboxService`, `canonicalTimezone`, `nextFireAfter`, `ProjectAccessService`, `KodaPageQuery`, `toPageResult`, `truncate`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `pendingApproval`.\n\nFiles to read:\n- `apps/api/src/fleet/operator/operator.ticker.ts` — a ticker as a system writer\n- `apps/api/src/notifications/fleet/fleet-health-alert.subscriber.ts` — a subscriber that reconciles after delivery\n- `apps/api/src/notifications/notification.types.ts` — categories and defaults\n- `apps/api/src/reminders/reminders.service.ts` — created by US-007\n\nFiles to create:\n- `apps/api/src/reminders/reminder.ticker.ts` — the ticker\n- `apps/api/src/reminders/reminder.ticker.spec.ts` — its tests\n- `apps/api/src/reminders/reminder-due.subscriber.ts` — the notification\n- `apps/api/test/integration/reminders/reminder-due.integration.spec.ts` — a date that becomes a notification",
+      "acceptanceCriteria": [
+        "[integration] After `POST /me/reminders`, a `ReminderTicker.run` at its `nextAt` and the delivery of the outbox, `GET /me/notifications` answers one notification with the category `REMINDERS`, the kind `reminder_due`, the reminder's text as title and the link `/reminders`.",
+        "[integration] `run` one second before `nextAt` makes nothing due.",
+        "[integration] `run` for a `monthly` reminder three months after its `nextAt` makes it due once and sets `nextAt` after that `now`.",
+        "[integration] A second `run` at the same `now` creates no second event.",
+        "[integration] When a repeated reminder becomes due again before it was acknowledged, the notification of the earlier date is resolved.",
+        "[unit] When the transaction of one reminder rejects, `run` goes on with the next one.",
+        "[unit] The error that is logged then does not hold the text of the reminder.",
+        "[unit] The subscriber delivers nothing when the reminder is gone.",
+        "[unit] The subscriber delivers nothing when `dueAt` differs from that of the event.",
+        "[unit] The subscriber resolves the notification when `dueAt` changed or the reminder was deleted while it was delivering.",
+        "[unit] `poll` answers at once while an earlier `poll` runs.",
+        "[unit] The ticker starts no timer when `sweepEnabled` is false.",
+        "[unit] `REMINDERS` is on by default for e-mail and for Telegram.",
+        "[unit] A text of 500 characters gives a title of at most `TITLE_MAX` characters."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/operator/operator.ticker.ts",
+        "apps/api/src/notifications/fleet/fleet-health-alert.subscriber.ts",
+        "apps/api/src/notifications/notification.types.ts",
+        "apps/api/src/reminders/reminders.service.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/reminders/reminder.ticker.ts",
+        "apps/api/src/reminders/reminder.ticker.spec.ts",
+        "apps/api/src/reminders/reminder-due.subscriber.ts",
+        "apps/api/test/integration/reminders/reminder-due.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "`NEW_KEY_SCOPES` there is a closed list. It gains `system.reminder.due` and `system.reminder.notify` with the scope `any`."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot holds every key for every role. It gains the rows of both keys."
+        },
+        {
+          "path": "apps/api/src/permissions/system-writer.decorator.spec.ts",
+          "reason": "its list of system writers is closed, with a pinned number. It gains the ticker and the subscriber, and the number goes up by two."
+        },
+        {
+          "path": "apps/api/src/notifications/notification.types.spec.ts",
+          "reason": "it pins the categories and their defaults. `REMINDERS` joins them, on for e-mail and Telegram."
+        },
+        {
+          "path": "apps/api/src/notifications/notification-preferences.service.spec.ts",
+          "reason": "it compares whole preference views of five categories. They also hold `REMINDERS`."
+        },
+        {
+          "path": "apps/api/test/integration/notifications/notifications-api.integration.spec.ts",
+          "reason": "it compares whole preference views of five categories. They also hold `REMINDERS`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.72,
+        "answers": {
+          "difficulty": 2.72,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.92,
+          "novel_algorithm": 0.22,
+          "convention_heavy": 0.37
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 3005,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000063105,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "b209d45b1a51e8f97c0e0f1577dc770da99d9565"
+    },
+    {
+      "id": "US-009",
+      "title": "Put due reminders in the digest",
+      "description": "Workdir: `apps/api`\n\nDepends on US-006.\n\nAdd the read and the section.\n\nDesign rules:\n\n**Reminders and their dates**\n\nNew module `RemindersModule` in `apps/api/src/reminders/`. One migration, `20270301130000_reminders`, adds the table `Reminder`: `id` (cuid), `userId` (relation to `User`, cascade), `projectId String?` (relation to `Project`, set to null on delete), `text String`, `date String` (`YYYY-MM-DD`), `time String` (`HH:MM`), `timezone String`, `repeat String` (`none`, `monthly` or `quarterly`), `nextAt DateTime?`, `dueAt DateTime?`, `doneAt DateTime?`, `createdAt`, `updatedAt`. Indexes: `[nextAt]` and `[userId, doneAt]`.\n\nNew `reminder-dates.ts`, pure:\n\n```ts\nexport interface ReminderSchedule { date: string; time: string; timezone: string; repeat: ReminderRepeat }\n/** The first occurrence strictly after `after`, or null when there is none. */\nexport function nextOccurrence(schedule: ReminderSchedule, after: Date): Date | null;\n```\n\nThe occurrences are the date itself and, for `monthly` and `quarterly`, the same day 1, 2, 3 or 3, 6, 9 months later and so on, always counted from `date`. A month that is too short uses its last day, so the 31st of January is followed by the 28th or 29th of February and then the 31st of March. Each is at `time` in `timezone`, turned into an instant with `nextFireAfter` and a cron of that day and month (`<minute> <hour> <day> <month> *`), asked from 48 hours before that date. When a change of the clocks skips the local time, that call can answer a day of a later year. So the local date of the answer is compared with the wanted one, and when they differ the occurrence is the first minute of the wanted date from that hour on (`* <hour>-23 <day> <month> *`, asked in the same way). A local time that occurs twice counts once, the first time.\n\n`IReminderRepository` behind `REMINDER_REPOSITORY`, implemented by `PrismaReminderRepository`, which is the same exception as the repository of the heartbeats. Its writes that depend on a date take the value that was read and answer whether the row still had it: `markDue(id, expectedNextAt, dueAt, nextAt)` and `acknowledge(id, expectedDueAt, doneAt)`. The domain file also has `reminderSourceId(id, dueAt)`, `<id>:<dueAt as ISO text>`. An open reminder has no `doneAt`; a due one also has a `dueAt`. It pages the reminders of one user: open ones with the due ones first, then the earliest `nextAt`, then by id; done ones with the newest `doneAt` first, then by id. A user has at most `REMINDERS_MAX_OPEN = 200` open ones.\n\n**The digest**\n\nAfter Operator, the digest gains the section `Reminders due`: one line `- <text>` for each reminder of the user that is due, the oldest `dueAt` first, at most five, then `- and <n> more`. Line breaks in a text become spaces, and a text longer than 120 characters is cut with `…`, through `truncate`. Without a due reminder the section is left out. With minimal text the digest stays as it is. The read is a new method of `ITelegramDigestRepository`, `dueReminders(userId, limit): Promise<{ texts: string[]; total: number }>`.\n\n**Failure Handling**\n\n- When storing a ping fails the route answers 500, so that `curl` fails and tries again (US-002).\n- When the heartbeats cannot be read, the overview fails like for any other read, and the operator's run saves `failed` for every check that is on (US-004).\n- When the heartbeats cannot be read, the health detector changes nothing in that run (US-005).\n- When one reminder fails to become due, its transaction is rolled back, the error is logged without its text, and the others go on (US-008).\n- When the reminders cannot be read, the digest is not sent and is tried again, as for its other reads (US-009).\n- When a write fails in the browser, a toast shows `extractApiError` of the error and the form keeps what was typed (US-010, US-011).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`fleet-keys.ts`**. Target: also `generateHeartbeatToken` (US-002).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.heartbeat-ping` (US-002).\n- **`KEYLESS_SYSTEM_ACTOR_IDS`** in `action-context.ts`. Target: also `heartbeat` (US-002).\n- **`PUBLIC_KEYS`** and **`IMPLICIT_KEYS`** in `permissions/catalog.ts`. Target: `heartbeat.ping.ingest` is public (US-002); `reminder.read` and `reminder.manage` are implicit (US-007).\n- **`NEW_KEY_SCOPES`**. Target: also `heartbeat.ping.ingest` with `any` (US-002); the five `fleet.heartbeat.` keys with `global` (US-003); `reminder.read` and `reminder.manage` with `any` (US-007); `system.reminder.due` and `system.reminder.notify` with `any` (US-008).\n- **`FleetModule`** imports `HeartbeatsModule` (US-002). **`DashboardModule`** imports it (US-004), and so does **`NotificationsModule`** (US-005). **`app.module.ts`** imports `RemindersModule` (US-007).\n- **`FleetDashboardService`**. Baseline: seven constructor parameters. Target: `HeartbeatReader` as the eighth (US-004).\n- **`AttentionInput`**. Target: also `heartbeats: readonly HeartbeatRecord[]`, empty for a project (US-004).\n- **`FleetHealthDetector`**. Baseline: six constructor parameters. Target: `HeartbeatReader` as the seventh (US-005).\n- **`planHealthChanges`**. Target: its input also has `heartbeats: readonly { id: string; name: string; state: HeartbeatState }[]` (US-005).\n- **`HealthOpenRequest`** and **`FleetHealthAlertPayload`**. Target: both also have `heartbeat` (US-005).\n- **`NotificationWriter`**. Target: also `resolve` (US-007).\n- **`NotificationSourceType`**. Target: also `reminder` (US-007).\n\nUsed as they are: `hashSecret`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `runAsSystem`, `FanOutPublisher`, `OutboxService`, `canonicalTimezone`, `nextFireAfter`, `ProjectAccessService`, `KodaPageQuery`, `toPageResult`, `truncate`, `useVisiblePolling`, `useConfirm`, `browserTimeZone`, `timeZoneChoices`, `pendingApproval`.\n\nFiles to read:\n- `apps/api/src/telegram/telegram-digest.builder.ts` — the sections\n- `apps/api/src/telegram/prisma-telegram-digest.repository.ts` — the reads",
+      "acceptanceCriteria": [
+        "[integration] A digest for a user with one due reminder has the section `Reminders due` with the line `- <text>`.",
+        "[integration] That digest holds no due reminder of another user.",
+        "[unit] A digest with seven due reminders has five lines and then `- and 2 more`.",
+        "[unit] A digest without a due reminder has no section `Reminders due`.",
+        "[unit] A text with a line break is one line of the digest.",
+        "[unit] A text of 300 characters is cut to 120 characters that end with `…`.",
+        "[unit] A digest with minimal text does not call `dueReminders`.",
+        "[unit] When `dueReminders` rejects, `build` rejects."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 8 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/telegram/telegram-digest.builder.ts",
+        "apps/api/src/telegram/prisma-telegram-digest.repository.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/telegram/telegram-digest.builder.spec.ts",
+          "reason": "its double of the digest repository lacks `dueReminders`. It gains one that answers no text and the total 0."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.61,
+        "answers": {
+          "difficulty": 2.6,
+          "config_or_rename": 0,
+          "new_subsystem": 1,
+          "security_critical": 0.85,
+          "novel_algorithm": 0.3,
+          "convention_heavy": 0.21
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2503,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000052563000000000005,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "54c12d4432bbe0b96a524891a56fd8e67284d9b4"
+    },
+    {
+      "id": "US-010",
+      "title": "Show and manage heartbeats on the Operator page",
+      "description": "Workdir: `apps/web`\n\nDepends on US-003, US-004.\n\nAdd the section, the form, the token dialog, the calls and the words of the new kind in both languages.\n\nDesign rules:\n\n**Managing heartbeats**\n\n`HeartbeatsController`, `fleet/heartbeats`, with new global permission keys. The writes go through the approval gate as the enrollment routes do, with `HeartbeatRouteCommands`; the two that answer a token can be redeemed.\n\n| Route | Key | Answers |\n|---|---|---|\n| `GET /fleet/heartbeats` | `fleet.heartbeat.read` | `{ generatedAt, heartbeats: HeartbeatDto[] }`, by name |\n| `POST /fleet/heartbeats` | `fleet.heartbeat.create` | 201, `{ heartbeat, token }` |\n| `PATCH /fleet/heartbeats/:id` | `fleet.heartbeat.update` | the `HeartbeatDto` |\n| `POST /fleet/heartbeats/:id/token` | `fleet.heartbeat.token.rotate` | 201, `{ heartbeat, token }` |\n| `DELETE /fleet/heartbeats/:id` | `fleet.heartbeat.delete` | 204 |\n\n- `HeartbeatDto`: `id`, `name`, `intervalSec`, `graceSec`, `state`, `dueAt`, `lastPingAt`, `lastPingOk`, `createdAt`. It never holds the token or its hash.\n- `name` has 1 to 80 characters after trimming. `intervalSec` is 300 to 31622400 (366 days), `graceSec` 60 to 604800 (7 days).\n- Creating sets `expectedFrom` to now. So does a change of `intervalSec` or `graceSec`, so that a shorter interval is not late at once. A field changes only when its value differs from the stored one: a `PATCH` with a new name and the same interval and grace period leaves `expectedFrom` as it was.\n- A new token replaces the old one at once.\n- The refusals 401, 404 and 409 have their words in `fleet.json` of both API languages, under `heartbeat`.\n- Each write records one audit entry with its key, the resource type `heartbeat`, the id, and the summary `created`, `fields: <names>`, `token rotated` or `deleted`. No entry holds a token.\n\n**The check**\n\n`ATTENTION_KINDS` gains `heartbeat_late` at its end, and with it the operator gains a seventh check, because `OPERATOR_CHECK_IDS` is that list. `SUBJECT_TYPES` gains `heartbeat`, and `AttentionItem` and `AttentionItemDto` gain `heartbeat?: 'late' | 'failed'` and `lastPingAt?: string | null`.\n\nNew `attention-heartbeats.ts` with `heartbeatItems(heartbeats, now): AttentionItem[]`: one item for each heartbeat whose state is `late` or `failed`, with the key `heartbeat_late:<id>`, the severity `error`, the subject type `heartbeat`, the heartbeat's id as subject id, its name as subject name, `projectSlug` null, its `lastPingAt`, and `since` from `heartbeatStatus`. The key stays the same when a failed heartbeat becomes late, so it stays one finding.\n\n`FleetDashboardService` reads the heartbeats through `HeartbeatReader` for the global scope only, and `buildAttention` adds their items there. So the fleet overview shows them as well, a project's overview does not, and `heartbeat_late` is never partial, because at most `HEARTBEATS_MAX` exist. The digest calls the check `Heartbeats`.\n\n**Heartbeats on the Operator page**\n\nThe mock is `.nax/features/operator-heartbeats-reminders/mocks/screens.html`. Where the mock and this text differ, this text decides.\n\n`/admin/operator` gains a third section, Heartbeats, for whoever holds `fleet.heartbeat.read`. A row shows the name, the state in words (`waiting`, `ok`, `failed` or `late`, each with its own words in both locales), when the last ping came and whether it failed, the interval and the grace period, and *Edit*, *New token* and *Delete*, each only with its own key. The section is the component `HeartbeatList`, which holds `useHeartbeats` with a poll of its own, so nothing is read without the key. It reads when it opens, every 15 seconds while the tab is visible, and after a write. Ages run from `generatedAt`, never from the browser's clock.\n\n*Add heartbeat* opens a form with the name, the interval as a number and a unit (minutes, hours or days), and the grace period in the same way. After creating, and after *New token*, a dialog shows the token once, inside the line to add to a script:\n\n```text\nyour-command; curl -fsS -m 10 --retry 5 --retry-connrefused -X POST -H 'X-Heartbeat-Token: <token>' \"<origin>/api/heartbeats/ping?exit=$?\"\n```\n\n`<origin>` is the address of the page. The dialog says that the token is not shown again, that in a script with `set -e` the line belongs where that script is started, such as in the crontab, because a failing command would end the script before the call, and has a button to copy the line. Making a new token and deleting ask first through `useConfirm`. A write that answers a pending approval is shown as on the check switch.\n\nThe web's own `ATTENTION_KINDS` and `AttentionItem` in `lib/fleet-dashboard-types.ts` gain the kind and its fields, and the check gets its name and sentence. `attentionMessage` words the new kind for the Operator page and the fleet overview: late since, or a failure reported. `attentionLink` leads to `/admin/operator` in the global scope.\n\n**Failure Handling**\n\n- When storing a ping fails the route answers 500, so that `curl` fails and tries again (US-002).\n- When the heartbeats cannot be read, the overview fails like for any other read, and the operator's run saves `failed` for every check that is on (US-004).\n- When the heartbeats cannot be read, the health detector changes nothing in that run (US-005).\n- When one reminder fails to become due, its transaction is rolled back, the error is logged without its text, and the others go on (US-008).\n- When the reminders cannot be read, the digest is not sent and is tried again, as for its other reads (US-009).\n- When a write fails in the browser, a toast shows `extractApiError` of the error and the form keeps what was typed (US-010, US-011).\n\nFiles to read:\n- `apps/web/pages/admin/operator.vue` — the page\n- `apps/web/composables/useFleetOperator.ts` — polling and dropped answers\n- `apps/web/lib/fleet-dashboard.ts` — the words and links of a kind\n- `apps/web/lib/fleet-dashboard-types.ts` — the kinds and the item of the web\n- `.nax/features/operator-heartbeats-reminders/mocks/screens.html` — the mock\n\nFiles to create:\n- `apps/web/components/fleet/operator/HeartbeatList.vue` — the section\n- `apps/web/components/fleet/operator/HeartbeatForm.vue` — the form\n- `apps/web/components/fleet/operator/HeartbeatTokenDialog.vue` — the token, once\n- `apps/web/composables/useHeartbeats.ts` — the calls\n- `apps/web/lib/heartbeat-types.ts` — the wire types and the line to add\n- `apps/web/tests/pages/admin-operator-heartbeats.spec.ts` — the section on the page\n- `apps/web/tests/lib/heartbeat-types.spec.ts` — the line to add",
+      "acceptanceCriteria": [
+        "[unit] The Operator page shows a heartbeat's name, its state in words and the age of its last ping, counted from `generatedAt`.",
+        "[unit] Without `fleet.heartbeat.read` the page shows no Heartbeats section and does not call `/fleet/heartbeats`.",
+        "[unit] Submitting the form with 1 day and 2 hours posts `intervalSec` 86400 and `graceSec` 7200.",
+        "[unit] The form shows an error and posts nothing for an interval of 4 minutes.",
+        "[unit] After creating, a dialog shows the line that `heartbeatLine(origin, token)` answers.",
+        "[unit] `heartbeatLine('https://koda.example.com', 'kh_x')` ends with `\"https://koda.example.com/api/heartbeats/ping?exit=$?\"` and sends the token in the header `X-Heartbeat-Token`.",
+        "[unit] After closing the dialog the token is in no text of the page.",
+        "[unit] *New token* posts only after the confirmation.",
+        "[unit] *Delete* sends `DELETE` only after the confirmation.",
+        "[unit] Without `fleet.heartbeat.update` the row has no *Edit*.",
+        "[unit] A pending approval shows the toast of `fleet.operator.checks.pending` and opens no dialog.",
+        "[unit] A write that fails shows a toast and keeps the values of the form.",
+        "[unit] `attentionMessage` for `heartbeat: 'failed'` and for `heartbeat: 'late'` answers two different keys that both locales hold.",
+        "[unit] `attentionLink` for a heartbeat answers `/admin/operator` in the global scope.",
+        "[unit] Both locales have `fleet.operator.checks.heartbeat_late.name` and `.description`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003",
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/web/pages/admin/operator.vue",
+        "apps/web/composables/useFleetOperator.ts",
+        "apps/web/lib/fleet-dashboard.ts",
+        "apps/web/lib/fleet-dashboard-types.ts",
+        ".nax/features/operator-heartbeats-reminders/mocks/screens.html"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/operator/HeartbeatList.vue",
+        "apps/web/components/fleet/operator/HeartbeatForm.vue",
+        "apps/web/components/fleet/operator/HeartbeatTokenDialog.vue",
+        "apps/web/composables/useHeartbeats.ts",
+        "apps/web/lib/heartbeat-types.ts",
+        "apps/web/tests/pages/admin-operator-heartbeats.spec.ts",
+        "apps/web/tests/lib/heartbeat-types.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/helpers/mount-sfc.ts",
+          "reason": "its table of fleet components is closed. It gains the three heartbeat components."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.77,
+        "answers": {
+          "difficulty": 2.77,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 1,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.65
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2503,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000052563000000000005,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "ff61521618774e0782b10bffb84478b18a01f93c"
+    },
+    {
+      "id": "US-011",
+      "title": "Show and manage reminders",
+      "description": "Workdir: `apps/web`\n\nDepends on US-005, US-008.\n\nAdd the page, the form, the calls, the sidebar link, the category and the words of the two heartbeat notifications in both languages.\n\nDesign rules:\n\n**A user's own reminders**\n\n`MeRemindersController`, `me/reminders`, for users only, as `me/telegram` is: the implicit keys `reminder.read` and `reminder.manage`, and 403 for an agent. A reminder of another user answers 404, like one that does not exist.\n\n| Route | Answers |\n|---|---|\n| `GET /me/reminders` with `state` (`open`, the default, or `done`) | a page of `ReminderDto` |\n| `POST /me/reminders` | 201, the `ReminderDto` |\n| `PATCH /me/reminders/:id` | the `ReminderDto` |\n| `POST /me/reminders/:id/acknowledge` | 200, the `ReminderDto` |\n| `DELETE /me/reminders/:id` | 204 |\n\n- `ReminderDto`: `id`, `text`, `date`, `time`, `timezone`, `repeat`, `project` (`{ id, slug }` or null), `nextAt`, `dueAt`, `doneAt`. `project` is null when the project is deleted or the user can no longer read it.\n- A new reminder has `text` (1 to 500 characters after trimming), `date`, `time` (`09:00` when absent), `timezone`, `repeat` (`none` when absent) and an optional `projectId`, which must be a project the user can read.\n- `nextAt` is `nextOccurrence` after now. A schedule without one, such as a past date without a repeat, is refused with 400, also in a `PATCH`.\n- Open ones: due first, then the earliest `nextAt`, then by id. Done ones: the newest `doneAt` first, then by id.\n- `PATCH` changes only the fields whose value differs from the stored one. `projectId: null` takes the project away, an absent one keeps it, and a project that stays the same is not checked again. A change of `date`, `time`, `timezone` or `repeat` works out `nextAt` again and clears `dueAt` and `doneAt`, so a done reminder opens again. A new text or project changes neither, also when the body carries the unchanged schedule.\n- Acknowledging clears `dueAt`. A reminder without a next occurrence also gets its `doneAt`; a repeated one stays open. One that is not due answers 409, and so does one that became due for a later date while it was being acknowledged.\n- Acknowledging, deleting and changing the schedule of a due reminder resolve its notification. `PATCH` and `DELETE` lock the row first (`SELECT … FOR UPDATE`) and take `dueAt` from it, in the transaction that writes, so that a run of the ticker cannot come between. The notification has the source type `reminder` and the id of `reminderSourceId`, through the new `NotificationWriter.resolve(sourceType, sourceIds, now)`.\n- Each write records one audit entry with the key `reminder.manage`, the resource type `reminder`, the id and the summary `created`, `fields: <names>`, `acknowledged` or `deleted`. The text of a reminder is in no audit entry and no log line.\n\n**The reminders page**\n\n`/reminders`, for every signed-in user, linked in the sidebar below the inbox. It shows open or done reminders, with *Add reminder*, and for each its text, date and time in its own time zone, the repeat, the project, and *Edit* and *Delete*. *No project* in the form sends `projectId: null` when the reminder had one. A due one is marked and has *Done*. Deleting asks first. The form has the fields of the route, starts with the browser's time zone and 09:00, and offers the projects the user can read. The list is read again after each write, and every 60 seconds while the tab is visible.\n\nThe notification settings show the category `REMINDERS` with its three boxes, and the inbox words the kinds `heartbeat_late` and `heartbeat_failed`. It shows the title of `reminder_due`, as for each kind without words of its own.\n\n**Failure Handling**\n\n- When storing a ping fails the route answers 500, so that `curl` fails and tries again (US-002).\n- When the heartbeats cannot be read, the overview fails like for any other read, and the operator's run saves `failed` for every check that is on (US-004).\n- When the heartbeats cannot be read, the health detector changes nothing in that run (US-005).\n- When one reminder fails to become due, its transaction is rolled back, the error is logged without its text, and the others go on (US-008).\n- When the reminders cannot be read, the digest is not sent and is tried again, as for its other reads (US-009).\n- When a write fails in the browser, a toast shows `extractApiError` of the error and the form keeps what was typed (US-010, US-011).\n\nFiles to read:\n- `apps/web/pages/settings/notifications.vue` — the categories\n- `apps/web/layouts/default.vue` — the sidebar and the breadcrumbs\n- `apps/web/lib/notification-types.ts` — the categories of the web\n- `.nax/features/operator-heartbeats-reminders/mocks/screens.html` — the mock\n\nFiles to create:\n- `apps/web/pages/reminders.vue` — the page\n- `apps/web/components/reminders/ReminderForm.vue` — the form\n- `apps/web/composables/useReminders.ts` — the calls\n- `apps/web/lib/reminder-types.ts` — the wire types\n- `apps/web/tests/pages/reminders.spec.ts` — the page's tests",
+      "acceptanceCriteria": [
+        "[unit] `/reminders` shows an open reminder with its text, its date and time in its own time zone and its repeat.",
+        "[unit] A due reminder has *Done*, which posts to `/me/reminders/<id>/acknowledge` and reads the list again.",
+        "[unit] A reminder that is not due has no *Done*.",
+        "[unit] The form of a new reminder starts with the browser's time zone and `09:00`.",
+        "[unit] Submitting the form posts `text`, `date`, `time`, `timezone` and `repeat`.",
+        "[unit] The form shows an error and posts nothing for an empty text.",
+        "[unit] *Delete* sends `DELETE` only after the confirmation.",
+        "[unit] A write that fails shows a toast and keeps the values of the form.",
+        "[unit] Choosing done reads `/me/reminders` with `state` `done`.",
+        "[unit] The sidebar has a link to `/reminders` for a user without any global permission.",
+        "[unit] The notification settings show the category `REMINDERS` with its label in both locales.",
+        "[unit] The inbox shows a `reminder_due` notification with its title.",
+        "[unit] The inbox words `heartbeat_late` and `heartbeat_failed` with the name of the heartbeat in both locales."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-005",
+        "US-008"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/web/pages/settings/notifications.vue",
+        "apps/web/layouts/default.vue",
+        "apps/web/lib/notification-types.ts",
+        ".nax/features/operator-heartbeats-reminders/mocks/screens.html"
+      ],
+      "expectedFiles": [
+        "apps/web/pages/reminders.vue",
+        "apps/web/components/reminders/ReminderForm.vue",
+        "apps/web/composables/useReminders.ts",
+        "apps/web/lib/reminder-types.ts",
+        "apps/web/tests/pages/reminders.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/lib/notifications.spec.ts",
+          "reason": "it compares `NOTIFICATION_CATEGORIES` with exactly five values. `REMINDERS` is the sixth and last."
+        },
+        {
+          "path": "apps/web/tests/composables/useNotificationPreferences.spec.ts",
+          "reason": "where its views list all five categories, they also hold `REMINDERS`."
+        },
+        {
+          "path": "apps/web/tests/pages/notification-settings-page.spec.ts",
+          "reason": "where its views list all five categories, they also hold `REMINDERS`, and a count of rows goes up by one."
+        },
+        {
+          "path": "apps/web/tests/pages/notification-settings-telegram.spec.ts",
+          "reason": "where its views list all five categories, they also hold `REMINDERS`."
+        },
+        {
+          "path": "apps/web/tests/i18n/notifications-locale-parity.spec.ts",
+          "reason": "its list of categories is closed. `REMINDERS` joins it."
+        },
+        {
+          "path": "apps/web/tests/i18n/notifications-fleet-kinds-locale-parity.spec.ts",
+          "reason": "its map of kinds and parameters is closed. `heartbeat_late` and `heartbeat_failed` join it, each with `name`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.53,
+        "answers": {
+          "difficulty": 2.47,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.65
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1980,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000041580000000000005,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "c2eb59a5a12f3af7b78fc9d2f19ab3d7b0405ca0"
+    },
+    {
+      "id": "US-012",
+      "title": "Word the check in the CLI",
+      "description": "Workdir: `apps/cli`\n\nDepends on US-004.\n\n`koda fleet status` words the new kind; today an unknown kind has an empty text. `describeAttention` gains a second parameter `now`, the current time when it is absent, which `printStatus` passes on, and words the age with `ago` of `fleet-shared.ts`. Run `bun run generate:cli` at the repository root before the work, so that the types know the new fields.\n\nDesign rules:\n\n**The check**\n\n`ATTENTION_KINDS` gains `heartbeat_late` at its end, and with it the operator gains a seventh check, because `OPERATOR_CHECK_IDS` is that list. `SUBJECT_TYPES` gains `heartbeat`, and `AttentionItem` and `AttentionItemDto` gain `heartbeat?: 'late' | 'failed'` and `lastPingAt?: string | null`.\n\nNew `attention-heartbeats.ts` with `heartbeatItems(heartbeats, now): AttentionItem[]`: one item for each heartbeat whose state is `late` or `failed`, with the key `heartbeat_late:<id>`, the severity `error`, the subject type `heartbeat`, the heartbeat's id as subject id, its name as subject name, `projectSlug` null, its `lastPingAt`, and `since` from `heartbeatStatus`. The key stays the same when a failed heartbeat becomes late, so it stays one finding.\n\n`FleetDashboardService` reads the heartbeats through `HeartbeatReader` for the global scope only, and `buildAttention` adds their items there. So the fleet overview shows them as well, a project's overview does not, and `heartbeat_late` is never partial, because at most `HEARTBEATS_MAX` exist. The digest calls the check `Heartbeats`.\n\nFiles to read:\n- `apps/cli/src/commands/fleet-status.ts` — the words of a kind",
+      "acceptanceCriteria": [
+        "[unit] `describeAttention` for a late heartbeat whose last ping was 31 hours before `now` answers `Heartbeat is late, last ping 1d ago`.",
+        "[unit] `describeAttention` for a late heartbeat without a ping answers `Heartbeat is late, never pinged`.",
+        "[unit] `describeAttention` for a failed heartbeat answers `Heartbeat reported a failure`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 3 criteria -> simple (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/cli/src/commands/fleet-status.ts"
+      ],
+      "workdir": "apps/cli",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.87,
+        "answers": {
+          "difficulty": 2.02,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.43
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1061,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000022281000000000002,
+        "decidedAt": "2026-12-30T15:13:52.061Z"
+      },
+      "storyGitRef": "c61af6eaca5dce74e24bd0925c2e0a8d3ca65101"
+    }
+  ],
+  "outOfScope": [
+    "A route into koda from the internet. A heartbeat comes from a machine that can already reach koda, on its network or VPN.",
+    "Heartbeats that belong to a project, and showing them to project members. They are for global admins.",
+    "A cron expression as the expected time of a heartbeat. It has an interval and a grace period.",
+    "A history of pings. Only the last one is kept; closed findings show when a heartbeat was late.",
+    "A ping at the start of a run, the duration of a run, and output or log text sent with a ping.",
+    "Pausing a heartbeat. Switching off the check hides the findings; deleting the heartbeat stops both.",
+    "Pings that were sent while koda was down. The line to add tries again for a short time only.",
+    "Reminders for another user or for a group, and showing a user's reminders to an admin.",
+    "Weekly, yearly and custom repeats, an end date of a repeat, and snoozing.",
+    "Creating or acknowledging from Telegram.",
+    "Any koda tool for reminders, in a thread or over MCP. A thread already carries 32 tools, the most a runner accepts (`KODA_TOOL_LIMITS.maxTools`), so one more needs a higher limit on every runner first.",
+    "CLI commands for heartbeats and reminders.",
+    "Removing done reminders after a time. Their owner deletes them.",
+    "A switch of the operator's page that also stops the notification of a missed heartbeat.",
+    "US-002 only: limiting calls per token. The limit is per address.",
+    "US-002 only: refusing a ping that is sent twice. A replayed ping only repeats what its token may say.",
+    "US-005 only: a second message when a failed heartbeat becomes late.",
+    "US-008 only: running the ticker in more than one API process. The guarded write keeps a reminder from becoming due twice.",
+    "Editing the guides and the changeset file: a person writes them after the run, no story does."
+  ]
+}

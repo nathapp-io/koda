@@ -52,6 +52,7 @@ model User {
   telegramLinkCode                TelegramLinkCode?
   telegramBlockObligation         TelegramBlockObligation?
   telegramDeliveries              TelegramDelivery[]
+  reminders                       Reminder[]
 }
 
 // account-2fa US-001: one TOTP enrollment per user. `enabledAt` null is a pending setup;
@@ -283,6 +284,7 @@ model Project {
   roleBindings       RoleBinding[]
   mcpServers         ProjectMcpServer[]
   operatorFindings   OperatorFinding[]
+  reminders          Reminder[]
 
   @@index([deletedAt])
 }
@@ -3047,4 +3049,47 @@ model OperatorFinding {
   @@index([checkId, closedAt])
   @@index([closedAt])
   @@index([projectId, closedAt])
+}
+
+/// Heartbeats (US-001): a machine that pings koda on an interval and its grace period. `tokenHash` is
+/// `hashSecret` of the token; the token is never stored. `expectedFrom` starts every due time together
+/// with `lastPingAt`, and a ping sets the last two columns in one statement.
+model Heartbeat {
+  id           String    @id @default(cuid())
+  name         String    @unique
+  tokenHash    String    @unique
+  intervalSec  Int
+  graceSec     Int
+  expectedFrom DateTime
+  lastPingAt   DateTime?
+  lastPingOk   Boolean?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+/// Reminders (US-006): a note a user keeps for a date, once or repeated. `nextAt` is the next time it
+/// is due, `dueAt` the time it became due and has not been acknowledged, `doneAt` the time it was
+/// closed. `date` is `YYYY-MM-DD`, `time` is `HH:MM` in `timezone`, and `repeat` holds `none`,
+/// `monthly` or `quarterly` (a local constant list, not a Prisma enum). A reminder of a deleted user
+/// goes with the user; a reminder of a deleted project stays and loses the project.
+model Reminder {
+  id        String    @id @default(cuid())
+  userId    String
+  projectId String?
+  text      String
+  date      String
+  time      String
+  timezone  String
+  repeat    String
+  nextAt    DateTime?
+  dueAt     DateTime?
+  doneAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([nextAt])
+  @@index([userId, doneAt])
 }

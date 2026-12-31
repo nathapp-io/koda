@@ -124,11 +124,37 @@ describe('payload parsers', () => {
   });
 
   it('accepts a health alert with or without provider', () => {
-    const offline = { alertId: 'a', kind: 'runner_offline', runner: 'wk-mac', provider: null, expiresAt: null };
-    const cred = { alertId: 'b', kind: 'credential_expiring', runner: 'wk-mac', provider: 'openai-codex', expiresAt: '2026-10-11T00:00:00.000Z' };
+    const offline = { alertId: 'a', kind: 'runner_offline', runner: 'wk-mac', provider: null, expiresAt: null, heartbeat: null };
+    const cred = { alertId: 'b', kind: 'credential_expiring', runner: 'wk-mac', provider: 'openai-codex', expiresAt: '2026-10-11T00:00:00.000Z', heartbeat: null };
     expect(parseHealthAlertPayload(offline)).toEqual(offline);
     expect(parseHealthAlertPayload(cred)).toEqual(cred);
     expect(parseHealthAlertPayload({ ...offline, kind: 'disk_full' })).toBeNull();
+  });
+
+  it('AC-10: a stored runner event without a heartbeat field parses with heartbeat null', () => {
+    const stored = { alertId: 'a', kind: 'runner_offline', runner: 'wk-mac', provider: null, expiresAt: null };
+    expect(parseHealthAlertPayload(stored)).toEqual({ ...stored, heartbeat: null });
+  });
+
+  it('AC-11: a heartbeat_missed event without a heartbeat is malformed', () => {
+    const base = { alertId: 'a', kind: 'heartbeat_missed', runner: '', provider: null, expiresAt: null };
+    const beacon = { ...base, heartbeat: { name: 'nightly-backup', state: 'late' } };
+    // Control: the same event with a heartbeat parses, so the refusal is about the missing field.
+    expect(parseHealthAlertPayload(beacon)).toEqual(beacon);
+    expect(parseHealthAlertPayload(base)).toBeNull();
+    expect(parseHealthAlertPayload({ ...base, heartbeat: null })).toBeNull();
+  });
+
+  it('AC-13: a heartbeat_missed event whose runner is empty answers its heartbeat name and state', () => {
+    const beacon = { alertId: 'a', kind: 'heartbeat_missed', runner: '', provider: null, expiresAt: null, heartbeat: { name: 'nightly-backup', state: 'late' } };
+    expect(parseHealthAlertPayload(beacon)).toEqual(beacon);
+  });
+
+  it('refuses a heartbeat that is not a name and a state of late or failed', () => {
+    const base = { alertId: 'a', kind: 'heartbeat_missed', runner: '', provider: null, expiresAt: null };
+    expect(parseHealthAlertPayload({ ...base, heartbeat: { name: 'nightly-backup', state: 'ok' } })).toBeNull();
+    expect(parseHealthAlertPayload({ ...base, heartbeat: { name: '', state: 'late' } })).toBeNull();
+    expect(parseHealthAlertPayload({ ...base, heartbeat: 'late' })).toBeNull();
   });
 });
 

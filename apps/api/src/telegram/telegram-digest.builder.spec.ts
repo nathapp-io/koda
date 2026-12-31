@@ -6,6 +6,7 @@ import {
   TelegramDigestBuilder,
   type DigestJobState,
   type ITelegramDigestRepository,
+  type TelegramDigestDueReminders,
   type TelegramDigestFindingCounts,
   type TelegramDigestJobTotals,
   type TelegramDigestMissionRuns,
@@ -67,6 +68,7 @@ function setup(options: SetupOptions = {}) {
     missionRuns: vi.fn(async (): Promise<TelegramDigestMissionRuns> => ({ missions: [], total: 0 })),
     findingCounts: vi.fn(async (): Promise<TelegramDigestFindingCounts> => ({ open: 0, errors: 0, opened: 0, closed: 0 })),
     openFindings: vi.fn(async (): Promise<TelegramDigestOpenFinding[]> => []),
+    dueReminders: vi.fn(async (_userId: string, _limit: number): Promise<TelegramDigestDueReminders> => ({ texts: [], total: 0 })),
   };
   const home = { snapshot: vi.fn(async (): Promise<HomeView> => options.home ?? view()) };
   const globalKeys = new Set(options.globalKeys ?? []);
@@ -262,6 +264,22 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     ]);
   });
 
+  it('US-004 AC-11: the Operator section names an open heartbeat finding Heartbeats', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.findingCounts.mockResolvedValue({ open: 1, errors: 1, opened: 1, closed: 0 });
+    repo.openFindings.mockResolvedValue([
+      { checkId: 'heartbeat_late', severity: 'error', subjectName: 'nightly-backup' },
+    ]);
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator').split('\n')).toEqual([
+      'Operator',
+      '- Open findings: 1, 1 error. Opened: 1, closed: 0',
+      '- Heartbeats: nightly-backup',
+    ]);
+  });
+
   it('US-009: the Operator section is left out when open, opened and closed are all zero', async () => {
     const { builder } = setup({ globalKeys: ['fleet.operator.read'] });
 
@@ -290,6 +308,78 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     expect(repo.accessibleProjectIds).not.toHaveBeenCalled();
     expect(repo.finishedJobs).toHaveBeenCalledWith('all', START, END);
     expect(repo.missionRuns).toHaveBeenCalledWith('all', START, END, 5);
+  });
+
+  it('AC-3: a digest with seven due reminders has five lines and then "- and 2 more"', async () => {
+    const { builder, repo } = setup();
+    repo.dueReminders.mockResolvedValue({
+      texts: ['one', 'two', 'three', 'four', 'five'],
+      total: 7,
+    });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Reminders due').split('\n')).toEqual([
+      'Reminders due',
+      '- one',
+      '- two',
+      '- three',
+      '- four',
+      '- five',
+      '- and 2 more',
+    ]);
+    expect(repo.dueReminders).toHaveBeenCalledWith('u1', 5);
+  });
+
+  it('AC-4: a digest without a due reminder has no section Reminders due', async () => {
+    const { builder, repo } = setup();
+    repo.dueReminders.mockResolvedValue({ texts: [], total: 0 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(repo.dueReminders).toHaveBeenCalledWith('u1', 5);
+    expect(text).not.toContain('Reminders due');
+  });
+
+  it('AC-5: a text with a line break is one line of the digest', async () => {
+    const { builder, repo } = setup();
+    repo.dueReminders.mockResolvedValue({ texts: ['first line\nsecond line'], total: 1 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Reminders due').split('\n')).toEqual([
+      'Reminders due',
+      '- first line second line',
+    ]);
+  });
+
+  it('AC-6: a text of 300 characters is cut to 120 characters that end with an ellipsis', async () => {
+    const { builder, repo } = setup();
+    repo.dueReminders.mockResolvedValue({ texts: ['a'.repeat(300)], total: 1 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    const line = section(text, 'Reminders due').split('\n')[1];
+    expect(line).toBe(`- ${'a'.repeat(119)}…`);
+    expect(line.slice(2)).toHaveLength(120);
+  });
+
+  it('AC-7: a digest with minimal text does not call dueReminders', async () => {
+    const { builder, repo } = setup();
+
+    await builder.build({ ...LINK, minimalText: true }, PERIOD);
+    expect(repo.dueReminders).not.toHaveBeenCalled();
+
+    // ... while a full digest of the same setup does read them, so the check above is not vacuous.
+    await builder.build(LINK, PERIOD);
+    expect(repo.dueReminders).toHaveBeenCalledWith('u1', 5);
+  });
+
+  it('AC-8: when dueReminders rejects, build rejects', async () => {
+    const { builder, repo } = setup();
+    repo.dueReminders.mockRejectedValue(new Error('reminders unreadable'));
+
+    await expect(builder.build(LINK, PERIOD)).rejects.toThrow('reminders unreadable');
   });
 
   it('US-009: the whole text of a digest with every section, and the last line of the app', async () => {

@@ -89,7 +89,7 @@ describe('isInAppPath', () => {
 })
 
 describe('categories', () => {
-  test('exactly the five spec categories, in display order', () => {
-    expect(NOTIFICATION_CATEGORIES).toEqual(['ASSIGNED', 'MENTIONED', 'WATCHED_ACTIVITY', 'FLEET_NEEDS_YOU', 'FLEET_HEALTH'])
+  test('the spec categories, in display order (US-011 adds the user’s own reminders)', () => {
+    expect(NOTIFICATION_CATEGORIES).toEqual(['ASSIGNED', 'MENTIONED', 'WATCHED_ACTIVITY', 'FLEET_NEEDS_YOU', 'FLEET_HEALTH', 'REMINDERS'])
   })
 })

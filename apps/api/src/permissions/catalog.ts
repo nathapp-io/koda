@@ -50,6 +50,9 @@ export const PUBLIC_KEYS: ReadonlySet<string> = new Set([
   'invite.accept',
   'ci.webhook.ingest',
   'vcs.webhook.ingest',
+  // US-002 (operator-heartbeats-reminders): the anonymous ping a script sends when it finishes. The
+  // request authenticates itself with the heartbeat token in its header.
+  'heartbeat.ping.ingest',
   // US-005 (auto-review-trigger): the GitHub review webhook intake. GitHub cannot authenticate, and
   // the delivery authenticates itself with the App's webhook secret.
   'fleet.webhook.ingest',
@@ -114,6 +117,8 @@ export const IMPLICIT_KEYS: ReadonlySet<string> = new Set([
   // connection (one fresh code) and ends it.
   'notification.telegram.read',
   'notification.telegram.update',
+  'reminder.read',
+  'reminder.manage',
   'agent.self.read',
   'assistant.action.read',
   'mcp.access',
@@ -293,11 +298,28 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // unused for any non-role key; they are listed here because the inventory predates the routes.
   'notification.telegram.read': 'any',
   'notification.telegram.update': 'any',
+  'reminder.read': 'any',
+  'reminder.manage': 'any',
   // operator-telegram US-004: the poller that takes a connect code sent to the bot. Its actor id is
   // `telegram`, the second segment of the key.
   'system.telegram.link': 'any',
   // operator-telegram US-007: the dispatcher of queued Telegram messages, actor id `telegram` as well.
   'system.telegram.dispatch': 'any',
+  // operator-heartbeats-reminders US-002: the heartbeat ping intake, beside `ci.webhook.ingest`. Like
+  // `fleet.webhook.ingest` the declared scope is unused — a non-role key derives to `any` — and the key
+  // is listed here because the permission inventory predates the route.
+  'heartbeat.ping.ingest': 'any',
+  // operator-heartbeats-reminders US-003: managing the heartbeats, for global admins only. The
+  // inventory predates them, so all five are declared here with their scope.
+  'fleet.heartbeat.read': 'global',
+  'fleet.heartbeat.create': 'global',
+  'fleet.heartbeat.update': 'global',
+  'fleet.heartbeat.token.rotate': 'global',
+  'fleet.heartbeat.delete': 'global',
+  // operator-heartbeats-reminders US-008: the reminder ticker that makes the due reminders due, and the
+  // outbox subscriber that turns each into its owner's notification. Actor id `reminder` for both.
+  'system.reminder.due': 'any',
+  'system.reminder.notify': 'any',
 };
 
 const NEW_KEYS: readonly string[] = Object.keys(NEW_KEY_SCOPES);

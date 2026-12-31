@@ -76,6 +76,12 @@ const gatedOperations = [
   ['delete', '/api/fleet/analytics'],
   // operator-findings US-005: switching one operator check on or off, its own global write key.
   ['patch', '/api/fleet/operator/checks/{id}'],
+  // operator-heartbeats-reminders US-003: the four gated heartbeat writes. The two that answer a
+  // token redeem, so their 202 carries the optional X-Koda-Approval-Request header.
+  ['post', '/api/fleet/heartbeats'],
+  ['patch', '/api/fleet/heartbeats/{id}'],
+  ['post', '/api/fleet/heartbeats/{id}/token'],
+  ['delete', '/api/fleet/heartbeats/{id}'],
   ['delete', '/api/projects/{slug}/fleet/schedules/{id}'],
   ['post', '/api/projects/{slug}/fleet/schedules'],
   ['patch', '/api/projects/{slug}/fleet/schedules/{id}'],
@@ -250,7 +256,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 183 gated operations', () => {
+describe('OpenAPI contract for 188 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -357,9 +363,9 @@ describe('OpenAPI contract for 183 gated operations', () => {
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 184 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 188 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(184);
+    expect(expected).toHaveLength(188);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });

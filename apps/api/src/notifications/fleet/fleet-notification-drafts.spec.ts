@@ -40,12 +40,38 @@ describe('fleet notification drafts (S4a contract: kinds, links, params)', () =>
   });
 
   it('health alerts -> runner_offline and credential_expiring', () => {
-    const [off] = healthDrafts(['a1'], { alertId: 'al1', kind: 'runner_offline', runner: 'wk-mac', provider: null, expiresAt: null });
+    const [off] = healthDrafts(['a1'], { alertId: 'al1', kind: 'runner_offline', runner: 'wk-mac', provider: null, expiresAt: null, heartbeat: null });
     expect(off).toMatchObject({ kind: 'runner_offline', category: 'FLEET_HEALTH', title: 'Runner wk-mac is offline', link: '/admin/fleet/runners', params: { runner: 'wk-mac' }, sourceType: 'fleet_health_alert', sourceId: 'al1', projectId: null });
-    const [cred] = healthDrafts(['a1'], { alertId: 'al2', kind: 'credential_expiring', runner: 'wk-mac', provider: 'openai-codex', expiresAt: '2026-10-11T08:00:00.000Z' });
+    const [cred] = healthDrafts(['a1'], { alertId: 'al2', kind: 'credential_expiring', runner: 'wk-mac', provider: 'openai-codex', expiresAt: '2026-10-11T08:00:00.000Z', heartbeat: null });
     expect(cred).toMatchObject({
       kind: 'credential_expiring', title: 'openai-codex credential on wk-mac expires 2026-10-11', link: '/admin/fleet/credentials',
       params: { runner: 'wk-mac', provider: 'openai-codex', expiresAt: '2026-10-11' },
+    });
+  });
+
+  it('AC-2: a late heartbeat -> heartbeat_late for every admin, on the operator page', () => {
+    const drafts = healthDrafts(['a1', 'a2'], {
+      alertId: 'h1', kind: 'heartbeat_missed', runner: '', provider: null, expiresAt: null,
+      heartbeat: { name: 'nightly-backup', state: 'late' },
+    });
+    expect(drafts).toHaveLength(2);
+    expect(drafts[0]).toEqual({
+      userId: 'a1', projectId: null, category: 'FLEET_HEALTH', kind: 'heartbeat_late',
+      title: 'Heartbeat nightly-backup is late', body: null, link: '/admin/operator',
+      params: { name: 'nightly-backup' }, sourceType: 'fleet_health_alert', sourceId: 'h1', actorId: null,
+    });
+    expect(drafts[1].userId).toBe('a2');
+  });
+
+  it('AC-3: a heartbeat whose last ping failed -> heartbeat_failed with its own title', () => {
+    const [d] = healthDrafts(['a1'], {
+      alertId: 'h2', kind: 'heartbeat_missed', runner: '', provider: null, expiresAt: null,
+      heartbeat: { name: 'nightly-backup', state: 'failed' },
+    });
+    expect(d).toEqual({
+      userId: 'a1', projectId: null, category: 'FLEET_HEALTH', kind: 'heartbeat_failed',
+      title: 'Heartbeat nightly-backup reported a failure', body: null, link: '/admin/operator',
+      params: { name: 'nightly-backup' }, sourceType: 'fleet_health_alert', sourceId: 'h2', actorId: null,
     });
   });
 

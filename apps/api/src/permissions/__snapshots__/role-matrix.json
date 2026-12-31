@@ -305,8 +305,18 @@
     "fleet.webhook.ingest": ["public","public"],
     "notification.telegram.read": ["implicit","implicit"],
     "notification.telegram.update": ["implicit","implicit"],
+    "reminder.read": ["implicit","implicit"],
+    "reminder.manage": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
-    "system.telegram.dispatch": ["non-role-key","non-role-key"]
+    "system.telegram.dispatch": ["non-role-key","non-role-key"],
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["granted","granted"],
+    "fleet.heartbeat.create": ["granted","granted"],
+    "fleet.heartbeat.update": ["granted","granted"],
+    "fleet.heartbeat.token.rotate": ["granted","granted"],
+    "fleet.heartbeat.delete": ["granted","granted"],
+    "system.reminder.due": ["non-role-key","non-role-key"],
+    "system.reminder.notify": ["non-role-key","non-role-key"]
   },
   "admin": {
     "agent.create": ["granted","granted"],
@@ -614,8 +624,18 @@
     "fleet.webhook.ingest": ["public","public"],
     "notification.telegram.read": ["implicit","implicit"],
     "notification.telegram.update": ["implicit","implicit"],
+    "reminder.read": ["implicit","implicit"],
+    "reminder.manage": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
-    "system.telegram.dispatch": ["non-role-key","non-role-key"]
+    "system.telegram.dispatch": ["non-role-key","non-role-key"],
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["granted","granted"],
+    "fleet.heartbeat.create": ["granted","granted"],
+    "fleet.heartbeat.update": ["granted","granted"],
+    "fleet.heartbeat.token.rotate": ["granted","granted"],
+    "fleet.heartbeat.delete": ["granted","granted"],
+    "system.reminder.due": ["non-role-key","non-role-key"],
+    "system.reminder.notify": ["non-role-key","non-role-key"]
   },
   "member": {
     "agent.create": ["not-granted","not-granted"],
@@ -923,8 +943,18 @@
     "fleet.webhook.ingest": ["public","public"],
     "notification.telegram.read": ["implicit","implicit"],
     "notification.telegram.update": ["implicit","implicit"],
+    "reminder.read": ["implicit","implicit"],
+    "reminder.manage": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
-    "system.telegram.dispatch": ["non-role-key","non-role-key"]
+    "system.telegram.dispatch": ["non-role-key","non-role-key"],
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"],
+    "system.reminder.due": ["non-role-key","non-role-key"],
+    "system.reminder.notify": ["non-role-key","non-role-key"]
   },
   "agent": {
     "agent.create": ["not-granted","not-granted"],
@@ -1232,8 +1262,18 @@
     "fleet.webhook.ingest": ["public","public"],
     "notification.telegram.read": ["implicit","implicit"],
     "notification.telegram.update": ["implicit","implicit"],
+    "reminder.read": ["implicit","implicit"],
+    "reminder.manage": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
-    "system.telegram.dispatch": ["non-role-key","non-role-key"]
+    "system.telegram.dispatch": ["non-role-key","non-role-key"],
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"],
+    "system.reminder.due": ["non-role-key","non-role-key"],
+    "system.reminder.notify": ["non-role-key","non-role-key"]
   },
   "project-admin": {
     "agent.create": ["not-granted","not-granted"],
@@ -1541,8 +1581,18 @@
     "fleet.webhook.ingest": ["public","public"],
     "notification.telegram.read": ["implicit","implicit"],
     "notification.telegram.update": ["implicit","implicit"],
+    "reminder.read": ["implicit","implicit"],
+    "reminder.manage": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
-    "system.telegram.dispatch": ["non-role-key","non-role-key"]
+    "system.telegram.dispatch": ["non-role-key","non-role-key"],
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"],
+    "system.reminder.due": ["non-role-key","non-role-key"],
+    "system.reminder.notify": ["non-role-key","non-role-key"]
   },
   "developer": {
     "agent.create": ["not-granted","not-granted"],
@@ -1850,8 +1900,18 @@
     "fleet.webhook.ingest": ["public","public"],
     "notification.telegram.read": ["implicit","implicit"],
     "notification.telegram.update": ["implicit","implicit"],
+    "reminder.read": ["implicit","implicit"],
+    "reminder.manage": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
-    "system.telegram.dispatch": ["non-role-key","non-role-key"]
+    "system.telegram.dispatch": ["non-role-key","non-role-key"],
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"],
+    "system.reminder.due": ["non-role-key","non-role-key"],
+    "system.reminder.notify": ["non-role-key","non-role-key"]
   },
   "reviewer": {
     "agent.create": ["not-granted","not-granted"],
@@ -2159,8 +2219,18 @@
     "fleet.webhook.ingest": ["public","public"],
     "notification.telegram.read": ["implicit","implicit"],
     "notification.telegram.update": ["implicit","implicit"],
+    "reminder.read": ["implicit","implicit"],
+    "reminder.manage": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
-    "system.telegram.dispatch": ["non-role-key","non-role-key"]
+    "system.telegram.dispatch": ["non-role-key","non-role-key"],
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"],
+    "system.reminder.due": ["non-role-key","non-role-key"],
+    "system.reminder.notify": ["non-role-key","non-role-key"]
   },
   "verifier": {
     "agent.create": ["not-granted","not-granted"],
@@ -2468,8 +2538,18 @@
     "fleet.webhook.ingest": ["public","public"],
     "notification.telegram.read": ["implicit","implicit"],
     "notification.telegram.update": ["implicit","implicit"],
+    "reminder.read": ["implicit","implicit"],
+    "reminder.manage": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
-    "system.telegram.dispatch": ["non-role-key","non-role-key"]
+    "system.telegram.dispatch": ["non-role-key","non-role-key"],
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"],
+    "system.reminder.due": ["non-role-key","non-role-key"],
+    "system.reminder.notify": ["non-role-key","non-role-key"]
   },
   "triager": {
     "agent.create": ["not-granted","not-granted"],
@@ -2777,8 +2857,18 @@
     "fleet.webhook.ingest": ["public","public"],
     "notification.telegram.read": ["implicit","implicit"],
     "notification.telegram.update": ["implicit","implicit"],
+    "reminder.read": ["implicit","implicit"],
+    "reminder.manage": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
-    "system.telegram.dispatch": ["non-role-key","non-role-key"]
+    "system.telegram.dispatch": ["non-role-key","non-role-key"],
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"],
+    "system.reminder.due": ["non-role-key","non-role-key"],
+    "system.reminder.notify": ["non-role-key","non-role-key"]
   },
   "approver": {
     "agent.create": ["not-granted","not-granted"],
@@ -3086,8 +3176,18 @@
     "fleet.webhook.ingest": ["public","public"],
     "notification.telegram.read": ["implicit","implicit"],
     "notification.telegram.update": ["implicit","implicit"],
+    "reminder.read": ["implicit","implicit"],
+    "reminder.manage": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
-    "system.telegram.dispatch": ["non-role-key","non-role-key"]
+    "system.telegram.dispatch": ["non-role-key","non-role-key"],
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"],
+    "system.reminder.due": ["non-role-key","non-role-key"],
+    "system.reminder.notify": ["non-role-key","non-role-key"]
   },
   "viewer": {
     "agent.create": ["not-granted","not-granted"],
@@ -3395,7 +3495,17 @@
     "fleet.webhook.ingest": ["public","public"],
     "notification.telegram.read": ["implicit","implicit"],
     "notification.telegram.update": ["implicit","implicit"],
+    "reminder.read": ["implicit","implicit"],
+    "reminder.manage": ["implicit","implicit"],
     "system.telegram.link": ["non-role-key","non-role-key"],
-    "system.telegram.dispatch": ["non-role-key","non-role-key"]
+    "system.telegram.dispatch": ["non-role-key","non-role-key"],
+    "heartbeat.ping.ingest": ["public","public"],
+    "fleet.heartbeat.read": ["not-granted","not-granted"],
+    "fleet.heartbeat.create": ["not-granted","not-granted"],
+    "fleet.heartbeat.update": ["not-granted","not-granted"],
+    "fleet.heartbeat.token.rotate": ["not-granted","not-granted"],
+    "fleet.heartbeat.delete": ["not-granted","not-granted"],
+    "system.reminder.due": ["non-role-key","non-role-key"],
+    "system.reminder.notify": ["non-role-key","non-role-key"]
   }
 }

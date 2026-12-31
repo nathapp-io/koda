@@ -200,6 +200,8 @@ const workspaceCrumbLeaves: Record<string, string> = {
   approvals: 'nav.approvals',
   notifications: 'notifications.title',
   projects: 'nav.projects',
+  // operator-heartbeats-reminders US-011: a user's own reminders.
+  reminders: 'nav.reminders',
   threads: 'nav.myThreads',
   'settings/account': 'nav.account',
   'settings/notifications': 'nav.settings',
@@ -444,6 +446,11 @@ const backTo = computed(() => {
         <div data-testid="nav-inbox" class="order-first mb-1 border-b border-border pb-2">
           <NuxtLink v-if="canDecideApprovals" to="/approvals" :class="[navLinkClass, route.path === '/notifications' && activeClass]" :active-class="activeClass" :title="t('nav.allApprovals')"><Inbox class="h-4 w-4 shrink-0" />{{ t('inbox.title') }}</NuxtLink>
           <NuxtLink v-else to="/notifications" :class="navLinkClass" :active-class="activeClass"><Inbox class="h-4 w-4 shrink-0" />{{ t('inbox.title') }}</NuxtLink>
+        </div>
+
+        <!-- operator-heartbeats-reminders US-011: a user's own reminders, right below the inbox. -->
+        <div data-testid="nav-reminders" class="order-first">
+          <NuxtLink to="/reminders" :class="navLinkClass" :active-class="activeClass"><CalendarClock class="h-4 w-4 shrink-0" />{{ t('nav.reminders') }}</NuxtLink>
         </div>
 
         <FleetThreadsThreadPinnedNav />

@@ -98,9 +98,10 @@ describe('NotificationPreferencesService (US-001 two-layer email preferences)', 
       WATCHED_ACTIVITY: false,
       FLEET_NEEDS_YOU: true,
       FLEET_HEALTH: false,
+      REMINDERS: true,
     });
     expect(emailsOf(view)).toEqual({ ...EMAIL_CATEGORY_DEFAULTS });
-    expect(view.items).toHaveLength(5);
+    expect(view.items).toHaveLength(6);
     expect(view.items.every((item) => item.inApp)).toBe(true);
   });
 
@@ -185,6 +186,7 @@ describe('NotificationPreferencesService (operator-telegram US-005 Telegram swit
       WATCHED_ACTIVITY: false,
       FLEET_NEEDS_YOU: true,
       FLEET_HEALTH: true,
+      REMINDERS: true,
     });
   });
 

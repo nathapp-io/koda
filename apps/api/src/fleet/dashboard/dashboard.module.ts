@@ -3,6 +3,7 @@ import { PrismaModule } from '@nathapp/nestjs-prisma';
 import { ProjectAccessModule } from '../../projects/project-access.module';
 import { BudgetStoreModule } from '../budgets/budget-store.module';
 import { CiSyncCoreModule } from '../ci-sync/ci-sync-core.module';
+import { HeartbeatsModule } from '../heartbeats/heartbeats.module';
 import { ProviderCredentialsModule } from '../provider-credentials/provider-credentials.module';
 import { SecretsCoreModule } from '../secrets/secrets-core.module';
 import { CredentialBoardService } from './credential-board.service';
@@ -21,9 +22,13 @@ import { ProjectModelProvidersController } from './project-model-providers.contr
  * board reads the vault's public service, never its repository.
  * `SecretsCoreModule` gives the dry-run the job-variable question placement asks.
  * `CiSyncCoreModule` gives the failed CI copies, read without a forge client.
+ * `HeartbeatsModule` gives the heartbeat read of the global scope (US-004), through `HeartbeatReader`.
  */
 @Module({
-  imports: [PrismaModule, ProjectAccessModule, BudgetStoreModule, ProviderCredentialsModule, SecretsCoreModule, CiSyncCoreModule],
+  imports: [
+    PrismaModule, ProjectAccessModule, BudgetStoreModule, ProviderCredentialsModule, SecretsCoreModule, CiSyncCoreModule,
+    HeartbeatsModule,
+  ],
   controllers: [ProjectFleetDashboardController, FleetDashboardController, FleetCredentialBoardController, ProjectModelProvidersController],
   providers: [
     PrismaDashboardRepository, { provide: DASHBOARD_REPOSITORY, useExisting: PrismaDashboardRepository }, FleetDashboardService,

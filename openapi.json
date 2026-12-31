@@ -1347,6 +1347,347 @@
         ]
       }
     },
+    "/api/heartbeats/ping": {
+      "post": {
+        "operationId": "HeartbeatPingController_ping",
+        "parameters": [
+          {
+            "name": "x-heartbeat-token",
+            "required": true,
+            "in": "header",
+            "description": "The `kh_` token of the heartbeat, shown once when it was created or rotated.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exit",
+            "required": false,
+            "in": "query",
+            "description": "The exit code of the script, a whole number from 0 to 255; 0 or absent is a success.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ping stored"
+          },
+          "400": {
+            "description": "exit is not a whole number from 0 to 255"
+          },
+          "401": {
+            "description": "The X-Heartbeat-Token header is missing or its token is unknown"
+          },
+          "429": {
+            "description": "More than 60 pings in a minute from one address"
+          }
+        },
+        "summary": "Report a run of a script that pings koda on an interval (anonymous)",
+        "tags": [
+          "heartbeats"
+        ]
+      }
+    },
+    "/api/fleet/heartbeats": {
+      "get": {
+        "operationId": "HeartbeatsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatListDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.heartbeat.read is missing globally"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the heartbeats with their state, by name (fleet.heartbeat.read, global)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "post": {
+        "operationId": "HeartbeatsController_create",
+        "parameters": [
+          {
+            "name": "X-Koda-Approval-Request",
+            "in": "header",
+            "description": "Approval request id to redeem an approved request.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateHeartbeatDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatCreatedDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The name, interval or grace period is outside its bounds"
+          },
+          "403": {
+            "description": "fleet.heartbeat.create is missing globally"
+          },
+          "409": {
+            "description": "The name is taken, or there are already 100 heartbeats"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a heartbeat; the token is shown once (fleet.heartbeat.create, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/heartbeats/{id}": {
+      "patch": {
+        "operationId": "HeartbeatsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateHeartbeatDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is outside its bounds"
+          },
+          "403": {
+            "description": "fleet.heartbeat.update is missing globally"
+          },
+          "404": {
+            "description": "No heartbeat has this id"
+          },
+          "409": {
+            "description": "Another heartbeat already has this name"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change the name, interval or grace period of a heartbeat (fleet.heartbeat.update, global)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "delete": {
+        "operationId": "HeartbeatsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "fleet.heartbeat.delete is missing globally"
+          },
+          "404": {
+            "description": "No heartbeat has this id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a heartbeat and stop its pings (fleet.heartbeat.delete, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/heartbeats/{id}/token": {
+      "post": {
+        "operationId": "HeartbeatsController_rotateToken",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Koda-Approval-Request",
+            "in": "header",
+            "description": "Approval request id to redeem an approved request.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatCreatedDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.heartbeat.token.rotate is missing globally"
+          },
+          "404": {
+            "description": "No heartbeat has this id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace the token of a heartbeat; the new token is shown once (fleet.heartbeat.token.rotate, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/auth/passkeys/availability": {
       "get": {
         "operationId": "PasskeysController_availability",
@@ -8097,6 +8438,283 @@
         "summary": "Start connecting a Telegram chat: one fresh code, shown once",
         "tags": [
           "telegram"
+        ]
+      }
+    },
+    "/api/home": {
+      "get": {
+        "operationId": "HomeController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDashboardDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Agents have no home dashboard"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The signed-in user's cross-project dashboard: assigned tickets, pending approvals, attention jobs, projects, recent activity",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/me/reminders": {
+      "get": {
+        "operationId": "MeRemindersController_list",
+        "parameters": [
+          {
+            "name": "current",
+            "required": false,
+            "in": "query",
+            "description": "Page number (1-based)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "description": "Page size",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "open",
+              "type": "string",
+              "enum": [
+                "open",
+                "done"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderPageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Users only"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My reminders (users only)",
+        "tags": [
+          "reminders"
+        ]
+      },
+      "post": {
+        "operationId": "MeRemindersController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReminderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid schedule or no future occurrence"
+          },
+          "403": {
+            "description": "Users only, or project not readable"
+          },
+          "409": {
+            "description": "Open reminder limit reached"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create my reminder",
+        "tags": [
+          "reminders"
+        ]
+      }
+    },
+    "/api/me/reminders/{id}": {
+      "patch": {
+        "operationId": "MeRemindersController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReminderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid schedule or no future occurrence"
+          },
+          "403": {
+            "description": "Users only, or project not readable"
+          },
+          "404": {
+            "description": "Reminder not found"
+          },
+          "409": {
+            "description": "Open reminder limit reached"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change my reminder",
+        "tags": [
+          "reminders"
+        ]
+      },
+      "delete": {
+        "operationId": "MeRemindersController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reminder deleted"
+          },
+          "403": {
+            "description": "Users only"
+          },
+          "404": {
+            "description": "Reminder not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete my reminder",
+        "tags": [
+          "reminders"
+        ]
+      }
+    },
+    "/api/me/reminders/{id}/acknowledge": {
+      "post": {
+        "operationId": "MeRemindersController_acknowledge",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Users only"
+          },
+          "404": {
+            "description": "Reminder not found"
+          },
+          "409": {
+            "description": "Reminder not due, or a later occurrence is due now"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Acknowledge my due reminder",
+        "tags": [
+          "reminders"
         ]
       }
     },
@@ -23819,36 +24437,6 @@
         ]
       }
     },
-    "/api/home": {
-      "get": {
-        "operationId": "HomeController_get",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HomeDashboardDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Agents have no home dashboard"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "The signed-in user's cross-project dashboard: assigned tickets, pending approvals, attention jobs, projects, recent activity",
-        "tags": [
-          "home"
-        ]
-      }
-    },
     "/api/projects/{slug}/invites": {
       "get": {
         "operationId": "ProjectInvitesController_list",
@@ -26487,7 +27075,8 @@
               "MENTIONED",
               "WATCHED_ACTIVITY",
               "FLEET_NEEDS_YOU",
-              "FLEET_HEALTH"
+              "FLEET_HEALTH",
+              "REMINDERS"
             ],
             "type": "string"
           },
@@ -26607,7 +27196,8 @@
               "MENTIONED",
               "WATCHED_ACTIVITY",
               "FLEET_NEEDS_YOU",
-              "FLEET_HEALTH"
+              "FLEET_HEALTH",
+              "REMINDERS"
             ],
             "type": "string"
           },
@@ -26663,7 +27253,8 @@
               "MENTIONED",
               "WATCHED_ACTIVITY",
               "FLEET_NEEDS_YOU",
-              "FLEET_HEALTH"
+              "FLEET_HEALTH",
+              "REMINDERS"
             ],
             "type": "string"
           },
@@ -26711,6 +27302,147 @@
           "watching",
           "count"
         ]
+      },
+      "HeartbeatDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "intervalSec": {
+            "type": "number",
+            "description": "How often the script pings, in seconds"
+          },
+          "graceSec": {
+            "type": "number",
+            "description": "How long after the due time the ping may still arrive, in seconds"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "ok",
+              "failed",
+              "late"
+            ],
+            "type": "string",
+            "description": "What the last ping says"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the next ping is due, plus the grace period"
+          },
+          "lastPingAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "lastPingOk": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "intervalSec",
+          "graceSec",
+          "state",
+          "dueAt",
+          "lastPingAt",
+          "createdAt"
+        ]
+      },
+      "HeartbeatListDto": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The server's time of the answer"
+          },
+          "heartbeats": {
+            "description": "Every heartbeat, by name",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HeartbeatDto"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "heartbeats"
+        ]
+      },
+      "CreateHeartbeatDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "Trimmed before its length is checked"
+          },
+          "intervalSec": {
+            "type": "number",
+            "minimum": 300,
+            "maximum": 31622400
+          },
+          "graceSec": {
+            "type": "number",
+            "minimum": 60,
+            "maximum": 604800
+          }
+        },
+        "required": [
+          "name",
+          "intervalSec",
+          "graceSec"
+        ]
+      },
+      "HeartbeatCreatedDto": {
+        "type": "object",
+        "properties": {
+          "heartbeat": {
+            "$ref": "#/components/schemas/HeartbeatDto"
+          },
+          "token": {
+            "type": "string",
+            "description": "Shown once; koda stores only its hash"
+          }
+        },
+        "required": [
+          "heartbeat",
+          "token"
+        ]
+      },
+      "UpdateHeartbeatDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "Trimmed before its length is checked"
+          },
+          "intervalSec": {
+            "type": "number",
+            "minimum": 300,
+            "maximum": 31622400
+          },
+          "graceSec": {
+            "type": "number",
+            "minimum": 60,
+            "maximum": 604800
+          }
+        }
       },
       "PasskeyAvailabilityDto": {
         "type": "object",
@@ -29354,6 +30086,659 @@
             "type": "string",
             "example": "Asia/Singapore",
             "description": "IANA zone the digest is sent in"
+          }
+        }
+      },
+      "HomeActivityDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "eventType": {
+            "enum": [
+              "ticket_event",
+              "agent_event",
+              "decision_event"
+            ],
+            "type": "string"
+          },
+          "projectSlug": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "description": "Raw action code (e.g. CREATED, STATUS_CHANGE); the client words it"
+          },
+          "actorId": {
+            "type": "string",
+            "description": "User or agent id of the actor"
+          },
+          "ticketId": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the actor; null when the user or agent no longer exists"
+          },
+          "ticketRef": {
+            "type": "string",
+            "nullable": true,
+            "description": "Project key + number of the ticket the event is about"
+          },
+          "ticketTitle": {
+            "type": "string",
+            "nullable": true,
+            "description": "Title of that ticket"
+          },
+          "ticketDeleted": {
+            "type": "boolean",
+            "description": "Whether the referenced ticket is soft-deleted"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "eventType",
+          "projectSlug",
+          "action",
+          "actorId",
+          "ticketId",
+          "actorName",
+          "ticketRef",
+          "ticketTitle",
+          "ticketDeleted",
+          "createdAt"
+        ]
+      },
+      "HomeTicketDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "projectSlug": {
+            "type": "string",
+            "example": "acme"
+          },
+          "ref": {
+            "type": "string",
+            "example": "ACME-12",
+            "description": "Project key + number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "BUG",
+              "ENHANCEMENT",
+              "TASK",
+              "QUESTION"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CREATED",
+              "VERIFIED",
+              "IN_PROGRESS",
+              "VERIFY_FIX",
+              "CLOSED",
+              "REJECTED"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "projectSlug",
+          "ref",
+          "title",
+          "type",
+          "status",
+          "priority",
+          "updatedAt"
+        ]
+      },
+      "HomeApprovalDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "budget_override_required",
+              "nax_bash_escalate"
+            ]
+          },
+          "permissionKey": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true,
+            "description": "null for a no-project (requeue-candidate) approval"
+          },
+          "projectSlug": {
+            "type": "string",
+            "nullable": true,
+            "description": "null when the project row is gone"
+          },
+          "jobId": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "permissionKey",
+          "projectId",
+          "projectSlug",
+          "jobId",
+          "requestedAt",
+          "expiresAt"
+        ]
+      },
+      "HomeJobDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "projectSlug": {
+            "type": "string"
+          },
+          "feature": {
+            "type": "string"
+          },
+          "threadTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "command": {
+            "type": "string",
+            "enum": [
+              "RUN",
+              "PLAN"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "QUEUED",
+              "ASSIGNED",
+              "RUNNING",
+              "UPLOADING",
+              "COMPLETED",
+              "FAILED",
+              "ESCALATED",
+              "CRASHED",
+              "CANCELLED"
+            ]
+          },
+          "stateReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "pendingApprovals": {
+            "type": "number",
+            "description": "Pending approvals counted across the scanned pending list"
+          },
+          "costSpentUsd": {
+            "type": "string",
+            "example": "0.42",
+            "description": "Decimal as string"
+          },
+          "resultPrUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "queuedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "reason": {
+            "enum": [
+              "failed",
+              "blocked"
+            ],
+            "type": "string",
+            "description": "failed = newest unresolved FAILED/ESCALATED/CRASHED attempt within the window, with an open or unknown pull request and no dismissal; blocked = waiting on a pending approval"
+          },
+          "canDismiss": {
+            "type": "boolean",
+            "description": "Whether the caller can dismiss this failed job in its project; always false for blocked jobs"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "projectSlug",
+          "feature",
+          "threadTitle",
+          "command",
+          "state",
+          "stateReason",
+          "pendingApprovals",
+          "costSpentUsd",
+          "resultPrUrl",
+          "queuedAt",
+          "finishedAt",
+          "reason",
+          "canDismiss"
+        ]
+      },
+      "HomeMissionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "projectSlug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "RUNNING",
+              "PAUSED"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "openItems": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "projectSlug",
+          "name",
+          "state",
+          "reason",
+          "detail",
+          "openItems"
+        ]
+      },
+      "HomeNeedsYouDto": {
+        "type": "object",
+        "properties": {
+          "tickets": {
+            "description": "Assigned to the caller, open, newest update first, capped",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeTicketDto"
+            }
+          },
+          "ticketsTotal": {
+            "type": "number",
+            "description": "Exact count behind the cap"
+          },
+          "approvals": {
+            "description": "Pending in the caller's projects (plus no-project ones for a global admin), newest first, capped",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeApprovalDto"
+            }
+          },
+          "approvalsTotal": {
+            "type": "number"
+          },
+          "jobs": {
+            "description": "Blocked first, then failed, both newest first, capped",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeJobDto"
+            }
+          },
+          "jobsTotal": {
+            "type": "number"
+          },
+          "missions": {
+            "description": "Paused or running missions requiring a person, capped",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeMissionDto"
+            }
+          },
+          "missionsTotal": {
+            "type": "number",
+            "description": "Exact count behind the cap"
+          }
+        },
+        "required": [
+          "tickets",
+          "ticketsTotal",
+          "approvals",
+          "approvalsTotal",
+          "jobs",
+          "jobsTotal",
+          "missions",
+          "missionsTotal"
+        ]
+      },
+      "HomeProjectDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "example": "ACME"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "openTickets": {
+            "type": "number",
+            "description": "Tickets in CREATED/VERIFIED/IN_PROGRESS/VERIFY_FIX"
+          },
+          "attentionJobs": {
+            "type": "number",
+            "description": "Unresolved failed jobs (newest attempt, pull request not merged or closed, not dismissed) within the 7-day window, plus jobs waiting on a pending approval"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "key",
+          "slug",
+          "description",
+          "openTickets",
+          "attentionJobs"
+        ]
+      },
+      "HomeDashboardDto": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Server time every age is measured against"
+          },
+          "needsYou": {
+            "$ref": "#/components/schemas/HomeNeedsYouDto"
+          },
+          "projects": {
+            "description": "Attention first, then open tickets, then name",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeProjectDto"
+            }
+          },
+          "activity": {
+            "description": "Merged ticket/agent/decision events, newest first, capped",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeActivityDto"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "needsYou",
+          "projects",
+          "activity"
+        ]
+      },
+      "ReminderProjectDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug"
+        ]
+      },
+      "ReminderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "time": {
+            "type": "string",
+            "example": "09:00"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "repeat": {
+            "enum": [
+              "none",
+              "monthly",
+              "quarterly"
+            ],
+            "type": "string"
+          },
+          "project": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReminderProjectDto"
+              }
+            ]
+          },
+          "nextAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "dueAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "doneAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "date",
+          "time",
+          "timezone",
+          "repeat",
+          "project",
+          "nextAt",
+          "dueAt",
+          "doneAt"
+        ]
+      },
+      "ReminderPageDto": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReminderDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "current": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "hasNext": {
+            "type": "boolean"
+          },
+          "hasPrev": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "records",
+          "total",
+          "current",
+          "size",
+          "hasNext",
+          "hasPrev"
+        ]
+      },
+      "CreateReminderDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "format": "date"
+          },
+          "time": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "default": "09:00"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repeat": {
+            "enum": [
+              "none",
+              "monthly",
+              "quarterly"
+            ],
+            "type": "string",
+            "default": "none"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "text",
+          "date",
+          "timezone"
+        ]
+      },
+      "UpdateReminderDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "format": "date"
+          },
+          "time": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "default": "09:00"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repeat": {
+            "enum": [
+              "none",
+              "monthly",
+              "quarterly"
+            ],
+            "type": "string",
+            "default": "none"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1
           }
         }
       },
@@ -34344,7 +35729,8 @@
               "job_unplaceable",
               "runner_unhealthy",
               "secret_store_unavailable",
-              "ci_sync_failed"
+              "ci_sync_failed",
+              "heartbeat_late"
             ],
             "type": "string"
           },
@@ -34361,7 +35747,8 @@
               "runner",
               "secret_store",
               "secret",
-              "ci_target"
+              "ci_target",
+              "heartbeat"
             ],
             "type": "string"
           },
@@ -34370,12 +35757,12 @@
           },
           "subjectName": {
             "type": "string",
-            "description": "Job feature, runner name, secret store id, secret name or CI target name"
+            "description": "Job feature, runner name, secret store id, secret name, CI target name or heartbeat name"
           },
           "projectSlug": {
             "type": "string",
             "nullable": true,
-            "description": "null for runner and secret store items and for a GLOBAL secret"
+            "description": "null for runner, secret store and heartbeat items and for a GLOBAL secret"
           },
           "since": {
             "type": "string",
@@ -34486,6 +35873,19 @@
             "items": {
               "type": "string"
             }
+          },
+          "heartbeat": {
+            "enum": [
+              "late",
+              "failed"
+            ],
+            "type": "string",
+            "description": "heartbeat_late (global admin scope only): why the heartbeat is reported"
+          },
+          "lastPingAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "heartbeat_late: when the heartbeat last pinged; null when it never did"
           }
         },
         "required": [
@@ -41297,7 +42697,8 @@
               "job_unplaceable",
               "runner_unhealthy",
               "secret_store_unavailable",
-              "ci_sync_failed"
+              "ci_sync_failed",
+              "heartbeat_late"
             ],
             "type": "string",
             "description": "The check, which is the attention kind it watches"
@@ -41390,7 +42791,8 @@
               "job_unplaceable",
               "runner_unhealthy",
               "secret_store_unavailable",
-              "ci_sync_failed"
+              "ci_sync_failed",
+              "heartbeat_late"
             ],
             "type": "string"
           },
@@ -41789,463 +43191,6 @@
             "description": "Proof by passkey: `{ challengeId, credential }` for a challenge of `POST /auth/passkeys/step-up/options`"
           }
         }
-      },
-      "HomeActivityDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "eventType": {
-            "enum": [
-              "ticket_event",
-              "agent_event",
-              "decision_event"
-            ],
-            "type": "string"
-          },
-          "projectSlug": {
-            "type": "string"
-          },
-          "action": {
-            "type": "string",
-            "description": "Raw action code (e.g. CREATED, STATUS_CHANGE); the client words it"
-          },
-          "actorId": {
-            "type": "string",
-            "description": "User or agent id of the actor"
-          },
-          "ticketId": {
-            "type": "string",
-            "nullable": true
-          },
-          "actorName": {
-            "type": "string",
-            "nullable": true,
-            "description": "Display name of the actor; null when the user or agent no longer exists"
-          },
-          "ticketRef": {
-            "type": "string",
-            "nullable": true,
-            "description": "Project key + number of the ticket the event is about"
-          },
-          "ticketTitle": {
-            "type": "string",
-            "nullable": true,
-            "description": "Title of that ticket"
-          },
-          "ticketDeleted": {
-            "type": "boolean",
-            "description": "Whether the referenced ticket is soft-deleted"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "eventType",
-          "projectSlug",
-          "action",
-          "actorId",
-          "ticketId",
-          "actorName",
-          "ticketRef",
-          "ticketTitle",
-          "ticketDeleted",
-          "createdAt"
-        ]
-      },
-      "HomeTicketDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "projectId": {
-            "type": "string"
-          },
-          "projectSlug": {
-            "type": "string",
-            "example": "acme"
-          },
-          "ref": {
-            "type": "string",
-            "example": "ACME-12",
-            "description": "Project key + number"
-          },
-          "title": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "BUG",
-              "ENHANCEMENT",
-              "TASK",
-              "QUESTION"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "CREATED",
-              "VERIFIED",
-              "IN_PROGRESS",
-              "VERIFY_FIX",
-              "CLOSED",
-              "REJECTED"
-            ]
-          },
-          "priority": {
-            "type": "string",
-            "enum": [
-              "LOW",
-              "MEDIUM",
-              "HIGH",
-              "CRITICAL"
-            ]
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "projectId",
-          "projectSlug",
-          "ref",
-          "title",
-          "type",
-          "status",
-          "priority",
-          "updatedAt"
-        ]
-      },
-      "HomeApprovalDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "nullable": true,
-            "enum": [
-              "budget_override_required",
-              "nax_bash_escalate"
-            ]
-          },
-          "permissionKey": {
-            "type": "string"
-          },
-          "projectId": {
-            "type": "string",
-            "nullable": true,
-            "description": "null for a no-project (requeue-candidate) approval"
-          },
-          "projectSlug": {
-            "type": "string",
-            "nullable": true,
-            "description": "null when the project row is gone"
-          },
-          "jobId": {
-            "type": "string",
-            "nullable": true
-          },
-          "requestedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "type",
-          "permissionKey",
-          "projectId",
-          "projectSlug",
-          "jobId",
-          "requestedAt",
-          "expiresAt"
-        ]
-      },
-      "HomeJobDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "projectId": {
-            "type": "string"
-          },
-          "projectSlug": {
-            "type": "string"
-          },
-          "feature": {
-            "type": "string"
-          },
-          "threadTitle": {
-            "type": "string",
-            "nullable": true
-          },
-          "command": {
-            "type": "string",
-            "enum": [
-              "RUN",
-              "PLAN"
-            ]
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "QUEUED",
-              "ASSIGNED",
-              "RUNNING",
-              "UPLOADING",
-              "COMPLETED",
-              "FAILED",
-              "ESCALATED",
-              "CRASHED",
-              "CANCELLED"
-            ]
-          },
-          "stateReason": {
-            "type": "string",
-            "nullable": true
-          },
-          "pendingApprovals": {
-            "type": "number",
-            "description": "Pending approvals counted across the scanned pending list"
-          },
-          "costSpentUsd": {
-            "type": "string",
-            "example": "0.42",
-            "description": "Decimal as string"
-          },
-          "resultPrUrl": {
-            "type": "string",
-            "nullable": true
-          },
-          "queuedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "finishedAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "reason": {
-            "enum": [
-              "failed",
-              "blocked"
-            ],
-            "type": "string",
-            "description": "failed = newest unresolved FAILED/ESCALATED/CRASHED attempt within the window, with an open or unknown pull request and no dismissal; blocked = waiting on a pending approval"
-          },
-          "canDismiss": {
-            "type": "boolean",
-            "description": "Whether the caller can dismiss this failed job in its project; always false for blocked jobs"
-          }
-        },
-        "required": [
-          "id",
-          "projectId",
-          "projectSlug",
-          "feature",
-          "threadTitle",
-          "command",
-          "state",
-          "stateReason",
-          "pendingApprovals",
-          "costSpentUsd",
-          "resultPrUrl",
-          "queuedAt",
-          "finishedAt",
-          "reason",
-          "canDismiss"
-        ]
-      },
-      "HomeMissionDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "projectId": {
-            "type": "string"
-          },
-          "projectSlug": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "state": {
-            "enum": [
-              "RUNNING",
-              "PAUSED"
-            ],
-            "type": "string"
-          },
-          "reason": {
-            "type": "string",
-            "nullable": true
-          },
-          "detail": {
-            "type": "string",
-            "nullable": true
-          },
-          "openItems": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "id",
-          "projectId",
-          "projectSlug",
-          "name",
-          "state",
-          "reason",
-          "detail",
-          "openItems"
-        ]
-      },
-      "HomeNeedsYouDto": {
-        "type": "object",
-        "properties": {
-          "tickets": {
-            "description": "Assigned to the caller, open, newest update first, capped",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeTicketDto"
-            }
-          },
-          "ticketsTotal": {
-            "type": "number",
-            "description": "Exact count behind the cap"
-          },
-          "approvals": {
-            "description": "Pending in the caller's projects (plus no-project ones for a global admin), newest first, capped",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeApprovalDto"
-            }
-          },
-          "approvalsTotal": {
-            "type": "number"
-          },
-          "jobs": {
-            "description": "Blocked first, then failed, both newest first, capped",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeJobDto"
-            }
-          },
-          "jobsTotal": {
-            "type": "number"
-          },
-          "missions": {
-            "description": "Paused or running missions requiring a person, capped",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeMissionDto"
-            }
-          },
-          "missionsTotal": {
-            "type": "number",
-            "description": "Exact count behind the cap"
-          }
-        },
-        "required": [
-          "tickets",
-          "ticketsTotal",
-          "approvals",
-          "approvalsTotal",
-          "jobs",
-          "jobsTotal",
-          "missions",
-          "missionsTotal"
-        ]
-      },
-      "HomeProjectDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string",
-            "example": "ACME"
-          },
-          "slug": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string",
-            "nullable": true
-          },
-          "openTickets": {
-            "type": "number",
-            "description": "Tickets in CREATED/VERIFIED/IN_PROGRESS/VERIFY_FIX"
-          },
-          "attentionJobs": {
-            "type": "number",
-            "description": "Unresolved failed jobs (newest attempt, pull request not merged or closed, not dismissed) within the 7-day window, plus jobs waiting on a pending approval"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "key",
-          "slug",
-          "description",
-          "openTickets",
-          "attentionJobs"
-        ]
-      },
-      "HomeDashboardDto": {
-        "type": "object",
-        "properties": {
-          "generatedAt": {
-            "format": "date-time",
-            "type": "string",
-            "description": "Server time every age is measured against"
-          },
-          "needsYou": {
-            "$ref": "#/components/schemas/HomeNeedsYouDto"
-          },
-          "projects": {
-            "description": "Attention first, then open tickets, then name",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeProjectDto"
-            }
-          },
-          "activity": {
-            "description": "Merged ticket/agent/decision events, newest first, capped",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HomeActivityDto"
-            }
-          }
-        },
-        "required": [
-          "generatedAt",
-          "needsYou",
-          "projects",
-          "activity"
-        ]
       },
       "InviteDto": {
         "type": "object",

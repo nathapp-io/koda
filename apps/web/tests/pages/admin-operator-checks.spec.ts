@@ -17,7 +17,7 @@ import type { OperatorCheck, OperatorFinding, OperatorOverview } from '~/lib/fle
  * switch (also beside a poll whose answer is still out).
  */
 const operatorPage = webFile('pages', 'admin', 'operator.vue')
-const REAL: FleetComponentName[] = ['FleetOperatorFindingList', 'FleetOperatorCheckList', 'FleetNativeSelect']
+const REAL: FleetComponentName[] = ['FleetOperatorFindingList', 'FleetOperatorCheckList', 'FleetOperatorHeartbeatList', 'FleetNativeSelect']
 /** The real FleetNativeSelect is mounted, so drop its uiStubs placeholder. */
 const { FleetNativeSelect: _selectStub, ...stubs } = uiStubs
 

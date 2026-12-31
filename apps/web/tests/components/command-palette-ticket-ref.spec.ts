@@ -130,7 +130,8 @@ describe('CommandPalette typed ticket refs', () => {
     const palette = mountPalette()
     await openPalette(palette)
 
-    expect(palette.optionIds()).toEqual(['dashboard', 'account', 'agents', 'my-threads', 'inbox', 'project-p1', 'project-p2', 'theme'])
+    // US-011: `reminders` joins the static destinations right after the inbox.
+    expect(palette.optionIds()).toEqual(['dashboard', 'account', 'agents', 'my-threads', 'inbox', 'reminders', 'project-p1', 'project-p2', 'theme'])
     palette.app.unmount()
   })
 })

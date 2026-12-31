@@ -9091,3 +9091,76 @@ describeIntegration('operator-telegram Telegram settings endpoints', () => {
     expect(anonymous.body.ret).not.toBe(0);
   });
 });
+
+/** A person's own reminders, through every route in the real application. */
+describeIntegration('my reminder endpoints', () => {
+  let app: NathApplication;
+  let db: PrismaClient;
+  let serial = 0;
+  const path = '/api/me/reminders';
+  const future = `${new Date().getUTCFullYear() + 2}-07-15`;
+  const input = { text: 'A private note', date: future, timezone: 'UTC' };
+  const server = () => app.getHttpServer();
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+  const member = () => createMemberWithToken(server(), db, {
+    email: `reminder-endpoint-${++serial}@endpoint.test`, name: 'Reminder owner',
+  });
+  const create = async (token: string) => body<{ id: string; text: string }>(
+    await request(server()).post(path).set(auth(token)).send(input).expect(201));
+
+  beforeAll(async () => {
+    await resetDb();
+    app = await bootHttpApp({ registrationEnabled: false });
+    db = fixtureDb(app);
+  }, 90_000);
+  afterAll(async () => { await app?.close(); });
+  beforeEach(() => resetThrottle(app));
+
+  it('GET lists my reminders and refuses an anonymous caller', async () => {
+    const owner = await member();
+    const row = await create(owner.token);
+    const page = body<{ records: { id: string }[]; total: number }>(
+      await request(server()).get(path).set(auth(owner.token)).expect(200));
+    expect(page.total).toBe(1);
+    expect(page.records[0].id).toBe(row.id);
+    await request(server()).get(path).expect(401);
+  });
+
+  it('POST creates a reminder and refuses a past one-off date', async () => {
+    const owner = await member();
+    expect((await create(owner.token)).text).toBe(input.text);
+    const refused = await request(server()).post(path).set(auth(owner.token))
+      .send({ ...input, date: '2000-01-01' }).expect(400);
+    refusal(refused, 'reminders.noOccurrence.-2');
+  });
+
+  it('PATCH changes my reminder and hides an unknown id', async () => {
+    const owner = await member();
+    const row = await create(owner.token);
+    expect(body<{ text: string }>(await request(server()).patch(`${path}/${row.id}`)
+      .set(auth(owner.token)).send({ text: 'Changed' }).expect(200)).text).toBe('Changed');
+    const refused = await request(server()).patch(`${path}/missing`).set(auth(owner.token))
+      .send({ text: 'Changed' }).expect(404);
+    refusal(refused, 'reminders.404');
+  });
+
+  it('acknowledge closes a due reminder and refuses a second acknowledge', async () => {
+    const owner = await member();
+    const row = await create(owner.token);
+    await db.reminder.update({ where: { id: row.id }, data: { nextAt: null, dueAt: new Date('2020-01-01') } });
+    expect(body<{ doneAt: string | null }>(await request(server()).post(`${path}/${row.id}/acknowledge`)
+      .set(auth(owner.token)).send({}).expect(200)).doneAt).toEqual(expect.any(String));
+    const refused = await request(server()).post(`${path}/${row.id}/acknowledge`)
+      .set(auth(owner.token)).send({}).expect(409);
+    refusal(refused, 'reminders.notDue.409');
+  });
+
+  it('DELETE removes my reminder and hides an unknown id', async () => {
+    const owner = await member();
+    const row = await create(owner.token);
+    await request(server()).delete(`${path}/${row.id}`).set(auth(owner.token)).expect(204);
+    expect(await db.reminder.count({ where: { id: row.id } })).toBe(0);
+    const refused = await request(server()).delete(`${path}/${row.id}`).set(auth(owner.token)).expect(404);
+    refusal(refused, 'reminders.404');
+  });
+});

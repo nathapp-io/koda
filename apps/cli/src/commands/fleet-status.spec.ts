@@ -137,6 +137,22 @@ describe('describeAttention on CI copies', () => {
 });
 
 describe('describeAttention', () => {
+  it('words a late heartbeat and its last ping age', () => {
+    const now = new Date('2027-03-02T12:00:00.000Z');
+    const heartbeat = item({ kind: 'heartbeat_late', subjectType: 'heartbeat', heartbeat: 'late', lastPingAt: '2027-03-01T05:00:00.000Z' } as Partial<AttentionItemDto>);
+    expect(describeAttention(heartbeat, now)).toBe('Heartbeat is late, last ping 1d ago');
+  });
+
+  it('words a late heartbeat that has never pinged', () => {
+    const heartbeat = item({ kind: 'heartbeat_late', subjectType: 'heartbeat', heartbeat: 'late', lastPingAt: null } as Partial<AttentionItemDto>);
+    expect(describeAttention(heartbeat, new Date('2027-03-02T12:00:00.000Z'))).toBe('Heartbeat is late, never pinged');
+  });
+
+  it('words a failed heartbeat', () => {
+    const heartbeat = item({ kind: 'heartbeat_late', subjectType: 'heartbeat', heartbeat: 'failed' } as Partial<AttentionItemDto>);
+    expect(describeAttention(heartbeat)).toBe('Heartbeat reported a failure');
+  });
+
   it.each([
     [item({ stage: 'starting', silentSec: 360, runnerName: 'wk-mac' }), 'Assigned to wk-mac 6m 0s ago, not started'],
     [item({ kind: 'job_waiting_approval', pending: 2, oldestSec: 190 }), '2 approval(s) pending, oldest 3m 10s'],

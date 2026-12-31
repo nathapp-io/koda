@@ -77,8 +77,15 @@ function ciSyncText(a: AttentionItemDto): string {
 }
 
 /** English wording of an attention item, built from its structured fields (the API sends no prose, spec §2). */
-export function describeAttention(a: AttentionItemDto): string {
+export function describeAttention(a: AttentionItemDto, now: Date = new Date()): string {
   switch (a.kind) {
+    case 'heartbeat_late': {
+      const heartbeat = a as AttentionItemDto & { heartbeat?: 'late' | 'failed'; lastPingAt?: string | null };
+      if (heartbeat.heartbeat === 'failed') return 'Heartbeat reported a failure';
+      return heartbeat.lastPingAt
+        ? `Heartbeat is late, last ping ${ago(heartbeat.lastPingAt, now)} ago`
+        : 'Heartbeat is late, never pinged';
+    }
     case 'job_silent':
       return a.stage === 'starting'
         ? `Assigned to ${a.runnerName ?? '?'} ${secText(a.silentSec)} ago, not started`
@@ -98,7 +105,7 @@ export function printStatus(d: FleetDashboardDto, now: Date = new Date()): void 
     return;
   }
   table(['Severity', 'Since', 'Subject', 'Project', 'Attention'], d.attention.map((a) => [
-    a.severity, ago(a.since, now), escapeControls(a.subjectName), a.projectSlug ?? '-', escapeControls(describeAttention(a)),
+    a.severity, ago(a.since, now), escapeControls(a.subjectName), a.projectSlug ?? '-', escapeControls(describeAttention(a, now)),
   ]));
 }
 

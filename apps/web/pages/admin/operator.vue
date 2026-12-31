@@ -27,6 +27,11 @@ const { permissions } = useGlobalPermissions()
 const canReadSecrets = computed(() => permissions.value.has('fleet.secret.read'))
 /** The check switch's own key: without it a switch is shown disabled (`useConfirm` and the write both need it). */
 const canUpdateChecks = computed(() => permissions.value.has('fleet.operator.check.update'))
+/**
+ * US-010: the Heartbeats section is its own component with its own poll, so it is mounted only for a
+ * viewer who may read heartbeats — nothing is ever read from `/fleet/heartbeats` without the key.
+ */
+const canReadHeartbeats = computed(() => permissions.value.has('fleet.heartbeat.read'))
 
 const checks = computed(() => data.value?.checks ?? [])
 
@@ -126,6 +131,9 @@ onBeforeUnmount(stop)
           @toggle="toggleCheck"
         />
       </section>
+
+      <!-- US-010: the section holds the heartbeat poll of its own, so it is mounted only with its key. -->
+      <FleetOperatorHeartbeatList v-if="canReadHeartbeats" />
     </template>
   </div>
 </template>

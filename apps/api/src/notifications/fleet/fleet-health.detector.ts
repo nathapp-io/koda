@@ -5,6 +5,8 @@ import { OutboxService } from '@nathapp/nestjs-outbox';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { isRunnerOnline } from '../../fleet/common/runner-online';
 import { readCapabilities } from '../../fleet/dashboard/dashboard-view';
+import { heartbeatStatus } from '../../fleet/heartbeats/domain/heartbeat.domain';
+import { HeartbeatReader } from '../../fleet/heartbeats/heartbeat.reader';
 import { runAsSystemWriter } from '../../action-context/action-context';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { NotificationsRepository } from '../notifications.repository';
@@ -20,6 +22,9 @@ type HealthConfig = Pick<IFleetConfig, 'sweepEnabled' | 'runnerOfflineSec' | 'cr
  * in process (single API instance), like FleetSweeper. Each opened episode and its fleet_health_alert event
  * commit in one transaction. For the first runnerOfflineSec after boot, offline checks are skipped: every
  * runner's lastSeenAt is stale after an API restart until it syncs again.
+ *
+ * US-005: the same episodes cover the heartbeats, read through `HeartbeatReader`. A heartbeat read that fails
+ * rejects the whole run, so nothing is opened or closed and the next tick tries again.
  */
 @Injectable()
 @SystemWriter('system.health.detect')
@@ -35,6 +40,7 @@ export class FleetHealthDetector implements OnModuleInit, OnModuleDestroy {
     @Inject(FLEET_CFG) private readonly cfg: HealthConfig,
     private readonly audit: AuditRecorder,
     private readonly notifications: NotificationsRepository,
+    private readonly heartbeats: HeartbeatReader,
   ) {}
 
   onModuleInit(): void {
@@ -56,13 +62,15 @@ export class FleetHealthDetector implements OnModuleInit, OnModuleDestroy {
   }
 
   private async runDetect(now: Date): Promise<{ opened: number; closed: number }> {
-    const [rows, openAlerts] = await Promise.all([this.repo.findRunners(), this.repo.findOpen()]);
+    // US-005: a failing heartbeat read rejects here, before anything is opened or closed.
+    const [rows, openAlerts, heartbeats] = await Promise.all([this.repo.findRunners(), this.repo.findOpen(), this.heartbeats.list()]);
     const plan = planHealthChanges({
       runners: rows.map((r) => ({
         id: r.id, name: r.name, enabled: r.enabled,
         online: isRunnerOnline(r.lastSeenAt, now, this.cfg.runnerOfflineSec),
         capabilities: readCapabilities(r.capabilities),
       })),
+      heartbeats: heartbeats.map((h) => ({ id: h.id, name: h.name, state: heartbeatStatus(h, now).state })),
       openAlerts,
       now,
       warnDays: this.cfg.credentialExpiryWarnDays,
@@ -73,7 +81,9 @@ export class FleetHealthDetector implements OnModuleInit, OnModuleDestroy {
       const done = await this.txManager.run(async () => {
         const alertId = await this.repo.open(req.kind, req.subjectKey, now);
         if (!alertId) return false;
-        const payload: FleetHealthAlertPayload = { alertId, kind: req.kind, runner: req.runner, provider: req.provider, expiresAt: req.expiresAt };
+        const payload: FleetHealthAlertPayload = {
+          alertId, kind: req.kind, runner: req.runner, provider: req.provider, expiresAt: req.expiresAt, heartbeat: req.heartbeat,
+        };
         await this.outbox.record({ type: FLEET_HEALTH_ALERT, payload, metadata: { eventId: alertId } });
         // Permissions P2 US-004: the entry belongs to the episode's own transaction, so a rejected
         // record rolls the alert and its event back and detect rejects for the next tick to retry.

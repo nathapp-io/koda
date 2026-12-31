@@ -14,6 +14,8 @@ const FLEET_KINDS: Record<string, string[]> = {
   budget_warn: ['scope', 'spentUsd', 'amountUsd'], budget_hard_stop: ['scope', 'spentUsd', 'amountUsd'],
   runner_offline: ['runner'], credential_expiring: ['provider', 'runner', 'expiresAt'],
   ci_target_added: ['name', 'repo', 'place'],
+  // operator-heartbeats-reminders US-011: the two heartbeat kinds, named after the heartbeat.
+  heartbeat_late: ['name'], heartbeat_failed: ['name'],
 }
 
 describe('notifications.kinds fleet strings (S4a Part D)', () => {

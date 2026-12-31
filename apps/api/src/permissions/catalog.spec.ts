@@ -83,6 +83,8 @@ const PUBLIC_KEY_LIST = [
   'vcs.webhook.ingest',
   // US-005 (auto-review-trigger): the GitHub review webhook intake route.
   'fleet.webhook.ingest',
+  // operator-heartbeats-reminders US-002: the anonymous heartbeat ping route.
+  'heartbeat.ping.ingest',
 ];
 
 const IMPLICIT_KEY_LIST = [
@@ -104,6 +106,8 @@ const IMPLICIT_KEY_LIST = [
   'notification.preference.update',
   'notification.telegram.read',
   'notification.telegram.update',
+  'reminder.read',
+  'reminder.manage',
   'agent.self.read',
   'assistant.action.read',
   'mcp.access',
@@ -252,10 +256,23 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   // declared scope is unused, exactly as for `fleet.webhook.ingest`.
   'notification.telegram.read': 'any',
   'notification.telegram.update': 'any',
+  'reminder.read': 'any',
+  'reminder.manage': 'any',
   // operator-telegram US-004: the poller that takes a connect code sent to the bot.
   'system.telegram.link': 'any',
   // operator-telegram US-007: the dispatcher of queued Telegram messages.
   'system.telegram.dispatch': 'any',
+  // operator-heartbeats-reminders US-002: the heartbeat ping intake, beside `fleet.webhook.ingest`.
+  'heartbeat.ping.ingest': 'any',
+  // operator-heartbeats-reminders US-003: managing the heartbeats, global for admins only.
+  'fleet.heartbeat.read': 'global',
+  'fleet.heartbeat.create': 'global',
+  'fleet.heartbeat.update': 'global',
+  'fleet.heartbeat.token.rotate': 'global',
+  'fleet.heartbeat.delete': 'global',
+  // operator-heartbeats-reminders US-008: the reminder ticker and the reminder-due subscriber.
+  'system.reminder.due': 'any',
+  'system.reminder.notify': 'any',
 };
 const NEW_KEY_LIST = Object.keys(NEW_KEY_SCOPES);
 
@@ -1230,6 +1247,42 @@ describe('operator keys', () => {
     expect(findCatalogEntry('fleet.operator.check.update')).toMatchObject({
       key: 'fleet.operator.check.update', access: 'role', scope: 'global', risk: 'medium',
       approval: { approvable: true, floor: 'none', default: 'none' },
+    });
+  });
+});
+
+/**
+ * operator-heartbeats-reminders US-003: the five keys that manage the heartbeats. All are global role
+ * keys; the read is not approvable, the three medium writes ask nobody unless a policy says so, and
+ * the delete is a high-risk write an agent asks for by default.
+ */
+describe('heartbeat keys', () => {
+  it('US-003: the five management keys are global role keys', () => {
+    for (const key of [
+      'fleet.heartbeat.read',
+      'fleet.heartbeat.create',
+      'fleet.heartbeat.update',
+      'fleet.heartbeat.token.rotate',
+      'fleet.heartbeat.delete',
+    ]) {
+      expect(findCatalogEntry(key), key).toMatchObject({ key, access: 'role', scope: 'global' });
+    }
+  });
+
+  it('US-003: the read is low risk and the three medium writes are approvable', () => {
+    expect(findCatalogEntry('fleet.heartbeat.read')).toMatchObject({
+      risk: 'low', approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+    for (const key of ['fleet.heartbeat.create', 'fleet.heartbeat.update', 'fleet.heartbeat.token.rotate']) {
+      expect(findCatalogEntry(key), key).toMatchObject({
+        risk: 'medium', approval: { approvable: true, floor: 'none', default: 'none' },
+      });
+    }
+  });
+
+  it('US-003: the delete is a high-risk write an agent asks for by default', () => {
+    expect(findCatalogEntry('fleet.heartbeat.delete')).toMatchObject({
+      risk: 'high', approval: { approvable: true, floor: 'none', default: 'agent' },
     });
   });
 });

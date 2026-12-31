@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Heartbeats and reminders</title>
+<style>
+:root{--bg:#fff;--fg:#18181b;--mut:#6b7280;--bd:#e4e4e7;--card:#fafafa;--pri:#18181b;--prifg:#fff;--err:#b91c1c;--ok:#15803d;--warn:#b45309}
+@media(prefers-color-scheme:dark){:root{--bg:#0f0f11;--fg:#f4f4f5;--mut:#a1a1aa;--bd:#2e2e33;--card:#18181b;--pri:#f4f4f5;--prifg:#18181b;--err:#f87171;--ok:#4ade80;--warn:#fbbf24}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}main{max-width:900px;margin:auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:40px 0 0}h1:first-child{margin-top:0}h2{font-size:14px;margin:0}.mut{color:var(--mut);font-size:12px}.head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:20px 0 8px;flex-wrap:wrap}
+.list{border:1px solid var(--bd);border-radius:8px}.row{display:flex;gap:12px;justify-content:space-between;align-items:center;padding:12px 16px;border-top:1px solid var(--bd);flex-wrap:wrap}.row:first-child{border-top:0}.row>div:first-child{min-width:0;flex:1 1 260px}
+b{font-weight:600}.late{color:var(--err)}.ok{color:var(--ok)}.wait{color:var(--mut)}.due{color:var(--warn)}button{font:inherit;min-height:40px;padding:6px 12px;border-radius:6px;border:1px solid var(--bd);background:transparent;color:inherit}button.p{background:var(--pri);color:var(--prifg);border-color:var(--pri)}.acts{display:flex;gap:8px;flex-wrap:wrap}
+.box{border:1px solid var(--bd);border-radius:8px;padding:16px;background:var(--card);margin-top:16px;max-width:620px}label{display:block;font-size:12px;color:var(--mut);margin-top:12px}input,select{font:inherit;min-height:40px;padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg);max-width:100%}.w{width:100%}.two{display:flex;gap:8px;flex-wrap:wrap}code{display:block;overflow-wrap:anywhere;border:1px solid var(--bd);border-radius:6px;padding:10px;font:12px/1.6 ui-monospace,monospace;margin:12px 0;background:var(--bg)}
+</style></head><body><main>
+<h1>Operator</h1><p class="mut">The section below comes after Findings and Checks.</p>
+<div class="head"><h2>Heartbeats</h2><button class="p">Add heartbeat</button></div>
+<div class="list">
+<div class="row"><div><b>Database backup</b><div class="late">Late since 5 hours</div><div class="mut">Last ping 1 day 7 hours ago. Expected every day, 2 hours grace.</div></div><div class="acts"><button>Edit</button><button>New token</button><button>Delete</button></div></div>
+<div class="row"><div><b>Secret store snapshot</b><div class="late">Reported a failure 20 minutes ago</div><div class="mut">Expected every day, 2 hours grace.</div></div><div class="acts"><button>Edit</button><button>New token</button><button>Delete</button></div></div>
+<div class="row"><div><b>Docker cleanup</b><div class="ok">On time</div><div class="mut">Last ping 3 days ago. Expected every 7 days, 1 day grace.</div></div><div class="acts"><button>Edit</button><button>New token</button><button>Delete</button></div></div>
+<div class="row"><div><b>Report export</b><div class="wait">Waiting for the first ping</div><div class="mut">Expected every 30 days, 1 day grace.</div></div><div class="acts"><button>Edit</button><button>New token</button><button>Delete</button></div></div>
+</div>
+<div class="box"><b>Add heartbeat</b><label>Name</label><input class="w" value="Database backup"><label>Expected every</label><div class="two"><input value="1" size="4"><select><option>days</option><option>hours</option><option>minutes</option></select></div><label>Grace period</label><div class="two"><input value="2" size="4"><select><option>hours</option><option>days</option><option>minutes</option></select></div><p class="acts"><button class="p">Add</button><button>Cancel</button></p></div>
+<div class="box"><b>Add this line to your script</b><p class="mut">Put your own command in place of your-command. The token is not shown again.</p><code>your-command; curl -fsS -m 10 --retry 5 --retry-connrefused -X POST -H 'X-Heartbeat-Token: kh_example' "https://koda.example.com/api/heartbeats/ping?exit=$?"</code><p class="acts"><button class="p">Copy</button><button>Close</button></p></div>
+<h1>Reminders</h1><p class="mut">Only you see your reminders.</p>
+<div class="head"><div class="acts"><button>Open</button><button>Done</button></div><button class="p">Add reminder</button></div>
+<div class="list">
+<div class="row"><div><b>Refresh the runner snapshot</b><div class="due">Due since 09:00 today</div><div class="mut">Every month. Project: shop. Next 30 Jan 2027, 09:00 (Asia/Kuala_Lumpur)</div></div><div class="acts"><button class="p">Done</button><button>Edit</button><button>Delete</button></div></div>
+<div class="row"><div><b>Review the budget</b><div class="mut">31 Mar 2027, 09:00 (Asia/Kuala_Lumpur). Every 3 months.</div></div><div class="acts"><button>Edit</button><button>Delete</button></div></div>
+</div>
+<div class="box"><b>Add reminder</b><label>Text</label><input class="w" value="Review the budget"><label>Date and time</label><div class="two"><input type="date" value="2027-03-31"><input type="time" value="09:00"><select><option>Asia/Kuala_Lumpur</option></select></div><label>Repeat</label><select><option>Every 3 months</option><option>Every month</option><option>Does not repeat</option></select><label>Project (optional)</label><select><option>No project</option><option>shop</option></select><p class="acts"><button class="p">Add</button><button>Cancel</button></p></div>
+</main></body></html>

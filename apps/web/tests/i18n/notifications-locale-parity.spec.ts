@@ -25,7 +25,7 @@ describe('S4a locale parity (notifications)', () => {
   })
 
   test('every category has a label and a description', () => {
-    for (const c of ['ASSIGNED', 'MENTIONED', 'WATCHED_ACTIVITY', 'FLEET_NEEDS_YOU', 'FLEET_HEALTH']) {
+    for (const c of ['ASSIGNED', 'MENTIONED', 'WATCHED_ACTIVITY', 'FLEET_NEEDS_YOU', 'FLEET_HEALTH', 'REMINDERS']) {
       expect((en.notifications?.categories as Tree)[c]).toEqual(expect.objectContaining({ label: expect.any(String), description: expect.any(String) }))
     }
   })

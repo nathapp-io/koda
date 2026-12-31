@@ -15,13 +15,14 @@ describe('FleetHealthDetector (S4a §2.4, D507, D515)', () => {
   };
   const notifications = { resolveBySource: vi.fn(async () => 1) };
   const outbox = { record: vi.fn(async () => undefined) };
+  const heartbeats = { list: vi.fn(async (): Promise<unknown[]> => []) };
   const order: string[] = [];
   const tx = { run: vi.fn(async (fn: () => Promise<unknown>) => { order.push('tx:start'); const r = await fn(); order.push('tx:end'); return r; }) };
   let detector: FleetHealthDetector;
 
   beforeEach(() => {
     vi.useFakeTimers({ now: T0 });
-    detector = new FleetHealthDetector(repo as never, outbox as never, tx as never, CFG as never, mockAuditRecorder as never, notifications as never);
+    detector = new FleetHealthDetector(repo as never, outbox as never, tx as never, CFG as never, mockAuditRecorder as never, notifications as never, heartbeats as never);
     order.length = 0;
   });
   afterEach(() => {
@@ -42,7 +43,24 @@ describe('FleetHealthDetector (S4a §2.4, D507, D515)', () => {
     expect(order).toEqual(['tx:start', 'open', 'enqueue', 'tx:end']);
     expect(outbox.record).toHaveBeenCalledWith({
       type: 'fleet_health_alert',
-      payload: { alertId: 'al1', kind: 'runner_offline', runner: 'wk-mac', provider: null, expiresAt: null },
+      payload: { alertId: 'al1', kind: 'runner_offline', runner: 'wk-mac', provider: null, expiresAt: null, heartbeat: null },
+      metadata: { eventId: 'al1' },
+    });
+  });
+
+  it('US-005: opens a heartbeat alert whose event carries the heartbeat name and state', async () => {
+    heartbeats.list.mockResolvedValueOnce([{
+      id: 'hb1', name: 'nightly-backup', tokenHash: 'hash', intervalSec: 3600, graceSec: 300,
+      expectedFrom: new Date(T0 - 86_400_000), lastPingAt: null, lastPingOk: null,
+      createdAt: new Date(T0 - 86_400_000), updatedAt: new Date(T0 - 86_400_000),
+    }]);
+    repo.findRunners.mockResolvedValueOnce([]);
+    const now = new Date(T0 + 120_000);
+    expect(await detector.detect(now)).toEqual({ opened: 1, closed: 0 });
+    expect(repo.open).toHaveBeenCalledExactlyOnceWith('heartbeat_missed', 'hb1', now);
+    expect(outbox.record).toHaveBeenCalledWith({
+      type: 'fleet_health_alert',
+      payload: { alertId: 'al1', kind: 'heartbeat_missed', runner: '', provider: null, expiresAt: null, heartbeat: { name: 'nightly-backup', state: 'late' } },
       metadata: { eventId: 'al1' },
     });
   });
@@ -122,9 +140,19 @@ describe('FleetHealthDetector (S4a §2.4, D507, D515)', () => {
     spy.mockRestore();
   });
 
+  it('AC-12: a failing heartbeat read rejects detect and opens and closes nothing', async () => {
+    // Positive control: the offline runner of the default fixture would open an alert in this run.
+    heartbeats.list.mockRejectedValueOnce(new Error('heartbeats unreadable'));
+    await expect(detector.detect(new Date(T0 + 120_000))).rejects.toThrow('heartbeats unreadable');
+    expect(heartbeats.list).toHaveBeenCalledTimes(1);
+    expect(repo.open).not.toHaveBeenCalled();
+    expect(repo.close).not.toHaveBeenCalled();
+    expect(outbox.record).not.toHaveBeenCalled();
+  });
+
   /** Permissions P2 US-005: the interval callback is the background entry; the detect runs as `health`. */
   it('AC-7: the interval callback reads the runners as SYSTEM/health', async () => {
-    const swept = new FleetHealthDetector(repo as never, outbox as never, tx as never, { ...CFG, sweepEnabled: true } as never, mockAuditRecorder as never, notifications as never);
+    const swept = new FleetHealthDetector(repo as never, outbox as never, tx as never, { ...CFG, sweepEnabled: true } as never, mockAuditRecorder as never, notifications as never, heartbeats as never);
     const seen: Array<ActionContext | undefined> = [];
     repo.findRunners.mockImplementationOnce(async () => {
       seen.push(currentContext());

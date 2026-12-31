@@ -137,7 +137,7 @@ describeIntegration('fleet operator reads (PG)', () => {
     await prisma.operatorCheck.deleteMany();
   });
 
-  it('AC-1: an empty database answers a generatedAt and the six checks in order, each on and never run', async () => {
+  it('AC-1: an empty database answers a generatedAt and every check in order, each on and never run', async () => {
     const before = Date.now();
 
     const body = await overview();
