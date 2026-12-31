@@ -642,6 +642,42 @@ describe('/reminders (US-011)', () => {
       expect(p.byId('reminders-pagination')).toHaveLength(0)
       p.app.unmount()
     })
+
+    test('a failed Previous keeps page 2 and its rows, and asks for page 1 again', async () => {
+      let failPageOne = false
+      const p = mountPage({
+        reminders: (query) => {
+          if (failPageOne && query?.current === '1') throw new ApiError(50000, 'bad gateway')
+          return paged(many(21), query)
+        },
+      })
+      await p.settle()
+      p.click('reminders-next')
+      await p.settle()
+      expect(p.app.textOf(p.byId('reminders-page')[0])).toBe('Page 2 of 2')
+
+      failPageOne = true
+      p.click('reminders-prev')
+      await p.settle()
+
+      // The rows on screen are still page 2's, so the page number and the navigation stay with them
+      // instead of going to page 1 without its rows and hiding the pagination.
+      expect(p.pageQueries()).toEqual(['1', '2', '1'])
+      expect(p.byId('reminders-stale')).toHaveLength(1)
+      expect(p.app.textOf(p.byId('reminder-text')[0])).toBe('Reminder 21')
+      expect(p.app.textOf(p.byId('reminders-page')[0])).toBe('Page 2 of 2')
+      expect(p.byId('reminders-pagination')).toHaveLength(1)
+      expect(p.field('reminders-prev')?.props.disabled).toBe(false)
+
+      failPageOne = false
+      p.click('reminders-prev')
+      await p.settle()
+
+      expect(p.pageQueries()).toEqual(['1', '2', '1', '1'])
+      expect(p.app.textOf(p.byId('reminders-page')[0])).toBe('Page 1 of 2')
+      expect(p.byId('reminder-row')).toHaveLength(20)
+      p.app.unmount()
+    })
   })
 
   /**

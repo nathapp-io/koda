@@ -45,20 +45,24 @@ export function useReminders(deps: { polling?: PollingDeps } = {}) {
 
   let seq = 0
 
-  async function read(): Promise<void> {
+  async function read(pageNumber: number = current.value): Promise<void> {
     const started = ++seq
     try {
       const next = await $api.get<ReminderPage>(REMINDERS_PATH, {
-        query: { state: state.value, current: String(current.value) },
+        query: { state: state.value, current: String(pageNumber) },
       })
       if (started !== seq) return
       // A page that a delete emptied steps back to the last page that has rows: the last page can be
       // short, and an empty one leaves nothing to show and nothing to page from.
-      if (next.records.length === 0 && current.value > 1 && next.total > 0) {
+      if (next.records.length === 0 && pageNumber > 1 && next.total > 0) {
         current.value = Math.max(1, Math.ceil(next.total / Math.max(1, next.size)))
         await read()
         return
       }
+      // The page number moves only with the rows it names. A read that fails leaves the number, the
+      // rows and both navigation flags on the page that is still on screen, so Previous keeps
+      // matching those rows and asking again reads the page that actually failed.
+      current.value = next.current ?? pageNumber
       data.value = next
       failed.value = false
     } catch {
@@ -90,13 +94,15 @@ export function useReminders(deps: { polling?: PollingDeps } = {}) {
 
   /**
    * Another page of the same listing. The rows on screen stay until the answer lands, so the list
-   * does not flash a loading state between pages; a failed read marks them stale.
+   * does not flash a loading state between pages; a failed read marks them stale and leaves the page
+   * number on the page whose rows are still shown (branch review follow-up: a Previous from page 2
+   * that failed used to move `current` to 1 while the rows were page 2's, so `hasPrev` went false
+   * and the pagination vanished until a read succeeded).
    */
   async function goToPage(page: number): Promise<void> {
     const next = Math.max(1, page)
     if (next === current.value) return
-    current.value = next
-    await read()
+    await read(next)
   }
 
   const nextPage = (): Promise<void> => goToPage(current.value + 1)
