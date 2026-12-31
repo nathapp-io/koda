@@ -2,9 +2,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import { IVcsConfig, VCS_CFG } from '../../config/vcs.config';
 import { FleetHttpClient } from '../git-broker/fleet-http-client';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
+import type { CiRunAssociation } from './ci-run.domain';
 
-/** What one GitHub Actions run of a pull request says about itself. */
-export interface CiRunFacts {
+/**
+ * What one GitHub Actions run of a pull request says about itself, with the association GitHub records on
+ * it: the repository of its head commit and the pull requests it belongs to.
+ */
+export interface CiRunFacts extends CiRunAssociation {
   runId: string;
   workflow: string;
   headSha: string;
@@ -59,6 +63,26 @@ function segment(value: string): string {
   return encodeURIComponent(value);
 }
 
+/**
+ * The head repository of a run, or null when GitHub does not name one: a run of a fork carries the fork
+ * here, and reading it is what keeps a fork's run from being taken for one of this repository's.
+ */
+function headRepoFullNameOf(item: Obj): string | null {
+  const fullName = obj(item.head_repository).full_name;
+  return typeof fullName === 'string' && fullName.length > 0 ? fullName : null;
+}
+
+/**
+ * The pull requests a run belongs to. GitHub answers an array of pull requests; anything that is not one
+ * is not an association koda can use, so only the numbers of the well-formed entries are kept.
+ */
+function pullRequestNumbersOf(item: Obj): number[] {
+  if (!Array.isArray(item.pull_requests)) return [];
+  return item.pull_requests
+    .map((raw) => obj(raw).number)
+    .filter((number): number is number => typeof number === 'number' && Number.isFinite(number));
+}
+
 function toRunFacts(raw: unknown): CiRunFacts {
   const item = obj(raw);
   const workflow = item.name;
@@ -81,6 +105,8 @@ function toRunFacts(raw: unknown): CiRunFacts {
     conclusion: nullableText(item.conclusion),
     url,
     updatedAt: new Date(updatedAt),
+    headRepoFullName: headRepoFullNameOf(item),
+    prNumbers: pullRequestNumbersOf(item),
   };
 }
 

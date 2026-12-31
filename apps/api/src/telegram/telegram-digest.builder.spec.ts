@@ -420,7 +420,7 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
     repo.findingCounts.mockResolvedValue({ open: 1, errors: 0, opened: 1, closed: 0 });
     repo.openFindings.mockResolvedValue([{ checkId: 'job_silent', subjectName: 'job-1', severity: 'warning' }]);
-    repo.actionCounts.mockResolvedValue({ stopped: 2, restarted: 1, failed: 1 });
+    repo.actionCounts.mockResolvedValue({ stopped: 2, restarted: 1, ciPassed: 0, failed: 1 });
 
     const text = await builder.build(LINK, PERIOD);
 
@@ -435,7 +435,7 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
 
   it('AC-4: a single stopped job is singular and zero action parts are omitted', async () => {
     const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
-    repo.actionCounts.mockResolvedValue({ stopped: 1, restarted: 0, failed: 0 });
+    repo.actionCounts.mockResolvedValue({ stopped: 1, restarted: 0, ciPassed: 0, failed: 0 });
 
     const text = await builder.build(LINK, PERIOD);
 

@@ -34,6 +34,30 @@ describeIntegration('PrismaCiRunRepository (PG)', () => {
   const prisma = createTestPrismaClient();
   const repository = new PrismaCiRunRepository({ client: prisma } as never);
 
+  /** The test client, wrapped so the statements a batched write issues can be counted. */
+  const countingClient = (counts: { count: number }): unknown => new Proxy(prisma as unknown as Record<string, unknown>, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value === 'function') {
+        const fn = (value as (...args: unknown[]) => unknown).bind(target);
+        return (...args: unknown[]) => { counts.count += 1; return fn(...args); };
+      }
+      if (value !== null && typeof value === 'object') {
+        return new Proxy(value as Record<string, unknown>, {
+          get(delegate, member): unknown {
+            const found = Reflect.get(delegate, member, delegate);
+            if (typeof found !== 'function') return found;
+            return (...args: unknown[]) => {
+              counts.count += 1;
+              return (found as (...a: unknown[]) => unknown).apply(delegate, args);
+            };
+          },
+        });
+      }
+      return value;
+    },
+  });
+
   let seq = 0;
   const project = (over: Record<string, unknown> = {}) => prisma.project.create({
     data: { name: 'ci-runs', slug: `ci-runs-${++seq}`, key: `CIR${seq}`, ...over },
@@ -139,7 +163,7 @@ describeIntegration('PrismaCiRunRepository (PG)', () => {
     await fleetRepo((await project()).id, { ciRerun: true, provider: 'gitlab', githubInstallationId: null });
     await fleetRepo((await project()).id, { ciRerun: true, githubInstallationId: null });
 
-    const listed = await repository.listWatchedRepos();
+    const listed = await repository.listWatchedRepos({ afterId: null, take: 10 });
 
     expect(listed).toEqual([{
       id: watched.id,
@@ -152,14 +176,61 @@ describeIntegration('PrismaCiRunRepository (PG)', () => {
     }]);
   });
 
-  it('listWatchedRepos answers the watched repositories by id', async () => {
+  it('listWatchedRepos answers the watched repositories by id, one bounded page at a time', async () => {
     const projectRow = await project();
     const first = await fleetRepo(projectRow.id, { ciRerun: true, ciRerunEnabledAt: minutes(-90) });
     const second = await fleetRepo(projectRow.id, { ciRerun: true, ciRerunEnabledAt: minutes(-60) });
+    const third = await fleetRepo(projectRow.id, { ciRerun: true, ciRerunEnabledAt: minutes(-30) });
+    const ids = [first.id, second.id, third.id].sort();
 
-    const listed = await repository.listWatchedRepos();
+    const page = await repository.listWatchedRepos({ afterId: null, take: 2 });
 
-    expect(listed.map((repo) => repo.id)).toEqual([first.id, second.id].sort());
+    expect(page.map((repo) => repo.id)).toEqual(ids.slice(0, 2));
+    const next = await repository.listWatchedRepos({ afterId: page[page.length - 1].id, take: 2 });
+    expect(next.map((repo) => repo.id)).toEqual(ids.slice(2));
+  });
+
+  it('staleWatchedRepoExists answers whether a watched repository of the scope is behind, and only of that project', async () => {
+    const mine = await project();
+    const theirs = await project();
+    await fleetRepo(mine.id, { ciRerun: true, ciRerunEnabledAt: minutes(-90), ciCheckedAt: minutes(-5) });
+    // The other project has its own watched repository, looked at just now.
+    await fleetRepo(theirs.id, { ciRerun: true, ciRerunEnabledAt: minutes(-90), ciCheckedAt: minutes(-5) });
+
+    expect(await repository.staleWatchedRepoExists(mine.id, minutes(-20))).toBe(false);
+    expect(await repository.staleWatchedRepoExists(null, minutes(-20))).toBe(false);
+
+    // Only my project's repository fell behind.
+    await prisma.fleetRepo.updateMany({ where: { projectId: mine.id }, data: { ciCheckedAt: minutes(-40) } });
+
+    expect(await repository.staleWatchedRepoExists(mine.id, minutes(-20))).toBe(true);
+    expect(await repository.staleWatchedRepoExists(null, minutes(-20))).toBe(true);
+    expect(await repository.staleWatchedRepoExists(theirs.id, minutes(-20))).toBe(false);
+  });
+
+  it('staleWatchedRepoExists counts a repository never checked from the moment its switch was turned on', async () => {
+    const mine = await project();
+    const row = await fleetRepo(mine.id, {
+      ciRerun: true, ciRerunEnabledAt: minutes(-40), ciCheckedAt: null,
+    });
+
+    expect(await repository.staleWatchedRepoExists(mine.id, minutes(-20))).toBe(true);
+    await prisma.fleetRepo.update({ where: { id: row.id }, data: { ciRerunEnabledAt: minutes(-5) } });
+    expect(await repository.staleWatchedRepoExists(mine.id, minutes(-20))).toBe(false);
+  });
+
+  it('lockWatchedRepo answers a watched repository and nothing for one that is not watched any more', async () => {
+    const watched = await fleetRepo((await project()).id, { ciRerun: true, ciRerunEnabledAt: minutes(-90) });
+    const off = await fleetRepo((await project()).id, { ciRerun: false });
+    const deleted = await project({ deletedAt: minutes(-30) });
+    const ofDeleted = await fleetRepo(deleted.id, { ciRerun: true, ciRerunEnabledAt: minutes(-90) });
+
+    expect(await repository.lockWatchedRepo(watched.id)).toMatchObject({
+      id: watched.id, enabledAt: minutes(-90), githubInstallationId: INSTALLATION_ID,
+    });
+    expect(await repository.lockWatchedRepo(off.id)).toBeNull();
+    expect(await repository.lockWatchedRepo(ofDeleted.id)).toBeNull();
+    expect(await repository.lockWatchedRepo('missing-repo')).toBeNull();
   });
 
   it('AC-10: findOpen leaves out a row that clear was called for', async () => {
@@ -169,7 +240,7 @@ describeIntegration('PrismaCiRunRepository (PG)', () => {
 
     await repository.clear([cleared.id], minutes(-1));
 
-    const rows = await repository.findOpen(repo.id);
+    const rows = await repository.findOpen(repo.id, { after: null, take: 10 });
     expect(rows.map((row) => row.id)).toEqual([open.id]);
     expect(rows[0]).toMatchObject({ runId: '3001', clearedAt: null });
     expect((await prisma.fleetCiRun.findUniqueOrThrow({ where: { id: cleared.id } })).clearedAt)
@@ -184,7 +255,7 @@ describeIntegration('PrismaCiRunRepository (PG)', () => {
     await prisma.fleetCiRun.create({ data: newRun(other.id, '3005', { endedAt: minutes(-30) }) });
     await prisma.fleetCiRun.create({ data: { ...newRun(other.id, '3006'), clearedAt: minutes(-10) } });
 
-    const rows = await repository.findOpen(one.id);
+    const rows = await repository.findOpen(one.id, { after: null, take: 10 });
 
     expect(rows.map((row) => row.id)).toEqual([earlier.id, later.id]);
     expect(rows[0]).toEqual({
@@ -271,5 +342,63 @@ describeIntegration('PrismaCiRunRepository (PG)', () => {
     expect((await prisma.fleetRepo.findUniqueOrThrow({ where: { id: one.id } })).ciCheckedAt)
       .toEqual(minutes(-2));
     expect((await prisma.fleetRepo.findUniqueOrThrow({ where: { id: other.id } })).ciCheckedAt).toBeNull();
+  });
+
+  it('B6: insertMany inserts a batch in bounded statements and skips a run that already has a row', async () => {
+    const repo = await fleetRepo((await project()).id);
+    await prisma.fleetCiRun.create({ data: newRun(repo.id, '7000') });
+    const statements = { count: 0 };
+    const counting = new PrismaCiRunRepository({ client: countingClient(statements) } as never);
+    const rows = Array.from({ length: 450 }, (_, i) => newRun(repo.id, `7${String(i + 100)}`));
+
+    await counting.insertMany([...rows, newRun(repo.id, '7000')]);
+
+    // 451 rows of two statements (the chunk is 200 rows), never one per row.
+    expect(statements.count).toBe(3);
+    expect(await prisma.fleetCiRun.count({ where: { repoId: repo.id } })).toBe(451);
+  });
+
+  it('B6: updateSeenMany stores a batch in bounded statements and leaves the rows it does not name alone', async () => {
+    const repo = await fleetRepo((await project()).id);
+    const rows = await Promise.all(Array.from({ length: 250 }, (_, i) =>
+      prisma.fleetCiRun.create({ data: newRun(repo.id, `8${String(i)}`) })));
+    const statements = { count: 0 };
+    const counting = new PrismaCiRunRepository({ client: countingClient(statements) } as never);
+
+    await counting.updateSeenMany([
+      ...rows.slice(0, 240).map((row) => ({ id: row.id, attempt: 2, status: 'in_progress', conclusion: null })),
+      ...rows.slice(240).map((row) => ({ id: row.id, attempt: 2, status: 'completed', conclusion: 'success' })),
+    ]);
+
+    // Two patches, two chunks of the larger one: three statements for 250 rows.
+    expect(statements.count).toBe(3);
+    expect(await prisma.fleetCiRun.count({ where: { repoId: repo.id, status: 'in_progress' } })).toBe(240);
+    expect(await prisma.fleetCiRun.count({
+      where: { repoId: repo.id, status: 'completed', conclusion: 'success', attempt: 2 },
+    })).toBe(10);
+  });
+
+  it('findOpen pages through every open row once, without repeating or skipping one', async () => {
+    const repo = await fleetRepo((await project()).id);
+    await prisma.fleetCiRun.createMany({
+      data: Array.from({ length: 120 }, (_, i) => ({
+        ...newRun(repo.id, `9${String(i)}`),
+        // Half of the rows share an end time: the id decides the order within it.
+        endedAt: minutes(-30 + (i % 2)),
+      })),
+    });
+
+    const seen: string[] = [];
+    let after: { endedAt: Date; id: string } | null = null;
+    for (;;) {
+      const page = await repository.findOpen(repo.id, { after, take: 50 });
+      seen.push(...page.map((row) => row.id));
+      if (page.length < 50) break;
+      const last = page[page.length - 1];
+      after = { endedAt: last.endedAt, id: last.id };
+    }
+
+    expect(seen).toHaveLength(120);
+    expect(new Set(seen).size).toBe(120);
   });
 });

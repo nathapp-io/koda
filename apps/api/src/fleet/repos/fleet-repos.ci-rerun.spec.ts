@@ -152,6 +152,34 @@ describe('FleetReposService.configureCiRerun', () => {
     });
   });
 
+  it('B5: prepareCiRerun mints the token before any transaction and returns the write as the callback', async () => {
+    const events: string[] = [];
+    github.mintCiRerunToken.mockImplementation(async () => { events.push('mint'); return { token: 'ghs_rerun', expiresAt: new Date(0) }; });
+    tx.run.mockImplementation(async (fn: () => Promise<unknown>) => { events.push('begin'); const value = await fn(); events.push('end'); return value; });
+    repo.updateCiRerun.mockImplementation(async () => { events.push('update'); return row({ ciRerun: true, ciRerunEnabledAt: new Date(1_000) }); });
+    audit.record.mockImplementation(async () => { events.push('audit'); });
+
+    const write = await service().prepareCiRerun(principal('agent'), 'r1', { enabled: true } as UpdateCiRerunDto);
+
+    // The probe is done and no transaction has been opened yet: the approval engine owns the one that runs.
+    expect(events).toEqual(['mint']);
+    await expect(write()).resolves.toMatchObject({ id: 'r1', ciRerun: true });
+    expect(events).toEqual(['mint', 'begin', 'update', 'audit', 'end']);
+  });
+
+  it('B5: prepareCiRerun mints nothing for a switch that already has the value', async () => {
+    const enabled = row({ ciRerun: true, ciRerunEnabledAt: new Date(1_000) });
+    repo.findById.mockResolvedValue(enabled);
+    repo.lockById.mockResolvedValue(enabled);
+
+    const write = await service().prepareCiRerun(principal('agent'), 'r1', { enabled: true } as UpdateCiRerunDto);
+
+    expect(github.mintCiRerunToken).not.toHaveBeenCalled();
+    await expect(write()).resolves.toMatchObject({ id: 'r1', ciRerun: true });
+    expect(repo.updateCiRerun).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
   it('AC-11: a switch that already has the value writes nothing and records nothing', async () => {
     const enabled = row({ ciRerun: true, ciRerunEnabledAt: new Date(1_000) });
     repo.findById.mockResolvedValue(enabled);

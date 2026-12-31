@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { FLEET_CFG, type IFleetConfig } from '../../config/fleet.config';
-import { CI_RUN_REPOSITORY, type CiTimeout, type ICiRunRepository, type WatchedCiRepo } from './ci-run.domain';
+import { CI_RUN_REPOSITORY, type CiTimeout, type ICiRunRepository } from './ci-run.domain';
 
 /** At most this many timeouts are reported; a full answer means there may be more. */
 export const CI_TIMEOUTS_MAX = 200;
@@ -36,19 +36,13 @@ export class CiTimeoutReader {
 
   /** `projectId: null` is the global dashboard. */
   async read(projectId: string | null, now: Date): Promise<CiTimeoutRead> {
-    const [timeouts, watched] = await Promise.all([
+    // A watched repository is late once three intervals went by without a pass looking at it; the store
+    // answers that with the project predicate in the query, so a project read never loads the whole fleet.
+    const staleBefore = new Date(now.getTime() - STALE_INTERVALS * this.cfg.ciPollSec * 1000);
+    const [timeouts, stale] = await Promise.all([
       this.repo.listTimeouts(projectId, CI_TIMEOUTS_MAX),
-      this.repo.listWatchedRepos(),
+      this.repo.staleWatchedRepoExists(projectId, staleBefore),
     ]);
-    const inScope = projectId === null ? watched : watched.filter((repo) => repo.projectId === projectId);
-    const stale = inScope.some((repo) => this.isStale(repo, now));
     return { timeouts, partial: timeouts.length >= CI_TIMEOUTS_MAX || stale };
-  }
-
-  /** A repository the watch has not looked at for three intervals; nothing to count from is not late. */
-  private isStale(repo: WatchedCiRepo, now: Date): boolean {
-    const lookedAt = repo.checkedAt ?? repo.enabledAt;
-    if (lookedAt === null) return false;
-    return now.getTime() - lookedAt.getTime() > STALE_INTERVALS * this.cfg.ciPollSec * 1000;
   }
 }

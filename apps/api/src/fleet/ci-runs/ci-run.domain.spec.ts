@@ -1,4 +1,4 @@
-import { classifyCiRun, type CiRunJob } from './ci-run.domain';
+import { canClaimCiRerun, classifyCiRun, runBelongsToPullRequest, type CiRunJob, type CiRerunRow } from './ci-run.domain';
 
 /** The note GitHub leaves on a job that hit its own time limit. */
 const TIMEOUT_NOTE = 'The job has exceeded the maximum execution time of 10m0s';
@@ -124,5 +124,81 @@ describe('classifyCiRun', () => {
     ];
 
     expect(classifyCiRun(jobs)).toEqual({ timedOutJobs: ['test'], blockedBy: null });
+  });
+});
+
+/**
+ * US-004/US-007: a run list is keyed by the commit alone, so the run's own head repository and pull request
+ * association decide whose run it is.
+ */
+describe('runBelongsToPullRequest', () => {
+  const run = (headRepoFullName: string | null, prNumbers: number[]) => ({ headRepoFullName, prNumbers });
+
+  it('answers true for a run of an internal pull request of the repository, compared without case', () => {
+    expect(runBelongsToPullRequest(run('acme/web', [12]), 'acme/web', 12)).toBe(true);
+    expect(runBelongsToPullRequest(run('ACME/WEB', [12]), 'acme/web', 12)).toBe(true);
+    expect(runBelongsToPullRequest(run('acme/web', [12]), 'ACME/Web', 12)).toBe(true);
+  });
+
+  it('answers false for a run of a fork sharing the commit', () => {
+    expect(runBelongsToPullRequest(run('someone/web', [12]), 'acme/web', 12)).toBe(false);
+  });
+
+  it('answers false for a run of another pull request sharing the commit', () => {
+    expect(runBelongsToPullRequest(run('acme/web', [13]), 'acme/web', 12)).toBe(false);
+  });
+
+  it('answers false for a run that names no pull request, or more than one, or no head repository', () => {
+    expect(runBelongsToPullRequest(run('acme/web', []), 'acme/web', 12)).toBe(false);
+    expect(runBelongsToPullRequest(run('acme/web', [12, 13]), 'acme/web', 12)).toBe(false);
+    expect(runBelongsToPullRequest(run(null, [12]), 'acme/web', 12)).toBe(false);
+  });
+});
+
+/**
+ * US-007: the claim rule. Beside the row's own state it reads the repository's current switch: a run that
+ * ended before the switch was turned on is outside the enablement window the dashboard reports, and a
+ * deleted project is not rerun for.
+ */
+describe('canClaimCiRerun', () => {
+  const row = (over: Partial<CiRerunRow> = {}): CiRerunRow => ({
+    id: 'row-1',
+    projectId: 'project-1',
+    owner: 'acme',
+    name: 'web',
+    githubInstallationId: 7n,
+    ciRerun: true,
+    ciRerunEnabledAt: minutes(-90),
+    projectDeleted: false,
+    runId: '1001',
+    workflow: 'CI',
+    prNumber: 12,
+    headSha: 'sha-12',
+    url: 'https://github.com/acme/web/actions/runs/1001',
+    timedOutJobs: ['test'],
+    blockedBy: null,
+    attempt: 1,
+    endedAt: minutes(-30),
+    rerunRequestedAt: null,
+    clearedAt: null,
+    ...over,
+  });
+
+  it('answers true for a claimable row of a watched repository', () => {
+    expect(canClaimCiRerun(row())).toBe(true);
+  });
+
+  it('answers false for a run that ended before the repository switch was turned on', () => {
+    expect(canClaimCiRerun(row({ endedAt: minutes(-120) }))).toBe(false);
+    expect(canClaimCiRerun(row({ endedAt: minutes(-90) }))).toBe(false);
+  });
+
+  it('answers false for a run whose repository switch the dashboard does not count', () => {
+    expect(canClaimCiRerun(row({ ciRerun: false, ciRerunEnabledAt: null }))).toBe(false);
+    expect(canClaimCiRerun(row({ ciRerun: true, ciRerunEnabledAt: null }))).toBe(false);
+  });
+
+  it('answers false for a run of a deleted project', () => {
+    expect(canClaimCiRerun(row({ projectDeleted: true }))).toBe(false);
   });
 });

@@ -42,6 +42,8 @@ describe('FleetRepoRouteCommands', () => {
       configureMissionMerge: vi.fn().mockResolvedValue(result),
       // operator-ci-rerun US-002: the per-repo automatic CI rerun switch.
       configureCiRerun: vi.fn().mockResolvedValue(result),
+      // B5: the switch's permission probe, outside the approval transaction.
+      prepareCiRerun: vi.fn().mockResolvedValue(async () => result),
       // US-002: the per-repo comment-command switch.
       configureCommentCommands: vi.fn().mockResolvedValue(result),
       setRuleOverride: vi.fn().mockResolvedValue(result),
@@ -202,6 +204,18 @@ describe('FleetRepoRouteCommands', () => {
 
     expect(repos.prepareRotateGitlabCredentials).toHaveBeenCalledExactlyOnceWith('r1', credentialsPatch);
     expect(repos.rotateGitlabCredentials).not.toHaveBeenCalled();
+    await expect(mutate?.()).resolves.toBe(result);
+  });
+
+  /** B5: the CI rerun switch probes the App in prepare and writes in the returned callback. */
+  it('B5: the CI rerun switch verifies in prepare and writes in the returned callback', async () => {
+    const { registry, repos, result } = build();
+    const command = registry.get('fleet.repo.ci.rerun', FLEET_REPO_ROUTE_VARIANTS.ciRerun);
+
+    const mutate = await command?.prepare?.({ id: 'r1', patch: ciRerunPatch });
+
+    expect(repos.prepareCiRerun).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', ciRerunPatch);
+    expect(repos.configureCiRerun).not.toHaveBeenCalled();
     await expect(mutate?.()).resolves.toBe(result);
   });
 

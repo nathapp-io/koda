@@ -104,6 +104,8 @@ describeDb('operator rerun of a timed-out CI run (PG)', () => {
         id: Number(runId), name: 'CI', head_sha: 'sha-12', run_attempt: 1, status: 'completed',
         conclusion: 'cancelled', html_url: `https://github.com/acme/web/actions/runs/${runId}`,
         updated_at: started.toISOString(),
+        head_repository: { full_name: 'acme/web' },
+        pull_requests: [{ number: 12 }],
       },
     });
     forge.routes.set(`POST /repos/acme/web/actions/runs/${runId}/rerun-failed-jobs`, () => world.rerun ?? {

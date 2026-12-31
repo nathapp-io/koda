@@ -28,7 +28,12 @@ import { extractApiError } from '~/composables/useApi'
 import { useFleetRepos } from '~/composables/useFleetRepos'
 import type { FleetRepo } from '~/lib/fleet-types'
 
-const props = defineProps<{ allowed?: boolean; commit?: (repo: FleetRepo) => void; repo: FleetRepo }>()
+// `allowed` is a Boolean prop, and Vue casts an omitted Boolean prop to false unless the declaration
+// carries a default: an explicit `undefined` default keeps an absent prop undefined, so the fallback to
+// the global permission is reached on the page that renders the switch without passing one.
+const props = withDefaults(defineProps<{ allowed?: boolean; commit?: (repo: FleetRepo) => void; repo: FleetRepo }>(), {
+  allowed: undefined,
+})
 const emit = defineEmits<{ (e: 'saved', repo: FleetRepo): void }>()
 const commit = props.commit ?? ((repo: FleetRepo) => emit('saved', repo))
 const { t } = useI18n()

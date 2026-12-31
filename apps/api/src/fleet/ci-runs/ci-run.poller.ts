@@ -9,9 +9,10 @@ import { RepoCheckException } from '../git-broker/repo-check.exception';
 import {
   CI_RUN_REPOSITORY,
   classifyCiRun,
+  runBelongsToPullRequest,
   type CiRunJob,
   type CiRunRecord,
-  type CiRunSeenPatch,
+  type CiRunSeenUpdate,
   type ICiRunRepository,
   type NewCiRun,
   type WatchedCiRepo,
@@ -24,6 +25,10 @@ const BOOKKEEPING_REASON = 'fleet.ci-watch';
 const WATCHED_CONCLUSIONS: ReadonlySet<string> = new Set(['cancelled', 'failure', 'timed_out']);
 /** `listOpenPullRequests` answers at most this many: a full page hides the rest of the open pull requests. */
 const OPEN_PULL_REQUEST_PAGE = 100;
+/** Watched repositories read per page: every read of the pass is bounded and the pass walks the pages. */
+const WATCHED_REPO_PAGE = 50;
+/** Open rows read per page: a repository with at least a hundred open pull requests pages its rows. */
+const OPEN_ROWS_PAGE = 200;
 /** A cleared row is kept this long before a pass deletes it. */
 const CLEARED_RETENTION_DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -43,7 +48,8 @@ interface RepoRead {
 
 /** What a pass will write about the open rows of one repository (steps 5 and 6). */
 interface RowFollow {
-  seen: { id: string; patch: CiRunSeenPatch }[];
+  /** Only the observations that changed something: an unchanged row is not written again. */
+  seen: CiRunSeenUpdate[];
   cleared: string[];
 }
 
@@ -103,14 +109,21 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
 
   private watchRepos(now: Date): Promise<void> {
     return bookkeeping(BOOKKEEPING_REASON, async () => {
-      for (const repo of await this.repo.listWatchedRepos()) {
-        try {
-          await this.watchRepo(repo, now);
-        } catch (error) {
-          // One repository's failure is not the pass's: its rows and `ciCheckedAt` stay as they are, and
-          // the next repository is read. No message here carries the token.
-          this.logger.warn(`CI watch could not read ${repo.owner}/${repo.name}: ${reasonOf(error)}`);
+      // The watched repositories are read a page at a time, so a fleet of any size is a bounded read.
+      let afterId: string | null = null;
+      for (;;) {
+        const page = await this.repo.listWatchedRepos({ afterId, take: WATCHED_REPO_PAGE });
+        for (const repo of page) {
+          try {
+            await this.watchRepo(repo, now);
+          } catch (error) {
+            // One repository's failure is not the pass's: its rows and `ciCheckedAt` stay as they are, and
+            // the next repository is read. No message here carries the token.
+            this.logger.warn(`CI watch could not read ${repo.owner}/${repo.name}: ${reasonOf(error)}`);
+          }
         }
+        if (page.length < WATCHED_REPO_PAGE) break;
+        afterId = page[page.length - 1].id;
       }
       // After the repositories, the rows that were cleared more than 30 days ago are deleted.
       const cutoff = new Date(now.getTime() - CLEARED_RETENTION_DAYS * DAY_MS);
@@ -125,15 +138,46 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
    * then commit together: a read that fails leaves the repository's rows and `ciCheckedAt` as they are.
    */
   private async watchRepo(repo: WatchedCiRepo, now: Date): Promise<void> {
-    const openRows = await this.repo.findOpen(repo.id);
+    const openRows = await this.readOpenRows(repo.id);
     const read = await this.readRepo(repo);
     const follow = await this.followRows(repo, openRows, read);
     await this.txManager.run(async () => {
-      for (const row of read.newRows) await this.repo.insert(row);
-      for (const { id, patch } of follow.seen) await this.repo.updateSeen(id, patch);
+      // The switch may have been turned off — or off and on again — while this pass was reading GitHub. The
+      // repository row is locked before anything is written, and a switch that is not the one this pass was
+      // counted against discards the whole pass: a stale read must not stamp the new period as checked,
+      // nor restore the `ciCheckedAt` a disable cleared.
+      const current = await this.repo.lockWatchedRepo(repo.id);
+      if (!this.sameWatchPeriod(repo, current)) return;
+      await this.repo.insertMany(read.newRows);
+      await this.repo.updateSeenMany(follow.seen);
       await this.repo.clear(follow.cleared, now);
       await this.repo.markChecked(repo.id, now);
     });
+  }
+
+  /**
+   * Whether the locked repository is still the one this pass read: watched, at the same installation, with
+   * the same enablement moment. A disable (null) and a disable followed by an enable (a new moment) both
+   * make the observations of this pass belong to a period that is over.
+   */
+  private sameWatchPeriod(watched: WatchedCiRepo, current: WatchedCiRepo | null): boolean {
+    if (current === null) return false;
+    return current.id === watched.id
+      && current.githubInstallationId === watched.githubInstallationId
+      && (current.enabledAt?.getTime() ?? null) === (watched.enabledAt?.getTime() ?? null);
+  }
+
+  /** Every open row of one repository, read a bounded page at a time, oldest end first. */
+  private async readOpenRows(repoId: string): Promise<CiRunRecord[]> {
+    const rows: CiRunRecord[] = [];
+    let after: { endedAt: Date; id: string } | null = null;
+    for (;;) {
+      const page = await this.repo.findOpen(repoId, { after, take: OPEN_ROWS_PAGE });
+      rows.push(...page);
+      if (page.length < OPEN_ROWS_PAGE) return rows;
+      const last = page[page.length - 1];
+      after = { endedAt: last.endedAt, id: last.id };
+    }
   }
 
   /**
@@ -152,7 +196,12 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
       const listed = await this.ciRuns.listPullRequestRuns(token, repo.owner, repo.name, pullRequest.headSha);
       for (const run of listed) {
         runs.set(run.runId, run);
-        if (this.isWatched(repo, run)) candidates.push({ pullRequest, run });
+        // A commit can be shared by this pull request, a fork's pull request and a closed one: the run's
+        // own head repository and pull request decide whose run it is, never the commit it was found by.
+        if (this.isWatched(repo, run)
+          && runBelongsToPullRequest(run, this.fullName(repo), pullRequest.number)) {
+          candidates.push({ pullRequest, run });
+        }
       }
     }
 
@@ -192,7 +241,7 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
    * whose run no longer exists is cleared.
    */
   private async followRows(repo: WatchedCiRepo, openRows: readonly CiRunRecord[], read: RepoRead): Promise<RowFollow> {
-    const seen: RowFollow['seen'] = [];
+    const seen: CiRunSeenUpdate[] = [];
     const cleared = new Set<string>();
     const pageFull = read.openPullRequests >= OPEN_PULL_REQUEST_PAGE;
     for (const row of openRows) {
@@ -204,10 +253,11 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
         facts = await this.ciRuns.getRun(read.token, repo.owner, repo.name, row.runId);
       }
       if (facts !== null) {
-        seen.push({
-          id: row.id,
-          patch: { attempt: facts.attempt, status: facts.status, conclusion: facts.conclusion },
-        });
+        // An observation that says what the row already says is not written again: a pass over a hundred
+        // open rows that changed nothing writes nothing about them.
+        if (row.attempt !== facts.attempt || row.status !== facts.status || row.conclusion !== facts.conclusion) {
+          seen.push({ id: row.id, attempt: facts.attempt, status: facts.status, conclusion: facts.conclusion });
+        }
         if (facts.attempt > 1 && facts.status === 'completed' && facts.conclusion === 'success') cleared.add(row.id);
       }
       if (listed === undefined && (!pageFull || facts === null)) cleared.add(row.id);
@@ -215,10 +265,15 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
     return { seen, cleared: [...cleared] };
   }
 
+  /** `owner/name` of the repository, the identity a run's head repository is compared with, without case. */
+  private fullName(repo: WatchedCiRepo): string {
+    return `${repo.owner}/${repo.name}`;
+  }
+
   /** A fork's pull request never counts: only a head that is the repository itself, compared without case. */
   private isOwnHead(repo: WatchedCiRepo, pullRequest: OpenPullRequest): boolean {
     if (pullRequest.headRepoFullName === null) return false;
-    return pullRequest.headRepoFullName.toLowerCase() === `${repo.owner}/${repo.name}`.toLowerCase();
+    return pullRequest.headRepoFullName.toLowerCase() === this.fullName(repo).toLowerCase();
   }
 
   /**

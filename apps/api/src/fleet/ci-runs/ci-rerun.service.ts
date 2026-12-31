@@ -5,6 +5,7 @@ import {
   CI_RUN_REPOSITORY,
   canClaimCiRerun,
   rerunOutcomeOf,
+  runBelongsToPullRequest,
   type CiRerunOutcome,
   type CiRerunRow,
   type ICiRunRepository,
@@ -78,9 +79,12 @@ export class CiRerunService {
 
   /**
    * US-007: stamps `rerunRequestedAt` and answers true, for a caller that holds the transaction. The row is
-   * locked first, so two claimers of the same run are answered one after the other and the second sees the
-   * stamp of the first. A row that cannot be claimed is left as it is. The stamp stays for as long as the
-   * row does, so a run is never rerun twice, also after the action log was purged.
+   * locked first — its repository row before its own — so two claimers of the same run are answered one
+   * after the other and the second sees the stamp of the first, and a switch write is serialised with the
+   * claim rather than landing under it. The claim decides on the rows the lock returns: a row that cannot be
+   * claimed any more (the switch was turned off, or turned on again after the run ended) is left as it is.
+   * The stamp stays for as long as the row does, so a run is never rerun twice, also after the action log
+   * was purged.
    */
   async claim(id: string, now: Date): Promise<boolean> {
     const row = await this.repo.lockRerunRow(id);
@@ -108,14 +112,19 @@ export class CiRerunService {
     return rerunOutcomeOf(await this.repo.findOutcomeRow(id), startedAt);
   }
 
-  /** Whether GitHub still answers the run as one koda may rerun: open pull request, same head, first attempt. */
+  /**
+   * Whether GitHub still answers the run as one koda may rerun: open pull request, same head, first attempt,
+   * and the run is this pull request's run of this repository. The association is read again here, because
+   * a commit can carry the runs of a fork's pull request or of another pull request too: sending a rerun for
+   * one of those would rerun CI nobody asked koda to touch.
+   */
   private async stillRerunnable(row: CiRerunRow, installationId: bigint): Promise<boolean> {
     const { token } = await this.github.mintCiReadToken(installationId, row.name);
     const pullRequest = await this.github.getPullRequest(token, row.owner, row.name, row.prNumber);
     if (pullRequest === null || pullRequest.state !== 'open' || pullRequest.headSha !== row.headSha) return false;
     const run = await this.ciRuns.getRun(token, row.owner, row.name, row.runId);
     if (run === null || run.status !== 'completed' || run.attempt > 1) return false;
-    return true;
+    return runBelongsToPullRequest(run, `${row.owner}/${row.name}`, row.prNumber);
   }
 
   /**

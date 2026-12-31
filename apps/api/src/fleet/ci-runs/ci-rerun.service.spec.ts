@@ -21,6 +21,8 @@ const row = (over: Partial<CiRerunRow> = {}): CiRerunRow => ({
   name: 'web',
   githubInstallationId: INSTALLATION_ID,
   ciRerun: true,
+  ciRerunEnabledAt: new Date('2027-03-02T10:00:00.000Z'),
+  projectDeleted: false,
   runId: '1001',
   workflow: 'CI',
   prNumber: 12,
@@ -29,6 +31,7 @@ const row = (over: Partial<CiRerunRow> = {}): CiRerunRow => ({
   timedOutJobs: ['test'],
   blockedBy: null,
   attempt: 1,
+  endedAt: new Date('2027-03-02T11:40:00.000Z'),
   rerunRequestedAt: null,
   clearedAt: null,
   ...over,
@@ -57,6 +60,8 @@ const runFacts = (over: Partial<CiRunFacts> = {}): CiRunFacts => ({
   conclusion: 'cancelled',
   url: 'https://github.com/acme/web/actions/runs/1001',
   updatedAt: new Date('2027-03-02T11:40:00.000Z'),
+  headRepoFullName: 'acme/web',
+  prNumbers: [12],
   ...over,
 });
 
@@ -194,6 +199,26 @@ describe('CiRerunService', () => {
 
     await expect(service.prepare('row-1')).resolves.toBeNull();
     expect(github.mintCiRerunToken).not.toHaveBeenCalled();
+  });
+
+  it('B1: prepare answers null when the run belongs to a fork or to another pull request sharing the commit', async () => {
+    for (const facts of [
+      runFacts({ headRepoFullName: 'someone/web', prNumbers: [12] }),
+      runFacts({ headRepoFullName: 'acme/web', prNumbers: [13] }),
+      runFacts({ headRepoFullName: 'acme/web', prNumbers: [] }),
+      runFacts({ headRepoFullName: null, prNumbers: [12] }),
+    ]) {
+      ciRuns.getRun.mockResolvedValueOnce(facts);
+      await expect(service.prepare('row-1')).resolves.toBeNull();
+    }
+    expect(github.mintCiRerunToken).not.toHaveBeenCalled();
+  });
+
+  it('B3: prepare answers null for a run that ended before the repository was turned on again', async () => {
+    repo.findRerunRow.mockResolvedValueOnce(row({ ciRerunEnabledAt: new Date('2027-03-02T11:50:00.000Z') }));
+
+    await expect(service.prepare('row-1')).resolves.toBeNull();
+    expect(github.mintCiReadToken).not.toHaveBeenCalled();
   });
 
   it('AC-5: prepare answers a null token when the rerun mint lacks the App permission', async () => {

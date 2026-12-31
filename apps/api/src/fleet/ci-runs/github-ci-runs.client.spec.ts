@@ -14,6 +14,8 @@ const RUN = {
   conclusion: 'cancelled',
   html_url: 'https://github.com/acme/web/actions/runs/9001',
   updated_at: '2026-10-06T01:02:03Z',
+  head_repository: { full_name: 'acme/web' },
+  pull_requests: [{ number: 12 }],
 };
 
 const job = (id: number, over: Record<string, unknown> = {}) => ({
@@ -79,6 +81,8 @@ describe('GithubCiRunsClient', () => {
         conclusion: 'cancelled',
         url: 'https://github.com/acme/web/actions/runs/9001',
         updatedAt: new Date('2026-10-06T01:02:03Z'),
+        headRepoFullName: 'acme/web',
+        prNumbers: [12],
       },
       {
         runId: '9002',
@@ -89,6 +93,8 @@ describe('GithubCiRunsClient', () => {
         conclusion: null,
         url: 'https://github.com/acme/web/actions/runs/9002',
         updatedAt: new Date('2026-10-06T03:04:05Z'),
+        headRepoFullName: 'acme/web',
+        prNumbers: [12],
       },
     ]);
     expect(forge.requests).toHaveLength(1);
@@ -121,7 +127,36 @@ describe('GithubCiRunsClient', () => {
       conclusion: 'cancelled',
       url: 'https://github.com/acme/web/actions/runs/4242',
       updatedAt: new Date('2026-10-06T01:02:03Z'),
+      headRepoFullName: 'acme/web',
+      prNumbers: [12],
     });
+  });
+
+  it('answers the head repository and pull request association of each run, and nothing where GitHub names none', async () => {
+    forge.routes.set('GET /repos/acme/web/actions/runs', () => ({
+      status: 200,
+      body: {
+        workflow_runs: [
+          // A fork's pull request run: its head repository is the fork, not this repository.
+          { ...RUN, id: 9101, head_repository: { full_name: 'someone/web' }, pull_requests: [{ number: 13 }] },
+          // A run GitHub associates with no pull request at all.
+          { ...RUN, id: 9102, pull_requests: [] },
+          // A run whose body carries neither field: nothing is guessed.
+          { ...RUN, id: 9103, head_repository: undefined, pull_requests: undefined },
+          // A malformed entry is dropped rather than read as a pull request.
+          { ...RUN, id: 9104, pull_requests: [{ number: 12 }, { number: '13' }, null] },
+        ],
+      },
+    }));
+
+    const runs = await client.listPullRequestRuns('tok-read', 'acme', 'web', 'abc123');
+
+    expect(runs.map((run) => [run.runId, run.headRepoFullName, run.prNumbers])).toEqual([
+      ['9101', 'someone/web', [13]],
+      ['9102', 'acme/web', []],
+      ['9103', null, []],
+      ['9104', 'acme/web', [12]],
+    ]);
   });
 
   it('AC-6: listJobs requests filter=latest and answers the jobs of both pages when the first page has 100', async () => {

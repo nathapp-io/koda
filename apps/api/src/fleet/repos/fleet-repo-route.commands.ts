@@ -196,13 +196,16 @@ export class FleetRepoRouteCommands implements OnModuleInit {
     }, this.loader));
     // Operator CI rerun US-002: the repo's automatic CI rerun switch. It holds its own critical key
     // — no grant or policy for the other repo toggles can reach it — under its own variant, so an
-    // approval frozen for one repo write never runs another.
+    // approval frozen for one repo write never runs another. The permission probe (a rerun token
+    // minted and dropped) runs in `prepare`, outside the transaction the approval engine owns; the
+    // locked re-check, the write and its audit are the callback.
     this.commands.register(routeCommand<CiRerunInput, FleetRepoDto>({
       key: 'fleet.repo.ci.rerun', variant: FLEET_REPO_ROUTE_VARIANTS.ciRerun,
       parse: (input) => {
         const { id } = parseRouteInput(input, ['id']);
         return { id, patch: parseBody(UpdateCiRerunDto, (input as { patch?: unknown }).patch) };
       },
+      prepare: (principal, input) => this.repos.prepareCiRerun(principal, input.id, input.patch),
       run: (principal, input) => this.repos.configureCiRerun(principal, input.id, input.patch),
       toResult: (result) => result,
     }, this.loader));

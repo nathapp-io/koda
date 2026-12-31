@@ -157,6 +157,85 @@ describeIntegration('CiRerunService claim (PG)', () => {
     await expect(claim('missing-row', T0)).resolves.toBe(false);
   });
 
+  it('B3: claim answers false when the repository was disabled after prepare', async () => {
+    const repo = await fleetRepo();
+    const row = await prisma.fleetCiRun.create({ data: newRun(repo.id) });
+    await prisma.fleetRepo.update({
+      where: { id: repo.id }, data: { ciRerun: false, ciRerunEnabledAt: null, ciCheckedAt: null },
+    });
+
+    await expect(claim(row.id, T0)).resolves.toBe(false);
+    expect(await storedRerunRequestedAt(row.id)).toBeNull();
+  });
+
+  it('B3: claim answers false for a run that ended before the repository was turned on again', async () => {
+    // Off and on again between prepare and claim: the enablement moment moved past the run's end.
+    const repo = await fleetRepo({ ciRerun: true, ciRerunEnabledAt: minutes(-10) });
+    const row = await prisma.fleetCiRun.create({ data: newRun(repo.id, { endedAt: minutes(-30) }) });
+
+    await expect(claim(row.id, T0)).resolves.toBe(false);
+    expect(await storedRerunRequestedAt(row.id)).toBeNull();
+  });
+
+  it('B3: claim answers false for a row of a deleted project', async () => {
+    const project = await prisma.project.create({
+      data: { name: 'ci-rerun-deleted', slug: `ci-rerun-deleted-${++seq}`, key: `CRD${seq}`, deletedAt: minutes(-5) },
+    });
+    const repo = await prisma.fleetRepo.create({
+      data: {
+        projectId: project.id, provider: 'github', owner: 'acme', name: `web-${++seq}`, defaultBranch: 'main',
+        githubInstallationId: INSTALLATION_ID, createdById: 'u1', ciRerun: true, ciRerunEnabledAt: minutes(-90),
+      },
+    });
+    const row = await prisma.fleetCiRun.create({ data: newRun(repo.id) });
+
+    await expect(claim(row.id, T0)).resolves.toBe(false);
+    expect(await storedRerunRequestedAt(row.id)).toBeNull();
+  });
+
+  it('B3: a disable waits for the claim it would otherwise land under', async () => {
+    const repo = await fleetRepo();
+    const row = await prisma.fleetCiRun.create({ data: newRun(repo.id) });
+
+    let entered!: () => void;
+    const reachedMark = new Promise<void>((resolve) => { entered = resolve; });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+
+    // The claim holds its transaction open after locking the repository and the row, exactly as a claim
+    // that is still writing does; the disable is issued while it is paused there.
+    const claiming = prisma.$transaction(async (tx) => {
+      const repository = new PrismaCiRunRepository({ client: tx } as never);
+      const paused = {
+        lockRerunRow: (id: string) => repository.lockRerunRow(id),
+        markRerunRequested: async (id: string, now: Date): Promise<void> => {
+          entered();
+          await gate;
+          await repository.markRerunRequested(id, now);
+        },
+      };
+      const service = new CiRerunService(paused as unknown as ICiRunRepository, {} as never, {} as never);
+      return service.claim(row.id, T0);
+    });
+
+    await reachedMark;
+    const disable = prisma.fleetRepo.update({
+      where: { id: repo.id }, data: { ciRerun: false, ciRerunEnabledAt: null, ciCheckedAt: null },
+    });
+    const early = await Promise.race([
+      disable.then(() => 'committed'),
+      new Promise<string>((resolve) => setTimeout(() => resolve('waiting'), 250)),
+    ]);
+    expect(early).toBe('waiting');
+
+    release();
+    await expect(claiming).resolves.toBe(true);
+    await disable;
+
+    expect(await storedRerunRequestedAt(row.id)).toEqual(T0);
+    expect((await prisma.fleetRepo.findUniqueOrThrow({ where: { id: repo.id } })).ciRerun).toBe(false);
+  });
+
   it('the locked row answers the repository data the rerun needs', async () => {
     const repo = await fleetRepo();
     const row = await prisma.fleetCiRun.create({ data: newRun(repo.id) });
@@ -173,6 +252,8 @@ describeIntegration('CiRerunService claim (PG)', () => {
       name: repo.name,
       githubInstallationId: INSTALLATION_ID,
       ciRerun: true,
+      ciRerunEnabledAt: minutes(-90),
+      projectDeleted: false,
       runId: row.runId,
       workflow: 'CI',
       prNumber: 12,
@@ -181,6 +262,7 @@ describeIntegration('CiRerunService claim (PG)', () => {
       timedOutJobs: ['test'],
       blockedBy: null,
       attempt: 1,
+      endedAt: minutes(-20),
       rerunRequestedAt: null,
       clearedAt: null,
     } satisfies CiRerunRow);

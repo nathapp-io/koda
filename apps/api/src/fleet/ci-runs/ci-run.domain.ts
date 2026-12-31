@@ -98,6 +98,51 @@ export interface CiRunSeenPatch {
   conclusion: string | null;
 }
 
+/** One row of a batched `updateSeenMany`: the row and what its run now says about it. */
+export interface CiRunSeenUpdate extends CiRunSeenPatch {
+  id: string;
+}
+
+/**
+ * A run's own association on GitHub: the repository its head commit lives in, and the pull requests it
+ * belongs to. A run list is keyed by the commit alone, so this is what tells two runs of one commit apart.
+ */
+export interface CiRunAssociation {
+  /** `owner/name` of the run's head repository; null when GitHub names none. */
+  headRepoFullName: string | null;
+  /** The pull requests the run belongs to; empty when GitHub names none. */
+  prNumbers: readonly number[];
+}
+
+/**
+ * US-004/US-007: whether a run is this pull request's run of this repository. A fork's pull request and a
+ * closed pull request can share a head commit with the pull request being read, so the run's own head
+ * repository and pull request association decide — never the commit it was found by. A run that names no
+ * pull request, or more than one, is ambiguous and belongs to none of them.
+ */
+export function runBelongsToPullRequest(run: CiRunAssociation, repoFullName: string, prNumber: number): boolean {
+  if (run.headRepoFullName === null) return false;
+  if (run.headRepoFullName.toLowerCase() !== repoFullName.toLowerCase()) return false;
+  const numbers = new Set(run.prNumbers);
+  return numbers.size === 1 && numbers.has(prNumber);
+}
+
+/** One page of the watched repositories, by id: `afterId` is the last id of the page before, or null. */
+export interface WatchedRepoPage {
+  afterId: string | null;
+  take: number;
+}
+
+/** One page of the open rows of a repository: `after` is the last row of the page before, or null. */
+export interface OpenRowsPage {
+  after: { endedAt: Date; id: string } | null;
+  take: number;
+}
+
+/** The page a read answers when its caller does not choose one: every read is bounded either way. */
+export const FIRST_WATCHED_REPO_PAGE: Readonly<WatchedRepoPage> = Object.freeze({ afterId: null, take: 100 });
+export const FIRST_OPEN_ROWS_PAGE: Readonly<OpenRowsPage> = Object.freeze({ after: null, take: 200 });
+
 /** A repository the poller watches: its switch for CI rerun is on, and it is a GitHub repository. */
 export interface WatchedCiRepo {
   id: string;
@@ -131,6 +176,12 @@ export interface CiRerunRow {
   timedOutJobs: string[];
   blockedBy: CiRunBlockedBy | null;
   attempt: number;
+  /** When the run last changed on GitHub: a row is only reported while it ended after the switch was turned on. */
+  endedAt: Date;
+  /** When the repository's switch was last turned on; null while it is off. */
+  ciRerunEnabledAt: Date | null;
+  /** Whether the run's project was soft-deleted: a deleted project is not watched and nothing is rerun for it. */
+  projectDeleted: boolean;
   /** When koda asked GitHub to rerun the failed jobs; null until then, and it never goes back. */
   rerunRequestedAt: Date | null;
   clearedAt: Date | null;
@@ -139,7 +190,9 @@ export interface CiRerunRow {
 /**
  * US-007: whether a stored row may be claimed for a rerun. A row that was cleared, is at a second attempt,
  * has no timed-out job, carries a `blockedBy`, was claimed before, or whose repository has the switch off is
- * left alone. The claim and the read that prepares it apply this same rule.
+ * left alone. Nor may a row be claimed whose run ended before the switch was turned on (the enablement
+ * window the dashboard reports), or whose project was deleted. The claim and the read that prepares it
+ * apply this same rule.
  */
 export function canClaimCiRerun(row: CiRerunRow): boolean {
   return row.clearedAt === null
@@ -147,7 +200,10 @@ export function canClaimCiRerun(row: CiRerunRow): boolean {
     && row.timedOutJobs.length > 0
     && row.blockedBy === null
     && row.rerunRequestedAt === null
-    && row.ciRerun;
+    && row.ciRerun
+    && row.ciRerunEnabledAt !== null
+    && row.endedAt.getTime() > row.ciRerunEnabledAt.getTime()
+    && !row.projectDeleted;
 }
 
 /** US-009: how a rerun ended, as what the poller stored says — never as a call to GitHub says. */
@@ -199,16 +255,36 @@ export function rerunOutcomeOf(row: CiRerunOutcomeRow | null, startedAt: Date): 
  * The stories that read rows for the check, the claim and the outcome add their own methods to it.
  */
 export interface ICiRunRepository {
-  /** The repositories to watch: `ciRerun` on, GitHub, an installation and a project that is not deleted, by id. */
-  listWatchedRepos(): Promise<WatchedCiRepo[]>;
-  /** The rows of one repository that are still followed — those without `clearedAt`. */
-  findOpen(repoId: string): Promise<CiRunRecord[]>;
+  /**
+   * One page of the repositories to watch — `ciRerun` on, GitHub, an installation and a project that is
+   * not deleted — by id, strictly after `page.afterId`, at most `page.take` of them.
+   */
+  listWatchedRepos(page?: WatchedRepoPage): Promise<WatchedCiRepo[]>;
+  /**
+   * US-006: whether a watched repository of the scope was last looked at strictly before `checkedBefore`
+   * (`ciCheckedAt`, else `ciRerunEnabledAt`). `projectId: null` is the global dashboard. Bounded: one row.
+   */
+  staleWatchedRepoExists(projectId: string | null, checkedBefore: Date): Promise<boolean>;
+  /**
+   * The watched repository locked for the rest of the caller's transaction; null when it is no longer
+   * watched (switch off, not GitHub, no installation, or its project deleted).
+   */
+  lockWatchedRepo(repoId: string): Promise<WatchedCiRepo | null>;
+  /**
+   * One page of the rows of one repository that are still followed — those without `clearedAt` — oldest
+   * end first, at most `page.take` of them.
+   */
+  findOpen(repoId: string, page?: OpenRowsPage): Promise<CiRunRecord[]>;
   /** Which of the supplied run ids already have a row in that repository. */
   knownRunIds(repoId: string, runIds: readonly string[]): Promise<string[]>;
   /** Inserts a row; answers false, changing nothing, when the run already has one. */
   insert(row: NewCiRun): Promise<boolean>;
+  /** Inserts a batch of rows in bounded statements; a run that already has one is skipped. */
+  insertMany(rows: readonly NewCiRun[]): Promise<void>;
   /** Stores the attempt, status and conclusion of a run that was read again. */
   updateSeen(id: string, seen: CiRunSeenPatch): Promise<void>;
+  /** Stores the attempt, status and conclusion of a batch of runs in bounded statements. */
+  updateSeenMany(updates: readonly CiRunSeenUpdate[]): Promise<void>;
   /** Stops following those rows, stamping them with the same moment. */
   clear(ids: readonly string[], now: Date): Promise<void>;
   /** Stamps the repository as looked at, so a pass that stalled can be told apart. */
@@ -223,7 +299,11 @@ export interface ICiRunRepository {
   listTimeouts(projectId: string | null, limit: number): Promise<CiTimeout[]>;
   /** US-007: the row and its repository's rerun data; null when no such row exists. */
   findRerunRow(id: string): Promise<CiRerunRow | null>;
-  /** US-007: the same row locked for the rest of the caller's transaction; null when no such row exists. */
+  /**
+   * US-007: the same row locked for the rest of the caller's transaction, with its repository row locked
+   * first — the order the switch write and a poll pass take — so a concurrent disable is serialised with the
+   * claim and the repository data read here is the committed current one. Null when no such row exists.
+   */
   lockRerunRow(id: string): Promise<CiRerunRow | null>;
   /** US-007: stores when koda asked GitHub to rerun the row's failed jobs; it never goes back. */
   markRerunRequested(id: string, now: Date): Promise<void>;

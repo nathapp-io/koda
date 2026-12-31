@@ -391,22 +391,37 @@ export class FleetReposService {
    * a row lock is never held across a forge request.
    */
   async configureCiRerun(principal: UserPrincipal | AgentPrincipal, id: string, dto: UpdateCiRerunDto): Promise<FleetRepoDto> {
+    return (await this.prepareCiRerun(principal, id, dto))();
+  }
+
+  /**
+   * The forge half of the switch: every read of the repository and the permission probe run here, outside
+   * any transaction, and the returned closure is the write. An approval execution calls the closure inside
+   * the transaction it owns, so the mint of the rerun token is never made while that transaction — and the
+   * approval request's row lock — is open.
+   */
+  async prepareCiRerun(
+    principal: UserPrincipal | AgentPrincipal, id: string, dto: UpdateCiRerunDto,
+  ): Promise<() => Promise<FleetRepoDto>> {
     const current = await this.repo.findById(id);
     if (!current) throw new NotFoundAppException({}, 'fleet.repos');
-    if ((current.ciRerun === true) === dto.enabled) return FleetRepoDto.from(current);
 
-    if (dto.enabled) {
+    if (dto.enabled && (current.ciRerun === true) !== dto.enabled) {
       if (current.provider !== 'github' || current.githubInstallationId === null) {
         throw new CiRerunException('github app required');
       }
       await this.assertAppMayRerun(current.githubInstallationId, current.name);
     }
 
-    return this.txManager.run(async () => {
+    return async () => this.txManager.run(async () => {
       const row = await this.repo.lockById(id);
       if (!row) throw new NotFoundAppException({}, 'fleet.repos');
       // The switch may have moved while the token was being minted: the locked row decides.
       if ((row.ciRerun === true) === dto.enabled) return FleetRepoDto.from(row);
+      // The row may have been re-pointed at a repository the operator cannot rerun for in the meantime.
+      if (dto.enabled && (row.provider !== 'github' || row.githubInstallationId === null)) {
+        throw new CiRerunException('github app required');
+      }
 
       const updated = await this.repo.updateCiRerun(id, {
         ciRerun: dto.enabled,

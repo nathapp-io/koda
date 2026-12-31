@@ -46,6 +46,10 @@ interface RunFixture {
   status?: string;
   conclusion?: string | null;
   updatedAt?: Date;
+  /** The pull requests GitHub associates the run with; defaults to the pull request of the fixture. */
+  prs?: number[];
+  /** `owner/name` of the run's head repository; a fork's run names the fork. */
+  headRepo?: string;
 }
 interface JobFixture {
   id: string;
@@ -69,7 +73,32 @@ const iso = (date: Date): string => date.toISOString();
 
 describeDb('CiRunPoller (PG)', () => {
   const prisma = createTestPrismaClient();
-  const repository = new PrismaCiRunRepository({ client: prisma } as never);
+  /** Statements the repository issued through the counting client: one per delegate call or raw read. */
+  const counts = { statements: 0 };
+  /** The test client, wrapped so the statements of a pass can be counted. */
+  const countingClient = (): unknown => new Proxy(prisma as unknown as Record<string, unknown>, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value === 'function') {
+        const fn = (value as (...args: unknown[]) => unknown).bind(target);
+        return (...args: unknown[]) => { counts.statements += 1; return fn(...args); };
+      }
+      if (value !== null && typeof value === 'object') {
+        return new Proxy(value as Record<string, unknown>, {
+          get(delegate, member): unknown {
+            const found = Reflect.get(delegate, member, delegate);
+            if (typeof found !== 'function') return found;
+            return (...args: unknown[]) => {
+              counts.statements += 1;
+              return (found as (...a: unknown[]) => unknown).apply(delegate, args);
+            };
+          },
+        });
+      }
+      return value;
+    },
+  });
+  const repository = new PrismaCiRunRepository({ client: countingClient() } as never);
   const keyDir = mkdtempSync(join(tmpdir(), 'koda-ci-watch-'));
   let forge: FakeForge;
   let poller: CiRunPoller;
@@ -91,6 +120,7 @@ describeDb('CiRunPoller (PG)', () => {
   /** What the fake GitHub answers for one repository's pull requests, runs, jobs and annotations. */
   const publish = (repo: RepoRef, world: GithubWorld): void => {
     const base = `/repos/${repo.owner}/${repo.name}`;
+    const fullName = `${repo.owner}/${repo.name}`;
     forge.routes.set(`GET ${base}/pulls`, () => ({
       status: 200,
       body: (world.prs ?? []).map((pr) => ({
@@ -100,6 +130,15 @@ describeDb('CiRunPoller (PG)', () => {
         head: { sha: pr.headSha, repo: { full_name: pr.headRepo } },
       })),
     }));
+    // A run's association as GitHub records it: its head repository, and the pull requests it belongs to.
+    // A fixture names both outright; the defaults are the repository itself and every pull request of the
+    // world that carries the run's head commit.
+    const association = (run: RunFixture) => ({
+      head_repository: { full_name: run.headRepo ?? fullName },
+      pull_requests: (run.prs ?? (world.prs ?? [])
+        .filter((pr) => pr.headSha === run.headSha)
+        .map((pr) => pr.number)).map((number) => ({ number })),
+    });
     forge.routes.set(`GET ${base}/actions/runs`, (request) => {
       const head = new URLSearchParams(request.query).get('head_sha');
       return {
@@ -114,6 +153,7 @@ describeDb('CiRunPoller (PG)', () => {
             conclusion: run.conclusion === undefined ? 'cancelled' : run.conclusion,
             html_url: `https://github.com/${repo.owner}/${repo.name}/actions/runs/${run.id}`,
             updated_at: iso(run.updatedAt ?? minutes(-5)),
+            ...association(run),
           })),
         },
       };
@@ -247,6 +287,67 @@ describeDb('CiRunPoller (PG)', () => {
     expect(rows[0]?.timedOutJobs).toEqual(['test']);
   });
 
+  it('B1: stores only the run of the internal pull request when a fork pull request shares its commit', async () => {
+    const repo = await watchedRepo();
+    publish(repo, {
+      prs: [
+        { number: 12, headSha: 'sha-12', headRepo: 'acme/web' },
+        { number: 13, headSha: 'sha-12', headRepo: 'someone/web' },
+      ],
+      runs: [
+        // The two runs are indistinguishable by commit and event: only the run's own association tells them apart.
+        { id: '1001', headSha: 'sha-12', prs: [12], headRepo: 'acme/web', updatedAt: minutes(-5) },
+        { id: '1002', headSha: 'sha-12', prs: [13], headRepo: 'someone/web', updatedAt: minutes(-5) },
+      ],
+      jobs: {
+        1001: [{ id: '201', name: 'test', conclusion: 'cancelled', notes: [TIME_LIMIT_NOTE] }],
+        1002: [{ id: '202', name: 'fork-test', conclusion: 'cancelled', notes: [TIME_LIMIT_NOTE] }],
+      },
+    });
+
+    await poller.poll(T0);
+
+    const rows = await prisma.fleetCiRun.findMany({ where: { repoId: repo.id } });
+    expect(rows.map((row) => [row.runId, row.prNumber])).toEqual([['1001', 12]]);
+    expect(rows[0]?.headSha).toBe('sha-12');
+    // The fork's run is never even read: its association decides before the jobs are.
+    expect(forge.requests.filter((request) => request.path.endsWith('/actions/runs/1002/jobs'))).toEqual([]);
+  });
+
+  it('B1: stores nothing for a run whose head repository is a fork but whose pull request number is the internal one', async () => {
+    const repo = await watchedRepo();
+    publish(repo, {
+      prs: [{ number: 12, headSha: 'sha-12', headRepo: 'acme/web' }],
+      runs: [{ id: '1001', headSha: 'sha-12', prs: [12], headRepo: 'someone/web', updatedAt: minutes(-5) }],
+      jobs: { 1001: [{ id: '201', name: 'test', conclusion: 'cancelled', notes: [TIME_LIMIT_NOTE] }] },
+    });
+
+    await poller.poll(T0);
+
+    expect(await prisma.fleetCiRun.count({ where: { repoId: repo.id } })).toBe(0);
+  });
+
+  it('B1: stores nothing for a run that belongs to another pull request sharing the same commit', async () => {
+    const repo = await watchedRepo();
+    publish(repo, {
+      prs: [{ number: 12, headSha: 'sha-12', headRepo: 'acme/web' }],
+      runs: [
+        // A closed pull request (#99) of the same repository left its run on this commit.
+        { id: '1001', headSha: 'sha-12', prs: [99], updatedAt: minutes(-5) },
+        // A run GitHub associates with no pull request at all is not this pull request's either.
+        { id: '1002', headSha: 'sha-12', prs: [], updatedAt: minutes(-5) },
+      ],
+      jobs: {
+        1001: [{ id: '201', name: 'test', conclusion: 'cancelled', notes: [TIME_LIMIT_NOTE] }],
+        1002: [{ id: '202', name: 'test', conclusion: 'cancelled', notes: [TIME_LIMIT_NOTE] }],
+      },
+    });
+
+    await poller.poll(T0);
+
+    expect(await prisma.fleetCiRun.count({ where: { repoId: repo.id } })).toBe(0);
+  });
+
   it('AC-4: stores nothing for a run updated before ciRerunEnabledAt', async () => {
     const repo = await watchedRepo();
     publish(repo, {
@@ -356,6 +457,113 @@ describeDb('CiRunPoller (PG)', () => {
     const rows = await prisma.fleetCiRun.findMany({ where: { repoId: repo.id } });
     expect(rows).toEqual([]);
     expect((await prisma.fleetRepo.findUniqueOrThrow({ where: { id: repo.id } })).ciCheckedAt).toBeNull();
+  });
+
+  it('B4: discards the whole pass when the repository is disabled while it reads GitHub', async () => {
+    const repo = await watchedRepo({ ciCheckedAt: null });
+    publish(repo, {
+      prs: [{ number: 12, headSha: 'sha-12', headRepo: 'acme/web' }],
+      runs: [{ id: '1001', headSha: 'sha-12', updatedAt: minutes(-5) }],
+      jobs: { 1001: [{ id: '201', name: 'test', conclusion: 'cancelled', notes: [TIME_LIMIT_NOTE] }] },
+    });
+    // The pass has read the repository row before the disable; the disable lands while it reads GitHub.
+    const open = repository.findOpen.bind(repository);
+    let fired = false;
+    vi.spyOn(repository, 'findOpen').mockImplementation(async (repoId, page) => {
+      if (!fired) {
+        fired = true;
+        await prisma.fleetRepo.update({
+          where: { id: repo.id }, data: { ciRerun: false, ciRerunEnabledAt: null, ciCheckedAt: null },
+        });
+      }
+      return open(repoId, page);
+    });
+
+    await poller.poll(T0);
+
+    // Neither the row nor the freshness of the period that was turned off is written back.
+    expect(await prisma.fleetCiRun.count({ where: { repoId: repo.id } })).toBe(0);
+    expect((await prisma.fleetRepo.findUniqueOrThrow({ where: { id: repo.id } })).ciCheckedAt).toBeNull();
+  });
+
+  it('B4: discards the whole pass when the switch was turned off and on again while it reads GitHub', async () => {
+    const repo = await watchedRepo({ ciRerunEnabledAt: minutes(-90), ciCheckedAt: null });
+    publish(repo, {
+      prs: [{ number: 12, headSha: 'sha-12', headRepo: 'acme/web' }],
+      runs: [{ id: '1001', headSha: 'sha-12', updatedAt: minutes(-5) }],
+      jobs: { 1001: [{ id: '201', name: 'test', conclusion: 'cancelled', notes: [TIME_LIMIT_NOTE] }] },
+    });
+    const open = repository.findOpen.bind(repository);
+    let fired = false;
+    vi.spyOn(repository, 'findOpen').mockImplementation(async (repoId, page) => {
+      if (!fired) {
+        fired = true;
+        // Off, then on again a minute ago: this pass read the runs of the period before.
+        await prisma.fleetRepo.update({
+          where: { id: repo.id }, data: { ciRerun: false, ciRerunEnabledAt: null, ciCheckedAt: null },
+        });
+        await prisma.fleetRepo.update({
+          where: { id: repo.id }, data: { ciRerun: true, ciRerunEnabledAt: minutes(-1), ciCheckedAt: null },
+        });
+      }
+      return open(repoId, page);
+    });
+
+    await poller.poll(T0);
+
+    // The run ended before the new enablement moment, and the old period's read does not stamp the new one.
+    expect(await prisma.fleetCiRun.count({ where: { repoId: repo.id } })).toBe(0);
+    expect((await prisma.fleetRepo.findUniqueOrThrow({ where: { id: repo.id } })).ciCheckedAt).toBeNull();
+  });
+
+  it('B6: a pass over three hundred open rows writes a bounded number of statements and still stamps freshness', async () => {
+    const repo = await watchedRepo({ ciCheckedAt: null });
+    const rowCount = 300;
+    const runId = (i: number): string => String(3000 + i);
+    /** The first fifty rows' runs moved on to a second attempt; the other rows' runs are exactly as stored. */
+    const movedOn = (i: number): boolean => i < 50;
+    await prisma.fleetCiRun.createMany({
+      data: Array.from({ length: rowCount }, (_, i) => ({
+        repoId: repo.id,
+        runId: runId(i),
+        workflow: 'CI',
+        prNumber: 12,
+        headSha: 'sha-12',
+        url: `https://github.com/acme/web/actions/runs/${runId(i)}`,
+        timedOutJobs: ['test'],
+        blockedBy: null,
+        endedAt: minutes(-30),
+        attempt: 1,
+        status: 'completed',
+        conclusion: 'cancelled',
+        rerunRequestedAt: null,
+        clearedAt: null,
+      })),
+    });
+    publish(repo, {
+      prs: [{ number: 12, headSha: 'sha-12', headRepo: 'acme/web' }],
+      runs: Array.from({ length: rowCount }, (_, i) => ({
+        id: runId(i),
+        headSha: 'sha-12',
+        prs: [12],
+        attempt: movedOn(i) ? 2 : 1,
+        status: movedOn(i) ? 'in_progress' : 'completed',
+        conclusion: movedOn(i) ? null : 'cancelled',
+        updatedAt: minutes(-5),
+      })),
+    });
+    counts.statements = 0;
+
+    await poller.poll(T0);
+
+    // A statement per row would be at least three hundred; the pass is pages and batches.
+    expect(counts.statements).toBeLessThan(15);
+    const changed = await prisma.fleetCiRun.findMany({
+      where: { repoId: repo.id, attempt: 2 }, select: { runId: true },
+    });
+    expect(changed).toHaveLength(50);
+    expect((await prisma.fleetCiRun.findMany({ where: { repoId: repo.id, attempt: 1 } }))).toHaveLength(rowCount - 50);
+    expect((await prisma.fleetRepo.findUniqueOrThrow({ where: { id: repo.id } })).ciCheckedAt).toEqual(T0);
   });
 
   it('stamps ciCheckedAt when the repository has no open pull requests at all', async () => {

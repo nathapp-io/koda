@@ -15,14 +15,17 @@ const repo = (over: Partial<FleetRepo> = {}): FleetRepo => ({
   fixTrustDetectedChecks: false, fixAllowUnprotected: false, createdAt: '', ...over,
 })
 
-function mounted(options: { permitted?: boolean; outcome?: 'saved' | 'pending'; fail?: unknown; current?: FleetRepo } = {}) {
+function mounted(options: { permitted?: boolean; allowed?: boolean; outcome?: 'saved' | 'pending'; fail?: unknown; current?: FleetRepo } = {}) {
   const saved = { ...repo(), ciRerun: true }
   const patch = jest.fn(async () => {
     if (options.fail) throw options.fail
     return options.outcome === 'saved' ? { kind: 'saved', repo: saved } : { kind: 'pending', request: { id: 'ap1' } }
   })
+  const props: Record<string, unknown> = { repo: options.current ?? repo() }
+  // An absent `allowed` prop is the admin page's rendering: only the options that name one pass it.
+  if ('allowed' in options) props.allowed = options.allowed
   const app = mountSfc(webFile('components', 'fleet', 'RepoCiRerun.vue'), {
-    components: uiStubs, props: { repo: options.current ?? repo() },
+    components: uiStubs, props,
     globals: {
       ref, computed: Vue.computed, useI18n: () => ({ t: (key: string) => key }),
       useGlobalPermissions: () => ({ permissions: { value: { has: (key: string) => key === 'fleet.repo.ci.rerun' && (options.permitted ?? true) } } }),
@@ -74,6 +77,20 @@ describe('RepoCiRerun', () => {
     const m = mounted({ permitted: false })
     expect(m.app.one('[data-stub="switch"]')?.props.disabled).toBe(true)
     m.app.unmount()
+  })
+  test('B2: enabled without an allowed prop when the administrator holds the global rerun key', () => {
+    // The admin page renders the switch with no `allowed` prop at all: the global permission decides.
+    const m = mounted({ permitted: true })
+    expect(m.app.one('[data-stub="switch"]')?.props.disabled).toBe(false)
+    m.app.unmount()
+  })
+  test('B2: an explicit allowed prop decides over the global permission', () => {
+    const denied = mounted({ permitted: true, allowed: false })
+    expect(denied.app.one('[data-stub="switch"]')?.props.disabled).toBe(true)
+    denied.app.unmount()
+    const granted = mounted({ permitted: false, allowed: true })
+    expect(granted.app.one('[data-stub="switch"]')?.props.disabled).toBe(false)
+    granted.app.unmount()
   })
   test('the CI rerun hint is translated in both locales and explains the opt-in', () => {
     const en = (enLocale as { fleet: { repos: { ciRerun: Record<string, string> } } }).fleet.repos.ciRerun
