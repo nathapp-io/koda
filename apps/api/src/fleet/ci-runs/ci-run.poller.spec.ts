@@ -178,13 +178,41 @@ describe('CiRunPoller', () => {
     expect(repo.listWatchedRepos.mock.calls[0][0].afterId).toBeNull();
   });
 
-  it('B9: warns and discards the pass when a repository holds more open rows than a pass follows', async () => {
+  it.each([4_999, 5_000])('D-1: commits observations and clears for %i open rows within the budget', async (count) => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    warn.mockClear();
+    repo.listWatchedRepos.mockResolvedValue([watchedRepo('r1')]);
+    const rows = Array.from({ length: count }, (_, i) => openRow(`row-${i + 1}`));
+    repo.findOpen.mockImplementation(async (_repoId: string, page: { after: { id: string } | null; take: number }) => {
+      const start = page.after === null ? 0 : rows.findIndex((row) => row.id === page.after?.id) + 1;
+      return rows.slice(start, start + page.take);
+    });
+    ciRuns.getRun.mockResolvedValue({ attempt: 2, status: 'completed', conclusion: 'success' });
+    const now = new Date(2_000);
+
+    await poller.poll(now);
+
+    expect(repo.findOpen).toHaveBeenCalledTimes(OPEN_ROWS_MAX_PAGES);
+    expect(ciRuns.getRun).toHaveBeenCalledTimes(count);
+    expect(repo.lockWatchedRepo).toHaveBeenCalledWith('r1');
+    expect(repo.insertMany).toHaveBeenCalledWith([]);
+    expect(repo.updateSeenMany).toHaveBeenCalledWith(rows.map((row) => ({
+      id: row.id, attempt: 2, status: 'completed', conclusion: 'success',
+    })));
+    expect(repo.clear).toHaveBeenCalledWith(rows.map((row) => row.id), now);
+    expect(repo.markChecked).toHaveBeenCalledWith('r1', now);
+    expect(warningsOf(warn)).toEqual([]);
+  });
+
+  it('D-1: warns and discards the pass for 5,001 open rows without following the overflow row', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     repo.listWatchedRepos.mockResolvedValue([watchedRepo('r1')]);
-    let rows = 0;
-    // Every page is full, so the repository holds more open rows than the page budget follows.
-    repo.findOpen.mockImplementation(async (_repoId: string, page: { after: unknown; take: number }) =>
-      Array.from({ length: page.take }, () => openRow(`row-${++rows}`)));
+    warn.mockClear();
+    const rows = Array.from({ length: 5_001 }, (_, i) => openRow(`row-${i + 1}`));
+    repo.findOpen.mockImplementation(async (_repoId: string, page: { after: { id: string } | null; take: number }) => {
+      const start = page.after === null ? 0 : rows.findIndex((row) => row.id === page.after?.id) + 1;
+      return rows.slice(start, start + page.take);
+    });
 
     await poller.poll(new Date());
 
@@ -192,6 +220,10 @@ describe('CiRunPoller', () => {
     expect(warningsOf(warn)).toContainEqual(expect.stringContaining(
       String(OPEN_ROWS_PAGE * OPEN_ROWS_MAX_PAGES),
     ));
+    expect(repo.findOpen).toHaveBeenLastCalledWith('r1', {
+      after: { endedAt: rows[4_799].endedAt, id: rows[4_799].id }, take: OPEN_ROWS_PAGE + 1,
+    });
+    expect(ciRuns.getRun.mock.calls.some((call) => call[3] === 'row-5001')).toBe(false);
     // The pass is discarded: nothing is written and freshness is not advanced on a partial read.
     expect(repo.lockWatchedRepo).not.toHaveBeenCalled();
     expect(repo.insertMany).not.toHaveBeenCalled();

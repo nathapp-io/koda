@@ -35,9 +35,9 @@ export const WATCHED_REPO_MAX_PAGES = 20;
 /** Open rows read per page: a repository with at least a hundred open pull requests pages its rows. */
 export const OPEN_ROWS_PAGE = 200;
 /**
- * Open-row pages one repository may spend in a pass. A repository that reaches it holds more open rows
- * than a pass follows: the whole repository pass is discarded, because a partial follow would clear
- * rows it never looked at, and freshness is not advanced.
+ * Open-row pages one repository may spend in a pass. The final page probes one extra row to distinguish
+ * exactly the budget from overflow. When there are more rows than a pass follows, the whole repository
+ * pass is discarded, because a partial follow would clear rows it never looked at, and freshness is not advanced.
  */
 export const OPEN_ROWS_MAX_PAGES = 25;
 /** A cleared row is kept this long before a pass deletes it. */
@@ -268,7 +268,10 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
     const pageFull = read.openPullRequests >= OPEN_PULL_REQUEST_PAGE;
     let after: { endedAt: Date; id: string } | null = null;
     for (let page = 1; page <= OPEN_ROWS_MAX_PAGES; page += 1) {
-      const rows = await this.repo.findOpen(repo.id, { after, take: OPEN_ROWS_PAGE });
+      // Probe one extra row on the final page without following it or increasing the forge-read budget.
+      const take = OPEN_ROWS_PAGE + (page === OPEN_ROWS_MAX_PAGES ? 1 : 0);
+      const rows = await this.repo.findOpen(repo.id, { after, take });
+      if (rows.length > OPEN_ROWS_PAGE) break;
       for (const row of rows) {
         const listed = read.runs.get(row.runId);
         let facts: CiRunFacts | null;
@@ -287,7 +290,7 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
         }
         if (listed === undefined && (!pageFull || facts === null)) cleared.add(row.id);
       }
-      if (rows.length < OPEN_ROWS_PAGE) return { seen, cleared: [...cleared] };
+      if (rows.length < take) return { seen, cleared: [...cleared] };
       const last = rows[rows.length - 1];
       after = { endedAt: last.endedAt, id: last.id };
     }
