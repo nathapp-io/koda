@@ -59,7 +59,14 @@
           <FormItem>
             <FormLabel>{{ t('reminders.form.project') }}</FormLabel>
             <FormControl>
-              <FleetNativeSelect v-bind="componentField" :options="projectOptions" testid="reminder-form-project" />
+              <!-- The extra listener records that the user moved the selector; vee-validate's own
+                   update handler stays bound through componentField (Vue merges the two). -->
+              <FleetNativeSelect
+                v-bind="componentField"
+                :options="projectOptions"
+                testid="reminder-form-project"
+                @update:model-value="onProjectChosen"
+              />
             </FormControl>
           </FormItem>
         </FormField>
@@ -74,7 +81,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useForm } from 'vee-validate'
 import * as z from 'zod'
 import { toTypedSchema } from '~/lib/zod-vee-adapter'
@@ -146,18 +153,31 @@ function initialValues(): Record<string, string> {
 const initial = initialValues()
 
 /**
+ * Whether the user moved the project selector themselves (branch review B6).
+ *
+ * A flag, not a comparison with the opening value: a reminder whose project is hidden opens on
+ * *No project*, and choosing another project and then *No project* again returns to that same empty
+ * value. Comparing values would read that sequence as untouched and keep the hidden association.
+ */
+const projectChosen = ref(false)
+
+function onProjectChosen(): void {
+  projectChosen.value = true
+}
+
+/**
  * The project a write sends, or `undefined` when it must leave the stored one alone.
  *
  * The API answers `project: null` for a project the user can no longer read while keeping the stored
  * `projectId`, so the selector opens on *No project* for a reminder that still has one. Sending that
  * empty selection back would clear the association on a text-only edit (branch review B6). So an
- * untouched selector sends no `projectId` at all, and only a change sends one: *No project* chosen by
- * the user is an explicit `null`, any other project its id. A new reminder has nothing stored, so
- * its choice is always sent (`null` for none).
+ * untouched selector sends no `projectId` at all, and only a selector the user moved sends one:
+ * *No project* chosen by the user is an explicit `null`, any other project its id. A new reminder
+ * has nothing stored, so its choice is always sent (`null` for none).
  */
-function projectForSubmit(chosen: string): string | null | undefined {
+function projectForSubmit(chosen: string, chosenByUser: boolean): string | null | undefined {
   if (props.reminder === null) return chosen === '' ? null : chosen
-  if (chosen === initial.projectId) return undefined
+  if (!chosenByUser) return undefined
   return chosen === '' ? null : chosen
 }
 
@@ -186,7 +206,7 @@ const { handleSubmit, errors } = useForm({
 })
 
 const onSubmit = handleSubmit((values) => {
-  const projectId = projectForSubmit(values.projectId)
+  const projectId = projectForSubmit(values.projectId, projectChosen.value)
   emit('submit', {
     id: props.reminder?.id ?? null,
     values: {

@@ -699,5 +699,46 @@ describe('/reminders (US-011)', () => {
       expect(p.api.patch.mock.calls[0][1]).toMatchObject({ projectId: 'p2' })
       p.app.unmount()
     })
+
+    test('choosing another project and then No project sends projectId null for a hidden one', async () => {
+      // The selector opens on *No project* for a hidden project, so returning to that same value is
+      // an explicit choice: comparing it with the opening value would silently keep the association.
+      const p = mountPage({ reminders: () => listing([reminderRow({ project: null })]) })
+      await p.settle()
+      p.clickRow('reminder-edit')
+      await p.settle()
+
+      expect(p.fieldValue('reminder-form-project')).toBe('')
+      p.set('reminder-form-project', 'p2')
+      await p.settle()
+      expect(p.fieldValue('reminder-form-project')).toBe('p2')
+      p.set('reminder-form-project', '')
+      await p.submit()
+      await p.settle()
+
+      expect(p.api.patch.mock.calls).toEqual([
+        ['/me/reminders/r1', {
+          text: 'Refresh the runner snapshot', date: '2027-01-30', time: '09:00',
+          timezone: 'Asia/Kuala_Lumpur', repeat: 'monthly', projectId: null,
+        }],
+      ])
+      expect(p.api.patch.mock.calls[0][1]).toHaveProperty('projectId', null)
+      p.app.unmount()
+    })
+
+    test('a visible project chosen and then returned to No project sends projectId null', async () => {
+      const p = mountPage({ reminders: () => listing([reminderRow()]) })
+      await p.settle()
+      p.clickRow('reminder-edit')
+      await p.settle()
+
+      p.set('reminder-form-project', 'p2')
+      p.set('reminder-form-project', '')
+      await p.submit()
+      await p.settle()
+
+      expect(p.api.patch.mock.calls[0][1]).toHaveProperty('projectId', null)
+      p.app.unmount()
+    })
   })
 })
