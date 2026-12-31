@@ -3,7 +3,7 @@
   "feature": "operator-heartbeats-reminders",
   "branchName": "feat/operator-heartbeats-reminders",
   "createdAt": "2026-12-30T15:12:15.028Z",
-  "updatedAt": "2026-12-30T17:35:29.990Z",
+  "updatedAt": "2026-12-31T02:13:52.965Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1164,8 +1164,8 @@
         "US-005",
         "US-008"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
@@ -1265,7 +1265,8 @@
         },
         "costUsd": 0.000041580000000000005,
         "decidedAt": "2026-12-30T15:13:52.061Z"
-      }
+      },
+      "storyGitRef": "c2eb59a5a12f3af7b78fc9d2f19ab3d7b0405ca0"
     },
     {
       "id": "US-012",
