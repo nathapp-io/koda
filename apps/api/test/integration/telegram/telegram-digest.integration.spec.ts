@@ -15,6 +15,7 @@ import type { AttentionItem } from '../../../src/fleet/dashboard/dashboard.types
 import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { TelegramClient } from '../../../src/telegram/telegram-client';
 import { TelegramDigestBuilder } from '../../../src/telegram/telegram-digest.builder';
+import { PrismaTelegramDigestRepository } from '../../../src/telegram/prisma-telegram-digest.repository';
 import { TelegramDispatcher } from '../../../src/telegram/telegram-dispatcher';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
 import { resetDb } from '../../helpers/reset-db';
@@ -428,6 +429,41 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('AC-1/AC-2: actionCounts includes only finished counted outcomes in the period for live projects', async () => {
+    const repository = app.get(PrismaTelegramDigestRepository);
+    const record = async (
+      kind: string,
+      outcome: string,
+      finishedAt: Date | null,
+      projectId: string | null,
+      key: string,
+    ) => db.operatorAction.create({
+      data: {
+        kind,
+        key,
+        subjectId: key,
+        subjectName: key,
+        projectId,
+        evidence: {},
+        outcome,
+        startedAt: START,
+        finishedAt,
+      },
+    });
+    const inPeriod = new Date(START.getTime() + 1_000);
+    await record('stop_job', 'stopped', inPeriod, acme.projectId, `action-${randomUUID()}`);
+    await record('stop_job', 'stopped', inPeriod, acme.projectId, `action-${randomUUID()}`);
+    await record('restart_runner', 'restarted', inPeriod, null, `action-${randomUUID()}`);
+    await record('stop_job', 'not_stopped', inPeriod, acme.projectId, `action-${randomUUID()}`);
+    await record('restart_runner', 'not_restarted', inPeriod, null, `action-${randomUUID()}`);
+    await record('stop_job', 'ended', inPeriod, acme.projectId, `action-${randomUUID()}`);
+    await record('stop_job', 'pending', null, acme.projectId, `action-${randomUUID()}`);
+    await record('stop_job', 'stopped', new Date(START.getTime() - 1), acme.projectId, `action-${randomUUID()}`);
+    await record('stop_job', 'stopped', inPeriod, gone.projectId, `action-${randomUUID()}`);
+
+    await expect(repository.actionCounts(START, END)).resolves.toEqual({ stopped: 2, restarted: 1, failed: 2 });
   });
 
   it('writes need an action context', async () => {

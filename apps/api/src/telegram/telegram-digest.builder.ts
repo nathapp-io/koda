@@ -63,6 +63,13 @@ export interface TelegramDigestFindingCounts {
   closed: number;
 }
 
+/** Actions that finished in the digest period. */
+export interface TelegramDigestActionCounts {
+  stopped: number;
+  restarted: number;
+  failed: number;
+}
+
 /** One open finding, as a line of the Operator section names it. */
 export interface TelegramDigestOpenFinding {
   checkId: AttentionKind;
@@ -101,6 +108,8 @@ export interface ITelegramDigestRepository {
   findingCounts(start: Date, end: Date): Promise<TelegramDigestFindingCounts>;
   /** Up to `limit` open findings of the live projects: errors first, then the oldest. */
   openFindings(limit: number): Promise<TelegramDigestOpenFinding[]>;
+  /** Actions that finished in the period, excluding ended actions. */
+  actionCounts(start: Date, end: Date): Promise<TelegramDigestActionCounts>;
   /** The user's own reminders that are due, the oldest `dueAt` first, at most `limit` of them. */
   dueReminders(userId: string, limit: number): Promise<TelegramDigestDueReminders>;
 }
@@ -175,10 +184,11 @@ export class TelegramDigestBuilder {
 
     const [jobScope, missionScope] = await this.projectScopes(principal, globalKeys);
     const readsOperator = globalKeys.has('fleet.operator.read');
-    const [jobTotals, missionRuns, findingCounts, dueReminders] = await Promise.all([
+    const [jobTotals, missionRuns, findingCounts, actionCounts, dueReminders] = await Promise.all([
       this.repo.finishedJobs(jobScope, period.start, period.end),
       this.repo.missionRuns(missionScope, period.start, period.end, LIST_LIMIT),
       readsOperator ? this.repo.findingCounts(period.start, period.end) : Promise.resolve(null),
+      readsOperator ? this.repo.actionCounts(period.start, period.end) : Promise.resolve(null),
       this.repo.dueReminders(link.userId, LIST_LIMIT),
     ]);
     const openFindings = findingCounts !== null && findingCounts.open > 0
@@ -188,7 +198,9 @@ export class TelegramDigestBuilder {
     const sections: Array<[string, string[]]> = [
       ['Needs you', this.needsYouLines(snapshot.needsYou)],
       ['What ran', this.whatRanLines(jobTotals, missionRuns)],
-      ['Operator', findingCounts === null ? [] : this.operatorLines(findingCounts, openFindings)],
+      ['Operator', findingCounts === null || actionCounts === null
+        ? []
+        : this.operatorLines(findingCounts, openFindings, actionCounts)],
       ['Reminders due', this.reminderLines(dueReminders)],
     ];
     const body = sections
@@ -287,6 +299,7 @@ export class TelegramDigestBuilder {
   private operatorLines(
     counts: TelegramDigestFindingCounts,
     openFindings: readonly TelegramDigestOpenFinding[],
+    actions: TelegramDigestActionCounts,
   ): string[] {
     const lines: string[] = [];
     if (counts.open > 0 || counts.opened > 0 || counts.closed > 0) {
@@ -298,6 +311,16 @@ export class TelegramDigestBuilder {
     }
     const more = counts.open - openFindings.length;
     if (more > 0) lines.push(`- and ${more} more`);
+
+    const actionParts: string[] = [];
+    if (actions.stopped > 0) {
+      actionParts.push(`${actions.stopped} ${actions.stopped === 1 ? 'job' : 'jobs'} stopped`);
+    }
+    if (actions.restarted > 0) {
+      actionParts.push(`${actions.restarted} ${actions.restarted === 1 ? 'runner' : 'runners'} restarted`);
+    }
+    if (actions.failed > 0) actionParts.push(`${actions.failed} failed`);
+    if (actionParts.length > 0) lines.push(`- Actions: ${actionParts.join(', ')}`);
     return lines;
   }
 }
