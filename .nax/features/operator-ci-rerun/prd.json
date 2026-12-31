@@ -3,7 +3,7 @@
   "feature": "operator-ci-rerun",
   "branchName": "feat/operator-ci-rerun",
   "createdAt": "2026-12-31T11:47:51.040Z",
-  "updatedAt": "2026-12-31T12:30:14.205Z",
+  "updatedAt": "2026-12-31T12:39:58.459Z",
   "userStories": [
     {
       "id": "US-001",
@@ -258,14 +258,20 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 11 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 11 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/fleet/operator/prisma-operator-action.repository.ts",
@@ -326,7 +332,8 @@
         },
         "costUsd": 0.000031794,
         "decidedAt": "2026-12-31T12:03:02.602Z"
-      }
+      },
+      "storyGitRef": "e1a32e5166a739de44c6c68486ac1ce6b00c4f69"
     },
     {
       "id": "US-004",
