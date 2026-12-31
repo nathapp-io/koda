@@ -4,6 +4,7 @@ import { Prisma, PrismaClient, type FleetCiRun as CiRunRow } from '../../generat
 import {
   type CiRunBlockedBy,
   type CiRunRecord,
+  type CiRerunRow,
   type CiRunSeenPatch,
   type CiTimeout,
   type ICiRunRepository,
@@ -74,6 +75,48 @@ interface TimeoutRow {
   name: string;
   projectSlug: string;
 }
+
+/**
+ * US-007: one row of the rerun read — the stored run beside the repository data a rerun needs. The lock
+ * is one raw statement, because a typed read cannot say `FOR UPDATE`.
+ */
+interface RerunRowRaw {
+  id: string;
+  runId: string;
+  workflow: string;
+  prNumber: number;
+  headSha: string;
+  url: string;
+  timedOutJobs: string[];
+  blockedBy: string | null;
+  attempt: number;
+  rerunRequestedAt: Date | null;
+  clearedAt: Date | null;
+  projectId: string;
+  owner: string;
+  name: string;
+  githubInstallationId: bigint | null;
+  ciRerun: boolean;
+}
+
+const toCiRerunRow = (row: RerunRowRaw): CiRerunRow => ({
+  id: row.id,
+  projectId: row.projectId,
+  owner: row.owner,
+  name: row.name,
+  githubInstallationId: row.githubInstallationId,
+  ciRerun: row.ciRerun,
+  runId: row.runId,
+  workflow: row.workflow,
+  prNumber: row.prNumber,
+  headSha: row.headSha,
+  url: row.url,
+  timedOutJobs: row.timedOutJobs,
+  blockedBy: row.blockedBy as CiRunBlockedBy | null,
+  attempt: row.attempt,
+  rerunRequestedAt: row.rerunRequestedAt,
+  clearedAt: row.clearedAt,
+});
 
 const toCiTimeout = (row: TimeoutRow): CiTimeout => ({
   id: row.id,
@@ -209,5 +252,42 @@ export class PrismaCiRunRepository implements ICiRunRepository {
       LIMIT ${limit}
     `);
     return rows.map(toCiTimeout);
+  }
+
+  async findRerunRow(id: string): Promise<CiRerunRow | null> {
+    const row = await this.db.fleetCiRun.findUnique({
+      where: { id },
+      select: {
+        id: true, runId: true, workflow: true, prNumber: true, headSha: true, url: true,
+        timedOutJobs: true, blockedBy: true, attempt: true, rerunRequestedAt: true, clearedAt: true,
+        repo: {
+          select: { projectId: true, owner: true, name: true, githubInstallationId: true, ciRerun: true },
+        },
+      },
+    });
+    if (row === null) return null;
+    const { repo, ...run } = row;
+    return toCiRerunRow({ ...run, ...repo });
+  }
+
+  async lockRerunRow(id: string): Promise<CiRerunRow | null> {
+    // The lock only means anything inside the caller's transaction, so it is a raw read while the write it
+    // guards (`markRerunRequested`) stays typed. `FOR UPDATE OF run` takes the run row alone: the repository
+    // row is read here, not reserved, so no second lock order appears beside the caller's own.
+    const rows = await this.db.$queryRaw<RerunRowRaw[]>(Prisma.sql`
+      SELECT run."id", run."runId", run."workflow", run."prNumber", run."headSha", run."url",
+             run."timedOutJobs", run."blockedBy", run."attempt", run."rerunRequestedAt", run."clearedAt",
+             repo."projectId", repo."owner", repo."name", repo."githubInstallationId", repo."ciRerun"
+      FROM "FleetCiRun" run
+      JOIN "FleetRepo" repo ON repo."id" = run."repoId"
+      WHERE run."id" = ${id}
+      FOR UPDATE OF run
+    `);
+    const row = rows[0];
+    return row === undefined ? null : toCiRerunRow(row);
+  }
+
+  async markRerunRequested(id: string, now: Date): Promise<void> {
+    await this.db.fleetCiRun.updateMany({ where: { id }, data: { rerunRequestedAt: now } });
   }
 }

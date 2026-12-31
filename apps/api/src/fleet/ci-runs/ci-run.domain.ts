@@ -112,6 +112,44 @@ export interface WatchedCiRepo {
   checkedAt: Date | null;
 }
 
+/** US-007: one stored run with the repository data its rerun needs to be prepared, claimed and sent. */
+export interface CiRerunRow {
+  id: string;
+  projectId: string;
+  owner: string;
+  name: string;
+  /** The GitHub App installation of the repository; null for a repository koda cannot mint a token for. */
+  githubInstallationId: bigint | null;
+  /** The repository's switch: off means no rerun, whatever the row says. */
+  ciRerun: boolean;
+  runId: string;
+  workflow: string;
+  prNumber: number;
+  headSha: string;
+  url: string;
+  /** The names of the jobs that hit their time limit; empty for a run that failed for another reason. */
+  timedOutJobs: string[];
+  blockedBy: CiRunBlockedBy | null;
+  attempt: number;
+  /** When koda asked GitHub to rerun the failed jobs; null until then, and it never goes back. */
+  rerunRequestedAt: Date | null;
+  clearedAt: Date | null;
+}
+
+/**
+ * US-007: whether a stored row may be claimed for a rerun. A row that was cleared, is at a second attempt,
+ * has no timed-out job, carries a `blockedBy`, was claimed before, or whose repository has the switch off is
+ * left alone. The claim and the read that prepares it apply this same rule.
+ */
+export function canClaimCiRerun(row: CiRerunRow): boolean {
+  return row.clearedAt === null
+    && row.attempt === 1
+    && row.timedOutJobs.length > 0
+    && row.blockedBy === null
+    && row.rerunRequestedAt === null
+    && row.ciRerun;
+}
+
 /**
  * The stored CI runs of the watched repositories. Deliberately not an `AbstractPrismaRepository`, like
  * `PrismaOperatorRepository`: every method is a filtered read, a conditional insert or a bookkeeping write.
@@ -140,6 +178,12 @@ export interface ICiRunRepository {
    * `limit` of them. `projectId: null` is the global dashboard.
    */
   listTimeouts(projectId: string | null, limit: number): Promise<CiTimeout[]>;
+  /** US-007: the row and its repository's rerun data; null when no such row exists. */
+  findRerunRow(id: string): Promise<CiRerunRow | null>;
+  /** US-007: the same row locked for the rest of the caller's transaction; null when no such row exists. */
+  lockRerunRow(id: string): Promise<CiRerunRow | null>;
+  /** US-007: stores when koda asked GitHub to rerun the row's failed jobs; it never goes back. */
+  markRerunRequested(id: string, now: Date): Promise<void>;
 }
 
 const hasNoteStartingWith = (job: CiRunJob, prefix: string): boolean =>
