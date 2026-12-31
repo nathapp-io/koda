@@ -1,4 +1,4 @@
-import { describe, expect, jest, test } from '@jest/globals'
+import { beforeAll, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
@@ -95,6 +95,14 @@ async function mount(over: MountOptions = {}) {
   await settle()
   return { app, post, publish, setThread: (next: ThreadDetailDto) => { app.setProps({ thread: next }) } }
 }
+
+// The first mount pays mount-sfc's TypeScript compile of the component and every module it imports,
+// which is over Jest's 5 s budget under the repo gate's parallel load. Pay it here, with its own
+// budget: the tests below keep the default timeout for the behaviour they assert.
+beforeAll(async () => {
+  const warm = await mount()
+  warm.app.unmount()
+}, 60_000)
 
 describe('US-011 ThreadSpecApprovalBar', () => {
   test('AC-8/AC-9: a viewer without publish permission gets an accessible reason and linked button title', async () => {
