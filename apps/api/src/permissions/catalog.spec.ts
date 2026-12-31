@@ -237,6 +237,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'system.secret.ci-sync': 'any',
   // operator-findings US-003: the operator's run over the checks.
   'system.operator.check': 'any',
+  // operator-actions US-005: the operator's own actions — the stop of a silent job.
+  'system.operator.act': 'any',
   // operator-findings US-004: the operator's reads.
   'fleet.operator.read': 'global',
   // operator-findings US-005: switching one check on or off.

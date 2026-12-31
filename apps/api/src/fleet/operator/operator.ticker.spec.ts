@@ -3,6 +3,7 @@
  * `Reflect.defineMetadata` and `runAsSystemWriter` reads it back.
  */
 import 'reflect-metadata';
+import { Logger } from '@nestjs/common';
 import { currentContext } from '../../action-context/action-context';
 import { currentBookkeepingReason } from '../../action-context/audit-coverage';
 import type { AuditRecordInput } from '../../audit/audit-recorder.service';
@@ -10,6 +11,7 @@ import { testFleetConfig } from '../../common/test-helpers/fleet-config';
 import type { AttentionCheck, FleetDashboardService } from '../dashboard/dashboard.service';
 import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types';
 import { OPERATOR_CHECK_IDS, type IOperatorRepository, type OperatorCheckRecord } from './domain/operator.domain';
+import type { OperatorActions } from './operator-actions';
 import { OperatorTicker } from './operator.ticker';
 
 /** Run time, five minutes after the frozen harness boot time. */
@@ -57,6 +59,7 @@ function harness(over: {
     })),
   };
   const audit = { record: vi.fn<(entry: AuditRecordInput) => Promise<void>>(async () => undefined) };
+  const actions = { run: vi.fn<(check: AttentionCheck, on: ReadonlySet<AttentionKind>, now: Date) => Promise<void>>(async () => undefined) };
   const txManager = {
     run: <T>(fn: () => Promise<T>): Promise<T> => fn(),
     getClient: () => undefined,
@@ -74,8 +77,9 @@ function harness(over: {
     txManager as never,
     config,
     audit as never,
+    actions as unknown as OperatorActions,
   );
-  return { ticker, repo, dashboard, audit, start };
+  return { ticker, repo, dashboard, audit, actions, start };
 }
 
 describe('OperatorTicker', () => {
@@ -294,5 +298,64 @@ describe('OperatorTicker', () => {
         summary: 'opened 1, closed 0',
       }),
     ]);
+  });
+
+  it('AC-14: answers the opened and closed counts of its checks when the actions reject', async () => {
+    const h = harness({ items: [RUNNER, SILENT] });
+    h.actions.run.mockRejectedValue(new Error('the actions store is down'));
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    await expect(h.ticker.run(NOW)).resolves.toEqual({ opened: 2, closed: 0 });
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('the actions store is down'));
+    // The checks' own counts are what the run answers, saved before the actions were asked.
+    expect(h.repo.saveRun).toHaveBeenCalledWith('job_silent', NOW, 'ok');
+  });
+
+  it('AC-15: a run inside the boot grace does not call the actions, and one past it does', async () => {
+    const h = harness({ runnerOfflineSec: 30 });
+
+    await h.ticker.run(new Date(h.start + 30_000 - 1_000));
+    expect(h.actions.run).not.toHaveBeenCalled();
+
+    await h.ticker.run(new Date(h.start + 30_000 + 1_000));
+    expect(h.actions.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC-15: a run whose dashboard read rejects does not call the actions, and a run that read it does', async () => {
+    const h = harness();
+    h.dashboard.attentionCheck.mockRejectedValue(new Error('dashboard is down'));
+
+    await expect(h.ticker.run(NOW)).resolves.toEqual({ opened: 0, closed: 0 });
+    expect(h.actions.run).not.toHaveBeenCalled();
+
+    h.dashboard.attentionCheck.mockResolvedValue({ items: [], partialKinds: new Set<AttentionKind>() });
+    await h.ticker.run(NOW);
+    expect(h.actions.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls the actions once after the checks, with the checks that are on', async () => {
+    const h = harness({ checks: [checkRow('job_silent', { enabled: false })], items: [SILENT] });
+    const on = OPERATOR_CHECK_IDS.filter((id) => id !== 'job_silent');
+
+    await h.ticker.run(NOW);
+
+    expect(h.actions.run).toHaveBeenCalledTimes(1);
+    expect(h.actions.run).toHaveBeenCalledWith(
+      { items: [SILENT], partialKinds: new Set<AttentionKind>() },
+      new Set(on),
+      NOW,
+    );
+    // After its checks: every check was saved before the actions were asked.
+    const lastSave = Math.max(...h.repo.saveRun.mock.invocationCallOrder);
+    expect(h.actions.run.mock.invocationCallOrder[0]).toBeGreaterThan(lastSave);
+  });
+
+  it('calls the actions in every run that read the dashboard, even with nothing to act on', async () => {
+    const h = harness({ items: [] });
+
+    await h.ticker.run(NOW);
+
+    expect(h.actions.run).toHaveBeenCalledTimes(1);
   });
 });

@@ -3,9 +3,11 @@ import { PrismaModule } from '@nathapp/nestjs-prisma';
 import { ApprovalEngineModule } from '../../approvals/approval-engine.module';
 import { AuthRepositoryModule } from '../../auth/auth-repository.module';
 import { DashboardModule } from '../dashboard/dashboard.module';
+import { FleetJobsModule } from '../jobs/fleet-jobs.module';
 import { OPERATOR_ACTION_REPOSITORY } from './domain/operator-action.domain';
 import { OPERATOR_REPOSITORY } from './domain/operator.domain';
 import { FleetOperatorController } from './fleet-operator.controller';
+import { OperatorActions } from './operator-actions';
 import { OperatorRouteCommands } from './operator-route.commands';
 import { OperatorService } from './operator.service';
 import { OperatorRetentionProcessor } from './operator-retention.processor';
@@ -22,9 +24,12 @@ import { PrismaOperatorRepository } from './prisma-operator.repository';
  * loader its route command needs, like the runner routes do.
  * operator-actions US-003: `PrismaOperatorActionRepository` stays private too, behind
  * `OPERATOR_ACTION_REPOSITORY`.
+ * operator-actions US-005: `FleetJobsModule` gives `OperatorActions` `FleetJobsService.cancelForOperator`
+ * and the job repository its settle reads — the operator stops a job through the jobs module, never
+ * through its repository directly.
  */
 @Module({
-  imports: [PrismaModule, DashboardModule, ApprovalEngineModule, AuthRepositoryModule],
+  imports: [PrismaModule, DashboardModule, ApprovalEngineModule, AuthRepositoryModule, FleetJobsModule],
   controllers: [FleetOperatorController],
   providers: [
     PrismaOperatorRepository,
@@ -33,6 +38,7 @@ import { PrismaOperatorRepository } from './prisma-operator.repository';
     { provide: OPERATOR_ACTION_REPOSITORY, useExisting: PrismaOperatorActionRepository },
     OperatorRouteCommands,
     OperatorService,
+    OperatorActions,
     OperatorTicker,
     OperatorRetentionProcessor,
   ],

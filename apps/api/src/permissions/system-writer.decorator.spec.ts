@@ -59,6 +59,7 @@ import { ThreadWaitingListener } from '../fleet/threads/thread-waiting.listener'
 import { ThreadWaitingSweeper } from '../fleet/threads/thread-waiting.sweeper';
 import { PrCommandService } from '../fleet/reviews/pr-command.service';
 import { OperatorTicker } from '../fleet/operator/operator.ticker';
+import { OperatorActions } from '../fleet/operator/operator-actions';
 import { ReminderTicker } from '../reminders/reminder.ticker';
 import { ReminderDueSubscriber } from '../reminders/reminder-due.subscriber';
 import { OperatorRetentionProcessor } from '../fleet/operator/operator-retention.processor';
@@ -139,6 +140,8 @@ const writers = new Map<Function, string>([
   [PrCommandService, 'system.pr-command.dispatch'],
   // operator-findings US-003: the run over the operator's checks every minute.
   [OperatorTicker, 'system.operator.check'],
+  // operator-actions US-005: the operator's own actions — stopping a silent job.
+  [OperatorActions, 'system.operator.act'],
   // operator-findings US-008: the nightly purge of closed operator findings.
   [OperatorRetentionProcessor, 'system.operator.retention'],
   // operator-telegram US-004: the poller that takes a connect code sent to the bot.
@@ -172,7 +175,7 @@ describe('@SystemWriter', () => {
   it('AC-4: reads the complete class-to-key declaration map', () => {
     const actual = new Map([...writers].map(([writer]) => [writer.name, reflector.get<string>(SYSTEM_WRITER_METADATA, writer)]));
     const expected = new Map([...writers].map(([writer, key]) => [writer.name, key]));
-    expect(writers).toHaveLength(63);
+    expect(writers).toHaveLength(64);
     expect(actual).toEqual(expected);
   });
 

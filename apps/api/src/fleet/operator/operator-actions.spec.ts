@@ -1,0 +1,362 @@
+/**
+ * `reflect-metadata` is loaded first: `@SystemWriter` writes the run's key through
+ * `Reflect.defineMetadata` and `runAsSystemWriter` reads it back.
+ */
+import 'reflect-metadata';
+import { Logger } from '@nestjs/common';
+import { currentContext } from '../../action-context/action-context';
+import type { AuditRecordInput } from '../../audit/audit-recorder.service';
+import { testFleetConfig } from '../../common/test-helpers/fleet-config';
+import type { IFleetConfig } from '../../config/fleet.config';
+import type { AttentionCheck } from '../dashboard/dashboard.service';
+import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types';
+import type { FleetJobRecord, IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
+import type { BudgetCancelResult, FleetJobsService } from '../jobs/fleet-jobs.service';
+import type { IOperatorActionRepository, OperatorActionRecord } from './domain/operator-action.domain';
+import { OperatorActions } from './operator-actions';
+
+const NOW = new Date('2027-05-01T12:00:00.000Z');
+
+const ON: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['job_silent']);
+
+const check = (items: AttentionItem[] = []): AttentionCheck => ({
+  items,
+  partialKinds: new Set<AttentionKind>(),
+});
+
+const silentItem = (jobId: string, silentSec: number): AttentionItem => ({
+  key: `job_silent:${jobId}`,
+  kind: 'job_silent',
+  severity: 'error',
+  subjectType: 'job',
+  subjectId: jobId,
+  subjectName: `feature-${jobId}`,
+  projectSlug: 'web',
+  since: '2027-05-01T11:30:00.000Z',
+  stage: 'running',
+  silentSec,
+});
+
+const jobRecord = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
+  id: 'job-1',
+  projectId: 'p1',
+  repoId: 'repo-1',
+  feature: 'feature-job-1',
+  command: 'RUN',
+  state: 'RUNNING',
+  leaseEpoch: 1,
+  cancelReason: null,
+  requestedById: 'user-1',
+  requestedByType: 'USER',
+  ...over,
+} as unknown as FleetJobRecord);
+
+const pendingStop = (id: string, jobId: string, over: Partial<OperatorActionRecord> = {}): OperatorActionRecord => ({
+  id,
+  kind: 'stop_job',
+  key: `stop_job:${jobId}:1`,
+  subjectId: jobId,
+  subjectName: `feature-${jobId}`,
+  projectId: 'p1',
+  projectSlug: 'web',
+  evidence: { silentSec: 1801, leaseEpoch: 1, repo: 'acme/app', requestedById: 'user-1', requestedByType: 'USER' },
+  outcome: 'pending',
+  startedAt: NOW,
+  finishedAt: null,
+  ...over,
+});
+
+const CANCELLATION: BudgetCancelResult = { cancelled: [], requested: ['job-1'], live: [], wake: ['runner-1'] };
+
+/** Nothing is stored and no read fails: every test overrides what it is about. */
+function harness(over: {
+  config?: Partial<IFleetConfig>;
+  pending?: OperatorActionRecord[];
+  /** The jobs as the settler reads them, by id; an id that is absent does not exist. */
+  jobs?: Record<string, FleetJobRecord | null>;
+} = {}) {
+  const repo = {
+    listSwitches: vi.fn<IOperatorActionRepository['listSwitches']>(async () => []),
+    lockSwitch: vi.fn<IOperatorActionRepository['lockSwitch']>(async () => true),
+    setSwitch: vi.fn<IOperatorActionRepository['setSwitch']>(async () => undefined),
+    create: vi.fn<IOperatorActionRepository['create']>(async () => 'act-1'),
+    findPending: vi.fn<IOperatorActionRepository['findPending']>(async () => over.pending ?? []),
+    finish: vi.fn<IOperatorActionRepository['finish']>(async () => true),
+    lastRestartAt: vi.fn<IOperatorActionRepository['lastRestartAt']>(async () => null),
+    purgeFinished: vi.fn<IOperatorActionRepository['purgeFinished']>(async () => 0),
+  };
+  const jobs = {
+    cancelForOperator: vi.fn<FleetJobsService['cancelForOperator']>(async (jobId) => ({
+      job: jobRecord({ id: jobId, feature: `feature-${jobId}` }),
+      cancellation: { ...CANCELLATION, requested: [jobId] },
+    })),
+    publishCancellation: vi.fn<FleetJobsService['publishCancellation']>(() => undefined),
+  };
+  const jobRepo = {
+    findById: vi.fn<IFleetJobRepository['findById']>(async (id) => over.jobs?.[id] ?? null),
+    findRepo: vi.fn<IFleetJobRepository['findRepo']>(
+      async () => ({ owner: 'acme', name: 'app' }) as unknown as Awaited<ReturnType<IFleetJobRepository['findRepo']>>,
+    ),
+  };
+  const audit = { record: vi.fn<(entry: AuditRecordInput) => Promise<void>>(async () => undefined) };
+  const txManager = {
+    // Every transaction is the caller's: the callback's own rejections roll the work back.
+    run: <T>(fn: () => Promise<T>): Promise<T> => fn(),
+    getClient: () => undefined,
+    isInTransaction: () => true,
+  };
+  const config = testFleetConfig(over.config);
+  const actions = new OperatorActions(
+    repo as unknown as IOperatorActionRepository,
+    txManager as never,
+    jobs as unknown as FleetJobsService,
+    jobRepo as unknown as IFleetJobRepository,
+    audit as never,
+    config,
+  );
+  return { actions, repo, jobs, jobRepo, audit };
+}
+
+describe('OperatorActions', () => {
+  beforeEach(() => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('runs as the operator system component the catalog key names', async () => {
+    const h = harness();
+    let seen: ReturnType<typeof currentContext>;
+    h.jobs.cancelForOperator.mockImplementation(async (jobId) => {
+      seen = currentContext();
+      return { job: jobRecord({ id: jobId }), cancellation: { ...CANCELLATION, requested: [jobId] } };
+    });
+
+    await h.actions.run(check([silentItem('job-1', 1801)]), ON, NOW);
+
+    expect(seen).toMatchObject({ actor: { type: 'SYSTEM', id: 'operator' }, origin: 'system' });
+  });
+
+  it('AC-7: starts no stop for an item of 599 seconds when the limits are 60 and 600', async () => {
+    const h = harness({ config: { jobStopSilentSec: 60, jobSilentErrorSec: 600 } });
+
+    await h.actions.run(check([silentItem('job-1', 599)]), ON, NOW);
+
+    expect(h.jobs.cancelForOperator).not.toHaveBeenCalled();
+    expect(h.repo.create).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('AC-7: starts a stop once the silence passes that larger limit, with the limit as silentBefore', async () => {
+    const h = harness({ config: { jobStopSilentSec: 60, jobSilentErrorSec: 600 } });
+
+    await h.actions.run(check([silentItem('job-1', 601)]), ON, NOW);
+
+    expect(h.jobs.cancelForOperator).toHaveBeenCalledWith(
+      'job-1',
+      new Date(NOW.getTime() - 600_000),
+      NOW,
+    );
+  });
+
+  it('starts one pending stop with the job evidence and one audit entry', async () => {
+    const h = harness();
+    h.jobs.cancelForOperator.mockResolvedValue({
+      job: jobRecord({ id: 'job-1', feature: 'feature-job-1', leaseEpoch: 3, projectId: 'p1' }),
+      cancellation: CANCELLATION,
+    });
+
+    await h.actions.run(check([silentItem('job-1', 1801)]), ON, NOW);
+
+    expect(h.repo.create).toHaveBeenCalledWith({
+      kind: 'stop_job',
+      key: 'stop_job:job-1:3',
+      subjectId: 'job-1',
+      subjectName: 'feature-job-1',
+      projectId: 'p1',
+      evidence: {
+        silentSec: 1801,
+        leaseEpoch: 3,
+        repo: 'acme/app',
+        requestedById: 'user-1',
+        requestedByType: 'USER',
+      },
+      startedAt: NOW,
+    });
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'system.operator.act',
+      resourceType: 'fleet-job',
+      resourceId: 'job-1',
+      projectId: 'p1',
+      summary: 'stop requested',
+    }));
+    expect(h.jobs.publishCancellation).toHaveBeenCalledWith(CANCELLATION);
+  });
+
+  it('does nothing for a stop item of another stage, of another kind, or of another check that is on', async () => {
+    const h = harness();
+    const starting: AttentionItem = { ...silentItem('job-1', 4000), stage: 'starting' };
+
+    await h.actions.run(check([starting, { ...silentItem('job-2', 4000), kind: 'job_long' }]), ON, NOW);
+    await h.actions.run(check([silentItem('job-3', 4000)]), new Set<AttentionKind>(['job_long']), NOW);
+
+    expect(h.jobs.cancelForOperator).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing while the switch stop_job is off', async () => {
+    const h = harness();
+    h.repo.lockSwitch.mockResolvedValue(false);
+
+    await h.actions.run(check([silentItem('job-1', 1801)]), ON, NOW);
+
+    expect(h.repo.lockSwitch).toHaveBeenCalledWith('stop_job');
+    expect(h.jobs.cancelForOperator).not.toHaveBeenCalled();
+    expect(h.repo.create).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing and publishes nothing when the action key exists already', async () => {
+    const h = harness();
+    h.repo.create.mockResolvedValue(null);
+
+    await h.actions.run(check([silentItem('job-1', 1801)]), ON, NOW);
+
+    expect(h.repo.create).toHaveBeenCalledTimes(1);
+    expect(h.audit.record).not.toHaveBeenCalled();
+    expect(h.jobs.publishCancellation).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when the job does not qualify for a cancel', async () => {
+    const h = harness();
+    h.jobs.cancelForOperator.mockResolvedValue(null);
+
+    await h.actions.run(check([silentItem('job-1', 1801)]), ON, NOW);
+
+    expect(h.repo.create).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('AC-10: a pending stop whose job is COMPLETED becomes ended', async () => {
+    const h = harness({
+      pending: [pendingStop('act-1', 'job-1')],
+      jobs: { 'job-1': jobRecord({ state: 'COMPLETED' }) },
+    });
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'ended', NOW);
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'system.operator.act',
+      resourceType: 'fleet-job',
+      resourceId: 'job-1',
+      projectId: 'p1',
+      summary: 'stop: ended',
+    }));
+  });
+
+  it('AC-10: a pending stop whose job does not exist becomes ended', async () => {
+    const h = harness({ pending: [pendingStop('act-1', 'job-gone')], jobs: {} });
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'ended', NOW);
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ summary: 'stop: ended' }));
+  });
+
+  it('settles a stop as stopped for a CANCELLED job and for a CRASHED one the operator ended', async () => {
+    const h = harness({
+      pending: [pendingStop('act-1', 'job-1'), pendingStop('act-2', 'job-2')],
+      jobs: {
+        'job-1': jobRecord({ id: 'job-1', state: 'CANCELLED' }),
+        'job-2': jobRecord({ id: 'job-2', state: 'CRASHED', cancelReason: 'stopped by operator' }),
+      },
+    });
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.repo.finish.mock.calls).toEqual([['act-1', 'stopped', NOW], ['act-2', 'stopped', NOW]]);
+  });
+
+  it('leaves a pending stop pending while the job runs and the limit has not passed', async () => {
+    const h = harness({ pending: [pendingStop('act-1', 'job-1', { startedAt: NOW })], jobs: { 'job-1': jobRecord() } });
+
+    // 2 x runnerCancelSec (600 s under test) to the second.
+    await h.actions.run(check(), ON, new Date(NOW.getTime() + 1_200_000));
+
+    expect(h.repo.finish).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('settles a stop as not_stopped one second past twice the runner cancel limit', async () => {
+    const h = harness({ pending: [pendingStop('act-1', 'job-1', { startedAt: NOW })], jobs: { 'job-1': jobRecord() } });
+    const later = new Date(NOW.getTime() + 1_201_000);
+
+    await h.actions.run(check(), ON, later);
+
+    expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'not_stopped', later);
+  });
+
+  it('leaves an action of another kind alone', async () => {
+    const h = harness({
+      pending: [pendingStop('act-1', 'runner-1', { kind: 'restart_runner', evidence: { ignoredCancels: 1, bootId: 'boot-1' } })],
+      jobs: {},
+    });
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.jobRepo.findById).not.toHaveBeenCalled();
+    expect(h.repo.finish).not.toHaveBeenCalled();
+  });
+
+  it('AC-13: a stop that fails to settle is logged and the next pending action still settles', async () => {
+    const h = harness({
+      pending: [pendingStop('act-1', 'job-1'), pendingStop('act-2', 'job-2')],
+      jobs: {
+        'job-1': jobRecord({ id: 'job-1', state: 'CANCELLED' }),
+        'job-2': jobRecord({ id: 'job-2', state: 'CANCELLED' }),
+      },
+    });
+    h.repo.finish.mockImplementation(async (id) => {
+      if (id === 'act-1') throw new Error('deadlock detected');
+      return true;
+    });
+    const logged = vi.mocked(Logger.prototype.error);
+
+    await expect(h.actions.run(check(), ON, NOW)).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('deadlock detected'));
+    expect(h.repo.finish).toHaveBeenCalledWith('act-2', 'stopped', NOW);
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'job-2', summary: 'stop: stopped' }));
+  });
+
+  it('AC-12: a stop that fails to start is logged and the next item still starts', async () => {
+    const h = harness();
+    h.jobs.cancelForOperator.mockImplementation(async (jobId) => {
+      if (jobId === 'job-1') throw new Error('job row unavailable');
+      return { job: jobRecord({ id: jobId, feature: `feature-${jobId}` }), cancellation: { ...CANCELLATION, requested: [jobId] } };
+    });
+    const logged = vi.mocked(Logger.prototype.error);
+
+    await expect(
+      h.actions.run(check([silentItem('job-1', 1801), silentItem('job-2', 1801)]), ON, NOW),
+    ).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('job row unavailable'));
+    expect(h.repo.create).toHaveBeenCalledTimes(1);
+    expect(h.repo.create).toHaveBeenCalledWith(expect.objectContaining({ subjectId: 'job-2' }));
+    expect(h.jobs.publishCancellation).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles the pending actions before it starts a new stop', async () => {
+    const h = harness({
+      pending: [pendingStop('act-1', 'job-old', { startedAt: new Date(NOW.getTime() - 60_000) })],
+      jobs: { 'job-old': jobRecord({ id: 'job-old', state: 'CANCELLED' }) },
+    });
+
+    await h.actions.run(check([silentItem('job-1', 1801)]), ON, NOW);
+
+    const order = [...h.audit.record.mock.calls.map(([entry]) => entry.summary)];
+    expect(order).toEqual(['stop: stopped', 'stop requested']);
+  });
+});

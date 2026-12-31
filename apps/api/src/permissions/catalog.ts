@@ -277,6 +277,9 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.secret.ci-sync': 'any',
   // operator-findings US-003: the operator's run over the checks, every minute; actor id `operator`.
   'system.operator.check': 'any',
+  // operator-actions US-005: the operator's own actions — the cancel of a silent job and the action row
+  // it stores. Actor id `operator`, the same component as the checks' run.
+  'system.operator.act': 'any',
   // operator-findings US-004: the operator's reads — the checks with their open findings, and the
   // findings themselves. Global like the fleet dashboard's read.
   'fleet.operator.read': 'global',
