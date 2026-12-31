@@ -208,6 +208,13 @@ describe('parseOperatorActionPayload (US-010)', () => {
     expect(parseOperatorActionPayload({ ...stop, outcome: 'exploded' })).toBeNull();
   });
 
+  it('M1: answers null for a kind and an outcome that cannot settle together', () => {
+    // A restart is only ever a failure a person hears about, and a stop never restarts anything.
+    expect(parseOperatorActionPayload({ ...restart, outcome: 'stopped' })).toBeNull();
+    expect(parseOperatorActionPayload({ ...restart, outcome: 'not_stopped' })).toBeNull();
+    expect(parseOperatorActionPayload({ ...stop, outcome: 'not_restarted' })).toBeNull();
+  });
+
   it('AC-8: answers null for a job without a projectId', () => {
     expect(parseOperatorActionPayload({ ...stop, projectId: null })).toBeNull();
     expect(parseOperatorActionPayload({ ...stop, projectId: '' })).toBeNull();

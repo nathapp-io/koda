@@ -631,15 +631,16 @@ export interface IFleetJobRepository {
   takeReprobeRequest(runnerId: string): Promise<boolean>;
   /**
    * operator-actions US-007: whether the runner has an operator restart request waiting that is still within
-   * `RESTART_REQUEST_TTL_MS` of `now`. Read by the idle long poll's ready predicate, so a request wakes a waiting
-   * sync instead of waiting out the poll. A request older than that answers false: it is cleared by the take that
-   * follows and is never sent.
+   * `RESTART_REQUEST_TTL_MS` of `now` and was made for the boot the runner runs now. Read by the idle long poll's
+   * ready predicate, so a request wakes a waiting sync instead of waiting out the poll. A request older than that,
+   * or one made for a boot the runner left, answers false: it is cleared by the take that follows and never sent.
    */
   hasPendingRestart(runnerId: string, now: Date): Promise<boolean>;
   /**
-   * operator-actions US-007: takes the runner's pending restart request, clearing `restartRequestedAt` in one
-   * conditional statement. True only for a request at most `RESTART_REQUEST_TTL_MS` old, so two concurrent syncs
-   * deliver one request exactly once; an older request is cleared and answers false.
+   * operator-actions US-007: takes the runner's pending restart request, clearing `restartRequestedAt` and the boot
+   * it was made for in one conditional statement. True only for a request at most `RESTART_REQUEST_TTL_MS` old and
+   * made for the boot the runner runs now, so two concurrent syncs deliver one request exactly once; an older
+   * request, and one whose boot was replaced, is cleared and answers false.
    */
   takeRestartRequest(runnerId: string, now: Date): Promise<boolean>;
 

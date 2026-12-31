@@ -127,7 +127,8 @@ function harness(over: {
     publishCancellation: vi.fn<FleetJobsService['publishCancellation']>(() => undefined),
   };
   const jobRepo = {
-    findById: vi.fn<IFleetJobRepository['findById']>(async (id) => over.jobs?.[id] ?? null),
+    // Review B5: the settlement reads the job (or the runner) under its row lock, inside its transaction.
+    lockById: vi.fn<IFleetJobRepository['lockById']>(async (id) => over.jobs?.[id] ?? null),
     findRepo: vi.fn<IFleetJobRepository['findRepo']>(
       async () => ({ owner: 'acme', name: 'app' }) as unknown as Awaited<ReturnType<IFleetJobRepository['findRepo']>>,
     ),
@@ -137,6 +138,7 @@ function harness(over: {
   const runners = {
     requestOperatorRestart: vi.fn<RunnersService['requestOperatorRestart']>(async () => null),
     wakeRunner: vi.fn<RunnersService['wakeRunner']>(() => undefined),
+    recordRestartStarted: vi.fn<RunnersService['recordRestartStarted']>(async () => undefined),
     restartState: vi.fn<RunnersService['restartState']>(async () => null),
     clearRestartRequest: vi.fn<RunnersService['clearRestartRequest']>(async () => undefined),
   };
@@ -346,7 +348,7 @@ describe('OperatorActions', () => {
 
     await h.actions.run(check(), ON, NOW);
 
-    expect(h.jobRepo.findById).not.toHaveBeenCalled();
+    expect(h.jobRepo.lockById).not.toHaveBeenCalled();
     expect(h.runners.restartState).toHaveBeenCalledWith('runner-1');
     expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'restarted', NOW);
     expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({
@@ -374,8 +376,40 @@ describe('OperatorActions', () => {
     await h.actions.run(check(), ON, later);
 
     expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'not_restarted', later);
-    expect(h.runners.clearRestartRequest).toHaveBeenCalledWith('runner-1');
+    // Review B3: only the request this action stamped is cleared — a request another cancel episode stamped
+    // meanwhile stays on the runner for its next sync.
+    expect(h.runners.clearRestartRequest).toHaveBeenCalledWith('runner-1', NOW);
     expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ summary: 'restart: not_restarted' }));
+  });
+
+  it('review B5: decides both outcomes from the row the settlement transaction locked', async () => {
+    const h = harness({
+      pending: [pendingStop('act-1', 'job-1'), pendingRestart('act-2', 'runner-1')],
+      jobs: { 'job-1': jobRecord({ state: 'CANCELLED' }) },
+    });
+    let inTx = false;
+    const actions = new OperatorActions(
+      h.repo as unknown as IOperatorActionRepository,
+      { run: async <T>(fn: () => Promise<T>): Promise<T> => { inTx = true; try { return await fn(); } finally { inTx = false; } }, getClient: () => undefined, isInTransaction: () => inTx } as never,
+      h.jobs as unknown as FleetJobsService,
+      h.jobRepo as unknown as IFleetJobRepository, h.audit as never, testFleetConfig(),
+      h.runners as unknown as RunnersService, h.outbox as unknown as OutboxService,
+    );
+    const lockedInsideTx: boolean[] = [];
+    h.jobRepo.lockById.mockImplementation(async () => {
+      lockedInsideTx.push(inTx);
+      return jobRecord({ state: 'CANCELLED' });
+    });
+    h.runners.restartState.mockImplementation(async () => {
+      lockedInsideTx.push(inTx);
+      return { bootId: 'boot-2' };
+    });
+
+    await actions.run(check(), ON, NOW);
+
+    // Neither read happens before the transaction the outcome is persisted in.
+    expect(lockedInsideTx).toEqual([true, true]);
+    expect(h.repo.finish.mock.calls).toEqual([['act-1', 'stopped', NOW], ['act-2', 'restarted', NOW]]);
   });
 
   it('AC-13: a stop that fails to settle is logged and the next pending action still settles', async () => {
@@ -467,6 +501,8 @@ describe('OperatorActions', () => {
     expect(h.audit.record).toHaveBeenCalledWith({
       key: 'system.operator.act', resourceType: 'fleet-runner', resourceId: runner, projectId: null, summary: 'restart requested',
     });
+    // Review B4: the restart watermark outlives the action log's retention.
+    expect(h.runners.recordRestartStarted).toHaveBeenCalledWith(runner, NOW);
     expect(h.runners.wakeRunner).toHaveBeenCalledWith(runner);
   });
 

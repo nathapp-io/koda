@@ -153,7 +153,9 @@ export class RunnersService {
     const held = await this.jobRepo.findRunnerHeld(runnerId);
     const oldestCancelAt = oldestIgnoredCancel(held, ignoredBefore);
     if (oldestCancelAt === null) return null;
-    await this.repo.requestRestart(runnerId, now);
+    // The boot the operator sees travels with the request, so a sync that finds the runner on another boot
+    // discards it instead of restarting the daemon that came back by itself (review B2).
+    await this.repo.requestRestart(runnerId, now, runner.bootId);
     return { name: runner.name, bootId: runner.bootId, ignoredCancels: held.length, oldestCancelAt };
   }
 
@@ -162,15 +164,33 @@ export class RunnersService {
     this.notifier.notify(runnerId);
   }
 
-  /** operator-actions US-009: the boot id a pending restart is settled against; null when the runner is gone. */
+  /**
+   * operator-actions US-009: moves the runner's restart watermark to `at`, for a caller that holds the transaction
+   * that stores the action. Review B4: the watermark is deduplication evidence that outlives the action log's
+   * retention, so a cancel still ignored after the purge is not restarted a second time.
+   */
+  recordRestartStarted(runnerId: string, at: Date): Promise<void> {
+    return this.repo.markRestartStarted(runnerId, at);
+  }
+
+  /**
+   * operator-actions US-009: the boot id a pending restart is settled against; null when the runner is gone. For a
+   * caller that holds the settlement transaction: the runner's row is locked first, in the order placement and
+   * `requestOperatorRestart` take it, so a boot that arrives at the timeout boundary is read as it is then
+   * (review B5).
+   */
   async restartState(runnerId: string): Promise<{ bootId: string } | null> {
+    await this.jobRepo.lockRunners([runnerId]);
     const runner = await this.repo.findRunnerById(runnerId);
     return runner === null ? null : { bootId: runner.bootId };
   }
 
-  /** operator-actions US-009: clears a request the runner never got; a deleted runner answers nothing. */
-  clearRestartRequest(runnerId: string): Promise<void> {
-    return this.repo.clearRestartRequest(runnerId);
+  /**
+   * operator-actions US-009: clears the request the settling action stamped at `requestedAt`, for a request the
+   * runner never got; a request another cancel episode stamped meanwhile stays (review B3).
+   */
+  clearRestartRequest(runnerId: string, requestedAt: Date): Promise<void> {
+    return this.repo.clearRestartRequest(runnerId, requestedAt);
   }
 
   /**

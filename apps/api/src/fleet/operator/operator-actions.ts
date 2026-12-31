@@ -89,7 +89,8 @@ export class OperatorActions {
     @Inject(OPERATOR_ACTION_REPOSITORY) private readonly actions: IOperatorActionRepository,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly jobs: FleetJobsService,
-    @Inject(FLEET_JOB_REPOSITORY) private readonly jobRepo: Pick<IFleetJobRepository, 'findById' | 'findRepo'>,
+    // `lockById`: a stop is settled against the job row as the settlement transaction locked it (review B5).
+    @Inject(FLEET_JOB_REPOSITORY) private readonly jobRepo: Pick<IFleetJobRepository, 'lockById' | 'findRepo'>,
     private readonly audit: AuditRecorder,
     @Inject(FLEET_CFG) private readonly config: OperatorActionsConfig,
     private readonly runners: RunnersService,
@@ -179,6 +180,10 @@ export class OperatorActions {
         // already has an action is not asked again.
         if (created === null) throw new ActionExistsError(key);
 
+        // Review B4: the watermark outlives the action log's retention, so the same ignored cancel is not
+        // restarted again after this row is purged. Written after the dedup read above, so this restart does
+        // not disqualify itself.
+        await this.runners.recordRestartStarted(runnerId, now);
         await this.audit.record({
           key: AUDIT_KEY, resourceType: AUDIT_RUNNER_RESOURCE_TYPE, resourceId: runnerId, projectId: null,
           summary: 'restart requested',
@@ -267,10 +272,16 @@ export class OperatorActions {
     }
   }
 
+  /**
+   * Review B5: the job is read and evaluated inside this transaction, under its row lock, so a cancel that lands
+   * between the read and the finish is settled as the stop it is instead of as a failure nobody had.
+   */
   private async settleStop(action: OperatorActionRecord, now: Date): Promise<void> {
-    const outcome = await this.stopOutcome(action, now);
-    if (outcome === null) return;
+    const leaseEpoch = stopLeaseEpochOf(action);
     await this.txManager.run(async () => {
+      const job = await this.jobRepo.lockById(action.subjectId);
+      const outcome = stopOutcomeOf(job, leaseEpoch, action.startedAt, now, this.config.runnerCancelSec);
+      if (outcome === null) return;
       // A row another run settled meanwhile changes nothing, so it records no entry either.
       if (!(await this.actions.finish(action.id, outcome, now))) return;
       // US-010: the outcome commits with its notification event, in the transaction that settles it.
@@ -282,15 +293,22 @@ export class OperatorActions {
     });
   }
 
-  /** US-009: a pending restart, settled in a transaction of its own with one entry of the runner's action. */
+  /**
+   * US-009: a pending restart, settled in a transaction of its own with one entry of the runner's action. Review
+   * B5: the runner is read under its row lock inside this transaction, so a boot that arrives at the timeout
+   * boundary is the boot the outcome is decided on.
+   */
   private async settleRestart(action: OperatorActionRecord, now: Date): Promise<void> {
-    const outcome = await this.restartOutcome(action, now);
-    if (outcome === null) return;
+    const bootId = restartBootIdOf(action);
     await this.txManager.run(async () => {
+      const runner = await this.runners.restartState(action.subjectId);
+      const outcome = restartOutcomeOf(runner, bootId, action.startedAt, now);
+      if (outcome === null) return;
       // A row another run settled meanwhile changes nothing, so it records no entry either.
       if (!(await this.actions.finish(action.id, outcome, now))) return;
-      // The runner never got the request: nothing is left on its row for a later sync to deliver.
-      if (outcome === 'not_restarted') await this.runners.clearRestartRequest(action.subjectId);
+      // The runner never got the request: nothing is left on its row for a later sync to deliver. Only the
+      // request this action stamped is cleared: a request for a later cancel stays where it is (review B3).
+      if (outcome === 'not_restarted') await this.runners.clearRestartRequest(action.subjectId, action.startedAt);
       // US-010: the failure commits with its notification event, in the transaction that settles it.
       await this.recordOperatorEvent(action, outcome);
       await this.audit.record({
@@ -312,36 +330,36 @@ export class OperatorActions {
       metadata: { projectId: action.projectId, eventId: action.id },
     });
   }
+}
 
-  /**
-   * What the runner as it is now makes of a pending restart (spec US-009), the rows in order; null leaves the
-   * action pending for a later run.
-   */
-  private async restartOutcome(action: OperatorActionRecord, now: Date): Promise<SettledOperatorActionOutcome | null> {
-    const bootId = restartBootIdOf(action);
-    const runner = await this.runners.restartState(action.subjectId);
-    // A different boot id is the restart itself: it settled the moment the runner came back.
-    if (runner !== null && runner.bootId !== bootId) return 'restarted';
-    if (runner === null) return 'not_restarted';
-    return now.getTime() - action.startedAt.getTime() > RESTART_SETTLE_MS ? 'not_restarted' : null;
-  }
+/**
+ * What the runner as it is now makes of a pending restart (spec US-009), the rows in order; null leaves the
+ * action pending for a later run. The runner is the row as the settlement transaction locked it.
+ */
+function restartOutcomeOf(
+  runner: { bootId: string } | null, bootId: string, startedAt: Date, now: Date,
+): SettledOperatorActionOutcome | null {
+  // A different boot id is the restart itself: it settled the moment the runner came back.
+  if (runner !== null && runner.bootId !== bootId) return 'restarted';
+  if (runner === null) return 'not_restarted';
+  return now.getTime() - startedAt.getTime() > RESTART_SETTLE_MS ? 'not_restarted' : null;
+}
 
-  /**
-   * What the job as it is now makes of a pending stop (spec US-005), the rows in order; null leaves the
-   * action pending for a later run.
-   */
-  private async stopOutcome(action: OperatorActionRecord, now: Date): Promise<SettledOperatorActionOutcome | null> {
-    const leaseEpoch = stopLeaseEpochOf(action);
-    const job = await this.jobRepo.findById(action.subjectId);
-    if (job === null) return 'ended';
-    if (job.state === FleetJobState.CANCELLED) return 'stopped';
-    // The runner restarted and could not take the hung run over again: the operator still stopped it.
-    if (job.state === FleetJobState.CRASHED && job.cancelReason === OPERATOR_STOPPED_REASON) return 'stopped';
-    // Taken over by a later attempt of the same job: the hung run this action stopped is not it any more.
-    if (!isTerminal(job.state) && job.leaseEpoch > leaseEpoch) return 'stopped';
-    if (isTerminal(job.state)) return 'ended';
-    return now.getTime() - action.startedAt.getTime() > 2 * this.config.runnerCancelSec * 1000 ? 'not_stopped' : null;
-  }
+/**
+ * What the job as it is now makes of a pending stop (spec US-005), the rows in order; null leaves the action
+ * pending for a later run. The job is the row as the settlement transaction locked it.
+ */
+function stopOutcomeOf(
+  job: FleetJobRecord | null, leaseEpoch: number, startedAt: Date, now: Date, runnerCancelSec: number,
+): SettledOperatorActionOutcome | null {
+  if (job === null) return 'ended';
+  if (job.state === FleetJobState.CANCELLED) return 'stopped';
+  // The runner restarted and could not take the hung run over again: the operator still stopped it.
+  if (job.state === FleetJobState.CRASHED && job.cancelReason === OPERATOR_STOPPED_REASON) return 'stopped';
+  // Taken over by a later attempt of the same job: the hung run this action stopped is not it any more.
+  if (!isTerminal(job.state) && job.leaseEpoch > leaseEpoch) return 'stopped';
+  if (isTerminal(job.state)) return 'ended';
+  return now.getTime() - startedAt.getTime() > 2 * runnerCancelSec * 1000 ? 'not_stopped' : null;
 }
 
 /** How long the item's job has been silent, when the item is one a stop starts for; null otherwise. */

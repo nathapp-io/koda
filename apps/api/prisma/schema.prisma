@@ -1131,6 +1131,12 @@ model Runner {
   reprobeRequestedAt DateTime?
   /// operator-actions US-003: set by the operator's restart request, cleared by the sync that takes it.
   restartRequestedAt DateTime?
+  /// operator-actions US-007: the boot the outstanding restart request was made for. A sync that finds the runner
+  /// on another boot discards the request instead of restarting the daemon that came back on its own.
+  restartRequestedBootId String?
+  /// operator-actions US-009: the start of the newest restart the operator asked for. Outlives the action log's
+  /// retention, so a cancel that is still ignored stays deduplicated after the action row is purged.
+  lastRestartAt   DateTime?
   /// worktree-cleanup US-003: the disk usage the runner last reported (`RunnerDiskUsage`: threadsBytes, workspaceBytes,
   /// measuredAt). Null until a runner reports one.
   diskUsage       Json?

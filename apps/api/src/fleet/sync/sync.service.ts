@@ -244,7 +244,10 @@ export class SyncService {
     // operator-actions US-007: the operator's restart request, taken last, right after the re-probe request, for the
     // same reasons — it travels in this response, and a response lost on the way loses the request (the operator
     // asks again). Taking it clears the column whatever its age; only a request at most RESTART_REQUEST_TTL_MS old
-    // answers true, so a request the runner never came for is dropped instead of restarting it later.
+    // answers true, so a request the runner never came for is dropped instead of restarting it later. Review B2: the
+    // request names the boot it was made for, and the take runs after `recordRunnerSync` wrote this request's boot
+    // id, so a request whose boot is gone — the daemon restarted on its own — is discarded instead of restarting
+    // the daemon that came back.
     const restart = signal?.aborted ? false : await bookkeeping('runner.command-delivery', () => this.repo.takeRestartRequest(runnerId, new Date()));
     const threadCapacityPressure = reservation && 'capacity' in reservation ? reservation.capacity : undefined;
     // worktree-cleanup US-003: the done worktrees of this runner, only when its stored capabilities advertise the

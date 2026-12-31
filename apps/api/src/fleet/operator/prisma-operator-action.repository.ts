@@ -132,13 +132,25 @@ export class PrismaOperatorActionRepository implements IOperatorActionRepository
     return rows.length > 0;
   }
 
+  /**
+   * operator-actions US-009: the newest restart of that runner. Review B4: the action log is purged after 30 days
+   * while a cancel can stay ignored far longer, so the runner's own `lastRestartAt` watermark answers when the row
+   * is gone; the newest of the two wins, so a restart recorded only in the log counts as well.
+   */
   async lastRestartAt(runnerId: string): Promise<Date | null> {
-    const row = await this.db.operatorAction.findFirst({
-      where: { kind: 'restart_runner', subjectId: runnerId },
-      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
-      select: { startedAt: true },
-    });
-    return row?.startedAt ?? null;
+    const [row, runner] = await Promise.all([
+      this.db.operatorAction.findFirst({
+        where: { kind: 'restart_runner', subjectId: runnerId },
+        orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+        select: { startedAt: true },
+      }),
+      this.db.runner.findUnique({ where: { id: runnerId }, select: { lastRestartAt: true } }),
+    ]);
+    const logged = row?.startedAt ?? null;
+    const watermark = runner?.lastRestartAt ?? null;
+    if (logged === null) return watermark;
+    if (watermark === null) return logged;
+    return logged.getTime() >= watermark.getTime() ? logged : watermark;
   }
 
   async findPage(

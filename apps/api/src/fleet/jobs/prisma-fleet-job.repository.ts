@@ -650,12 +650,17 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
   /**
    * operator-actions US-007: the runner's waiting restart request, only while a take would still deliver it. A
    * request older than `RESTART_REQUEST_TTL_MS` is deliberately not "pending": it wakes nothing and the take that
-   * follows clears it.
+   * follows clears it. A request made for a boot the runner no longer runs is not pending either: the daemon it was
+   * meant for is gone (review B2).
    */
   async hasPendingRestart(runnerId: string, now: Date): Promise<boolean> {
-    const row = await this.db.runner.findUnique({ where: { id: runnerId }, select: { restartRequestedAt: true } });
+    const row = await this.db.runner.findUnique({
+      where: { id: runnerId },
+      select: { restartRequestedAt: true, restartRequestedBootId: true, bootId: true },
+    });
     const requestedAt = row?.restartRequestedAt;
-    return requestedAt != null && requestedAt.getTime() >= now.getTime() - RESTART_REQUEST_TTL_MS;
+    if (requestedAt == null || row.restartRequestedBootId !== row.bootId) return false;
+    return requestedAt.getTime() >= now.getTime() - RESTART_REQUEST_TTL_MS;
   }
 
   /**
@@ -663,22 +668,28 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
    * `FOR UPDATE` and the UPDATE clears it, and a second concurrent take finds the column null and updates nothing.
    * The old value travels back with the clearing row, which is what tells a request still worth sending from one
    * that is already too old: either way the column ends up null, but only the fresh one answers true.
+   *
+   * Review B2: the boot the request was made for travels back too. A runner that already came back on another boot
+   * moved past the problem on its own, so the request is discarded — cleared, and answered false — while a request
+   * created for that replacement boot carries its id and is delivered normally.
    */
   async takeRestartRequest(runnerId: string, now: Date): Promise<boolean> {
-    const rows = await this.db.$queryRaw<Array<{ requestedAt: Date }>>`
+    const rows = await this.db.$queryRaw<Array<{ requestedAt: Date; requestedBootId: string | null; bootId: string }>>`
       WITH current AS (
-        SELECT "restartRequestedAt" AS "requestedAt" FROM "Runner"
+        SELECT "restartRequestedAt" AS "requestedAt", "restartRequestedBootId" AS "requestedBootId", "bootId"
+          FROM "Runner"
          WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL
            FOR UPDATE
       ), cleared AS (
-        UPDATE "Runner" SET "restartRequestedAt" = NULL
+        UPDATE "Runner" SET "restartRequestedAt" = NULL, "restartRequestedBootId" = NULL
          WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL
         RETURNING "id"
       )
-      SELECT current."requestedAt" FROM current, cleared`;
-    const requestedAt = rows[0]?.requestedAt;
-    if (requestedAt === undefined) return false;
-    return requestedAt.getTime() >= now.getTime() - RESTART_REQUEST_TTL_MS;
+      SELECT current."requestedAt", current."requestedBootId", current."bootId" FROM current, cleared`;
+    const row = rows[0];
+    if (row === undefined) return false;
+    if (row.requestedBootId !== row.bootId) return false;
+    return row.requestedAt.getTime() >= now.getTime() - RESTART_REQUEST_TTL_MS;
   }
 
   async findPlacementRunners(ids?: readonly string[]): Promise<PlacementRunnerRow[]> {

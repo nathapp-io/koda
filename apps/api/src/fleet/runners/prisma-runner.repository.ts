@@ -109,15 +109,36 @@ export class PrismaRunnerRepository implements IRunnerRepository {
     return count === 1;
   }
 
-  /** operator-actions US-009: the same conditional UPDATE as the re-probe request. */
-  async requestRestart(id: string, now: Date): Promise<boolean> {
-    const { count } = await this.db.runner.updateMany({ where: { id }, data: { restartRequestedAt: now } });
+  /**
+   * operator-actions US-009: the same conditional UPDATE as the re-probe request. The request also carries the boot
+   * it was made for, so a sync that finds another boot discards it (review B2).
+   */
+  async requestRestart(id: string, now: Date, bootId: string): Promise<boolean> {
+    const { count } = await this.db.runner.updateMany({
+      where: { id },
+      data: { restartRequestedAt: now, restartRequestedBootId: bootId },
+    });
     return count === 1;
   }
 
-  /** operator-actions US-009: only a row that still holds a request is written; a deleted runner answers nothing. */
-  async clearRestartRequest(id: string): Promise<void> {
-    await this.db.runner.updateMany({ where: { id, restartRequestedAt: { not: null } }, data: { restartRequestedAt: null } });
+  /**
+   * operator-actions US-009: the runner's restart watermark (review B4). It is written after the deduplication read
+   * of the same transaction, so the restart being started does not disqualify itself, and it outlives the purge of
+   * the action row it stands for.
+   */
+  async markRestartStarted(id: string, at: Date): Promise<void> {
+    await this.db.runner.updateMany({ where: { id }, data: { lastRestartAt: at } });
+  }
+
+  /**
+   * operator-actions US-009: only the request the settling action made is cleared, never one another cancel episode
+   * stamped meanwhile (review B3); a deleted runner answers nothing.
+   */
+  async clearRestartRequest(id: string, requestedAt: Date): Promise<void> {
+    await this.db.runner.updateMany({
+      where: { id, restartRequestedAt: requestedAt },
+      data: { restartRequestedAt: null, restartRequestedBootId: null },
+    });
   }
 
   countUnfinishedJobs(runnerId: string): Promise<number> {

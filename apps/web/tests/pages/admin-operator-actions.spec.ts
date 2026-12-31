@@ -1,4 +1,4 @@
-import { describe, expect, jest, test } from '@jest/globals'
+import { beforeAll, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { computed, ref, watch } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
@@ -168,6 +168,17 @@ function mountPage(o: PageOptions) {
   return { app, polling, settle, byId, paths, actionCalls, switchOf, flip, toasts, toastMessages, confirms, patch }
 }
 
+/**
+ * The first mount of the real page compiles it and every module it imports, which is slow on a loaded
+ * machine (the repo gate runs every package's suite at once). The warm-up pays that cost in a hook with
+ * its own budget, so no test's own budget carries it.
+ */
+beforeAll(async () => {
+  const warm = mountPage({ get: apiGet() })
+  await warm.settle()
+  warm.app.unmount()
+}, 60_000)
+
 describe('admin operator page actions (US-013)', () => {
   test('AC-1: the Actions section sits between Findings and Checks, with one switch for each action of the overview', async () => {
     const p = mountPage({ get: apiGet() })
@@ -315,7 +326,25 @@ describe('admin operator page actions (US-013)', () => {
     expect(link.props.to).toBe('/admin/fleet/runners')
     expect(p.app.textOf(link)).toBe('runner-3')
     expect(p.byId('fleet-operator-action-log-project')).toHaveLength(0)
-    expect(p.app.textOf(p.byId('fleet-operator-action-log-sentence')[0])).toBe('The runner did not restart.')
+    // Review B6: the sentence carries the evidence of the failure — the cancels the runner ignored.
+    expect(p.app.textOf(p.byId('fleet-operator-action-log-sentence')[0]))
+      .toBe('The runner did not restart. Ignored cancels: 2.')
+    p.app.unmount()
+  })
+
+  test('review B6: an ended and a not_stopped row show the silent time too', async () => {
+    const ended: OperatorAction = { ...stoppedJob, id: 'a4', outcome: 'ended' }
+    const notStopped: OperatorAction = { ...stoppedJob, id: 'a5', outcome: 'not_stopped' }
+    const p = mountPage({ get: apiGet({ onActions: () => pageOf([ended, notStopped]) }) })
+    await p.settle()
+
+    const sentences = p.byId('fleet-operator-action-log-sentence').map((node) => p.app.textOf(node))
+    expect(sentences).toEqual([
+      'The job ended by itself before it was stopped. No sign of life for 32m.',
+      'The job did not stop. No sign of life for 32m.',
+    ])
+    // Only the failure is marked as an error.
+    expect(p.byId('fleet-operator-action-log-error')).toHaveLength(1)
     p.app.unmount()
   })
 

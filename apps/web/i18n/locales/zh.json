@@ -4718,13 +4718,13 @@
           "stop_job": {
             "pending": "正在停止任务，已无动静 {silent}。",
             "stopped": "任务已停止，已无动静 {silent}。",
-            "ended": "任务在停止前已自行结束。",
-            "not_stopped": "任务未能停止。"
+            "ended": "任务在停止前已自行结束，已无动静 {silent}。",
+            "not_stopped": "任务未能停止，已无动静 {silent}。"
           },
           "restart_runner": {
             "pending": "正在重启执行机，忽略的取消请求：{n}。",
             "restarted": "执行机已重启，忽略的取消请求：{n}。",
-            "not_restarted": "执行机未能重启。"
+            "not_restarted": "执行机未能重启，忽略的取消请求：{n}。"
           }
         }
       },

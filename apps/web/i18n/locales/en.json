@@ -4739,13 +4739,13 @@
           "stop_job": {
             "pending": "Stopping the job. No sign of life for {silent}.",
             "stopped": "Job stopped. No sign of life for {silent}.",
-            "ended": "The job ended by itself before it was stopped.",
-            "not_stopped": "The job did not stop."
+            "ended": "The job ended by itself before it was stopped. No sign of life for {silent}.",
+            "not_stopped": "The job did not stop. No sign of life for {silent}."
           },
           "restart_runner": {
             "pending": "Restarting the runner. Ignored cancels: {n}.",
             "restarted": "Runner restarted. Ignored cancels: {n}.",
-            "not_restarted": "The runner did not restart."
+            "not_restarted": "The runner did not restart. Ignored cancels: {n}."
           }
         }
       },

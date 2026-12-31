@@ -10,6 +10,7 @@ import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { Prisma, type PrismaClient } from '../../../../src/generated/prisma/client';
 import { hashSecret } from '../../../../src/fleet/common/fleet-keys';
 import type { RunnerCapabilities, SyncResponse } from '../../../../src/fleet/common/protocol';
+import { OperatorRetentionProcessor } from '../../../../src/fleet/operator/operator-retention.processor';
 import { OperatorTicker } from '../../../../src/fleet/operator/operator.ticker';
 import { RunnersService } from '../../../../src/fleet/runners/runners.service';
 import { fixtureDb, withTestActor } from '../../../helpers/action-context';
@@ -32,6 +33,7 @@ describeIntegration('operator restart of an unresponsive runner (PG)', () => {
   let db: PrismaClient;
   let ticker: OperatorTicker;
   let runners: RunnersService;
+  let retention: OperatorRetentionProcessor;
   let tx: ITransactionManager;
   /** The start of the process: the boot grace is measured from it. */
   let started: Date;
@@ -97,10 +99,14 @@ describeIntegration('operator restart of an unresponsive runner (PG)', () => {
     request(server).post('/api/fleet/runner/sync').set({ Authorization: `Bearer ${apiKey}` }).send(syncBody({ bootId })).expect(200);
 
   const savedSyncWait = process.env.FLEET_SYNC_WAIT_MS;
+  const savedCancelSec = process.env.FLEET_RUNNER_CANCEL_SEC;
 
   beforeAll(async () => {
     // No long poll: a sync answers at once, so a restart request is delivered in this very response.
     process.env.FLEET_SYNC_WAIT_MS = '0';
+    // Review B3: a five-second cancel limit, so a second cancel episode appears and is ignored long before the
+    // first restart's five-minute timeout passes. Every cancel this spec makes is older than both limits.
+    process.env.FLEET_RUNNER_CANCEL_SEC = '5';
     started = new Date();
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false });
@@ -108,6 +114,7 @@ describeIntegration('operator restart of an unresponsive runner (PG)', () => {
     db = fixtureDb(app);
     ticker = app.get(OperatorTicker);
     runners = app.get(RunnersService, { strict: false });
+    retention = app.get(OperatorRetentionProcessor);
     tx = app.get<ITransactionManager>(TRANSACTION_MANAGER);
     base = await seedFleetBase(db);
   });
@@ -115,6 +122,8 @@ describeIntegration('operator restart of an unresponsive runner (PG)', () => {
     await app.close();
     if (savedSyncWait === undefined) delete process.env.FLEET_SYNC_WAIT_MS;
     else process.env.FLEET_SYNC_WAIT_MS = savedSyncWait;
+    if (savedCancelSec === undefined) delete process.env.FLEET_RUNNER_CANCEL_SEC;
+    else process.env.FLEET_RUNNER_CANCEL_SEC = savedCancelSec;
   });
   beforeEach(async () => {
     await db.operatorAction.deleteMany();
@@ -163,6 +172,79 @@ describeIntegration('operator restart of an unresponsive runner (PG)', () => {
 
     expect(answer.restart).toBe(true);
     expect(await restartRequestedAt(runner.id)).toBeNull();
+  });
+
+  it('review B2: a sync that already carries a new boot id is answered without restart, and the request is discarded', async () => {
+    const now = runAt();
+    const runner = await insertRestartRunner(now);
+    await jobWithCancel(runner.id, secondsBefore(now, 601));
+    await ticker.run(now);
+    expect(await restartRequestedAt(runner.id)).toEqual(now);
+
+    // The daemon came back on its own before this sync: the boot the operator saw is gone, so the request
+    // must not restart the daemon that is running now.
+    const answer = data<SyncResponse>(await sync(runner.apiKey, 'boot-2'));
+
+    expect(answer.restart).toBeUndefined();
+    // Cleared all the same: the request must not sit on the row to be sent by a later sync.
+    expect(await restartRequestedAt(runner.id)).toBeNull();
+  });
+
+  it('review B3: settling an old failed restart leaves the request a newer cancel episode stamped', async () => {
+    const now = runAt();
+    const runner = await insertRestartRunner(now);
+    const first = await jobWithCancel(runner.id, secondsBefore(now, 601));
+    await ticker.run(now);
+    expect(await restartRequestedAt(runner.id)).toEqual(now);
+
+    // The restarted-for job ends, and a new cancel shows up a second later — a second episode, while the first
+    // restart (five-minute timeout) is still pending.
+    await db.fleetJob.update({ where: { id: first.id }, data: { state: 'COMPLETED', finishedAt: now } });
+    const secondCancelAt = new Date(now.getTime() + 1_000);
+    await jobWithCancel(runner.id, secondCancelAt);
+    // With the short cancel limit the second episode is ignored six seconds on, and the operator asks again.
+    const secondTick = new Date(secondCancelAt.getTime() + 6_000);
+    await keepOnline(runner.id, secondTick);
+    await ticker.run(secondTick);
+
+    expect((await restartActions(runner.id)).map((action) => action.outcome)).toEqual(['pending', 'pending']);
+    expect(await restartRequestedAt(runner.id)).toEqual(secondTick);
+
+    // The first restart times out. Clearing it must clear its own request only, not the second one's.
+    const thirdTick = new Date(now.getTime() + 301_000);
+    await keepOnline(runner.id, thirdTick);
+    await ticker.run(thirdTick);
+
+    expect((await restartActions(runner.id)).map((action) => action.outcome)).toEqual(['not_restarted', 'pending']);
+    expect(await restartRequestedAt(runner.id)).toEqual(secondTick);
+  });
+
+  it('review B4: starts no second restart for a still-ignored cancel after retention purged the action', async () => {
+    const now = runAt();
+    const runner = await insertRestartRunner(now);
+    await jobWithCancel(runner.id, secondsBefore(now, 601));
+    await ticker.run(now);
+    expect(await restartActions(runner.id)).toHaveLength(1);
+
+    // The runner never restarts: five minutes on, the action is given up and the cancel is still ignored.
+    const settled = new Date(now.getTime() + 301_000);
+    await keepOnline(runner.id, settled);
+    await ticker.run(settled);
+    const [failed] = await restartActions(runner.id);
+    expect(failed).toMatchObject({ outcome: 'not_restarted' });
+    expect(await restartRequestedAt(runner.id)).toBeNull();
+
+    // Thirty-one days on, retention purges the action: the runner's watermark is the evidence that is left.
+    await retention.purge(new Date(settled.getTime() + 31 * 86_400_000));
+    expect(await restartActions(runner.id)).toHaveLength(0);
+
+    const later = new Date(settled.getTime() + 60_000);
+    await keepOnline(runner.id, later);
+    await ticker.run(later);
+
+    // The same problem, never a second restart for it.
+    expect(await restartRequestedAt(runner.id)).toBeNull();
+    expect(await restartActions(runner.id)).toHaveLength(0);
   });
 
   it('AC-3: answers null and leaves restartRequestedAt empty when it also holds a RUNNING thread job without a cancel', async () => {

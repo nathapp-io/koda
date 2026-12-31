@@ -236,6 +236,15 @@ export const OPERATOR_ACTION_EVENT_OUTCOMES = ['stopped', 'not_stopped', 'not_re
 export type OperatorActionEventOutcome = (typeof OPERATOR_ACTION_EVENT_OUTCOMES)[number];
 
 /**
+ * The outcomes each kind of action can settle with for a person to hear about: a stop only stops or fails to
+ * stop, and a restart only ever reaches a person as its failure. Anything else is no event of this type.
+ */
+const OPERATOR_ACTION_EVENT_OUTCOMES_OF: Record<OperatorActionKind, readonly OperatorActionEventOutcome[]> = {
+  stop_job: ['stopped', 'not_stopped'],
+  restart_runner: ['not_restarted'],
+};
+
+/**
  * US-010: the settled operator action. A job's stop carries its project, repo and requester; a runner's
  * restart has no project at all, so those four are null.
  */
@@ -260,6 +269,8 @@ export function parseOperatorActionPayload(raw: unknown): FleetOperatorActionPay
   if (!isObject(raw)) return null;
   const { actionId, kind, outcome, subjectId, subjectName, projectId, repo, requestedById, requestedByType } = raw;
   if (!isText(actionId) || !oneOf(OPERATOR_ACTION_KINDS, kind) || !oneOf(OPERATOR_ACTION_EVENT_OUTCOMES, outcome)) return null;
+  // A kind and an outcome that cannot settle together are malformed, not a notice about something else.
+  if (!oneOf(OPERATOR_ACTION_EVENT_OUTCOMES_OF[kind], outcome)) return null;
   if (!isText(subjectId) || !isText(subjectName)) return null;
   if (kind === 'restart_runner') {
     return {

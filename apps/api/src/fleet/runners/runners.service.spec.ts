@@ -208,7 +208,7 @@ describe('RunnersService', () => {
     // The runner's row is locked before the jobs it holds are read.
     expect(jobRepo.lockRunners).toHaveBeenCalledWith(['r1']);
     expect(jobRepo.lockRunners.mock.invocationCallOrder[0]).toBeLessThan(jobRepo.findRunnerHeld.mock.invocationCallOrder[0]);
-    expect(repo.requestRestart).toHaveBeenCalledWith('r1', now);
+    expect(repo.requestRestart).toHaveBeenCalledWith('r1', now, 'b');
   });
 
   it('US-009: writes nothing when the runner may not be restarted or holds a job that is no ignored cancel', async () => {
@@ -237,13 +237,19 @@ describe('RunnersService', () => {
   it('US-009: reads the boot id a restart settles against, wakes through the notifier and clears a request', async () => {
     repo.findRunnerById.mockResolvedValue(row({ bootId: 'boot-7' }));
     await expect(service.restartState('r1')).resolves.toEqual({ bootId: 'boot-7' });
+    // Review B5: the boot is read under the runner's row lock, so a boot that arrives at the boundary is seen.
+    expect(jobRepo.lockRunners).toHaveBeenCalledWith(['r1']);
+    const lockedAt = jobRepo.lockRunners.mock.invocationCallOrder.at(-1) as number;
+    const readAt = repo.findRunnerById.mock.invocationCallOrder.at(-1) as number;
+    expect(lockedAt).toBeLessThan(readAt);
     repo.findRunnerById.mockResolvedValue(null);
     await expect(service.restartState('nope')).resolves.toBeNull();
 
     service.wakeRunner('r1');
     expect(notifier.notify).toHaveBeenCalledWith('r1');
 
-    await service.clearRestartRequest('r1');
-    expect(repo.clearRestartRequest).toHaveBeenCalledWith('r1');
+    const requestedAt = new Date('2027-03-01T12:00:00.000Z');
+    await service.clearRestartRequest('r1', requestedAt);
+    expect(repo.clearRestartRequest).toHaveBeenCalledWith('r1', requestedAt);
   });
 });

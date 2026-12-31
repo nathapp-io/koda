@@ -145,21 +145,22 @@ describeIntegration('runner re-probe and restart requests (PG)', () => {
 
   /**
    * operator-actions US-007: the restart request is taken the same way the re-probe one is, with a five-minute
-   * window on its age. The take clears the column either way; only a request still inside the window is sent.
+   * window on its age. The take clears the column either way; only a request still inside the window, and made for
+   * the boot the runner runs now, is sent.
    */
   describe('operator-actions US-007: the restart request', () => {
     const now = new Date('2027-03-01T12:00:00.000Z');
     const storedRestart = async (id: string) =>
       (await prisma.runner.findUniqueOrThrow({ where: { id }, select: { restartRequestedAt: true } })).restartRequestedAt;
+    /** A request stamped for a boot, as `requestOperatorRestart` writes it. */
+    const stamp = (id: string, at: Date, bootId: string) =>
+      prisma.runner.update({ where: { id }, data: { restartRequestedAt: at, restartRequestedBootId: bootId } });
 
     it('AC-3: answers true for a request 299 seconds old, clears it, and a second take answers false', async () => {
       // The repository writes through PrismaService, so its calls need the principal an entry point gives them.
       const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
       const target = await insertRunner(prisma);
-      await prisma.runner.update({
-        where: { id: target.id },
-        data: { restartRequestedAt: new Date(now.getTime() - 299_000) },
-      });
+      await stamp(target.id, new Date(now.getTime() - 299_000), 'boot-1');
       expect(await jobs.hasPendingRestart(target.id, now)).toBe(true);
 
       expect(await jobs.takeRestartRequest(target.id, now)).toBe(true);
@@ -171,10 +172,7 @@ describeIntegration('runner re-probe and restart requests (PG)', () => {
     it('AC-4: answers false for a request 301 seconds old and clears it', async () => {
       const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
       const target = await insertRunner(prisma);
-      await prisma.runner.update({
-        where: { id: target.id },
-        data: { restartRequestedAt: new Date(now.getTime() - 301_000) },
-      });
+      await stamp(target.id, new Date(now.getTime() - 301_000), 'boot-1');
       // A request too old to send does not wake a waiting sync either.
       expect(await jobs.hasPendingRestart(target.id, now)).toBe(false);
 
@@ -183,10 +181,34 @@ describeIntegration('runner re-probe and restart requests (PG)', () => {
       expect(await storedRestart(target.id)).toBeNull();
     });
 
+    it('review B2: answers false and clears a fresh request made for a boot the runner no longer runs', async () => {
+      const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
+      const target = await insertRunner(prisma);
+      // The operator asked boot-1 to restart; by the time the runner synced it was already boot-2.
+      await stamp(target.id, new Date(now.getTime() - 1_000), 'boot-1');
+      await prisma.runner.update({ where: { id: target.id }, data: { bootId: 'boot-2' } });
+
+      // A request for a boot that is gone wakes no poll and is not delivered: that daemon restarted already.
+      expect(await jobs.hasPendingRestart(target.id, now)).toBe(false);
+      expect(await jobs.takeRestartRequest(target.id, now)).toBe(false);
+      expect(await storedRestart(target.id)).toBeNull();
+    });
+
+    it('review B2: delivers a fresh request made for the replacement boot', async () => {
+      const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
+      const target = await insertRunner(prisma);
+      await prisma.runner.update({ where: { id: target.id }, data: { bootId: 'boot-2' } });
+      await stamp(target.id, new Date(now.getTime() - 1_000), 'boot-2');
+
+      expect(await jobs.hasPendingRestart(target.id, now)).toBe(true);
+      expect(await jobs.takeRestartRequest(target.id, now)).toBe(true);
+      expect(await storedRestart(target.id)).toBeNull();
+    });
+
     it('two concurrent takes of one fresh request resolve exactly one true and one false', async () => {
       const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
       const target = await insertRunner(prisma);
-      await prisma.runner.update({ where: { id: target.id }, data: { restartRequestedAt: new Date(now.getTime() - 1_000) } });
+      await stamp(target.id, new Date(now.getTime() - 1_000), 'boot-1');
 
       const results = await Promise.all([
         jobs.takeRestartRequest(target.id, now),
