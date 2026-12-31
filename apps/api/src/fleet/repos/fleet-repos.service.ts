@@ -5,7 +5,7 @@ import type { AgentPrincipal, UserPrincipal } from '../../auth/principal/koda-pr
 import { PROFILE_NAME_RE } from '../common/capabilities';
 import { RESERVED_PROFILE_PREFIX } from '../jobs/dispatch-input';
 import { AutoReviewException } from './auto-review.exception';
-import { CiRerunException } from './ci-rerun.exception';
+import { CiRerunChangedException, CiRerunException } from './ci-rerun.exception';
 import { FixChecksException } from './fix-checks.exception';
 import { FixUnprotectedException } from './fix-unprotected.exception';
 import { MissionMergeException } from './mission-merge.exception';
@@ -89,6 +89,16 @@ export type MissionRepo = Pick<FleetRepoRecord,
     /** The repo rows of a soft-deleted project stay: the mission engine checks this before it writes. */
     projectDeleted: boolean;
   };
+
+/**
+ * What the permission probe of the CI rerun switch proved: that the App may rerun runs of this one
+ * repository and installation. The callback the preparation returns compares it with the locked row,
+ * so an enable is written only for the repository the probe actually ran against.
+ */
+interface CiRerunProbe {
+  installationId: bigint;
+  repoName: string;
+}
 
 @Injectable()
 export class FleetReposService {
@@ -399,6 +409,11 @@ export class FleetReposService {
    * any transaction, and the returned closure is the write. An approval execution calls the closure inside
    * the transaction it owns, so the mint of the rerun token is never made while that transaction — and the
    * approval request's row lock — is open.
+   *
+   * The probe belongs to the repository row it was made for. A switch that already has the value is a
+   * no-op and needs no probe, so the closure checks that every enable it writes is the one this request
+   * probed: a disable that landed in between turns it into an enable nobody proved, and it answers 409
+   * instead of writing, leaving the caller to ask again.
    */
   async prepareCiRerun(
     principal: UserPrincipal | AgentPrincipal, id: string, dto: UpdateCiRerunDto,
@@ -406,11 +421,16 @@ export class FleetReposService {
     const current = await this.repo.findById(id);
     if (!current) throw new NotFoundAppException({}, 'fleet.repos');
 
-    if (dto.enabled && (current.ciRerun === true) !== dto.enabled) {
+    // The probe this request made, and the repository it proved. A switch that already has the value
+    // writes nothing and needs no probe, so `probed` stays null for a no-op — and the callback below
+    // refuses an enable that would then have no proof behind it.
+    let probed: CiRerunProbe | null = null;
+    if (dto.enabled && current.ciRerun !== true) {
       if (current.provider !== 'github' || current.githubInstallationId === null) {
         throw new CiRerunException('github app required');
       }
       await this.assertAppMayRerun(current.githubInstallationId, current.name);
+      probed = { installationId: current.githubInstallationId, repoName: current.name };
     }
 
     return async () => this.txManager.run(async () => {
@@ -418,9 +438,18 @@ export class FleetReposService {
       if (!row) throw new NotFoundAppException({}, 'fleet.repos');
       // The switch may have moved while the token was being minted: the locked row decides.
       if ((row.ciRerun === true) === dto.enabled) return FleetRepoDto.from(row);
-      // The row may have been re-pointed at a repository the operator cannot rerun for in the meantime.
-      if (dto.enabled && (row.provider !== 'github' || row.githubInstallationId === null)) {
-        throw new CiRerunException('github app required');
+      if (dto.enabled) {
+        // The row may have been re-pointed at a repository the operator cannot rerun for in the meantime.
+        if (row.provider !== 'github' || row.githubInstallationId === null) {
+          throw new CiRerunException('github app required');
+        }
+        // Every actual enable is proven, for this repository and this installation. A switch that was
+        // already on when this request read the row needed no probe, so a disable that landed in between
+        // would otherwise turn this callback into an enable nobody probed. Abort instead: nothing is
+        // written, and the caller asks again — the new request probes the locked row.
+        if (probed === null || probed.installationId !== row.githubInstallationId || probed.repoName !== row.name) {
+          throw new CiRerunChangedException();
+        }
       }
 
       const updated = await this.repo.updateCiRerun(id, {

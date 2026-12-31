@@ -41,6 +41,10 @@ interface RunFixture {
   status?: string;
   conclusion?: string | null;
   updatedAt?: Date;
+  /** The pull requests GitHub associates the run with; defaults to the world's pull requests of its commit. */
+  prs?: number[];
+  /** `owner/name` of the run's head repository; defaults to the repository itself. */
+  headRepo?: string;
 }
 interface GithubWorld {
   prs?: PrFixture[];
@@ -95,7 +99,12 @@ describeDb('CiRunPoller follow (PG)', () => {
     },
   });
 
-  const runJson = (repo: RepoRef, run: RunFixture) => ({
+  /**
+   * One run as GitHub answers it, with the association GitHub records on it: its head repository and
+   * the pull requests it belongs to. A fixture names both outright; the defaults are the repository
+   * itself and every pull request of the world that carries the run's head commit.
+   */
+  const runJson = (repo: RepoRef, run: RunFixture, world: GithubWorld) => ({
     id: Number(run.id),
     name: run.workflow ?? 'CI',
     head_sha: run.headSha,
@@ -104,6 +113,10 @@ describeDb('CiRunPoller follow (PG)', () => {
     conclusion: run.conclusion === undefined ? 'cancelled' : run.conclusion,
     html_url: `https://github.com/${repo.owner}/${repo.name}/actions/runs/${run.id}`,
     updated_at: iso(run.updatedAt ?? minutes(-5)),
+    head_repository: { full_name: run.headRepo ?? `${repo.owner}/${repo.name}` },
+    pull_requests: (run.prs ?? (world.prs ?? [])
+      .filter((pr) => pr.headSha === run.headSha)
+      .map((pr) => pr.number)).map((number) => ({ number })),
   });
 
   /**
@@ -127,12 +140,13 @@ describeDb('CiRunPoller follow (PG)', () => {
       return {
         status: 200,
         body: {
-          workflow_runs: runs.filter((run) => head === null || run.headSha === head).map((run) => runJson(repo, run)),
+          workflow_runs: runs.filter((run) => head === null || run.headSha === head)
+            .map((run) => runJson(repo, run, world)),
         },
       };
     });
     for (const run of runs) {
-      forge.routes.set(`GET ${base}/actions/runs/${run.id}`, () => ({ status: 200, body: runJson(repo, run) }));
+      forge.routes.set(`GET ${base}/actions/runs/${run.id}`, () => ({ status: 200, body: runJson(repo, run, world) }));
     }
   };
 
@@ -233,6 +247,39 @@ describeDb('CiRunPoller follow (PG)', () => {
 
     const after = await prisma.fleetCiRun.findUniqueOrThrow({ where: { id: row.id } });
     expect(after.clearedAt).toEqual(T0);
+  });
+
+  it('B1: clears the row of a closed pull request when another open pull request keeps its commit', async () => {
+    const repo = await watchedRepo();
+    const row = await openRow(repo.id, { runId: '1001', prNumber: 12, headSha: 'sha-shared' });
+    publish(repo, {
+      // Pull request 12 is gone; 13 was pushed from the same commit, so reading its commit still lists
+      // the closed pull request's run — a run that says it belongs to 12, not to 13.
+      prs: [{ number: 13, headSha: 'sha-shared', headRepo: 'acme/web' }],
+      runs: [{ id: '1001', headSha: 'sha-shared', prs: [12], updatedAt: minutes(-5) }],
+    });
+
+    await poller.poll(T0);
+
+    const after = await prisma.fleetCiRun.findUniqueOrThrow({ where: { id: row.id } });
+    expect(after.clearedAt).toEqual(T0);
+  });
+
+  it('B1: leaves the row open while its own pull request is still open on that commit', async () => {
+    const repo = await watchedRepo();
+    const row = await openRow(repo.id, { runId: '1001', prNumber: 12, headSha: 'sha-shared' });
+    publish(repo, {
+      prs: [
+        { number: 12, headSha: 'sha-shared', headRepo: 'acme/web' },
+        { number: 13, headSha: 'sha-shared', headRepo: 'acme/web' },
+      ],
+      runs: [{ id: '1001', headSha: 'sha-shared', prs: [12], updatedAt: minutes(-5) }],
+    });
+
+    await poller.poll(T0);
+
+    const after = await prisma.fleetCiRun.findUniqueOrThrow({ where: { id: row.id } });
+    expect(after.clearedAt).toBeNull();
   });
 
   it('AC-5: stores attempt 2 and success when the rerun ended before the pull request got its new commit', async () => {

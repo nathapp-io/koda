@@ -38,7 +38,10 @@
   "fixChecks": { "422": "Detected checks cannot be trusted: {reason}." },
   "fixUnprotected": { "422": "FIX on an unprotected default branch cannot be allowed: {reason}." },
   "missionMerge": { "422": "Merging a mission's checkpoint cannot be allowed: {reason}." },
-  "ciRerun": { "422": "Rerunning CI cannot be allowed: {reason}." },
+  "ciRerun": {
+    "422": "Rerunning CI cannot be allowed: {reason}.",
+    "409": "The repository's CI rerun switch changed while this request was being prepared. Try again."
+  },
   "ruleOverride": { "-2": "Invalid rule override: {reason}", "400": "Invalid rule override: {reason}" },
   "rulings": {
     "notDraft": { "409": "Only draft RUN jobs with a pull or merge request can be ruled" },

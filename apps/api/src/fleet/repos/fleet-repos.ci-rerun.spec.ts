@@ -206,6 +206,56 @@ describe('FleetReposService.configureCiRerun', () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
+  it('B8: refuses to enable without a probe when a disable landed between the read and the lock', async () => {
+    // The read saw the switch on, so this request made no probe; the locked row says it is off, so the
+    // callback is the one that would turn it on — an enable behind no proof that the App may rerun.
+    repo.findById.mockResolvedValue(row({ ciRerun: true, ciRerunEnabledAt: new Date(1_000) }));
+    repo.lockById.mockResolvedValue(row({ ciRerun: false, ciRerunEnabledAt: null }));
+
+    const error = await configure(true).catch((thrown: unknown) => thrown);
+
+    expect(error).toMatchObject({ status: 409, prefix: 'fleet.ciRerun' });
+    expect(github.mintCiRerunToken).not.toHaveBeenCalled();
+    expect(repo.updateCiRerun).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('B8: refuses to enable when the locked row names another installation than the probed one', async () => {
+    repo.findById.mockResolvedValue(row({ ciRerun: false }));
+    // The same row, re-pointed at another App installation while the token was being minted.
+    repo.lockById.mockResolvedValue(row({ ciRerun: false, githubInstallationId: 9n }));
+
+    const error = await configure(true).catch((thrown: unknown) => thrown);
+
+    expect(error).toMatchObject({ status: 409, prefix: 'fleet.ciRerun' });
+    expect(github.mintCiRerunToken).toHaveBeenCalledExactlyOnceWith(7n, 'repo');
+    expect(repo.updateCiRerun).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('B8: refuses to enable when the locked row names another repository than the probed one', async () => {
+    repo.findById.mockResolvedValue(row({ ciRerun: false }));
+    repo.lockById.mockResolvedValue(row({ ciRerun: false, name: 'other' }));
+
+    const error = await configure(true).catch((thrown: unknown) => thrown);
+
+    expect(error).toMatchObject({ status: 409, prefix: 'fleet.ciRerun' });
+    expect(repo.updateCiRerun).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('B8: disabling never needs a probe, even when the row was enabled meanwhile', async () => {
+    // The read saw the switch off; by the time the callback locks it, the row is on. Disabling writes
+    // without a probe: it only ever takes away.
+    repo.findById.mockResolvedValue(row({ ciRerun: false }));
+    repo.lockById.mockResolvedValue(row({ ciRerun: true, ciRerunEnabledAt: new Date(1_000) }));
+
+    await expect(configure(false)).resolves.toMatchObject({ id: 'r1', ciRerun: false });
+
+    expect(github.mintCiRerunToken).not.toHaveBeenCalled();
+    expect(repo.updateCiRerun).toHaveBeenCalledExactlyOnceWith('r1', { ciRerun: false, ciRerunEnabledAt: null });
+  });
+
   it('404s an unknown repo with the fleet.repos key and writes nothing', async () => {
     repo.findById.mockResolvedValue(null);
     repo.lockById.mockResolvedValue(null);
@@ -237,7 +287,8 @@ describe('FleetRepoDto ciRerun', () => {
 
 /**
  * The 422 the route answers carries its text from the API i18n files, in both locales, with the
- * `{reason}` placeholder the exception fills in.
+ * `{reason}` placeholder the exception fills in; and so does the 409 of a switch that moved while
+ * the request prepared it.
  */
 describe('fleet.ciRerun translation keys', () => {
   type Catalog = Record<string, Record<string, Record<string, string>>>;
@@ -248,5 +299,11 @@ describe('fleet.ciRerun translation keys', () => {
     const text = load(lang)['ciRerun']?.['422'];
     expect(typeof text).toBe('string');
     expect(text).toContain('{reason}');
+  });
+
+  it.each(['en', 'zh'])('the %s message file carries a 409 text for a switch that moved', (lang) => {
+    const text = load(lang)['ciRerun']?.['409'];
+    expect(typeof text).toBe('string');
+    expect(text.length).toBeGreaterThan(0);
   });
 });
