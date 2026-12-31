@@ -58,14 +58,23 @@ const stoppedJob: OperatorAction = {
   id: 'a1', kind: 'stop_job', outcome: 'stopped',
   subjectId: 'j1', subjectName: 'add-search', projectSlug: 'acme',
   startedAt: '2026-10-05T11:58:00.000Z', finishedAt: '2026-10-05T11:58:30.000Z',
-  silentSec: 1920, ignoredCancels: null,
+  silentSec: 1920, ignoredCancels: null, url: null, ciJobs: null,
 }
 
 const failedRestart: OperatorAction = {
   id: 'a2', kind: 'restart_runner', outcome: 'not_restarted',
   subjectId: 'r3', subjectName: 'runner-3', projectSlug: null,
   startedAt: '2026-10-04T12:00:00.000Z', finishedAt: '2026-10-04T12:00:20.000Z',
-  silentSec: null, ignoredCancels: 2,
+  silentSec: null, ignoredCancels: 2, url: null, ciJobs: null,
+}
+
+/** A CI rerun that passed: the run's page on GitHub and the two jobs that hit their time limit. */
+const passedRerun: OperatorAction = {
+  id: 'a6', kind: 'rerun_ci', outcome: 'passed',
+  subjectId: 'c1', subjectName: 'CI on #11', projectSlug: 'acme',
+  startedAt: '2026-10-05T09:00:00.000Z', finishedAt: '2026-10-05T09:20:00.000Z',
+  silentSec: null, ignoredCancels: null,
+  url: 'https://github.com/acme/web/actions/runs/42', ciJobs: ['test', 'build'],
 }
 
 /** The approval request a gated write answers with instead of its result (HTTP 202). */
@@ -387,6 +396,62 @@ describe('admin operator page actions (US-013)', () => {
     ;(select.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: 'p1' } })
     await p.settle()
     expect(p.actionCalls().at(-1)).toEqual({ current: '1', projectId: 'p1' })
+    p.app.unmount()
+  })
+
+  test('AC-9: the CI rerun switch sits after the other two and says what it does', async () => {
+    const withRerun: OperatorActionSwitch[] = [...ACTIONS, { id: 'rerun_ci', enabled: true }]
+    const p = mountPage({ get: apiGet({ onOverview: () => overview(withRerun) }) })
+    await p.settle()
+
+    expect(p.byId('fleet-operator-action-switch').map((node) => node.props['data-action']))
+      .toEqual(['stop_job', 'restart_runner', 'rerun_ci'])
+    const rows = p.byId('fleet-operator-action').map((node) => p.app.textOf(node))
+    expect(rows[2]).toContain('Rerun timed-out CI')
+    expect(rows[2]).toContain('When a CI job of a pull request hit its time limit, the failed jobs run once more.')
+    p.app.unmount()
+  })
+
+  test('AC-10: a passed rerun links to its run and names the jobs that hit the time limit', async () => {
+    const p = mountPage({ get: apiGet({ onActions: () => pageOf([passedRerun]) }) })
+    await p.settle()
+
+    const row = p.byId('fleet-operator-action-log-row')[0]
+    expect(row.props['data-kind']).toBe('rerun_ci')
+    expect(row.props['data-outcome']).toBe('passed')
+
+    const link = p.byId('fleet-operator-action-log-link')[0]
+    expect(link.props.to).toBe('https://github.com/acme/web/actions/runs/42')
+    expect(p.app.textOf(link)).toBe('CI on #11')
+    expect(p.app.textOf(p.byId('fleet-operator-action-log-sentence')[0]))
+      .toBe('CI passed after a rerun. Hit the time limit: test, build.')
+    expect(p.byId('fleet-operator-action-log-error')).toHaveLength(0)
+    p.app.unmount()
+  })
+
+  test('AC-11: a failed_again and a not_rerun rerun are marked as errors', async () => {
+    const again: OperatorAction = { ...passedRerun, id: 'a7', outcome: 'failed_again' }
+    const refused: OperatorAction = { ...passedRerun, id: 'a8', outcome: 'not_rerun' }
+    const p = mountPage({ get: apiGet({ onActions: () => pageOf([again, refused]) }) })
+    await p.settle()
+
+    expect(p.byId('fleet-operator-action-log-error')).toHaveLength(2)
+    expect(p.byId('fleet-operator-action-log-sentence').map((node) => p.app.textOf(node))).toEqual([
+      'CI failed again after a rerun. Hit the time limit: test, build.',
+      'GitHub did not rerun CI. Hit the time limit: test, build.',
+    ])
+    p.app.unmount()
+  })
+
+  test('a rerun whose url is not https keeps its subject as plain text, and one still running says so', async () => {
+    const unsafe: OperatorAction = { ...passedRerun, id: 'a10', outcome: 'pending', url: 'javascript:alert(1)' }
+    const p = mountPage({ get: apiGet({ onActions: () => pageOf([unsafe]) }) })
+    await p.settle()
+
+    expect(p.byId('fleet-operator-action-log-link')).toHaveLength(0)
+    expect(p.app.textOf(p.byId('fleet-operator-action-log-subject')[0])).toBe('CI on #11')
+    expect(p.app.textOf(p.byId('fleet-operator-action-log-sentence')[0]))
+      .toBe('Rerunning CI. Hit the time limit: test, build.')
     p.app.unmount()
   })
 

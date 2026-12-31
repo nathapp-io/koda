@@ -2894,6 +2894,7 @@
       }
     },
     "common": {
+      "listSeparator": ", ",
       "online": "Online",
       "offline": "Offline",
       "enabled": "Enabled",
@@ -4645,6 +4646,16 @@
         "heartbeat": {
           "late": "Late since {age}",
           "failed": "Reported a failure {age} ago"
+        },
+        "ciRun": {
+          "timed_out": "Hit the time limit: {jobs}",
+          "timed_outMore": "Hit the time limit: {jobs} and {n} more",
+          "rerunning": "Running again after a time limit: {jobs}",
+          "rerunningMore": "Running again after a time limit: {jobs} and {n} more",
+          "failed_again": "Failed again after a rerun: {jobs}",
+          "failed_againMore": "Failed again after a rerun: {jobs} and {n} more",
+          "notRerunFailure": "Not rerun: another job of this run failed.",
+          "notRerunCancelled": "Not rerun: a person cancelled the run."
         }
       },
       "active": {
@@ -4733,6 +4744,10 @@
           "restart_runner": {
             "name": "Restart a runner",
             "description": "A runner that is connected but ignores a cancel is restarted, when it holds no other job."
+          },
+          "rerun_ci": {
+            "name": "Rerun timed-out CI",
+            "description": "When a CI job of a pull request hit its time limit, the failed jobs run once more. Only for repositories where this is switched on."
           }
         },
         "log": {
@@ -4751,6 +4766,13 @@
             "pending": "Restarting the runner. Ignored cancels: {n}.",
             "restarted": "Runner restarted. Ignored cancels: {n}.",
             "not_restarted": "The runner did not restart. Ignored cancels: {n}."
+          },
+          "rerun_ci": {
+            "pending": "Rerunning CI. Hit the time limit: {jobs}.",
+            "passed": "CI passed after a rerun. Hit the time limit: {jobs}.",
+            "failed_again": "CI failed again after a rerun. Hit the time limit: {jobs}.",
+            "not_rerun": "GitHub did not rerun CI. Hit the time limit: {jobs}.",
+            "superseded": "No longer needed: the pull request changed, or somebody else reran it."
           }
         }
       },
@@ -4800,6 +4822,10 @@
         "job_long": {
           "name": "Long jobs",
           "description": "Jobs that have run longer than the configured limit."
+        },
+        "ci_timed_out": {
+          "name": "CI time limits",
+          "description": "CI runs of pull requests that hit a time limit, in repositories where CI rerun is on."
         }
       },
       "heartbeats": {
@@ -5113,7 +5139,9 @@
       "heartbeat_failed": "Heartbeat {name} reported a failure",
       "operator_job_stopped": "Operator stopped {feature} in {repo}",
       "operator_job_not_stopped": "Operator could not stop {feature} in {repo}",
-      "operator_runner_not_restarted": "Operator could not restart runner {runner}"
+      "operator_runner_not_restarted": "Operator could not restart runner {runner}",
+      "operator_ci_failed_again": "CI failed again after a rerun on {repo}: {run}",
+      "operator_ci_not_rerun": "Operator could not rerun CI on {repo}: {run}"
     },
     "categories": {
       "ASSIGNED": {

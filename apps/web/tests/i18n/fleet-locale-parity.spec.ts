@@ -100,9 +100,18 @@ const ENUMS: Record<string, string[]> = {
   'fleet.operator.heartbeats.unit': ['minutes', 'hours', 'days'],
   // operator-actions US-013: the Actions section words an action's name through `switch.<id>.*` and a
   // log row through `log.<kind>.<outcome>`, both dynamic keys the source scan cannot see.
-  'fleet.operator.actions.switch': ['stop_job', 'restart_runner'],
+  'fleet.operator.actions.switch': ['stop_job', 'restart_runner', 'rerun_ci'],
   'fleet.operator.actions.log.stop_job': ['pending', 'stopped', 'ended', 'not_stopped'],
   'fleet.operator.actions.log.restart_runner': ['pending', 'restarted', 'not_restarted'],
+  // operator-ci-rerun US-013: the two failures of a rerun join the two failures of a stop and a restart,
+  // and a rerun's own rows are worded from `log.rerun_ci.<outcome>`.
+  'fleet.operator.actions.log.rerun_ci': ['pending', 'passed', 'failed_again', 'superseded', 'not_rerun'],
+  // operator-ci-rerun US-013: a `ci_timed_out` item is worded from `attention.ciRun.<state>`; the three
+  // jobs it names at most carry a second key for the ones left over, and two lines say why it is not rerun.
+  'fleet.dashboard.attention.ciRun': [
+    'timed_out', 'timed_outMore', 'rerunning', 'rerunningMore', 'failed_again', 'failed_againMore',
+    'notRerunFailure', 'notRerunCancelled',
+  ],
   'fleet.jobs.detail.pipeline.stage': ['stories', 'acceptance', 'regression', 'finish', 'review', 'gates', 'publish'],
   'fleet.jobs.detail.pipeline.state': ['pending', 'running', 'passed', 'failed', 'skipped', 'unknown'],
   'fleet.jobs.detail.pipeline.view': ['label', 'graph', 'list'],
