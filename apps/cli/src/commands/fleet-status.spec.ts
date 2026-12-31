@@ -137,6 +137,17 @@ describe('describeAttention on CI copies', () => {
 });
 
 describe('describeAttention', () => {
+  it('words a long-running job using secText and its runner', () => {
+    expect(describeAttention(item({ kind: 'job_long', runningSec: 3900, runnerName: 'runner-1' })))
+      .toBe('Running for 1h 5m on runner-1');
+  });
+
+  it('words a connected runner that ignores cancels', () => {
+    expect(describeAttention(item({
+      kind: 'runner_unhealthy', subjectType: 'runner', conditions: [{ type: 'unresponsive', ignoredCancels: 2 }],
+    }))).toBe('connected, but 2 job(s) ignore their cancel');
+  });
+
   it('words a late heartbeat and its last ping age', () => {
     const now = new Date('2027-03-02T12:00:00.000Z');
     const heartbeat = item({ kind: 'heartbeat_late', subjectType: 'heartbeat', heartbeat: 'late', lastPingAt: '2027-03-01T05:00:00.000Z' } as Partial<AttentionItemDto>);
