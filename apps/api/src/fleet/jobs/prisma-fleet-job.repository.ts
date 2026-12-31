@@ -672,17 +672,23 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
    * Review B2: the boot the request was made for travels back too. A runner that already came back on another boot
    * moved past the problem on its own, so the request is discarded — cleared, and answered false — while a request
    * created for that replacement boot carries its id and is delivered normally.
+   *
+   * Review B2 (re-review): `bootId` is the boot of the sync taking the request, and it filters both CTEs, so the
+   * statement touches nothing at all when the runner row is on another boot. An overlapping poll of a boot that is
+   * gone then leaves the request where it is, for the poll of the boot it names to take and answer with.
    */
-  async takeRestartRequest(runnerId: string, now: Date): Promise<boolean> {
+  async takeRestartRequest(runnerId: string, now: Date, bootId?: string): Promise<boolean> {
+    // The two-argument call the spec writes keeps comparing the request with the boot stored on the row.
+    const bootFilter = bootId === undefined ? Prisma.empty : Prisma.sql`AND "bootId" = ${bootId}`;
     const rows = await this.db.$queryRaw<Array<{ requestedAt: Date; requestedBootId: string | null; bootId: string }>>`
       WITH current AS (
         SELECT "restartRequestedAt" AS "requestedAt", "restartRequestedBootId" AS "requestedBootId", "bootId"
           FROM "Runner"
-         WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL
+         WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL ${bootFilter}
            FOR UPDATE
       ), cleared AS (
         UPDATE "Runner" SET "restartRequestedAt" = NULL, "restartRequestedBootId" = NULL
-         WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL
+         WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL ${bootFilter}
         RETURNING "id"
       )
       SELECT current."requestedAt", current."requestedBootId", current."bootId" FROM current, cleared`;

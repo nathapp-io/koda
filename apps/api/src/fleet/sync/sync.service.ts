@@ -247,8 +247,12 @@ export class SyncService {
     // answers true, so a request the runner never came for is dropped instead of restarting it later. Review B2: the
     // request names the boot it was made for, and the take runs after `recordRunnerSync` wrote this request's boot
     // id, so a request whose boot is gone — the daemon restarted on its own — is discarded instead of restarting
-    // the daemon that came back.
-    const restart = signal?.aborted ? false : await bookkeeping('runner.command-delivery', () => this.repo.takeRestartRequest(runnerId, new Date()));
+    // the daemon that came back. Review B2 (re-review): the take is given this request's boot, not the boot stored
+    // on the row at the moment of the take, so an overlapping poll of a boot that is gone leaves the request for the
+    // poll of the boot it names instead of consuming it into a response nobody reads.
+    const restart = signal?.aborted
+      ? false
+      : await bookkeeping('runner.command-delivery', () => this.repo.takeRestartRequest(runnerId, new Date(), req.bootId));
     const threadCapacityPressure = reservation && 'capacity' in reservation ? reservation.capacity : undefined;
     // worktree-cleanup US-003: the done worktrees of this runner, only when its stored capabilities advertise the
     // cleanup — a runner that cannot prune them is never sent the list. `seen.capabilities` is what is stored after

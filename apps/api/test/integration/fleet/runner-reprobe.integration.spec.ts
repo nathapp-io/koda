@@ -146,7 +146,9 @@ describeIntegration('runner re-probe and restart requests (PG)', () => {
   /**
    * operator-actions US-007: the restart request is taken the same way the re-probe one is, with a five-minute
    * window on its age. The take clears the column either way; only a request still inside the window, and made for
-   * the boot the runner runs now, is sent.
+   * the boot the runner runs now, is sent. A take that names the boot of its own sync (`SyncService` always does)
+   * clears nothing while the row is on another boot, so an overlapping poll of a boot that is gone cannot consume a
+   * request created for the boot that replaced it (review B2, re-review).
    */
   describe('operator-actions US-007: the restart request', () => {
     const now = new Date('2027-03-01T12:00:00.000Z');
@@ -202,6 +204,26 @@ describeIntegration('runner re-probe and restart requests (PG)', () => {
 
       expect(await jobs.hasPendingRestart(target.id, now)).toBe(true);
       expect(await jobs.takeRestartRequest(target.id, now)).toBe(true);
+      expect(await storedRestart(target.id)).toBeNull();
+    });
+
+    it('review B2 (re-review): an overlapping poll of the boot that is gone leaves the request for the boot it names', async () => {
+      const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
+      const target = await insertRunner(prisma);
+      // The runner came back on boot-2 and recorded its sync, the operator stamped the request for boot-2, and the
+      // long poll that started on boot-1 is still open: it reaches its take now, with the row already on boot-2.
+      await prisma.runner.update({ where: { id: target.id }, data: { bootId: 'boot-2' } });
+      const requestedAt = new Date(now.getTime() - 1_000);
+      await stamp(target.id, requestedAt, 'boot-2');
+
+      // boot-1's take answers false and touches nothing: the statement filters on the calling boot.
+      expect(await jobs.takeRestartRequest(target.id, now, 'boot-1')).toBe(false);
+      expect(await prisma.runner.findUniqueOrThrow({
+        where: { id: target.id }, select: { restartRequestedAt: true, restartRequestedBootId: true },
+      })).toEqual({ restartRequestedAt: requestedAt, restartRequestedBootId: 'boot-2' });
+
+      // So the overlapping sync of boot-2 still receives it — that is the request the operator asked for.
+      expect(await jobs.takeRestartRequest(target.id, now, 'boot-2')).toBe(true);
       expect(await storedRestart(target.id)).toBeNull();
     });
 

@@ -34,7 +34,8 @@ function harness() {
   );
   return {
     repository, notifier,
-    sync: (runnerId = 'runner-1', signal?: AbortSignal) => service.sync(runnerId, { ...base }, signal) as Promise<SyncResponse>,
+    sync: (runnerId = 'runner-1', signal?: AbortSignal, overrides: Record<string, unknown> = {}) =>
+      service.sync(runnerId, { ...base, ...overrides }, signal) as Promise<SyncResponse>,
   };
 }
 
@@ -45,8 +46,22 @@ describe('SyncService restart request', () => {
 
     const response = await h.sync();
 
-    expect(h.repository.takeRestartRequest).toHaveBeenCalledWith('runner-1', expect.any(Date));
+    expect(h.repository.takeRestartRequest).toHaveBeenCalledWith('runner-1', expect.any(Date), 'b1');
     expect(response.restart).toBe(true);
+  });
+
+  it('review B2: names the boot of this request in the take, never the boot stored at the moment of the take', async () => {
+    // An outstanding poll of boot A and a poll of the boot that replaced it (B) can overlap: B records its boot,
+    // the operator stamps the request for B, and then A's poll gets to its take. The boot filter has to be the
+    // calling request's own boot, so A leaves the row untouched and B is the one that receives the request.
+    const h = harness();
+    h.repository.takeRestartRequest.mockResolvedValue(true);
+
+    await h.sync('runner-1', undefined, { bootId: 'b2' });
+    expect(h.repository.takeRestartRequest).toHaveBeenCalledWith('runner-1', expect.any(Date), 'b2');
+
+    await h.sync('runner-1', undefined, { bootId: 'b1' });
+    expect(h.repository.takeRestartRequest).toHaveBeenLastCalledWith('runner-1', expect.any(Date), 'b1');
   });
 
   it('takes the restart request last, right after the re-probe request', async () => {
@@ -68,7 +83,7 @@ describe('SyncService restart request', () => {
     const response = await h.sync();
 
     // The absence below is the answer of a take that ran and found nothing, not of a take that never ran.
-    expect(h.repository.takeRestartRequest).toHaveBeenCalledWith('runner-1', expect.any(Date));
+    expect(h.repository.takeRestartRequest).toHaveBeenCalledWith('runner-1', expect.any(Date), 'b1');
     expect(Object.prototype.hasOwnProperty.call(response, 'restart')).toBe(false);
   });
 
@@ -79,7 +94,7 @@ describe('SyncService restart request', () => {
     const response = await h.sync();
 
     // Strictly `=== true`, like the re-probe: a mis-wired double must not put a `restart` key on the wire.
-    expect(h.repository.takeRestartRequest).toHaveBeenCalledWith('runner-1', expect.any(Date));
+    expect(h.repository.takeRestartRequest).toHaveBeenCalledWith('runner-1', expect.any(Date), 'b1');
     expect(Object.prototype.hasOwnProperty.call(response, 'restart')).toBe(false);
   });
 

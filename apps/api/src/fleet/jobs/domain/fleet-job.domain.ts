@@ -641,8 +641,13 @@ export interface IFleetJobRepository {
    * it was made for in one conditional statement. True only for a request at most `RESTART_REQUEST_TTL_MS` old and
    * made for the boot the runner runs now, so two concurrent syncs deliver one request exactly once; an older
    * request, and one whose boot was replaced, is cleared and answers false.
+   *
+   * `bootId` is the boot of the sync that is taking, when the caller knows it (`SyncService` always does). With it
+   * the same statement leaves the row untouched whenever the stored boot is another one: a request created for boot
+   * B is answered to a request of boot B only, so a poll of boot A that was still open cannot consume it (review B2).
+   * Without it the take compares the request with the boot stored on the row, as the spec's two-argument call does.
    */
-  takeRestartRequest(runnerId: string, now: Date): Promise<boolean>;
+  takeRestartRequest(runnerId: string, now: Date, bootId?: string): Promise<boolean>;
 
   findPlacementRunners(ids?: readonly string[]): Promise<PlacementRunnerRow[]>;
   /** Locks runner rows in id order (all when ids is undefined); returns the locked ids. */
