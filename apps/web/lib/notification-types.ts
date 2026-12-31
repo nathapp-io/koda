@@ -1,5 +1,9 @@
-/** S4a §1/§3: the five notification categories, in the order the settings page lists them. */
-export const NOTIFICATION_CATEGORIES = ['ASSIGNED', 'MENTIONED', 'WATCHED_ACTIVITY', 'FLEET_NEEDS_YOU', 'FLEET_HEALTH'] as const
+/**
+ * S4a §1/§3: the notification categories, in the order the settings page lists them.
+ * operator-heartbeats-reminders US-011: `REMINDERS` is a user's own reminders, which the API lists
+ * last.
+ */
+export const NOTIFICATION_CATEGORIES = ['ASSIGNED', 'MENTIONED', 'WATCHED_ACTIVITY', 'FLEET_NEEDS_YOU', 'FLEET_HEALTH', 'REMINDERS'] as const
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number]
 
 /** GET /me/notifications rows (S4a §3). Times are ISO strings. */

@@ -360,7 +360,8 @@
     "pinnedThreads": "Pinned this session",
     "approvals": "Approvals",
     "approvalPolicies": "Approval policies",
-    "operator": "Operator"
+    "operator": "Operator",
+    "reminders": "Reminders"
   },
   "palette": {
     "inputLabel": "Search pages, projects and tickets",
@@ -5061,7 +5062,9 @@
       "mission_merged": "Mission {mission}: koda merged pull request #{prNumber}",
       "mission_to_merge": "Mission {mission}: pull request #{prNumber} waits for a person to merge it",
       "mission_budget": "Mission {mission} has spent {spentUsd} of {costCapUsd} USD",
-      "ci_target_added": "Secret {name} is now copied to {repo} ({place})"
+      "ci_target_added": "Secret {name} is now copied to {repo} ({place})",
+      "heartbeat_late": "Heartbeat {name} is late",
+      "heartbeat_failed": "Heartbeat {name} reported a failure"
     },
     "categories": {
       "ASSIGNED": {
@@ -5083,6 +5086,10 @@
       "FLEET_HEALTH": {
         "label": "Fleet health",
         "description": "Budget alerts, offline runners and expiring credentials (admins)."
+      },
+      "REMINDERS": {
+        "label": "Reminders",
+        "description": "Your own reminders when they are due."
       }
     },
     "preferences": {
@@ -5106,6 +5113,49 @@
       "GITHUB_ENVIRONMENT": "environment secret, {environment}",
       "GITLAB_PROJECT": "project variable, all environments",
       "unknown": "CI"
+    }
+  },
+  "reminders": {
+    "title": "Reminders",
+    "subtitle": "Only you see your reminders.",
+    "add": "Add reminder",
+    "due": "Due",
+    "empty": "No reminders.",
+    "stale": "Could not refresh. Showing the last data.",
+    "projectsUnavailable": "Could not load your projects. You can still save a reminder without one.",
+    "state": {
+      "label": "Which reminders",
+      "open": "Open",
+      "done": "Done"
+    },
+    "repeat": {
+      "none": "Does not repeat",
+      "monthly": "Every month",
+      "quarterly": "Every 3 months",
+      "unknown": "Repeats ({code})"
+    },
+    "form": {
+      "createTitle": "Add reminder",
+      "editTitle": "Edit reminder",
+      "text": "Text",
+      "date": "Date",
+      "time": "Time",
+      "timezone": "Time zone",
+      "repeat": "Repeat",
+      "project": "Project (optional)",
+      "noProject": "No project",
+      "submit": "Add",
+      "save": "Save",
+      "textRequired": "Enter a reminder text.",
+      "textTooLong": "The text may be at most 500 characters.",
+      "dateRequired": "Enter a date as YYYY-MM-DD.",
+      "timeRequired": "Enter a time as HH:MM.",
+      "timezoneRequired": "Enter a time zone."
+    },
+    "confirmDelete": {
+      "title": "Delete “{text}”?",
+      "body": "The reminder is deleted for good.",
+      "action": "Delete"
     }
   },
   "invite": {

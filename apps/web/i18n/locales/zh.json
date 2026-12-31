@@ -360,7 +360,8 @@
     "pinnedThreads": "本次会话置顶",
     "approvals": "审批",
     "approvalPolicies": "审批策略",
-    "operator": "操作员"
+    "operator": "操作员",
+    "reminders": "提醒"
   },
   "palette": {
     "inputLabel": "搜索页面、项目和工单",
@@ -5040,7 +5041,9 @@
       "mission_merged": "任务 {mission}：koda 已合并拉取请求 #{prNumber}",
       "mission_to_merge": "任务 {mission}：拉取请求 #{prNumber} 等待人工合并",
       "mission_budget": "任务 {mission} 已花费 {spentUsd}，共 {costCapUsd} USD",
-      "ci_target_added": "机密 {name} 现在会复制到 {repo}（{place}）"
+      "ci_target_added": "机密 {name} 现在会复制到 {repo}（{place}）",
+      "heartbeat_late": "心跳 {name} 已逾期未上报",
+      "heartbeat_failed": "心跳 {name} 报告了失败"
     },
     "categories": {
       "ASSIGNED": {
@@ -5062,6 +5065,10 @@
       "FLEET_HEALTH": {
         "label": "集群健康",
         "description": "预算告警、Runner 离线和凭据即将过期（管理员）。"
+      },
+      "REMINDERS": {
+        "label": "提醒",
+        "description": "你自己设置的提醒到期时通知你。"
       }
     },
     "preferences": {
@@ -5085,6 +5092,49 @@
       "GITHUB_ENVIRONMENT": "环境机密，{environment}",
       "GITLAB_PROJECT": "项目变量，所有环境",
       "unknown": "CI"
+    }
+  },
+  "reminders": {
+    "title": "提醒",
+    "subtitle": "只有你能看到自己的提醒。",
+    "add": "添加提醒",
+    "due": "已到期",
+    "empty": "还没有提醒。",
+    "stale": "无法刷新，显示的是上次的数据。",
+    "projectsUnavailable": "无法加载你的项目，你仍然可以保存不带项目的提醒。",
+    "state": {
+      "label": "哪些提醒",
+      "open": "未完成",
+      "done": "已完成"
+    },
+    "repeat": {
+      "none": "不重复",
+      "monthly": "每月",
+      "quarterly": "每 3 个月",
+      "unknown": "重复（{code}）"
+    },
+    "form": {
+      "createTitle": "添加提醒",
+      "editTitle": "编辑提醒",
+      "text": "内容",
+      "date": "日期",
+      "time": "时间",
+      "timezone": "时区",
+      "repeat": "重复",
+      "project": "项目（可选）",
+      "noProject": "不关联项目",
+      "submit": "添加",
+      "save": "保存",
+      "textRequired": "请输入提醒内容。",
+      "textTooLong": "内容最多 500 个字符。",
+      "dateRequired": "请按 YYYY-MM-DD 输入日期。",
+      "timeRequired": "请按 HH:MM 输入时间。",
+      "timezoneRequired": "请输入时区。"
+    },
+    "confirmDelete": {
+      "title": "删除“{text}”？",
+      "body": "该提醒会被永久删除。",
+      "action": "删除"
     }
   },
   "invite": {
