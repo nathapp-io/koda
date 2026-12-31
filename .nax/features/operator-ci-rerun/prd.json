@@ -3,7 +3,7 @@
   "feature": "operator-ci-rerun",
   "branchName": "feat/operator-ci-rerun",
   "createdAt": "2026-12-31T11:47:51.040Z",
-  "updatedAt": "2026-12-31T14:01:35.647Z",
+  "updatedAt": "2026-12-31T14:15:08.536Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1008,14 +1008,20 @@
       "dependencies": [
         "US-009"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 9 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 9 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/api/src/notifications/fleet/fleet-notification-events.ts",
@@ -1079,7 +1085,8 @@
         },
         "costUsd": 0.000030576,
         "decidedAt": "2026-12-31T12:03:02.602Z"
-      }
+      },
+      "storyGitRef": "b6df7de1e88e37558191cb935e2be79e8147cea7"
     },
     {
       "id": "US-011",
