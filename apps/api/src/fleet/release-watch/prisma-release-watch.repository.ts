@@ -225,10 +225,12 @@ export class PrismaReleaseWatchRepository implements IReleaseWatchRepository {
         githubInstallationId: { not: null },
         project: { deletedAt: null, ...(projectId === null ? {} : { id: projectId }) },
         // Without a stored row the watch is late from the moment its switch was turned on; a repository
-        // with neither a row nor a moment has never been watched and is not late.
+        // with neither a row nor a moment has never been watched and is not late. Both bounds are
+        // inclusive: three whole intervals without a check is already late, so a read at exactly that
+        // moment is partial and closes no finding of either waiting check.
         OR: [
-          { release: { is: null }, releaseWatchEnabledAt: { lt: staleBefore } },
-          { release: { is: { checkedAt: { lt: staleBefore } } } },
+          { release: { is: null }, releaseWatchEnabledAt: { lte: staleBefore } },
+          { release: { is: { checkedAt: { lte: staleBefore } } } },
         ],
       },
       select: { id: true },

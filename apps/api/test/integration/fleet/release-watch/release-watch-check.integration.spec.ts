@@ -294,6 +294,22 @@ describeDb('release watch checks (PG)', () => {
       expect((await reader().read(null, at(10))).partial).toBe(true);
     });
 
+    it('answers partial true at exactly three intervals without a check, with a stored row and without one', async () => {
+      const { repo } = await watchedRepo();
+      await storedRelease(repo.id, { unreleasedCommits: 0, oldestUnreleasedAt: null, checkedAt: secondsBefore(2700, at(10)) });
+
+      expect((await reader().read(null, at(10))).partial).toBe(true);
+
+      // The same moment, counted from the switch while the repository has no stored row.
+      await db.fleetRepoRelease.delete({ where: { repoId: repo.id } });
+      await db.fleetRepo.update({
+        where: { id: repo.id },
+        data: { releaseWatchEnabledAt: secondsBefore(2700, at(10)) },
+      });
+
+      expect((await reader().read(null, at(10))).partial).toBe(true);
+    });
+
     it('answers partial true when a list has 200 entries, oldest first', async () => {
       const project = await db.project.create({
         data: { name: 'release-watch-many', slug: `release-watch-many-${++seq}`, key: `RWM${seq}` },
