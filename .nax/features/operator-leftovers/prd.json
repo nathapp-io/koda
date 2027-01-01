@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T12:03:38.532Z",
+  "updatedAt": "2027-01-01T12:23:17.839Z",
   "userStories": [
     {
       "id": "US-001",
@@ -214,14 +214,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd-lite",
-        "reasoning": "New cross-platform process-inspection abstraction, safe diagnostics and a real executor-to-listing integration seam."
+        "reasoning": "New cross-platform process-inspection abstraction, safe diagnostics and a real executor-to-listing integration seam.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/executor/phase-job/leftover-processes.ts",
@@ -281,7 +284,8 @@
         },
         "costUsd": 0.000028056,
         "decidedAt": "2027-01-01T11:34:03.647Z"
-      }
+      },
+      "storyGitRef": "345623e9890e5f389290f0190f1993940f05e607"
     },
     {
       "id": "US-004",
