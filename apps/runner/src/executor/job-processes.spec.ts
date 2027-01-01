@@ -209,10 +209,10 @@ describe('listMarkedProcesses on macOS (operator-leftovers US-003)', () => {
    * root. A root with a space in it therefore survives whole instead of being cut at the space.
    */
   test('a workspace root that holds a space keeps its markers on macOS', async () => {
-    const root = '/Users/test/Build Jobs';
+    const root = '/Users/user/Build Jobs';
     const rows: Row[] = [
-      { pid: 300, env: `HOME=/Users/test PATH=/usr/bin:/bin:${mark('job-space', root)} LANG=en_US.UTF-8` },
-      { pid: 400, env: 'HOME=/Users/test PATH=/usr/bin:/bin' },
+      { pid: 300, env: `HOME=/Users/user PATH=/usr/bin:/bin:${mark('job-space', root)} LANG=en_US.UTF-8` },
+      { pid: 400, env: 'HOME=/Users/user PATH=/usr/bin:/bin' },
     ];
     const found = await listMarkedProcesses(root, { ...darwin, run: darwinPs(rows) });
     expect(found).toEqual([{ pid: 300, jobIds: ['job-space'], program: 'node' }]);

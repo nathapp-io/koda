@@ -115,8 +115,8 @@ describe('inheritedJobIds', () => {
 /** Review B3: the environment of a `ps -E` listing is one block of text, its variables separated by spaces. */
 describe('jobIdsInText', () => {
   test('a marker of a workspace root that holds a space is found whole', () => {
-    const root = '/Users/test/Build Jobs';
-    const text = `HOME=/Users/test PATH=/usr/bin:/bin:${jobMarker(root, 'job-1')} LANG=en_US.UTF-8`;
+    const root = '/Users/user/Build Jobs';
+    const text = `HOME=/Users/user PATH=/usr/bin:/bin:${jobMarker(root, 'job-1')} LANG=en_US.UTF-8`;
     expect(jobIdsInText(text, root)).toEqual(new Set(['job-1']));
   });
 
@@ -126,7 +126,7 @@ describe('jobIdsInText', () => {
   });
 
   test('a marker under another workspace root, a longer path and a folder that is no job segment mark nothing', () => {
-    const root = '/Users/test/Build Jobs';
+    const root = '/Users/user/Build Jobs';
     const text = [
       `PATH=${jobMarker(OTHER, 'job-1')}`,
       `ODD=${jobMarker(root, 'job-1')}/extra`,
