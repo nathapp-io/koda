@@ -94,6 +94,14 @@ describe('permissions', () => {
     expect(['CRASHED', 'FAILED', 'CANCELLED'].map(state => canRequeueJob(job({ command: 'PHASE', state: state as FleetJobDto['state'] }), dev))).toEqual([false, false, false])
   })
 
+  test('AC-1: THREAD jobs cannot be requeued in any requeueable state', () => {
+    expect(['CRASHED', 'FAILED', 'CANCELLED'].map(state => canRequeueJob(job({ command: 'THREAD', state: state as FleetJobDto['state'] }), dev))).toEqual([false, false, false])
+  })
+
+  test('AC-2: an AGENT job can still be requeued after crashing', () => {
+    expect(canRequeueJob(job({ command: 'AGENT', state: 'CRASHED' }), dev)).toBe(true)
+  })
+
   describe('requeue of config edits (US-004 R1)', () => {
     const configEdit = (mode: FleetJobConfigEditDto['mode'], outcome: ConfigJobOutcomeDto | null): FleetJobConfigEditDto => ({
       mode,

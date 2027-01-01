@@ -537,6 +537,17 @@ describe('job detail option-name loading', () => {
 })
 
 describe('review and config job headers', () => {
+  test('AC-3: a CRASHED THREAD job does not offer Requeue to a permission holder', async () => {
+    const m = mountEnginePage({
+      job: jobFixture({ command: 'THREAD', state: 'CRASHED' }),
+      records: [],
+      permissions: ['fleet.job.requeue'],
+    })
+    await m.settle()
+    expect(m.byId('fleet-job-requeue')).toHaveLength(0)
+    m.app.unmount()
+  })
+
   test('assigned rule override summary includes count, mode and short sha', async () => {
     const m = mountEnginePage({ job: jobFixture({ ruleOverride: { sha256: '12345678' + 'a'.repeat(56), ruleFiles: 3, rulesMode: 'replace', contextMode: 'append' } }), records: [] })
     await m.settle()
