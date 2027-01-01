@@ -11,7 +11,7 @@ import { nextTick, ref } from 'vue'
 import { mountSfc, webFile, type FakeNode, type Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import { allById, byId } from '../helpers/roles-dom'
-import { projectPermissionsStub } from '../helpers/permission-nav'
+import { globalPermissionsStub, projectPermissionsStub } from '../helpers/permission-nav'
 
 const panelFile = webFile('components', 'ProjectMembersPanel.vue')
 
@@ -48,6 +48,7 @@ async function mountPanel(disabled: boolean): Promise<Mounted> {
       }),
       useRoleBindings: () => ({ create: jest.fn(async () => undefined), remove: jest.fn(async () => undefined) }),
       useProjectPermissions: () => projectPermissionsStub(['member.add', 'role.binding.manage']),
+      useGlobalPermissions: () => globalPermissionsStub(['user.read']),
       useAuth: () => ({ user: ref({ id: 'admin' }) }),
       useApi: () => ({ $api: { get: jest.fn(async () => []) } }),
       useI18n: () => enI18n(),
