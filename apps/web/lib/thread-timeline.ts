@@ -51,14 +51,9 @@ const COMMIT_SHA = /^[0-9a-f]{7,64}$/i
  */
 const RAW_PATH = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(\/[^?#]*)?$/i
 
-/**
- * A path segment the parser would leave alone: never empty, `.` or `..`, never an encoded dot (which the parser
- * treats as a dot segment) and never a backslash (which it turns into a slash). A repository path carrying any of
- * those is not a pull request address koda can build a commit link out of.
- */
+/** Literal and encoded dots are special only when the entire segment is `.` or `..`. */
 function safeSegment(segment: string): boolean {
-  return segment !== '' && segment !== '.' && segment !== '..'
-    && !segment.includes('\\') && !/%2e/i.test(segment)
+  return segment !== '' && !segment.includes('\\') && !/^(?:\.|%2e){1,2}$/i.test(segment)
 }
 
 /** One label of a host name: 1 to 63 letters, digits or hyphens, never starting or ending with a hyphen. */

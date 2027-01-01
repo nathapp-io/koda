@@ -489,6 +489,17 @@ describe('US-006 commitHref', () => {
     expect(commitHref('https://gitlab/acme/app/pull/42', sha)).toBe('https://gitlab/acme/app/commit/abcdef1234567')
   })
 
+  test.each([
+    ['https://github.com/acme/my%2Eapp/pull/42', 'https://github.com/acme/my%2Eapp/commit/'],
+    ['https://gitlab.lan/team/my%2egroup/sub/-/merge_requests/7', 'https://gitlab.lan/team/my%2egroup/sub/-/commit/'],
+  ])('preserves encoded periods in names in %s', (prUrl, commitBase) => {
+    expect(commitHref(prUrl, sha)).toBe(`${commitBase}${sha}`)
+  })
+
+  test.each(['%2E', '.%2e', '%2E.'])('rejects a complete dot segment %s', (segment) => {
+    expect(commitHref(`https://gitlab.lan/team/${segment}/app/-/merge_requests/7`, sha)).toBeNull()
+  })
+
   test('B4: malformed repository paths give no commit link', () => {
     expect(commitHref('https://github.com/acme/../pull/42', sha)).toBeNull()
     expect(commitHref('https://github.com/./acme/app/pull/42', sha)).toBeNull()
