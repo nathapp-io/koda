@@ -80,8 +80,11 @@ export async function canListProcesses(list: () => Promise<unknown> = listProces
   return list().then(() => true, () => false);
 }
 
-/** The runner and every parent of it. */
-function lineage(entries: readonly ProcessEntry[], pids: readonly number[]): Set<number> {
+/**
+ * The runner and every parent of it. operator-leftovers US-003: exported, and it takes any entry with a `pid` and a
+ * `ppid`, so the marked processes of a job can be spared the same way from a listing that reads no working directory.
+ */
+export function lineage(entries: readonly Pick<ProcessEntry, 'pid' | 'ppid'>[], pids: readonly number[]): Set<number> {
   const parents = new Map(entries.map((entry) => [entry.pid, entry.ppid]));
   const held = new Set<number>();
   for (const start of pids) {
