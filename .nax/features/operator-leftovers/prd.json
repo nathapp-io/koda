@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T15:23:10.715Z",
+  "updatedAt": "2027-01-01T15:31:05.046Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1665,14 +1665,17 @@
         "US-013",
         "US-015"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Uses existing attention, switch, log and locale patterns; the change is additive presentation, not new page architecture."
+        "reasoning": "Uses existing attention, switch, log and locale patterns; the change is additive presentation, not new page architecture.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/fleet-dashboard.ts",
@@ -1749,7 +1752,8 @@
         },
         "costUsd": 0.000025179,
         "decidedAt": "2027-01-01T11:34:03.647Z"
-      }
+      },
+      "storyGitRef": "9ce4225a894b6fafc40ad74cf589ad0b57a6f18e"
     },
     {
       "id": "US-018",
