@@ -24,7 +24,7 @@ describe.skipIf(!enabled)('merge gate: NaxCapabilityProbe against the installed 
   const nax = createNaxCli(['nax'], naxHome);
 
   test('the report from the real nax meets the version floor and passes the server validator', async () => {
-    const { capabilities, warnings } = await createCapabilityProbe({ capabilities: null, naxCommand: ['nax'], naxHome }, systemNow, nax).probe();
+    const { capabilities, warnings } = await createCapabilityProbe({ capabilities: null, naxCommand: ['nax'], naxHome, workspaceRoot: process.cwd() }, systemNow, nax).probe();
     const version = parseNaxVersion(capabilities.nax.version);
     expect(version).not.toBeNull();
     expect(versionAtLeast(version as [number, number, number], MIN_NAX_VERSION)).toBe(true);

@@ -172,7 +172,7 @@ async function naxHome(profiles: readonly string[]): Promise<string> {
   return home;
 }
 
-function probeWith(home: string, nax: FakeNaxCli, have: readonly string[] = ['git', 'gh'], acpProbe?: AcpAgentProbe, vaultHelper?: () => Promise<boolean>, loadCatalog?: () => Promise<Catalog>, acpModelVariants?: AcpModelVariantStore, supervised?: boolean) {
+function probeWith(home: string, nax: FakeNaxCli, have: readonly string[] = ['git', 'gh'], acpProbe?: AcpAgentProbe, vaultHelper?: () => Promise<boolean>, loadCatalog?: () => Promise<Catalog>, acpModelVariants?: AcpModelVariantStore, supervised?: boolean, listsMarkedProcesses?: () => Promise<boolean>) {
   const removed: string[] = [];
   const empty = join(home, 'empty');
   const prober = new NaxCapabilityProbe({
@@ -181,6 +181,7 @@ function probeWith(home: string, nax: FakeNaxCli, have: readonly string[] = ['gi
     ...(vaultHelper === undefined ? {} : { vaultHelper }),
     ...(acpModelVariants === undefined ? {} : { acpModelVariants }),
     ...(supervised === undefined ? {} : { supervised }),
+    ...(listsMarkedProcesses === undefined ? {} : { listsMarkedProcesses }),
     loadCatalog: loadCatalog ?? (async () => normaliseCatalog([])),
     makeEmptyDir: async () => {
       await mkdir(empty, { recursive: true });
@@ -189,6 +190,26 @@ function probeWith(home: string, nax: FakeNaxCli, have: readonly string[] = ['gi
   });
   return { run: () => prober.probe(), removed, empty };
 }
+
+describe('operator-leftovers US-008', () => {
+  test('AC-1: advertises leftovers when marked processes can be listed', async () => {
+    const home = await naxHome([]);
+    const { capabilities } = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], undefined, undefined, undefined, undefined, undefined, async () => true).run();
+    expect(capabilities.leftovers).toBe(true);
+  });
+
+  test('AC-2: omits leftovers when marked process listing is unavailable', async () => {
+    const home = await naxHome([]);
+    const { capabilities } = await probeWith(home, new FakeNaxCli(), ['git', 'gh'], undefined, undefined, undefined, undefined, undefined, async () => false).run();
+    expect('leftovers' in capabilities).toBe(false);
+  });
+
+  test('AC-3: omits leftovers when no marked process listing probe is supplied', async () => {
+    const home = await naxHome([]);
+    const { capabilities } = await probeWith(home, new FakeNaxCli()).run();
+    expect('leftovers' in capabilities).toBe(false);
+  });
+});
 
 describe('US-008 botRulings', () => {
   test('AC-11 advertises rulings only with successful help and token safety', async () => {

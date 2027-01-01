@@ -110,6 +110,8 @@ export interface NaxProbeDeps {
   readonly missionsReady?: boolean;
   /** Default `canListProcesses`: a phase ends what it left, which needs a process listing. */
   readonly listsProcesses?: () => Promise<boolean>;
+  /** operator-leftovers US-008: true when marked job processes can be listed on this host. */
+  readonly listsMarkedProcesses?: () => Promise<boolean>;
   /**
    * operator-actions US-008: true when a service manager starts this runner again after it exits. A runner started
    * by hand (or under a unit written before the supervisor variable) would stay down, so it reports no `restart`.
@@ -298,6 +300,7 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         // operator-actions US-008: a service manager starts this runner again after it exits, so the API may ask it
         // to restart. A runner started by hand reports no `restart` and is never asked.
         ...(this.deps.supervised === true ? { restart: true as const } : {}),
+        ...(await this.canListMarkedProcesses() ? { leftovers: true as const } : {}),
         // And it opens an ask or full thread session with that thread's variables.
         threadVariables: true,
         threadWrite: true,
@@ -516,6 +519,16 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         && missing.stderr.trim() === 'agent koda-probe-missing not found; see nax agents';
     } finally {
       await home.remove();
+    }
+  }
+
+  /** A failed listing is not a capability claim; static overrides are handled by StaticCapabilityProbe instead. */
+  private async canListMarkedProcesses(): Promise<boolean> {
+    if (this.deps.listsMarkedProcesses === undefined) return false;
+    try {
+      return await this.deps.listsMarkedProcesses();
+    } catch {
+      return false;
     }
   }
 
