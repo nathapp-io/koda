@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T14:17:30.892Z",
+  "updatedAt": "2027-01-01T14:27:22.806Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1037,14 +1037,17 @@
       "dependencies": [
         "US-009"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Reuses requestOperatorRestart's existing runner-lock, online and capability checks in the same service/repository pair; the new list and timestamp writes require DB tests but no new abstraction."
+        "reasoning": "Reuses requestOperatorRestart's existing runner-lock, online and capability checks in the same service/repository pair; the new list and timestamp writes require DB tests but no new abstraction.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/runners/runners.service.ts",
@@ -1104,7 +1107,8 @@
         },
         "costUsd": 0.000022638,
         "decidedAt": "2027-01-01T11:34:03.647Z"
-      }
+      },
+      "storyGitRef": "07b4f17eb9cf4ab43a5d1f678273aac18737433f"
     },
     {
       "id": "US-012",
