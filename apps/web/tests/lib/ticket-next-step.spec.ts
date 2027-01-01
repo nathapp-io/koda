@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { ticketWorkAction, ticketFixHref, ticketNextStep, ticketNextStepHref } from '../../lib/ticket-next-step'
+import { readyPlan, ticketWorkAction, ticketFixHref, ticketNextStep, ticketNextStepHref } from '../../lib/ticket-next-step'
 import type { TicketFleetJobDto } from '../../lib/fleet-types'
 
 const job = (over: Partial<TicketFleetJobDto> & Pick<TicketFleetJobDto, 'id' | 'command' | 'state' | 'queuedAt'>): TicketFleetJobDto => ({
@@ -116,6 +116,32 @@ describe('ticketNextStepHref', () => {
   test('implement omits ref when the PLAN has no result branch', () => {
     const plan = completedPlan({ resultBranch: null })
     expect(ticketNextStepHref({ kind: 'implement', plan, threadId: null }, 'web', 'WEB-3')).toEqual({ path: '/web/fleet/dispatch', query: { command: 'RUN', repoId: 'r1', feature: 'web-3-login', tickets: 'WEB-3' } })
+  })
+})
+
+describe('readyPlan (US-007)', () => {
+  test('AC-1: answers the newest by queuedAt of two completed PLAN jobs', () => {
+    const older = completedPlan({ id: 'older', queuedAt: '2025-01-01T00:00:00Z' })
+    const newer = completedPlan({ id: 'newer', queuedAt: '2025-01-05T00:00:00Z' })
+    expect(readyPlan([older, newer])?.id).toBe('newer')
+    expect(readyPlan([newer, older])?.id).toBe('newer')
+  })
+
+  test('AC-2: answers null when a completed RUN was queued after the newest completed PLAN', () => {
+    const plan = completedPlan({ queuedAt: '2025-01-01T00:00:00Z' })
+    const run = completedRun({ queuedAt: '2025-01-02T00:00:00Z' })
+    expect(readyPlan([plan, run])).toBeNull()
+  })
+
+  test('AC-3: answers the plan when a FAILED RUN was queued after it', () => {
+    const plan = completedPlan({ queuedAt: '2025-01-01T00:00:00Z' })
+    const failed = job({ id: 'failed', command: 'RUN', state: 'FAILED', queuedAt: '2025-01-02T00:00:00Z' })
+    expect(readyPlan([plan, failed])).toEqual(plan)
+  })
+
+  test('AC-4: answers null for a PLAN in the state FAILED only', () => {
+    expect(readyPlan([completedPlan({ id: 'failed-plan', state: 'FAILED' })])).toBeNull()
+    expect(readyPlan([])).toBeNull()
   })
 })
 

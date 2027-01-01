@@ -4299,6 +4299,7 @@
       "feature": "功能",
       "planFrom": "规格",
       "planFromHint": "从仓库中选择规格，或选择“其他路径”手动输入。",
+      "writeSpec": "从 {ref} 编写规格",
       "specPlaceholder": "选择规格",
       "specOther": "其他路径…",
       "specThisFeature": "（此功能的规格）",

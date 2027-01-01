@@ -57,9 +57,24 @@ export function ticketFeatureSlug(ref: string, title: string): string {
   return slug.slice(0, MAX_TICKET_FEATURE_CHARS).replace(/-+$/, '')
 }
 
-/** The ticket page's Dispatch link query (D461). */
-export function ticketDispatchQuery(ticket: { ref: string; title: string }): Record<string, string> {
-  return { command: 'PLAN', tickets: ticket.ref, feature: ticketFeatureSlug(ticket.ref, ticket.title) }
+/**
+ * The ticket page's Dispatch link query (D461). US-007: with the ticket's ready plan the link
+ * follows it (a RUN from the plan's repo, feature and result branch); without one it is a PLAN.
+ */
+export function ticketDispatchQuery(
+  ticket: { ref: string; title: string },
+  plan: TicketFleetJobDto | null = null,
+): Record<string, string> {
+  if (plan === null) {
+    return { command: 'PLAN', tickets: ticket.ref, feature: ticketFeatureSlug(ticket.ref, ticket.title) }
+  }
+  return {
+    command: 'RUN',
+    repoId: plan.repoId,
+    feature: plan.feature,
+    ...(plan.resultBranch !== null ? { ref: plan.resultBranch } : {}),
+    tickets: ticket.ref,
+  }
 }
 
 /** PLAN -> RUN hand-off (spec §4): the PLAN job's refs, comma-separated; empty when it has none. */

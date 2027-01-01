@@ -4,6 +4,7 @@ import {
   runReason, shortSha, ticketDispatchQuery, ticketFeatureSlug, ticketRefsFromQuery, ticketsQueryValue,
 } from '~/lib/fleet-ticket-links'
 import { FEATURE_RE } from '~/lib/fleet-dispatch'
+import type { TicketFleetJobDto } from '~/lib/fleet-types'
 
 describe('ticketFeatureSlug (D461)', () => {
   test('lower-cases ref and title and joins words with one dash', () => {
@@ -85,6 +86,24 @@ describe('links between pages', () => {
   test('ticketDispatchQuery proposes a PLAN with this ticket and its slug', () => {
     expect(ticketDispatchQuery({ ref: 'WEB-3', title: 'Add CSV export' }))
       .toEqual({ command: 'PLAN', tickets: 'WEB-3', feature: 'web-3-add-csv-export' })
+  })
+
+  const plan = (over: Partial<TicketFleetJobDto> = {}): TicketFleetJobDto => ({
+    id: 'plan-1', command: 'PLAN', repoId: 'r1', threadId: null, feature: 'feature-x', state: 'COMPLETED',
+    stateReason: null, escalationReason: null, resultBranch: 'feat/x', resultSha: null, resultPrUrl: null,
+    costUsd: '0', queuedAt: '2025-01-01T00:00:00Z', finishedAt: null, ...over,
+  })
+
+  test('US-007 AC-5: ticketDispatchQuery with a plan answers a RUN from the plan and the ticket', () => {
+    expect(ticketDispatchQuery({ ref: 'WEB-3', title: 'Add CSV export' }, plan())).toEqual({
+      command: 'RUN', repoId: 'r1', feature: 'feature-x', ref: 'feat/x', tickets: 'WEB-3',
+    })
+  })
+
+  test('US-007 AC-6: ticketDispatchQuery with a plan whose resultBranch is null answers no ref', () => {
+    const query = ticketDispatchQuery({ ref: 'WEB-3', title: 'Add CSV export' }, plan({ resultBranch: null }))
+    expect(query).toEqual({ command: 'RUN', repoId: 'r1', feature: 'feature-x', tickets: 'WEB-3' })
+    expect('ref' in query).toBe(false)
   })
 
   test('ticketsQueryValue joins the refs; empty for none', () => {

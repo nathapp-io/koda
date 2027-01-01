@@ -9,7 +9,7 @@ import TicketMocks from '~/components/TicketMocks.vue'
 import TicketWatchButton from '~/components/TicketWatchButton.vue'
 import { isLinkableTicket, ticketDispatchQuery } from '~/lib/fleet-ticket-links'
 import { safePrUrl } from '~/lib/fleet-jobs'
-import { ticketFixHref, ticketNextStepHref, ticketThreadSpecPublished } from '~/lib/ticket-next-step'
+import { readyPlan, ticketFixHref, ticketNextStepHref, ticketThreadSpecPublished } from '~/lib/ticket-next-step'
 import { useTicketNextStep } from '~/composables/useTicketNextStep'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
@@ -334,7 +334,7 @@ const dispatchHref = computed(() => {
   const current = ticket.value
   if (!current || !canDispatch.value || !hasFleetRepo.value || !isLinkableTicket(current.status)) return null
   if (ticketDeleted.value) return null
-  return { path: `/${slug}/fleet/dispatch`, query: ticketDispatchQuery(current) }
+  return { path: `/${slug}/fleet/dispatch`, query: ticketDispatchQuery(current, readyPlan(runs.value)) }
 })
 
 const nextStep = computed(() => {
