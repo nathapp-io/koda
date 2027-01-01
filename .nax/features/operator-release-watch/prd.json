@@ -1,0 +1,747 @@
+{
+  "project": "koda",
+  "feature": "operator-release-watch",
+  "branchName": "feat/operator-release-watch",
+  "createdAt": "2027-01-01T05:34:12.840Z",
+  "updatedAt": "2027-01-01T05:34:12.840Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Say koda's version in the health answer",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd the field to both routes. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**The version in koda's health answer**\n\n`GET /health` and `GET /health/live` answer `version` beside `status` and `timestamp`: the `version` of the file `package.json` in the working directory of the process, read once when the module starts, or null when the file cannot be read or has no text there. In the image that file is the one of `apps/api`. A 503 stays as it is.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`HealthController`**. Baseline: one constructor parameter. Target: a provider of the version as the second (US-001).\n- **`IFleetRepoRepository`**. Target: also `updateReleaseWatch(id, { releaseWatch, releaseWatchDays, releaseWatchEnabledAt, forgetRelease })`; with `forgetRelease` it deletes the repository's `FleetRepoRelease` and sets `version`, `readAt` and `behindSince` of its environments to null (US-003).\n- **`WebhookModule`**. Baseline: provides `DnsResolver` and `OutboundUrlGuard`. Target: imports `OutboundGuardModule` (US-004).\n- **`NEW_KEY_SCOPES`**. Target: also `fleet.repo.release.watch` (US-003) and the four keys of the environments (US-004) with `global`, and `system.release.watch` with `any` (US-006).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.release-watch` (US-006).\n- **`FleetDashboardService`**. Baseline: nine constructor parameters. Target: `ReleaseWatchReader` as the tenth (US-008).\n- **`AttentionInput`**. Target: also `releaseWatch` (US-008).\n- **`ITelegramDigestRepository`**. Target: also `waitingFindings(limit)`, which answers at most `limit` items and the total; `findingCounts` and `openFindings` leave the two checks out (US-009).\n\nUsed as they are: `FleetHttpClient`, `RepoCheckException`, `mintReadOnlyToken`, `OutboundUrlGuard`, `ApprovalRouteGate`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `planFindings`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/health/health.controller.ts` — the two routes\n- `apps/api/src/health/health.module.ts` — its providers\n\nFiles to create:\n- `apps/api/src/health/app-version.ts` — reads the version once",
+      "acceptanceCriteria": [
+        "[unit] `HealthController.check` answers `version` `1.2.3` when the working directory has a `package.json` with that version.",
+        "[unit] `HealthController.live` answers the same `version`.",
+        "[unit] `version` is null when the working directory has no `package.json`.",
+        "[unit] `version` is null when the `package.json` is not valid JSON.",
+        "[integration] `GET /api/health` without a token answers 200 with the `version` of `apps/api/package.json`."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 5 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/health/health.controller.ts",
+        "apps/api/src/health/health.module.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/health/app-version.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/health/health.controller.spec.ts",
+          "reason": "it compares the whole answer of both routes. The answers gain `version`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Read releases and compare versions",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd the version functions and the client.\n\nDesign rules:\n\n**Versions**\n\n`apps/api/src/fleet/release-watch/release-version.ts` holds pure functions:\n\n- `parseVersion(text: string): ReleaseVersion | null` takes an optional `v`, three numbers of at most 9 digits with dots between them, and optionally `-<prerelease>` and then `+<build>`, each at most 60 letters, digits, dots and hyphens. Surrounding spaces are dropped first. Everything else is null.\n- `latestStableTag(names: readonly string[]): string | null`: the name with the highest version among those that parse, without a prerelease. Numbers are compared as numbers. Null when there is none.\n- `isBehind(version: ReleaseVersion, release: ReleaseVersion): boolean`: true when its three numbers are lower, or are equal and only `version` has a prerelease. The build part is ignored.\n\n**Reading releases on GitHub**\n\nNew `GithubReleasesClient` in `apps/api/src/fleet/release-watch/github-releases.client.ts`, built on `FleetHttpClient` like `GithubCiRunsClient`:\n\n```ts\nexport interface UnreleasedFacts { commits: number; oldestAt: Date | null; taggedAt: Date }\n\nlistTagNames(token: string, owner: string, name: string): Promise<string[]>;\ncompareWithTag(token: string, owner: string, name: string, tag: string, branch: string): Promise<UnreleasedFacts>;\n```\n\n- `listTagNames` reads `/tags` with `per_page=100`, at most `TAG_PAGES_MAX`, 20, pages. A full last page is a `provider_error`, because the highest version could be missing.\n- `compareWithTag` sends `GET /repos/{owner}/{name}/compare/{tag}...{branch}?per_page=1`, with the tag and the branch encoded, and answers `commits` from `total_commits`. `oldestAt` is the committer date of the only entry of `commits`, null when `total_commits` is 0. `taggedAt` is the committer date of `base_commit`.\n\nAn answer of 403 rejects with `app_permissions_insufficient`, any other unexpected status or shape with `provider_error`, both as `RepoCheckException`. No message holds the token. The token comes from the existing `mintReadOnlyToken`.\n\nFiles to read:\n- `apps/api/src/fleet/ci-runs/github-ci-runs.client.ts` — such a client, its headers and its errors\n- `apps/api/src/fleet/git-broker/fleet-http-client.ts` — what a request answers and when it rejects\n\nFiles to create:\n- `apps/api/src/fleet/release-watch/release-version.ts` — the version functions\n- `apps/api/src/fleet/release-watch/release-version.spec.ts` — their tests\n- `apps/api/src/fleet/release-watch/github-releases.client.ts` — the client\n- `apps/api/src/fleet/release-watch/github-releases.client.spec.ts` — its tests",
+      "acceptanceCriteria": [
+        "[unit] `parseVersion` takes `v1.2.3`, `1.2.3`, `1.2.3-rc.1` and `1.2.3+build.5`.",
+        "[unit] `parseVersion` answers null for `1.2`, `v1.2.3.4`, `web@1.2.3`, `latest` and an empty text.",
+        "[unit] `latestStableTag` answers `v0.10.0` for `v0.9.0`, `v0.10.0` and `v0.2.0`.",
+        "[unit] `latestStableTag` answers `v0.96.28` for `v0.96.29-canary.6` and `v0.96.28`.",
+        "[unit] `latestStableTag` answers null when every name has a prerelease or does not parse.",
+        "[unit] `isBehind` is true for `0.6.0` against `v0.7.0`, and false for `0.7.0` and for `0.8.0`.",
+        "[unit] `isBehind` is true for `0.7.0-rc.1` against `v0.7.0`, and false for `0.7.0+build.5`.",
+        "[unit] `listTagNames` requests `/repos/acme/web/tags` with `per_page=100` and answers the names of both pages when the first page has 100.",
+        "[unit] `listTagNames` rejects with `provider_error` when the twentieth page has 100 tags.",
+        "[unit] `compareWithTag` requests `/repos/acme/web/compare/v0.7.0...main` with `per_page=1` and answers `commits` from `total_commits`, `oldestAt` from the only commit and `taggedAt` from `base_commit`.",
+        "[unit] `compareWithTag` answers 0 commits and a null `oldestAt` when `total_commits` is 0.",
+        "[unit] `listTagNames` rejects with `app_permissions_insufficient` when GitHub answers 403.",
+        "[unit] `compareWithTag` rejects with `provider_error` when GitHub answers 200 without `total_commits`."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/ci-runs/github-ci-runs.client.ts",
+        "apps/api/src/fleet/git-broker/fleet-http-client.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/release-watch/release-version.ts",
+        "apps/api/src/fleet/release-watch/release-version.spec.ts",
+        "apps/api/src/fleet/release-watch/github-releases.client.ts",
+        "apps/api/src/fleet/release-watch/github-releases.client.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Switch the release watch on for a repository",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd the migration with all of its parts, the route, the key and the two fields of the answer. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**The tables**\n\nOne migration, `20270305120000_release_watch`, in US-003. It adds to `FleetRepo`: `releaseWatch Boolean @default(false)`, `releaseWatchDays Int @default(7)` and `releaseWatchEnabledAt DateTime?`, and two tables:\n\n- `FleetRepoRelease`, what koda last saw: `repoId` (primary key, relation to `FleetRepo`, cascade), `tag String?`, `taggedAt DateTime?`, `unreleasedCommits Int`, `oldestUnreleasedAt DateTime?`, `checkedAt DateTime`.\n- `FleetEnvironment`: `id` (cuid), `repoId` (relation, cascade), `name`, `url`, `versionField @default(\"version\")`, `watchedFrom DateTime`, `version String?`, `readAt DateTime?`, `behindSince DateTime?`, `createdAt`, `updatedAt`. Unique `[repoId, name]`.\n\n**The switch of a repository**\n\n`PATCH /fleet/repos/:id/release-watch` with `{ enabled: boolean, days?: number }`, built like the route `ci-rerun`: the new global key `fleet.repo.release.watch`, through the approval gate with the variant `rest:fleet-repos.release-watch`. The key has the risk the catalog derives from the prefix `fleet.repo.`, `high`, so an agent's request needs an approval by default. `FleetReposService.configureReleaseWatch(principal, id, dto)`:\n\n- `days` is an integer from 1 to 90. Without it the stored number stays. With `enabled: false` it is checked and otherwise ignored.\n- Enabling needs a GitHub repository with an App installation, else 422 with the reason `github app required`, as a `ReleaseWatchException`, `fleet.releaseWatch` in both languages.\n- Switching on stores `releaseWatchEnabledAt` now and deletes the repository's `FleetRepoRelease`, and sets `version`, `readAt` and `behindSince` of its environments to null, so nothing old is reported. Switching off stores null there and keeps the rest. Changing only the days keeps `releaseWatchEnabledAt`.\n- A request that changes nothing writes nothing and records nothing. Else one audit entry with the key, resource type `fleet-repo`, the repository's project and the summary `release watch on, <n> days` or `release watch off`, in the transaction of the write, which locks the row with `lockById`.\n\n`FleetRepoDto` gains `releaseWatch: boolean` and `releaseWatchDays: number`.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`HealthController`**. Baseline: one constructor parameter. Target: a provider of the version as the second (US-001).\n- **`IFleetRepoRepository`**. Target: also `updateReleaseWatch(id, { releaseWatch, releaseWatchDays, releaseWatchEnabledAt, forgetRelease })`; with `forgetRelease` it deletes the repository's `FleetRepoRelease` and sets `version`, `readAt` and `behindSince` of its environments to null (US-003).\n- **`WebhookModule`**. Baseline: provides `DnsResolver` and `OutboundUrlGuard`. Target: imports `OutboundGuardModule` (US-004).\n- **`NEW_KEY_SCOPES`**. Target: also `fleet.repo.release.watch` (US-003) and the four keys of the environments (US-004) with `global`, and `system.release.watch` with `any` (US-006).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.release-watch` (US-006).\n- **`FleetDashboardService`**. Baseline: nine constructor parameters. Target: `ReleaseWatchReader` as the tenth (US-008).\n- **`AttentionInput`**. Target: also `releaseWatch` (US-008).\n- **`ITelegramDigestRepository`**. Target: also `waitingFindings(limit)`, which answers at most `limit` items and the total; `findingCounts` and `openFindings` leave the two checks out (US-009).\n\nUsed as they are: `FleetHttpClient`, `RepoCheckException`, `mintReadOnlyToken`, `OutboundUrlGuard`, `ApprovalRouteGate`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `planFindings`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/fleet/repos/fleet-repos.service.ts` — `configureCiRerun` is the model\n- `apps/api/src/fleet/repos/fleet-repos.controller.ts` — the route `ci-rerun`\n- `apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts` — the writes of a switch; the gated command is in `fleet-repo-route.commands.ts` beside it\n- `apps/api/src/permissions/catalog.ts` — key scopes and the risk\n- `apps/api/src/fleet/repos/domain/fleet-repo.domain.ts` — the record and the repository; the answer is in `dto/fleet-repo.dto.ts` beside it\n\nFiles to create:\n- `apps/api/prisma/migrations/20270305120000_release_watch/migration.sql` — the columns and the tables\n- `apps/api/src/fleet/repos/dto/update-release-watch.dto.ts` — the body\n- `apps/api/src/fleet/repos/release-watch.exception.ts` — the refusal\n- `apps/api/test/integration/fleet/fleet-repo-release-watch-route.integration.spec.ts` — the route",
+      "acceptanceCriteria": [
+        "[integration] `PATCH /fleet/repos/:id/release-watch` with `{ enabled: true }` by a user who holds `fleet.repo.release.watch` globally answers 200 with `releaseWatch` true and `releaseWatchDays` 7.",
+        "[integration] That request stores `releaseWatchEnabledAt`.",
+        "[integration] Switching on deletes the stored `FleetRepoRelease` of the repository.",
+        "[integration] `{ enabled: true, days: 14 }` on a repository that is switched on stores 14 and keeps `releaseWatchEnabledAt`.",
+        "[integration] `{ enabled: false }` stores `releaseWatch` false and `releaseWatchEnabledAt` null, and keeps `releaseWatchDays`, also when the request has `days` 30.",
+        "[integration] `days` of 0, 91 and 1.5 each answer 400.",
+        "[integration] The request answers 403 to a user without the key.",
+        "[integration] Enabling answers 422 with the reason `github app required` for a GitLab repository.",
+        "[integration] Enabling answers 422 with the same reason for a GitHub repository without an installation.",
+        "[integration] Enabling writes one audit entry with the key, the repository's project and the summary `release watch on, 7 days`.",
+        "[integration] A request that changes nothing writes no audit entry.",
+        "[integration] With a policy that requires an approval the request answers 202 and the repository stays as it was.",
+        "[integration] Switching on sets `version`, `readAt` and `behindSince` of the repository's environments to null."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/repos/fleet-repos.service.ts",
+        "apps/api/src/fleet/repos/fleet-repos.controller.ts",
+        "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts",
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/src/fleet/repos/domain/fleet-repo.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270305120000_release_watch/migration.sql",
+        "apps/api/src/fleet/repos/dto/update-release-watch.dto.ts",
+        "apps/api/src/fleet/repos/release-watch.exception.ts",
+        "apps/api/test/integration/fleet/fleet-repo-release-watch-route.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its closed list of key scopes gains `fleet.repo.release.watch` with `global`."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot holds every key for every role. It gains the rows of `fleet.repo.release.watch`."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "it pins the list and the number, 190, of the gated operations. The list gains the new write, and the number is 191."
+        },
+        {
+          "path": "apps/api/test/integration/permissions/permission-contract.integration.spec.ts",
+          "reason": "it pins 190 gated routes. The number is 191."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repo-route.commands.spec.ts",
+          "reason": "its closed list of variants gains `rest:fleet-repos.release-watch`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-worktree-cleanup-migration.integration.spec.ts",
+          "reason": "it creates a `FleetRepo` in a schema that stops at an older migration. It also applies the new migration, as it does for `ciRerun`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-worktree-spec-refusal-migration.integration.spec.ts",
+          "reason": "it creates a `FleetRepo` in a schema that stops at an older migration. It also applies the new migration, as it does for `ciRerun`."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the lifecycle test of all endpoints lacks the route. It gains a good and a refused case."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Manage environments",
+      "description": "Workdir: `apps/api`\n\nDepends on US-003.\n\nAdd the guard's module, the store, the service and the four routes with their keys. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**The tables**\n\nOne migration, `20270305120000_release_watch`, in US-003. It adds to `FleetRepo`: `releaseWatch Boolean @default(false)`, `releaseWatchDays Int @default(7)` and `releaseWatchEnabledAt DateTime?`, and two tables:\n\n- `FleetRepoRelease`, what koda last saw: `repoId` (primary key, relation to `FleetRepo`, cascade), `tag String?`, `taggedAt DateTime?`, `unreleasedCommits Int`, `oldestUnreleasedAt DateTime?`, `checkedAt DateTime`.\n- `FleetEnvironment`: `id` (cuid), `repoId` (relation, cascade), `name`, `url`, `versionField @default(\"version\")`, `watchedFrom DateTime`, `version String?`, `readAt DateTime?`, `behindSince DateTime?`, `createdAt`, `updatedAt`. Unique `[repoId, name]`.\n\n**Environments**\n\nAn environment is a place where a repository's release runs, with an address that answers its version. Routes, built like those of the heartbeats, in `FleetEnvironmentsController`:\n\n| Route | Key | Gated |\n|---|---|---|\n| `GET /fleet/environments` | `fleet.environment.read` | no |\n| `POST /fleet/environments` | `fleet.environment.create` | yes |\n| `PATCH /fleet/environments/:id` | `fleet.environment.update` | yes |\n| `DELETE /fleet/environments/:id` | `fleet.environment.delete` | yes |\n\nAll four keys are global. The body of a create is `{ repoId, name, url, versionField? }`; a patch takes any of the last three. After trimming, `name` has 1 to 80 characters and `url` 1 to 500. `versionField` is one to five names of letters, digits, hyphens and underscores with dots between them, at most 100 characters, and `version` without one. The repository must be on GitHub with an App installation, else 422 with the reason `github app required`, as a `FleetEnvironmentException`. A name that the repository already has, and the 101st environment of the installation, are a 409. An unknown environment or repository is a 404. The texts are under `fleet.environment` in both languages. A create takes a quota lock before it counts, as the heartbeats do.\n\nThe validation of the body, on a create and on a patch, refuses with a 400, before the approval gate, an address that does not parse as an `http` or `https` URL or that has a user name or a password. So no approval request ever stores one. Any other address is kept in the approval request and answered by the list, so it must hold no secret.\n\nThe address is checked with `OutboundUrlGuard.checkUrl`, the guard of the outgoing webhooks, on a create and when a patch changes it. A refusal is a 400 that names the reason. So a private address or plain `http` needs an entry in `WEBHOOK_ALLOWED_HOSTS`. To make the guard reachable, `DnsResolver` and `OutboundUrlGuard` move to a new `OutboundGuardModule` in `apps/api/src/webhook/outbound/`, which exports the guard and which `WebhookModule` imports. `FleetModule` imports `FleetEnvironmentsModule`.\n\nA create sets `watchedFrom` now. A patch that changes `url` or `versionField` sets `watchedFrom` now and `version`, `readAt` and `behindSince` to null. Each write has one audit entry with its key, resource type `fleet-environment` and the repository's project. The address is in no audit summary and no log line.\n\n`FleetEnvironmentDto` is `{ id, repoId, repo, name, url, versionField, version, readAt, releaseTag, watching }`: `repo` is `<owner>/<name>`, `releaseTag` the tag koda last saw or null, `watching` the switch of the repository. The list is ordered by `repo`, then `name`, and leaves out projects that are deleted.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`HealthController`**. Baseline: one constructor parameter. Target: a provider of the version as the second (US-001).\n- **`IFleetRepoRepository`**. Target: also `updateReleaseWatch(id, { releaseWatch, releaseWatchDays, releaseWatchEnabledAt, forgetRelease })`; with `forgetRelease` it deletes the repository's `FleetRepoRelease` and sets `version`, `readAt` and `behindSince` of its environments to null (US-003).\n- **`WebhookModule`**. Baseline: provides `DnsResolver` and `OutboundUrlGuard`. Target: imports `OutboundGuardModule` (US-004).\n- **`NEW_KEY_SCOPES`**. Target: also `fleet.repo.release.watch` (US-003) and the four keys of the environments (US-004) with `global`, and `system.release.watch` with `any` (US-006).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.release-watch` (US-006).\n- **`FleetDashboardService`**. Baseline: nine constructor parameters. Target: `ReleaseWatchReader` as the tenth (US-008).\n- **`AttentionInput`**. Target: also `releaseWatch` (US-008).\n- **`ITelegramDigestRepository`**. Target: also `waitingFindings(limit)`, which answers at most `limit` items and the total; `findingCounts` and `openFindings` leave the two checks out (US-009).\n\nUsed as they are: `FleetHttpClient`, `RepoCheckException`, `mintReadOnlyToken`, `OutboundUrlGuard`, `ApprovalRouteGate`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `planFindings`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/fleet/heartbeats/heartbeats.controller.ts` — such routes; the service and the gated commands are beside it\n- `apps/api/src/fleet/heartbeats/prisma-heartbeat.repository.ts` — such a store\n- `apps/api/src/webhook/webhook.module.ts` — who provides the guard today\n- `apps/api/src/webhook/outbound/outbound-url-guard.ts` — the guard and its reasons\n- `apps/api/src/webhook/webhook.service.ts` — how a refusal becomes an answer\n\nFiles to create:\n- `apps/api/src/webhook/outbound/outbound-guard.module.ts` — the guard for other modules\n- `apps/api/src/fleet/environments/domain/fleet-environment.domain.ts` — the record and the token\n- `apps/api/src/fleet/environments/dto/fleet-environment.dto.ts` — bodies and answers\n- `apps/api/src/fleet/environments/fleet-environment.exception.ts` — the refusals\n- `apps/api/src/fleet/environments/prisma-fleet-environment.repository.ts` — the store\n- `apps/api/src/fleet/environments/fleet-environments.service.ts` — the rules\n- `apps/api/src/fleet/environments/fleet-environment-route.commands.ts` — the gated commands\n- `apps/api/src/fleet/environments/fleet-environments.controller.ts` — the routes\n- `apps/api/src/fleet/environments/fleet-environments.module.ts` — the module\n- `apps/api/test/integration/fleet/environments/fleet-environments-api.integration.spec.ts` — the routes against PostgreSQL",
+      "acceptanceCriteria": [
+        "[integration] `POST /fleet/environments` answers 201 with the environment, `versionField` `version` and `version` null.",
+        "[integration] `GET /fleet/environments` answers the environments by `repo` and then `name`, each with `watching` and `releaseTag`.",
+        "[integration] `GET /fleet/environments` leaves out an environment of a deleted project.",
+        "[integration] Each of the four routes answers 403 to a user without its key.",
+        "[integration] `POST /fleet/environments`, and `PATCH /fleet/environments/:id` of an existing one, answer 400 with the reason `blocked_destination` for `https://10.0.0.5/health` when nothing is allow-listed, and the stored address stays.",
+        "[integration] `PATCH` and `DELETE /fleet/environments/:id` with an unknown id answer 404.",
+        "[integration] With a policy that requires an approval, `POST /fleet/environments` with `https://user:secret@app.example.com/` or `user:secret@app.example.com`, and `PATCH /fleet/environments/:id` with the first, answer 400 and store no approval request.",
+        "[integration] `POST /fleet/environments` answers 400 for the `versionField` `a..b` and for one with six names.",
+        "[integration] `POST /fleet/environments` answers 409 for a name the repository already has.",
+        "[integration] `POST /fleet/environments` answers 409 when there are 100 environments.",
+        "[integration] `POST /fleet/environments` answers 422 with the reason `github app required` for a GitLab repository.",
+        "[integration] `PATCH /fleet/environments/:id` with a new `url` sets `version`, `readAt` and `behindSince` to null and `watchedFrom` to now.",
+        "[integration] `PATCH /fleet/environments/:id` with a new `name` only keeps `version`, `readAt`, `behindSince` and `watchedFrom`.",
+        "[integration] `DELETE /fleet/environments/:id` answers 204 and the environment is gone.",
+        "[integration] Each write records one audit entry with its key, whose summary does not hold the address."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/heartbeats/heartbeats.controller.ts",
+        "apps/api/src/fleet/heartbeats/prisma-heartbeat.repository.ts",
+        "apps/api/src/webhook/webhook.module.ts",
+        "apps/api/src/webhook/outbound/outbound-url-guard.ts",
+        "apps/api/src/webhook/webhook.service.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/webhook/outbound/outbound-guard.module.ts",
+        "apps/api/src/fleet/environments/domain/fleet-environment.domain.ts",
+        "apps/api/src/fleet/environments/dto/fleet-environment.dto.ts",
+        "apps/api/src/fleet/environments/fleet-environment.exception.ts",
+        "apps/api/src/fleet/environments/prisma-fleet-environment.repository.ts",
+        "apps/api/src/fleet/environments/fleet-environments.service.ts",
+        "apps/api/src/fleet/environments/fleet-environment-route.commands.ts",
+        "apps/api/src/fleet/environments/fleet-environments.controller.ts",
+        "apps/api/src/fleet/environments/fleet-environments.module.ts",
+        "apps/api/test/integration/fleet/environments/fleet-environments-api.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its closed list of key scopes gains the four keys of the environments with `global`."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot gains the rows of the four keys."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "the list of gated operations gains the three writes, and the number is 194."
+        },
+        {
+          "path": "apps/api/test/integration/permissions/permission-contract.integration.spec.ts",
+          "reason": "the number of gated routes is 194."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the lifecycle test of all endpoints lacks the four routes. It gains them."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Read the version of an environment",
+      "description": "Workdir: `apps/api`\n\nDepends on US-002, US-004.\n\nAdd the client.\n\nDesign rules:\n\n**Reading a version**\n\nNew `EnvironmentVersionClient` in `apps/api/src/fleet/release-watch/environment-version.client.ts`:\n\n```ts\nexport type VersionRead = { version: string } | { error: 'blocked' | 'unreachable' | 'no_version' };\nread(url: string, versionField: string): Promise<VersionRead>;\n```\n\nIt never rejects. It sends one `GET` with the native `http` or `https` module, `accept: application/json`, no credentials, a limit of 5 seconds for the whole exchange and at most 65536 bytes of body. Before the request it calls `assertStaticTarget` of the guard, and the request uses `createLookup` of the guard, so every resolved address is checked when the connection is made.\n\n| What happens | Answer |\n|---|---|\n| The guard refuses the address, before or while connecting | `blocked` |\n| No answer, too slow, any status but 200 (a redirect is not followed), or a longer body | `unreachable` |\n| A body that is not JSON, without a text at the field, or with a text that `parseVersion` refuses | `no_version` |\n| Else | the trimmed text |\n\nThe field is walked through own properties of objects only. The body and the address are never logged or stored: the log line has the environment's id and the error word.\n\nFiles to read:\n- `apps/api/src/webhook/outbound/outbound-http-client.ts` — a guarded request with the native modules\n- `apps/api/src/webhook/outbound/outbound-url-guard.ts` — `assertStaticTarget` and `createLookup`\n- `apps/api/src/fleet/release-watch/release-version.ts` — created by US-002\n\nFiles to create:\n- `apps/api/src/fleet/release-watch/environment-version.client.ts` — the client\n- `apps/api/src/fleet/release-watch/environment-version.client.spec.ts` — its tests against a local server",
+      "acceptanceCriteria": [
+        "[unit] `read` answers the version when the address answers 200 with `{\"version\":\"0.7.0\"}`.",
+        "[unit] `read` with the field `app.version` answers the version of `{\"app\":{\"version\":\"v1.2.3\"}}`.",
+        "[unit] `read` answers `blocked` without a request when `assertStaticTarget` of the guard refuses the address.",
+        "[unit] `read` answers `blocked` when the lookup of the guard refuses the resolved address.",
+        "[unit] `read` answers `unreachable` for a 302 and does not request its `Location`.",
+        "[unit] `read` answers `unreachable` for a 503 that has a version in its body.",
+        "[unit] `read` answers `unreachable` when the body is longer than 65536 bytes.",
+        "[unit] `read` answers `unreachable` when the body has not ended after 5 seconds.",
+        "[unit] `read` answers `no_version` for a body that is not JSON.",
+        "[unit] `read` answers `no_version` when the field is absent or a number.",
+        "[unit] `read` answers `no_version` for the text `not a version`.",
+        "[unit] `read` answers `no_version` for the field `constructor.name`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-002",
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 12 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/webhook/outbound/outbound-http-client.ts",
+        "apps/api/src/webhook/outbound/outbound-url-guard.ts",
+        "apps/api/src/fleet/release-watch/release-version.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/release-watch/environment-version.client.ts",
+        "apps/api/src/fleet/release-watch/environment-version.client.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Watch the releases of a repository",
+      "description": "Workdir: `apps/api`\n\nDepends on US-002, US-003.\n\nAdd the store, the poller with its timer, its setting and its system key, and the two modules.\n\nDesign rules:\n\n**Versions**\n\n`apps/api/src/fleet/release-watch/release-version.ts` holds pure functions:\n\n- `parseVersion(text: string): ReleaseVersion | null` takes an optional `v`, three numbers of at most 9 digits with dots between them, and optionally `-<prerelease>` and then `+<build>`, each at most 60 letters, digits, dots and hyphens. Surrounding spaces are dropped first. Everything else is null.\n- `latestStableTag(names: readonly string[]): string | null`: the name with the highest version among those that parse, without a prerelease. Numbers are compared as numbers. Null when there is none.\n- `isBehind(version: ReleaseVersion, release: ReleaseVersion): boolean`: true when its three numbers are lower, or are equal and only `version` has a prerelease. The build part is ignored.\n\n**The tables**\n\nOne migration, `20270305120000_release_watch`, in US-003. It adds to `FleetRepo`: `releaseWatch Boolean @default(false)`, `releaseWatchDays Int @default(7)` and `releaseWatchEnabledAt DateTime?`, and two tables:\n\n- `FleetRepoRelease`, what koda last saw: `repoId` (primary key, relation to `FleetRepo`, cascade), `tag String?`, `taggedAt DateTime?`, `unreleasedCommits Int`, `oldestUnreleasedAt DateTime?`, `checkedAt DateTime`.\n- `FleetEnvironment`: `id` (cuid), `repoId` (relation, cascade), `name`, `url`, `versionField @default(\"version\")`, `watchedFrom DateTime`, `version String?`, `readAt DateTime?`, `behindSince DateTime?`, `createdAt`, `updatedAt`. Unique `[repoId, name]`.\n\n**Watching releases**\n\nNew `ReleaseWatchPoller` in `apps/api/src/fleet/release-watch/release-watch.poller.ts`, `@SystemWriter('system.release.watch')`, a timer of its own like `CiRunPoller`: every `releasePollSec`, not with `sweepEnabled` false, and never two passes at once. It works by rules only and calls no model. `IFleetConfig` gains `releasePollSec` from `FLEET_RELEASE_POLL_SEC`, 900 when absent, validated in `env.validation.ts` from 300 to 21600, so that a healthy environment is read several times in the 24 hours of the unread rule. Its writes are bookkeeping under the new reason `fleet.release-watch`.\n\n`poll(now)` reads the watched repositories, those with the switch on, on GitHub, with an installation and a project that is not deleted, by id in pages of 50, and handles them one after the other. At most 20 pages are read in one pass; the next pass goes on after the last repository read. For one repository:\n\n1. Mint a read-only token and read the tag names.\n2. With a latest stable tag, by `latestStableTag`, compare it with the repository's `defaultBranch`.\n3. In one transaction, lock the repository's row, and store the `FleetRepoRelease` with `checkedAt` now. Without a stable tag the row has a null tag and 0 commits. When the switch is off by then, or `releaseWatchEnabledAt` has another value than when it was read, nothing is written.\n\nThe store is `IReleaseWatchRepository` behind `RELEASE_WATCH_REPOSITORY`, private to its modules as in `CiRunsCoreModule` and `CiRunsModule`: `ReleaseWatchCoreModule` has no forge client, `ReleaseWatchModule` has the clients and the poller. `FleetModule` imports `ReleaseWatchModule` (US-006); `ReleaseWatchModule` imports `OutboundGuardModule` and provides `EnvironmentVersionClient` (US-007).\n\n**Failure Handling**\n\n- When GitHub cannot be read for one repository, the error is logged as a warning without the token, its stored row stays as it is, and the pass goes on (US-006).\n- When the version of an environment cannot be read, the row stays as it is, and after 24 hours without a version the environment is reported as unread (US-007, US-008).\n- When storing an environment fails, the error is logged with the environment's id and the error's name only, and the pass goes on (US-007).\n- When a repository cannot be checked for three intervals, both checks are partial and their findings stay open (US-008).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`HealthController`**. Baseline: one constructor parameter. Target: a provider of the version as the second (US-001).\n- **`IFleetRepoRepository`**. Target: also `updateReleaseWatch(id, { releaseWatch, releaseWatchDays, releaseWatchEnabledAt, forgetRelease })`; with `forgetRelease` it deletes the repository's `FleetRepoRelease` and sets `version`, `readAt` and `behindSince` of its environments to null (US-003).\n- **`WebhookModule`**. Baseline: provides `DnsResolver` and `OutboundUrlGuard`. Target: imports `OutboundGuardModule` (US-004).\n- **`NEW_KEY_SCOPES`**. Target: also `fleet.repo.release.watch` (US-003) and the four keys of the environments (US-004) with `global`, and `system.release.watch` with `any` (US-006).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.release-watch` (US-006).\n- **`FleetDashboardService`**. Baseline: nine constructor parameters. Target: `ReleaseWatchReader` as the tenth (US-008).\n- **`AttentionInput`**. Target: also `releaseWatch` (US-008).\n- **`ITelegramDigestRepository`**. Target: also `waitingFindings(limit)`, which answers at most `limit` items and the total; `findingCounts` and `openFindings` leave the two checks out (US-009).\n\nUsed as they are: `FleetHttpClient`, `RepoCheckException`, `mintReadOnlyToken`, `OutboundUrlGuard`, `ApprovalRouteGate`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `planFindings`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/fleet/ci-runs/ci-run.poller.ts` — the model: timer, guard, pages and the locked write\n- `apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts` — the watched repositories and the row lock\n- `apps/api/src/config/fleet.config.ts` — the settings; their validation is in `env.validation.ts` beside it\n- `apps/api/src/fleet/release-watch/github-releases.client.ts` — created by US-002\n- `apps/api/src/fleet/release-watch/release-version.ts` — created by US-002\n\nFiles to create:\n- `apps/api/src/fleet/release-watch/release-watch.domain.ts` — records and the token\n- `apps/api/src/fleet/release-watch/prisma-release-watch.repository.ts` — the store\n- `apps/api/src/fleet/release-watch/release-watch-core.module.ts` — the store without a forge client\n- `apps/api/src/fleet/release-watch/release-watch.module.ts` — the clients and the poller\n- `apps/api/src/fleet/release-watch/release-watch.poller.ts` — the pass\n- `apps/api/test/integration/fleet/release-watch/release-watch-poller.integration.spec.ts` — passes against PostgreSQL with a fake GitHub",
+      "acceptanceCriteria": [
+        "[integration] `ReleaseWatchPoller.poll` stores the tag `v0.7.0`, its date, 14 commits and the oldest commit's date for a repository with the switch on.",
+        "[integration] `poll` compares the latest stable tag with the `defaultBranch` of the repository.",
+        "[integration] `poll` stores a null tag and 0 commits for a repository whose tags are all prereleases, and sends no comparison.",
+        "[integration] `poll` replaces the stored facts at the next pass.",
+        "[integration] `poll` sends no request for a repository with the switch off, nor for one of a deleted project.",
+        "[integration] When GitHub rejects for one repository, its stored row stays the same and the next repository is stored.",
+        "[integration] When GitHub rejects, the warning in the log does not hold the token.",
+        "[integration] When the switch is turned off while GitHub is being read, `poll` writes no `FleetRepoRelease`.",
+        "[integration] When the switch is turned off and on again while GitHub is being read, `poll` writes no `FleetRepoRelease`.",
+        "[unit] A second `poll` while one is running sends no request.",
+        "[unit] `ReleaseWatchPoller` starts no timer when `sweepEnabled` is false.",
+        "[unit] `releasePollSec` is 900 without `FLEET_RELEASE_POLL_SEC`.",
+        "[unit] The validation of the environment refuses `FLEET_RELEASE_POLL_SEC` of 299 and of 21601."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-002",
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/ci-runs/ci-run.poller.ts",
+        "apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts",
+        "apps/api/src/config/fleet.config.ts",
+        "apps/api/src/fleet/release-watch/github-releases.client.ts",
+        "apps/api/src/fleet/release-watch/release-version.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/release-watch/release-watch.domain.ts",
+        "apps/api/src/fleet/release-watch/prisma-release-watch.repository.ts",
+        "apps/api/src/fleet/release-watch/release-watch-core.module.ts",
+        "apps/api/src/fleet/release-watch/release-watch.module.ts",
+        "apps/api/src/fleet/release-watch/release-watch.poller.ts",
+        "apps/api/test/integration/fleet/release-watch/release-watch-poller.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/common/test-helpers/fleet-config.ts",
+          "reason": "the complete test configuration gains `releasePollSec: 900`."
+        },
+        {
+          "path": "apps/api/src/config/fleet.config.spec.ts",
+          "reason": "it goes through the settings and their defaults. It gains `releasePollSec`."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its closed list of key scopes gains `system.release.watch` with `any`."
+        },
+        {
+          "path": "apps/api/src/permissions/system-writer.decorator.spec.ts",
+          "reason": "its closed list of system writers gains `ReleaseWatchPoller` with `system.release.watch`, and the pinned number grows from 66 to 67."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot gains the rows of `system.release.watch`."
+        },
+        {
+          "path": "apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts",
+          "reason": "`EXPECTED_REASON_IDS` is a closed list. It gains `fleet.release-watch`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Watch the environments of a repository",
+      "description": "Workdir: `apps/api`\n\nDepends on US-004, US-005, US-006.\n\nAdd reading and storing the versions to the pass.\n\nDesign rules:\n\n**Versions**\n\n`apps/api/src/fleet/release-watch/release-version.ts` holds pure functions:\n\n- `parseVersion(text: string): ReleaseVersion | null` takes an optional `v`, three numbers of at most 9 digits with dots between them, and optionally `-<prerelease>` and then `+<build>`, each at most 60 letters, digits, dots and hyphens. Surrounding spaces are dropped first. Everything else is null.\n- `latestStableTag(names: readonly string[]): string | null`: the name with the highest version among those that parse, without a prerelease. Numbers are compared as numbers. Null when there is none.\n- `isBehind(version: ReleaseVersion, release: ReleaseVersion): boolean`: true when its three numbers are lower, or are equal and only `version` has a prerelease. The build part is ignored.\n\n**The tables**\n\nOne migration, `20270305120000_release_watch`, in US-003. It adds to `FleetRepo`: `releaseWatch Boolean @default(false)`, `releaseWatchDays Int @default(7)` and `releaseWatchEnabledAt DateTime?`, and two tables:\n\n- `FleetRepoRelease`, what koda last saw: `repoId` (primary key, relation to `FleetRepo`, cascade), `tag String?`, `taggedAt DateTime?`, `unreleasedCommits Int`, `oldestUnreleasedAt DateTime?`, `checkedAt DateTime`.\n- `FleetEnvironment`: `id` (cuid), `repoId` (relation, cascade), `name`, `url`, `versionField @default(\"version\")`, `watchedFrom DateTime`, `version String?`, `readAt DateTime?`, `behindSince DateTime?`, `createdAt`, `updatedAt`. Unique `[repoId, name]`.\n\n**Watching releases**\n\nNew `ReleaseWatchPoller` in `apps/api/src/fleet/release-watch/release-watch.poller.ts`, `@SystemWriter('system.release.watch')`, a timer of its own like `CiRunPoller`: every `releasePollSec`, not with `sweepEnabled` false, and never two passes at once. It works by rules only and calls no model. `IFleetConfig` gains `releasePollSec` from `FLEET_RELEASE_POLL_SEC`, 900 when absent, validated in `env.validation.ts` from 300 to 21600, so that a healthy environment is read several times in the 24 hours of the unread rule. Its writes are bookkeeping under the new reason `fleet.release-watch`.\n\n`poll(now)` reads the watched repositories, those with the switch on, on GitHub, with an installation and a project that is not deleted, by id in pages of 50, and handles them one after the other. At most 20 pages are read in one pass; the next pass goes on after the last repository read. For one repository:\n\n1. Mint a read-only token and read the tag names.\n2. With a latest stable tag, by `latestStableTag`, compare it with the repository's `defaultBranch`.\n3. In one transaction, lock the repository's row, and store the `FleetRepoRelease` with `checkedAt` now. Without a stable tag the row has a null tag and 0 commits. When the switch is off by then, or `releaseWatchEnabledAt` has another value than when it was read, nothing is written.\n\nThe store is `IReleaseWatchRepository` behind `RELEASE_WATCH_REPOSITORY`, private to its modules as in `CiRunsCoreModule` and `CiRunsModule`: `ReleaseWatchCoreModule` has no forge client, `ReleaseWatchModule` has the clients and the poller. `FleetModule` imports `ReleaseWatchModule` (US-006); `ReleaseWatchModule` imports `OutboundGuardModule` and provides `EnvironmentVersionClient` (US-007).\n\n**Watching environments**\n\nIn the same pass, after the release of a repository was stored, each of its environments is read with `EnvironmentVersionClient`, one after the other, also when GitHub could not be read.\n\n- An error changes nothing in the row. The poller logs the environment's id and the error word. The body and the address are never logged or stored by a read.\n- A version is stored with `readAt` now. `behindSince` becomes null when there is no stable tag or the version is not behind it, by `parseVersion` and `isBehind`. When it is behind, `behindSince` keeps its value, or becomes the earlier of `taggedAt` and now when it is null. So a second release does not start the days again.\n- The write is one transaction that locks the repository's row. Nothing is written when the switch is off, when `releaseWatchEnabledAt` has another value than when the pass read it, or when the environment is gone or has another `url` or `versionField`. The stored release and `behindSince` are read inside that transaction.\n\nThe tag is the stored one, so a pass that could not read GitHub compares with the last known release. Without a stored `FleetRepoRelease` only `version` and `readAt` are stored.\n\n**Failure Handling**\n\n- When GitHub cannot be read for one repository, the error is logged as a warning without the token, its stored row stays as it is, and the pass goes on (US-006).\n- When the version of an environment cannot be read, the row stays as it is, and after 24 hours without a version the environment is reported as unread (US-007, US-008).\n- When storing an environment fails, the error is logged with the environment's id and the error's name only, and the pass goes on (US-007).\n- When a repository cannot be checked for three intervals, both checks are partial and their findings stay open (US-008).\n\nFiles to read:\n- `apps/api/src/fleet/release-watch/release-watch.poller.ts` — created by US-006\n- `apps/api/src/fleet/release-watch/prisma-release-watch.repository.ts` — created by US-006\n- `apps/api/src/fleet/release-watch/environment-version.client.ts` — created by US-005\n- `apps/api/src/fleet/release-watch/release-version.ts` — created by US-002\n\nFiles to create:\n- `apps/api/test/integration/fleet/release-watch/environment-watch.integration.spec.ts` — environments that fall behind and catch up",
+      "acceptanceCriteria": [
+        "[integration] `ReleaseWatchPoller.poll` stores the `version` and `readAt` of an environment whose address answers `0.7.0`.",
+        "[integration] When the version is behind, `behindSince` becomes the date of the tag.",
+        "[integration] When the version is still behind after a newer tag, `behindSince` keeps its value.",
+        "[integration] When the version has caught up, `behindSince` becomes null.",
+        "[integration] When `EnvironmentVersionClient.read` answers an error, `version`, `readAt` and `behindSince` stay the same.",
+        "[integration] When GitHub rejects, the environments of the repository are read all the same and compared with the stored tag.",
+        "[integration] Without a stored `FleetRepoRelease`, `version` and `readAt` are stored and `behindSince` stays null.",
+        "[integration] When the address of an environment is changed while it is being read, `poll` does not store the version.",
+        "[integration] An environment of a repository with the switch off is not read.",
+        "[unit] The log line of a failed read holds the environment's id and the error word, and not the address.",
+        "[integration] When the switch is turned off and on again while an address is being read, `poll` writes no `version` and no `behindSince`.",
+        "[integration] When the stored row has a null tag, a version that is read makes `behindSince` null.",
+        "[integration] When storing one environment fails, `poll` logs its id without the address and reads the next environment."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-004",
+        "US-005",
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/release-watch/release-watch.poller.ts",
+        "apps/api/src/fleet/release-watch/prisma-release-watch.repository.ts",
+        "apps/api/src/fleet/release-watch/environment-version.client.ts",
+        "apps/api/src/fleet/release-watch/release-version.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/release-watch/environment-watch.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Report waiting work",
+      "description": "Workdir: `apps/api`\n\nDepends on US-007.\n\nAdd the reader, the two kinds with their items, and their names in the digest. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**The tables**\n\nOne migration, `20270305120000_release_watch`, in US-003. It adds to `FleetRepo`: `releaseWatch Boolean @default(false)`, `releaseWatchDays Int @default(7)` and `releaseWatchEnabledAt DateTime?`, and two tables:\n\n- `FleetRepoRelease`, what koda last saw: `repoId` (primary key, relation to `FleetRepo`, cascade), `tag String?`, `taggedAt DateTime?`, `unreleasedCommits Int`, `oldestUnreleasedAt DateTime?`, `checkedAt DateTime`.\n- `FleetEnvironment`: `id` (cuid), `repoId` (relation, cascade), `name`, `url`, `versionField @default(\"version\")`, `watchedFrom DateTime`, `version String?`, `readAt DateTime?`, `behindSince DateTime?`, `createdAt`, `updatedAt`. Unique `[repoId, name]`.\n\n**The checks**\n\n`ATTENTION_KINDS` gains `work_unreleased` and `release_undeployed` at its end, and with them the operator gains two checks. The digest calls them `Unreleased work` and `Undeployed releases`. `SUBJECT_TYPES` gains `repo` and `environment`.\n\nNew `ReleaseWatchReader`, `read(projectId: string | null, now: Date): Promise<{ unreleased: UnreleasedWork[]; undeployed: UndeployedRelease[]; partial: boolean }>`, in `ReleaseWatchCoreModule`, which `DashboardModule` imports. It reads watched repositories only, as `poll` defines them: the switch is on, on GitHub, with an installation and a project that is not deleted. Each list has at most `RELEASE_ITEMS_MAX`, 200, entries, the oldest first. With `days` the repository's `releaseWatchDays`:\n\n- A repository is **unreleased** when its stored tag is not null, it has at least one unreleased commit, and `oldestUnreleasedAt` is at least `days` days ago.\n- An environment is **unread** when the latest of `readAt`, `watchedFrom` and the repository's `releaseWatchEnabledAt` is at least 24 hours ago.\n- An environment is **behind** when it is not unread, `behindSince` is at least `days` days ago, and the repository has a stored `FleetRepoRelease` with a tag.\n\n`partial` is true when a list has 200 entries, or when a watched repository was not checked for three times `releasePollSec`, counted from `releaseWatchEnabledAt` while it has no stored row. Then neither check closes a finding.\n\n`FleetDashboardService` takes the reader as a further constructor parameter, the last one, and reads it in both scopes; a read that rejects fails the whole read. `AttentionInput` gains `releaseWatch`, the two lists. All items are warnings:\n\n| | `work_unreleased` | `release_undeployed` |\n|---|---|---|\n| Key | `work_unreleased:<repo id>` | `release_undeployed:<environment id>` |\n| Subject type, id | `repo`, the repository | `environment`, the environment |\n| Subject name | `<owner>/<name>` | `<environment> of <owner>/<name>` |\n| Project slug | of the repository's project | of the repository's project |\n| Since | `oldestUnreleasedAt` | `behindSince`, or the time the unread rule counts from |\n| New field | `release?: { tag: string; commits: number; url: string }` | `environment?: { state: 'behind' \\| 'unread'; version: string \\| null; tag: string \\| null }` |\n\n`url` is `https://github.com/<owner>/<name>/compare/<tag>...<default branch>`, with the tag and the branch encoded. The address of an environment is in no item.\n\n**Failure Handling**\n\n- When GitHub cannot be read for one repository, the error is logged as a warning without the token, its stored row stays as it is, and the pass goes on (US-006).\n- When the version of an environment cannot be read, the row stays as it is, and after 24 hours without a version the environment is reported as unread (US-007, US-008).\n- When storing an environment fails, the error is logged with the environment's id and the error's name only, and the pass goes on (US-007).\n- When a repository cannot be checked for three intervals, both checks are partial and their findings stay open (US-008).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`HealthController`**. Baseline: one constructor parameter. Target: a provider of the version as the second (US-001).\n- **`IFleetRepoRepository`**. Target: also `updateReleaseWatch(id, { releaseWatch, releaseWatchDays, releaseWatchEnabledAt, forgetRelease })`; with `forgetRelease` it deletes the repository's `FleetRepoRelease` and sets `version`, `readAt` and `behindSince` of its environments to null (US-003).\n- **`WebhookModule`**. Baseline: provides `DnsResolver` and `OutboundUrlGuard`. Target: imports `OutboundGuardModule` (US-004).\n- **`NEW_KEY_SCOPES`**. Target: also `fleet.repo.release.watch` (US-003) and the four keys of the environments (US-004) with `global`, and `system.release.watch` with `any` (US-006).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.release-watch` (US-006).\n- **`FleetDashboardService`**. Baseline: nine constructor parameters. Target: `ReleaseWatchReader` as the tenth (US-008).\n- **`AttentionInput`**. Target: also `releaseWatch` (US-008).\n- **`ITelegramDigestRepository`**. Target: also `waitingFindings(limit)`, which answers at most `limit` items and the total; `findingCounts` and `openFindings` leave the two checks out (US-009).\n\nUsed as they are: `FleetHttpClient`, `RepoCheckException`, `mintReadOnlyToken`, `OutboundUrlGuard`, `ApprovalRouteGate`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `planFindings`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/fleet/dashboard/attention-ci-timeouts.ts` — such an item; `attention-rules.ts` beside it joins the rules\n- `apps/api/src/fleet/dashboard/dashboard.service.ts` — the reads and partial kinds\n- `apps/api/src/fleet/dashboard/dashboard.types.ts` — kinds and the item; `dto/fleet-dashboard.dto.ts` beside it has the answer\n- `apps/api/src/fleet/ci-runs/ci-timeout.reader.ts` — such a reader\n- `apps/api/src/fleet/release-watch/prisma-release-watch.repository.ts` — created by US-006\n\nFiles to create:\n- `apps/api/src/fleet/release-watch/release-watch.reader.ts` — the read of the dashboard\n- `apps/api/src/fleet/dashboard/attention-releases.ts` — the items\n- `apps/api/src/fleet/dashboard/attention-releases.spec.ts` — their tests\n- `apps/api/test/integration/fleet/release-watch/release-watch-check.integration.spec.ts` — waiting work that becomes a finding",
+      "acceptanceCriteria": [
+        "[integration] `OperatorTicker.run` opens the finding `work_unreleased:<repo id>` for a repository whose oldest unreleased commit is 7 days old.",
+        "[integration] No finding opens when that commit is 6 days old.",
+        "[integration] With `releaseWatchDays` 14 no finding opens when that commit is 13 days old.",
+        "[integration] The finding closes when the repository has no unreleased commits any more.",
+        "[integration] `OperatorTicker.run` opens the finding `release_undeployed:<environment id>` with the state `behind` when `behindSince` is 7 days ago.",
+        "[integration] An environment whose last version was read 24 hours ago gets the state `unread`, also when it is behind for longer than the days.",
+        "[integration] An environment that was never read is not reported in the first 24 hours after `watchedFrom`.",
+        "[integration] Nothing is reported for a repository with the switch off.",
+        "[integration] The findings stay open, and the check's outcome is `partial`, when a watched repository was not checked for three times `releasePollSec`.",
+        "[unit] The item of `work_unreleased` has the severity `warning`, the subject `acme/web`, `since` the oldest commit, the slug of the repository's project, and `release` with the tag, the number and the comparison's address.",
+        "[unit] The comparison's address encodes a branch `release/next` as `release%2Fnext`.",
+        "[unit] The item of `release_undeployed` has the subject `production of acme/web`, the slug of the repository's project, and `environment` with the state, the version and the tag.",
+        "[integration] The dashboard of a project answers only the items of its own repositories.",
+        "[integration] The check's outcome is `ok` with a switched-on repository of a deleted project that was never checked, and with one without a stored row that was switched on less than three times `releasePollSec` ago.",
+        "[integration] With `releaseWatchDays` 14 no finding with the state `behind` opens when `behindSince` is 13 days ago."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/dashboard/attention-ci-timeouts.ts",
+        "apps/api/src/fleet/dashboard/dashboard.service.ts",
+        "apps/api/src/fleet/dashboard/dashboard.types.ts",
+        "apps/api/src/fleet/ci-runs/ci-timeout.reader.ts",
+        "apps/api/src/fleet/release-watch/prisma-release-watch.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/release-watch/release-watch.reader.ts",
+        "apps/api/src/fleet/dashboard/attention-releases.ts",
+        "apps/api/src/fleet/dashboard/attention-releases.spec.ts",
+        "apps/api/test/integration/fleet/release-watch/release-watch-check.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/dashboard/attention-heartbeats.spec.ts",
+          "reason": "it pins `OPERATOR_CHECK_IDS` as a closed list with `ci_timed_out` last, and builds a complete `AttentionInput`. The list gains the two kinds at its end, and the input gains an empty `releaseWatch`."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/attention-ci-timeouts.spec.ts",
+          "reason": "it pins `OPERATOR_CHECK_IDS` as a closed list of nine and builds a complete `AttentionInput`. The list gains the two kinds at its end, the number is 11, and the input gains an empty `releaseWatch`."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/attention-rules.spec.ts",
+          "reason": "its complete `AttentionInput` gains an empty `releaseWatch`."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/dashboard.service.spec.ts",
+          "reason": "it builds the service with nine arguments. Each gains a reader that answers two empty lists and `partial` false, and the expectations stay the same."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Put waiting work in the digest",
+      "description": "Workdir: `apps/api`\n\nDepends on US-008.\n\nAdd the section and take the two checks out of the section of the operator.\n\nDesign rules:\n\n**The digest**\n\nA new section `Waiting on you` comes between `Needs you` and `What ran`, for users who hold `fleet.operator.read` globally. It lists the open findings of the two checks, of projects that are not deleted, by `openedAt` with the oldest first, at most 5 and then `- and <n> more`:\n\n- `- Unreleased: acme/web, 14 commits since v0.7.0, waiting 9 days`, with `1 commit` and `1 day` in the singular\n- `- Not deployed: production of acme/web runs 0.6.0, latest is v0.7.0`\n- `- No version: production of acme/web could not be read`\n\nThe days are whole days from the item's `since` to the end of the period. The `Operator` section leaves these two checks out of its counts and its list, so nothing is said twice. The checks are called `Unreleased work` and `Undeployed releases`. A digest in minimal text stays as it is.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`HealthController`**. Baseline: one constructor parameter. Target: a provider of the version as the second (US-001).\n- **`IFleetRepoRepository`**. Target: also `updateReleaseWatch(id, { releaseWatch, releaseWatchDays, releaseWatchEnabledAt, forgetRelease })`; with `forgetRelease` it deletes the repository's `FleetRepoRelease` and sets `version`, `readAt` and `behindSince` of its environments to null (US-003).\n- **`WebhookModule`**. Baseline: provides `DnsResolver` and `OutboundUrlGuard`. Target: imports `OutboundGuardModule` (US-004).\n- **`NEW_KEY_SCOPES`**. Target: also `fleet.repo.release.watch` (US-003) and the four keys of the environments (US-004) with `global`, and `system.release.watch` with `any` (US-006).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.release-watch` (US-006).\n- **`FleetDashboardService`**. Baseline: nine constructor parameters. Target: `ReleaseWatchReader` as the tenth (US-008).\n- **`AttentionInput`**. Target: also `releaseWatch` (US-008).\n- **`ITelegramDigestRepository`**. Target: also `waitingFindings(limit)`, which answers at most `limit` items and the total; `findingCounts` and `openFindings` leave the two checks out (US-009).\n\nUsed as they are: `FleetHttpClient`, `RepoCheckException`, `mintReadOnlyToken`, `OutboundUrlGuard`, `ApprovalRouteGate`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `planFindings`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/telegram/telegram-digest.builder.ts` — the sections\n- `apps/api/src/telegram/prisma-telegram-digest.repository.ts` — the reads of findings\n- `apps/api/src/fleet/dashboard/attention-releases.ts` — created by US-008, the evidence of a finding",
+      "acceptanceCriteria": [
+        "[unit] `TelegramDigestBuilder.build` puts `Waiting on you` between `Needs you` and `What ran`.",
+        "[unit] An unreleased repository reads `- Unreleased: acme/web, 14 commits since v0.7.0, waiting 9 days`.",
+        "[unit] One commit that waits one day reads `1 commit since v0.7.0, waiting 1 day`.",
+        "[unit] An environment that is behind reads `- Not deployed: production of acme/web runs 0.6.0, latest is v0.7.0`.",
+        "[unit] An unread environment reads `- No version: production of acme/web could not be read`.",
+        "[unit] Seven findings read as five lines and `- and 2 more`.",
+        "[unit] A user without `fleet.operator.read` gets no such section.",
+        "[unit] Without such findings the section is left out.",
+        "[integration] `TelegramDigestBuilder.build` with the real repository words an open `work_unreleased` finding as its `Unreleased:` line and a `release_undeployed` one as its `Not deployed:` line, by `openedAt` with the oldest first, without those of a deleted project.",
+        "[integration] `findingCounts` counts no finding of the two checks.",
+        "[integration] `openFindings` answers no finding of the two checks."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 11 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/api/src/telegram/telegram-digest.builder.ts",
+        "apps/api/src/telegram/prisma-telegram-digest.repository.ts",
+        "apps/api/src/fleet/dashboard/attention-releases.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/telegram/telegram-digest.builder.spec.ts",
+          "reason": "its fake repository gains `waitingFindings` with no items, and every other digest stays the same."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "Switch the release watch on in the web",
+      "description": "Workdir: `apps/web`\n\nDepends on US-003.\n\nAdd the component, the call and the words in both languages.\n\nDesign rules:\n\n**The mock**\n\nThe mock is `.nax/features/operator-release-watch/mocks/release-watch.html`. Where the mock and this text differ, this text decides. Every new text is an i18n key in `i18n/locales/en.json` and `i18n/locales/zh.json`.\n\n**The switch in the web**\n\nNew `RepoReleaseWatch.vue`, built like `RepoCiRerun.vue`, on `/admin/fleet/repos` and on the project's page of repositories, at the same places and under the same conditions, with the key `fleet.repo.release.watch`. Label `Report unreleased work`. While the switch is on, a number field `Days to wait`, 1 to 90, and a button `Save` follow it. Switching sends `PATCH /fleet/repos/<id>/release-watch` with `{ enabled }`; saving sends it with `{ enabled: true, days }`. The repository answers `releaseWatch` and `releaseWatchDays`. A number outside the range shows an error and sends nothing. The hint says that koda reports commits that wait longer than this for a stable release, and environments that run an older one, and that it never releases or deploys.\n\nFiles to read:\n- `apps/web/components/fleet/RepoCiRerun.vue` — the model\n- `apps/web/composables/useFleetRepos.ts` — `setCiRerun`; the type `FleetRepo` is in `apps/web/lib/fleet-types.ts`\n- `apps/web/pages/admin/fleet/repos.vue` — a place of the switch\n- `apps/web/pages/[project]/repos.vue` — the other place\n- `.nax/features/operator-release-watch/mocks/release-watch.html` — the mock\n\nFiles to create:\n- `apps/web/components/fleet/RepoReleaseWatch.vue` — the switch\n- `apps/web/tests/components/repo-release-watch.spec.ts` — its tests",
+      "acceptanceCriteria": [
+        "[unit] `RepoReleaseWatch` sends `{ enabled: true }` to `/fleet/repos/<id>/release-watch` when it is switched on.",
+        "[unit] The field for the days is shown only while the switch is on, with the stored number.",
+        "[unit] Saving 14 sends `{ enabled: true, days: 14 }`.",
+        "[unit] Saving 0 or 91 shows an error and sends nothing.",
+        "[unit] The switch and the field are disabled without `fleet.repo.release.watch`.",
+        "[unit] An answer that waits for an approval shows a notice and keeps the switch as it was.",
+        "[unit] A refusal of the API is shown with the text of `extractApiError`.",
+        "[unit] `/admin/fleet/repos` shows the component for a GitHub repository with an installation, and not for a GitLab one.",
+        "[unit] The project's page of repositories shows the component to a user with the key."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 9 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/RepoCiRerun.vue",
+        "apps/web/composables/useFleetRepos.ts",
+        "apps/web/pages/admin/fleet/repos.vue",
+        "apps/web/pages/[project]/repos.vue",
+        ".nax/features/operator-release-watch/mocks/release-watch.html"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/RepoReleaseWatch.vue",
+        "apps/web/tests/components/repo-release-watch.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/helpers/mount-sfc.ts",
+          "reason": "its closed list of components gains `FleetRepoReleaseWatch`."
+        },
+        {
+          "path": "apps/web/tests/pages/project-repos-page.spec.ts",
+          "reason": "its table of stubbed components gains `FleetRepoReleaseWatch`."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-fleet-repos.spec.ts",
+          "reason": "its list of mounted components gains `FleetRepoReleaseWatch`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "Manage environments in the web",
+      "description": "Workdir: `apps/web`\n\nDepends on US-004.\n\nAdd the section, the form, the calls and the words in both languages.\n\nDesign rules:\n\n**The mock**\n\nThe mock is `.nax/features/operator-release-watch/mocks/release-watch.html`. Where the mock and this text differ, this text decides. Every new text is an i18n key in `i18n/locales/en.json` and `i18n/locales/zh.json`.\n\n**Environments in the web**\n\nNew section `Environments` on the Operator page, after the heartbeats, in `EnvironmentList.vue` and `EnvironmentForm.vue`, built like `HeartbeatList.vue` and `HeartbeatForm.vue`. It is shown to users with `fleet.environment.read`; adding, editing and deleting need `fleet.environment.create`, `fleet.environment.update` and `fleet.environment.delete`. The routes are `GET` and `POST /fleet/environments`, and `PATCH` and `DELETE /fleet/environments/:id`.\n\nA row shows the name, the repository, the version or `Not read yet`, the latest release, when it was last read, and `Not watched` when `watching` is false. The form asks for the repository, out of the GitHub repositories with an installation among those `useFleetRepos` lists, the name, the address and the field. An edit does not offer the repository. The hint of the address says that it must hold no secret. When the repositories cannot be listed, the form shows the refusal and cannot be submitted. Deleting asks first.\n\nFiles to read:\n- `apps/web/components/fleet/operator/HeartbeatList.vue` — the model of the section\n- `apps/web/components/fleet/operator/HeartbeatForm.vue` — the model of the form\n- `apps/web/pages/admin/operator.vue` — where the section goes\n- `.nax/features/operator-release-watch/mocks/release-watch.html` — the mock\n- `apps/api/src/fleet/environments/dto/fleet-environment.dto.ts` — created by US-004\n\nFiles to create:\n- `apps/web/components/fleet/operator/EnvironmentList.vue` — the section\n- `apps/web/components/fleet/operator/EnvironmentForm.vue` — the form\n- `apps/web/composables/useFleetEnvironments.ts` — the calls\n- `apps/web/lib/fleet-environment-types.ts` — the types\n- `apps/web/tests/components/fleet-environment-list.spec.ts` — the tests of the section\n- `apps/web/tests/components/fleet-environment-form.spec.ts` — the tests of the form",
+      "acceptanceCriteria": [
+        "[unit] The Operator page shows the section to a user with `fleet.environment.read`, and not to one without it.",
+        "[unit] A row shows the name, the repository, the version and the latest release.",
+        "[unit] A row without a version shows `Not read yet`.",
+        "[unit] A row with `watching` false shows `Not watched`.",
+        "[unit] The form offers only GitHub repositories with an installation.",
+        "[unit] Submitting the form sends `repoId`, `name`, `url` and `versionField` to `POST /fleet/environments`.",
+        "[unit] An empty name or address shows an error and sends nothing.",
+        "[unit] An edit sends only the changed fields and does not offer the repository.",
+        "[unit] Deleting sends the request only after the confirmation.",
+        "[unit] Each of the controls for adding, editing and deleting is missing without its key.",
+        "[unit] A refusal of the API is shown and keeps what was typed.",
+        "[unit] An answer that waits for an approval shows a notice.",
+        "[unit] The form cannot be submitted when the repositories cannot be listed."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/operator/HeartbeatList.vue",
+        "apps/web/components/fleet/operator/HeartbeatForm.vue",
+        "apps/web/pages/admin/operator.vue",
+        ".nax/features/operator-release-watch/mocks/release-watch.html",
+        "apps/api/src/fleet/environments/dto/fleet-environment.dto.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/operator/EnvironmentList.vue",
+        "apps/web/components/fleet/operator/EnvironmentForm.vue",
+        "apps/web/composables/useFleetEnvironments.ts",
+        "apps/web/lib/fleet-environment-types.ts",
+        "apps/web/tests/components/fleet-environment-list.spec.ts",
+        "apps/web/tests/components/fleet-environment-form.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/helpers/mount-sfc.ts",
+          "reason": "its closed list of components gains `FleetOperatorEnvironmentList`."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-operator.spec.ts",
+          "reason": "it mounts the whole page with a closed list of components. The list gains the new section."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-operator-checks.spec.ts",
+          "reason": "it mounts the whole page with a closed list of components. The list gains the new section."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-operator-actions.spec.ts",
+          "reason": "it mounts the whole page with a closed list of components. The list gains the new section."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-operator-heartbeats.spec.ts",
+          "reason": "it mounts the whole page with a closed list of components. The list gains the new section."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "Show waiting work on the Operator page",
+      "description": "Workdir: `apps/web`\n\nDepends on US-008.\n\nAdd the words and the links in both languages.\n\nDesign rules:\n\n**The mock**\n\nThe mock is `.nax/features/operator-release-watch/mocks/release-watch.html`. Where the mock and this text differ, this text decides. Every new text is an i18n key in `i18n/locales/en.json` and `i18n/locales/zh.json`.\n\n**The findings in the web**\n\n- The web's own `ATTENTION_KINDS` and its subject types, in `lib/fleet-dashboard-types.ts`, gain the new values.\n- `attentionMessage` words `work_unreleased` with the number of commits, the tag and the age, and `release_undeployed` by its state: the version and the latest tag, or that koda could not read a version. An unknown state needs attention, like the other kinds.\n- `attentionLink` answers `release.url` for a `repo`, only when it begins with `https://`, and `/admin/operator` for an `environment` in the global scope, else null.\n- Both checks have a name and a sentence. All of it is in both languages.\n\nFiles to read:\n- `apps/web/lib/fleet-dashboard.ts` — words and links of an item\n- `apps/web/lib/fleet-dashboard-types.ts` — the types of an item\n- `.nax/features/operator-release-watch/mocks/release-watch.html` — the mock\n- `apps/api/src/fleet/dashboard/dashboard.types.ts` — the new fields of an item, changed by US-008",
+      "acceptanceCriteria": [
+        "[unit] `attentionMessage` words `work_unreleased` with the number of commits, the tag and the age.",
+        "[unit] `attentionMessage` words `release_undeployed` at `behind` with the version and the latest tag.",
+        "[unit] `attentionMessage` words `release_undeployed` at `unread` as a version that could not be read.",
+        "[unit] `attentionMessage` words an unknown state as an item that needs attention.",
+        "[unit] `attentionLink` answers the comparison's address for a `repo`.",
+        "[unit] `attentionLink` answers null for a `repo` whose address begins with `http://`.",
+        "[unit] `attentionLink` answers `/admin/operator` for an `environment` in the global scope, and null in a project.",
+        "[unit] The list of checks shows a name and a sentence for both checks."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 8 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/web/lib/fleet-dashboard.ts",
+        "apps/web/lib/fleet-dashboard-types.ts",
+        ".nax/features/operator-release-watch/mocks/release-watch.html",
+        "apps/api/src/fleet/dashboard/dashboard.types.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/i18n/fleet-locale-parity.spec.ts",
+          "reason": "its closed lists gain the words of the two kinds and their states."
+        },
+        {
+          "path": "apps/web/tests/components/fleet-operator-check-list.spec.ts",
+          "reason": "it goes through the known checks and their names. It gains the two kinds."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-013",
+      "title": "Word waiting work in the CLI",
+      "description": "Workdir: `apps/cli`\n\nDepends on US-008.\n\nRun `bun run generate:cli` at the repository root before the work, so that the types know the new fields.\n\nDesign rules:\n\n**The CLI**\n\n`koda fleet status` words `work_unreleased` with the number of commits and the tag of `release`, and `release_undeployed` by the `state` of `environment`: at `behind` the version and the latest tag, at `unread` that koda could not read a version.\n\nFiles to read:\n- `apps/cli/src/commands/fleet-status.ts` — the words",
+      "acceptanceCriteria": [
+        "[unit] `koda fleet status` shows an unreleased repository with the number of commits and the tag.",
+        "[unit] `koda fleet status` shows an environment that is behind with its version and the latest tag.",
+        "[unit] `koda fleet status` shows an unread environment as one whose version could not be read."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 3 criteria -> simple (1-4 simple, 5-9 medium, 10+ complex)"
+      },
+      "contextFiles": [
+        "apps/cli/src/commands/fleet-status.ts"
+      ],
+      "workdir": "apps/cli",
+      "workdirSource": "stated"
+    }
+  ],
+  "outOfScope": [
+    "Releasing, tagging, publishing or deploying anything.",
+    "GitLab repositories. The switch and an environment are refused for them.",
+    "Release tags of one package in a monorepo, such as `web@1.2.0`, and version numbers that are not three numbers.",
+    "Judging which commits matter. A commit that only changes documents counts like any other.",
+    "Repositories without a stable release tag. They are watched and never reported as unreleased.",
+    "A separate number of days per environment. The repository's number holds for both checks.",
+    "Environments whose address needs credentials or a request header, and addresses that answer anything but JSON.",
+    "Logging in to a cluster or a server, and reading a version from an image registry.",
+    "A new setting for allowed addresses. The entries of `WEBHOOK_ALLOWED_HOSTS` count for both uses.",
+    "An immediate notification for these findings. The page and the digest show them.",
+    "A web page or a CLI command for a single environment, and CLI commands that change the switch or an environment.",
+    "Processes and containers that a job left behind.",
+    "Editing `.nax/`, the guides and the changeset file. A person does that after the run, no story does.",
+    "US-001 only: hiding the version from people who are not signed in. The health routes are public and the owner accepted it.",
+    "US-006 only: more than one API process running the poller. Each pass stores the same facts again.",
+    "US-006 only: a commit whose committer date is older than its merge. It counts from its own date."
+  ]
+}

@@ -24,7 +24,7 @@ GitHub was asked the same day. `GET /repos/{owner}/{repo}/compare/{tag}...{branc
 
 `GET /health` and `GET /health/live` answer `version` beside `status` and `timestamp`: the `version` of the file `package.json` in the working directory of the process, read once when the module starts, or null when the file cannot be read or has no text there. In the image that file is the one of `apps/api`. A 503 stays as it is.
 
-### Versions (US-002)
+### Versions (US-002, US-006, US-007)
 
 `apps/api/src/fleet/release-watch/release-version.ts` holds pure functions:
 
@@ -44,11 +44,11 @@ compareWithTag(token: string, owner: string, name: string, tag: string, branch: 
 ```
 
 - `listTagNames` reads `/tags` with `per_page=100`, at most `TAG_PAGES_MAX`, 20, pages. A full last page is a `provider_error`, because the highest version could be missing.
-- `compareWithTag` sends the request of the background section. `oldestAt` is the committer date of the only entry of `commits`, null when `total_commits` is 0. `taggedAt` is the committer date of `base_commit`.
+- `compareWithTag` sends `GET /repos/{owner}/{name}/compare/{tag}...{branch}?per_page=1`, with the tag and the branch encoded, and answers `commits` from `total_commits`. `oldestAt` is the committer date of the only entry of `commits`, null when `total_commits` is 0. `taggedAt` is the committer date of `base_commit`.
 
 An answer of 403 rejects with `app_permissions_insufficient`, any other unexpected status or shape with `provider_error`, both as `RepoCheckException`. No message holds the token. The token comes from the existing `mintReadOnlyToken`.
 
-### The tables (US-003, US-004, US-006)
+### The tables (US-003, US-004, US-006, US-007, US-008)
 
 One migration, `20270305120000_release_watch`, in US-003. It adds to `FleetRepo`: `releaseWatch Boolean @default(false)`, `releaseWatchDays Int @default(7)` and `releaseWatchEnabledAt DateTime?`, and two tables:
 
@@ -77,7 +77,7 @@ An environment is a place where a repository's release runs, with an address tha
 | `PATCH /fleet/environments/:id` | `fleet.environment.update` | yes |
 | `DELETE /fleet/environments/:id` | `fleet.environment.delete` | yes |
 
-All four keys are global. The body of a create is `{ repoId, name, url, versionField? }`; a patch takes any of the last three. After trimming, `name` has 1 to 80 characters and `url` 1 to 500. `versionField` is one to five names of letters, digits, hyphens and underscores with dots between them, at most 100 characters, and `version` without one. The repository must be on GitHub with an App installation, else 422 as in the section before. A name that the repository already has, and the 101st environment of the installation, are a 409. An unknown environment or repository is a 404. The texts are under `fleet.environment` in both languages. A create takes a quota lock before it counts, as the heartbeats do.
+All four keys are global. The body of a create is `{ repoId, name, url, versionField? }`; a patch takes any of the last three. After trimming, `name` has 1 to 80 characters and `url` 1 to 500. `versionField` is one to five names of letters, digits, hyphens and underscores with dots between them, at most 100 characters, and `version` without one. The repository must be on GitHub with an App installation, else 422 with the reason `github app required`, as a `FleetEnvironmentException`. A name that the repository already has, and the 101st environment of the installation, are a 409. An unknown environment or repository is a 404. The texts are under `fleet.environment` in both languages. A create takes a quota lock before it counts, as the heartbeats do.
 
 The validation of the body, on a create and on a patch, refuses with a 400, before the approval gate, an address that does not parse as an `http` or `https` URL or that has a user name or a password. So no approval request ever stores one. Any other address is kept in the approval request and answered by the list, so it must hold no secret.
 
@@ -107,33 +107,33 @@ It never rejects. It sends one `GET` with the native `http` or `https` module, `
 
 The field is walked through own properties of objects only. The body and the address are never logged or stored: the log line has the environment's id and the error word.
 
-### Watching releases (US-006)
+### Watching releases (US-006, US-007)
 
-New `ReleaseWatchPoller` in `apps/api/src/fleet/release-watch/release-watch.poller.ts`, `@SystemWriter('system.release.watch')`, a timer of its own like `CiRunPoller`: every `releasePollSec`, not with `sweepEnabled` false, and never two passes at once. `IFleetConfig` gains `releasePollSec` from `FLEET_RELEASE_POLL_SEC`, 900 when absent, validated in `env.validation.ts` from 300 to 21600, so that a healthy environment is read several times in the 24 hours of the unread rule. Its writes are bookkeeping under the new reason `fleet.release-watch`.
+New `ReleaseWatchPoller` in `apps/api/src/fleet/release-watch/release-watch.poller.ts`, `@SystemWriter('system.release.watch')`, a timer of its own like `CiRunPoller`: every `releasePollSec`, not with `sweepEnabled` false, and never two passes at once. It works by rules only and calls no model. `IFleetConfig` gains `releasePollSec` from `FLEET_RELEASE_POLL_SEC`, 900 when absent, validated in `env.validation.ts` from 300 to 21600, so that a healthy environment is read several times in the 24 hours of the unread rule. Its writes are bookkeeping under the new reason `fleet.release-watch`.
 
 `poll(now)` reads the watched repositories, those with the switch on, on GitHub, with an installation and a project that is not deleted, by id in pages of 50, and handles them one after the other. At most 20 pages are read in one pass; the next pass goes on after the last repository read. For one repository:
 
 1. Mint a read-only token and read the tag names.
-2. With a latest stable tag, compare it with the repository's `defaultBranch`.
+2. With a latest stable tag, by `latestStableTag`, compare it with the repository's `defaultBranch`.
 3. In one transaction, lock the repository's row, and store the `FleetRepoRelease` with `checkedAt` now. Without a stable tag the row has a null tag and 0 commits. When the switch is off by then, or `releaseWatchEnabledAt` has another value than when it was read, nothing is written.
 
 The store is `IReleaseWatchRepository` behind `RELEASE_WATCH_REPOSITORY`, private to its modules as in `CiRunsCoreModule` and `CiRunsModule`: `ReleaseWatchCoreModule` has no forge client, `ReleaseWatchModule` has the clients and the poller. `FleetModule` imports `ReleaseWatchModule` (US-006); `ReleaseWatchModule` imports `OutboundGuardModule` and provides `EnvironmentVersionClient` (US-007).
 
 ### Watching environments (US-007)
 
-In the same pass, after step 3 of a repository, each of its environments is read with `EnvironmentVersionClient`, one after the other, also when GitHub could not be read.
+In the same pass, after the release of a repository was stored, each of its environments is read with `EnvironmentVersionClient`, one after the other, also when GitHub could not be read.
 
-- An error changes nothing in the row.
-- A version is stored with `readAt` now. `behindSince` becomes null when there is no stable tag or the version is not behind it. When it is behind, `behindSince` keeps its value, or becomes the earlier of `taggedAt` and now when it is null. So a second release does not start the days again.
+- An error changes nothing in the row. The poller logs the environment's id and the error word. The body and the address are never logged or stored by a read.
+- A version is stored with `readAt` now. `behindSince` becomes null when there is no stable tag or the version is not behind it, by `parseVersion` and `isBehind`. When it is behind, `behindSince` keeps its value, or becomes the earlier of `taggedAt` and now when it is null. So a second release does not start the days again.
 - The write is one transaction that locks the repository's row. Nothing is written when the switch is off, when `releaseWatchEnabledAt` has another value than when the pass read it, or when the environment is gone or has another `url` or `versionField`. The stored release and `behindSince` are read inside that transaction.
 
 The tag is the stored one, so a pass that could not read GitHub compares with the last known release. Without a stored `FleetRepoRelease` only `version` and `readAt` are stored.
 
 ### The checks (US-008)
 
-`ATTENTION_KINDS` gains `work_unreleased` and `release_undeployed` at its end, and with them the operator gains two checks. `SUBJECT_TYPES` gains `repo` and `environment`.
+`ATTENTION_KINDS` gains `work_unreleased` and `release_undeployed` at its end, and with them the operator gains two checks. The digest calls them `Unreleased work` and `Undeployed releases`. `SUBJECT_TYPES` gains `repo` and `environment`.
 
-New `ReleaseWatchReader`, `read(projectId: string | null, now: Date): Promise<{ unreleased: UnreleasedWork[]; undeployed: UndeployedRelease[]; partial: boolean }>`, in `ReleaseWatchCoreModule`, which `DashboardModule` imports. It reads watched repositories only, as `poll` defines them, and each list has at most `RELEASE_ITEMS_MAX`, 200, entries, the oldest first. With `days` the repository's `releaseWatchDays`:
+New `ReleaseWatchReader`, `read(projectId: string | null, now: Date): Promise<{ unreleased: UnreleasedWork[]; undeployed: UndeployedRelease[]; partial: boolean }>`, in `ReleaseWatchCoreModule`, which `DashboardModule` imports. It reads watched repositories only, as `poll` defines them: the switch is on, on GitHub, with an installation and a project that is not deleted. Each list has at most `RELEASE_ITEMS_MAX`, 200, entries, the oldest first. With `days` the repository's `releaseWatchDays`:
 
 - A repository is **unreleased** when its stored tag is not null, it has at least one unreleased commit, and `oldestUnreleasedAt` is at least `days` days ago.
 - An environment is **unread** when the latest of `readAt`, `watchedFrom` and the repository's `releaseWatchEnabledAt` is at least 24 hours ago.
@@ -164,15 +164,17 @@ A new section `Waiting on you` comes between `Needs you` and `What ran`, for use
 
 The days are whole days from the item's `since` to the end of the period. The `Operator` section leaves these two checks out of its counts and its list, so nothing is said twice. The checks are called `Unreleased work` and `Undeployed releases`. A digest in minimal text stays as it is.
 
+### The mock (US-010, US-011, US-012)
+
+The mock is `.nax/features/operator-release-watch/mocks/release-watch.html`. Where the mock and this text differ, this text decides. Every new text is an i18n key in `i18n/locales/en.json` and `i18n/locales/zh.json`.
+
 ### The switch in the web (US-010)
 
-The mock for this and the next two sections is `.nax/features/operator-release-watch/mocks/release-watch.html`. Where the mock and this text differ, this text decides.
-
-New `RepoReleaseWatch.vue`, built like `RepoCiRerun.vue`, on `/admin/fleet/repos` and on the project's page of repositories, at the same places and under the same conditions, with the key `fleet.repo.release.watch`. Label `Report unreleased work`. While the switch is on, a number field `Days to wait`, 1 to 90, and a button `Save` follow it. Switching sends `{ enabled }`; saving sends `{ enabled: true, days }`. A number outside the range shows an error and sends nothing. The hint says that koda reports commits that wait longer than this for a stable release, and environments that run an older one, and that it never releases or deploys.
+New `RepoReleaseWatch.vue`, built like `RepoCiRerun.vue`, on `/admin/fleet/repos` and on the project's page of repositories, at the same places and under the same conditions, with the key `fleet.repo.release.watch`. Label `Report unreleased work`. While the switch is on, a number field `Days to wait`, 1 to 90, and a button `Save` follow it. Switching sends `PATCH /fleet/repos/<id>/release-watch` with `{ enabled }`; saving sends it with `{ enabled: true, days }`. The repository answers `releaseWatch` and `releaseWatchDays`. A number outside the range shows an error and sends nothing. The hint says that koda reports commits that wait longer than this for a stable release, and environments that run an older one, and that it never releases or deploys.
 
 ### Environments in the web (US-011)
 
-New section `Environments` on the Operator page, after the heartbeats, in `EnvironmentList.vue` and `EnvironmentForm.vue`, built like `HeartbeatList.vue` and `HeartbeatForm.vue`. It is shown to users with `fleet.environment.read`; each control needs its own key.
+New section `Environments` on the Operator page, after the heartbeats, in `EnvironmentList.vue` and `EnvironmentForm.vue`, built like `HeartbeatList.vue` and `HeartbeatForm.vue`. It is shown to users with `fleet.environment.read`; adding, editing and deleting need `fleet.environment.create`, `fleet.environment.update` and `fleet.environment.delete`. The routes are `GET` and `POST /fleet/environments`, and `PATCH` and `DELETE /fleet/environments/:id`.
 
 A row shows the name, the repository, the version or `Not read yet`, the latest release, when it was last read, and `Not watched` when `watching` is false. The form asks for the repository, out of the GitHub repositories with an installation among those `useFleetRepos` lists, the name, the address and the field. An edit does not offer the repository. The hint of the address says that it must hold no secret. When the repositories cannot be listed, the form shows the refusal and cannot be submitted. Deleting asks first.
 
@@ -185,7 +187,7 @@ A row shows the name, the repository, the version or `Not read yet`, the latest 
 
 ### The CLI (US-013)
 
-`koda fleet status` words both kinds with the same facts.
+`koda fleet status` words `work_unreleased` with the number of commits and the tag of `release`, and `release_undeployed` by the `state` of `environment`: at `behind` the version and the latest tag, at `unread` that koda could not read a version.
 
 ### Failure Handling
 
@@ -373,13 +375,14 @@ Run `bun run generate:cli` at the repository root before the work, so that the t
 - `apps/api/src/fleet/ci-runs/ci-run.poller.ts` — the model: timer, guard, pages and the locked write
 - `apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts` — the watched repositories and the row lock
 - `apps/api/src/config/fleet.config.ts` — the settings; their validation is in `env.validation.ts` beside it
-- `apps/api/src/action-context/audit-coverage.reasons.ts` — the reasons
 - `apps/api/src/fleet/release-watch/github-releases.client.ts` — created by US-002
+- `apps/api/src/fleet/release-watch/release-version.ts` — created by US-002
 
 **US-007**
 - `apps/api/src/fleet/release-watch/release-watch.poller.ts` — created by US-006
 - `apps/api/src/fleet/release-watch/prisma-release-watch.repository.ts` — created by US-006
 - `apps/api/src/fleet/release-watch/environment-version.client.ts` — created by US-005
+- `apps/api/src/fleet/release-watch/release-version.ts` — created by US-002
 
 **US-008**
 - `apps/api/src/fleet/dashboard/attention-ci-timeouts.ts` — such an item; `attention-rules.ts` beside it joins the rules
@@ -391,6 +394,7 @@ Run `bun run generate:cli` at the repository root before the work, so that the t
 **US-009**
 - `apps/api/src/telegram/telegram-digest.builder.ts` — the sections
 - `apps/api/src/telegram/prisma-telegram-digest.repository.ts` — the reads of findings
+- `apps/api/src/fleet/dashboard/attention-releases.ts` — created by US-008, the evidence of a finding
 
 **US-010**
 - `apps/web/components/fleet/RepoCiRerun.vue` — the model
@@ -403,13 +407,14 @@ Run `bun run generate:cli` at the repository root before the work, so that the t
 - `apps/web/components/fleet/operator/HeartbeatList.vue` — the model of the section
 - `apps/web/components/fleet/operator/HeartbeatForm.vue` — the model of the form
 - `apps/web/pages/admin/operator.vue` — where the section goes
-- `apps/web/composables/useFleetRepos.ts` — the repositories for the form
 - `.nax/features/operator-release-watch/mocks/release-watch.html` — the mock
+- `apps/api/src/fleet/environments/dto/fleet-environment.dto.ts` — created by US-004
 
 **US-012**
 - `apps/web/lib/fleet-dashboard.ts` — words and links of an item
 - `apps/web/lib/fleet-dashboard-types.ts` — the types of an item
 - `.nax/features/operator-release-watch/mocks/release-watch.html` — the mock
+- `apps/api/src/fleet/dashboard/dashboard.types.ts` — the new fields of an item, changed by US-008
 
 **US-013**
 - `apps/cli/src/commands/fleet-status.ts` — the words
@@ -435,6 +440,7 @@ Run `bun run generate:cli` at the repository root before the work, so that the t
 - `apps/api/src/webhook/outbound/outbound-guard.module.ts` — the guard for other modules
 - `apps/api/src/fleet/environments/domain/fleet-environment.domain.ts` — the record and the token
 - `apps/api/src/fleet/environments/dto/fleet-environment.dto.ts` — bodies and answers
+- `apps/api/src/fleet/environments/fleet-environment.exception.ts` — the refusals
 - `apps/api/src/fleet/environments/prisma-fleet-environment.repository.ts` — the store
 - `apps/api/src/fleet/environments/fleet-environments.service.ts` — the rules
 - `apps/api/src/fleet/environments/fleet-environment-route.commands.ts` — the gated commands
