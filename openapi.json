@@ -36326,6 +36326,55 @@
           "resultPrUrl"
         ]
       },
+      "AttentionReleaseDto": {
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string",
+            "example": "v1.2.0"
+          },
+          "commits": {
+            "type": "number",
+            "description": "Commits the release does not carry"
+          },
+          "url": {
+            "type": "string",
+            "description": "The comparison of the tag with the repository's default branch"
+          }
+        },
+        "required": [
+          "tag",
+          "commits",
+          "url"
+        ]
+      },
+      "AttentionEnvironmentDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "enum": [
+              "behind",
+              "unread"
+            ],
+            "type": "string",
+            "description": "unread once its version was not read for 24 hours, else behind"
+          },
+          "version": {
+            "type": "string",
+            "nullable": true
+          },
+          "tag": {
+            "type": "string",
+            "nullable": true,
+            "description": "The release koda last stored for the repository"
+          }
+        },
+        "required": [
+          "state",
+          "version",
+          "tag"
+        ]
+      },
       "AttentionItemDto": {
         "type": "object",
         "properties": {
@@ -36343,7 +36392,9 @@
               "ci_sync_failed",
               "heartbeat_late",
               "job_long",
-              "ci_timed_out"
+              "ci_timed_out",
+              "work_unreleased",
+              "release_undeployed"
             ],
             "type": "string"
           },
@@ -36362,7 +36413,9 @@
               "secret",
               "ci_target",
               "heartbeat",
-              "ci_run"
+              "ci_run",
+              "repo",
+              "environment"
             ],
             "type": "string"
           },
@@ -36510,6 +36563,22 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/AttentionCiRunDto"
+              }
+            ]
+          },
+          "release": {
+            "description": "work_unreleased: the release the work waits for",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttentionReleaseDto"
+              }
+            ]
+          },
+          "environment": {
+            "description": "release_undeployed: the environment, without its address",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttentionEnvironmentDto"
               }
             ]
           }
@@ -43326,7 +43395,9 @@
               "ci_sync_failed",
               "heartbeat_late",
               "job_long",
-              "ci_timed_out"
+              "ci_timed_out",
+              "work_unreleased",
+              "release_undeployed"
             ],
             "type": "string",
             "description": "The check, which is the attention kind it watches"
@@ -43452,7 +43523,9 @@
               "ci_sync_failed",
               "heartbeat_late",
               "job_long",
-              "ci_timed_out"
+              "ci_timed_out",
+              "work_unreleased",
+              "release_undeployed"
             ],
             "type": "string"
           },

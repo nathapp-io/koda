@@ -38,6 +38,10 @@ describe('ReleaseWatchPoller', () => {
       })),
       readRelease: vi.fn(async () => null),
       storeEnvironmentVersion: vi.fn(async () => undefined),
+      // US-008: the dashboard's reads, which a pass never calls.
+      listUnreleased: vi.fn(async () => []),
+      listUndeployed: vi.fn(async () => []),
+      staleWatchedRepoExists: vi.fn(async () => false),
     };
     github = { mintReadOnlyToken: vi.fn(async () => ({ token: 'secret' })) };
     releases = { listTagNames: vi.fn(async () => []) };

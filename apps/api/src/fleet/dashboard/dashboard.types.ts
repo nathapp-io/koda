@@ -7,6 +7,7 @@ import type { ChatThreadKind, ThreadAction, ThreadBackend, ThreadMode } from '..
 import type { FleetJobPrRulings, FleetJobStory } from '../jobs/domain/fleet-job.domain';
 import type { MisfitReason } from '../jobs/placement-rules';
 import type { UnplaceableVerdict } from '../jobs/unplaceable-verdict';
+import type { UndeployedState } from '../release-watch/release-watch.domain';
 
 /** US-002 (#425): the verdicts live with the judgement that names them; the dashboard types re-export them. */
 export { UNPLACEABLE_VERDICTS } from '../jobs/unplaceable-verdict';
@@ -157,10 +158,10 @@ export type IgnoredCancelSummary = ReadonlyMap<string, { count: number; oldest: 
 
 export const ATTENTION_KINDS = [
   'job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed',
-  'heartbeat_late', 'job_long', 'ci_timed_out',
+  'heartbeat_late', 'job_long', 'ci_timed_out', 'work_unreleased', 'release_undeployed',
 ] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
-export const SUBJECT_TYPES = ['job', 'runner', 'secret_store', 'secret', 'ci_target', 'heartbeat', 'ci_run'] as const;
+export const SUBJECT_TYPES = ['job', 'runner', 'secret_store', 'secret', 'ci_target', 'heartbeat', 'ci_run', 'repo', 'environment'] as const;
 export type SubjectType = (typeof SUBJECT_TYPES)[number];
 export const SECRET_STORE_STATES = ['locked', 'unreachable'] as const;
 export type SecretStoreState = (typeof SECRET_STORE_STATES)[number];
@@ -216,6 +217,22 @@ export interface CiRunAttention {
   state: CiRunAttentionState;
 }
 
+/** US-008: the release a `work_unreleased` item waits for, and where it stands against the branch. */
+export interface ReleaseAttention {
+  tag: string;
+  /** Commits the release does not carry. */
+  commits: number;
+  /** The comparison of the tag with the repository's default branch. */
+  url: string;
+}
+
+/** US-008: the environment of a `release_undeployed` item. Its address is in no item. */
+export interface EnvironmentAttention {
+  state: UndeployedState;
+  version: string | null;
+  tag: string | null;
+}
+
 /** Spec §2: one flat shape; the per-kind fields are optional. No prose (repo i18n rule). */
 export interface AttentionItem {
   key: string;
@@ -248,6 +265,10 @@ export interface AttentionItem {
   lastPingAt?: string | null;
   /** US-006: ci_timed_out — the run that ran out of time and what has happened to it since. */
   ciRun?: CiRunAttention;
+  /** US-008: work_unreleased — the release the work waits for. */
+  release?: ReleaseAttention;
+  /** US-008: release_undeployed — the environment, without its address. */
+  environment?: EnvironmentAttention;
 }
 
 /** Whole seconds from `at` to `now`, never negative. */

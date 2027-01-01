@@ -314,6 +314,24 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     ]);
   });
 
+  it('US-008: the Operator section names the two checks of the release watch Unreleased work and Undeployed releases', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.findingCounts.mockResolvedValue({ open: 2, errors: 0, opened: 2, closed: 0 });
+    repo.openFindings.mockResolvedValue([
+      { checkId: 'work_unreleased', severity: 'warning', subjectName: 'acme/web' },
+      { checkId: 'release_undeployed', severity: 'warning', subjectName: 'production of acme/web' },
+    ]);
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator').split('\n')).toEqual([
+      'Operator',
+      '- Open findings: 2. Opened: 2, closed: 0',
+      '- Unreleased work: acme/web',
+      '- Undeployed releases: production of acme/web',
+    ]);
+  });
+
   it('US-009: the Operator section is left out when open, opened and closed are all zero', async () => {
     const { builder } = setup({ globalKeys: ['fleet.operator.read'] });
 

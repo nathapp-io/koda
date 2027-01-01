@@ -135,6 +135,8 @@ const CHECK_NAMES: Record<AttentionKind, string> = {
   heartbeat_late: 'Heartbeats',
   job_long: 'Long jobs',
   ci_timed_out: 'CI time limits',
+  work_unreleased: 'Unreleased work',
+  release_undeployed: 'Undeployed releases',
 };
 
 const NOTHING_TO_REPORT = 'Nothing to report.';

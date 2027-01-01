@@ -5,6 +5,7 @@ import { heartbeatItems } from './attention-heartbeats';
 import { ciSyncFailureItems } from './attention-ci-targets';
 import { ciTimeoutItems } from './attention-ci-timeouts';
 import { jobApprovalItems, jobLongItems, jobSilentItems } from './attention-jobs';
+import { ReleaseWatchInput, releaseUndeployedItems, workUnreleasedItems } from './attention-releases';
 import { runnerUnhealthyItems } from './attention-runners';
 import { SecretStoreAttentionInput, secretStoreItems } from './attention-secret-stores';
 import { DryRunInput, jobUnplaceableItems } from './attention-unplaceable';
@@ -34,6 +35,8 @@ export interface AttentionInput {
   ciTimeouts: readonly CiTimeout[];
   /** US-002: cancels that a runner has not answered, counted per runner id. */
   ignoredCancels: IgnoredCancelSummary;
+  /** US-008: the waiting work of the watched repositories, already narrowed to the scope of this check. */
+  releaseWatch: ReleaseWatchInput;
 }
 
 const RANK: Record<Severity, number> = { error: 0, warning: 1 };
@@ -81,5 +84,7 @@ export function buildAttention(input: AttentionInput, now: Date, t: AttentionThr
     ...(projectId === null ? heartbeatItems(input.heartbeats, now) : []),
     ...ciSyncFailureItems(input.ciFailures, input.scope, now),
     ...ciTimeoutItems(input.ciTimeouts),
+    ...workUnreleasedItems(input.releaseWatch.unreleased),
+    ...releaseUndeployedItems(input.releaseWatch.undeployed),
   ]);
 }

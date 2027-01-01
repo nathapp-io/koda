@@ -91,6 +91,7 @@ const attentionInput = (scope: AttentionInput['scope'], ciTimeouts: CiTimeout[])
   heartbeats: [],
   ciTimeouts,
   ignoredCancels: new Map(),
+  releaseWatch: { unreleased: [], undeployed: [] },
 });
 
 describe('buildAttention (US-006)', () => {
@@ -104,12 +105,12 @@ describe('buildAttention (US-006)', () => {
     expect(project.map((one) => one.key)).toEqual(['ci_timed_out:c1']);
   });
 
-  it('the ninth check: OPERATOR_CHECK_IDS ends with ci_timed_out', () => {
+  it('the ninth check: OPERATOR_CHECK_IDS ends with ci_timed_out, then the two of the release watch (US-008)', () => {
     expect(OPERATOR_CHECK_IDS).toBe(ATTENTION_KINDS);
     expect(OPERATOR_CHECK_IDS).toEqual([
       'job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable',
-      'ci_sync_failed', 'heartbeat_late', 'job_long', 'ci_timed_out',
+      'ci_sync_failed', 'heartbeat_late', 'job_long', 'ci_timed_out', 'work_unreleased', 'release_undeployed',
     ]);
-    expect(OPERATOR_CHECK_IDS).toHaveLength(9);
+    expect(OPERATOR_CHECK_IDS).toHaveLength(11);
   });
 });

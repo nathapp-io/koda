@@ -9,6 +9,9 @@ import type {
   RepoReleaseRecord,
   StoredEnvironment,
   StoredRelease,
+  UndeployedRelease,
+  UndeployedState,
+  UnreleasedWork,
   WatchedEnvironment,
   WatchedReleaseRepo,
 } from './release-watch.domain';
@@ -24,6 +27,32 @@ interface EnvironmentRow {
   url: string;
   versionField: string;
   behindSince: Date | null;
+}
+
+/** US-008: one repository waiting for a release, as the raw read answers it. */
+interface UnreleasedRow {
+  repoId: string;
+  owner: string;
+  name: string;
+  defaultBranch: string;
+  projectSlug: string;
+  tag: string;
+  commits: number;
+  oldestUnreleasedAt: Date;
+}
+
+/** US-008: one environment waiting to be read or to catch up, as the raw read answers it. */
+interface UndeployedRow {
+  environmentId: string;
+  environmentName: string;
+  repoId: string;
+  owner: string;
+  name: string;
+  projectSlug: string;
+  state: UndeployedState;
+  version: string | null;
+  tag: string | null;
+  since: Date;
 }
 
 function watched(row: WatchedRow): WatchedReleaseRepo | null {
@@ -122,5 +151,89 @@ export class PrismaReleaseWatchRepository implements IReleaseWatchRepository {
 
   async storeEnvironmentVersion(id: string, version: EnvironmentVersion): Promise<void> {
     await this.prisma.client.fleetEnvironment.update({ where: { id }, data: version });
+  }
+
+  async listUnreleased(projectId: string | null, now: Date, limit: number): Promise<UnreleasedWork[]> {
+    const inProject = projectId === null ? Prisma.empty : Prisma.sql`AND repo."projectId" = ${projectId}`;
+    // A watched repository is the one `listWatchedRepos` names: the switch is on, on GitHub, with an
+    // installation and a project that is not deleted. The days are the repository's own.
+    return this.prisma.client.$queryRaw<UnreleasedRow[]>(Prisma.sql`
+      SELECT repo."id" AS "repoId", repo."owner", repo."name", repo."defaultBranch",
+             project."slug" AS "projectSlug", release."tag",
+             release."unreleasedCommits" AS "commits", release."oldestUnreleasedAt"
+      FROM "FleetRepoRelease" release
+      JOIN "FleetRepo" repo ON repo."id" = release."repoId"
+      JOIN "Project" project ON project."id" = repo."projectId"
+      WHERE repo."releaseWatch" = true
+        AND repo."provider" = 'github'
+        AND repo."githubInstallationId" IS NOT NULL
+        AND project."deletedAt" IS NULL
+        AND release."tag" IS NOT NULL
+        AND release."unreleasedCommits" > 0
+        AND release."oldestUnreleasedAt" IS NOT NULL
+        AND release."oldestUnreleasedAt" <= ${now}::timestamptz - (repo."releaseWatchDays" * INTERVAL '1 day')
+        ${inProject}
+      ORDER BY release."oldestUnreleasedAt" ASC, repo."id" ASC
+      LIMIT ${limit}
+    `);
+  }
+
+  async listUndeployed(projectId: string | null, now: Date, limit: number): Promise<UndeployedRelease[]> {
+    const inProject = projectId === null ? Prisma.empty : Prisma.sql`AND repo."projectId" = ${projectId}`;
+    // An environment is unread when the latest of its read, its addition and the switch's moment is 24
+    // hours ago (`GREATEST` ignores the nulls); being behind is read from the release koda stored.
+    return this.prisma.client.$queryRaw<UndeployedRow[]>(Prisma.sql`
+      SELECT waiting."environmentId", waiting."environmentName", waiting."repoId", waiting."owner",
+             waiting."name", waiting."projectSlug", waiting."version", waiting."tag",
+             CASE WHEN waiting."quietSince" <= ${now}::timestamptz - INTERVAL '24 hours'
+                  THEN 'unread' ELSE 'behind' END AS "state",
+             CASE WHEN waiting."quietSince" <= ${now}::timestamptz - INTERVAL '24 hours'
+                  THEN waiting."quietSince" ELSE waiting."behindSince" END AS "since"
+      FROM (
+        SELECT env."id" AS "environmentId", env."name" AS "environmentName", repo."id" AS "repoId",
+               repo."owner", repo."name", project."slug" AS "projectSlug", env."version", release."tag",
+               env."behindSince", repo."releaseWatchDays" AS "days",
+               GREATEST(env."watchedFrom", env."readAt", repo."releaseWatchEnabledAt") AS "quietSince"
+        FROM "FleetEnvironment" env
+        JOIN "FleetRepo" repo ON repo."id" = env."repoId"
+        JOIN "Project" project ON project."id" = repo."projectId"
+        LEFT JOIN "FleetRepoRelease" release ON release."repoId" = repo."id"
+        WHERE repo."releaseWatch" = true
+          AND repo."provider" = 'github'
+          AND repo."githubInstallationId" IS NOT NULL
+          AND project."deletedAt" IS NULL
+          ${inProject}
+      ) waiting
+      WHERE waiting."quietSince" <= ${now}::timestamptz - INTERVAL '24 hours'
+         OR (waiting."behindSince" IS NOT NULL
+             AND waiting."behindSince" <= ${now}::timestamptz - (waiting."days" * INTERVAL '1 day')
+             AND waiting."tag" IS NOT NULL)
+      ORDER BY CASE WHEN waiting."quietSince" <= ${now}::timestamptz - INTERVAL '24 hours'
+                    THEN waiting."quietSince" ELSE waiting."behindSince" END ASC,
+               waiting."environmentId" ASC
+      LIMIT ${limit}
+    `);
+  }
+
+  async staleWatchedRepoExists(projectId: string | null, staleBefore: Date): Promise<boolean> {
+    // One bounded read with the project predicate in the query: a project dashboard never loads the
+    // whole fleet's watched repositories to find out whether it is behind.
+    const rows = await this.prisma.client.fleetRepo.findMany({
+      where: {
+        releaseWatch: true,
+        provider: 'github',
+        githubInstallationId: { not: null },
+        project: { deletedAt: null, ...(projectId === null ? {} : { id: projectId }) },
+        // Without a stored row the watch is late from the moment its switch was turned on; a repository
+        // with neither a row nor a moment has never been watched and is not late.
+        OR: [
+          { release: { is: null }, releaseWatchEnabledAt: { lt: staleBefore } },
+          { release: { is: { checkedAt: { lt: staleBefore } } } },
+        ],
+      },
+      select: { id: true },
+      take: 1,
+    });
+    return rows.length > 0;
   }
 }

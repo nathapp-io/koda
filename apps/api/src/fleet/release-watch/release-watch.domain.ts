@@ -56,6 +56,41 @@ export interface ReleaseRepoPage {
   take: number;
 }
 
+/** US-008: why an environment of a watched repository is reported. */
+export const UNDEPLOYED_STATES = ['behind', 'unread'] as const;
+export type UndeployedState = (typeof UNDEPLOYED_STATES)[number];
+
+/** US-008: one watched repository whose work has waited `releaseWatchDays` for a stable release. */
+export interface UnreleasedWork {
+  repoId: string;
+  owner: string;
+  name: string;
+  defaultBranch: string;
+  projectSlug: string;
+  /** The stable tag of the repository; never null here. */
+  tag: string;
+  /** Commits the release does not carry; never zero here. */
+  commits: number;
+  /** The oldest commit the release does not carry: the `since` of the item. */
+  oldestUnreleasedAt: Date;
+}
+
+/** US-008: one environment of a watched repository that is behind or whose version was not read. */
+export interface UndeployedRelease {
+  environmentId: string;
+  environmentName: string;
+  repoId: string;
+  owner: string;
+  name: string;
+  projectSlug: string;
+  state: UndeployedState;
+  version: string | null;
+  /** The release koda last stored for the repository; null when it stored none. */
+  tag: string | null;
+  /** `behindSince` while behind, the time the unread rule counts from while unread. */
+  since: Date;
+}
+
 /**
  * Since when an environment is behind the release koda last stored.
  *
@@ -98,4 +133,13 @@ export interface IReleaseWatchRepository {
   readRelease(repoId: string): Promise<StoredRelease | null>;
   /** The version one read answered, with the date it is behind since. The row must exist. */
   storeEnvironmentVersion(id: string, version: EnvironmentVersion): Promise<void>;
+  /**
+   * US-008: the watched repositories whose unreleased work waited their `releaseWatchDays`, oldest
+   * first, at most `limit`. `projectId: null` is the whole fleet.
+   */
+  listUnreleased(projectId: string | null, now: Date, limit: number): Promise<UnreleasedWork[]>;
+  /** US-008: the environments of watched repositories that are behind or unread, oldest first, at most `limit`. */
+  listUndeployed(projectId: string | null, now: Date, limit: number): Promise<UndeployedRelease[]>;
+  /** US-008: whether a watched repository went `staleBefore` without a check of its release. */
+  staleWatchedRepoExists(projectId: string | null, staleBefore: Date): Promise<boolean>;
 }

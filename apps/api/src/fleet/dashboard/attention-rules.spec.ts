@@ -31,6 +31,7 @@ const input = (scope: AttentionInput['scope']): AttentionInput => ({
   heartbeats: [],
   ciTimeouts: [],
   ignoredCancels: new Map(),
+  releaseWatch: { unreleased: [], undeployed: [] },
 });
 
 describe('buildAttention (S2b (c) §2)', () => {
