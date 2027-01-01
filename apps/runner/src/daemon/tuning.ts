@@ -75,6 +75,12 @@ export interface Tuning {
    */
   readonly runnerLogMaxBytes: number;
   readonly runnerLogCheckMs: number;
+  /**
+   * operator-leftovers US-005: how often the daemon looks again for what finished jobs left running (it also looks
+   * once at its start). A minute is short enough for a finding to reach koda with the next syncs, and long enough
+   * that one listing costs nothing.
+   */
+  readonly leftoverLookMs: number;
 }
 
 /** D42: the design's constants in one place; only `startDaemon` options (tests) override them, runner.json cannot. */
@@ -121,4 +127,5 @@ export const TUNING: Tuning = Object.freeze({
   threadRunningAckWaitMs: 30_000,
   runnerLogMaxBytes: RUNNER_LOG_MAX_BYTES,
   runnerLogCheckMs: 300_000,
+  leftoverLookMs: 60_000,
 });

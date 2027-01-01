@@ -20,6 +20,7 @@ describe('TUNING (D42, slice 3 design)', () => {
       threadWorktreeIdleTtlMs: 1_209_600_000,
       threadRunningAckPollMs: 250, threadRunningAckWaitMs: 30_000,
       runnerLogMaxBytes: 10_485_760, runnerLogCheckMs: 300_000,
+      leftoverLookMs: 60_000,
     });
     // US-008 AC-6: the 14-day thread-worktree idle TTL lives beside the other tuning constants.
     expect(TUNING.threadWorktreeIdleTtlMs).toBe(1_209_600_000);

@@ -26,6 +26,7 @@ import { HostExecutor, type HostExecutorDeps } from '../executor/host-executor';
 import { assertMinGitVersion, createGit, type Git } from '../executor/git';
 import { inheritedJobIds, withoutJobMarkers } from '../executor/job-marker';
 import type { JobExecutor } from '../executor/job-executor';
+import { listMarkedProcesses } from '../executor/job-processes';
 import { sweepOrphanProfiles, readProfileMaskedNames } from '../executor/job-profile';
 import { runnerPrivatePaths } from '../executor/private-paths';
 import { phaseTrashDir, sweepPhaseClones } from '../executor/phase-job/phase-clone';
@@ -63,6 +64,7 @@ import { CapacityTracker, freeSlots } from './capacity';
 import { threadSyncDeps, wireThreadIdleWake } from './thread-sync-hooks';
 import { DAEMON_VERSION } from '../version';
 import { HousekeepingReport } from './housekeeping-report';
+import { LeftoverWatch } from './leftover-watch';
 import { TUNING, type Tuning } from './tuning';
 
 export interface DaemonOptions {
@@ -348,6 +350,18 @@ async function startOwnedDaemon(
 
   const journal = Journal.open(home.journalPath, now);
   opened.push(() => { journal.close(); });   // pushed first: the journal retires last
+  /**
+   * operator-leftovers US-005: the watch that finds what this runner's finished jobs left running. It is built with
+   * the journal, so its first look runs while the rest of the start is prepared and the report rides the first sync
+   * that can carry it; `leftoverLookMs` repeats it with the other timers. Its `next()`/`settle()` are the sync loop's
+   * `leftovers` dependency: one look's report is carried by one request and settled by that request's answer.
+   */
+  const leftoverWatch = new LeftoverWatch({
+    list: () => listMarkedProcesses(config.workspaceRoot), journal, inheritedJobIds: runner.inheritedJobs, log,
+  });
+  // Retired before the journal closes, so a look in flight ends at its listing and reads nothing that is closed.
+  opened.push(() => leftoverWatch.close());
+  void leftoverWatch.look();
   const approvals = new ApprovalRelay({ journal, log, now });
   opened.push(() => { approvals.stopAll(); });
   const bootId = options.bootId ?? newBootId();
@@ -672,6 +686,7 @@ async function startOwnedDaemon(
       for (const worktree of list) doneWorktrees.set(doneWorktreeKey(worktree), worktree);
     },
     housekeeping: housekeepingReport,
+    leftovers: leftoverWatch,
     onReprobe: () => { void reprobe(); },
     onRestart: restart,
     onTokens: (requested, granted, errors) => {
@@ -726,6 +741,8 @@ async function startOwnedDaemon(
     setInterval(() => { runHousekeeping(pruneJobDirs); runHousekeeping(pruneThreadAssets); }, tuning.pruneIntervalMs),
     setInterval(() => { void reprobe(); }, tuning.capabilityProbeMs),
     setInterval(() => { runHousekeeping(rotateLog); }, tuning.runnerLogCheckMs),
+    // operator-leftovers US-005: the watch coalesces overlapping looks itself, so no bookkeeping is needed here.
+    setInterval(() => { void leftoverWatch.look(); }, tuning.leftoverLookMs),
   ];
   for (const timer of timers) timer.unref();
   const stopTimers = (): void => { for (const timer of timers) clearInterval(timer); };
@@ -765,6 +782,8 @@ async function startOwnedDaemon(
         clearTimeout(notice);
       }
       restoreProcessRecording();   // #518: every session has closed; a later spawn is no thread backend's
+      // operator-leftovers US-005: no look is left running over a journal that is about to close.
+      await leftoverWatch.close();
       journal.close();
       // US-001: the home is held through the last journal writer, and only then released. A stop repeated on this
       // retired handle is a no-op above, so it can never release a successor's ownership.
@@ -789,6 +808,7 @@ async function startOwnedDaemon(
     approvals.stopAll();   // a killed daemon's listeners die with it; READOPT re-binds on the next boot
     void broker.closeAll();   // D90: a killed daemon's listeners die with it; the files stay (the next daemon replaces them)
     restoreProcessRecording();   // #518: the ledger rows stay for the next daemon to reap; only this process stops recording
+    void leftoverWatch.close();   // US-005: not waited for, so a killed daemon's look ends at its listing at once
     journal.close();
     // A real process death stops its housekeeping. The in-process stand-in keeps the
     // lock for any filesystem operation already submitted, even though its journal has closed.
