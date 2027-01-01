@@ -1,4 +1,4 @@
-import { ciTargetAddedDrafts, operatorCiRerunDraft } from './fleet-notification-drafts';
+import { ciTargetAddedDrafts, operatorCiRerunDraft, operatorJobActionDraft } from './fleet-notification-drafts';
 import { budgetDrafts, flowStoppedDraft, healthDrafts, jobOutcomeDraft } from './fleet-notification-drafts';
 import type { FleetOperatorActionPayload } from './fleet-notification-events';
 
@@ -23,6 +23,20 @@ describe('ciTargetAddedDrafts', () => {
   const payload = { targetId: 't1', revision: 2, secretName: 'DEPLOY_VALUE', scope: 'REPO' as const, kind: 'GITLAB_PROJECT' as const, repo: 'group/lab', environment: '*', projectId: 'p1', actorType: 'USER' as const, actorId: 'a1' };
   it('links project secrets to project settings', () => expect(ciTargetAddedDrafts(['a1'], payload, 'web')[0].link).toBe('/web/settings?tab=secrets'));
   it('links global secrets to admin settings', () => expect(ciTargetAddedDrafts(['a1'], { ...payload, scope: 'GLOBAL' }, null)[0].link).toBe('/admin/fleet/secrets'));
+});
+
+describe('operatorJobActionDraft leftovers', () => {
+  it('AC-1: drafts the failure notice with runner, feature and job link', () => {
+    const payload: FleetOperatorActionPayload = {
+      actionId: 'act-left', kind: 'stop_leftovers', outcome: 'not_cleaned', subjectId: 'job-1', subjectName: 'feature-x',
+      projectId: 'project-1', repo: 'acme/app', requestedById: null, requestedByType: null, runner: 'runner-blue',
+    };
+    expect(operatorJobActionDraft(payload, 'demo', 'admin-1')).toEqual(expect.objectContaining({
+      userId: 'admin-1', projectId: 'project-1', category: 'FLEET_HEALTH', kind: 'operator_leftovers_not_cleaned',
+      title: 'Operator could not stop leftover processes on runner-blue', link: '/demo/fleet/jobs/job-1',
+      params: { runner: 'runner-blue', feature: 'feature-x' }, sourceType: 'operator_action', sourceId: 'act-left',
+    }));
+  });
 });
 
 describe('operatorCiRerunDraft', () => {

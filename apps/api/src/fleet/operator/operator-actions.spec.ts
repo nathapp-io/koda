@@ -779,7 +779,7 @@ describe('OperatorActions', () => {
       type: FLEET_OPERATOR_ACTION,
       payload: {
         actionId: 'act-1', kind: 'stop_job', outcome: 'stopped', subjectId: 'job-1', subjectName: 'feature-job-1',
-        projectId: 'p1', repo: 'acme/app', requestedById: 'user-1', requestedByType: 'USER',
+        projectId: 'p1', repo: 'acme/app', requestedById: 'user-1', requestedByType: 'USER', runner: null,
       },
       metadata: { projectId: 'p1', eventId: 'act-1' },
     });
@@ -800,7 +800,7 @@ describe('OperatorActions', () => {
         type: FLEET_OPERATOR_ACTION,
         payload: {
           actionId: 'act-1', kind: 'stop_job', outcome: 'not_stopped', subjectId: 'job-1', subjectName: 'feature-job-1',
-          projectId: 'p1', repo: 'acme/app', requestedById: 'user-1', requestedByType: 'USER',
+          projectId: 'p1', repo: 'acme/app', requestedById: 'user-1', requestedByType: 'USER', runner: null,
         },
         metadata: { projectId: 'p1', eventId: 'act-1' },
       },
@@ -808,7 +808,7 @@ describe('OperatorActions', () => {
         type: FLEET_OPERATOR_ACTION,
         payload: {
           actionId: 'act-2', kind: 'restart_runner', outcome: 'not_restarted', subjectId: 'runner-1', subjectName: 'box-1',
-          projectId: null, repo: null, requestedById: null, requestedByType: null,
+          projectId: null, repo: null, requestedById: null, requestedByType: null, runner: null,
         },
         metadata: { projectId: null, eventId: 'act-2' },
       },

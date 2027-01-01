@@ -49,7 +49,9 @@ export class OperatorActionSubscriber implements OnModuleInit {
     // A job's stop links to the job's page, so a deleted project has nobody to send to.
     const slug = p.projectId === null ? null : await this.reader.projectSlug(p.projectId);
     if (slug === null) return;
-    const userIds = await this.recipientsOf(p);
+    const userIds = p.kind === 'stop_leftovers'
+      ? await this.eligibility.findGlobalAdminIds()
+      : await this.recipientsOf(p);
     await this.writer.deliver(userIds.map((userId) => operatorJobActionDraft(p, slug, userId)));
   };
 

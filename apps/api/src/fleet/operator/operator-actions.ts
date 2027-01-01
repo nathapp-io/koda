@@ -546,6 +546,7 @@ export class OperatorActions {
       if (outcome === 'ended' || outcome === 'not_cleaned') {
         await this.runners.clearLeftoverStop(evidence.runnerId, action.subjectId);
       }
+      await this.recordOperatorEvent(action, outcome);
       await this.audit.record({
         key: AUDIT_KEY, resourceType: AUDIT_RESOURCE_TYPE, resourceId: action.subjectId, projectId: action.projectId,
         summary: `leftover stop: ${outcome}`,
@@ -736,7 +737,17 @@ function operatorActionPayload(
   if (action.kind === RESTART_RUNNER) {
     return {
       actionId: action.id, kind: action.kind, outcome, subjectId: action.subjectId, subjectName: action.subjectName,
-      projectId: null, repo: null, requestedById: null, requestedByType: null,
+      projectId: null, repo: null, requestedById: null, requestedByType: null, runner: null,
+    };
+  }
+  if (action.kind === STOP_LEFTOVERS) {
+    const evidence = action.evidence as Partial<StopLeftoversEvidence>;
+    if (typeof evidence.repo !== 'string' || typeof evidence.runnerName !== 'string') {
+      throw new Error(`action ${action.id} holds no leftover stop evidence`);
+    }
+    return {
+      actionId: action.id, kind: action.kind, outcome, subjectId: action.subjectId, subjectName: action.subjectName,
+      projectId: action.projectId, repo: evidence.repo, requestedById: null, requestedByType: null, runner: evidence.runnerName,
     };
   }
   if (action.kind === RERUN_CI) {
@@ -744,7 +755,7 @@ function operatorActionPayload(
     if (typeof evidence.repo !== 'string') throw new Error(`action ${action.id} holds no rerun CI evidence`);
     return {
       actionId: action.id, kind: action.kind, outcome, subjectId: action.subjectId, subjectName: action.subjectName,
-      projectId: action.projectId, repo: evidence.repo, requestedById: null, requestedByType: null,
+      projectId: action.projectId, repo: evidence.repo, requestedById: null, requestedByType: null, runner: null,
     };
   }
   const evidence = action.evidence as Partial<StopJobEvidence>;
@@ -754,6 +765,6 @@ function operatorActionPayload(
   return {
     actionId: action.id, kind: action.kind, outcome, subjectId: action.subjectId, subjectName: action.subjectName,
     projectId: action.projectId, repo: evidence.repo,
-    requestedById: evidence.requestedById, requestedByType: evidence.requestedByType === 'AGENT' ? 'AGENT' : 'USER',
+    requestedById: evidence.requestedById, requestedByType: evidence.requestedByType === 'AGENT' ? 'AGENT' : 'USER', runner: null,
   };
 }

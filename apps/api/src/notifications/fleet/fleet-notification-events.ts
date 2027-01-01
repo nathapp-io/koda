@@ -232,7 +232,7 @@ export function parseCiTargetAddedPayload(raw: unknown): FleetCiTargetAddedPaylo
  * US-010: the outcomes of an operator action that a person hears about. `ended` and `restarted` tell
  * nobody, so they are none of the event's business.
  */
-export const OPERATOR_ACTION_EVENT_OUTCOMES = ['stopped', 'not_stopped', 'not_restarted', 'failed_again', 'not_rerun'] as const;
+export const OPERATOR_ACTION_EVENT_OUTCOMES = ['stopped', 'not_stopped', 'not_restarted', 'failed_again', 'not_rerun', 'not_cleaned'] as const;
 export type OperatorActionEventOutcome = (typeof OPERATOR_ACTION_EVENT_OUTCOMES)[number];
 
 /**
@@ -246,7 +246,7 @@ const OPERATOR_ACTION_EVENT_OUTCOMES_OF: Record<OperatorActionKind, readonly Ope
   stop_job: ['stopped', 'not_stopped'],
   restart_runner: ['not_restarted'],
   rerun_ci: ['failed_again', 'not_rerun'],
-  stop_leftovers: [],
+  stop_leftovers: ['not_cleaned'],
 };
 
 /**
@@ -264,6 +264,8 @@ export interface FleetOperatorActionPayload {
   repo: string | null;
   requestedById: string | null;
   requestedByType: 'USER' | 'AGENT' | null;
+  /** Runner name for a failed leftover stop; null for other action kinds and older event payloads. */
+  runner: string | null;
 }
 
 /**
@@ -277,17 +279,22 @@ export function parseOperatorActionPayload(raw: unknown): FleetOperatorActionPay
   // A kind and an outcome that cannot settle together are malformed, not a notice about something else.
   if (!oneOf(OPERATOR_ACTION_EVENT_OUTCOMES_OF[kind], outcome)) return null;
   if (!isText(subjectId) || !isText(subjectName)) return null;
+  if (kind === 'stop_leftovers') {
+    if (!isText(raw.runner) || requestedById !== null || requestedByType !== null || !isText(projectId) || !isText(repo)) return null;
+    return { actionId, kind, outcome, subjectId, subjectName, projectId, repo, requestedById: null, requestedByType: null, runner: raw.runner };
+  }
+  if (raw.runner !== undefined && raw.runner !== null) return null;
   if (kind === 'restart_runner') {
     return {
       actionId, kind, outcome, subjectId, subjectName,
-      projectId: null, repo: null, requestedById: null, requestedByType: null,
+      projectId: null, repo: null, requestedById: null, requestedByType: null, runner: null,
     };
   }
   if (!isText(projectId) || !isText(repo)) return null;
   if (kind === 'rerun_ci') {
     if (requestedById !== null || requestedByType !== null) return null;
-    return { actionId, kind, outcome, subjectId, subjectName, projectId, repo, requestedById: null, requestedByType: null };
+    return { actionId, kind, outcome, subjectId, subjectName, projectId, repo, requestedById: null, requestedByType: null, runner: null };
   }
   if (!isText(requestedById) || (requestedByType !== 'USER' && requestedByType !== 'AGENT')) return null;
-  return { actionId, kind, outcome, subjectId, subjectName, projectId, repo, requestedById, requestedByType };
+  return { actionId, kind, outcome, subjectId, subjectName, projectId, repo, requestedById, requestedByType, runner: null };
 }
