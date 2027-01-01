@@ -52,6 +52,18 @@ export interface NewRunner {
   createdById: string;
 }
 
+export interface RunnerLeftoverState {
+  id: string;
+  name: string;
+  enabled: boolean;
+  lastSeenAt: Date;
+  capabilities: unknown;
+  leftovers: unknown;
+  leftoversAt: Date | null;
+  leftoverStopJobIds: string[];
+  leftoverStopRequestedAt: Date | null;
+}
+
 export interface RunnerPatch {
   enabled?: boolean;
   labels?: string[];
@@ -70,6 +82,8 @@ export interface IRunnerRepository {
   /** Throws ConflictAppException(fleet.runners) on a duplicate name. */
   createRunner(data: NewRunner): Promise<RunnerRecord>;
   findRunnerById(id: string): Promise<RunnerRecord | null>;
+  /** US-011: read report and stop queue after the caller locks the runner row. */
+  findLeftoverState(id: string): Promise<RunnerLeftoverState | null>;
   findRunnerPage(page: IPageOption): Promise<IPageResult<RunnerRecord>>;
   updateRunner(id: string, patch: RunnerPatch): Promise<RunnerRecord>;
   deleteRunner(id: string): Promise<void>;
@@ -94,6 +108,10 @@ export interface IRunnerRepository {
    * episode stamped meanwhile stays where it is. Nothing happens for a missing runner.
    */
   clearRestartRequest(id: string, requestedAt: Date): Promise<void>;
+  /** US-011: persist one deduplicated stop request and its request time on the locked runner row. */
+  requestLeftoverStop(id: string, jobIds: string[], now: Date): Promise<void>;
+  /** US-011: remove one pending stop id; clear the timestamp only when no stop ids remain. */
+  clearLeftoverStop(id: string, jobIds: string[], requestedAt: Date | null): Promise<void>;
   /** Number of the runner's jobs in an active state, as runner or as pin (plan D15). */
   countUnfinishedJobs(runnerId: string): Promise<number>;
   /**

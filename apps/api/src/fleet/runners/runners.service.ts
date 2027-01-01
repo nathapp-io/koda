@@ -19,6 +19,10 @@ import { FleetJobsService } from '../jobs/fleet-jobs.service';
 import { FleetJobLivePublisher } from '../jobs/fleet-job-live.publisher';
 import { RunnerNotifier } from '../jobs/runner-notifier';
 import { isRunnerOnline } from '../common/runner-online';
+import type { JobLeftovers } from '../common/protocol';
+
+/** A runner report is actionable for five minutes after the sync that stored it. */
+export const LEFTOVER_REPORT_TTL_MS = 5 * 60_000;
 
 /**
  * operator-actions US-009: what a restart the operator asked for answers. The name and the boot id are what
@@ -157,6 +161,46 @@ export class RunnersService {
     // discards it instead of restarting the daemon that came back by itself (review B2).
     await this.repo.requestRestart(runnerId, now, runner.bootId);
     return { name: runner.name, bootId: runner.bootId, ignoredCancels: held.length, oldestCancelAt };
+  }
+
+  /**
+   * operator-leftovers US-011: queues a stop for one job from a fresh report. The caller owns the transaction;
+   * the runner row is locked before reading both the eligibility and current queue to avoid lost updates.
+   */
+  async requestLeftoverStop(runnerId: string, jobId: string, now: Date): Promise<{ name: string; processes: number; programs: string[] } | null> {
+    await this.repo.lockForUpdate(runnerId);
+    const runner = await this.repo.findLeftoverState(runnerId);
+    if (runner === null || !runner.enabled) return null;
+    if (!isRunnerOnline(runner.lastSeenAt, now, this.fleetConfig.runnerOfflineSec)) return null;
+    if (readCapabilities(runner.capabilities)?.leftovers !== true) return null;
+    const reportedAt = runner.leftoversAt;
+    if (reportedAt === null || now.getTime() - reportedAt.getTime() > LEFTOVER_REPORT_TTL_MS) return null;
+    if (!Array.isArray(runner.leftovers)) return null;
+    const report = runner.leftovers.find((entry): entry is JobLeftovers =>
+      typeof entry === 'object' && entry !== null && 'jobId' in entry && entry.jobId === jobId);
+    if (!report || typeof report.processes !== 'number' || !Array.isArray(report.programs)) return null;
+    const jobIds = runner.leftoverStopJobIds.includes(jobId)
+      ? runner.leftoverStopJobIds
+      : [...runner.leftoverStopJobIds, jobId];
+    await this.repo.requestLeftoverStop(runnerId, jobIds, now);
+    return { name: runner.name, processes: report.processes, programs: [...report.programs] };
+  }
+
+  /** operator-leftovers US-011: reads whether a stop is queued against the runner's latest report. */
+  async leftoverState(runnerId: string, jobId: string): Promise<{ reportedAt: Date | null; present: boolean } | null> {
+    await this.repo.lockForUpdate(runnerId);
+    const runner = await this.repo.findLeftoverState(runnerId);
+    return runner === null ? null : { reportedAt: runner.leftoversAt, present: runner.leftoverStopJobIds.includes(jobId) };
+  }
+
+  /** operator-leftovers US-011: removes only the selected job id, clearing the timestamp when the queue empties. */
+  async clearLeftoverStop(runnerId: string, jobId: string): Promise<void> {
+    await this.repo.lockForUpdate(runnerId);
+    const runner = await this.repo.findLeftoverState(runnerId);
+    if (runner === null) return;
+    const jobIds = runner.leftoverStopJobIds.filter((id) => id !== jobId);
+    if (jobIds.length === runner.leftoverStopJobIds.length) return;
+    await this.repo.clearLeftoverStop(runnerId, jobIds, jobIds.length === 0 ? null : runner.leftoverStopRequestedAt);
   }
 
   /** operator-actions US-009: wakes the runner's idle long poll, for the caller to call once its transaction committed. */
