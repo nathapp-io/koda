@@ -628,6 +628,12 @@ async function startOwnedDaemon(
     restartRefused = reason;
     log.warn(`refusing to restart: ${reason}`);
   };
+  /**
+   * Review B9: the jobs a restart would strand. The question is asked twice — when koda's request arrives, and again
+   * right before the restart is committed — because the commit waits for the stop work the same answer accepted and
+   * the sync loop goes on taking work through that wait.
+   */
+  const strandedJobs = () => journal.activeJobs().filter((job) => job.doneAt === null && !isTerminalState(job.state) && job.cancelRequestedAt === null);
   let restarting = false;
   const restart = (): void => {
     if (restarting) return;
@@ -635,7 +641,7 @@ async function startOwnedDaemon(
       refuseRestart('this runner is not supervised, so it would stay down');
       return;
     }
-    const stranded = journal.activeJobs().filter((job) => job.doneAt === null && !isTerminalState(job.state) && job.cancelRequestedAt === null);
+    const stranded = strandedJobs();
     if (stranded.length > 0) {
       refuseRestart(`holding ${stranded.length} job(s) that a restart would strand: no cancel was recorded`);
       return;
@@ -646,6 +652,16 @@ async function startOwnedDaemon(
     // request with that answer, while the shutdown closes the watch, drops its queued passes and fences every
     // signal: a restart that started at once would discard stop work this runner accepted. The passes end first.
     void leftoverWatch.idle().then(() => {
+      // Review B9: the check above is a whole stop pass old by now, and the loop went on advertising capacity and
+      // taking assignments while the accepted work drained. A job that arrived in that window is one the restart
+      // would strand, so the journal is read again here and the restart is refused instead of committed. Nothing
+      // was stopped or dropped yet: the runner simply goes on.
+      const arrived = strandedJobs();
+      if (arrived.length > 0) {
+        restarting = false;
+        refuseRestart(`holding ${arrived.length} job(s) that a restart would strand: assigned while this runner drained the work it accepted`);
+        return;
+      }
       stopReason = { kind: 'restart', message: 'koda asked for a restart' };
       stopForRestart();
     });
@@ -661,7 +677,9 @@ async function startOwnedDaemon(
   const loop = new SyncLoop({
     client, journal, bootId, daemonVersion: DAEMON_VERSION,
     // Fleet S5a B1-R1: a THREAD job holds no nax slot; the server counts thread slots.
-    freeSlots: () => freeSlots(capacity.capacity, journal.activeCountExcluding('THREAD')),
+    // Review B9: a restart that waits for accepted stop work advertises no slot, so koda stops offering work for the
+    // wait; the journal is read again right before the restart is committed, so a job that slipped in still wins.
+    freeSlots: () => (restarting ? 0 : freeSlots(capacity.capacity, journal.activeCountExcluding('THREAD'))),
     capabilityReport: () => reporter.report(),
     onCapabilitiesSent: (hash) => reporter.markSent(hash),
     handleCommands: (commands) => handler.handle(commands),

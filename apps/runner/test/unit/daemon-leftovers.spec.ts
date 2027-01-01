@@ -77,15 +77,15 @@ async function slowListing(base: string) {
 
 /**
  * A `ps` of this spec's own, in a folder on the daemon's `PATH`: it lists one marked process for as long as that
- * process lives, in the formats of both systems (the listing with `-E`, the plain listing and the Linux one), and
- * prints nothing once the process is gone. So a stop pass ends after the process it signalled has ended, on any
- * host and inside the sandbox alike (a real `ps` is refused there).
+ * process lives, in the formats of both systems (the process table of both, the plain command listing and the listing
+ * with the environment), and prints nothing once the process is gone. So a stop pass ends after the process it
+ * signalled has ended, on any host and inside the sandbox alike (a real `ps` is refused there).
  */
 async function listedProcess(base: string, row: { pid: number; uid: number; comm: string; command: string; env: string }) {
   const bin = join(base, 'bin');
   await mkdir(bin, { recursive: true });
   const rows = {
-    darwinEnv: `${row.pid} 1 ${row.uid} S ${row.comm} ${row.command} ${row.env}`,
+    darwinEnv: `${row.pid} ${row.command} ${row.env}`,
     darwinPlain: `${row.pid} ${row.command}`,
     linux: `${row.pid} 1 ${row.uid} S ${row.comm}`,
   };
@@ -219,6 +219,68 @@ describe('daemon stop-leftovers responses (operator-leftovers US-007)', () => {
       }
     });
   }, 30_000);
+
+  /**
+   * Review B9: the restart request is checked when it arrives, but the restart itself waits for the stop work the same
+   * answer accepted, and the sync loop goes on through that wait. A job assigned in the window — here delivered by
+   * the answer to a sync of the drain — is one a restart would strand, so the checkpoint right before the commit
+   * reads the journal again and refuses the restart. Nothing of the accepted stop work is lost, and the runner goes
+   * on with the job it was given.
+   */
+  test('a job assigned while the accepted stop work drains refuses the restart (review B9)', async () => {
+    let answers = 0;
+    let deliver = false;
+    const w = await runner('dl-drain', () => {
+      answers += 1;
+      if (answers === 1) return { ...empty, stopLeftovers: ['job-drain'], restart: true };
+      if (deliver) {
+        deliver = false;
+        return { ...empty, commands: [{ commandId: 'c-late', type: 'ASSIGN', jobId: 'job-late', leaseEpoch: 1, payload: assignFor('RUN', { jobId: 'job-late' }) }] };
+      }
+      return empty;
+    });
+    finishJob(w.home, w.config.workspaceRoot, 'job-drain');
+    const termSeen = join(w.base, 'term-seen');
+    // A leftover of the finished job that holds the accepted pass in flight: it ignores SIGTERM, so the pass keeps
+    // listing it until this spec ends it.
+    const proc = Bun.spawn([process.execPath, '-e', 'process.on("SIGTERM", () => { require("node:fs").writeFileSync(process.env.TERM_SEEN, "yes"); }); setInterval(() => {}, 1000)'], {
+      cwd: '/', detached: true, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
+      env: { PATH: `${jobMarker(w.config.workspaceRoot, 'job-drain')}${delimiter}/usr/bin${delimiter}/bin`, TERM_SEEN: termSeen },
+    });
+    spawned.push(proc);
+    const listing = await listedProcess(w.base, {
+      pid: proc.pid, uid: process.getuid?.() ?? 0, comm: process.execPath, command: 'bun -e setInterval',
+      env: `PATH=${jobMarker(w.config.workspaceRoot, 'job-drain')}:/usr/bin:/bin`,
+    });
+    const ex = new FakeExecutor();   // the assigned job stays in flight: the restart would strand it
+    await withEnv(listing.env, async () => {
+      const daemon = await w.start({}, { supervised: true, executorFactory: () => ex });
+      let settled: unknown = 'running';
+      void daemon.stopped.then((reason) => { settled = reason; });
+      try {
+        // The accepted stop pass is in flight: the leftover saw its SIGTERM and is still listed.
+        await waitFor(async () => { try { await stat(termSeen); return true; } catch { return false; } }, { timeoutMs: 15_000, message: 'the stop pass never reached the leftover' });
+        // Review B9: while the restart waits for that pass, no free slot is advertised, so koda offers no work.
+        await waitFor(() => w.syncs.some((sync) => sync.freeSlots === 0), { timeoutMs: 15_000, message: 'the draining runner still advertised a free slot' });
+        // A job arrives in that window.
+        deliver = true;
+        await waitFor(() => daemon.journal.getJob('job-late', 1) !== undefined, { timeoutMs: 15_000, message: 'the assignment never reached the journal' });
+        // The leftover goes, so the accepted pass ends and the checkpoint before the commit is reached.
+        proc.kill('SIGKILL');
+        await proc.exited;
+        await waitFor(() => w.log.lines.some((line) => line.level === 'warn' && /refusing to restart/.test(line.message) && /strand/.test(line.message)), { timeoutMs: 20_000, message: 'the restart was not refused' });
+        // Refused, not deferred: the loop was never stopped and the job that arrived is still this runner's work.
+        const before = w.syncs.length;
+        await waitFor(() => w.syncs.length > before, { timeoutMs: 15_000, message: 'the daemon stopped syncing after the refusal' });
+        expect(settled).toBe('running');
+        expect(daemon.journal.getJob('job-late', 1)?.cancelRequestedAt).toBeNull();
+        expect(daemon.journal.getJob('job-late', 1)?.doneAt).toBeNull();
+      } finally {
+        ex.alive = false;
+        await daemon.stop();
+      }
+    });
+  }, 60_000);
 
   test.skipIf(isNaxSandboxed())('AC-4: daemon stop during TERM grace does not kill an ignoring leftover', async () => {
     const w = await runner('dl-stop-grace', { ...empty, stopLeftovers: ['job-ignore-term'] });

@@ -30,17 +30,24 @@ const column = (value: string | number): string => String(value).padEnd(WIDTH);
 
 const failure = (text: string, code = 1): { code: number; text: string } => ({ code, text });
 
-/** macOS: two listings, the first with the environment (`-E`), the second without. */
-function darwinPs(rows: readonly Row[], fail?: { env?: { code: number; text: string }; plain?: { code: number; text: string } }) {
+/**
+ * macOS: `ps` prints the columns it is asked for. The process table (`comm=`), the command text alone, and the
+ * command text with the environment appended (`-E`) are the three listings `listMarkedProcesses` reads.
+ */
+function darwinPs(rows: readonly Row[], fail?: Partial<Record<'table' | 'plain' | 'env', { code: number; text: string }>>) {
   const command = (row: Row): string => row.command ?? 'node agent.js';
-  const withEnv = rows.map((row) => {
-    const text = row.withEnv ?? [command(row), row.env].filter((part) => part !== undefined && part !== '').join(' ');
-    return [column(row.pid), column(row.ppid ?? 1), column(row.uid ?? UID), column(row.stat ?? 'S'), column(row.comm ?? 'node'), text].join(' ');
-  });
-  const plain = rows.map((row) => `${column(row.pid)} ${command(row)}`);
+  const full = (row: Row): string => row.withEnv ?? [command(row), row.env].filter((part) => part !== undefined && part !== '').join(' ');
+  const cells = (row: Row): string => [column(row.pid), column(row.ppid ?? 1), column(row.uid ?? UID), column(row.stat ?? 'S'), column(row.comm ?? 'node')].join(' ');
+  const answered = (failure: { code: number; text: string } | undefined, text: string): { code: number; text: string } => failure ?? { code: 0, text };
   return async (argv: readonly string[]): Promise<{ code: number; text: string }> => {
-    if (argv.includes('-E')) return fail?.env ?? { code: 0, text: withEnv.join('\n') };
-    return fail?.plain ?? { code: 0, text: plain.join('\n') };
+    const columns = argv.find((arg) => arg.startsWith('pid=')) ?? '';
+    if (argv.includes('-E')) {
+      // The text with the environment carries the columns it was asked for: `comm` too, when the listing names it.
+      const row = (entry: Row): string => (columns.includes('comm=') ? `${cells(entry)} ${full(entry)}` : `${column(entry.pid)} ${full(entry)}`);
+      return answered(fail?.env, rows.map(row).join('\n'));
+    }
+    if (columns.includes('command=')) return answered(fail?.plain, rows.map((row) => `${column(row.pid)} ${command(row)}`).join('\n'));
+    return answered(fail?.table, rows.map(cells).join('\n'));
   };
 }
 
@@ -123,12 +130,13 @@ describe('listMarkedProcesses on macOS (operator-leftovers US-003)', () => {
 
   test('AC-10: a ps that exits with an error rejects, and the error holds nothing that ps printed', async () => {
     const printed = "ps: illegal option -- E\nSECRET-TOKEN=sk-live-0123456789";
-    const messages = async (fail: { env?: { code: number; text: string }; plain?: { code: number; text: string } }): Promise<string> => {
+    const messages = async (fail: Partial<Record<'table' | 'plain' | 'env', { code: number; text: string }>>): Promise<string> => {
       const problem = await listMarkedProcesses(WS, { ...darwin, run: darwinPs([], fail) })
         .then(() => null, (error: unknown) => error as Error);
       expect(problem).toBeInstanceOf(Error);
       return problem?.message ?? '';
     };
+    expect(await messages({ table: failure(printed) })).toBe('ps exited 1');
     expect(await messages({ env: failure(printed) })).toBe('ps exited 1');
     expect(await messages({ plain: failure(printed) })).toBe('ps exited 1');
   });
@@ -208,6 +216,58 @@ describe('listMarkedProcesses on macOS (operator-leftovers US-003)', () => {
     ];
     const found = await listMarkedProcesses(root, { ...darwin, run: darwinPs(rows) });
     expect(found).toEqual([{ pid: 300, jobIds: ['job-space'], program: 'node' }]);
+  });
+
+  /**
+   * Review B8: the boundary between the command text and the environment is the end of the command-only text of the
+   * same pid, never a search through the row. An environment value that repeats the command text therefore cannot
+   * move that boundary, and `program` is `comm`'s base name — here `node`, not the row's text
+   * (`node node PASSWORD=example`), which carries a value of the environment.
+   */
+  test('an environment value that repeats the command text keeps the program name of comm', async () => {
+    const rows: Row[] = [
+      { pid: 300, comm: 'node', command: 'node', env: `PASSWORD=example node PATH=/usr/bin:${mark('job-1')}` },
+    ];
+    const found = await listMarkedProcesses(WS, { ...darwin, run: darwinPs(rows) });
+    expect(found).toEqual([{ pid: 300, jobIds: ['job-1'], program: 'node' }]);
+  });
+
+  /**
+   * Review B8: the rest of the finding's first half. The command text caught by the plain listing is `node`, and the
+   * listing with the environment shows that process with arguments, one of them the marker: what follows the command
+   * text is an argument list and no environment block, so the row proves nothing and is left out. Searching the row
+   * for the command text landed on the argument `node` and handed the marker over as an environment.
+   */
+  test('the rest of a command text that is arguments and not an environment proves nothing', async () => {
+    const rows: Row[] = [
+      { pid: 300, comm: 'node', command: 'node', withEnv: `node agent.js node ${mark('job-1')}` },
+      { pid: 400, comm: 'node', command: 'node agent.js', env: `PATH=/usr/bin:${mark('job-2')}` },
+    ];
+    const found = await listMarkedProcesses(WS, { ...darwin, run: darwinPs(rows) });
+    expect(found).toEqual([{ pid: 400, jobIds: ['job-2'], program: 'node' }]);
+  });
+
+  /**
+   * Review B8: a command that repeats its own text among its arguments is still no proof of an environment: the
+   * command text is the whole listing without `-E`, so everything after it is what `ps -E` appended.
+   */
+  test('a command that repeats its own text in its arguments keeps the marker there', async () => {
+    const rows: Row[] = [
+      { pid: 300, comm: 'node', command: `node agent.js node agent.js ${mark('job-1')}` },
+      { pid: 400, comm: 'node', command: 'node agent.js', env: `PATH=/usr/bin:${mark('job-2')}` },
+    ];
+    const found = await listMarkedProcesses(WS, { ...darwin, run: darwinPs(rows) });
+    expect(found).toEqual([{ pid: 400, jobIds: ['job-2'], program: 'node' }]);
+  });
+
+  /** Review B8: a program whose `ps -E` shows no environment at all is still attributed, and holds still no marker. */
+  test('a row with no environment at all holds no marker', async () => {
+    const rows: Row[] = [
+      { pid: 300, comm: '/bin/bash', command: '/bin/bash -c sleep 1' },
+      { pid: 400, comm: 'node', env: `PATH=/usr/bin:${mark('job-1')}` },
+    ];
+    const found = await listMarkedProcesses(WS, { ...darwin, run: darwinPs(rows) });
+    expect(found).toEqual([{ pid: 400, jobIds: ['job-1'], program: 'node' }]);
   });
 });
 

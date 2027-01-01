@@ -41,9 +41,10 @@ interface Candidate {
   /** The environment the listing itself holds (macOS); null when it is read afterwards (Linux). */
   readonly env: string | null;
   /**
-   * False when this listing does not prove the row's environment: macOS takes it from the command text of the
-   * other listing, and a row whose text does not stand where it should holds something else. Such a row is still
-   * a process of the system — the chain of parents of the runner is built from every row that parsed.
+   * False when this listing does not prove the row's environment: macOS derives it from the command text of the
+   * listing without `-E` (review B8), and a row whose text with the environment does not begin with that command
+   * text, or whose remainder is no environment block, holds something else. Such a row is still a process of the
+   * system — the chain of parents of the runner is built from every row that parsed.
    */
   readonly attributable: boolean;
 }
@@ -91,57 +92,62 @@ async function linuxListing(run: typeof commandOutput): Promise<Candidate[]> {
   return candidates;
 }
 
-/**
- * Where the command text of the other listing stands in a row of the listing with `-E`. `comm` is padded by `ps`
- * and holds no separator `ps` adds, so the command column starts where the whole text stands: at the start of the
- * row or after padding, and ending at the end of the row or before the environment. Reading it this way keeps the
- * row of a program whose `comm` holds a space, as `/My Tools/app` does. -1 when the text stands nowhere whole.
- */
-function commandAt(rest: string, text: string): number {
-  for (let at = rest.lastIndexOf(text); at >= 0; at = at === 0 ? -1 : rest.lastIndexOf(text, at - 1)) {
-    const before = at === 0 ? undefined : rest[at - 1];
-    if (before !== undefined && !/\s/.test(before)) continue;
-    const after = rest[at + text.length];
-    if (after === undefined || /\s/.test(after)) return at;
+/** One `pid` and the single column that follows it, by pid: a `ps -o pid=,command=` listing without its padding. */
+function tailsByPid(text: string): Map<number, string> {
+  const rows = new Map<number, string>();
+  for (const line of text.split('\n')) {
+    const row = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (row !== null) rows.set(Number(row[1]), row[2] ?? '');
   }
-  return -1;
+  return rows;
+}
+
+/** The first `NAME=VALUE` entry of an environment block: an environment starts with one, arguments do not. */
+const ENVIRONMENT_START = /^\s*[A-Za-z_][A-Za-z0-9_]*=/;
+
+/**
+ * Review B8: the environment of a row of `ps -E` is what follows the command text of the same pid, and where that
+ * text ends is fixed by the listing without `-E` alone — the command column is never searched for inside the row,
+ * because an argument or a value repeated from the command text would move that boundary and hand the arguments (a
+ * marker among them) over as an environment.
+ *
+ * Two things are required of a row to prove an environment: the text with the environment must begin with the
+ * command text, and what follows it must be an environment block, which `ps -E` writes as `NAME=VALUE` entries
+ * separated by spaces. A row whose text does not begin with the command text holds something else (a command that
+ * changed between the two listings, a pid that was reused), and a remainder that is not an environment block is the
+ * rest of a different argument list: neither proves anything, and the process is left out of the listing.
+ */
+function environmentOf(command: string | undefined, withEnv: string): { env: string; attributable: boolean } {
+  const text = command?.trimEnd() ?? '';
+  if (text === '' || !withEnv.startsWith(text)) return { env: '', attributable: false };
+  const env = withEnv.slice(text.length);
+  // A row with no environment at all (`ps -E` hides it for programs of the system) may still carry the separator.
+  if (env.trim() !== '' && !ENVIRONMENT_START.test(env)) return { env: '', attributable: false };
+  return { env, attributable: true };
 }
 
 /**
- * macOS: `ps -E` appends the environment to the command text of the same pid, and the listing without `-E` gives that
- * command text alone. The environment is what follows it; a line that does not begin with the command text of the
- * other listing holds something else, and its environment is not attributed (the row itself is kept: lineage needs
- * it). A marker that stands only in the arguments of a command (`ls <marker>`) is therefore never taken for one of
- * ours.
+ * macOS: three unlimited-width listings. The first is the process table itself (`pid`, `ppid`, `uid`, `stat` and
+ * `comm`), the second the command text, and the third the same command text with the environment appended by `-E`.
+ * `comm` therefore comes from a listing that holds no arguments and no environment, `program` is never read out of
+ * text that can hold either, and the environment starts where the command-only text of the same pid ends.
  */
 async function darwinListing(run: typeof commandOutput): Promise<Candidate[]> {
-  const withEnv = await run(['ps', '-A', '-E', '-ww', '-o', 'pid=,ppid=,uid=,stat=,comm=,command='], PS_ENV);
-  if (withEnv.code !== 0) throw psFailed(withEnv.code);
+  const table = await run(['ps', '-A', '-ww', '-o', 'pid=,ppid=,uid=,stat=,comm='], PS_ENV);
+  if (table.code !== 0) throw psFailed(table.code);
   const plain = await run(['ps', '-A', '-ww', '-o', 'pid=,command='], PS_ENV);
   if (plain.code !== 0) throw psFailed(plain.code);
-  const commands = new Map<number, string>();
-  for (const line of plain.text.split('\n')) {
-    const row = /^\s*(\d+)\s+(.*)$/.exec(line);
-    if (row !== null) commands.set(Number(row[1]), row[2] ?? '');
-  }
+  const withEnv = await run(['ps', '-A', '-E', '-ww', '-o', 'pid=,command='], PS_ENV);
+  if (withEnv.code !== 0) throw psFailed(withEnv.code);
+  const commands = tailsByPid(plain.text);
+  const environments = tailsByPid(withEnv.text);
   const candidates: Candidate[] = [];
-  for (const line of withEnv.text.split('\n')) {
+  for (const line of table.text.split('\n')) {
     const fields = fieldsOf(line);
     if (fields === null) continue;
-    const text = commands.get(fields.pid);
-    const at = text !== undefined && text !== '' ? commandAt(fields.rest, text) : -1;
-    if (text === undefined || at < 0) {
-      // The row is no proof of any environment: it is kept for the chain of parents, and that is all.
-      const parts = /^(\S+)\s+(.*)$/.exec(fields.rest);
-      candidates.push({ ...fields, comm: parts?.[1] ?? fields.rest.trim(), env: null, attributable: false });
-      continue;
-    }
-    candidates.push({
-      ...fields,
-      comm: fields.rest.slice(0, at).trim(),
-      env: fields.rest.slice(at + text.length),
-      attributable: true,
-    });
+    const { env, attributable } = environmentOf(commands.get(fields.pid), environments.get(fields.pid) ?? '');
+    // A row that proves no environment is still a row of the process table: the chain of parents needs it (B2).
+    candidates.push({ ...fields, comm: fields.rest.trim(), env: attributable ? env : null, attributable });
   }
   return candidates;
 }
