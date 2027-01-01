@@ -117,6 +117,12 @@ export class AttentionEnvironmentDto implements EnvironmentAttention {
   @ApiProperty({ ...NULLABLE_STRING, description: 'The release koda last stored for the repository' }) tag: string | null;
 }
 
+/** operator-leftovers US-010: what a `job_leftover` item reports the finished job left behind. */
+export class AttentionLeftoverDto implements NonNullable<AttentionItem['leftover']> {
+  @ApiProperty({ description: 'How many processes of the job were still running' }) processes: number;
+  @ApiProperty({ type: [String], description: 'At most 5 different program names, in alphabetical order' }) programs: string[];
+}
+
 export class RunnerConditionDto implements RunnerCondition {
   @ApiProperty({ enum: CONDITION_TYPES, description: 'Project scope sees only offline and configuration' }) type: ConditionType;
   @ApiPropertyOptional({ description: 'offline: runner-held jobs of every project' }) jobsHeld?: number;
@@ -161,6 +167,8 @@ export class AttentionItemDto implements AttentionItem {
   @ApiPropertyOptional({ type: AttentionCiRunDto, description: 'ci_timed_out: the run that ran out of time and what has happened to it since' }) ciRun?: AttentionCiRunDto;
   @ApiPropertyOptional({ type: AttentionReleaseDto, description: 'work_unreleased: the release the work waits for' }) release?: AttentionReleaseDto;
   @ApiPropertyOptional({ type: AttentionEnvironmentDto, description: 'release_undeployed: the environment, without its address' }) environment?: AttentionEnvironmentDto;
+  @ApiPropertyOptional({ description: 'job_leftover: the runner that reported the leftovers; this kind alone sets it' }) runnerId?: string;
+  @ApiPropertyOptional({ type: AttentionLeftoverDto, description: 'job_leftover: the processes the finished job left behind' }) leftover?: AttentionLeftoverDto;
 }
 
 export class FleetDashboardDto implements DashboardView {

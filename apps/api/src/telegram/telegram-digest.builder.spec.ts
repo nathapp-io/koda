@@ -337,6 +337,22 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     ]);
   });
 
+  it('US-010 AC-13: the Operator section names an open job_leftover finding Leftover processes', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.findingCounts.mockResolvedValue({ open: 1, errors: 0, opened: 1, closed: 0 });
+    repo.openFindings.mockResolvedValue([
+      { checkId: 'job_leftover', severity: 'warning', subjectName: 'add-auth' },
+    ]);
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator').split('\n')).toEqual([
+      'Operator',
+      '- Open findings: 1. Opened: 1, closed: 0',
+      '- Leftover processes: add-auth',
+    ]);
+  });
+
   it('US-009 AC-1: the section Waiting on you comes between Needs you and What ran', async () => {
     const { builder, repo } = setup({
       globalKeys: ['fleet.job.read', 'fleet.operator.read'],

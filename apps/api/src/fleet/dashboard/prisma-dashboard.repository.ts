@@ -7,7 +7,8 @@ import type { ThreadAction, ThreadBackend, ThreadMode } from '../common/thread-j
 import { type ActiveJobRef, agentInputOf, type FleetJobPrRulings, type FleetJobStory } from '../jobs/domain/fleet-job.domain';
 import { jobFeatureFor, readableThreadWhere } from '../common/readable-thread';
 import { ACTIVE_STATES, RUNNER_HELD_STATES, TERMINAL_STATES } from '../jobs/job-state';
-import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardScope, DashboardThreadTurn, IgnoredCancel, PendingSummary } from './dashboard.types';
+import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardScope, DashboardThreadTurn, IgnoredCancel, JobLeftover, PendingSummary } from './dashboard.types';
+import { readCapabilities } from './dashboard-view';
 import type { IDashboardRepository, RawRunnerRow } from './domain/dashboard.domain';
 
 const JOB_SELECT = {
@@ -91,6 +92,32 @@ const scopeWhere = (scope: DashboardScope): Prisma.FleetJobWhereInput => ({
   project: { deletedAt: null },
   ...(scope.kind === 'project' ? { projectId: scope.projectId } : {}),
 });
+
+/** One entry of a runner's stored leftover report, as the parser of US-009 stored it. */
+interface ReportedLeftover {
+  jobId: string;
+  processes: number;
+  programs: string[];
+}
+
+/**
+ * operator-leftovers US-010: a stored report is untrusted JSON. Anything that is not a list counts as empty
+ * (the failure handling of the story: the other runners are still read), and an entry that does not carry a
+ * job id, a whole process count and its programs is left out.
+ */
+function storedLeftovers(raw: unknown): ReportedLeftover[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry): ReportedLeftover[] => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const { jobId, processes, programs } = entry as Record<string, unknown>;
+    if (typeof jobId !== 'string' || typeof processes !== 'number' || !Number.isInteger(processes) || processes < 0) return [];
+    if (!Array.isArray(programs) || !programs.every((one): one is string => typeof one === 'string')) return [];
+    return [{ jobId, processes, programs }];
+  });
+}
+
+/** Code-unit order, so two runs of the same input answer the same sequence on every host. */
+const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** S2b (c) spec §1.3 (D402): the dashboard's own non-locking reads. */
 @Injectable()
@@ -177,6 +204,48 @@ export class PrismaDashboardRepository implements IDashboardRepository {
       by: ['state'], where: { state: { in: [...ACTIVE_STATES] }, ...scopeWhere(scope) }, _count: { _all: true },
     });
     return new Map(groups.map((g) => [g.state, g._count._all]));
+  }
+
+  /**
+   * operator-leftovers US-010: the entries of the stored reports of the enabled runners whose stored
+   * capabilities have `leftovers`. An offline runner's report still counts, because it is the last thing
+   * known. A job that is not terminal here, whose project is deleted, or that is outside the scope is not
+   * answered; the rest are the oldest `finishedAt` first, then by job id.
+   */
+  async findLeftovers(scope: DashboardScope, finishedBefore: Date, limit: number): Promise<JobLeftover[]> {
+    const runners = await this.db.runner.findMany({
+      where: { enabled: true },
+      orderBy: { id: 'asc' },
+      select: { id: true, name: true, capabilities: true, leftovers: true },
+    });
+    const reported = runners.flatMap((runner) => {
+      if (readCapabilities(runner.capabilities)?.leftovers !== true) return [];
+      return storedLeftovers(runner.leftovers).map((entry) => ({ ...entry, runnerId: runner.id, runnerName: runner.name }));
+    });
+    if (reported.length === 0) return [];
+    const jobs = await this.db.fleetJob.findMany({
+      where: {
+        id: { in: [...new Set(reported.map((entry) => entry.jobId))] },
+        state: { in: [...TERMINAL_STATES] },
+        finishedAt: { lt: finishedBefore },
+        ...scopeWhere(scope),
+      },
+      select: { id: true, feature: true, projectId: true, finishedAt: true, project: { select: { slug: true } } },
+    });
+    const byId = new Map(jobs.map((job) => [job.id, job] as const));
+    return reported
+      .flatMap((entry): JobLeftover[] => {
+        const job = byId.get(entry.jobId);
+        if (job === undefined || job.finishedAt === null) return [];
+        return [{
+          runnerId: entry.runnerId, runnerName: entry.runnerName, jobId: job.id, feature: job.feature,
+          projectId: job.projectId, projectSlug: job.project.slug, processes: entry.processes,
+          programs: entry.programs, finishedAt: job.finishedAt,
+        }];
+      })
+      .sort((a, b) => a.finishedAt.getTime() - b.finishedAt.getTime()
+        || compareText(a.jobId, b.jobId) || compareText(a.runnerId, b.runnerId))
+      .slice(0, limit);
   }
 
   /**

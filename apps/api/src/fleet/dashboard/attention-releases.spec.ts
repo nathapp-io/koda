@@ -112,8 +112,8 @@ describe('releaseUndeployedItems (US-008)', () => {
 });
 
 describe('the two checks of the release watch (US-008)', () => {
-  it('are the last kinds of the dashboard and have their own subject types', () => {
-    expect(ATTENTION_KINDS.slice(-2)).toEqual(['work_unreleased', 'release_undeployed']);
+  it('stay next to each other, followed only by the leftover check (US-010), and have their own subject types', () => {
+    expect(ATTENTION_KINDS.slice(-3)).toEqual(['work_unreleased', 'release_undeployed', 'job_leftover']);
     expect(SUBJECT_TYPES).toContain('repo');
     expect(SUBJECT_TYPES).toContain('environment');
   });

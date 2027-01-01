@@ -174,6 +174,7 @@ const CHECK_NAMES: Record<AttentionKind, string> = {
   ci_timed_out: 'CI time limits',
   work_unreleased: 'Unreleased work',
   release_undeployed: 'Undeployed releases',
+  job_leftover: 'Leftover processes',
 };
 
 const NOTHING_TO_REPORT = 'Nothing to report.';

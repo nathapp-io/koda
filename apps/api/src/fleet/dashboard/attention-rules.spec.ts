@@ -1,6 +1,6 @@
 import { DASH_NOW, DASH_THRESHOLDS, dashCaps, dashJob, dashRunner, secAgo } from '../../common/test-helpers/fleet-dashboard';
 import { AttentionInput, buildAttention, forProjectScope, sortAttention } from './attention-rules';
-import type { AttentionItem } from './dashboard.types';
+import type { AttentionItem, JobLeftover } from './dashboard.types';
 
 const NO_PAUSE = { runnerPaused: () => false, match: () => null };
 const broken = dashCaps({ nax: { version: '0.82.0', protocols: ['native'] }, credentials: [{ providerId: 'deepseek', available: false, stored: null, ambient: false }] });
@@ -32,6 +32,7 @@ const input = (scope: AttentionInput['scope']): AttentionInput => ({
   ciTimeouts: [],
   ignoredCancels: new Map(),
   releaseWatch: { unreleased: [], undeployed: [] },
+  leftovers: [],
 });
 
 describe('buildAttention (S2b (c) §2)', () => {
@@ -117,6 +118,38 @@ describe('job_long (US-001)', () => {
     );
 
     expect(items.map((i) => i.key)).toContain('job_long:j1');
+  });
+});
+
+describe('job_leftover (US-010)', () => {
+  const leftover: JobLeftover = {
+    runnerId: 'r2', runnerName: 'old-box', jobId: 'j7', feature: 'add-auth', projectId: 'p1', projectSlug: 'web',
+    processes: 2, programs: ['bun', 'node'], finishedAt: new Date(secAgo(600)),
+  };
+
+  it('AC-15: with leftovers empty, returns the previously supported items with unchanged order, keys and fields', () => {
+    const items = buildAttention(input({ kind: 'global' }), DASH_NOW, DASH_THRESHOLDS);
+
+    expect(items.map((i) => [i.key, i.kind, i.severity, i.subjectType, i.subjectId, i.subjectName, i.projectSlug, i.since])).toEqual([
+      ['runner_unhealthy:r2', 'runner_unhealthy', 'error', 'runner', 'r2', 'old-box', null, secAgo(500).toISOString()],
+      ['secret_store:bao', 'secret_store_unavailable', 'error', 'secret_store', 'bao', 'bao', null, DASH_NOW.toISOString()],
+      ['job_unplaceable:j9', 'job_unplaceable', 'warning', 'job', 'j9', 'secret-feature', 'ops', '2026-10-05T11:55:00.000Z'],
+    ]);
+    expect(items.some((i) => i.kind === 'job_leftover')).toBe(false);
+    expect(JSON.stringify(items)).not.toContain('leftover');
+  });
+
+  it('adds one leftover item in both scopes, keeping the other items', () => {
+    for (const scope of [{ kind: 'global' }, { kind: 'project', projectId: 'p1' }] as const) {
+      const items = buildAttention({ ...input(scope), leftovers: [leftover] }, DASH_NOW, DASH_THRESHOLDS);
+      expect(items.find((i) => i.key === 'job_leftover:r2:j7')).toMatchObject({
+        kind: 'job_leftover', severity: 'warning', subjectType: 'job', subjectId: 'j7', subjectName: 'add-auth',
+        projectSlug: 'web', since: leftover.finishedAt.toISOString(), runnerId: 'r2', runnerName: 'old-box',
+        leftover: { processes: 2, programs: ['bun', 'node'] },
+      });
+    }
+    expect(buildAttention({ ...input({ kind: 'global' }), leftovers: [leftover] }, DASH_NOW, DASH_THRESHOLDS).map((i) => i.key))
+      .toContain('job_unplaceable:j9');
   });
 });
 

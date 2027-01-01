@@ -92,6 +92,7 @@ const attentionInput = (scope: AttentionInput['scope'], ciTimeouts: CiTimeout[])
   ciTimeouts,
   ignoredCancels: new Map(),
   releaseWatch: { unreleased: [], undeployed: [] },
+  leftovers: [],
 });
 
 describe('buildAttention (US-006)', () => {
@@ -109,8 +110,8 @@ describe('buildAttention (US-006)', () => {
     expect(OPERATOR_CHECK_IDS).toBe(ATTENTION_KINDS);
     expect(OPERATOR_CHECK_IDS).toEqual([
       'job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable',
-      'ci_sync_failed', 'heartbeat_late', 'job_long', 'ci_timed_out', 'work_unreleased', 'release_undeployed',
+      'ci_sync_failed', 'heartbeat_late', 'job_long', 'ci_timed_out', 'work_unreleased', 'release_undeployed', 'job_leftover',
     ]);
-    expect(OPERATOR_CHECK_IDS).toHaveLength(11);
+    expect(OPERATOR_CHECK_IDS).toHaveLength(12);
   });
 });
