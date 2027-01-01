@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T13:37:45.674Z",
+  "updatedAt": "2027-01-01T13:49:08.196Z",
   "userStories": [
     {
       "id": "US-001",
@@ -701,14 +701,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Adds a narrowly scoped injectable check to established dynamic/static probe patterns; no credential probing behavior changes."
+        "reasoning": "Adds a narrowly scoped injectable check to established dynamic/static probe patterns; no credential probing behavior changes.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/capabilities/nax-probe.ts",
@@ -770,7 +773,8 @@
         },
         "costUsd": 0.000022008000000000003,
         "decidedAt": "2027-01-01T11:34:03.647Z"
-      }
+      },
+      "storyGitRef": "65d8d5272178abbdd4cc4656081889f7b8d8b7dd"
     },
     {
       "id": "US-009",
