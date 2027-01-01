@@ -5,7 +5,8 @@ checks and stores what they find. For three problems it also [acts](#actions): i
 runner that ignores a cancel, and it reruns CI that ran out of time. It uses rules only: no model, so it costs nothing to
 run. A CI rerun does use CI minutes.
 
-It can also watch work that runs outside koda, such as a nightly backup: see [Heartbeats](heartbeats.md).
+It can also watch work that runs outside koda, such as a nightly backup: see [Heartbeats](heartbeats.md). And it can
+report finished work that [waits for a release or a deployment](#unreleased-and-undeployed-work).
 
 The page is **Operator** in the *Admin* group of the sidebar (`/admin/operator`).
 
@@ -14,6 +15,7 @@ The page is **Operator** in the *Admin* group of the sidebar (`/admin/operator`)
 - **No message per finding.** A finding reaches you through the page and the daily digest, see [Telegram](telegram.md).
 - **Three actions only.** It never starts a koda job, also not one that it stopped, and it does not rerun CI that really
   failed.
+- **No releasing and no deploying.** It only reports that work waits for it.
 - **No acknowledging or closing by hand.** A finding closes when its condition is over.
 - **No thresholds on the page.** The checks and actions use the fleet settings of the API, see [the checks](#the-checks)
   and [the actions](#actions).
@@ -51,13 +53,15 @@ open it, and the operator stores the answer of the same rules once a minute, so 
 | Heartbeats | A script outside koda did not call in time, or reported a failure. See [Heartbeats](heartbeats.md). | none, set per heartbeat |
 | Long jobs | An agent, plan, review or fix job has run for a long time. These jobs send no signs of life, so they are only reported, never stopped. | `FLEET_JOB_LONG_SEC` (3600) |
 | CI time limits | A GitHub Actions run of an open pull request hit the time limit of a job. Only for repositories where [CI rerun](#rerun-ci-after-a-timeout) is switched on. An error when it failed again after a rerun. | `FLEET_CI_POLL_SEC` (300), how often koda asks GitHub, from 60 to 3600 |
+| Unreleased work | Commits waited too long for a stable release. Only for repositories where the [release watch](#unreleased-and-undeployed-work) is switched on. | `FLEET_RELEASE_POLL_SEC` (900), how often koda looks, from 300 to 21600. The days are set per repository. |
+| Undeployed releases | An environment of such a repository runs an older version than the latest stable release for too long, or koda could not read its version for 24 hours. | the same |
 
 Each check shows how many findings it has open, when it last ran and how that ended:
 
 - **Ran** — it saw everything.
-- **Not every item could be checked** — there was more than one run reads, a secret store's health could not be read, or
-  the CI of a repository was not read for three times `FLEET_CI_POLL_SEC`. The check still opens findings, but closes
-  none until a run sees everything again.
+- **Not every item could be checked** — there was more than one run reads, a secret store's health could not be read, the
+  CI of a repository was not read for three times `FLEET_CI_POLL_SEC`, or its releases for three times
+  `FLEET_RELEASE_POLL_SEC`. The check still opens findings, but closes none until a run sees everything again.
 - **The last run failed** — nothing was opened or closed. The API log has the reason, and the next minute tries again.
 
 ### Switch a check off
@@ -150,6 +154,76 @@ The switches are under **Actions**. An action that is off starts nothing new; on
 end. The checks go on reporting. *Rerun timed-out CI* covers all repositories at once; the switch of a repository covers
 only that one, and with it off koda does not read the repository's CI at all.
 
+## Unreleased and undeployed work
+
+Finished work is easily forgotten, first between the merge and the release, then between the release and the deployment.
+koda can report both. The findings are warnings, on the page and in the [digest](telegram.md#the-daily-digest) under
+*Waiting on you*. They send no message of their own.
+
+### Watch the releases of a repository
+
+Off for every repository at first. Switch on **Report unreleased work** for the repository, on the admin repositories
+page or on the project's repositories page, and set **Days to wait**, from 1 to 90 and 7 at first. It takes the global
+permission `fleet.repo.release.watch`. The repository must be on GitHub and connected through koda's GitHub App, which
+needs no new permission for this.
+
+koda then compares the default branch with the latest stable tag. A finding opens when the oldest commit that is not in
+that release is older than the days to wait. It says how many commits wait, and links to the comparison on GitHub. It
+closes after the next release.
+
+- **The latest stable tag** is the one with the highest version, not the newest one. A tag counts when it is three numbers
+  with or without a `v`, such as `v1.2.3`. A GitHub release is not needed, only the tag.
+- **A prerelease is not a release.** Work that is only in `v1.3.0-rc.1` still waits.
+- **Every commit counts**, also one that changes only documents.
+- **The age is the date of the commit**, not of the merge or of the switch. So a finding can open at the first look,
+  within about 15 minutes of switching on.
+- **Without a stable tag** nothing is reported.
+
+Not covered: GitLab, and tags of one package in a monorepo, such as `web@1.2.0`.
+
+### Watch an environment
+
+An environment is a place where a release runs, such as production. Add it under **Environments** on the Operator page:
+
+| Field | What to enter |
+|---|---|
+| Repository | The GitHub repository whose release runs there. It cannot be changed later. |
+| Name | For example `production`. Each name once per repository. |
+| Address | An address that answers the running version as JSON, without a login. |
+| Field with the version | `version` at first. Use dots for a nested field, such as `app.version`. |
+
+**Its repository must be watched too.** Until then the environment says *Not watched*, and koda does not call the address.
+
+koda itself can be watched: `https://koda.example.com/api/health` answers its `version`.
+
+- **The address must hold no secret.** Everybody who may see the environments can read it, and so can the person who
+  decides on an approval request.
+- **The answer** must come within 5 seconds, with status 200 and at most 64 KB. A redirect is not followed. The version
+  must be three numbers, such as `1.2.3` or `v1.2.3-rc.1`.
+- **A private address, or one with `http`**, is refused until its host is in `WEBHOOK_ALLOWED_HOSTS` of the API. That list
+  also counts for outgoing webhooks, so an entry opens the host for both.
+
+A finding opens in two cases:
+
+- **It runs an older version** than the latest stable release, and the days to wait of the repository are over. They count
+  from the date of the release. A newer release does not start them again; only catching up does.
+- **Its version could not be read for 24 hours.** The API log has a line with the id of the environment and the reason:
+
+| Reason in the log | Meaning |
+|---|---|
+| `blocked` | The address is private or uses `http`, and its host is not in `WEBHOOK_ALLOWED_HOSTS`. |
+| `unreachable` | No answer in time, a status other than 200, or an answer that is too long. |
+| `no_version` | The answer is not JSON, or has no version in that field. |
+
+Changing the address or the field forgets the version that was read. There can be 100 environments in all.
+
+### Switch it off
+
+With the switch of a repository off, koda reads neither its releases nor its environments, and their findings close.
+Switching on again starts fresh, with the days you had set.
+
+Switching off a *check* only stops its findings. koda goes on reading the repositories and the environments.
+
 ## After a restart of the API
 
 For the first `FLEET_RUNNER_OFFLINE_SEC` seconds the operator runs nothing, because every runner looks offline until it
@@ -168,6 +242,12 @@ All keys are global. A role in a project does not give them. Heartbeats have [ke
 | `fleet.operator.check.update` | Switching a check on or off. Without it the switches of the checks are disabled. |
 | `fleet.operator.action.update` | Switching an action on or off. Without it the switches of the actions are disabled. |
 | `fleet.repo.ci.rerun` | Switching CI rerun on or off for a repository. |
+| `fleet.repo.release.watch` | Switching the release watch on or off for a repository, and setting its days. |
+| `fleet.environment.read` | Seeing the environments, with their addresses. |
+| `fleet.environment.create` | Adding an environment. |
+| `fleet.environment.update` | Changing an environment. |
+| `fleet.environment.delete` | Deleting an environment. |
 
-A policy can require an approval for a switch. It then stays as it was until the request is approved. The audit log
-records every switch, every run that opened or closed a finding, and the start and the end of every action.
+A policy can require an approval for a switch or for a change of an environment. It then stays as it was until the request
+is approved. The audit log records every switch, every change of an environment without its address, every run that opened
+or closed a finding, and the start and the end of every action.
