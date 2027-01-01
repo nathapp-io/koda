@@ -201,6 +201,13 @@ describe('useMemberSuggestions', () => {
 
     expect(get).not.toHaveBeenCalled()
     expect(h.suggestions.value).toEqual([])
+
+    // The same search reads once the key is held: the test would notice a composable that never
+    // asks, not only one that asks for a viewer who may not.
+    h.keys.value = ['user.read']
+    h.search('ann')
+    await advance(300)
+    expect(get).toHaveBeenCalledTimes(1)
     h.unmount()
   })
 
@@ -309,6 +316,7 @@ describe('useMemberSuggestions', () => {
     h.search('ann')
     await advance(300)
 
+    expect(get).toHaveBeenCalledTimes(1)
     expect(h.suggestions.value).toEqual([])
     h.unmount()
   })
@@ -370,8 +378,16 @@ describe('ProjectMembersPanel suggestions (US-004)', () => {
   })
 
   test('AC-13: when the panel is unmounted within 300 ms of typing ann, no GET /admin/users is sent', async () => {
-    const m = await mountPanel()
+    // Positive control: a panel that stays mounted sends the read after the same 300 ms, so this
+    // test also fails when the panel never asks at all.
+    const staying = await mountPanel()
+    typeInto(byId(staying.app, 'member-add-email'), 'ann')
+    await nextTick()
+    await advance(300)
+    expect(staying.adminCalls).toHaveLength(1)
+    staying.app.unmount()
 
+    const m = await mountPanel()
     typeInto(byId(m.app, 'member-add-email'), 'ann')
     await nextTick()
     await advance(100)
