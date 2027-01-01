@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T15:17:28.887Z",
+  "updatedAt": "2027-01-01T15:23:10.715Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1561,14 +1561,17 @@
         "US-010",
         "US-013"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Extends established grouped counts and text-building patterns without a new abstraction or lifecycle."
+        "reasoning": "Extends established grouped counts and text-building patterns without a new abstraction or lifecycle.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/telegram/telegram-digest.builder.ts",
@@ -1633,7 +1636,8 @@
         },
         "costUsd": 0.000019089,
         "decidedAt": "2027-01-01T11:34:03.647Z"
-      }
+      },
+      "storyGitRef": "9b18ac85a7a44763195f6009d9a521c78bfa76a7"
     },
     {
       "id": "US-017",
