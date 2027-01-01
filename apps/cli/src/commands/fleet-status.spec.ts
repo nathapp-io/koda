@@ -137,6 +137,18 @@ describe('describeAttention on CI copies', () => {
 });
 
 describe('describeAttention', () => {
+  it.each([
+    [{ state: 'timed_out', jobs: ['test', 'build'], blockedBy: null }, 'CI hit its time limit: test, build'],
+    [{ state: 'timed_out', jobs: ['test'], blockedBy: 'failure' }, 'CI hit its time limit: test; not rerun, another job failed'],
+    [{ state: 'timed_out', jobs: ['test'], blockedBy: 'cancelled' }, 'CI hit its time limit: test; not rerun, a person cancelled the run'],
+    [{ state: 'rerunning', jobs: ['test'], blockedBy: null }, 'CI is running again after a time limit: test'],
+    [{ state: 'failed_again', jobs: ['test'], blockedBy: null }, 'CI failed again after a rerun: test'],
+  ] as const)('words a timed-out CI run %#', (ciRun, expected) => {
+    const value = { ...ciRun, repo: 'acme/web', prNumber: 12, url: 'https://github.com/acme/web/pull/12' };
+    expect(describeAttention(item({ kind: 'ci_timed_out', subjectType: 'ci_run', ciRun: value } as unknown as Partial<AttentionItemDto>)))
+      .toBe(expected);
+  });
+
   it('words a long-running job using secText and its runner', () => {
     expect(describeAttention(item({ kind: 'job_long', runningSec: 3900, runnerName: 'runner-1' })))
       .toBe('Running for 1h 5m on runner-1');

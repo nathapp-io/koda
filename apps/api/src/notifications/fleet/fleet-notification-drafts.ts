@@ -127,6 +127,18 @@ export function operatorJobActionDraft(
 }
 
 /** US-010: a runner restart the operator could not confirm: every admin, on the operator page. */
+export function operatorCiRerunDraft(p: FleetOperatorActionPayload, userId: string): NotificationDraft {
+  const failedAgain = p.outcome === 'failed_again';
+  return fleetDraft({
+    userId, projectId: p.projectId, category: 'FLEET_HEALTH',
+    kind: failedAgain ? 'operator_ci_failed_again' : 'operator_ci_not_rerun',
+    title: failedAgain ? `CI failed again after a rerun on ${p.repo}` : `Operator could not rerun CI on ${p.repo}`,
+    link: '/admin/operator', params: { repo: p.repo ?? '', run: p.subjectName },
+    sourceType: 'operator_action', sourceId: p.actionId,
+  });
+}
+
+/** US-010: a runner restart the operator could not confirm: every admin, on the operator page. */
 export function operatorRunnerNotRestartedDraft(p: FleetOperatorActionPayload, userId: string): NotificationDraft {
   return fleetDraft({
     userId, projectId: null, category: 'FLEET_HEALTH', kind: 'operator_runner_not_restarted',

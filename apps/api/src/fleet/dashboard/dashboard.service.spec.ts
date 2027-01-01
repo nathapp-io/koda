@@ -9,6 +9,8 @@ import type { JobVariableReader } from '../secrets/job-variable.reader';
 import type { SecretStoreRegistry } from '../secrets/store/secret-store-registry';
 import { Logger } from '@nestjs/common';
 import type { CiSyncFailureReader } from '../ci-sync/ci-sync-failure.reader';
+import type { CiTimeout } from '../ci-runs/ci-run.domain';
+import type { CiTimeoutReader } from '../ci-runs/ci-timeout.reader';
 import type { HeartbeatReader } from '../heartbeats/heartbeat.reader';
 import { FleetDashboardService } from './dashboard.service';
 import type { IDashboardRepository, RawRunnerRow } from './domain/dashboard.domain';
@@ -49,6 +51,9 @@ const ciFailures = { failing: vi.fn(async () => []) } as unknown as CiSyncFailur
 /** US-004: no heartbeat exists unless a test says otherwise. */
 const heartbeats = { list: vi.fn(async () => []) } as unknown as HeartbeatReader;
 
+/** US-006: no CI run has run out of time unless a test says otherwise. */
+const ciTimeouts = { read: vi.fn(async () => ({ timeouts: [], partial: false })) } as unknown as CiTimeoutReader;
+
 describe('FleetDashboardService (S2b (c) §1)', () => {
   it('reads the failed CI copies of its scope once per snapshot and turns them into attention', async () => {
     const failing = vi.fn(async () => [{
@@ -58,7 +63,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
     }]);
     const service = new FleetDashboardService(
       fakeRepo({ findActiveJobs: vi.fn().mockResolvedValue([]) }), budgets, testFleetConfig(), credentials, variables, stores,
-      { failing } as unknown as CiSyncFailureReader, heartbeats,
+      { failing } as unknown as CiSyncFailureReader, heartbeats, ciTimeouts,
     );
 
     const view = await service.snapshot({ kind: 'project', projectId: 'p1' }, DASH_NOW, 'u1');
@@ -71,7 +76,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
 
   it('reads with the caps and windows of the spec and tolerates a corrupt runner', async () => {
     const repo = fakeRepo();
-    const service = new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats);
+    const service = new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats, ciTimeouts);
     const v = await service.snapshot({ kind: 'project', projectId: 'p1' }, DASH_NOW, 'u1');
     expect(repo.findActiveJobs).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 201, 'u1');
     expect(repo.findQueuedWindow).toHaveBeenCalledWith(50);
@@ -79,7 +84,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
     expect(repo.pendingSummaryByJob).toHaveBeenCalledWith(['j1']);
     expect(v.attention.map((a) => [a.kind, a.severity])).toEqual([['job_silent', 'error']]);
     // Global scope shows versions, so a wrong readCapabilities would show here (project scope nulls them anyway).
-    const g = await new FleetDashboardService(fakeRepo(), budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    const g = await new FleetDashboardService(fakeRepo(), budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats, ciTimeouts).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(g.runners.find((r) => r.id === 'r2')).toEqual(expect.objectContaining({ naxVersion: null, credentials: [], online: true }));
     expect(g.runners.find((r) => r.id === 'r1')?.naxVersion).toBe('0.83.3');
   });
@@ -91,7 +96,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
       findHeldRefs: vi.fn().mockResolvedValue([{ runnerId: 'r1', repoId: 'repo1', command: 'THREAD', projectId: 'p1', bashMode: 'raw' }]),
       findActiveJobs: vi.fn().mockResolvedValue([]),
     });
-    const view = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    const view = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats, ciTimeouts).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(view.attention).toEqual([expect.objectContaining({
       kind: 'runner_unhealthy', severity: 'error', conditions: [{ type: 'offline', jobsHeld: 1 }],
     })]);
@@ -106,7 +111,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
       ]),
       findActiveJobs: vi.fn().mockResolvedValue([]),
     });
-    const view = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    const view = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats, ciTimeouts).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(view.runners.find((runner) => runner.id === 'r1')?.activeJobs).toBe(1);
   });
 
@@ -114,16 +119,16 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
     const soon = new Date(DASH_NOW.getTime() + 10 * 86_400_000).toISOString();
     const caps = dashCaps({ credentials: [{ providerId: 'deepseek', available: true, stored: { kind: 'oauth', expires: soon, expired: false }, ambient: false }] });
     const repo = fakeRepo({ findRunners: vi.fn().mockResolvedValue([rawRunner({ capabilities: caps })]), findActiveJobs: vi.fn().mockResolvedValue([]) });
-    const v7 = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    const v7 = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats, ciTimeouts).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(v7.attention).toEqual([]);
-    const v14 = await new FleetDashboardService(repo, budgets, testFleetConfig({ credentialExpiryWarnDays: 14 }), credentials, variables, stores, ciFailures, heartbeats).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    const v14 = await new FleetDashboardService(repo, budgets, testFleetConfig({ credentialExpiryWarnDays: 14 }), credentials, variables, stores, ciFailures, heartbeats, ciTimeouts).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(v14.attention.map((a) => a.conditions)).toEqual([[{ type: 'credential', providerId: 'deepseek', why: 'expiring' }]]);
   });
 
   it('asks pending approvals only for the listed (capped) jobs', async () => {
     const many = Array.from({ length: 201 }, (_, i) => dashJob({ id: `j${i}` }));
     const repo = fakeRepo({ findActiveJobs: vi.fn().mockResolvedValue(many) });
-    await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats, ciTimeouts).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
     expect(repo.pendingSummaryByJob.mock.calls[0][0]).toHaveLength(200);
   });
 
@@ -146,7 +151,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
       availableProviders: vi.fn(async (scopes: readonly ProviderLookupScope[]) => new Map(scopes.map((s) => [providerScopeLookupKey(s), new Set(providers)] as const))),
     } as unknown as ProviderCredentialsService);
     const unplaceable = async (service: ProviderCredentialsService) =>
-      (await new FleetDashboardService(repo, budgets, testFleetConfig(), service, variables, stores, ciFailures, heartbeats).snapshot({ kind: 'global' }, DASH_NOW, 'u1'))
+      (await new FleetDashboardService(repo, budgets, testFleetConfig(), service, variables, stores, ciFailures, heartbeats, ciTimeouts).snapshot({ kind: 'global' }, DASH_NOW, 'u1'))
         .attention.filter((item) => item.kind === 'job_unplaceable');
 
     expect(await unplaceable(answer(['openrouter']))).toEqual([]);
@@ -164,7 +169,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
       findActiveJobs: vi.fn().mockResolvedValue([]),
     });
 
-    await new FleetDashboardService(repo, budgets, testFleetConfig(), vault, variables, stores, ciFailures, heartbeats).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    await new FleetDashboardService(repo, budgets, testFleetConfig(), vault, variables, stores, ciFailures, heartbeats, ciTimeouts).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
 
     expect(vault.availableProviders).toHaveBeenCalledWith([{ projectId: 'p1', repoId: 'repo1' }]);
   });
@@ -176,7 +181,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
       findActiveJobs: vi.fn().mockResolvedValue([]),
     });
 
-    await new FleetDashboardService(repo, budgets, testFleetConfig(), vault, variables, stores, ciFailures, heartbeats).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    await new FleetDashboardService(repo, budgets, testFleetConfig(), vault, variables, stores, ciFailures, heartbeats, ciTimeouts).snapshot({ kind: 'global' }, DASH_NOW, 'u1');
 
     expect(vault.availableProviders).not.toHaveBeenCalled();
   });
@@ -193,7 +198,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
     });
     const hasAny = vi.fn(async () => new Set([providerScopeLookupKey({ projectId: 'p1', repoId: 'repo1' })]));
 
-    const view = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, { hasAny } as unknown as JobVariableReader, stores, ciFailures, heartbeats)
+    const view = await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, { hasAny } as unknown as JobVariableReader, stores, ciFailures, heartbeats, ciTimeouts)
       .snapshot({ kind: 'global' }, DASH_NOW, 'u1');
 
     expect(hasAny.mock.calls).toEqual([[[{ projectId: 'p1', repoId: 'repo1' }]]]);
@@ -211,7 +216,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
       findActiveJobs: vi.fn().mockResolvedValue([]),
     });
 
-    await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, { hasAny } as unknown as JobVariableReader, stores, ciFailures, heartbeats)
+    await new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, { hasAny } as unknown as JobVariableReader, stores, ciFailures, heartbeats, ciTimeouts)
       .snapshot({ kind: 'global' }, DASH_NOW, 'u1');
 
     expect(hasAny).not.toHaveBeenCalled();
@@ -233,7 +238,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
     const hasAny = vi.fn(async () => new Set([providerScopeLookupKey({ projectId: 'p1', repoId })]));
     const repo = threadFleet(kind, { jobVariables: true });
 
-    const view = await new FleetDashboardService(repo, budgets, testFleetConfig({ threadsEnabled: true }), credentials, { hasAny } as unknown as JobVariableReader, stores, ciFailures, heartbeats)
+    const view = await new FleetDashboardService(repo, budgets, testFleetConfig({ threadsEnabled: true }), credentials, { hasAny } as unknown as JobVariableReader, stores, ciFailures, heartbeats, ciTimeouts)
       .snapshot({ kind: 'global' }, DASH_NOW, 'u1');
 
     expect(hasAny.mock.calls).toEqual([[[{ projectId: 'p1', repoId }]]]);
@@ -245,7 +250,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
     const hasAny = vi.fn();
     const repo = threadFleet('REPO', { threadVariables: true });
 
-    await new FleetDashboardService(repo, budgets, testFleetConfig({ threadsEnabled: true }), credentials, { hasAny } as unknown as JobVariableReader, stores, ciFailures, heartbeats)
+    await new FleetDashboardService(repo, budgets, testFleetConfig({ threadsEnabled: true }), credentials, { hasAny } as unknown as JobVariableReader, stores, ciFailures, heartbeats, ciTimeouts)
       .snapshot({ kind: 'global' }, DASH_NOW, 'u1');
 
     expect(hasAny).not.toHaveBeenCalled();
@@ -255,7 +260,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
     ({ healthSnapshot, bindings: () => [{ level: 'LOW', storeId: 'bao' }] } as unknown as SecretStoreRegistry);
   const quiet = () => fakeRepo({ findActiveJobs: vi.fn().mockResolvedValue([]) });
   const dashboard = (registry: SecretStoreRegistry) =>
-    new FleetDashboardService(quiet(), budgets, testFleetConfig(), credentials, variables, registry, ciFailures, heartbeats);
+    new FleetDashboardService(quiet(), budgets, testFleetConfig(), credentials, variables, registry, ciFailures, heartbeats, ciTimeouts);
 
   it('reports a locked secret store on the global dashboard', async () => {
     const healthSnapshot = vi.fn(async () => [{ storeId: 'bao', reachable: true, locked: true, checkedAt: DASH_NOW, since: DASH_NOW }]);
@@ -285,7 +290,7 @@ describe('FleetDashboardService (S2b (c) §1)', () => {
 
 describe('FleetDashboardService.attentionCheck (US-001)', () => {
   const serviceFor = (repo: Mocked<IDashboardRepository>, registry: SecretStoreRegistry = stores) =>
-    new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, registry, ciFailures, heartbeats);
+    new FleetDashboardService(repo, budgets, testFleetConfig(), credentials, variables, registry, ciFailures, heartbeats, ciTimeouts);
 
   const ciTarget = (id: string) => ({
     id, secretId: 's1', targetName: `target-${id}`, secretName: 'S', secretProjectId: 'p1', secretProjectSlug: 'web',
@@ -360,7 +365,7 @@ describe('FleetDashboardService.attentionCheck (US-001)', () => {
     const repo = fakeRepo();
     const service = new FleetDashboardService(
       repo, budgets, testFleetConfig(), credentials, variables, stores,
-      { failing: vi.fn(async () => targets) } as unknown as CiSyncFailureReader, heartbeats,
+      { failing: vi.fn(async () => targets) } as unknown as CiSyncFailureReader, heartbeats, ciTimeouts,
     );
 
     const check = await service.attentionCheck(DASH_NOW);
@@ -399,7 +404,7 @@ describe('FleetDashboardService ignored cancels (US-002)', () => {
       ]),
     });
     const service = new FleetDashboardService(
-      repo, budgets, testFleetConfig({ runnerCancelSec: 300 }), credentials, variables, stores, ciFailures, heartbeats,
+      repo, budgets, testFleetConfig({ runnerCancelSec: 300 }), credentials, variables, stores, ciFailures, heartbeats, ciTimeouts,
     );
 
     const check = await service.attentionCheck(DASH_NOW);
@@ -416,7 +421,7 @@ describe('FleetDashboardService heartbeats (US-004)', () => {
   /** A service whose heartbeat read is `list`, over a quiet fleet. */
   const serviceWith = (list: HeartbeatReader['list']) => new FleetDashboardService(
     fakeRepo({ findActiveJobs: vi.fn().mockResolvedValue([]) }), budgets, testFleetConfig(), credentials, variables, stores,
-    ciFailures, { list } as unknown as HeartbeatReader,
+    ciFailures, { list } as unknown as HeartbeatReader, ciTimeouts,
   );
 
   it('AC-6: snapshot for a project does not call HeartbeatReader.list, and the global scope does', async () => {
@@ -449,5 +454,49 @@ describe('FleetDashboardService heartbeats (US-004)', () => {
 
     expect(global.attention.map((item) => item.key)).toEqual(['heartbeat_late:h1']);
     expect(project.attention.filter((item) => item.kind === 'heartbeat_late')).toEqual([]);
+  });
+});
+
+describe('FleetDashboardService CI timeouts (US-006)', () => {
+  /** A service over a quiet fleet whose CI timeout read is `read`. */
+  const serviceWith = (read: CiTimeoutReader['read']) => new FleetDashboardService(
+    fakeRepo({ findActiveJobs: vi.fn().mockResolvedValue([]) }), budgets, testFleetConfig(), credentials, variables, stores,
+    ciFailures, heartbeats, { read } as unknown as CiTimeoutReader,
+  );
+
+  const timeout: CiTimeout = {
+    id: 'c1', projectId: 'p1', projectSlug: 'web', repo: 'acme/web', workflow: 'CI', prNumber: 12,
+    url: 'https://github.com/acme/web/actions/runs/1001', jobs: ['test'], blockedBy: null,
+    endedAt: secAgo(600), attempt: 1, status: 'completed', conclusion: 'cancelled',
+  };
+
+  it('AC-14: when CiTimeoutReader.read rejects, attentionCheck rejects with that error', async () => {
+    const boom = new Error('ci timeouts read failed');
+
+    await expect(serviceWith(vi.fn(async () => { throw boom; })).attentionCheck(DASH_NOW)).rejects.toBe(boom);
+  });
+
+  it('reads the timeouts in both scopes: a project sees its own, the global overview sees every one', async () => {
+    const read = vi.fn(async () => ({ timeouts: [], partial: false }));
+    const service = serviceWith(read);
+
+    await service.snapshot({ kind: 'project', projectId: 'p1' }, DASH_NOW, 'u1');
+    expect(read).toHaveBeenLastCalledWith('p1', DASH_NOW);
+
+    await service.snapshot({ kind: 'global' }, DASH_NOW, 'u1');
+    expect(read).toHaveBeenLastCalledWith(null, DASH_NOW);
+  });
+
+  it('marks ci_timed_out partial when the reader could not check every repository', async () => {
+    const check = await serviceWith(vi.fn(async () => ({ timeouts: [timeout], partial: true }))).attentionCheck(DASH_NOW);
+
+    expect([...check.partialKinds]).toEqual(['ci_timed_out']);
+  });
+
+  it('turns a stored timeout into the item of the check, complete', async () => {
+    const check = await serviceWith(vi.fn(async () => ({ timeouts: [timeout], partial: false }))).attentionCheck(DASH_NOW);
+
+    expect(check.items.map((item) => item.key)).toEqual(['ci_timed_out:c1']);
+    expect(check.partialKinds.size).toBe(0);
   });
 });

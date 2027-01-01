@@ -9,6 +9,7 @@ import { currentContext } from '../../action-context/action-context';
 import type { AuditRecordInput } from '../../audit/audit-recorder.service';
 import { testFleetConfig } from '../../common/test-helpers/fleet-config';
 import type { IFleetConfig } from '../../config/fleet.config';
+import type { CiRerunService, PreparedCiRerun } from '../ci-runs/ci-rerun.service';
 import type { AttentionCheck } from '../dashboard/dashboard.service';
 import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types';
 import type { FleetJobRecord, IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
@@ -24,6 +25,7 @@ const IGNORED_CANCEL = new Date('2027-05-01T11:58:30.000Z');
 
 const ON: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['job_silent']);
 const RESTART_ON: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['runner_unhealthy']);
+const RERUN_ON: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['ci_timed_out']);
 
 const check = (items: AttentionItem[] = []): AttentionCheck => ({
   items,
@@ -87,6 +89,22 @@ const pendingRestart = (id: string, runnerId: string, over: Partial<OperatorActi
   ...over,
 });
 
+/** US-009: a pending rerun_ci as `findPending` answers it — its subject is the stored run's row id. */
+const pendingRerun = (id: string, rowId: string, over: Partial<OperatorActionRecord> = {}): OperatorActionRecord => ({
+  id,
+  kind: 'rerun_ci',
+  key: `rerun_ci:${rowId}`,
+  subjectId: rowId,
+  subjectName: 'CI on #12',
+  projectId: 'p1',
+  projectSlug: 'web',
+  evidence: { repo: 'acme/web', prNumber: 12, url: 'https://github.com/acme/web/actions/runs/1001', jobs: ['test'] },
+  outcome: 'pending',
+  startedAt: NOW,
+  finishedAt: null,
+  ...over,
+});
+
 /** A runner item of the condition a restart is started for (US-002). */
 const unresponsiveItem = (runnerId: string): AttentionItem => ({
   key: `runner_unhealthy:${runnerId}`,
@@ -101,6 +119,39 @@ const unresponsiveItem = (runnerId: string): AttentionItem => ({
 });
 
 const CANCELLATION: BudgetCancelResult = { cancelled: [], requested: ['job-1'], live: [], wake: ['runner-1'] };
+
+/** US-008: a stored CI run that ran out of time, as the dashboard's check reports it. */
+const timedOutRunItem = (rowId: string, over: Partial<AttentionItem> = {}): AttentionItem => ({
+  key: `ci_timed_out:${rowId}`,
+  kind: 'ci_timed_out',
+  severity: 'warning',
+  subjectType: 'ci_run',
+  subjectId: rowId,
+  subjectName: 'CI on #12',
+  projectSlug: 'web',
+  since: '2027-05-01T11:30:00.000Z',
+  ciRun: {
+    repo: 'acme/web', prNumber: 12, url: 'https://github.com/acme/web/actions/runs/1001',
+    jobs: ['test'], blockedBy: null, state: 'timed_out',
+  },
+  ...over,
+});
+
+/** What `CiRerunService.prepare` answers for such a row: the subject, the evidence and the token. */
+const preparedRerun = (rowId: string, over: Partial<PreparedCiRerun> = {}): PreparedCiRerun => ({
+  id: rowId,
+  projectId: 'p1',
+  subjectName: 'CI on #12',
+  owner: 'acme',
+  name: 'web',
+  runId: '1001',
+  prNumber: 12,
+  repo: 'acme/web',
+  url: 'https://github.com/acme/web/actions/runs/1001',
+  jobs: ['test'],
+  token: 'sentinel-rerun-token',
+  ...over,
+});
 
 /** Nothing is stored and no read fails: every test overrides what it is about. */
 function harness(over: {
@@ -148,6 +199,14 @@ function harness(over: {
     getClient: () => undefined,
     isInTransaction: () => true,
   };
+  /** Nothing to rerun until a test says so: no other case of this file starts a CI rerun. */
+  const ciReruns = {
+    prepare: vi.fn<CiRerunService['prepare']>(async () => null),
+    claim: vi.fn<CiRerunService['claim']>(async () => true),
+    send: vi.fn<CiRerunService['send']>(async () => 'sent' as const),
+    // US-009: nothing is settled until a test says what the poller stored.
+    outcome: vi.fn<CiRerunService['outcome']>(async () => null),
+  };
   const config = testFleetConfig(over.config);
   const actions = new OperatorActions(
     repo as unknown as IOperatorActionRepository,
@@ -158,8 +217,9 @@ function harness(over: {
     config,
     runners as unknown as RunnersService,
     outbox as unknown as OutboxService,
+    ciReruns as unknown as CiRerunService,
   );
-  return { actions, repo, jobs, jobRepo, audit, outbox, runners };
+  return { actions, repo, jobs, jobRepo, audit, outbox, runners, ciReruns };
 }
 
 describe('OperatorActions', () => {
@@ -394,6 +454,7 @@ describe('OperatorActions', () => {
       h.jobs as unknown as FleetJobsService,
       h.jobRepo as unknown as IFleetJobRepository, h.audit as never, testFleetConfig(),
       h.runners as unknown as RunnersService, h.outbox as unknown as OutboxService,
+      h.ciReruns as unknown as CiRerunService,
     );
     const lockedInsideTx: boolean[] = [];
     h.jobRepo.lockById.mockImplementation(async () => {
@@ -480,6 +541,7 @@ describe('OperatorActions', () => {
       h.repo as unknown as IOperatorActionRepository, txManager as never, h.jobs as unknown as FleetJobsService,
       h.jobRepo as unknown as IFleetJobRepository, h.audit as never, testFleetConfig(),
       h.runners as unknown as RunnersService, h.outbox as unknown as OutboxService,
+      h.ciReruns as unknown as CiRerunService,
     );
     h.runners.requestOperatorRestart.mockResolvedValue({
       name: 'box-1', bootId: 'boot-1', ignoredCancels: 2, oldestCancelAt: IGNORED_CANCEL,
@@ -644,5 +706,300 @@ describe('OperatorActions', () => {
 
     expect(pending.outbox.record).not.toHaveBeenCalled();
     expect(starting.outbox.record).not.toHaveBeenCalled();
+  });
+
+  it('starts one pending rerun_ci with the run evidence and one audit entry of the ci-run', async () => {
+    const h = harness();
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+
+    await h.actions.run(check([timedOutRunItem('row-1')]), RERUN_ON, NOW);
+
+    expect(h.repo.create).toHaveBeenCalledWith({
+      kind: 'rerun_ci',
+      key: 'rerun_ci:row-1',
+      subjectId: 'row-1',
+      subjectName: 'CI on #12',
+      projectId: 'p1',
+      evidence: {
+        repo: 'acme/web',
+        prNumber: 12,
+        url: 'https://github.com/acme/web/actions/runs/1001',
+        jobs: ['test'],
+      },
+      startedAt: NOW,
+    });
+    expect(h.audit.record).toHaveBeenCalledWith({
+      key: 'system.operator.act', resourceType: 'ci-run', resourceId: 'row-1', projectId: 'p1',
+      summary: 'rerun requested',
+    });
+    expect(h.ciReruns.claim).toHaveBeenCalledWith('row-1', NOW);
+    expect(h.ciReruns.send).toHaveBeenCalledWith(preparedRerun('row-1'));
+  });
+
+  it('AC-9: calls send only after the transaction that stored the action has ended', async () => {
+    const h = harness();
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+    const trace: string[] = [];
+    const txManager = {
+      run: async <T>(fn: () => Promise<T>): Promise<T> => {
+        trace.push('tx:begin');
+        const value = await fn();
+        trace.push('tx:commit');
+        return value;
+      },
+      getClient: () => undefined,
+      isInTransaction: () => true,
+    };
+    const actions = new OperatorActions(
+      h.repo as unknown as IOperatorActionRepository, txManager as never, h.jobs as unknown as FleetJobsService,
+      h.jobRepo as unknown as IFleetJobRepository, h.audit as never, testFleetConfig(),
+      h.runners as unknown as RunnersService, h.outbox as unknown as OutboxService,
+      h.ciReruns as unknown as CiRerunService,
+    );
+    h.ciReruns.claim.mockImplementation(async () => { trace.push('claim'); return true; });
+    h.repo.create.mockImplementation(async () => { trace.push('create'); return 'act-1'; });
+    h.ciReruns.send.mockImplementation(async () => { trace.push('send'); return 'sent'; });
+
+    await actions.run(check([timedOutRunItem('row-1')]), RERUN_ON, NOW);
+
+    expect(trace).toEqual(['tx:begin', 'claim', 'create', 'tx:commit', 'send']);
+  });
+
+  it('AC-13: when starting the rerun of the first of two items rejects, the run resolves, logs an error and starts the second', async () => {
+    const h = harness();
+    h.ciReruns.prepare.mockImplementation(async (id) => {
+      if (id === 'row-1') throw new Error('github said nothing');
+      return preparedRerun(id, { subjectName: 'CI on #13', prNumber: 13 });
+    });
+    const logged = vi.mocked(Logger.prototype.error);
+
+    await expect(
+      h.actions.run(check([timedOutRunItem('row-1'), timedOutRunItem('row-2')]), RERUN_ON, NOW),
+    ).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('github said nothing'));
+    expect(h.repo.create).toHaveBeenCalledTimes(1);
+    expect(h.repo.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'rerun_ci', subjectId: 'row-2' }));
+    expect(h.ciReruns.send).toHaveBeenCalledTimes(1);
+    expect(h.ciReruns.send).toHaveBeenCalledWith(preparedRerun('row-2', { subjectName: 'CI on #13', prNumber: 13 }));
+  });
+
+  it('calls nothing of CiRerunService while the switch rerun_ci is off', async () => {
+    const h = harness();
+    h.repo.listSwitches.mockResolvedValue([
+      { id: 'stop_job', enabled: true },
+      { id: 'restart_runner', enabled: true },
+      { id: 'rerun_ci', enabled: false },
+    ]);
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+
+    await h.actions.run(check([timedOutRunItem('row-1')]), RERUN_ON, NOW);
+
+    expect(h.ciReruns.prepare).not.toHaveBeenCalled();
+    expect(h.ciReruns.claim).not.toHaveBeenCalled();
+    expect(h.repo.create).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+
+    // Switched on again, the same run is rerun by the next run.
+    h.repo.listSwitches.mockResolvedValue([
+      { id: 'stop_job', enabled: true },
+      { id: 'restart_runner', enabled: true },
+      { id: 'rerun_ci', enabled: true },
+    ]);
+    await h.actions.run(check([timedOutRunItem('row-1')]), RERUN_ON, NOW);
+
+    expect(h.ciReruns.prepare).toHaveBeenCalledWith('row-1');
+    expect(h.repo.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts no rerun while the switch rerun_ci is off under its lock', async () => {
+    const h = harness();
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+    h.repo.lockSwitch.mockResolvedValue(false);
+
+    await h.actions.run(check([timedOutRunItem('row-1')]), RERUN_ON, NOW);
+
+    expect(h.repo.lockSwitch).toHaveBeenCalledWith('rerun_ci');
+    expect(h.ciReruns.claim).not.toHaveBeenCalled();
+    expect(h.repo.create).not.toHaveBeenCalled();
+    expect(h.ciReruns.send).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing for a timeout item of another kind, another check that is on, or no ciRun at all', async () => {
+    const h = harness();
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+
+    const bare: AttentionItem = { ...timedOutRunItem('row-1') };
+    delete bare.ciRun;
+    await h.actions.run(check([bare]), RERUN_ON, NOW);
+    await h.actions.run(check([{ ...timedOutRunItem('row-2'), kind: 'job_silent' }]), RERUN_ON, NOW);
+    await h.actions.run(check([timedOutRunItem('row-3')]), ON, NOW);
+    // The control: the one item this run does start, so nothing of the above was started by accident.
+    await h.actions.run(check([timedOutRunItem('row-9')]), RERUN_ON, NOW);
+
+    expect(h.ciReruns.prepare.mock.calls).toEqual([['row-9']]);
+  });
+
+  it('starts nothing for a run that is being rerun already, that failed again, or that carries a blockedBy', async () => {
+    const h = harness();
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+    const withState = (rowId: string, state: 'timed_out' | 'rerunning' | 'failed_again', blockedBy: 'failure' | 'cancelled' | null) =>
+      timedOutRunItem(rowId, {
+        ciRun: {
+          repo: 'acme/web', prNumber: 12, url: 'https://github.com/acme/web/actions/runs/1001',
+          jobs: ['test'], blockedBy, state,
+        },
+      });
+
+    await h.actions.run(check([
+      withState('row-1', 'rerunning', null),
+      withState('row-2', 'failed_again', null),
+      withState('row-3', 'timed_out', 'failure'),
+      withState('row-4', 'timed_out', 'cancelled'),
+      // The control: a run nobody acted on yet, which the same pass does start.
+      withState('row-5', 'timed_out', null),
+    ]), RERUN_ON, NOW);
+
+    expect(h.ciReruns.prepare.mock.calls).toEqual([['row-5']]);
+  });
+
+  it('stores nothing and sends nothing when prepare answers null or claim answers false', async () => {
+    const nothing = harness();
+    await nothing.actions.run(check([timedOutRunItem('row-1')]), RERUN_ON, NOW);
+    expect(nothing.ciReruns.prepare).toHaveBeenCalledWith('row-1');
+    expect(nothing.ciReruns.claim).not.toHaveBeenCalled();
+    expect(nothing.repo.create).not.toHaveBeenCalled();
+
+    const unclaimed = harness();
+    unclaimed.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+    unclaimed.ciReruns.claim.mockResolvedValue(false);
+    await unclaimed.actions.run(check([timedOutRunItem('row-1')]), RERUN_ON, NOW);
+    expect(unclaimed.ciReruns.claim).toHaveBeenCalledWith('row-1', NOW);
+    expect(unclaimed.repo.create).not.toHaveBeenCalled();
+    expect(unclaimed.audit.record).not.toHaveBeenCalled();
+    expect(unclaimed.ciReruns.send).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing and sends nothing when an action with the key of the rerun exists already', async () => {
+    const h = harness();
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+    h.repo.create.mockResolvedValue(null);
+
+    await h.actions.run(check([timedOutRunItem('row-1')]), RERUN_ON, NOW);
+
+    expect(h.repo.create).toHaveBeenCalledTimes(1);
+    expect(h.audit.record).not.toHaveBeenCalled();
+    expect(h.ciReruns.send).not.toHaveBeenCalled();
+  });
+
+  it('logs a rejected send and leaves the action pending', async () => {
+    const h = harness();
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+    h.ciReruns.send.mockRejectedValue(new Error('github did not answer'));
+    const logged = vi.mocked(Logger.prototype.error);
+
+    await expect(h.actions.run(check([timedOutRunItem('row-1')]), RERUN_ON, NOW)).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('github did not answer'));
+    // The action the commit stored is left pending: GitHub may have taken the request.
+    expect(h.repo.create).toHaveBeenCalledTimes(1);
+    expect(h.repo.finish).not.toHaveBeenCalled();
+  });
+
+  it('AC-11: settles the pending reruns from what the poller stored, each in a transaction of its own', async () => {
+    const h = harness({ pending: [pendingRerun('act-1', 'row-1'), pendingRerun('act-2', 'row-2')] });
+    h.ciReruns.outcome.mockImplementation(async (id) => (id === 'row-1' ? 'passed' : 'not_rerun'));
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.ciReruns.outcome.mock.calls).toEqual([['row-1', NOW], ['row-2', NOW]]);
+    expect(h.repo.finish.mock.calls).toEqual([['act-1', 'passed', NOW], ['act-2', 'not_rerun', NOW]]);
+    expect(h.audit.record.mock.calls.map(([entry]) => entry)).toEqual([
+      {
+        key: 'system.operator.act', resourceType: 'ci-run', resourceId: 'row-1', projectId: 'p1',
+        summary: 'rerun: passed',
+      },
+      {
+        key: 'system.operator.act', resourceType: 'ci-run', resourceId: 'row-2', projectId: 'p1',
+        summary: 'rerun: not_rerun',
+      },
+    ]);
+  });
+
+  it('AC-11: when settling the first of two pending reruns rejects, the run resolves, logs an error and settles the second', async () => {
+    const h = harness({ pending: [pendingRerun('act-1', 'row-1'), pendingRerun('act-2', 'row-2')] });
+    h.ciReruns.outcome.mockImplementation(async (id) => {
+      if (id === 'row-1') throw new Error('rerun row unavailable');
+      return 'failed_again';
+    });
+    const logged = vi.mocked(Logger.prototype.error);
+
+    await expect(h.actions.run(check(), ON, NOW)).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('rerun row unavailable'));
+    expect(h.repo.finish).toHaveBeenCalledTimes(1);
+    expect(h.repo.finish).toHaveBeenCalledWith('act-2', 'failed_again', NOW);
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({
+      key: 'system.operator.act', resourceType: 'ci-run', resourceId: 'row-2', projectId: 'p1',
+      summary: 'rerun: failed_again',
+    }));
+  });
+
+  it('leaves a pending rerun pending and records no entry while the stored row decides nothing', async () => {
+    const h = harness({ pending: [pendingRerun('act-1', 'row-1')] });
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.ciReruns.outcome).toHaveBeenCalledWith('row-1', NOW);
+    expect(h.repo.finish).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+    expect(h.outbox.record).not.toHaveBeenCalled();
+  });
+
+  it('records neither an entry nor an event for a rerun another run settled meanwhile', async () => {
+    const h = harness({ pending: [pendingRerun('act-1', 'row-1')] });
+    h.ciReruns.outcome.mockResolvedValue('passed');
+    h.repo.finish.mockResolvedValue(false);
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'passed', NOW);
+    expect(h.audit.record).not.toHaveBeenCalled();
+    expect(h.outbox.record).not.toHaveBeenCalled();
+  });
+
+  it('AC-13: finishes the rerun of the item at once as not_rerun when send answered refused', async () => {
+    const h = harness();
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+    h.ciReruns.send.mockResolvedValue('refused');
+
+    await h.actions.run(check([timedOutRunItem('row-1')]), RERUN_ON, NOW);
+
+    expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'not_rerun', NOW);
+    expect(h.audit.record).toHaveBeenCalledWith({
+      key: 'system.operator.act', resourceType: 'ci-run', resourceId: 'row-1', projectId: 'p1',
+      summary: 'rerun: not_rerun',
+    });
+    // Nothing is left pending: the outcome is not read back from the store the claim stored.
+    expect(h.ciReruns.outcome).not.toHaveBeenCalled();
+  });
+
+  it('logs a refused rerun whose settlement fails and starts the next item of the run', async () => {
+    const h = harness();
+    h.ciReruns.prepare.mockImplementation(async (id) => preparedRerun(id, { subjectName: `CI on #${id}` }));
+    h.ciReruns.send.mockResolvedValueOnce('refused').mockResolvedValueOnce('sent');
+    h.repo.finish.mockImplementation(async (id) => {
+      if (id === 'act-1') throw new Error('settle transaction aborted');
+      return true;
+    });
+    const logged = vi.mocked(Logger.prototype.error);
+
+    await expect(
+      h.actions.run(check([timedOutRunItem('row-1'), timedOutRunItem('row-2')]), RERUN_ON, NOW),
+    ).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('settle transaction aborted'));
+    expect(h.ciReruns.send).toHaveBeenCalledTimes(2);
+    expect(h.ciReruns.send).toHaveBeenCalledWith(preparedRerun('row-2', { subjectName: 'CI on #row-2' }));
   });
 });

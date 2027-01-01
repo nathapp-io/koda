@@ -334,6 +334,7 @@ export function registerFleetComponents(app: { component: (name: string, c: Comp
     FleetRepoFixChecks: 'RepoFixChecks.vue',
     FleetRepoFixUnprotected: 'RepoFixUnprotected.vue',
     FleetRepoMissionMerge: 'RepoMissionMerge.vue',
+    FleetRepoCiRerun: 'RepoCiRerun.vue',
     FleetRepoRuleOverrideDialog: 'RepoRuleOverrideDialog.vue',
     FleetAge: 'Age.vue',
     FleetRunnerCapabilityChips: 'RunnerCapabilityChips.vue',
@@ -358,6 +359,7 @@ const FLEET_COMPONENT_FILES: Record<FleetComponentName, string> = {
   FleetRepoFixChecks: 'RepoFixChecks.vue',
   FleetRepoFixUnprotected: 'RepoFixUnprotected.vue',
   FleetRepoMissionMerge: 'RepoMissionMerge.vue',
+  FleetRepoCiRerun: 'RepoCiRerun.vue',
   FleetRepoCommentCommands: 'RepoCommentCommands.vue',
   FleetRepoRuleOverrideDialog: 'RepoRuleOverrideDialog.vue',
   FleetNativeSelect: 'NativeSelect.vue',
@@ -525,7 +527,7 @@ export const webFile = (...parts: string[]): string => join(webRoot, ...parts)
 
 /** The `components/fleet/*.vue` files, by the name Nuxt auto-imports them under. */
 export type FleetComponentName =
-  | 'FleetReviewTimingCard' | 'FleetAge' | 'FleetRunnerCapabilityChips' | 'FleetRepoReachabilityBadge' | 'FleetRepoAutoReview' | 'FleetRepoFixChecks' | 'FleetRepoFixUnprotected' | 'FleetRepoMissionMerge' | 'FleetRepoCommentCommands' | 'FleetRepoRuleOverrideDialog' | 'FleetNativeSelect' | 'FleetBudgetTable'
+  | 'FleetReviewTimingCard' | 'FleetAge' | 'FleetRunnerCapabilityChips' | 'FleetRepoReachabilityBadge' | 'FleetRepoAutoReview' | 'FleetRepoFixChecks' | 'FleetRepoFixUnprotected' | 'FleetRepoMissionMerge' | 'FleetRepoCiRerun' | 'FleetRepoCommentCommands' | 'FleetRepoRuleOverrideDialog' | 'FleetNativeSelect' | 'FleetBudgetTable'
   | 'FleetScheduleTable' | 'FleetScheduleHistory'
   | 'FleetJobApprovals' | 'FleetJobWorkflow'
   | 'FleetAnalyticsPanel' | 'FleetAnalyticsBarList' | 'FleetAnalyticsSeriesLegend' | 'FleetAnalyticsChartDataTable'

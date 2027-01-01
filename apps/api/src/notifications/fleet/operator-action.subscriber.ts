@@ -3,7 +3,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { FanOutPublisher } from '../../outbox/fan-out-publisher';
 import { NotificationEligibility } from '../notification-eligibility';
 import { NotificationWriter } from '../notification-writer';
-import { operatorJobActionDraft, operatorRunnerNotRestartedDraft } from './fleet-notification-drafts';
+import { operatorCiRerunDraft, operatorJobActionDraft, operatorRunnerNotRestartedDraft } from './fleet-notification-drafts';
 import { FLEET_OPERATOR_ACTION, parseOperatorActionPayload, type FleetOperatorActionPayload } from './fleet-notification-events';
 import { FleetNotificationReader } from './fleet-notification.reader';
 
@@ -37,6 +37,13 @@ export class OperatorActionSubscriber implements OnModuleInit {
     if (p.outcome === 'not_restarted') {
       const adminIds = await this.eligibility.findGlobalAdminIds();
       await this.writer.deliver(adminIds.map((userId) => operatorRunnerNotRestartedDraft(p, userId)));
+      return;
+    }
+    if (p.kind === 'rerun_ci') {
+      // CI rerun notices are global-admin broadcasts, but still require the project to exist.
+      if (p.projectId === null || await this.reader.projectSlug(p.projectId) === null) return;
+      const adminIds = await this.eligibility.findGlobalAdminIds();
+      await this.writer.deliver(adminIds.map((userId) => operatorCiRerunDraft(p, userId)));
       return;
     }
     // A job's stop links to the job's page, so a deleted project has nobody to send to.

@@ -118,6 +118,14 @@ describe('FleetOperatorCheckList (US-007)', () => {
     }
   })
 
+  it('US-013 AC-12: the CI time-limit check is shown with its name and its sentence', () => {
+    const app = mount({ checks: [check('ci_timed_out', { openFindings: 2 })], now: NOW })
+    expect(app.textOf(byId(app, 'fleet-operator-check-name')[0])).toBe('CI time limits')
+    expect(app.textOf(byId(app, 'fleet-operator-check-description')[0]))
+      .toBe('CI runs of pull requests that hit a time limit, in repositories where CI rerun is on.')
+    app.unmount()
+  })
+
   it('disables every switch when the viewer may not switch a check', () => {
     const app = mount({ checks: [check('job_silent'), check('runner_unhealthy')], now: NOW, disabled: true })
     const switches = byId(app, 'fleet-operator-check-switch')

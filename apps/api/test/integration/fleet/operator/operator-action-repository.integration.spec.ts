@@ -66,10 +66,12 @@ describeIntegration('PrismaOperatorActionRepository (PG)', () => {
     await prisma.$disconnect();
   });
 
-  it('AC-1: listSwitches answers stop_job and restart_runner, both on, on an empty table', async () => {
+  it('AC-1: listSwitches answers every kind in order, all on, on an empty table', async () => {
     expect(await repo.listSwitches()).toEqual([
       { id: 'stop_job', enabled: true },
       { id: 'restart_runner', enabled: true },
+      // operator-ci-rerun US-008: the CI rerun's switch, on without a row.
+      { id: 'rerun_ci', enabled: true },
     ]);
     expect(await prisma.operatorActionSwitch.findMany()).toEqual([]);
   });
@@ -261,6 +263,7 @@ describeIntegration('PrismaOperatorActionRepository (PG)', () => {
     expect(await repo.listSwitches()).toEqual([
       { id: 'stop_job', enabled: true },
       { id: 'restart_runner', enabled: false },
+      { id: 'rerun_ci', enabled: true },
     ]);
 
     await repo.setSwitch('restart_runner', false);

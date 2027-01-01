@@ -3,7 +3,7 @@ import { ageParts } from '~/lib/fleet-age'
 import type { AgeParts } from '~/lib/fleet-age'
 import { usd } from '~/lib/fleet-analytics-format'
 import type { ChipTone } from '~/lib/fleet-capabilities'
-import { CREDENTIAL_WHY, SECRET_STORE_STATES, UNPLACEABLE_VERDICTS } from '~/lib/fleet-dashboard-types'
+import { CI_RUN_ATTENTION_STATES, CREDENTIAL_WHY, SECRET_STORE_STATES, UNPLACEABLE_VERDICTS } from '~/lib/fleet-dashboard-types'
 import type {
   AttentionItem, DashboardCounts, DashboardCredential, RunnerCondition, ScopeKind, Severity, TileId,
 } from '~/lib/fleet-dashboard-types'
@@ -84,6 +84,15 @@ export function safeHttpUrl(url: string | null): string | null {
   } catch {
     return null
   }
+}
+
+/**
+ * US-013: a link target for an https URL only, and nothing else: a CI run's page (a url GitHub
+ * answered) is followed only over https, and so is the url an operator recorded on a rerun.
+ */
+export function httpsUrl(url: string | null | undefined): string | null {
+  const safe = safeHttpUrl(typeof url === 'string' ? url : null)
+  return safe !== null && safe.startsWith('https://') ? safe : null
 }
 
 export interface DashboardTile {
@@ -230,6 +239,32 @@ function heartbeatMessage(item: AttentionItem, now: Date): AttentionMessage {
   }
 }
 
+/** US-013: how many of a run's timed-out jobs a line names before it counts the rest. */
+const CI_JOBS_SHOWN = 3
+
+/**
+ * US-013: a CI run that ran out of time. The state says what became of it — the first attempt, a
+ * rerun in flight, or a run that failed again — and names the jobs that hit the limit, three of them
+ * at most. Only the first attempt says why it is not rerun: a run that was rerun is not blocked.
+ * A run this web does not know (no `ciRun`, or a state a newer API added) needs attention.
+ */
+function ciTimedOut(item: AttentionItem): AttentionMessage {
+  const run = item.ciRun
+  const state = known(CI_RUN_ATTENTION_STATES, run?.state) ? run.state : null
+  if (run === undefined || run === null || state === null) return { summary: { key: `${A}.unknown` }, details: [], more: 0 }
+  const jobs = run.jobs ?? []
+  const shown = jobs.slice(0, CI_JOBS_SHOWN)
+  const rest = jobs.length - shown.length
+  const details: I18nText[] = []
+  if (state === 'timed_out' && run.blockedBy === 'failure') details.push({ key: `${A}.ciRun.notRerunFailure` })
+  if (state === 'timed_out' && run.blockedBy === 'cancelled') details.push({ key: `${A}.ciRun.notRerunCancelled` })
+  return {
+    summary: { key: `${A}.ciRun.${state}${rest > 0 ? 'More' : ''}`, params: { n: rest }, names: { jobs: shown } },
+    details,
+    more: 0,
+  }
+}
+
 /** D418: the words for one attention item, from its structured fields only (the API sends no prose, spec §2). */
 export function attentionMessage(item: AttentionItem, generatedAt: string, now: Date): AttentionMessage {
   const one = (summary: I18nText): AttentionMessage => ({ summary, details: [], more: 0 })
@@ -256,6 +291,8 @@ export function attentionMessage(item: AttentionItem, generatedAt: string, now: 
       return ciSyncFailure(item)
     case 'heartbeat_late':
       return heartbeatMessage(item, now)
+    case 'ci_timed_out':
+      return ciTimedOut(item)
     case 'runner_unhealthy': {
       // A runner item without conditions (a newer API) must still say something.
       const details = (item.conditions ?? []).map(conditionText)
@@ -296,6 +333,8 @@ export function attentionLink(item: AttentionItem, scope: ScopeKind, canReadSecr
   if (item.subjectType === 'runner') return scope === 'global' ? '/admin/fleet/runners' : null
   // US-010: a heartbeat belongs to the installation, so it is managed on the Operator page, admin only.
   if (item.subjectType === 'heartbeat') return scope === 'global' ? '/admin/operator' : null
+  // US-013: a CI run links to its page on GitHub, and only over https whatever the API stored.
+  if (item.subjectType === 'ci_run') return httpsUrl(item.ciRun?.url)
   // The secrets page needs its own permission; the dashboard's alone would lead to a no-access page.
   if (item.subjectType === 'secret_store') return scope === 'global' && canReadSecrets ? '/admin/fleet/secrets' : null
   // The secrets screens: the secret's project, or the admin's for a global one. A left-over copy names its

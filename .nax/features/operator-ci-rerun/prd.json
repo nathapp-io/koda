@@ -1,0 +1,1519 @@
+{
+  "project": "koda",
+  "feature": "operator-ci-rerun",
+  "branchName": "feat/operator-ci-rerun",
+  "createdAt": "2026-12-31T11:47:51.040Z",
+  "updatedAt": "2026-12-31T14:54:40.810Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Read and rerun GitHub Actions runs",
+      "description": "Workdir: `apps/api`\n\nNo dependencies.\n\nAdd the two mints and the client.\n\nDesign rules:\n\n**Reading and rerunning on GitHub**\n\n`GitHubAppClient` gains two mints beside `mintMergeToken`, with the same endpoint and error mapping:\n\n- `mintCiReadToken(installationId, repoName)`: `actions`, `checks`, `pull_requests` and `metadata` read.\n- `mintCiRerunToken(installationId, repoName)`: `actions` write and `metadata` read. It never leaves the API.\n\nNew `GithubCiRunsClient` in `apps/api/src/fleet/ci-runs/github-ci-runs.client.ts`, built on `FleetHttpClient`, with the headers and the base address that `GithubCiSecretsClient` uses:\n\n```ts\nexport interface CiRunFacts {\n  runId: string; workflow: string; headSha: string; attempt: number;\n  status: string; conclusion: string | null; url: string; updatedAt: Date;\n}\nexport interface CiJobFacts { id: string; name: string; conclusion: string | null; startedAt: Date | null; completedAt: Date | null }\n\nlistPullRequestRuns(token: string, owner: string, name: string, headSha: string): Promise<CiRunFacts[]>;\ngetRun(token: string, owner: string, name: string, runId: string): Promise<CiRunFacts | null>;\nlistJobs(token: string, owner: string, name: string, runId: string): Promise<CiJobFacts[]>;\nlistJobNotes(token: string, owner: string, name: string, jobId: string): Promise<string[]>;\nrerunFailedJobs(token: string, owner: string, name: string, runId: string): Promise<boolean>;\n```\n\n- `listPullRequestRuns` reads `/actions/runs` with `head_sha`, `event=pull_request` and `per_page=100`, one page.\n- `getRun` answers null on 404.\n- `listJobs` reads `/actions/runs/{id}/jobs` with `filter=latest`, at most 10 pages of 100; more is a `provider_error`.\n- `listJobNotes` reads `/check-runs/{job id}/annotations`, one page of 100, and answers the messages.\n- `rerunFailedJobs` answers true for 201 and false for any other JSON answer. A request without an answer, a redirect or an unreadable body rejects, because GitHub may have taken the request.\n\nA read answered with 403 rejects with `app_permissions_insufficient`, any other unexpected status or shape with `provider_error`, both as `RepoCheckException`. No message holds the token.\n\nFiles to read:\n- `apps/api/src/fleet/git-broker/github-app-client.ts` — the mints and how answers are mapped\n- `apps/api/src/fleet/ci-sync/github-ci-secrets.client.ts` — a small client of its own on `FleetHttpClient`\n- `apps/api/src/fleet/git-broker/fleet-http-client.ts` — what a request answers and when it rejects\n\nFiles to create:\n- `apps/api/src/fleet/ci-runs/github-ci-runs.client.ts` — the client\n- `apps/api/src/fleet/ci-runs/github-ci-runs.client.spec.ts` — its tests",
+      "acceptanceCriteria": [
+        "[unit] `mintCiReadToken` asks GitHub for exactly `actions`, `checks`, `pull_requests` and `metadata` with `read`, for the one repository.",
+        "[unit] `mintCiRerunToken` asks GitHub for exactly `actions` with `write` and `metadata` with `read`, for the one repository.",
+        "[unit] `mintCiRerunToken` rejects with the reason `app_permissions_insufficient` when GitHub answers 422.",
+        "[unit] `listPullRequestRuns` requests `/repos/acme/web/actions/runs` with `head_sha`, `event=pull_request` and `per_page=100`, and answers each run's id, workflow name, commit, attempt, status, conclusion, `html_url` and update time.",
+        "[unit] `getRun` answers null when GitHub answers 404.",
+        "[unit] `listJobs` requests `filter=latest` and answers the jobs of both pages when the first page has 100.",
+        "[unit] `listJobs` rejects with `provider_error` when the tenth page has 100 jobs.",
+        "[unit] `listJobNotes` requests `/repos/acme/web/check-runs/<job id>/annotations` and answers the messages in order.",
+        "[unit] `rerunFailedJobs` sends one `POST` to `/repos/acme/web/actions/runs/<run id>/rerun-failed-jobs` and answers true for 201.",
+        "[unit] `rerunFailedJobs` answers false when GitHub answers 403.",
+        "[unit] `rerunFailedJobs` rejects when the HTTP client rejects with `provider_unreachable`.",
+        "[unit] `listPullRequestRuns` rejects with `app_permissions_insufficient` when GitHub answers 403.",
+        "[unit] `listPullRequestRuns` rejects with `provider_error` when GitHub answers 200 without a list `workflow_runs`."
+      ],
+      "tags": [],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/git-broker/github-app-client.ts",
+        "apps/api/src/fleet/ci-sync/github-ci-secrets.client.ts",
+        "apps/api/src/fleet/git-broker/fleet-http-client.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/ci-runs/github-ci-runs.client.ts",
+        "apps/api/src/fleet/ci-runs/github-ci-runs.client.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.85,
+        "answers": {
+          "difficulty": 2.13,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 1,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.22
+        },
+        "override": "ac-floor",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1376,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000028896000000000003,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "0cdac425bb3e889af40fd8321e0dde1d88447235"
+    },
+    {
+      "id": "US-002",
+      "title": "Switch CI rerun on for a repository",
+      "description": "Workdir: `apps/api`\n\nDepends on US-001.\n\nAdd the migration with all of its parts, the route, the key and the field of the answer. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**The switch of a repository**\n\nOne migration, `20270304120000_fleet_ci_runs`, for US-002 and US-003 together. It adds to `FleetRepo`: `ciRerun Boolean @default(false)`, `ciRerunEnabledAt DateTime?` and `ciCheckedAt DateTime?`, and the table of the next section.\n\n`PATCH /fleet/repos/:id/ci-rerun` with `{ enabled }`, built like the route `mission-merge`: the new global key `fleet.repo.ci.rerun`, risk `critical`, through the approval gate with the variant `rest:fleet-repos.ci-rerun`. `FleetReposService.configureCiRerun(principal, id, dto)`:\n\n- Enabling needs a GitHub repository with an App installation, else 422 with the reason `github app required`.\n- Enabling mints a rerun token before anything is written, to find out whether the App may rerun. When that rejects with `app_permissions_insufficient`, the answer is 422 with the reason `the GitHub App needs the permission Actions: write`. The token is dropped. Any other failure of the mint is passed on.\n- Enabling stores `ciRerun` true, `ciRerunEnabledAt` now and `ciCheckedAt` null; disabling stores false and two nulls. Disabling is always allowed. The stored CI runs of the repository stay; they are not reported while the switch is off, nor after it was turned on again.\n- A switch that already has the value writes nothing and records nothing. Else one audit entry with the key, resource type `fleet-repo`, the repository's project and the summary `CI rerun allowed` or `CI rerun disallowed`, in the transaction of the write, which locks the row with `lockById`.\n\nThe 422 is a `CiRerunException`, `fleet.ciRerun` in both languages. `FleetRepoDto` gains `ciRerun: boolean`.\n\n**The table of CI runs**\n\nNew table `FleetCiRun`: `id` (cuid), `repoId` (relation to `FleetRepo`, cascade), `runId String`, `workflow String`, `prNumber Int`, `headSha String`, `url String`, `timedOutJobs String[]`, `blockedBy String?`, `endedAt DateTime`, `attempt Int`, `status String`, `conclusion String?`, `rerunRequestedAt DateTime?`, `clearedAt DateTime?`, `createdAt DateTime @default(now())`. Unique `[repoId, runId]`, index `[clearedAt]`.\n\nA row is a run that ended badly at its first attempt and was looked at. A run without a timed-out job gets a row too, with an empty `timedOutJobs`: it is never reported, and its jobs are not read again.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`FleetDashboardService`**. Baseline: eight constructor parameters. Target: `CiTimeoutReader` as the ninth (US-006).\n- **`OperatorActions`**. Baseline: eight constructor parameters. Target: `CiRerunService` as the ninth (US-008).\n- **`AttentionInput`**. Target: also `ciTimeouts` (US-006).\n- **`OPERATOR_ACTION_EVENT_OUTCOMES_OF`**. Target: `rerun_ci` with no outcome in US-008, and with `failed_again` and `not_rerun` in US-010.\n- **`IFleetRepoRepository`**. Target: also `updateCiRerun(id, { ciRerun, ciRerunEnabledAt })`, which sets `ciCheckedAt` to null (US-002).\n- **`NEW_KEY_SCOPES`**. Target: also `fleet.repo.ci.rerun` with `global` (US-002) and `system.ci.watch` with `any` (US-004).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.ci-watch` (US-004).\n- **`OperatorModule`** imports `CiRunsModule`, which exports `CiRerunService` (US-008). **`FleetModule`** imports `CiRunsModule` (US-004).\n\nUsed as they are: `FleetHttpClient`, `RepoCheckException`, `listOpenPullRequests`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `OutboxService`, `NotificationWriter`, `planFindings`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/fleet/repos/fleet-repos.service.ts` — `configureMissionMerge` is the model\n- `apps/api/src/fleet/repos/fleet-repos.controller.ts` — the route `mission-merge`\n- `apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts` — the writes of a switch; the gated command is in `fleet-repo-route.commands.ts` beside it\n- `apps/api/src/permissions/catalog.ts` — key scopes and the risk\n- `apps/api/src/fleet/repos/domain/fleet-repo.domain.ts` — the record and the repository; the answer is in `dto/fleet-repo.dto.ts` beside it\n\nFiles to create:\n- `apps/api/prisma/migrations/20270304120000_fleet_ci_runs/migration.sql` — the columns and the table\n- `apps/api/src/fleet/repos/dto/update-ci-rerun.dto.ts` — the body\n- `apps/api/src/fleet/repos/ci-rerun.exception.ts` — the refusal\n- `apps/api/src/fleet/repos/fleet-repos.ci-rerun.spec.ts` — the service\n- `apps/api/test/integration/fleet/fleet-repo-ci-rerun-route.integration.spec.ts` — the route",
+      "acceptanceCriteria": [
+        "[integration] `PATCH /fleet/repos/:id/ci-rerun` with `{ enabled: true }` by a user who holds `fleet.repo.ci.rerun` globally answers 200 with `ciRerun` true.",
+        "[integration] That request stores `ciRerun` true, `ciRerunEnabledAt` set and `ciCheckedAt` null.",
+        "[integration] The request with `{ enabled: false }` stores `ciRerun` false and `ciRerunEnabledAt` null.",
+        "[integration] The request answers 403 to a user without the key.",
+        "[integration] The request of an agent that holds the key answers 202, and `ciRerun` stays false.",
+        "[unit] `configureCiRerun` with `enabled` true rejects with 422 and the reason `github app required` for a GitLab repository, and for a GitHub repository without an installation.",
+        "[unit] `configureCiRerun` with `enabled` true rejects with 422 and the reason `the GitHub App needs the permission Actions: write`, and does not call `updateCiRerun`, when `mintCiRerunToken` rejects with `app_permissions_insufficient`.",
+        "[unit] `configureCiRerun` with `enabled` true passes on a `provider_unreachable` of `mintCiRerunToken`.",
+        "[unit] `configureCiRerun` with `enabled` false does not call `mintCiRerunToken`.",
+        "[unit] `configureCiRerun` records one audit entry `fleet.repo.ci.rerun` with the summary `CI rerun allowed` in the transaction of the write.",
+        "[unit] `configureCiRerun` with the value the repository already has calls neither `updateCiRerun` nor the audit recorder.",
+        "[unit] `FleetRepoDto.from` answers `ciRerun` false for a record without the field.",
+        "[unit] The catalog entry of `fleet.repo.ci.rerun` has the scope `global` and the risk `critical`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/repos/fleet-repos.service.ts",
+        "apps/api/src/fleet/repos/fleet-repos.controller.ts",
+        "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts",
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/src/fleet/repos/domain/fleet-repo.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270304120000_fleet_ci_runs/migration.sql",
+        "apps/api/src/fleet/repos/dto/update-ci-rerun.dto.ts",
+        "apps/api/src/fleet/repos/ci-rerun.exception.ts",
+        "apps/api/src/fleet/repos/fleet-repos.ci-rerun.spec.ts",
+        "apps/api/test/integration/fleet/fleet-repo-ci-rerun-route.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its closed lists of key scopes, risks and critical keys gain `fleet.repo.ci.rerun` with `global` and `critical`."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot holds every key for every role. It gains the rows of `fleet.repo.ci.rerun`, equal to those of `fleet.repo.mission.merge`."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "it pins the list and the number, 189, of the gated operations. The list gains the new write, and the number is 190."
+        },
+        {
+          "path": "apps/api/test/integration/permissions/permission-contract.integration.spec.ts",
+          "reason": "it pins 189 gated routes. The number is 190."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repo-route.commands.spec.ts",
+          "reason": "its closed list of variants gains `rest:fleet-repos.ci-rerun`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-worktree-cleanup-migration.integration.spec.ts",
+          "reason": "it creates a `FleetRepo` in a schema that stops at an older migration. It also applies the new migration, as it does for `missionMerge`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-worktree-spec-refusal-migration.integration.spec.ts",
+          "reason": "it creates a `FleetRepo` in a schema that stops at an older migration. It also applies the new migration, as it does for `missionMerge`."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the lifecycle test of all endpoints lacks the route. It gains a good and a refused case."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.61,
+        "answers": {
+          "difficulty": 2.61,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 1,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.64
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2086,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00004380600000000001,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "2bd1446d6e26cab535ee64c84b31fa10b39924d9"
+    },
+    {
+      "id": "US-003",
+      "title": "Store and classify CI runs",
+      "description": "Workdir: `apps/api`\n\nDepends on US-002.\n\nAdd the domain file with the classification, the repository and its core module.\n\nDesign rules:\n\n**The table of CI runs**\n\nNew table `FleetCiRun`: `id` (cuid), `repoId` (relation to `FleetRepo`, cascade), `runId String`, `workflow String`, `prNumber Int`, `headSha String`, `url String`, `timedOutJobs String[]`, `blockedBy String?`, `endedAt DateTime`, `attempt Int`, `status String`, `conclusion String?`, `rerunRequestedAt DateTime?`, `clearedAt DateTime?`, `createdAt DateTime @default(now())`. Unique `[repoId, runId]`, index `[clearedAt]`.\n\nA row is a run that ended badly at its first attempt and was looked at. A run without a timed-out job gets a row too, with an empty `timedOutJobs`: it is never reported, and its jobs are not read again.\n\n**Stored CI runs**\n\n`ICiRunRepository` behind `CI_RUN_REPOSITORY`, implemented by `PrismaCiRunRepository`, a deliberate exception to `AbstractPrismaRepository` like `PrismaOperatorRepository`:\n\n- `listWatchedRepos()`: the repositories with `ciRerun`, provider `github`, an installation and a project that is not deleted, by id.\n- `findOpen(repoId)`: the rows without `clearedAt`. `knownRunIds(repoId, runIds)`: those of the ids that have a row.\n- `insert(row): Promise<boolean>`: false, changing nothing, when the run has a row.\n- `updateSeen(id, { attempt, status, conclusion })`, `clear(ids, now)`, `markChecked(repoId, now)`, `pruneCleared(before): Promise<number>`.\n\nThe stories that read rows for the check, the claim and the outcome add their own methods to it. The token is private: `CiRunsCoreModule` exports services only, and `CiRunsModule` provides the repository again for itself, as `CiSyncModule` does.\n\n`classifyCiRun(jobs)` in `ci-run.domain.ts` is a pure function over the jobs, each with its notes, and answers `{ timedOutJobs: string[]; blockedBy: 'failure' | 'cancelled' | null }`:\n\n1. A job is timed out when its conclusion is `timed_out`, or is `cancelled` with a note that begins with `The job has exceeded the maximum execution time of`.\n2. Without a timed-out job the answer is an empty list and null.\n3. `blockedBy` is `cancelled` when a note of any job begins with `The run was canceled by`: a person stopped the run.\n4. Else it is `failure` when a job with the conclusion `failure` has no start time, or started before the last timed-out job ended. A job that started later is a consequence of the timeout and does not count.\n5. Else it is null.\n\nFiles to read:\n- `apps/api/src/fleet/operator/prisma-operator-action.repository.ts` — such a store with a row lock\n- `apps/api/src/fleet/ci-sync/ci-sync-core.module.ts` — a core module without a forge client\n- `apps/api/prisma/schema.prisma` — `FleetRepo` and the table of US-002\n\nFiles to create:\n- `apps/api/src/fleet/ci-runs/ci-run.domain.ts` — records, token and classification\n- `apps/api/src/fleet/ci-runs/ci-run.domain.spec.ts` — the classification\n- `apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts` — the store\n- `apps/api/src/fleet/ci-runs/ci-runs-core.module.ts` — the store without a forge client\n- `apps/api/test/integration/fleet/ci-runs/ci-run-repository.integration.spec.ts` — the store against PostgreSQL",
+      "acceptanceCriteria": [
+        "[unit] `classifyCiRun` lists a `cancelled` job with the note `The job has exceeded the maximum execution time of 10m0s` as timed out, with `blockedBy` null.",
+        "[unit] `classifyCiRun` lists a job with the conclusion `timed_out` and no note as timed out.",
+        "[unit] `classifyCiRun` answers an empty list for a `cancelled` job whose note is `Canceling since a higher priority waiting request for ci-1 exists`.",
+        "[unit] `classifyCiRun` answers `blockedBy` null when a `failure` job started after the last timed-out job ended.",
+        "[unit] `classifyCiRun` answers `blockedBy` `failure` when a `failure` job started after the first and before the last timed-out job ended.",
+        "[unit] `classifyCiRun` answers `blockedBy` `failure` for a timed-out job beside a `failure` job without a start time.",
+        "[unit] `classifyCiRun` answers `blockedBy` `cancelled` for a timed-out job, a job that failed by itself and a job with the note `The run was canceled by @sam.`",
+        "[integration] A second `insert` of the same repository and run id answers false, and one row exists.",
+        "[integration] `listWatchedRepos` answers a GitHub repository with the switch on, and leaves out one with the switch off and one of a deleted project.",
+        "[integration] `findOpen` leaves out a row that `clear` was called for.",
+        "[integration] `pruneCleared(before)` deletes a row cleared before the date and keeps an open row created before it."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 11 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/operator/prisma-operator-action.repository.ts",
+        "apps/api/src/fleet/ci-sync/ci-sync-core.module.ts",
+        "apps/api/prisma/schema.prisma"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/ci-runs/ci-run.domain.ts",
+        "apps/api/src/fleet/ci-runs/ci-run.domain.spec.ts",
+        "apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts",
+        "apps/api/src/fleet/ci-runs/ci-runs-core.module.ts",
+        "apps/api/test/integration/fleet/ci-runs/ci-run-repository.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.75,
+        "answers": {
+          "difficulty": 2.25,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.04,
+          "novel_algorithm": 0.05,
+          "convention_heavy": 0.3
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1514,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000031794,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "e1a32e5166a739de44c6c68486ac1ce6b00c4f69"
+    },
+    {
+      "id": "US-004",
+      "title": "Watch the CI of pull requests",
+      "description": "Workdir: `apps/api`\n\nDepends on US-001, US-003.\n\nAdd the poller with finding and storing new runs, its timer, its setting, its system key and its module.\n\nDesign rules:\n\n**Watching**\n\nNew `CiRunPoller` in `apps/api/src/fleet/ci-runs/ci-run.poller.ts`, `@SystemWriter('system.ci.watch')`, a timer of its own like `OperatorTicker`: every `ciPollSec`, not with `sweepEnabled` false, and never two passes at once. `IFleetConfig` gains `ciPollSec` from `FLEET_CI_POLL_SEC`, 300 when absent, validated in `env.validation.ts` from 60 to 3600. All its writes are bookkeeping under the new reason `fleet.ci-watch`.\n\n`poll(now)` handles the watched repositories one after the other. For one repository:\n\n1. Mint a read token and call `GitHubAppClient.listOpenPullRequests`. Only pull requests whose `headRepoFullName` is the repository itself, compared without case, count. A fork never does.\n2. Read the runs of each of their head commits.\n3. For each run that is `completed` with the conclusion `cancelled`, `failure` or `timed_out`, at attempt 1, updated after `ciRerunEnabledAt`, and without a row: read its jobs, read the notes of the jobs that are `cancelled`, classify, and insert the row with `endedAt` the run's update time.\n4. For each open row whose run was not read in step 2, read the run with `getRun`. So a rerun that ended just before its pull request was merged or got a new commit is not lost.\n5. Store the attempt, status and conclusion of each open row whose run was read in step 2 or 4. When the attempt is above 1, the status `completed` and the conclusion `success`, clear the row as well.\n6. Clear each open row whose run was not read in step 2: the pull request was closed, or got a new commit. `listOpenPullRequests` answers at most 100; when it answers 100, only a row whose run does not exist any more is cleared, because an absent pull request then proves nothing.\n7. Store `ciCheckedAt`.\n\nAfter the repositories a pass deletes the rows that were cleared more than 30 days ago. US-004 does the steps 1, 2, 3 and 7; US-005 does the rest.\n\n**Failure Handling**\n\n- When reading one repository fails, the error is logged as a warning without the token, its rows and `ciCheckedAt` stay as they are, and the next repository is read (US-004).\n- When a repository cannot be read for three intervals, the check is partial and its findings stay open (US-006).\n- When starting or settling one rerun fails, its transaction is rolled back, the error is logged, and the others go on (US-008, US-009).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`FleetDashboardService`**. Baseline: eight constructor parameters. Target: `CiTimeoutReader` as the ninth (US-006).\n- **`OperatorActions`**. Baseline: eight constructor parameters. Target: `CiRerunService` as the ninth (US-008).\n- **`AttentionInput`**. Target: also `ciTimeouts` (US-006).\n- **`OPERATOR_ACTION_EVENT_OUTCOMES_OF`**. Target: `rerun_ci` with no outcome in US-008, and with `failed_again` and `not_rerun` in US-010.\n- **`IFleetRepoRepository`**. Target: also `updateCiRerun(id, { ciRerun, ciRerunEnabledAt })`, which sets `ciCheckedAt` to null (US-002).\n- **`NEW_KEY_SCOPES`**. Target: also `fleet.repo.ci.rerun` with `global` (US-002) and `system.ci.watch` with `any` (US-004).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.ci-watch` (US-004).\n- **`OperatorModule`** imports `CiRunsModule`, which exports `CiRerunService` (US-008). **`FleetModule`** imports `CiRunsModule` (US-004).\n\nUsed as they are: `FleetHttpClient`, `RepoCheckException`, `listOpenPullRequests`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `OutboxService`, `NotificationWriter`, `planFindings`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/fleet/operator/operator.ticker.ts` — a timer with a guard and a system writer\n- `apps/api/src/config/fleet.config.ts` — the settings\n- `apps/api/src/action-context/audit-coverage.reasons.ts` — the reasons\n- `apps/api/src/fleet/ci-runs/github-ci-runs.client.ts` — created by US-001\n- `apps/api/src/fleet/ci-runs/ci-run.domain.ts` — created by US-003\n\nFiles to create:\n- `apps/api/src/fleet/ci-runs/ci-run.poller.ts` — the pass\n- `apps/api/src/fleet/ci-runs/ci-runs.module.ts` — the client and the poller\n- `apps/api/test/integration/fleet/ci-runs/ci-run-poller.integration.spec.ts` — passes against PostgreSQL with a fake GitHub\n\nThe repository token is private: `CiRunsCoreModule` exports services only, and `CiRunsModule` provides the repository again for itself, as `CiSyncModule` does.",
+      "acceptanceCriteria": [
+        "[integration] `CiRunPoller.poll` stores a row with the names of both jobs for a completed run of an open pull request in which two jobs hit the time limit.",
+        "[integration] `poll` stores nothing for a pull request whose head repository is a fork.",
+        "[integration] `CiRunPoller.poll` stores the row of a pull request whose `headRepoFullName` differs from the repository only in case.",
+        "[integration] `poll` stores nothing for such a run that was updated before `ciRerunEnabledAt`.",
+        "[integration] `poll` stores a row with an empty `timedOutJobs` for a run that failed by itself.",
+        "[integration] The next `poll` does not call `listJobs` for a run that has a row.",
+        "[integration] `poll` stores nothing for a run without a row that is at attempt 2.",
+        "[integration] When GitHub rejects for the first of two repositories, `poll` leaves the `ciCheckedAt` of the first unchanged.",
+        "[integration] In that pass `poll` sets the `ciCheckedAt` of the second repository.",
+        "[unit] `CiRunPoller` calls `poll` each time `ciPollSec` seconds have passed when `sweepEnabled` is true.",
+        "[unit] `CiRunPoller` starts no timer when `sweepEnabled` is false.",
+        "[unit] A second `CiRunPoller` tick during a running pass does not list the watched repositories again.",
+        "[unit] `fleetConfig()` answers `ciPollSec` 300 without the variable.",
+        "[unit] The environment validation refuses `FLEET_CI_POLL_SEC=30`.",
+        "[integration] The started application resolves `CiRunPoller` through `FleetModule`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-001",
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/operator/operator.ticker.ts",
+        "apps/api/src/config/fleet.config.ts",
+        "apps/api/src/action-context/audit-coverage.reasons.ts",
+        "apps/api/src/fleet/ci-runs/github-ci-runs.client.ts",
+        "apps/api/src/fleet/ci-runs/ci-run.domain.ts",
+        "apps/api/src/fleet/ci-sync/ci-sync.module.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/ci-runs/ci-run.poller.ts",
+        "apps/api/src/fleet/ci-runs/ci-runs.module.ts",
+        "apps/api/test/integration/fleet/ci-runs/ci-run-poller.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/common/test-helpers/fleet-config.ts",
+          "reason": "the complete test configuration gains `ciPollSec: 300`."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its closed list of key scopes gains `system.ci.watch` with `any`."
+        },
+        {
+          "path": "apps/api/src/permissions/system-writer.decorator.spec.ts",
+          "reason": "its closed list of system writers gains `CiRunPoller` with `system.ci.watch`, and the pinned number grows from 65 to 66."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot gains the rows of `system.ci.watch`."
+        },
+        {
+          "path": "apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts",
+          "reason": "`EXPECTED_REASON_IDS` is a closed list. It gains `fleet.ci-watch`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.81,
+        "answers": {
+          "difficulty": 2.81,
+          "config_or_rename": 0,
+          "new_subsystem": 1,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.15,
+          "convention_heavy": 0.2
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 2020,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000042420000000000004,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "f871916a2e3ff090fb0300d7ee24b288992de3f1"
+    },
+    {
+      "id": "US-005",
+      "title": "Follow the stored CI runs",
+      "description": "Workdir: `apps/api`\n\nDepends on US-004.\n\nAdd reading open rows again, storing what changed, clearing and deleting old rows.\n\nDesign rules:\n\n**Watching**\n\nNew `CiRunPoller` in `apps/api/src/fleet/ci-runs/ci-run.poller.ts`, `@SystemWriter('system.ci.watch')`, a timer of its own like `OperatorTicker`: every `ciPollSec`, not with `sweepEnabled` false, and never two passes at once. `IFleetConfig` gains `ciPollSec` from `FLEET_CI_POLL_SEC`, 300 when absent, validated in `env.validation.ts` from 60 to 3600. All its writes are bookkeeping under the new reason `fleet.ci-watch`.\n\n`poll(now)` handles the watched repositories one after the other. For one repository:\n\n1. Mint a read token and call `GitHubAppClient.listOpenPullRequests`. Only pull requests whose `headRepoFullName` is the repository itself, compared without case, count. A fork never does.\n2. Read the runs of each of their head commits.\n3. For each run that is `completed` with the conclusion `cancelled`, `failure` or `timed_out`, at attempt 1, updated after `ciRerunEnabledAt`, and without a row: read its jobs, read the notes of the jobs that are `cancelled`, classify, and insert the row with `endedAt` the run's update time.\n4. For each open row whose run was not read in step 2, read the run with `getRun`. So a rerun that ended just before its pull request was merged or got a new commit is not lost.\n5. Store the attempt, status and conclusion of each open row whose run was read in step 2 or 4. When the attempt is above 1, the status `completed` and the conclusion `success`, clear the row as well.\n6. Clear each open row whose run was not read in step 2: the pull request was closed, or got a new commit. `listOpenPullRequests` answers at most 100; when it answers 100, only a row whose run does not exist any more is cleared, because an absent pull request then proves nothing.\n7. Store `ciCheckedAt`.\n\nAfter the repositories a pass deletes the rows that were cleared more than 30 days ago. US-004 does the steps 1, 2, 3 and 7; US-005 does the rest.\n\nFiles to read:\n- `apps/api/src/fleet/ci-runs/ci-run.poller.ts` — created by US-004\n- `apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts` — created by US-003\n- `apps/api/src/fleet/ci-runs/github-ci-runs.client.ts` — created by US-001\n\nFiles to create:\n- `apps/api/test/integration/fleet/ci-runs/ci-run-follow.integration.spec.ts` — rows that change and end",
+      "acceptanceCriteria": [
+        "[integration] `CiRunPoller.poll` stores attempt 2 and the status `in_progress` on the open row of a run that was started again.",
+        "[integration] `poll` clears the row of a run whose attempt 2 ended with `success`.",
+        "[integration] `poll` leaves the row open of a run whose attempt 2 ended with `failure` while the pull request keeps its commit.",
+        "[integration] `poll` clears the row of a run whose pull request is no longer open.",
+        "[integration] `poll` stores attempt 2 and `success` on that row when the rerun ended before the pull request was closed.",
+        "[integration] With 100 open pull requests `poll` leaves the row open of a run whose pull request is not among them.",
+        "[integration] With 100 open pull requests `poll` clears the row of a run for which `getRun` answers null.",
+        "[integration] With 100 open pull requests `poll` sets `ciCheckedAt`.",
+        "[integration] When GitHub rejects for a repository, `poll` clears none of its rows.",
+        "[integration] `poll` deletes a row that was cleared 31 days ago."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 10 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/ci-runs/ci-run.poller.ts",
+        "apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts",
+        "apps/api/src/fleet/ci-runs/github-ci-runs.client.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/ci-runs/ci-run-follow.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.68,
+        "answers": {
+          "difficulty": 2.31,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.84,
+          "novel_algorithm": 0.12,
+          "convention_heavy": 0.05
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1300,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.0000273,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "f0a53fd415ce034f45f9bae68c2c49ab2e13c708"
+    },
+    {
+      "id": "US-006",
+      "title": "Report a CI run that ran out of time",
+      "description": "Workdir: `apps/api`\n\nDepends on US-003, US-005.\n\nAdd the reader, the kind with its item, and the name in the digest. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**The check**\n\n`ATTENTION_KINDS` gains `ci_timed_out` at its end, and with it the operator gains a ninth check. `SUBJECT_TYPES` gains `ci_run`.\n\nNew `CiTimeoutReader`, `read(projectId: string | null, now: Date): Promise<{ timeouts: CiTimeout[]; partial: boolean }>`, in `CiRunsCoreModule`, which has no forge client and which `DashboardModule` imports. It answers the rows without `clearedAt` that have a timed-out job, whose repository has the switch on and a project that is not deleted, and whose `endedAt` is after `ciRerunEnabledAt`, at most `CI_TIMEOUTS_MAX`, 200, the oldest first. `partial` is true when 200 came back, or when a watched repository was not checked for three times `ciPollSec`, counted from `ciRerunEnabledAt` while `ciCheckedAt` is null. Then the check says that not every item could be checked, and closes nothing.\n\n`FleetDashboardService` takes the reader as a further constructor parameter, the last one, and reads it in both scopes; a read that rejects fails the whole read, as for heartbeats. `AttentionInput` gains `ciTimeouts`. New `ciTimeoutItems` answers for each: key `ci_timed_out:<row id>`, subject type `ci_run`, subject id the row id, subject name `<workflow> on #<pr number>`, the project's slug, `since` the `endedAt`, and the new field\n\n```ts\nciRun?: { repo: string; prNumber: number; url: string; jobs: string[]; blockedBy: 'failure' | 'cancelled' | null; state: 'timed_out' | 'rerunning' | 'failed_again' };\n```\n\n`state` is `timed_out` at attempt 1, `rerunning` at a higher attempt that is not completed, else `failed_again`. The severity is `error` for `failed_again` and `warning` otherwise. The digest calls the check `CI time limits`.\n\n**Failure Handling**\n\n- When reading one repository fails, the error is logged as a warning without the token, its rows and `ciCheckedAt` stay as they are, and the next repository is read (US-004).\n- When a repository cannot be read for three intervals, the check is partial and its findings stay open (US-006).\n- When starting or settling one rerun fails, its transaction is rolled back, the error is logged, and the others go on (US-008, US-009).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`FleetDashboardService`**. Baseline: eight constructor parameters. Target: `CiTimeoutReader` as the ninth (US-006).\n- **`OperatorActions`**. Baseline: eight constructor parameters. Target: `CiRerunService` as the ninth (US-008).\n- **`AttentionInput`**. Target: also `ciTimeouts` (US-006).\n- **`OPERATOR_ACTION_EVENT_OUTCOMES_OF`**. Target: `rerun_ci` with no outcome in US-008, and with `failed_again` and `not_rerun` in US-010.\n- **`IFleetRepoRepository`**. Target: also `updateCiRerun(id, { ciRerun, ciRerunEnabledAt })`, which sets `ciCheckedAt` to null (US-002).\n- **`NEW_KEY_SCOPES`**. Target: also `fleet.repo.ci.rerun` with `global` (US-002) and `system.ci.watch` with `any` (US-004).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.ci-watch` (US-004).\n- **`OperatorModule`** imports `CiRunsModule`, which exports `CiRerunService` (US-008). **`FleetModule`** imports `CiRunsModule` (US-004).\n\nUsed as they are: `FleetHttpClient`, `RepoCheckException`, `listOpenPullRequests`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `OutboxService`, `NotificationWriter`, `planFindings`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/fleet/dashboard/attention-heartbeats.ts` — such an item; `attention-rules.ts` beside it joins the rules\n- `apps/api/src/fleet/dashboard/dashboard.service.ts` — the reads and partial kinds\n- `apps/api/src/fleet/dashboard/dashboard.types.ts` — kinds and the item\n- `apps/api/src/telegram/telegram-digest.builder.ts` — the names of the checks\n- `apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts` — created by US-003; `ci-runs-core.module.ts` beside it\n\nFiles to create:\n- `apps/api/src/fleet/ci-runs/ci-timeout.reader.ts` — the read of the dashboard\n- `apps/api/src/fleet/dashboard/attention-ci-timeouts.ts` — the item\n- `apps/api/src/fleet/dashboard/attention-ci-timeouts.spec.ts` — its tests\n- `apps/api/test/integration/fleet/ci-runs/ci-timeout-check.integration.spec.ts` — a timeout that becomes a finding",
+      "acceptanceCriteria": [
+        "[unit] `ciTimeoutItems` answers for a row at attempt 1 one `warning` item with the key `ci_timed_out:<row id>`, the subject name `CI on #12`, the project's slug and `ciRun.state` `timed_out`.",
+        "[unit] `ciTimeoutItems` answers `ciRun.state` `rerunning` for attempt 2 with the status `in_progress`.",
+        "[unit] `ciTimeoutItems` answers an `error` item with `ciRun.state` `failed_again` for attempt 2 that is `completed` with `failure`.",
+        "[integration] `CiTimeoutReader.read` leaves out a row with an empty `timedOutJobs`.",
+        "[integration] `CiTimeoutReader.read` leaves out a row whose repository has the switch off.",
+        "[integration] `CiTimeoutReader.read` leaves out a row whose `endedAt` is before the repository's `ciRerunEnabledAt`.",
+        "[integration] `CiTimeoutReader.read` with a project id answers only the rows of that project's repositories.",
+        "[integration] `CiTimeoutReader.read` answers the 200 oldest of 201 rows with `partial` true.",
+        "[integration] `CiTimeoutReader.read` answers `partial` true when a watched repository was last checked 901 seconds ago, and false for 899 seconds, with `ciPollSec` 300.",
+        "[integration] `CiTimeoutReader.read` answers `partial` false for a watched repository without `ciCheckedAt` that was enabled 899 seconds ago, with `ciPollSec` 300.",
+        "[integration] `OperatorTicker.run` opens one finding of the check `ci_timed_out` for a stored timeout.",
+        "[integration] `OperatorTicker.run` closes that finding after the row was cleared.",
+        "[integration] `OperatorTicker.run` keeps that finding open while the repository was not checked for 901 seconds, also after the row was cleared.",
+        "[unit] `FleetDashboardService.attentionCheck` rejects when `CiTimeoutReader.read` rejects.",
+        "[unit] The digest names an open finding of the check `ci_timed_out` as `- CI time limits: <subject name>`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-003",
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/dashboard/attention-heartbeats.ts",
+        "apps/api/src/fleet/dashboard/dashboard.service.ts",
+        "apps/api/src/fleet/dashboard/dashboard.types.ts",
+        "apps/api/src/telegram/telegram-digest.builder.ts",
+        "apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/ci-runs/ci-timeout.reader.ts",
+        "apps/api/src/fleet/dashboard/attention-ci-timeouts.ts",
+        "apps/api/src/fleet/dashboard/attention-ci-timeouts.spec.ts",
+        "apps/api/test/integration/fleet/ci-runs/ci-timeout-check.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/dashboard/attention-heartbeats.spec.ts",
+          "reason": "it pins `OPERATOR_CHECK_IDS` as eight entries with `job_long` last, and builds a complete `AttentionInput`. The list has nine entries with `ci_timed_out` last, and the input gains an empty `ciTimeouts`."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/attention-rules.spec.ts",
+          "reason": "its complete `AttentionInput` gains an empty `ciTimeouts`."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/dashboard.service.spec.ts",
+          "reason": "it builds the service with eight arguments. Each gains a reader that answers no timeouts and `partial` false, and the expectations stay the same."
+        },
+        {
+          "path": "apps/api/src/telegram/telegram-digest.builder.spec.ts",
+          "reason": "it goes through the names of all checks. It gains `CI time limits`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.71,
+        "answers": {
+          "difficulty": 2.29,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.59,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.47
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1979,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000041559,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "58262e28f56f1b9381a8bd6209daf36ddd6daa8a"
+    },
+    {
+      "id": "US-007",
+      "title": "Claim and send a rerun",
+      "description": "Workdir: `apps/api`\n\nDepends on US-001, US-004.\n\nAdd `CiRerunService` with `prepare`, `claim` and `send`, exported by `CiRunsModule`.\n\nDesign rules:\n\n**Claiming and sending a rerun**\n\nNew `CiRerunService` in `apps/api/src/fleet/ci-runs/ci-rerun.service.ts`:\n\n- `prepare(id: string): Promise<PreparedCiRerun | null>`, outside a transaction. It answers null without a call to GitHub when the stored row cannot be claimed. Else, with a read token, it reads the pull request with `GitHubAppClient.getPullRequest` and the run with `getRun`. It answers null when the pull request does not exist, is not open or has another head commit, or when the run is gone, is not `completed` or is above attempt 1: a person was faster, and rerunning a replaced commit could cancel the newer run. Else it mints a rerun token. `PreparedCiRerun` is `{ id, projectId, subjectName, owner, name, runId, prNumber, repo, url, jobs, token: string | null }`, with `subjectName` `<workflow> on #<pr number>` and `repo` `<owner>/<name>`. `token` is null when the mint rejects with `app_permissions_insufficient`; every other rejection is passed on.\n- `claim(id: string, now: Date): Promise<boolean>`, for a caller that holds the transaction. It locks the row, stores `rerunRequestedAt` and answers true, only when the row can be claimed: it is not cleared, is at attempt 1, has a timed-out job, has no `blockedBy` and no `rerunRequestedAt`, and its repository has the switch on. Else it answers false and writes nothing. `rerunRequestedAt` stays for as long as the row does, so a run is never rerun twice, also after the action log was purged.\n- `send(prepared): Promise<'sent' | 'refused'>`. Without a token it is `refused`. Else it calls `rerunFailedJobs` once and nothing else: true is `sent`, false is `refused`. A push between `prepare` and `send` is accepted.\n\nThe token is never logged and never stored.\n\nFiles to read:\n- `apps/api/src/fleet/git-broker/github-app-client.ts` — `getPullRequest` and the mints\n- `apps/api/src/fleet/ci-runs/github-ci-runs.client.ts` — created by US-001\n- `apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts` — created by US-003\n- `apps/api/src/fleet/operator/prisma-operator.repository.ts` — a row lock\n\nFiles to create:\n- `apps/api/src/fleet/ci-runs/ci-rerun.service.ts` — claim and send\n- `apps/api/src/fleet/ci-runs/ci-rerun.service.spec.ts` — its tests\n- `apps/api/test/integration/fleet/ci-runs/ci-rerun-claim.integration.spec.ts` — the claim against PostgreSQL",
+      "acceptanceCriteria": [
+        "[unit] `prepare` answers the run id, the subject name `CI on #12`, the repository `acme/web` and the minted token for an open pull request whose head is the stored commit.",
+        "[unit] `prepare` answers null without a call to GitHub for a row that has `rerunRequestedAt`.",
+        "[unit] `prepare` answers null when `getRun` answers null, a run at attempt 2, or a run that is not `completed`.",
+        "[unit] `prepare` answers null when the pull request is closed or has another head commit.",
+        "[unit] `prepare` answers `token` null when `mintCiRerunToken` rejects with `app_permissions_insufficient`.",
+        "[unit] `prepare` rejects when `getRun` rejects with `provider_unreachable`.",
+        "[integration] `claim` answers true and stores `rerunRequestedAt` for a timed-out row at attempt 1.",
+        "[integration] A second `claim` of the row answers false.",
+        "[integration] `claim` answers false for a row with `blockedBy` `failure`, a row with an empty `timedOutJobs`, and a row at attempt 2.",
+        "[integration] `claim` answers false for a cleared row.",
+        "[integration] `claim` answers false and leaves `rerunRequestedAt` empty when the repository has the switch off.",
+        "[unit] `send` calls `rerunFailedJobs` once and answers `sent` when it answers true.",
+        "[unit] `send` answers `refused` when `rerunFailedJobs` answers false.",
+        "[unit] `send` answers `refused` without a call of `rerunFailedJobs` when `token` is null.",
+        "[unit] `send` rejects when `rerunFailedJobs` rejects."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-001",
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 15 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/git-broker/github-app-client.ts",
+        "apps/api/src/fleet/ci-runs/github-ci-runs.client.ts",
+        "apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts",
+        "apps/api/src/fleet/operator/prisma-operator.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/ci-runs/ci-rerun.service.ts",
+        "apps/api/src/fleet/ci-runs/ci-rerun.service.spec.ts",
+        "apps/api/test/integration/fleet/ci-runs/ci-rerun-claim.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.73,
+        "answers": {
+          "difficulty": 2.27,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.99,
+          "novel_algorithm": 0.05,
+          "convention_heavy": 0.06
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1337,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000028077000000000002,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "ee0c5a37744eeaacfee238ad0b5d880771998383"
+    },
+    {
+      "id": "US-008",
+      "title": "Rerun a timed-out CI run",
+      "description": "Workdir: `apps/api`\n\nDepends on US-006, US-007.\n\nAdd the kind, the outcomes and the evidence, and the start in `OperatorActions`. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**Starting a rerun**\n\n`OPERATOR_ACTION_KINDS` gains `rerun_ci` at its end; its switch is on without a row, because the repository's own switch is off. `OPERATOR_ACTION_OUTCOMES` gains `passed`, `failed_again`, `not_rerun` and `superseded`; `failed_again` and `not_rerun` are failures. The evidence is `RerunCiEvidence`, `{ repo, prNumber, url, jobs }`.\n\n`OperatorActions` takes `CiRerunService` as a further constructor parameter, the last one. When the check `ci_timed_out` is on, `run` starts a rerun for each item of that kind with the state `timed_out` and no `blockedBy`, after the restarts. While the switch `rerun_ci` is off, by `listSwitches`, it calls nothing of `CiRerunService`. For each item:\n\n1. `prepare`. When it answers null, nothing happens. When it rejects, the error is logged, nothing is stored, and the next run tries again: an outage of GitHub does not use up the one rerun.\n2. In a transaction of its own: `lockSwitch('rerun_ci')`; `claim`; `create` with the key `rerun_ci:<row id>`, the `subjectId` the row id, the prepared `subjectName` and project, and the evidence; one audit entry, `system.operator.act`, resource type `ci-run`, resource id the row id, summary `rerun requested`. When the switch is off or `claim` answers false nothing is stored, and when `create` answers null the transaction is rolled back.\n3. `send`, only after that commit. A crash in between loses the rerun and never doubles it. When `send` rejects, the error is logged and the action stays pending, because GitHub may have taken the request.\n\n**Failure Handling**\n\n- When reading one repository fails, the error is logged as a warning without the token, its rows and `ciCheckedAt` stay as they are, and the next repository is read (US-004).\n- When a repository cannot be read for three intervals, the check is partial and its findings stay open (US-006).\n- When starting or settling one rerun fails, its transaction is rolled back, the error is logged, and the others go on (US-008, US-009).\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`FleetDashboardService`**. Baseline: eight constructor parameters. Target: `CiTimeoutReader` as the ninth (US-006).\n- **`OperatorActions`**. Baseline: eight constructor parameters. Target: `CiRerunService` as the ninth (US-008).\n- **`AttentionInput`**. Target: also `ciTimeouts` (US-006).\n- **`OPERATOR_ACTION_EVENT_OUTCOMES_OF`**. Target: `rerun_ci` with no outcome in US-008, and with `failed_again` and `not_rerun` in US-010.\n- **`IFleetRepoRepository`**. Target: also `updateCiRerun(id, { ciRerun, ciRerunEnabledAt })`, which sets `ciCheckedAt` to null (US-002).\n- **`NEW_KEY_SCOPES`**. Target: also `fleet.repo.ci.rerun` with `global` (US-002) and `system.ci.watch` with `any` (US-004).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.ci-watch` (US-004).\n- **`OperatorModule`** imports `CiRunsModule`, which exports `CiRerunService` (US-008). **`FleetModule`** imports `CiRunsModule` (US-004).\n\nUsed as they are: `FleetHttpClient`, `RepoCheckException`, `listOpenPullRequests`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `OutboxService`, `NotificationWriter`, `planFindings`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/fleet/operator/operator-actions.ts` — how a restart is started and settled\n- `apps/api/src/fleet/operator/domain/operator-action.domain.ts` — kinds, outcomes and evidence\n- `apps/api/src/notifications/fleet/fleet-notification-events.ts` — the outcomes per kind\n- `apps/api/src/fleet/ci-runs/ci-rerun.service.ts` — created by US-007\n\nFiles to create:\n- `apps/api/test/integration/fleet/operator/operator-rerun-ci.integration.spec.ts` — a timed-out run that is rerun",
+      "acceptanceCriteria": [
+        "[integration] `OperatorTicker.run` calls `rerunFailedJobs` once with the run id of a stored timeout.",
+        "[integration] That run stores one `pending` action `rerun_ci` with the row id as `subjectId` and the `subjectName` `CI on #12`.",
+        "[integration] The evidence of that action holds `repo`, `prNumber`, `url` and `jobs`.",
+        "[integration] A second `OperatorTicker.run` does not call `rerunFailedJobs` again.",
+        "[integration] `OperatorTicker.run` does not call `rerunFailedJobs` for a run whose action was purged and whose `rerunRequestedAt` is set.",
+        "[integration] `OperatorTicker.run` stores no action for a row with `blockedBy` `failure`.",
+        "[integration] `OperatorTicker.run` stores no action while the switch `rerun_ci` is off.",
+        "[integration] `OperatorTicker.run` stores no action while the check `ci_timed_out` is off.",
+        "[unit] `OperatorActions.run` calls `send` only after the transaction that stored the action has ended.",
+        "[integration] `OperatorTicker.run` stores no action and leaves `rerunRequestedAt` empty when GitHub cannot be reached for `getRun`.",
+        "[integration] The next `OperatorTicker.run`, with GitHub back, calls `rerunFailedJobs` for that run.",
+        "[integration] The action is still `pending` after an `OperatorTicker.run` in which `rerunFailedJobs` rejected.",
+        "[unit] When starting the rerun of the first of two items rejects, `OperatorActions.run` resolves, logs an error and starts the second.",
+        "[integration] `OperatorTicker.run` records one audit entry `system.operator.act` with the resource type `ci-run` and the summary `rerun requested`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-006",
+        "US-007"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 14 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/operator/operator-actions.ts",
+        "apps/api/src/fleet/operator/domain/operator-action.domain.ts",
+        "apps/api/src/notifications/fleet/fleet-notification-events.ts",
+        "apps/api/src/fleet/ci-runs/ci-rerun.service.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/operator/operator-rerun-ci.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/operator/operator-actions.spec.ts",
+          "reason": "it builds `OperatorActions` with eight arguments. It gains a ninth, and its expectations stay the same."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/operator/operator-action-repository.integration.spec.ts",
+          "reason": "it pins the switches of an empty table as two entries. `rerun_ci`, on, joins at the end."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/operator/operator-actions-api.integration.spec.ts",
+          "reason": "it answers the switches of an empty table. `rerun_ci`, on, joins at the end."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/operator/operator-reads.integration.spec.ts",
+          "reason": "it compares the whole overview. Its `actions` gain `rerun_ci`, on."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.76,
+        "answers": {
+          "difficulty": 2.23,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.81,
+          "novel_algorithm": 0.05,
+          "convention_heavy": 0.14
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1813,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000038073,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "e2424fdfd9d22cac3d485cc4872ce2638d1bdac5"
+    },
+    {
+      "id": "US-009",
+      "title": "Follow a rerun to its end",
+      "description": "Workdir: `apps/api`\n\nDepends on US-008.\n\nAdd `outcome`, the settling in `OperatorActions`, and finishing a refused rerun at once.\n\nDesign rules:\n\n**Following a rerun**\n\n`CiRerunService.outcome(id: string, startedAt: Date): Promise<CiRerunOutcome | null>` answers from what the poller stored, never from GitHub. The rows apply in this order:\n\n| The stored run | Outcome |\n|---|---|\n| has an attempt above 1, `completed` and `success` | `passed` |\n| has an attempt above 1, `completed` and a conclusion other than `cancelled` | `failed_again` |\n| does not exist, is cleared, or its repository has the switch off or a deleted project | `superseded` |\n| has an attempt above 1 and is `completed`, so it ran out of time again | `failed_again` |\n| is at attempt 1, and `ciCheckedAt` is at least 5 minutes after `startedAt` | `not_rerun` |\n| anything else | null, the action stays pending |\n\nSo nothing is decided while GitHub cannot be read. `OperatorActions` settles a pending `rerun_ci` with it, through one method: `finish`, `recordOperatorEvent` and one audit entry with the resource type `ci-run` and the summary `rerun: <outcome>`, in a transaction of its own. The same method finishes an action as `not_rerun` at once when `send` answered `refused`.\n\n**Failure Handling**\n\n- When reading one repository fails, the error is logged as a warning without the token, its rows and `ciCheckedAt` stay as they are, and the next repository is read (US-004).\n- When a repository cannot be read for three intervals, the check is partial and its findings stay open (US-006).\n- When starting or settling one rerun fails, its transaction is rolled back, the error is logged, and the others go on (US-008, US-009).\n\nFiles to read:\n- `apps/api/src/fleet/operator/operator-actions.ts` — `settleRestart`\n- `apps/api/src/fleet/ci-runs/ci-rerun.service.ts` — created by US-007\n- `apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts` — created by US-003",
+      "acceptanceCriteria": [
+        "[integration] A pending `rerun_ci` becomes `passed` in the `OperatorTicker.run` after its row was stored with attempt 2, `completed` and `success`, although the row is cleared.",
+        "[integration] It becomes `failed_again` when its row has attempt 2, `completed` and `failure`, also when the row is cleared.",
+        "[integration] It becomes `failed_again` when its open row has attempt 2, `completed` and `cancelled`.",
+        "[integration] It becomes `superseded` when its cleared row has attempt 2, `completed` and `cancelled`.",
+        "[integration] It becomes `superseded` when its row was cleared at attempt 1.",
+        "[integration] It becomes `superseded` when the repository's switch was turned off.",
+        "[integration] It becomes `not_rerun` when its row is at attempt 1 and `ciCheckedAt` is 300 seconds after the start.",
+        "[integration] It stays `pending` when its row is at attempt 1 and `ciCheckedAt` is 299 seconds after the start.",
+        "[integration] It stays `pending` when its row has attempt 2 and the status `in_progress`.",
+        "[integration] Settling records one audit entry `system.operator.act` with the summary `rerun: passed`.",
+        "[unit] When settling the first of two pending reruns rejects, `OperatorActions.run` resolves, logs an error and settles the second.",
+        "[integration] The action is `not_rerun` after the one `OperatorTicker.run` in which GitHub answered the rerun with 403.",
+        "[integration] That run records the audit entry `system.operator.act` with the summary `rerun: not_rerun`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/operator/operator-actions.ts",
+        "apps/api/src/fleet/ci-runs/ci-rerun.service.ts",
+        "apps/api/src/fleet/ci-runs/prisma-ci-run.repository.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.91,
+        "answers": {
+          "difficulty": 2.01,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.49,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.06
+        },
+        "override": "ac-floor",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1167,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000024507000000000004,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "1a9503dacb8a9f7da3849c71ab74ba1880fd3c6e"
+    },
+    {
+      "id": "US-010",
+      "title": "Tell a person when a rerun did not help",
+      "description": "Workdir: `apps/api`\n\nDepends on US-009.\n\nRecord the event for the two failures, parse it, and add the drafts and the delivery.\n\nDesign rules:\n\n**Telling a person**\n\nThe event `fleet_operator_action` is also recorded for `failed_again` and `not_rerun`, wherever such an action is finished. `passed` and `superseded` send nothing; the action log and the digest show them. The payload has the project and `repo`; `requestedById` and `requestedByType` are null for this kind.\n\n`OperatorActionSubscriber` delivers both to every global admin, category `FLEET_HEALTH`, link `/admin/operator`, the parameters `repo` and `run` (the subject name):\n\n| Outcome | Kind | Title |\n|---|---|---|\n| `failed_again` | `operator_ci_failed_again` | `CI failed again after a rerun on <repo>` |\n| `not_rerun` | `operator_ci_not_rerun` | `Operator could not rerun CI on <repo>` |\n\nWhen the project is deleted nothing is sent.\n\n**Integration**\n\nSymbols this feature changes. The baselines only locate the code:\n\n- **`FleetDashboardService`**. Baseline: eight constructor parameters. Target: `CiTimeoutReader` as the ninth (US-006).\n- **`OperatorActions`**. Baseline: eight constructor parameters. Target: `CiRerunService` as the ninth (US-008).\n- **`AttentionInput`**. Target: also `ciTimeouts` (US-006).\n- **`OPERATOR_ACTION_EVENT_OUTCOMES_OF`**. Target: `rerun_ci` with no outcome in US-008, and with `failed_again` and `not_rerun` in US-010.\n- **`IFleetRepoRepository`**. Target: also `updateCiRerun(id, { ciRerun, ciRerunEnabledAt })`, which sets `ciCheckedAt` to null (US-002).\n- **`NEW_KEY_SCOPES`**. Target: also `fleet.repo.ci.rerun` with `global` (US-002) and `system.ci.watch` with `any` (US-004).\n- **`BOOKKEEPING_REASONS`**. Target: also `fleet.ci-watch` (US-004).\n- **`OperatorModule`** imports `CiRunsModule`, which exports `CiRerunService` (US-008). **`FleetModule`** imports `CiRunsModule` (US-004).\n\nUsed as they are: `FleetHttpClient`, `RepoCheckException`, `listOpenPullRequests`, `ApprovalRouteGate`, `routeCommand`, `AuditRecorder`, `bookkeeping`, `runAsSystemWriter`, `OutboxService`, `NotificationWriter`, `planFindings`, `extractApiError`.\n\nFiles to read:\n- `apps/api/src/notifications/fleet/fleet-notification-events.ts` — the payload and its parser\n- `apps/api/src/notifications/fleet/fleet-notification-drafts.ts` — the drafts of an action\n- `apps/api/src/notifications/fleet/operator-action.subscriber.ts` — the delivery\n- `apps/api/src/fleet/operator/operator-actions.ts` — where the event is recorded\n\nFiles to create:\n- `apps/api/test/integration/notifications/operator-ci-notifications.integration.spec.ts` — a failed rerun that becomes a notification",
+      "acceptanceCriteria": [
+        "[integration] A rerun that `OperatorTicker.run` settles as `failed_again` gives every global admin one notification of the kind `operator_ci_failed_again` with the category `FLEET_HEALTH` and the link `/admin/operator`.",
+        "[integration] A rerun that GitHub refused gives every global admin one notification of the kind `operator_ci_not_rerun`.",
+        "[integration] A rerun that is settled as `passed` stores no event `fleet_operator_action`.",
+        "[integration] A rerun that is settled as `superseded` stores no event `fleet_operator_action`.",
+        "[unit] The draft for `failed_again` has the title `CI failed again after a rerun on acme/web` and the parameters `repo` `acme/web` and `run` `CI on #12`.",
+        "[unit] The draft for `not_rerun` has the title `Operator could not rerun CI on acme/web`.",
+        "[unit] `parseOperatorActionPayload` answers a `rerun_ci` payload with `requestedById` null.",
+        "[unit] `parseOperatorActionPayload` answers null for a `rerun_ci` payload with the outcome `stopped`.",
+        "[integration] Nothing is delivered when the project of the run is deleted."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 9 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/notifications/fleet/fleet-notification-events.ts",
+        "apps/api/src/notifications/fleet/fleet-notification-drafts.ts",
+        "apps/api/src/notifications/fleet/operator-action.subscriber.ts",
+        "apps/api/src/fleet/operator/operator-actions.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/notifications/operator-ci-notifications.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-notification-events.spec.ts",
+          "reason": "it goes through the kinds and outcomes the parser takes. It gains `rerun_ci` with its two outcomes."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.95,
+        "answers": {
+          "difficulty": 2.04,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.71,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.25
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1456,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000030576,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "b6df7de1e88e37558191cb935e2be79e8147cea7"
+    },
+    {
+      "id": "US-011",
+      "title": "Show reruns in the log and the digest",
+      "description": "Workdir: `apps/api`\n\nDepends on US-009.\n\nAdd the two fields and the count. Run `bun run generate:spec` at the repository root.\n\nDesign rules:\n\n**The log and the digest**\n\n`OperatorActionDto` gains `url: string | null` and `ciJobs: string[] | null`, from the evidence of a `rerun_ci`, null for the other kinds.\n\n`TelegramDigestActionCounts` gains `ciPassed`. The line gains the part `1 CI run passed after a rerun`, in the plural `2 CI runs passed after a rerun`, between the restarted runners and the failures. `failed_again` and `not_rerun` count as `failed`; `superseded` is not counted.\n\nFiles to read:\n- `apps/api/src/fleet/operator/dto/operator-action.dto.ts` — the row of the log\n- `apps/api/src/telegram/telegram-digest.builder.ts` — the line\n- `apps/api/src/telegram/prisma-telegram-digest.repository.ts` — the counts",
+      "acceptanceCriteria": [
+        "[integration] `GET /fleet/operator/actions` answers a `rerun_ci` with its `url` and `ciJobs`.",
+        "[integration] `GET /fleet/operator/actions` answers `url` null and `ciJobs` null for a `stop_job`.",
+        "[integration] `actionCounts` counts a `passed` rerun that finished in the period in `ciPassed`.",
+        "[integration] `actionCounts` counts a `failed_again` and a `not_rerun` in `failed`.",
+        "[integration] `actionCounts` does not count a `superseded` rerun.",
+        "[unit] The digest has the line `- Actions: 1 job stopped, 1 CI run passed after a rerun, 1 failed` for `stopped` 1, `restarted` 0, `ciPassed` 1 and `failed` 1.",
+        "[unit] The digest has the line `- Actions: 2 CI runs passed after a rerun` for `ciPassed` 2 and zeros."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 7 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/operator/dto/operator-action.dto.ts",
+        "apps/api/src/telegram/telegram-digest.builder.ts",
+        "apps/api/src/telegram/prisma-telegram-digest.repository.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/fleet-openapi.contract.spec.ts",
+          "reason": "it pins the properties of `OperatorActionDto` as a closed list of ten. The list gains `ciJobs` and `url`."
+        },
+        {
+          "path": "apps/api/src/telegram/telegram-digest.builder.spec.ts",
+          "reason": "its fake `actionCounts` gains `ciPassed` 0, and every other digest stays the same."
+        },
+        {
+          "path": "apps/api/test/integration/telegram/telegram-digest.integration.spec.ts",
+          "reason": "it compares the whole answer of `actionCounts`. That gains `ciPassed`."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/operator/operator-actions-api.integration.spec.ts",
+          "reason": "it compares whole rows of the log. A stop and a restart gain `url` null and `ciJobs` null."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.91,
+        "answers": {
+          "difficulty": 1.91,
+          "config_or_rename": 0,
+          "new_subsystem": 0.84,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.36
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 851,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000017871000000000002,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "66e3316c0eadf9b0d41ecd5f6b16493fd62965fc"
+    },
+    {
+      "id": "US-012",
+      "title": "Switch CI rerun on in the web",
+      "description": "Workdir: `apps/web`\n\nDepends on US-002.\n\nAdd the component, the call and the words in both languages.\n\nDesign rules:\n\n**The switch in the web**\n\nThe mock is `.nax/features/operator-ci-rerun/mocks/ci-rerun.html`. Where the mock and this text differ, this text decides.\n\nNew `RepoCiRerun.vue`, built like `RepoMissionMerge.vue`, on `/admin/fleet/repos` and on the project's page of repositories, at the same places and under the same conditions, with the key `fleet.repo.ci.rerun`. Label `Rerun CI after a timeout`. The hint says that koda reruns the failed jobs of a pull request's GitHub Actions run once when a job hit its time limit, that this uses CI minutes, and that the GitHub App needs the permission Actions: write.\n\nFiles to read:\n- `apps/web/components/fleet/RepoMissionMerge.vue` — the model\n- `apps/web/composables/useFleetRepos.ts` — `setMissionMerge`; the type `FleetRepo` is in `apps/web/lib/fleet-types.ts`\n- `apps/web/pages/admin/fleet/repos.vue` — a place of the switch\n- `apps/web/pages/[project]/repos.vue` — the other place\n- `.nax/features/operator-ci-rerun/mocks/ci-rerun.html` — the mock\n\nFiles to create:\n- `apps/web/components/fleet/RepoCiRerun.vue` — the switch\n- `apps/web/tests/components/repo-ci-rerun.spec.ts` — its tests\n\nThe answer of the call is the repository with `ciRerun: boolean`; the type `FleetRepo` in `apps/web/lib/fleet-types.ts` gains it.",
+      "acceptanceCriteria": [
+        "[unit] `RepoCiRerun` calls `PATCH /fleet/repos/<id>/ci-rerun` with `{ enabled: true }` when the switch is turned on.",
+        "[unit] `RepoCiRerun` emits `saved` with the repository of the answer.",
+        "[unit] `RepoCiRerun` shows the pending notice and keeps the switch off when the answer is an approval request.",
+        "[unit] `RepoCiRerun` shows the text of `extractApiError` in an element with the role `alert` when the call fails.",
+        "[unit] The switch of `RepoCiRerun` is disabled without the key `fleet.repo.ci.rerun`.",
+        "[unit] The admin page of repositories shows `RepoCiRerun` for a GitHub repository with an installation, and not for a GitLab one.",
+        "[unit] The project's page of repositories shows `RepoCiRerun` to a viewer whose only repository key is `fleet.repo.ci.rerun`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 7 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/RepoMissionMerge.vue",
+        "apps/web/composables/useFleetRepos.ts",
+        "apps/web/pages/admin/fleet/repos.vue",
+        "apps/web/pages/[project]/repos.vue",
+        ".nax/features/operator-ci-rerun/mocks/ci-rerun.html"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/RepoCiRerun.vue",
+        "apps/web/tests/components/repo-ci-rerun.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/helpers/mount-sfc.ts",
+          "reason": "its closed list of components gains `FleetRepoCiRerun`."
+        },
+        {
+          "path": "apps/web/tests/pages/project-repos-page.spec.ts",
+          "reason": "its table of stubbed components gains `FleetRepoCiRerun`."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-fleet-repos.spec.ts",
+          "reason": "its list of mounted components gains `FleetRepoCiRerun`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.98,
+        "answers": {
+          "difficulty": 2,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.93,
+          "security_critical": 0.26,
+          "novel_algorithm": 0.01,
+          "convention_heavy": 0.96
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1002,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000021042000000000003,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "e09029285430329c4d2e56cc6b7d0748ac880d2d"
+    },
+    {
+      "id": "US-013",
+      "title": "Show reruns on the Operator page",
+      "description": "Workdir: `apps/web`\n\nDepends on US-006, US-010, US-011.\n\nAdd the words, the links and the failures in both languages.\n\nDesign rules:\n\n**The Operator page in the web**\n\n- `attentionMessage` words `ci_timed_out` by its state, with the names of the jobs: hit the time limit; rerunning; failed again after a rerun. At `timed_out` a second line says why it is not rerun: another job failed, or a person cancelled the run. At most three names are shown, then how many more.\n- `attentionLink` answers `ciRun.url` for a `ci_run`, only when it begins with `https://`, else null.\n- The check `ci_timed_out` and the action `rerun_ci` have a name and a sentence.\n- A row of the action log for `rerun_ci` links to `url` under the same rule, and has one sentence per outcome with the job names. `FAILED_ACTION_OUTCOMES` gains the two failures.\n- The two kinds of notification have words. All of it is in both languages.\n\nFiles to read:\n- `apps/web/lib/fleet-dashboard.ts` — words and links of an item\n- `apps/web/lib/fleet-dashboard-types.ts` — the types of an item\n- `apps/web/lib/fleet-operator-types.ts` — the types of the page\n- `apps/web/components/fleet/operator/ActionList.vue` — the log\n- `.nax/features/operator-ci-rerun/mocks/ci-rerun.html` — the mock",
+      "acceptanceCriteria": [
+        "[unit] `attentionMessage` words a `ci_timed_out` with the state `timed_out` with the names of its jobs.",
+        "[unit] `attentionMessage` adds the line that another job failed when `blockedBy` is `failure`.",
+        "[unit] `attentionMessage` adds the line that a person cancelled the run when `blockedBy` is `cancelled`.",
+        "[unit] `attentionMessage` words the state `failed_again` with a sentence of its own.",
+        "[unit] `attentionMessage` words the state `rerunning` with a sentence of its own.",
+        "[unit] `attentionMessage` names three of five jobs and says that there are 2 more.",
+        "[unit] `attentionLink` answers the `url` of a `ci_run` that begins with `https://`.",
+        "[unit] `attentionLink` answers null for a `ci_run` whose `url` begins with `javascript:`.",
+        "[unit] The Operator page shows the switch `Rerun timed-out CI` after the other two when the overview has `rerun_ci`.",
+        "[unit] A `passed` row of the action log links to its `url` and shows the names of its jobs.",
+        "[unit] A `failed_again` and a `not_rerun` row of the action log are marked as errors.",
+        "[unit] The check `ci_timed_out` is shown with the name `CI time limits`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-006",
+        "US-010",
+        "US-011"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 12 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/web/lib/fleet-dashboard.ts",
+        "apps/web/lib/fleet-dashboard-types.ts",
+        "apps/web/lib/fleet-operator-types.ts",
+        "apps/web/components/fleet/operator/ActionList.vue",
+        ".nax/features/operator-ci-rerun/mocks/ci-rerun.html",
+        "apps/api/src/fleet/dashboard/dashboard.types.ts",
+        "apps/api/src/fleet/operator/domain/operator-action.domain.ts",
+        "apps/api/src/notifications/fleet/fleet-notification-drafts.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/i18n/fleet-locale-parity.spec.ts",
+          "reason": "its closed lists gain the action `rerun_ci`, its outcomes and the words of `ci_timed_out`."
+        },
+        {
+          "path": "apps/web/tests/i18n/notifications-fleet-kinds-locale-parity.spec.ts",
+          "reason": "its closed list of kinds gains the two kinds with their parameters."
+        },
+        {
+          "path": "apps/web/tests/components/fleet-operator-check-list.spec.ts",
+          "reason": "it goes through the known checks and their names. It gains `ci_timed_out`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.96,
+        "answers": {
+          "difficulty": 2.02,
+          "config_or_rename": 0,
+          "new_subsystem": 0.96,
+          "security_critical": 0.31,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.88
+        },
+        "override": "ac-floor",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 968,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000020328000000000003,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "a364700ed5f7164c1b31a2e7800e2d4d2883b832"
+    },
+    {
+      "id": "US-014",
+      "title": "Word CI timeouts in the CLI",
+      "description": "Workdir: `apps/cli`\n\nDepends on US-006.\n\nRun `bun run generate:cli` at the repository root before the work, so that the types know the new field.\n\nDesign rules:\n\n**The CLI**\n\n`koda fleet status` words `ci_timed_out` with the state, the job names and the reason it is not rerun.\n\nFiles to read:\n- `apps/cli/src/commands/fleet-status.ts` — the words",
+      "acceptanceCriteria": [
+        "[unit] `koda fleet status` words a `ci_timed_out` with the state `timed_out` as `CI hit its time limit: test, build`.",
+        "[unit] It adds `; not rerun, another job failed` when `blockedBy` is `failure`.",
+        "[unit] It adds `; not rerun, a person cancelled the run` when `blockedBy` is `cancelled`.",
+        "[unit] It words the state `rerunning` as `CI is running again after a time limit: test`.",
+        "[unit] It words the state `failed_again` as `CI failed again after a rerun: test`."
+      ],
+      "tags": [],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "test-after",
+        "reasoning": "compiled from the spec: 5 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
+      },
+      "contextFiles": [
+        "apps/cli/src/commands/fleet-status.ts"
+      ],
+      "workdir": "apps/cli",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "apply",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.95,
+        "answers": {
+          "difficulty": 1.03,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.25,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.8
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 713,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000014973,
+        "decidedAt": "2026-12-31T12:03:02.602Z"
+      },
+      "storyGitRef": "c7ad0a6bdae1087deab007ffd6051b97a0b00067"
+    }
+  ],
+  "outOfScope": [
+    "GitLab. The switch is refused for a GitLab repository, whose groups have a rule of their own against automatic retries.",
+    "Rerunning a job that really failed, that a person cancelled, or that a newer push replaced.",
+    "Rerunning a run more than once, and rerunning a second or later attempt.",
+    "CI of a fork, of a push to a branch, of a schedule and of a release tag. Only runs of the event `pull_request` count.",
+    "Reporting timeouts of repositories that did not opt in.",
+    "CI systems other than GitHub Actions, and commit statuses.",
+    "Raising a job's time limit, and explaining why a job was slow.",
+    "Reacting to GitHub webhooks. koda asks GitHub on a timer.",
+    "A button that reruns CI by hand, and CLI commands for the switch or the actions.",
+    "Granting the GitHub App the permission Actions: write. The owner does it on GitHub.",
+    "Unreleased and undeployed work, and processes that a job left behind.",
+    "Editing `.nax/`, the guides and the changeset file. A person does that after the run, no story does.",
+    "US-004 only: more than one API process running the poller. The unique run id and `rerunRequestedAt` keep a run from being rerun twice.",
+    "US-008 only: sending a rerun again when the API stopped between the commit and the call. The action becomes `not_rerun`.",
+    "US-009 only: telling apart why the second attempt was cancelled while the pull request kept its commit. It counts as `failed_again`, also when a person cancelled it.",
+    "US-005 only: clearing the rows of merged pull requests of a repository with 100 or more open ones. They stay open until a pass sees fewer."
+  ]
+}

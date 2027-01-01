@@ -163,6 +163,10 @@ export class FleetRepoDto {
     description: 'Whether this repo accepts `/koda review` and `/koda fix` in its pull request comments (its own switch, default off)',
   })
   declare commentCommands: boolean;
+  @ApiProperty({
+    description: 'Whether koda may rerun the timed-out CI runs of this repo\'s pull requests (its own switch, default off)',
+  })
+  declare ciRerun: boolean;
   @ApiPropertyOptional({ nullable: true, description: 'When comment commands were switched on for this repo; null while the switch is off (ISO 8601)' })
   declare commentCommandsEnabledAt: string | null;
   @ApiPropertyOptional({ type: () => RuleOverrideSummaryDto, nullable: true, description: 'The repo rule override summary, when the repo has one' })
@@ -191,6 +195,8 @@ export class FleetRepoDto {
       fixAllowUnprotected: r.fixAllowUnprotected === true,
       // Missions merge (US-002): the column's default is off, so an absent value reads as off.
       missionMerge: r.missionMerge === true,
+      // Operator CI rerun (US-002): the same rule — a record written before the switch reads as off.
+      ciRerun: r.ciRerun === true,
       // PR comment commands US-002: its own switch, never derived from autoReview, and the moment it was
       // switched on — the answer the admin page renders beside the toggle.
       commentCommands: r.commentCommands === true,

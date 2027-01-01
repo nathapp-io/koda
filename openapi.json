@@ -11938,6 +11938,82 @@
         ]
       }
     },
+    "/api/fleet/repos/{id}/ci-rerun": {
+      "patch": {
+        "operationId": "FleetReposController_configureCiRerun",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCiRerunDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetRepoDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid: { enabled } is required and must be a boolean"
+          },
+          "403": {
+            "description": "fleet.repo.ci.rerun is missing globally"
+          },
+          "404": {
+            "description": "No such repo"
+          },
+          "422": {
+            "description": "CI rerun cannot be allowed for this repo: { reason }"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Allow koda to rerun timed-out CI runs of a registered repo (fleet.repo.ci.rerun, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/repos/{id}/gitlab-credentials": {
       "patch": {
         "operationId": "FleetReposController_rotateGitlabCredentials",
@@ -32918,6 +32994,10 @@
             "type": "boolean",
             "description": "Whether this repo accepts `/koda review` and `/koda fix` in its pull request comments (its own switch, default off)"
           },
+          "ciRerun": {
+            "type": "boolean",
+            "description": "Whether koda may rerun the timed-out CI runs of this repo's pull requests (its own switch, default off)"
+          },
           "commentCommandsEnabledAt": {
             "type": "string",
             "nullable": true,
@@ -32970,7 +33050,8 @@
           "fixTrustDetectedChecks",
           "fixAllowUnprotected",
           "missionMerge",
-          "commentCommands"
+          "commentCommands",
+          "ciRerun"
         ]
       },
       "RepoCheckResultDto": {
@@ -33102,6 +33183,18 @@
           "enabled": {
             "type": "boolean",
             "description": "Allow koda to merge a mission's checkpoint when the mission's other gates are met"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "UpdateCiRerunDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Allow koda to rerun the timed-out CI runs of this repository's pull requests"
           }
         },
         "required": [
@@ -35459,6 +35552,54 @@
           "reason"
         ]
       },
+      "AttentionCiRunDto": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "example": "acme/app"
+          },
+          "prNumber": {
+            "type": "number"
+          },
+          "url": {
+            "type": "string"
+          },
+          "jobs": {
+            "description": "The jobs that hit their time limit",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blockedBy": {
+            "enum": [
+              "failure",
+              "cancelled"
+            ],
+            "type": "string",
+            "nullable": true,
+            "description": "What stopped the run from being rerun"
+          },
+          "state": {
+            "enum": [
+              "timed_out",
+              "rerunning",
+              "failed_again"
+            ],
+            "type": "string",
+            "description": "timed_out at attempt 1, rerunning at a higher attempt that is not completed, else failed_again"
+          }
+        },
+        "required": [
+          "repo",
+          "prNumber",
+          "url",
+          "jobs",
+          "blockedBy",
+          "state"
+        ]
+      },
       "RunnerConditionDto": {
         "type": "object",
         "properties": {
@@ -35872,7 +36013,8 @@
               "secret_store_unavailable",
               "ci_sync_failed",
               "heartbeat_late",
-              "job_long"
+              "job_long",
+              "ci_timed_out"
             ],
             "type": "string"
           },
@@ -35890,7 +36032,8 @@
               "secret_store",
               "secret",
               "ci_target",
-              "heartbeat"
+              "heartbeat",
+              "ci_run"
             ],
             "type": "string"
           },
@@ -36032,6 +36175,14 @@
             "type": "string",
             "nullable": true,
             "description": "heartbeat_late: when the heartbeat last pinged; null when it never did"
+          },
+          "ciRun": {
+            "description": "ci_timed_out: the run that ran out of time and what has happened to it since",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttentionCiRunDto"
+              }
+            ]
           }
         },
         "required": [
@@ -42845,7 +42996,8 @@
               "secret_store_unavailable",
               "ci_sync_failed",
               "heartbeat_late",
-              "job_long"
+              "job_long",
+              "ci_timed_out"
             ],
             "type": "string",
             "description": "The check, which is the attention kind it watches"
@@ -42887,7 +43039,8 @@
           "id": {
             "enum": [
               "stop_job",
-              "restart_runner"
+              "restart_runner",
+              "rerun_ci"
             ],
             "type": "string",
             "description": "The action, which is the switch id"
@@ -42969,7 +43122,8 @@
               "secret_store_unavailable",
               "ci_sync_failed",
               "heartbeat_late",
-              "job_long"
+              "job_long",
+              "ci_timed_out"
             ],
             "type": "string"
           },
@@ -43064,7 +43218,8 @@
           "kind": {
             "enum": [
               "stop_job",
-              "restart_runner"
+              "restart_runner",
+              "rerun_ci"
             ],
             "type": "string"
           },
@@ -43075,7 +43230,11 @@
               "ended",
               "not_stopped",
               "restarted",
-              "not_restarted"
+              "not_restarted",
+              "passed",
+              "failed_again",
+              "not_rerun",
+              "superseded"
             ],
             "type": "string"
           },
@@ -43108,6 +43267,19 @@
             "type": "number",
             "nullable": true,
             "description": "How many cancels the runner had ignored when the restart started; null for a stop"
+          },
+          "url": {
+            "type": "string",
+            "nullable": true,
+            "description": "The GitHub Actions run URL for a CI rerun"
+          },
+          "ciJobs": {
+            "nullable": true,
+            "description": "The CI jobs retried by a rerun",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -43120,7 +43292,9 @@
           "startedAt",
           "finishedAt",
           "silentSec",
-          "ignoredCancels"
+          "ignoredCancels",
+          "url",
+          "ciJobs"
         ]
       },
       "OperatorActionPageDto": {

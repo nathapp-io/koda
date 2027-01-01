@@ -6,7 +6,7 @@ import { JsonResponse } from '@nathapp/nestjs-common';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { FleetDashboardService } from './dashboard.service';
-import { AttentionReasonDto, FleetDashboardDto, RunnerConditionDto } from './dto/fleet-dashboard.dto';
+import { AttentionCiRunDto, AttentionReasonDto, FleetDashboardDto, RunnerConditionDto } from './dto/fleet-dashboard.dto';
 
 /**
  * Fleet S2b (c) §1.1: fleet health across every project, migrated onto permission keys by permissions
@@ -15,7 +15,7 @@ import { AttentionReasonDto, FleetDashboardDto, RunnerConditionDto } from './dto
  */
 @ApiTags('fleet')
 @ApiBearerAuth()
-@ApiExtraModels(AttentionReasonDto, RunnerConditionDto)
+@ApiExtraModels(AttentionReasonDto, AttentionCiRunDto, RunnerConditionDto)
 @Controller('fleet/dashboard')
 export class FleetDashboardController {
   constructor(private readonly dashboard: FleetDashboardService) {}

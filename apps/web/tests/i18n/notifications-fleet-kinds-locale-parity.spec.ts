@@ -18,6 +18,9 @@ const FLEET_KINDS: Record<string, string[]> = {
   heartbeat_late: ['name'], heartbeat_failed: ['name'],
   operator_job_stopped: ['repo', 'feature'], operator_job_not_stopped: ['repo', 'feature'],
   operator_runner_not_restarted: ['runner'],
+  // operator-ci-rerun US-010/US-013: a rerun that failed again and one GitHub refused, named after
+  // the repository and the run it belongs to.
+  operator_ci_failed_again: ['repo', 'run'], operator_ci_not_rerun: ['repo', 'run'],
 }
 
 describe('notifications.kinds fleet strings (S4a Part D)', () => {

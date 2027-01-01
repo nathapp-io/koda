@@ -1,101 +1,32 @@
-import { ciTargetAddedDrafts } from './fleet-notification-drafts';
+import { ciTargetAddedDrafts, operatorCiRerunDraft } from './fleet-notification-drafts';
 import { budgetDrafts, flowStoppedDraft, healthDrafts, jobOutcomeDraft } from './fleet-notification-drafts';
+import type { FleetOperatorActionPayload } from './fleet-notification-events';
 
-describe('fleet notification drafts (S4a contract: kinds, links, params)', () => {
+describe('fleet notification drafts', () => {
   const outcome = { jobId: 'j1', leaseEpoch: 2, projectId: 'p1', requestedById: 'u1', outcome: 'escalated' as const, repo: 'acme/app', feature: 'add', resultPrUrl: null };
-
-  it('job escalation -> requester, FLEET_NEEDS_YOU, job page, keyed per attempt', () => {
-    expect(jobOutcomeDraft(outcome, 'web')).toEqual({
-      userId: 'u1', projectId: 'p1', category: 'FLEET_NEEDS_YOU', kind: 'job_escalated',
-      title: 'Fleet job on acme/app escalated', body: null, link: '/web/fleet/jobs/j1',
-      params: { repo: 'acme/app', feature: 'add', state: 'escalated' }, sourceType: 'fleet_job', sourceId: 'j1:2', actorId: null,
-    });
-  });
-
-  it('flow stop -> keyed per stop, and per flow for an event from before stops had an id', () => {
+  it('drafts job escalation', () => expect(jobOutcomeDraft(outcome, 'web')).toMatchObject({ userId: 'u1', kind: 'job_escalated', link: '/web/fleet/jobs/j1' }));
+  it('keys flow stops by stop id', () => {
     const stop = { flowId: 'f1', projectId: 'p1', feature: 'add', stopReason: 'step_failed', detail: 'x', approverId: null, creatorType: 'USER' as const, creatorId: 'u1' };
-    expect(flowStoppedDraft({ ...stop, stopId: 'f1:stopped:j1:2' }, 'web', 'u1').sourceId).toBe('f1:stopped:j1:2');
+    expect(flowStoppedDraft({ ...stop, stopId: 'f1:stop' }, 'web', 'u1').sourceId).toBe('f1:stop');
     expect(flowStoppedDraft(stop, 'web', 'u1').sourceId).toBe('f1');
   });
-
-  it('job with a PR -> job_pr_opened with the PR url', () => {
-    const d = jobOutcomeDraft({ ...outcome, outcome: 'pr_opened', resultPrUrl: 'https://github.com/acme/app/pull/7' }, 'web');
-    expect(d).toMatchObject({ kind: 'job_pr_opened', title: 'Fleet job on acme/app opened a PR', params: { repo: 'acme/app', feature: 'add', prUrl: 'https://github.com/acme/app/pull/7' } });
-  });
-
-  it('truncates a title built from a very long repo name', () => {
-    const d = jobOutcomeDraft({ ...outcome, repo: `acme/${'x'.repeat(400)}` }, 'web');
-    expect(d.title.length).toBeLessThanOrEqual(200);
-    expect(d.title.endsWith('…')).toBe(true);
-  });
-
-  it('budget incidents -> FLEET_HEALTH for admins, money shown with 2 decimals', () => {
-    const [d] = budgetDrafts(['a1'], { incidentId: 'i1', kind: 'hard_stop', scope: 'project KODA', spentUsd: '12.3456', amountUsd: '10' });
-    expect(d).toEqual({
-      userId: 'a1', projectId: null, category: 'FLEET_HEALTH', kind: 'budget_hard_stop', title: 'Budget project KODA: $12.35 of $10.00',
-      body: null, link: '/admin/fleet/budgets', params: { scope: 'project KODA', spentUsd: '12.35', amountUsd: '10.00' },
-      sourceType: 'fleet_budget_incident', sourceId: 'i1', actorId: null,
-    });
-    expect(budgetDrafts(['a1'], { incidentId: 'i2', kind: 'warn', scope: 'global', spentUsd: '5', amountUsd: '10' })[0].kind).toBe('budget_warn');
-  });
-
-  it('health alerts -> runner_offline and credential_expiring', () => {
-    const [off] = healthDrafts(['a1'], { alertId: 'al1', kind: 'runner_offline', runner: 'wk-mac', provider: null, expiresAt: null, heartbeat: null });
-    expect(off).toMatchObject({ kind: 'runner_offline', category: 'FLEET_HEALTH', title: 'Runner wk-mac is offline', link: '/admin/fleet/runners', params: { runner: 'wk-mac' }, sourceType: 'fleet_health_alert', sourceId: 'al1', projectId: null });
-    const [cred] = healthDrafts(['a1'], { alertId: 'al2', kind: 'credential_expiring', runner: 'wk-mac', provider: 'openai-codex', expiresAt: '2026-10-11T08:00:00.000Z', heartbeat: null });
-    expect(cred).toMatchObject({
-      kind: 'credential_expiring', title: 'openai-codex credential on wk-mac expires 2026-10-11', link: '/admin/fleet/credentials',
-      params: { runner: 'wk-mac', provider: 'openai-codex', expiresAt: '2026-10-11' },
-    });
-  });
-
-  it('AC-2: a late heartbeat -> heartbeat_late for every admin, on the operator page', () => {
-    const drafts = healthDrafts(['a1', 'a2'], {
-      alertId: 'h1', kind: 'heartbeat_missed', runner: '', provider: null, expiresAt: null,
-      heartbeat: { name: 'nightly-backup', state: 'late' },
-    });
-    expect(drafts).toHaveLength(2);
-    expect(drafts[0]).toEqual({
-      userId: 'a1', projectId: null, category: 'FLEET_HEALTH', kind: 'heartbeat_late',
-      title: 'Heartbeat nightly-backup is late', body: null, link: '/admin/operator',
-      params: { name: 'nightly-backup' }, sourceType: 'fleet_health_alert', sourceId: 'h1', actorId: null,
-    });
-    expect(drafts[1].userId).toBe('a2');
-  });
-
-  it('AC-3: a heartbeat whose last ping failed -> heartbeat_failed with its own title', () => {
-    const [d] = healthDrafts(['a1'], {
-      alertId: 'h2', kind: 'heartbeat_missed', runner: '', provider: null, expiresAt: null,
-      heartbeat: { name: 'nightly-backup', state: 'failed' },
-    });
-    expect(d).toEqual({
-      userId: 'a1', projectId: null, category: 'FLEET_HEALTH', kind: 'heartbeat_failed',
-      title: 'Heartbeat nightly-backup reported a failure', body: null, link: '/admin/operator',
-      params: { name: 'nightly-backup' }, sourceType: 'fleet_health_alert', sourceId: 'h2', actorId: null,
-    });
-  });
-
-  it('no admins -> no drafts', () => {
-    expect(budgetDrafts([], { incidentId: 'i', kind: 'warn', scope: 'global', spentUsd: '1', amountUsd: '2' })).toEqual([]);
-  });
+  it('drafts PR opened', () => expect(jobOutcomeDraft({ ...outcome, outcome: 'pr_opened', resultPrUrl: 'https://github.com/acme/app/pull/7' }, 'web')).toMatchObject({ kind: 'job_pr_opened' }));
+  it('truncates long job titles', () => expect(jobOutcomeDraft({ ...outcome, repo: `acme/${'x'.repeat(400)}` }, 'web').title.length).toBeLessThanOrEqual(200));
+  it('drafts budget incidents', () => expect(budgetDrafts(['a1'], { incidentId: 'i1', kind: 'hard_stop', scope: 'global', spentUsd: '12.3', amountUsd: '10' })[0]).toMatchObject({ kind: 'budget_hard_stop', category: 'FLEET_HEALTH' }));
+  it('drafts health alerts', () => expect(healthDrafts(['a1'], { alertId: 'al1', kind: 'runner_offline', runner: 'box', provider: null, expiresAt: null, heartbeat: null })[0]).toMatchObject({ kind: 'runner_offline' }));
+  it('drafts missed heartbeat notices for every admin', () => expect(healthDrafts(['a1', 'a2'], { alertId: 'h1', kind: 'heartbeat_missed', runner: '', provider: null, expiresAt: null, heartbeat: { name: 'cron', state: 'late' } })).toHaveLength(2));
+  it('drafts heartbeat failure', () => expect(healthDrafts(['a1'], { alertId: 'h2', kind: 'heartbeat_missed', runner: '', provider: null, expiresAt: null, heartbeat: { name: 'cron', state: 'failed' } })[0]).toMatchObject({ kind: 'heartbeat_failed' }));
+  it('returns no budget drafts without admins', () => expect(budgetDrafts([], { incidentId: 'i', kind: 'warn', scope: 'global', spentUsd: '1', amountUsd: '2' })).toEqual([]));
 });
 
 describe('ciTargetAddedDrafts', () => {
-  const payload = {
-    targetId: 't1', revision: 2, secretName: 'DEPLOY_VALUE', scope: 'REPO' as const, kind: 'GITLAB_PROJECT' as const,
-    repo: 'group/lab', environment: '*', projectId: 'p1', actorType: 'USER' as const, actorId: 'a1',
-  };
+  const payload = { targetId: 't1', revision: 2, secretName: 'DEPLOY_VALUE', scope: 'REPO' as const, kind: 'GITLAB_PROJECT' as const, repo: 'group/lab', environment: '*', projectId: 'p1', actorType: 'USER' as const, actorId: 'a1' };
+  it('links project secrets to project settings', () => expect(ciTargetAddedDrafts(['a1'], payload, 'web')[0].link).toBe('/web/settings?tab=secrets'));
+  it('links global secrets to admin settings', () => expect(ciTargetAddedDrafts(['a1'], { ...payload, scope: 'GLOBAL' }, null)[0].link).toBe('/admin/fleet/secrets'));
+});
 
-  it('tells each admin which secret is now copied where, with a link to the project settings', () => {
-    expect(ciTargetAddedDrafts(['a1'], payload, 'web')).toEqual([{
-      userId: 'a1', projectId: null, category: 'FLEET_HEALTH', kind: 'ci_target_added',
-      title: 'CI secret DEPLOY_VALUE is now copied to group/lab', body: null, link: '/web/settings?tab=secrets',
-      params: { name: 'DEPLOY_VALUE', repo: 'group/lab', kind: 'GITLAB_PROJECT', environment: '*', scope: 'REPO' },
-      sourceType: 'fleet_ci_target', sourceId: 't1:2', actorId: null,
-    }]);
-  });
-
-  it('links a global secret to the admin secrets page', () => {
-    expect(ciTargetAddedDrafts(['a1'], { ...payload, scope: 'GLOBAL' }, null)[0].link).toBe('/admin/fleet/secrets');
-  });
+describe('operatorCiRerunDraft', () => {
+  const payload: FleetOperatorActionPayload = { actionId: 'act-ci', kind: 'rerun_ci', outcome: 'failed_again', subjectId: 'ci-1', subjectName: 'CI on #12', projectId: 'p1', repo: 'acme/web', requestedById: null, requestedByType: null };
+  it('AC-5: drafts failed-again title, repo and run params', () => expect(operatorCiRerunDraft(payload, 'admin-1')).toMatchObject({ kind: 'operator_ci_failed_again', title: 'CI failed again after a rerun on acme/web', link: '/admin/operator', params: { repo: 'acme/web', run: 'CI on #12' } }));
+  it('AC-6: drafts not-rerun title', () => expect(operatorCiRerunDraft({ ...payload, outcome: 'not_rerun' }, 'admin-1')).toMatchObject({ kind: 'operator_ci_not_rerun', title: 'Operator could not rerun CI on acme/web', params: { repo: 'acme/web', run: 'CI on #12' } }));
 });

@@ -127,6 +127,22 @@ export class GitHubAppClient {
     return this.mintScopedToken(installationId, repoName, { contents: 'write', pull_requests: 'write', metadata: 'read' });
   }
 
+  /**
+   * US-001 of the CI rerun operator: reads the Actions runs, check runs and pull requests of one repository. Same
+   * endpoint and error mapping as `mintMergeToken`; the grant is read-only.
+   */
+  async mintCiReadToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }> {
+    return this.mintScopedToken(installationId, repoName, { actions: 'read', checks: 'read', pull_requests: 'read', metadata: 'read' });
+  }
+
+  /**
+   * US-001: the token that asks GitHub to rerun a run's failed jobs — actions write and metadata read, nothing else.
+   * Only the CI rerun service mints it, and the token never leaves the API.
+   */
+  async mintCiRerunToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }> {
+    return this.mintScopedToken(installationId, repoName, { actions: 'write', metadata: 'read' });
+  }
+
   /** A REVIEW token can read repository contents and checks while posting PR comments. */
   async mintReviewToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }> {
     return this.mintScopedToken(installationId, repoName, {

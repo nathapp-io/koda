@@ -9,6 +9,7 @@ import {
   type OperatorActionRecord,
   type OperatorActionSwitchRecord,
   type RestartRunnerEvidence,
+  type RerunCiEvidence,
   type StopJobEvidence,
 } from '../domain/operator-action.domain';
 
@@ -43,6 +44,10 @@ export class OperatorActionDto {
   declare silentSec: number | null;
   @ApiProperty({ type: Number, nullable: true, description: 'How many cancels the runner had ignored when the restart started; null for a stop' })
   declare ignoredCancels: number | null;
+  @ApiProperty({ type: String, nullable: true, description: 'The GitHub Actions run URL for a CI rerun' })
+  declare url: string | null;
+  @ApiProperty({ type: [String], nullable: true, description: 'The CI jobs retried by a rerun' })
+  declare ciJobs: string[] | null;
 
   static from(action: OperatorActionRecord): OperatorActionDto {
     return Object.assign(new OperatorActionDto(), {
@@ -56,6 +61,8 @@ export class OperatorActionDto {
       finishedAt: action.finishedAt ? action.finishedAt.toISOString() : null,
       silentSec: silentSecOf(action),
       ignoredCancels: ignoredCancelsOf(action),
+      url: rerunUrlOf(action),
+      ciJobs: rerunJobsOf(action),
     });
   }
 }
@@ -90,6 +97,22 @@ function silentSecOf(action: OperatorActionRecord): number | null {
   if (action.kind !== 'stop_job') return null;
   const evidence = action.evidence as Partial<StopJobEvidence>;
   return typeof evidence.silentSec === 'number' ? evidence.silentSec : null;
+}
+
+/** Rerun URL from evidence; null for another action kind or malformed evidence. */
+function rerunUrlOf(action: OperatorActionRecord): string | null {
+  if (action.kind !== 'rerun_ci') return null;
+  const evidence = action.evidence as Partial<RerunCiEvidence>;
+  return typeof evidence.url === 'string' ? evidence.url : null;
+}
+
+/** Rerun job names from evidence; null for another action kind or malformed evidence. */
+function rerunJobsOf(action: OperatorActionRecord): string[] | null {
+  if (action.kind !== 'rerun_ci') return null;
+  const evidence = action.evidence as Partial<RerunCiEvidence>;
+  return Array.isArray(evidence.jobs) && evidence.jobs.every((job) => typeof job === 'string')
+    ? evidence.jobs
+    : null;
 }
 
 /** The ignored cancels a restart recorded; null for an action of another kind or evidence without it. */

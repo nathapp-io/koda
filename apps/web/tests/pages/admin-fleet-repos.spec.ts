@@ -116,7 +116,7 @@ function mountRepos(
     // Registered under the names Nuxt auto-imports them with: a components/ subdirectory prefixes the
     // file name, so `components/fleet/ReviewTimingCard.vue` is FleetReviewTimingCard and a page writing
     // `<ReviewTimingCard>` resolves nothing (which is how this page shipped a card that never mounted).
-    fleetComponents: ['FleetReviewTimingCard', 'FleetRepoReachabilityBadge', 'FleetRepoAutoReview', 'FleetRepoFixChecks', 'FleetRepoFixUnprotected', 'FleetRepoMissionMerge', 'FleetRepoCommentCommands'],
+    fleetComponents: ['FleetReviewTimingCard', 'FleetRepoReachabilityBadge', 'FleetRepoAutoReview', 'FleetRepoFixChecks', 'FleetRepoFixUnprotected', 'FleetRepoMissionMerge', 'FleetRepoCiRerun', 'FleetRepoCommentCommands'],
     alias: {
       '~/composables/useApi': apiModule,
       // The row components ask the same composable the page uses, so a save replaces the page's
@@ -164,6 +164,22 @@ function mountRepos(
 }
 
 describe('Fleet admin Repos page (behaviour)', () => {
+  test('AC-6: CI rerun appears only for installed GitHub repositories', async () => {
+    const { app, settle, rowOf, unmount } = mountRepos({ repos: [
+      repo('github-installed'),
+      repo('github-bare', { githubInstallationId: null }),
+      repo('gitlab', { provider: 'gitlab', githubInstallationId: null }),
+    ] })
+    await settle()
+    expect(app.find('[data-stub="switch"]', rowOf('github-installed')).map((item) => item.props['aria-label']))
+      .toContain('Rerun CI after a timeout')
+    expect(app.find('[data-stub="switch"]', rowOf('github-bare')).map((item) => item.props['aria-label']))
+      .not.toContain('Rerun CI after a timeout')
+    expect(app.find('[data-stub="switch"]', rowOf('gitlab')).map((item) => item.props['aria-label']))
+      .not.toContain('Rerun CI after a timeout')
+    unmount()
+  })
+
   test('renders GitLab override action and replaces the repo summary after save', async () => {
     const gitlab = repo('gitlab', { provider: 'gitlab', githubInstallationId: null })
     const { app, settle, unmount } = mountRepos({ repos: [gitlab] })
@@ -257,7 +273,7 @@ describe('Fleet admin Repos page (behaviour)', () => {
     await settle()
     const labels = app.find('[data-stub="switch"]').map((node) => node.props['aria-label'])
     expect(labels).toEqual([
-      'Auto-review', 'Trust detected checks', 'Fix on unprotected branch', 'Merge mission pull requests', 'Comment commands',
+      'Auto-review', 'Trust detected checks', 'Fix on unprotected branch', 'Merge mission pull requests', 'Rerun CI after a timeout', 'Comment commands',
       'Auto-review', 'Trust detected checks', 'Fix on unprotected branch', 'Comment commands',
     ])
     const connectedRow = app.find('[data-testid="fleet-repo-acme-connected"]')[0]

@@ -21,9 +21,9 @@ export type CloseReason = (typeof CLOSE_REASONS)[number]
 
 /**
  * The outcomes of an action that are failures (`FAILED_OPERATOR_ACTION_OUTCOMES` on the API); a log
- * row with one of them is marked as an error.
+ * row with one of them is marked as an error. US-013 adds the two failures of a CI rerun.
  */
-export const FAILED_ACTION_OUTCOMES = ['not_stopped', 'not_restarted'] as const
+export const FAILED_ACTION_OUTCOMES = ['not_stopped', 'not_restarted', 'failed_again', 'not_rerun'] as const
 
 /** One of the operator's checks, as `GET /fleet/operator` answers it. */
 export interface OperatorCheck {
@@ -56,9 +56,10 @@ export interface OperatorActionSwitch {
  */
 export interface OperatorAction {
   id: string
-  /** `stop_job` or `restart_runner`; a newer kind stays readable through `humanizeCode`. */
+  /** `stop_job`, `restart_runner` or `rerun_ci`; a newer kind stays readable through `humanizeCode`. */
   kind: string
-  /** `pending`, `stopped`, `ended`, `not_stopped`, `restarted` or `not_restarted`. */
+  /** `pending`, `stopped`, `ended`, `not_stopped`, `restarted`, `not_restarted`, `passed`, `failed_again`,
+   * `not_rerun` or `superseded`. */
   outcome: string
   subjectId: string
   subjectName: string
@@ -69,6 +70,10 @@ export interface OperatorAction {
   finishedAt: string | null
   silentSec: number | null
   ignoredCancels: number | null
+  /** US-013: the GitHub Actions run page of a `rerun_ci`; null for another kind. */
+  url: string | null
+  /** US-013: the CI jobs a `rerun_ci` retried; null for another kind. */
+  ciJobs: string[] | null
 }
 
 /** `GET /fleet/operator`: every check, each action's switch and the projects that have a finding. */

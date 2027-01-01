@@ -186,6 +186,9 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // missions merge US-002: the repo's mission-merge switch. Its own key — critical, so an agent's
   // request always waits for a person — because it lets koda merge into the default branch.
   'fleet.repo.mission.merge': 'global',
+  // operator-ci-rerun US-002: the repo's automatic CI rerun switch. Its own key — critical, so an
+  // agent's request always waits for a person — because it lets koda rerun CI on its own.
+  'fleet.repo.ci.rerun': 'global',
   // #370: the per-repo rule override. Its own key, so a grant for the other repo toggles never
   // reaches the rules a repo's jobs run with.
   'fleet.repo.rules.configure': 'global',
@@ -292,6 +295,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'fleet.operator.action.update': 'global',
   // operator-findings US-008: nightly removal of closed findings, actor id `operator`.
   'system.operator.retention': 'any',
+  // operator-ci-rerun US-004: the CI watch over the watched repositories, every `ciPollSec`; actor id `ci`.
+  'system.ci.watch': 'any',
   // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,
   // `update` the gated write an approval policy may hold back.
   'instance.security.read': 'global',
@@ -640,6 +645,9 @@ function classifyRisk(key: string): PermissionRisk {
   // missions merge US-002: merging a mission's checkpoint into the default branch is critical, so an
   // agent's request is floored at a person and no policy can lower it.
   if (key === 'fleet.repo.mission.merge') return 'critical';
+  // operator-ci-rerun US-002: letting koda rerun CI by itself is critical, so an agent's request is
+  // floored at a person and no policy can lower it.
+  if (key === 'fleet.repo.ci.rerun') return 'critical';
   if (ROLE_GRANT_KEYS.has(key) || key.startsWith('role.') || key.startsWith('approval.policy.')) return 'critical';
   if (SPEND_AND_ACCOUNT_WRITE_KEYS.has(key)) return 'high';
   if (isReadKey(key)) return 'low';

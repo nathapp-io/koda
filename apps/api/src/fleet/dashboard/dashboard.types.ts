@@ -157,10 +157,10 @@ export type IgnoredCancelSummary = ReadonlyMap<string, { count: number; oldest: 
 
 export const ATTENTION_KINDS = [
   'job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed',
-  'heartbeat_late', 'job_long',
+  'heartbeat_late', 'job_long', 'ci_timed_out',
 ] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
-export const SUBJECT_TYPES = ['job', 'runner', 'secret_store', 'secret', 'ci_target', 'heartbeat'] as const;
+export const SUBJECT_TYPES = ['job', 'runner', 'secret_store', 'secret', 'ci_target', 'heartbeat', 'ci_run'] as const;
 export type SubjectType = (typeof SUBJECT_TYPES)[number];
 export const SECRET_STORE_STATES = ['locked', 'unreachable'] as const;
 export type SecretStoreState = (typeof SECRET_STORE_STATES)[number];
@@ -200,6 +200,22 @@ export interface RunnerCondition {
   profile?: string;
 }
 
+/** US-006: what a timed-out CI run is doing now — still at its first attempt, being rerun, or failed again. */
+export const CI_RUN_ATTENTION_STATES = ['timed_out', 'rerunning', 'failed_again'] as const;
+export type CiRunAttentionState = (typeof CI_RUN_ATTENTION_STATES)[number];
+
+/** US-006: the CI run of a `ci_timed_out` item, for the page, the CLI and the operator's actions. */
+export interface CiRunAttention {
+  /** `owner/name` of the repository. */
+  repo: string;
+  prNumber: number;
+  url: string;
+  /** The names of the jobs that hit their time limit. */
+  jobs: string[];
+  blockedBy: 'failure' | 'cancelled' | null;
+  state: CiRunAttentionState;
+}
+
 /** Spec §2: one flat shape; the per-kind fields are optional. No prose (repo i18n rule). */
 export interface AttentionItem {
   key: string;
@@ -230,6 +246,8 @@ export interface AttentionItem {
   /** US-004: heartbeat_late — why the heartbeat is reported, and when it last pinged (never, when null). */
   heartbeat?: 'late' | 'failed';
   lastPingAt?: string | null;
+  /** US-006: ci_timed_out — the run that ran out of time and what has happened to it since. */
+  ciRun?: CiRunAttention;
 }
 
 /** Whole seconds from `at` to `now`, never negative. */

@@ -45,6 +45,7 @@ const attentionInput = (scope: AttentionInput['scope'], heartbeats: HeartbeatRec
   secretStores: { health: [], bindings: [] },
   ciFailures: [],
   heartbeats,
+  ciTimeouts: [],
   ignoredCancels: new Map(),
 });
 
@@ -112,12 +113,12 @@ describe('buildAttention (US-004)', () => {
 });
 
 describe('the seventh check (US-004) and the eighth (US-001)', () => {
-  it('AC-5: OPERATOR_CHECK_IDS has job_long as its last of eight entries', () => {
+  it('AC-5: OPERATOR_CHECK_IDS holds the heartbeats and the long jobs; ci_timed_out (US-006) is the ninth', () => {
     expect(OPERATOR_CHECK_IDS).toBe(ATTENTION_KINDS);
     expect(OPERATOR_CHECK_IDS).toEqual([
       'job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable',
-      'ci_sync_failed', 'heartbeat_late', 'job_long',
+      'ci_sync_failed', 'heartbeat_late', 'job_long', 'ci_timed_out',
     ]);
-    expect(OPERATOR_CHECK_IDS).toHaveLength(8);
+    expect(OPERATOR_CHECK_IDS).toHaveLength(9);
   });
 });

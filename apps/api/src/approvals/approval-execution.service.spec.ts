@@ -317,6 +317,57 @@ describe('ApprovalExecutionService', () => {
     expect(github.verifyRepo).toHaveBeenCalledTimes(1);
   });
 
+  it('B5: an approved CI rerun switch mints the token before opening the owning transaction', async () => {
+    const frozen = { id: 'repo', patch: { enabled: true } };
+    const s = setup({
+      permissionKey: 'fleet.repo.ci.rerun', variant: 'rest:fleet-repos.ci-rerun',
+      input: frozen, inputHash: approvalInputHash(frozen),
+    });
+    s.permissions.effectiveKeys.mockResolvedValue(new Set(['fleet.repo.ci.rerun']));
+    // The transaction the engine owns, as the repository sees it: `active` is true only while it is open.
+    let active = false;
+    s.tx.run.mockImplementation(async (fn: () => Promise<unknown>) => {
+      if (active) return fn();
+      active = true;
+      try { return await fn(); } finally { active = false; }
+    });
+    const current = {
+      id: 'repo', projectId: 'p1', provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main',
+      githubInstallationId: 7n, createdById: 'u1', createdAt: now, autoReview: false, autoReviewProfiles: [],
+      autoReviewMaxCostUsd: '1.0000', autoReviewEnabledById: null, autoReviewEnabledByType: null,
+      autoReviewEnabledAt: null, fixTrustDetectedChecks: false, fixAllowUnprotected: false, missionMerge: false,
+      ciRerun: false, ciRerunEnabledAt: null, ciCheckedAt: null,
+    };
+    const repo = {
+      findById: vi.fn(async () => current),
+      lockById: vi.fn(async () => {
+        expect(active).toBe(true);
+        return current;
+      }),
+      updateCiRerun: vi.fn(async (_id: string, patch: { ciRerun: boolean; ciRerunEnabledAt: Date | null }) => {
+        expect(active).toBe(true);
+        return { ...current, ...patch };
+      }),
+    };
+    const github = { mintCiRerunToken: vi.fn(async () => {
+      // The probe runs with no transaction open and before the request's row lock: a slow forge call here
+      // would otherwise hold the approval lock until the transaction expired.
+      expect(active).toBe(false);
+      expect(s.repo.lockById).not.toHaveBeenCalled();
+      return { token: 'ghs_ci_rerun', expiresAt: now };
+    }) };
+    const audit = { record: vi.fn(async () => { expect(active).toBe(true); }) };
+    const service = new FleetReposService(repo as never, github as never, {} as never, {} as never, {} as never,
+      { gitlabBotName: 'koda-fleet' } as never, { record: vi.fn() } as never, s.tx as never, audit as never,
+      { canHoldKey: vi.fn().mockResolvedValue(true) } as never, { webPublicUrl: null } as never, {} as never, {} as never, {} as never);
+    new FleetRepoRouteCommands(s.registry, service, { forContext: async () => ({ id: 'a1' }) } as never, {} as never).onModuleInit();
+
+    expect(await s.service.execute('r1', now)).toMatchObject({ status: 'executed' });
+    expect(github.mintCiRerunToken).toHaveBeenCalledTimes(1);
+    expect(repo.updateCiRerun).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledTimes(1);
+  });
+
   it('rechecks authority after preparation and does not mutate if it was revoked', async () => {
     const s = setup();
     const mutate = vi.fn(async () => null);

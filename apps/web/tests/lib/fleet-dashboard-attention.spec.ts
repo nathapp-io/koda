@@ -194,6 +194,82 @@ describe('a secret store that is unavailable', () => {
   })
 })
 
+describe('ci_timed_out (US-013)', () => {
+  /** A stored CI run that ran out of time: the run's url, the jobs that hit the limit and what became of it. */
+  const run = (over: Partial<NonNullable<AttentionItem['ciRun']>> = {}): NonNullable<AttentionItem['ciRun']> => ({
+    repo: 'acme/web', prNumber: 15, url: 'https://github.com/acme/web/actions/runs/42',
+    jobs: ['test', 'build'], blockedBy: null, state: 'timed_out', ...over,
+  })
+  const timedOut = (over: Partial<AttentionItem> = {}) => item({
+    key: 'ci_timed_out:c1', kind: 'ci_timed_out', severity: 'warning', subjectType: 'ci_run', subjectId: 'c1',
+    subjectName: 'CI on #15', projectSlug: 'koda', since: '2026-10-05T11:54:00.000Z', ciRun: run(), ...over,
+  })
+  const said = (over: Partial<AttentionItem> = {}): string[] => words(attentionMessage(timedOut(over), GEN, NOW))
+
+  test('AC-1: a run at its first attempt says which jobs hit the time limit', () => {
+    expect(said()).toEqual(['Hit the time limit: test, build'])
+  })
+
+  test('AC-2: another failed job says why the run is not rerun', () => {
+    expect(said({ ciRun: run({ blockedBy: 'failure' }) }))
+      .toEqual(['Hit the time limit: test, build', 'Not rerun: another job of this run failed.'])
+  })
+
+  test('AC-3: a person who cancelled the run says so instead', () => {
+    expect(said({ ciRun: run({ blockedBy: 'cancelled' }) }))
+      .toEqual(['Hit the time limit: test, build', 'Not rerun: a person cancelled the run.'])
+  })
+
+  test('AC-4: a run that failed again after a rerun has a sentence of its own', () => {
+    const again = said({ ciRun: run({ state: 'failed_again' }) })
+    expect(again).toEqual(['Failed again after a rerun: test, build'])
+    expect(again[0]).not.toBe(said()[0])
+  })
+
+  test('AC-5: a rerun in flight has a sentence of its own', () => {
+    const rerunning = said({ ciRun: run({ state: 'rerunning' }) })
+    expect(rerunning).toEqual(['Running again after a time limit: test, build'])
+    expect(rerunning[0]).not.toBe(said()[0])
+    // Only the first attempt says why it was not rerun: a rerun in flight is not blocked.
+    expect(said({ ciRun: run({ state: 'rerunning', blockedBy: 'failure' }) }))
+      .toEqual(['Running again after a time limit: test, build'])
+  })
+
+  test('AC-6: three of five jobs are named, then how many more', () => {
+    expect(said({ ciRun: run({ state: 'rerunning', jobs: ['unit', 'e2e', 'lint', 'docs', 'pack'] }) }))
+      .toEqual(['Running again after a time limit: unit, e2e, lint and 2 more'])
+  })
+
+  test('exactly three jobs are named without a count of the rest', () => {
+    expect(said({ ciRun: run({ jobs: ['unit', 'e2e', 'lint'] }) })).toEqual(['Hit the time limit: unit, e2e, lint'])
+  })
+
+  test('a state or a run this web does not know needs attention instead of printing a key', () => {
+    expect(said({ ciRun: run({ state: 'melted' }) })).toEqual(['Needs attention'])
+    expect(said({ ciRun: undefined })).toEqual(['Needs attention'])
+  })
+
+  test('the words of every state exist in both locales', () => {
+    const keys = ['timed_out', 'timed_outMore', 'rerunning', 'rerunningMore', 'failed_again', 'failed_againMore',
+      'notRerunFailure', 'notRerunCancelled'].map((k) => `fleet.dashboard.attention.ciRun.${k}`)
+    for (const locale of [enJson as Record<string, unknown>, zhJson as Record<string, unknown>]) {
+      for (const key of keys) expect(String(copy(locale, key) ?? '').trim()).not.toBe('')
+    }
+  })
+
+  test('AC-7: the item links to the run when its url is https', () => {
+    expect(attentionLink(timedOut(), 'global')).toBe('https://github.com/acme/web/actions/runs/42')
+    expect(attentionLink(timedOut(), 'project')).toBe('https://github.com/acme/web/actions/runs/42')
+  })
+
+  test('AC-8: a url that is not https is no link at all', () => {
+    expect(attentionLink(timedOut({ ciRun: run({ url: 'javascript:alert(1)' }) }), 'global')).toBeNull()
+    expect(attentionLink(timedOut({ ciRun: run({ url: 'http://github.com/acme/web/actions/runs/42' }) }), 'global')).toBeNull()
+    expect(attentionLink(timedOut({ ciRun: run({ url: 'not a url' }) }), 'global')).toBeNull()
+    expect(attentionLink(timedOut({ ciRun: undefined }), 'global')).toBeNull()
+  })
+})
+
 describe('severityOf and attentionLink (D419)', () => {
   test('anything but error reads as a warning', () => {
     expect(severityOf(item({ severity: 'error' }))).toBe('error')

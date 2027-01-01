@@ -4,8 +4,8 @@ import type { IPageResult } from '@nathapp/nestjs-data';
 /** The repository token, wired in `OperatorModule` (US-003). */
 export const OPERATOR_ACTION_REPOSITORY = Symbol('OPERATOR_ACTION_REPOSITORY');
 
-/** US-003: what the operator does, and the id of each action's switch. */
-export const OPERATOR_ACTION_KINDS = ['stop_job', 'restart_runner'] as const;
+/** US-003: what the operator does, and the id of each action's switch. US-008 adds the CI rerun. */
+export const OPERATOR_ACTION_KINDS = ['stop_job', 'restart_runner', 'rerun_ci'] as const;
 export type OperatorActionKind = (typeof OPERATOR_ACTION_KINDS)[number];
 
 /** US-011: whether the text names one of the operator's actions. */
@@ -14,14 +14,19 @@ export function isOperatorActionKind(id: string): id is OperatorActionKind {
 }
 
 /**
- * US-003: how an action ended. `not_stopped` and `not_restarted` are the failures, and `pending` is the
- * only outcome without a `finishedAt`.
+ * US-003: how an action ended. `not_stopped`, `not_restarted`, `failed_again` and `not_rerun` are the
+ * failures, and `pending` is the only outcome without a `finishedAt`. US-008 adds the CI rerun's four.
  */
-export const OPERATOR_ACTION_OUTCOMES = ['pending', 'stopped', 'ended', 'not_stopped', 'restarted', 'not_restarted'] as const;
+export const OPERATOR_ACTION_OUTCOMES = [
+  'pending', 'stopped', 'ended', 'not_stopped', 'restarted', 'not_restarted',
+  'passed', 'failed_again', 'not_rerun', 'superseded',
+] as const;
 export type OperatorActionOutcome = (typeof OPERATOR_ACTION_OUTCOMES)[number];
 
-/** US-003: the outcomes that are failures. */
-export const FAILED_OPERATOR_ACTION_OUTCOMES: readonly OperatorActionOutcome[] = ['not_stopped', 'not_restarted'];
+/** US-003: the outcomes that are failures; US-008 adds the two of a rerun that did not end in `passed`. */
+export const FAILED_OPERATOR_ACTION_OUTCOMES: readonly OperatorActionOutcome[] = [
+  'not_stopped', 'not_restarted', 'failed_again', 'not_rerun',
+];
 
 /** US-003: an outcome that settles an action — everything but `pending`. */
 export type SettledOperatorActionOutcome = Exclude<OperatorActionOutcome, 'pending'>;
@@ -47,14 +52,31 @@ export interface RestartRunnerEvidence {
   bootId: string;
 }
 
-/** stop_job: silentSec, leaseEpoch, repo, requestedById, requestedByType. restart_runner: ignoredCancels, bootId. */
-export type OperatorActionEvidence = StopJobEvidence | RestartRunnerEvidence;
+/**
+ * US-008: what the rerun of a CI run recorded when it started — the run it reruns and the jobs it
+ * asked GitHub to try again. Nothing of the token: it is never stored.
+ */
+export interface RerunCiEvidence {
+  /** `owner/name` of the repository. */
+  repo: string;
+  prNumber: number;
+  /** The run's page on GitHub. */
+  url: string;
+  /** The names of the jobs that hit their time limit. */
+  jobs: string[];
+}
+
+/**
+ * stop_job: silentSec, leaseEpoch, repo, requestedById, requestedByType. restart_runner: ignoredCancels,
+ * bootId. rerun_ci: repo, prNumber, url, jobs.
+ */
+export type OperatorActionEvidence = StopJobEvidence | RestartRunnerEvidence | RerunCiEvidence;
 
 /** US-003: one stored action as a read answers it. */
 export interface OperatorActionRecord {
   id: string;
   kind: OperatorActionKind;
-  /** The dedup key of the action: `<kind>:<subjectId>:<what>`. */
+  /** The dedup key of the action: `<kind>:<subjectId>:<what>`, and `rerun_ci:<row id>` for a CI rerun. */
   key: string;
   subjectId: string;
   subjectName: string;

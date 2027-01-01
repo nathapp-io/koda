@@ -1,7 +1,9 @@
+import type { CiTimeout } from '../ci-runs/ci-run.domain';
 import type { CiFailedTarget } from '../ci-sync/ci-target.domain';
 import type { HeartbeatRecord } from '../heartbeats/domain/heartbeat.domain';
 import { heartbeatItems } from './attention-heartbeats';
 import { ciSyncFailureItems } from './attention-ci-targets';
+import { ciTimeoutItems } from './attention-ci-timeouts';
 import { jobApprovalItems, jobLongItems, jobSilentItems } from './attention-jobs';
 import { runnerUnhealthyItems } from './attention-runners';
 import { SecretStoreAttentionInput, secretStoreItems } from './attention-secret-stores';
@@ -28,6 +30,8 @@ export interface AttentionInput {
   ciFailures: readonly CiFailedTarget[];
   /** US-004: the heartbeats, empty for a project — a heartbeat belongs to no project. */
   heartbeats: readonly HeartbeatRecord[];
+  /** US-006: the CI runs that ran out of time, already narrowed to the scope of this check. */
+  ciTimeouts: readonly CiTimeout[];
   /** US-002: cancels that a runner has not answered, counted per runner id. */
   ignoredCancels: IgnoredCancelSummary;
 }
@@ -76,5 +80,6 @@ export function buildAttention(input: AttentionInput, now: Date, t: AttentionThr
     ...(projectId === null ? secretStoreItems(input.secretStores.health, input.secretStores.bindings) : []),
     ...(projectId === null ? heartbeatItems(input.heartbeats, now) : []),
     ...ciSyncFailureItems(input.ciFailures, input.scope, now),
+    ...ciTimeoutItems(input.ciTimeouts),
   ]);
 }

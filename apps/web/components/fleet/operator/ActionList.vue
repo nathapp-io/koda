@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { ageParts } from '~/lib/fleet-age'
 import type { AgeParts } from '~/lib/fleet-age'
-import { jobPath, secParts } from '~/lib/fleet-dashboard'
+import { httpsUrl, jobPath, secParts } from '~/lib/fleet-dashboard'
 import { FAILED_ACTION_OUTCOMES } from '~/lib/fleet-operator-types'
 import type { OperatorAction, OperatorActionSwitch } from '~/lib/fleet-operator-types'
 import type { FleetPage } from '~/lib/fleet-types'
@@ -61,11 +61,21 @@ const span = (sec: number): string => {
   return t(`fleet.common.duration.${parts.unit}`, { n: parts.n })
 }
 
-/** A job links to its page (it needs its project's slug); a runner links to the runners page. */
+/**
+ * A job links to its page (it needs its project's slug); a runner links to the runners page; a CI
+ * rerun links to the run on GitHub, and only over https, like the finding of that run.
+ */
 function linkOf(action: OperatorAction): string | null {
   if (action.kind === 'restart_runner') return '/admin/fleet/runners'
   if (action.kind === 'stop_job' && action.projectSlug !== null) return jobPath(action.projectSlug, action.subjectId)
+  if (action.kind === 'rerun_ci') return httpsUrl(action.url)
   return null
+}
+
+/** The CI jobs a rerun retried, as the log names them; a dash when the action carries none. */
+function jobsOf(action: OperatorAction): string {
+  const jobs = action.ciJobs ?? []
+  return jobs.length > 0 ? jobs.join(t('fleet.common.listSeparator')) : '—'
 }
 
 /** One sentence for its kind and outcome; an outcome this web does not know keeps its code readable. */
@@ -75,6 +85,7 @@ function sentenceOf(action: OperatorAction): string {
   return t(key, {
     silent: action.silentSec === null ? '—' : span(action.silentSec),
     n: action.ignoredCancels ?? 0,
+    jobs: jobsOf(action),
   })
 }
 

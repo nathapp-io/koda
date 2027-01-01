@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '@nathapp/nestjs-prisma';
 import { ProjectAccessModule } from '../../projects/project-access.module';
 import { BudgetStoreModule } from '../budgets/budget-store.module';
+import { CiRunsCoreModule } from '../ci-runs/ci-runs-core.module';
 import { CiSyncCoreModule } from '../ci-sync/ci-sync-core.module';
 import { HeartbeatsModule } from '../heartbeats/heartbeats.module';
 import { ProviderCredentialsModule } from '../provider-credentials/provider-credentials.module';
@@ -22,12 +23,13 @@ import { ProjectModelProvidersController } from './project-model-providers.contr
  * board reads the vault's public service, never its repository.
  * `SecretsCoreModule` gives the dry-run the job-variable question placement asks.
  * `CiSyncCoreModule` gives the failed CI copies, read without a forge client.
+ * `CiRunsCoreModule` gives the CI runs that ran out of time (US-006), read without a forge client.
  * `HeartbeatsModule` gives the heartbeat read of the global scope (US-004), through `HeartbeatReader`.
  */
 @Module({
   imports: [
     PrismaModule, ProjectAccessModule, BudgetStoreModule, ProviderCredentialsModule, SecretsCoreModule, CiSyncCoreModule,
-    HeartbeatsModule,
+    CiRunsCoreModule, HeartbeatsModule,
   ],
   controllers: [ProjectFleetDashboardController, FleetDashboardController, FleetCredentialBoardController, ProjectModelProvidersController],
   providers: [

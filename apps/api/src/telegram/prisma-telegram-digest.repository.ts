@@ -181,15 +181,16 @@ export class PrismaTelegramDigestRepository implements ITelegramDigestRepository
       by: ['outcome'],
       where: {
         finishedAt: { gte: start, lt: end },
-        outcome: { in: ['stopped', 'restarted', 'not_stopped', 'not_restarted'] },
+        outcome: { in: ['stopped', 'restarted', 'passed', 'not_stopped', 'not_restarted', 'failed_again', 'not_rerun'] },
         OR: [{ projectId: null }, { project: { deletedAt: null } }],
       },
       _count: { _all: true },
     });
-    const counts: TelegramDigestActionCounts = { stopped: 0, restarted: 0, failed: 0 };
+    const counts: TelegramDigestActionCounts = { stopped: 0, restarted: 0, ciPassed: 0, failed: 0 };
     for (const row of rows) {
       if (row.outcome === 'stopped') counts.stopped += row._count._all;
       else if (row.outcome === 'restarted') counts.restarted += row._count._all;
+      else if (row.outcome === 'passed') counts.ciPassed += row._count._all;
       else counts.failed += row._count._all;
     }
     return counts;

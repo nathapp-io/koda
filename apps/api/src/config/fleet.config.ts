@@ -88,6 +88,8 @@ export interface IFleetConfig {
   flowPrWaitMs: number;
   flowReviewAgent: string;
   missionTickMs: number;
+  /** operator-ci-rerun US-004: how often the CI watch reads the watched repositories (s). */
+  ciPollSec: number;
 }
 
 export class FleetConfigSchema {
@@ -141,6 +143,7 @@ export class FleetConfigSchema {
   @IsOptional() @IsString() FLEET_FLOW_PR_WAIT_MS: string;
   @IsOptional() @IsString() FLEET_FLOW_REVIEW_AGENT: string;
   @IsOptional() @IsString() FLEET_MISSION_TICK_MS: string;
+  @IsOptional() @IsString() FLEET_CI_POLL_SEC: string;
 }
 
 const int = (key: string, fallback: number): number => Number.parseInt(process.env[key] ?? String(fallback), 10);
@@ -227,6 +230,8 @@ export const fleetConfig = registerAs(FLEET_CFG, (): IFleetConfig => {
     flowPrWaitMs: Number(process.env['FLEET_FLOW_PR_WAIT_MS'] ?? 1_800_000),
     flowReviewAgent: process.env['FLEET_FLOW_REVIEW_AGENT'] ?? 'explore',
     missionTickMs: Number(process.env['FLEET_MISSION_TICK_MS'] ?? 5_000),
+    // Joi accepts numeric notation such as 6e1; Number keeps the value Joi validated, not just its prefix.
+    ciPollSec: Number(process.env['FLEET_CI_POLL_SEC'] ?? 300),
   };
 });
 

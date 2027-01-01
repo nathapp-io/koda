@@ -2873,6 +2873,7 @@
       }
     },
     "common": {
+      "listSeparator": "、",
       "online": "在线",
       "offline": "离线",
       "enabled": "已启用",
@@ -3822,6 +3823,11 @@
         "pending": "审批待处理；已保存的设置尚未更改。",
         "hint": "启用后，koda 会在无人操作的情况下合并已审查的任务拉取请求。合并会触发此仓库在默认分支上运行的所有操作，例如部署。开启此设置不会影响正在运行的任务。"
       },
+      "ciRerun": {
+        "label": "超时后重新运行 CI",
+        "pending": "审批待处理；已保存的设置尚未更改。",
+        "hint": "当拉取请求的 GitHub Actions 运行中的任务达到时间限制时，koda 会将该次运行中失败的任务重新运行一次。这会消耗 CI 分钟数。GitHub App 需要 Actions: write 权限。"
+      },
       "commentCommands": {
         "label": "评论命令",
         "enabledAt": "启用于 {date}",
@@ -4619,6 +4625,16 @@
         "heartbeat": {
           "late": "已迟到 {age}",
           "failed": "{age}前上报了失败"
+        },
+        "ciRun": {
+          "timed_out": "触及时间上限：{jobs}",
+          "timed_outMore": "触及时间上限：{jobs}，另有 {n} 个",
+          "rerunning": "触及时间上限后正在重跑：{jobs}",
+          "rerunningMore": "触及时间上限后正在重跑：{jobs}，另有 {n} 个",
+          "failed_again": "重跑后再次失败：{jobs}",
+          "failed_againMore": "重跑后再次失败：{jobs}，另有 {n} 个",
+          "notRerunFailure": "未重跑：本次运行中还有别的任务失败了。",
+          "notRerunCancelled": "未重跑：有人取消了这次运行。"
         }
       },
       "active": {
@@ -4707,6 +4723,10 @@
           "restart_runner": {
             "name": "重启执行机",
             "description": "已连接但忽略取消请求的执行机会被重启，前提是它没有持有其他任务。"
+          },
+          "rerun_ci": {
+            "name": "重跑超时的 CI",
+            "description": "拉取请求的 CI 任务触及时间上限时，失败的任务会再跑一次。仅适用于已开启此开关的仓库。"
           }
         },
         "log": {
@@ -4725,6 +4745,13 @@
             "pending": "正在重启执行机，忽略的取消请求：{n}。",
             "restarted": "执行机已重启，忽略的取消请求：{n}。",
             "not_restarted": "执行机未能重启，忽略的取消请求：{n}。"
+          },
+          "rerun_ci": {
+            "pending": "正在重跑 CI，触及时间上限：{jobs}。",
+            "passed": "CI 重跑后通过，触及时间上限：{jobs}。",
+            "failed_again": "CI 重跑后再次失败，触及时间上限：{jobs}。",
+            "not_rerun": "GitHub 未重跑 CI，触及时间上限：{jobs}。",
+            "superseded": "不再需要：拉取请求已变更，或其他人已重跑。"
           }
         }
       },
@@ -4774,6 +4801,10 @@
         "job_long": {
           "name": "长时间运行的任务",
           "description": "运行时间超过配置时限的任务。"
+        },
+        "ci_timed_out": {
+          "name": "CI 时间上限",
+          "description": "拉取请求中触及时间上限的 CI 运行，仅限已开启 CI 重跑的仓库。"
         }
       },
       "heartbeats": {
@@ -5087,7 +5118,9 @@
       "heartbeat_failed": "心跳 {name} 报告了失败",
       "operator_job_stopped": "Operator 已停止 {repo} 中的 {feature}",
       "operator_job_not_stopped": "Operator 未能停止 {repo} 中的 {feature}",
-      "operator_runner_not_restarted": "Operator 未能重启执行机 {runner}"
+      "operator_runner_not_restarted": "Operator 未能重启执行机 {runner}",
+      "operator_ci_failed_again": "{repo} 上的 CI 重跑后再次失败：{run}",
+      "operator_ci_not_rerun": "Operator 未能在 {repo} 上重跑 CI：{run}"
     },
     "categories": {
       "ASSIGNED": {

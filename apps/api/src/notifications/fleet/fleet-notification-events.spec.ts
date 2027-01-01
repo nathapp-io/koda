@@ -193,6 +193,18 @@ describe('parseOperatorActionPayload (US-010)', () => {
     projectId: null, repo: null, requestedById: null, requestedByType: null,
   };
 
+  it('AC-7: accepts rerun failures with no requester', () => {
+    const rerun = { actionId: 'act-ci', kind: 'rerun_ci', outcome: 'failed_again', subjectId: 'ci-1', subjectName: 'CI on #12',
+      projectId: 'p1', repo: 'acme/web', requestedById: null, requestedByType: null };
+    expect(parseOperatorActionPayload(rerun)).toEqual(rerun);
+  });
+
+  it('AC-8: rejects an unsupported rerun outcome', () => {
+    const rerun = { actionId: 'act-ci', kind: 'rerun_ci', outcome: 'stopped', subjectId: 'ci-1', subjectName: 'CI on #12',
+      projectId: 'p1', repo: 'acme/web', requestedById: null, requestedByType: null };
+    expect(parseOperatorActionPayload(rerun)).toBeNull();
+  });
+
   it('reads a stop and a restart with the outcomes people hear about', () => {
     expect(parseOperatorActionPayload(stop)).toEqual(stop);
     for (const outcome of ['stopped', 'not_stopped'] as const) {

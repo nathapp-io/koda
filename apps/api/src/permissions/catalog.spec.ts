@@ -163,6 +163,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.repo.fix.unprotected': 'global',
   // missions merge US-002: the repo's mission-merge switch.
   'fleet.repo.mission.merge': 'global',
+  // operator-ci-rerun US-002: the repo's automatic CI rerun switch.
+  'fleet.repo.ci.rerun': 'global',
   'fleet.repo.rules.configure': 'global',
   'runner.image.read': 'any',
   // mock-publish: the runner reads an approved mock.
@@ -243,6 +245,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.operator.read': 'global',
   // operator-findings US-005: switching one check on or off.
   'fleet.operator.check.update': 'global',
+  // operator-ci-rerun US-004: the CI watch over the watched repositories.
+  'system.ci.watch': 'any',
   // operator-actions US-011: switching one action on or off.
   'fleet.operator.action.update': 'global',
   // operator-findings US-008: nightly removal of closed findings.
@@ -364,6 +368,8 @@ function expectedRisk(key: string): CatalogRisk {
   if (key === 'fleet.mission.extend') return 'critical';
   // missions merge US-002: merging into the default branch is critical.
   if (key === 'fleet.repo.mission.merge') return 'critical';
+  // operator-ci-rerun US-002: letting koda rerun CI by itself is critical.
+  if (key === 'fleet.repo.ci.rerun') return 'critical';
   if (ROLE_GRANT_KEYS.has(key) || key.startsWith('role.') || key.startsWith('approval.policy.')) return 'critical';
   const last = key.slice(key.lastIndexOf('.') + 1);
   if (last === 'read' || READ_ACTION_KEYS.has(key)) return 'low';
@@ -912,7 +918,7 @@ describe('catalog approval metadata', () => {
     expect(new Set(elsewhere)).toEqual(
       new Set([
         ...ROLE_GRANT_KEYS, 'fleet.flow.start', 'fleet.mission.start', 'fleet.mission.extend',
-        'fleet.thread.preapprove', 'fleet.repo.mission.merge',
+        'fleet.thread.preapprove', 'fleet.repo.mission.merge', 'fleet.repo.ci.rerun',
       ]),
     );
   });
@@ -963,6 +969,25 @@ describe('fleet.repo.mission.merge', () => {
 
   it('is approvable with a human floor and a human default, so an agent always waits for a person', () => {
     expect(findCatalogEntry('fleet.repo.mission.merge')?.approval).toEqual({
+      approvable: true, floor: 'human', default: 'human',
+    });
+  });
+});
+
+/**
+ * Operator CI rerun (US-002): the repo-level `ciRerun` switch is a global, critical repo write. It
+ * lets koda rerun a timed-out CI run on its own, so an agent's request is floored at a person and
+ * no policy can lower that.
+ */
+describe('fleet.repo.ci.rerun', () => {
+  it('AC-13: is a global role key with critical risk', () => {
+    expect(findCatalogEntry('fleet.repo.ci.rerun')).toMatchObject({
+      key: 'fleet.repo.ci.rerun', access: 'role', scope: 'global', risk: 'critical',
+    });
+  });
+
+  it('is approvable with a human floor and a human default, so an agent always waits for a person', () => {
+    expect(findCatalogEntry('fleet.repo.ci.rerun')?.approval).toEqual({
       approvable: true, floor: 'human', default: 'human',
     });
   });

@@ -1,14 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { SECRET_LEVELS, type SecretLevel } from '../../../config/secret-stores.config';
+import { CI_RUN_BLOCKED_BY } from '../../ci-runs/ci-run.domain';
 import { CI_SYNC_FAILURES, type CiSyncFailure } from '../../ci-sync/ci-target.domain';
 import type { MisfitReason } from '../../jobs/placement-rules';
 import type {
   DashboardActiveJobView, DashboardCountsView, DashboardCredentialView, DashboardRecentJobView, DashboardRunnerView, DashboardView,
 } from '../dashboard-view';
 import {
-  ATTENTION_KINDS, AttentionItem, AttentionKind, AttentionReason, CONDITION_TYPES, ConditionType, CREDENTIAL_WHY, CredentialWhy, MISFIT_REASONS,
-  RunnerCondition, SECRET_STORE_STATES, SecretStoreState, SEVERITIES, Severity, SUBJECT_TYPES, SubjectType, UNPLACEABLE_VERDICTS,
-  UnplaceableVerdict,
+  ATTENTION_KINDS, AttentionItem, AttentionKind, AttentionReason, CI_RUN_ATTENTION_STATES, CiRunAttention, CiRunAttentionState,
+  CONDITION_TYPES, ConditionType, CREDENTIAL_WHY, CredentialWhy, MISFIT_REASONS, RunnerCondition, SECRET_STORE_STATES, SecretStoreState,
+  SEVERITIES, Severity, SUBJECT_TYPES, SubjectType, UNPLACEABLE_VERDICTS, UnplaceableVerdict,
 } from '../dashboard.types';
 
 const USD = { example: '0.42', description: 'Decimal as string' };
@@ -91,6 +92,16 @@ export class AttentionReasonDto implements AttentionReason {
   @ApiProperty({ enum: MISFIT_REASONS }) reason: MisfitReason;
 }
 
+/** US-006: the CI run of a `ci_timed_out` item. */
+export class AttentionCiRunDto implements CiRunAttention {
+  @ApiProperty({ example: 'acme/app' }) repo: string;
+  @ApiProperty() prNumber: number;
+  @ApiProperty() url: string;
+  @ApiProperty({ type: [String], description: 'The jobs that hit their time limit' }) jobs: string[];
+  @ApiProperty({ enum: CI_RUN_BLOCKED_BY, nullable: true, description: 'What stopped the run from being rerun' }) blockedBy: 'failure' | 'cancelled' | null;
+  @ApiProperty({ enum: CI_RUN_ATTENTION_STATES, description: 'timed_out at attempt 1, rerunning at a higher attempt that is not completed, else failed_again' }) state: CiRunAttentionState;
+}
+
 export class RunnerConditionDto implements RunnerCondition {
   @ApiProperty({ enum: CONDITION_TYPES, description: 'Project scope sees only offline and configuration' }) type: ConditionType;
   @ApiPropertyOptional({ description: 'offline: runner-held jobs of every project' }) jobsHeld?: number;
@@ -132,6 +143,7 @@ export class AttentionItemDto implements AttentionItem {
   @ApiPropertyOptional({ type: [String], description: 'ci_sync_failed: at most 3 repositories of the failed copies' }) repos?: string[];
   @ApiPropertyOptional({ enum: ['late', 'failed'], description: 'heartbeat_late (global admin scope only): why the heartbeat is reported' }) heartbeat?: 'late' | 'failed';
   @ApiPropertyOptional({ ...NULLABLE_STRING, description: 'heartbeat_late: when the heartbeat last pinged; null when it never did' }) lastPingAt?: string | null;
+  @ApiPropertyOptional({ type: AttentionCiRunDto, description: 'ci_timed_out: the run that ran out of time and what has happened to it since' }) ciRun?: AttentionCiRunDto;
 }
 
 export class FleetDashboardDto implements DashboardView {

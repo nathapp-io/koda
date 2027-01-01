@@ -409,8 +409,8 @@ describe('fleet OpenAPI contract', () => {
     expect(JSON.stringify(page?.properties?.['records'])).toContain('#/components/schemas/OperatorActionDto');
     // No user and no boot id: the ten fields of the log row, and nothing of the stored evidence else.
     expect(Object.keys(spec.components.schemas['OperatorActionDto']?.properties ?? {}).sort()).toEqual([
-      'finishedAt', 'id', 'ignoredCancels', 'kind', 'outcome', 'projectSlug',
-      'silentSec', 'startedAt', 'subjectId', 'subjectName',
+      'ciJobs', 'finishedAt', 'id', 'ignoredCancels', 'kind', 'outcome', 'projectSlug',
+      'silentSec', 'startedAt', 'subjectId', 'subjectName', 'url',
     ]);
     const patch = spec.paths['/api/fleet/operator/actions/{id}']?.['patch'];
     expect(patch).toBeDefined();

@@ -5,6 +5,7 @@ import type { AgentPrincipal, UserPrincipal } from '../../auth/principal/koda-pr
 import { PROFILE_NAME_RE } from '../common/capabilities';
 import { RESERVED_PROFILE_PREFIX } from '../jobs/dispatch-input';
 import { AutoReviewException } from './auto-review.exception';
+import { CiRerunChangedException, CiRerunException } from './ci-rerun.exception';
 import { FixChecksException } from './fix-checks.exception';
 import { FixUnprotectedException } from './fix-unprotected.exception';
 import { MissionMergeException } from './mission-merge.exception';
@@ -38,6 +39,7 @@ import { UpdateAutoReviewDto } from './dto/update-auto-review.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import type { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import type { UpdateMissionMergeDto } from './dto/update-mission-merge.dto';
+import type { UpdateCiRerunDto } from './dto/update-ci-rerun.dto';
 import { UpdateCommentCommandsDto } from './dto/update-comment-commands.dto';
 import { assertRotationGiven, type UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { RepoCheckResultDto } from './dto/repo-check-result.dto';
@@ -87,6 +89,16 @@ export type MissionRepo = Pick<FleetRepoRecord,
     /** The repo rows of a soft-deleted project stay: the mission engine checks this before it writes. */
     projectDeleted: boolean;
   };
+
+/**
+ * What the permission probe of the CI rerun switch proved: that the App may rerun runs of this one
+ * repository and installation. The callback the preparation returns compares it with the locked row,
+ * so an enable is written only for the repository the probe actually ran against.
+ */
+interface CiRerunProbe {
+  installationId: bigint;
+  repoName: string;
+}
 
 @Injectable()
 export class FleetReposService {
@@ -370,6 +382,103 @@ export class FleetReposService {
       });
       return FleetRepoDto.from(updated);
     });
+  }
+
+  /**
+   * Operator CI rerun (US-002): the repo-level `ciRerun` switch (default off) — whether koda may
+   * rerun the failed jobs of this repository's timed-out pull-request CI runs.
+   *
+   * Enabling needs a GitHub repository with an App installation, else 422 `github app required`:
+   * a GitLab group has its own rule against automatic retries. It also mints a rerun token before
+   * anything is written, to find out whether the App may rerun at all: `app_permissions_insufficient`
+   * answers 422 `the GitHub App needs the permission Actions: write`, and the minted token is
+   * dropped (it is never stored, logged or returned). Any other failure of the mint is passed on.
+   * Disabling is always allowed, and the CI runs the repo stores stay where they are.
+   *
+   * A switch that already has the value writes nothing and records nothing. Else the write and its
+   * one audit entry share the transaction that locks the row with `lockById`, so the value written
+   * is the one the row carries when the transaction starts. The mint runs before that transaction:
+   * a row lock is never held across a forge request.
+   */
+  async configureCiRerun(principal: UserPrincipal | AgentPrincipal, id: string, dto: UpdateCiRerunDto): Promise<FleetRepoDto> {
+    return (await this.prepareCiRerun(principal, id, dto))();
+  }
+
+  /**
+   * The forge half of the switch: every read of the repository and the permission probe run here, outside
+   * any transaction, and the returned closure is the write. An approval execution calls the closure inside
+   * the transaction it owns, so the mint of the rerun token is never made while that transaction — and the
+   * approval request's row lock — is open.
+   *
+   * The probe belongs to the repository row it was made for. A switch that already has the value is a
+   * no-op and needs no probe, so the closure checks that every enable it writes is the one this request
+   * probed: a disable that landed in between turns it into an enable nobody proved, and it answers 409
+   * instead of writing, leaving the caller to ask again.
+   */
+  async prepareCiRerun(
+    principal: UserPrincipal | AgentPrincipal, id: string, dto: UpdateCiRerunDto,
+  ): Promise<() => Promise<FleetRepoDto>> {
+    const current = await this.repo.findById(id);
+    if (!current) throw new NotFoundAppException({}, 'fleet.repos');
+
+    // The probe this request made, and the repository it proved. A switch that already has the value
+    // writes nothing and needs no probe, so `probed` stays null for a no-op — and the callback below
+    // refuses an enable that would then have no proof behind it.
+    let probed: CiRerunProbe | null = null;
+    if (dto.enabled && current.ciRerun !== true) {
+      if (current.provider !== 'github' || current.githubInstallationId === null) {
+        throw new CiRerunException('github app required');
+      }
+      await this.assertAppMayRerun(current.githubInstallationId, current.name);
+      probed = { installationId: current.githubInstallationId, repoName: current.name };
+    }
+
+    return async () => this.txManager.run(async () => {
+      const row = await this.repo.lockById(id);
+      if (!row) throw new NotFoundAppException({}, 'fleet.repos');
+      // The switch may have moved while the token was being minted: the locked row decides.
+      if ((row.ciRerun === true) === dto.enabled) return FleetRepoDto.from(row);
+      if (dto.enabled) {
+        // The row may have been re-pointed at a repository the operator cannot rerun for in the meantime.
+        if (row.provider !== 'github' || row.githubInstallationId === null) {
+          throw new CiRerunException('github app required');
+        }
+        // Every actual enable is proven, for this repository and this installation. A switch that was
+        // already on when this request read the row needed no probe, so a disable that landed in between
+        // would otherwise turn this callback into an enable nobody probed. Abort instead: nothing is
+        // written, and the caller asks again — the new request probes the locked row.
+        if (probed === null || probed.installationId !== row.githubInstallationId || probed.repoName !== row.name) {
+          throw new CiRerunChangedException();
+        }
+      }
+
+      const updated = await this.repo.updateCiRerun(id, {
+        ciRerun: dto.enabled,
+        ciRerunEnabledAt: dto.enabled ? new Date() : null,
+      });
+      await this.audit.record({
+        key: 'fleet.repo.ci.rerun', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId,
+        summary: dto.enabled ? 'CI rerun allowed' : 'CI rerun disallowed',
+      });
+      return FleetRepoDto.from(updated);
+    });
+  }
+
+  /**
+   * The App proves it may rerun a run of this repository: a rerun token is minted for the one repo
+   * and dropped at once — nothing is written with it here. An App without Actions: write is the one
+   * refusal the operator can act on, so it becomes the 422; anything else (an unreachable GitHub, a
+   * missing installation) is the caller's to see as it was raised.
+   */
+  private async assertAppMayRerun(installationId: bigint, repoName: string): Promise<void> {
+    try {
+      await this.github.mintCiRerunToken(installationId, repoName);
+    } catch (error) {
+      if (error instanceof RepoCheckException && error.reason === 'app_permissions_insufficient') {
+        throw new CiRerunException('the GitHub App needs the permission Actions: write');
+      }
+      throw error;
+    }
   }
 
   /**

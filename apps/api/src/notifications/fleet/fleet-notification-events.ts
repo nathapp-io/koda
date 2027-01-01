@@ -232,16 +232,18 @@ export function parseCiTargetAddedPayload(raw: unknown): FleetCiTargetAddedPaylo
  * US-010: the outcomes of an operator action that a person hears about. `ended` and `restarted` tell
  * nobody, so they are none of the event's business.
  */
-export const OPERATOR_ACTION_EVENT_OUTCOMES = ['stopped', 'not_stopped', 'not_restarted'] as const;
+export const OPERATOR_ACTION_EVENT_OUTCOMES = ['stopped', 'not_stopped', 'not_restarted', 'failed_again', 'not_rerun'] as const;
 export type OperatorActionEventOutcome = (typeof OPERATOR_ACTION_EVENT_OUTCOMES)[number];
 
 /**
  * The outcomes each kind of action can settle with for a person to hear about: a stop only stops or fails to
- * stop, and a restart only ever reaches a person as its failure. Anything else is no event of this type.
+ * stop, and a restart only ever reaches a person as its failure. A CI rerun tells nobody yet (US-008);
+ * `failed_again` and `not_rerun` are its events from US-010 on. Anything else is no event of this type.
  */
 const OPERATOR_ACTION_EVENT_OUTCOMES_OF: Record<OperatorActionKind, readonly OperatorActionEventOutcome[]> = {
   stop_job: ['stopped', 'not_stopped'],
   restart_runner: ['not_restarted'],
+  rerun_ci: ['failed_again', 'not_rerun'],
 };
 
 /**
@@ -278,7 +280,11 @@ export function parseOperatorActionPayload(raw: unknown): FleetOperatorActionPay
       projectId: null, repo: null, requestedById: null, requestedByType: null,
     };
   }
-  if (!isText(projectId) || !isText(repo) || !isText(requestedById)) return null;
-  if (requestedByType !== 'USER' && requestedByType !== 'AGENT') return null;
+  if (!isText(projectId) || !isText(repo)) return null;
+  if (kind === 'rerun_ci') {
+    if (requestedById !== null || requestedByType !== null) return null;
+    return { actionId, kind, outcome, subjectId, subjectName, projectId, repo, requestedById: null, requestedByType: null };
+  }
+  if (!isText(requestedById) || (requestedByType !== 'USER' && requestedByType !== 'AGENT')) return null;
   return { actionId, kind, outcome, subjectId, subjectName, projectId, repo, requestedById, requestedByType };
 }

@@ -238,6 +238,8 @@ export interface FleetRepo {
   fixAllowUnprotected: boolean
   /** Reviewed mission pull requests may be merged automatically; absent means off. */
   missionMerge?: boolean
+  /** Failed GitHub Actions jobs are retried once after a timeout; absent means off. */
+  ciRerun?: boolean
   ruleOverride: FleetRuleOverrideSummary | null
   /** Null for a GitHub repo and for a GitLab repo with no stored credentials. */
   gitlab: FleetRepoGitlab | null

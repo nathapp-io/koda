@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { BudgetGate } from '../budgets/budget-gate';
+import { CiTimeoutReader } from '../ci-runs/ci-timeout.reader';
 import { CiSyncFailureReader } from '../ci-sync/ci-sync-failure.reader';
 import { CI_FAILED_TARGETS_MAX } from '../ci-sync/ci-target.domain';
 import { HeartbeatReader } from '../heartbeats/heartbeat.reader';
@@ -59,7 +60,7 @@ const NO_SECRET_STORES: SecretStoreAttentionInput = { health: [], bindings: [] }
  * US-001: which kinds rest on evidence that was cut short or could not be read. `runner_unhealthy` is never
  * partial: its conditions are decided from the runner list alone.
  */
-function partialKindsOf(counts: { activeCount: number; queuedCount: number; ciFailureCount: number; secretStoresFailed: boolean }): Set<AttentionKind> {
+function partialKindsOf(counts: { activeCount: number; queuedCount: number; ciFailureCount: number; ciTimeoutsPartial: boolean; secretStoresFailed: boolean }): Set<AttentionKind> {
   const partial = new Set<AttentionKind>();
   if (counts.activeCount > DASHBOARD_LIMITS.activeJobs) {
     partial.add('job_silent');
@@ -69,6 +70,8 @@ function partialKindsOf(counts: { activeCount: number; queuedCount: number; ciFa
   // The read asks for `QUEUED_SCAN_LIMIT` rows, so a full answer means there may be more.
   if (counts.queuedCount >= QUEUED_SCAN_LIMIT) partial.add('job_unplaceable');
   if (counts.ciFailureCount >= CI_FAILED_TARGETS_MAX) partial.add('ci_sync_failed');
+  // US-006: a full page of timeouts, or a watched repository the watch has not looked at for three intervals.
+  if (counts.ciTimeoutsPartial) partial.add('ci_timed_out');
   if (counts.secretStoresFailed) partial.add('secret_store_unavailable');
   return partial;
 }
@@ -92,6 +95,8 @@ export class FleetDashboardService {
     private readonly ciFailureReader: CiSyncFailureReader,
     /** US-004: the heartbeats, read in the global scope only — a heartbeat belongs to no project. */
     private readonly heartbeats: HeartbeatReader,
+    /** US-006: the CI runs that ran out of time, read in both scopes. */
+    private readonly ciTimeouts: CiTimeoutReader,
   ) {}
 
   async snapshot(scope: DashboardScope, now: Date, viewerId: string): Promise<DashboardView> {
@@ -118,7 +123,7 @@ export class FleetDashboardService {
 
   /** The reads and rules both `snapshot` and `attentionCheck` share (US-001). */
   private async readAttention(scope: DashboardScope, now: Date, viewerId: string): Promise<AttentionReads> {
-    const [rawRunners, held, active, queued, pauses, secretStores, ciFailures, heartbeats, ignoredCancels] = await Promise.all([
+    const [rawRunners, held, active, queued, pauses, secretStores, ciFailures, heartbeats, ciTimeouts, ignoredCancels] = await Promise.all([
       this.repo.findRunners(),
       this.repo.findHeldRefs(),
       this.repo.findActiveJobs(scope, DASHBOARD_LIMITS.activeJobs + 1, viewerId),
@@ -129,6 +134,9 @@ export class FleetDashboardService {
       // Unlike a store that cannot be asked, a heartbeat that cannot be read fails the whole read:
       // the operator's run then saves `failed` for every check that is on.
       scope.kind === 'global' ? this.heartbeats.list() : Promise.resolve([]),
+      // US-006: the timeouts of this scope, in both scopes. Like a heartbeat, a read that rejects fails
+      // the whole read: the operator's run saves `failed` for every check that is on.
+      this.ciTimeouts.read(scope.kind === 'project' ? scope.projectId : null, now),
       // US-002: cancels the runner has not answered within the threshold, read once for every scope.
       this.repo.findIgnoredCancels(new Date(now.getTime() - this.cfg.runnerCancelSec * 1000)),
     ]);
@@ -153,10 +161,10 @@ export class FleetDashboardService {
         ? { count: 1, oldest: cancel.cancelRequestedAt }
         : { count: seen.count + 1, oldest: cancel.cancelRequestedAt < seen.oldest ? cancel.cancelRequestedAt : seen.oldest });
     }
-    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, secretStores: secretStores.input, ciFailures, heartbeats, ignoredCancels: ignoredByRunner, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
+    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, secretStores: secretStores.input, ciFailures, heartbeats, ciTimeouts: ciTimeouts.timeouts, ignoredCancels: ignoredByRunner, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
     return {
       runners, heldByRunner, runLoads: new Map([...loads].map(([id, load]) => [id, load.active] as const)),
-      active, pending, attention, partialKinds: partialKindsOf({ activeCount: active.length, queuedCount: queued.length, ciFailureCount: ciFailures.length, secretStoresFailed: secretStores.failed }),
+      active, pending, attention, partialKinds: partialKindsOf({ activeCount: active.length, queuedCount: queued.length, ciFailureCount: ciFailures.length, ciTimeoutsPartial: ciTimeouts.partial, secretStoresFailed: secretStores.failed }),
     };
   }
 

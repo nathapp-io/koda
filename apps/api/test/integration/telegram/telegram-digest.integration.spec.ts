@@ -462,8 +462,12 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
     await record('stop_job', 'pending', null, acme.projectId, `action-${randomUUID()}`);
     await record('stop_job', 'stopped', new Date(START.getTime() - 1), acme.projectId, `action-${randomUUID()}`);
     await record('stop_job', 'stopped', inPeriod, gone.projectId, `action-${randomUUID()}`);
+    await record('rerun_ci', 'passed', inPeriod, acme.projectId, `action-${randomUUID()}`);
+    await record('rerun_ci', 'failed_again', inPeriod, acme.projectId, `action-${randomUUID()}`);
+    await record('rerun_ci', 'not_rerun', inPeriod, acme.projectId, `action-${randomUUID()}`);
+    await record('rerun_ci', 'superseded', inPeriod, acme.projectId, `action-${randomUUID()}`);
 
-    await expect(repository.actionCounts(START, END)).resolves.toEqual({ stopped: 2, restarted: 1, failed: 2 });
+    await expect(repository.actionCounts(START, END)).resolves.toEqual({ stopped: 2, restarted: 1, ciPassed: 1, failed: 4 });
   });
 
   it('writes need an action context', async () => {
