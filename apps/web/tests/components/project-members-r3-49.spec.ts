@@ -2,7 +2,7 @@ import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import { nextTick, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
-import { projectPermissionsStub } from '../helpers/permission-nav'
+import { globalPermissionsStub, projectPermissionsStub } from '../helpers/permission-nav'
 
 // R3-49: no add-agent row once every agent is a member, and a role chip's X confirms before it removes.
 const member = { principalType: 'USER', principalId: 'u1', userId: 'u1', email: 'member@example.test', agentSlug: null, name: 'Avery Member', disabled: false, joinedAt: '2026-01-01T00:00:00Z', bindings: [{ id: 'b1', roleKey: 'developer', roleName: 'Developer' }] }
@@ -21,6 +21,7 @@ async function mount(rows: unknown[], agents: Array<{ id: string; slug: string; 
       useProjectRoles: () => ({ roles: ref([{ id: 'r1', key: 'developer', name: 'Developer', description: '', system: true }]), load: jest.fn(async () => []) }),
       useRoleBindings: () => ({ create: jest.fn(async () => undefined), remove }),
       useProjectPermissions: () => projectPermissionsStub(['role.binding.manage']),
+      useGlobalPermissions: () => globalPermissionsStub(['user.read']),
       useAuth: () => ({ user: ref({ id: 'admin' }) }),
       useApi: () => ({ $api: { get: jest.fn(async () => agents) } }),
       useI18n: () => enI18n(),

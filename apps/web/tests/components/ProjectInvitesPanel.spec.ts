@@ -17,6 +17,7 @@ import { h, ref, nextTick } from 'vue'
 import { mountSfc, webFile, type Mounted, type FakeNode } from '../helpers/mount-sfc'
 import { uiStubs, enI18n, enLocale, settingsPageCardsStub } from '../helpers/fleet-harness'
 import { projectPermissionsStub } from '../helpers/permission-nav'
+import { formatDate } from '../../lib/format-date-time'
 
 const ORIGIN = 'http://localhost:3101'
 const panelPath = webFile('components', 'ProjectInvitesPanel.vue')
@@ -345,5 +346,269 @@ describe('ProjectInvitesPanel (US-007)', () => {
     expect(enInvites.length).toBeGreaterThan(0)
     const missing = enInvites.filter((key) => !flatten(nesting(zh)).includes(key))
     expect(missing).toEqual([])
+  })
+})
+
+/**
+ * US-003 — the invite list tells a pending invite from an expired one.
+ *
+ * `GET /projects/:slug/invites` already answers `PENDING`, `EXPIRED` (worked out on read),
+ * `ACCEPTED` and `CANCELLED`. The panel lists the two an admin can still act on — in the API's
+ * order — marks the expired one with a chip and an `Expired {date}` line, and reads the list again
+ * after a resend, because a resend makes an expired invite pending again.
+ */
+describe('ProjectInvitesPanel (US-003: pending and expired invites)', () => {
+  const SENT_AT = '2026-11-01T00:00:00Z'
+  const EXPIRES_AT = '2026-12-01T00:00:00Z'
+  const EXPIRED_AT = '2026-11-09T00:00:00Z'
+
+  /** One invite with every field the row renders; `over` sets the status, id and dates. */
+  function invite(over: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      id: 'i1',
+      email: 'pending@x.io',
+      role: null,
+      roleKey: 'developer',
+      roleName: 'Developer',
+      status: 'PENDING',
+      inviterName: null,
+      expiresAt: EXPIRES_AT,
+      createdAt: SENT_AT,
+      ...over,
+    }
+  }
+
+  /** The real English copy with `{date}` filled in, exactly as the row renders it. */
+  function line(key: string, iso: string): string {
+    return copyOf(key).replace('{date}', formatDate(iso, undefined))
+  }
+
+  function rowsOf(app: Mounted): FakeNode[] {
+    return app.find('[data-testid="invite-row"]')
+  }
+
+  beforeEach(() => { setWindow() })
+
+  test('AC-1: a PENDING invite renders one invite-row with the Expires line and its date', async () => {
+    const p = mountPanel({ invites: ref([invite()]) })
+    await settle()
+
+    expect(rowsOf(p.app)).toHaveLength(1)
+    expect(p.app.textOf(node(p.app, 'invite-row-dates')))
+      .toBe(`${line('projects.invites.sent', SENT_AT)} · ${line('projects.invites.expires', EXPIRES_AT)}`)
+    expect(p.app.one('[data-testid="invite-expired-i1"]')).toBeUndefined()
+    p.app.unmount()
+  })
+
+  test('AC-2: an EXPIRED invite i2 renders invite-expired-i2 with the text Expired', async () => {
+    const p = mountPanel({ invites: ref([invite({ id: 'i2', email: 'old@x.io', status: 'EXPIRED' })]) })
+    await settle()
+
+    expect(copyOf('projects.invites.expired')).toBe('Expired')
+    expect(p.app.textOf(node(p.app, 'invite-expired-i2'))).toBe('Expired')
+    p.app.unmount()
+  })
+
+  test('AC-3: the dates line of an EXPIRED invite reads Expired and the date, a PENDING one Expires', async () => {
+    const p = mountPanel({
+      invites: ref([
+        invite({ id: 'i1', email: 'pending@x.io' }),
+        invite({ id: 'i2', email: 'old@x.io', status: 'EXPIRED', expiresAt: EXPIRED_AT }),
+      ]),
+    })
+    await settle()
+
+    const dates = p.app.find('[data-testid="invite-row-dates"]').map((cell) => p.app.textOf(cell))
+    expect(dates).toEqual([
+      `${line('projects.invites.sent', SENT_AT)} · ${line('projects.invites.expires', EXPIRES_AT)}`,
+      `${line('projects.invites.sent', SENT_AT)} · ${line('projects.invites.expiredOn', EXPIRED_AT)}`,
+    ])
+    p.app.unmount()
+  })
+
+  test('AC-4: an EXPIRED invite renders its invite-resend control for a viewer with invite.resend', async () => {
+    const p = mountPanel({ invites: ref([invite({ id: 'i2', email: 'old@x.io', status: 'EXPIRED' })]) })
+    await settle()
+
+    expect(p.app.one('[data-testid="invite-resend-i2"]')).toBeDefined()
+    p.app.unmount()
+  })
+
+  test('AC-5: an EXPIRED invite renders its invite-cancel control for a viewer with invite.cancel', async () => {
+    const p = mountPanel({ invites: ref([invite({ id: 'i2', email: 'old@x.io', status: 'EXPIRED' })]) })
+    await settle()
+
+    expect(p.app.one('[data-testid="invite-cancel-i2"]')).toBeDefined()
+    p.app.unmount()
+  })
+
+  test('AC-6: an ACCEPTED invite renders no invite-row', async () => {
+    const p = mountPanel({
+      invites: ref([
+        invite({ id: 'i1', email: 'pending@x.io' }),
+        invite({ id: 'i3', email: 'joined@x.io', status: 'ACCEPTED' }),
+      ]),
+    })
+    await settle()
+
+    expect(rowsOf(p.app)).toHaveLength(1)
+    expect(p.app.text()).not.toContain('joined@x.io')
+    p.app.unmount()
+  })
+
+  test('AC-7: a CANCELLED invite renders no invite-row', async () => {
+    const p = mountPanel({
+      invites: ref([
+        invite({ id: 'i1', email: 'pending@x.io' }),
+        invite({ id: 'i4', email: 'gone@x.io', status: 'CANCELLED' }),
+      ]),
+    })
+    await settle()
+
+    expect(rowsOf(p.app)).toHaveLength(1)
+    expect(p.app.text()).not.toContain('gone@x.io')
+    p.app.unmount()
+  })
+
+  test('AC-8: only accepted and cancelled invites leaves the empty text', async () => {
+    const p = mountPanel({
+      invites: ref([
+        invite({ id: 'i3', email: 'joined@x.io', status: 'ACCEPTED' }),
+        invite({ id: 'i4', email: 'gone@x.io', status: 'CANCELLED' }),
+      ]),
+    })
+    await settle()
+
+    expect(rowsOf(p.app)).toHaveLength(0)
+    expect(p.app.text()).toContain(copyOf('projects.invites.empty'))
+    p.app.unmount()
+  })
+
+  test('order: the rows keep the order the API answered, expired row included', async () => {
+    const p = mountPanel({
+      invites: ref([
+        invite({ id: 'i2', email: 'old@x.io', status: 'EXPIRED' }),
+        invite({ id: 'i1', email: 'pending@x.io' }),
+      ]),
+    })
+    await settle()
+
+    const emails = rowsOf(p.app).map((row) => p.app.textOf(row))
+    expect(emails[0]).toContain('old@x.io')
+    expect(emails[1]).toContain('pending@x.io')
+    p.app.unmount()
+  })
+
+  test('AC-9: a successful resend reads the invite list once more', async () => {
+    const p = mountPanel()
+    await settle()
+    const readsBefore = p.api.load.mock.calls.length
+
+    fire(node(p.app, 'invite-resend-i1'), 'onClick')
+    await settle()
+
+    expect(p.api.resend).toHaveBeenCalledWith('i1')
+    expect(p.api.load.mock.calls.length).toBe(readsBefore + 1)
+    p.app.unmount()
+  })
+
+  /** The mount read succeeds; every later read — the one the resend triggers — fails. */
+  function failingReload() {
+    let reads = 0
+    return jest.fn(async () => {
+      reads += 1
+      if (reads > 1) throw { data: { message: 'Invite list read failed' } }
+      return undefined
+    })
+  }
+
+  test('AC-10: a failed list read after a resend still shows the link the resend returned', async () => {
+    const p = mountPanel({ load: failingReload() })
+    await settle()
+
+    fire(node(p.app, 'invite-resend-i1'), 'onClick')
+    await settle()
+
+    expect(p.api.load.mock.calls.length).toBe(2)
+    expect(linkText(p.app)).toBe(`${ORIGIN}/invite/tok456`)
+    p.app.unmount()
+  })
+
+  test('AC-11: a failed list read after a resend toasts its own message as an error', async () => {
+    const p = mountPanel({ load: failingReload() })
+    await settle()
+
+    fire(node(p.app, 'invite-resend-i1'), 'onClick')
+    await settle()
+
+    expect(p.api.load.mock.calls.length).toBe(2)
+    expect(p.toast.error).toHaveBeenCalledTimes(1)
+    expect(p.toast.error).toHaveBeenCalledWith('Invite list read failed')
+    p.app.unmount()
+  })
+
+  /**
+   * The panel over the real `useProjectInvites`: the resend refresh and the cancel refresh overlap,
+   * which a `load` double cannot show.
+   */
+  function mountPanelWithStore(get: jest.Mock, post: jest.Mock, del: jest.Mock) {
+    const toast = { error: jest.fn(), success: jest.fn() }
+    const app = mountSfc(panelPath, {
+      props: { slug: 'my-project' },
+      components: uiStubs,
+      globals: {
+        useI18n: () => enI18n(),
+        useAppToast: () => toast,
+        useProjectPermissions: () => projectPermissionsStub(ALL_INVITE_KEYS),
+        useConfirm: () => ({ confirm }),
+        useProjectRoles: () => ({
+          roles: ref(PROJECT_ROLES),
+          pending: ref(false),
+          error: ref<unknown>(null),
+          load: jest.fn(async () => PROJECT_ROLES),
+        }),
+        useApi: () => ({ $api: { get, post, delete: del } }),
+      },
+    })
+    return { app, toast }
+  }
+
+  test('B3: a slower resend refresh does not restore a row the cancellation refresh already dropped', async () => {
+    confirm.mockResolvedValue(true)
+    const lists: Array<(value: unknown) => void> = []
+    const get = jest.fn(() => new Promise((resolve) => { lists.push(resolve) }))
+    const post = jest.fn(async () => ({ invite: invite(), invitePath: '/invite/tok456', emailed: false }))
+    const del = jest.fn(async () => undefined)
+    const p = mountPanelWithStore(get, post, del)
+    await settle()
+
+    // The mount read answers with one expired invite.
+    expect(lists).toHaveLength(1)
+    lists[0]?.([invite({ id: 'i1', email: 'old@x.io', status: 'EXPIRED' })])
+    await settle()
+    expect(rowsOf(p.app)).toHaveLength(1)
+
+    // Resend: its refresh stays outstanding.
+    fire(node(p.app, 'invite-resend-i1'), 'onClick')
+    await settle()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(lists).toHaveLength(2)
+
+    // Cancel while the resend refresh is still outstanding: a second refresh starts.
+    fire(node(p.app, 'invite-cancel-i1'), 'onClick')
+    await settle()
+    expect(del).toHaveBeenCalledTimes(1)
+    expect(lists).toHaveLength(3)
+
+    // The cancellation refresh answers first: the row is gone.
+    lists[2]?.([])
+    await settle()
+    expect(rowsOf(p.app)).toHaveLength(0)
+
+    // The older resend refresh answers last and must not put the cancelled row back.
+    lists[1]?.([invite({ id: 'i1', email: 'old@x.io', status: 'PENDING' })])
+    await settle()
+    expect(rowsOf(p.app)).toHaveLength(0)
+    p.app.unmount()
   })
 })

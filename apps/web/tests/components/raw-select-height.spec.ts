@@ -68,6 +68,7 @@ describe('remaining raw select heights', () => {
       globals: {
         useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ error: jest.fn(), success: jest.fn() }),
         useAuth: () => ({ user: ref(null) }), useProjectPermissions: () => ({ permissions: ref({ has: () => true }) }),
+        useGlobalPermissions: () => ({ permissions: ref({ has: () => true }) }),
         useProjectMembers: () => ({ members, total: ref(1), hasNext: ref(false), load: jest.fn(), reload: jest.fn(), loadMore: jest.fn(), add: jest.fn() }),
         useProjectRoles: () => ({ roles, load: async () => roles.value }),
         useRoleBindings: () => ({ create: jest.fn(), remove: jest.fn() }),

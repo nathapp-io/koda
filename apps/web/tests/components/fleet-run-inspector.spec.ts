@@ -86,6 +86,12 @@ const REQUEUE_KEY = 'fleet.job.requeue:job'
 const CANCEL_KEY = 'fleet.job.cancel:job'
 
 describe('run history inspector', () => {
+  test('AC-4: a CRASHED THREAD job does not offer Retry to a permission holder', async () => {
+    const run = await inspect({ command: 'THREAD', state: 'CRASHED' }, ['fleet.job.requeue'])
+    expect(run.find('run-retry')).toBeUndefined()
+    run.app.unmount()
+  })
+
   test('only the requester or an operator can cancel, and approval stays pending', async () => {
     const reader = await inspect({})
     expect(reader.find('run-cancel')).toBeUndefined()

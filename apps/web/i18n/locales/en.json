@@ -897,6 +897,8 @@
       "noRole": "No role",
       "sent": "Sent {date}",
       "expires": "Expires {date}",
+      "expired": "Expired",
+      "expiredOn": "Expired {date}",
       "roles": {
         "ADMIN": "Admin",
         "DEVELOPER": "Developer",
@@ -2624,7 +2626,8 @@
         "readHint": "Reads the code and drafts docs; it makes no code edits and runs no commands.",
         "askHint": "Edits code and runs commands after you approve each action.",
         "fullHint": "Edits code and runs commands without asking for approval.",
-        "noPermission": "You do not have permission to switch to this mode."
+        "noPermission": "You do not have permission to switch to this mode.",
+        "nextRun": "Applies from the next run."
       },
       "approval": {
         "unsandboxed": "Unsandboxed",
@@ -2728,6 +2731,7 @@
           "submit": "Submit"
         },
         "flowRunning": "Flow running: {step}",
+        "creatorOnly": "Only the person who started this thread can publish, plan or run from here.",
         "blocked": {
           "nothingToPublish": "Nothing to publish",
           "turnRunning": "A turn is running",
@@ -2766,11 +2770,13 @@
         },
         "marker": {
           "published": "Published {count} paths as {sha}",
+          "publishedOne": "Published 1 path as {sha}",
           "publishFailed": "Publish failed: {reason}",
           "publishFailedBranchMoved": "Publish failed: the branch moved",
           "discarded": "Discarded the changes at {sha}",
           "discardFailed": "Discard failed: {reason}"
         },
+        "markerCommit": "View commit",
         "markerPaths": "Paths",
         "markerIgnored": "Ignored",
         "card": {
@@ -4314,6 +4320,7 @@
       "feature": "Feature",
       "planFrom": "Spec",
       "planFromHint": "Pick a spec from the repo, or choose Other path to type one.",
+      "writeSpec": "Write a spec from {ref}",
       "specPlaceholder": "Choose a spec",
       "specOther": "Other path…",
       "specThisFeature": " (Spec for this feature)",

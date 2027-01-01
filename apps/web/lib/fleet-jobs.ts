@@ -60,6 +60,7 @@ export function canRequeueJob(job: Pick<FleetJobDto, 'command' | 'state' | 'conf
   // Missions: only the mission starts another attempt of a phase; the API refuses a requeue.
   return viewer.canRequeue
     && job.command !== 'PHASE'
+    && job.command !== 'THREAD'
     && (REQUEUEABLE_JOB_STATES as readonly string[]).includes(job.state)
     && !isUnrecoverableConfigEdit(job.configEdit)
 }

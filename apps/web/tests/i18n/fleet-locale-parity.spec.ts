@@ -365,14 +365,16 @@ describe('Fleet locale parity (en and zh)', () => {
   // card names its two decisions, all through dynamic or two-letter keys a source scan cannot pin. The mode labels must
   // cover exactly the three `ThreadMode` values, and the approval keys the card and its badge render. B3 adds the two
   // wordings of a runner-refused decision. R3-25 adds one explanation per mode (`<mode>Hint`).
+  // web-ux-round4-leftovers US-005 adds the closed-session note beside the buttons (`nextRun`).
   test('the thread page mode and approval keys cover exactly what the controls render (US-012)', () => {
     const modeKeys = ['read', 'ask', 'full']
     const modeHintKeys = ['readHint', 'askHint', 'fullHint']
+    const modeNextRunKeys = ['nextRun']
     const approvalKeys = ['unsandboxed', 'webExposure', 'command', 'reason', 'approve', 'deny', 'awaiting', 'queued', 'retry', 'rejected', 'rejectedNoDetail', 'invisible', 'reviewCount', 'reviewShown', 'trust', 'trustExplain', 'omittedWarning', 'confirm', 'cancel', 'policyPending']
     for (const locale of [en, zh]) {
       const modes = at(locale, 'fleet.threads.mode') as Tree | undefined
-      expect(Object.keys(modes ?? {}).sort()).toEqual(['label', 'noPermission', ...modeKeys, ...modeHintKeys].sort())
-      for (const key of ['label', 'noPermission', ...modeKeys, ...modeHintKeys]) {
+      expect(Object.keys(modes ?? {}).sort()).toEqual(['label', 'noPermission', ...modeKeys, ...modeHintKeys, ...modeNextRunKeys].sort())
+      for (const key of ['label', 'noPermission', ...modeKeys, ...modeHintKeys, ...modeNextRunKeys]) {
         expect(String(at(locale, `fleet.threads.mode.${key}`) ?? '').trim()).not.toBe('')
       }
       const approvals = at(locale, 'fleet.threads.approval') as Tree | undefined

@@ -20,6 +20,19 @@ export interface TicketNextStepInput {
 const newestFirst = <T extends { queuedAt: string }>(jobs: readonly T[]): T[] =>
   [...jobs].sort((a, b) => Date.parse(b.queuedAt) - Date.parse(a.queuedAt))
 
+/**
+ * US-007: the ticket's finished plan that a dispatch can follow — the newest completed `PLAN` by
+ * `queuedAt`, or null when there is none or when a completed `RUN` was queued after it.
+ */
+export function readyPlan(runs: readonly TicketFleetJobDto[]): TicketFleetJobDto | null {
+  const plan = newestFirst(runs.filter(job => job.command === 'PLAN' && job.state === 'COMPLETED'))[0]
+  if (!plan) return null
+  const completedRunAfterPlan = runs.some(job =>
+    job.command === 'RUN' && job.state === 'COMPLETED' && Date.parse(job.queuedAt) > Date.parse(plan.queuedAt),
+  )
+  return completedRunAfterPlan ? null : plan
+}
+
 export function ticketNextStep(input: TicketNextStepInput): TicketNextStep | null {
   if (input.runs.some(job => isActiveJobState(job.state))) return null
 
@@ -40,18 +53,13 @@ export function ticketNextStep(input: TicketNextStepInput): TicketNextStep | nul
     // A closed PR (and unknown states) allow the selector to consider the PLAN/thread below.
   }
 
-  const newestPlan = newestFirst(input.runs.filter(job => job.command === 'PLAN' && job.state === 'COMPLETED'))[0]
+  const newestPlan = readyPlan(input.runs)
   if (newestPlan) {
-    const completedRunAfterPlan = input.runs.some(job =>
-      job.command === 'RUN' && job.state === 'COMPLETED' && Date.parse(job.queuedAt) > Date.parse(newestPlan.queuedAt),
-    )
-    if (!completedRunAfterPlan) {
-      const liveThread = input.thread?.status !== 'ARCHIVED' ? input.thread : null
-      return {
-        kind: 'implement',
-        plan: newestPlan,
-        threadId: newestPlan.threadId !== null && newestPlan.threadId === liveThread?.id ? newestPlan.threadId : null,
-      }
+    const liveThread = input.thread?.status !== 'ARCHIVED' ? input.thread : null
+    return {
+      kind: 'implement',
+      plan: newestPlan,
+      threadId: newestPlan.threadId !== null && newestPlan.threadId === liveThread?.id ? newestPlan.threadId : null,
     }
   }
 

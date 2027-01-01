@@ -19,7 +19,8 @@ export interface HandoffJobs {
 
 export type ThreadTimelineEntry =
   | { kind: 'message'; key: string; message: ChatMessageDto; steered: boolean }
-  | { kind: 'write'; key: string; write: ThreadWriteResult }
+  /** US-006: `commitHref` is the commit link of a published result, built from its own worktree's pull request. */
+  | { kind: 'write'; key: string; write: ThreadWriteResult; commitHref: string | null }
   | { kind: 'move'; key: 'move' }
   | { kind: 'job'; key: string; command: 'PLAN' | 'RUN'; handoff: ThreadHandoffJob; job: FleetJobDto | null }
 
@@ -41,6 +42,80 @@ interface Marker {
 
 const SHA_LENGTH = 7
 
+/** US-006: a commit sha is hexadecimal, 7 to 64 digits; anything else never reaches an address. */
+const COMMIT_SHA = /^[0-9a-f]{7,64}$/i
+
+/**
+ * US-006 B4: the raw path text of an absolute URL, before the URL parser normalises dot segments or turns a backslash
+ * into a slash. Anchored, so a query or a fragment after the number fails the match instead of being trimmed.
+ */
+const RAW_PATH = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(\/[^?#]*)?$/i
+
+/** Literal and encoded dots are special only when the entire segment is `.` or `..`. */
+function safeSegment(segment: string): boolean {
+  return segment !== '' && !segment.includes('\\') && !/^(?:\.|%2e){1,2}$/i.test(segment)
+}
+
+/** One label of a host name: 1 to 63 letters, digits or hyphens, never starting or ending with a hyphen. */
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i
+
+/**
+ * B4: the parsed host name is one a browser resolves. The WHATWG parser keeps an empty label (`git..example.com`,
+ * `.`, a trailing dot `github.com.`) and a label that starts or ends with a hyphen, so the name is checked label
+ * by label as well. A bracketed IPv6 literal is kept as the parser accepted it, and an IPv4 address passes as four
+ * numeric labels (the parser turns a host that ends in a number into one, and rejects a bad one).
+ */
+function validHost(hostname: string): boolean {
+  if (hostname.startsWith('[') && hostname.endsWith(']')) return true
+  return hostname.split('.').every(label => HOST_LABEL.test(label))
+}
+
+/**
+ * The origin and raw path segments of a supported pull request address, or null for every other form. The URL
+ * parser decides scheme, host and port (an out-of-range port never parses), the host must then be a valid host
+ * name, and the raw path must equal the parsed one, so the answer is never built from a path the browser would
+ * normalize into something else.
+ */
+function pullRequestAddress(prUrl: string): { origin: string; segments: string[] } | null {
+  let url: URL
+  try {
+    url = new URL(prUrl)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' || url.username !== '' || url.password !== ''
+    || url.search !== '' || url.hash !== '' || !validHost(url.hostname)) return null
+  const rawPath = RAW_PATH.exec(prUrl)?.[1] ?? ''
+  if (rawPath === '' || rawPath !== url.pathname) return null
+  const segments = rawPath.split('/').slice(1)
+  if (!segments.every(safeSegment)) return null
+  return { origin: url.origin, segments }
+}
+
+/**
+ * US-006: the commit address of `sha`, built from the address of the repository's pull request — koda knows a
+ * repository's address only through its PR. The supported forms are GitHub's `/<owner>/<repo>/pull/<n>` and GitLab's
+ * `/<group path>/-/merge_requests/<n>` over https; any other address, or a sha that is not hexadecimal of 7 to 64
+ * digits, gives no link at all.
+ */
+export function commitHref(prUrl: string | null, sha: string): string | null {
+  if (prUrl === null || !COMMIT_SHA.test(sha)) return null
+  const parsed = pullRequestAddress(prUrl)
+  if (parsed === null) return null
+  const { origin, segments } = parsed
+  const last = segments.length - 1
+  // GitHub: /<owner>/<repo>/pull/<number>
+  if (segments.length === 4 && segments[2] === 'pull' && /^\d+$/.test(segments[3])) {
+    return `${origin}/${segments[0]}/${segments[1]}/commit/${sha}`
+  }
+  // GitLab: /<group path>/-/merge_requests/<number>, with at least one group segment
+  if (segments.length >= 4 && segments[last - 2] === '-' && segments[last - 1] === 'merge_requests'
+    && /^\d+$/.test(segments[last])) {
+    return `${origin}/${segments.slice(0, last - 2).join('/')}/-/commit/${sha}`
+  }
+  return null
+}
+
 function parseTime(iso: string): number | null {
   const time = Date.parse(iso)
   return Number.isNaN(time) ? null : time
@@ -50,6 +125,15 @@ function parseTime(iso: string): number | null {
 export function writeMarkerView(write: ThreadWriteResult): WriteMarkerView {
   switch (write.kind) {
     case 'published':
+      // US-006: one published path is its own sentence; every other count keeps the counted copy.
+      if (write.paths.length === 1) {
+        return {
+          key: 'fleet.threads.handoff.marker.publishedOne',
+          params: { sha: write.sha.slice(0, SHA_LENGTH) },
+          paths: write.paths,
+          ignored: write.ignored,
+        }
+      }
       return {
         key: 'fleet.threads.handoff.marker.published',
         params: { sha: write.sha.slice(0, SHA_LENGTH), count: write.paths.length },
@@ -135,10 +219,12 @@ export function buildThreadTimeline(
   for (const worktree of thread.worktrees ?? []) {
     const lastWrite = worktree.lastWrite
     if (lastWrite === null) continue
+    // US-006: only a publish has a commit to link, and the address is read from this worktree's own PR.
+    const href = lastWrite.kind === 'published' ? commitHref(worktree.prUrl, lastWrite.sha) : null
     markers.push({
       // branch fix B7: two worktrees of one thread can publish on the same turn, so they share `lastWrite.jobId`;
       // the worktree's repository keeps their marker keys distinct and Vue from reusing one row for the other.
-      entry: { kind: 'write', key: `write:${worktree.repoId}:${lastWrite.jobId}`, write: lastWrite },
+      entry: { kind: 'write', key: `write:${worktree.repoId}:${lastWrite.jobId}`, write: lastWrite, commitHref: href },
       anchor: parseTime(lastWrite.at),
       rank: 0,
     })

@@ -141,7 +141,7 @@ watch([viewport, transcript, () => props.thread.id], ([node, content], _, cleanu
             :can-discard="canDiscardMessage(entry.message, props.discardAuthority)"
             @discard="onDiscard"
           />
-          <FleetThreadsThreadWriteMarker v-else-if="entry.kind === 'write'" :write="entry.write" />
+          <FleetThreadsThreadWriteMarker v-else-if="entry.kind === 'write'" :write="entry.write" :commit-href="entry.commitHref" />
           <div v-else-if="entry.kind === 'move'" class="rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground" data-testid="thread-move-marker">
             {{ t('fleet.threads.detail.moved') }}
           </div>

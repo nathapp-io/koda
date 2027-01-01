@@ -21,6 +21,7 @@ import FleetTicketPicker from '~/components/fleet/TicketPicker.vue'
 import DispatchSpecPicker from '~/components/fleet/DispatchSpecPicker.vue'
 import { useDispatchSpecs } from '~/composables/useDispatchSpecs'
 import { useProjectDispatchDefaults } from '~/composables/useProjectDispatchDefaults'
+import { ticketThreadStartLink } from '~/lib/ticket-thread-start'
 
 definePageMeta({ layout: 'default' })
 
@@ -139,6 +140,17 @@ onBeforeUnmount(() => { if (specsTimer) clearTimeout(specsTimer) })
 function pickSpec(entry: { feature?: string | null }): void {
   suggestFeature(entry.feature ?? values.ticketRefs?.[0]?.toLowerCase() ?? '')
 }
+
+/**
+ * US-007: a PLAN for a ticket that has no spec yet offers the new-thread page, which already fills
+ * in the ticket's title and description. Only with `thread.create`; a chosen spec wins.
+ */
+const firstTicketRef = computed(() => values.ticketRefs?.[0] ?? '')
+const writeSpecHref = computed(() => {
+  if (values.command !== 'PLAN' || !firstTicketRef.value || (values.planFrom ?? '').trim()) return null
+  if (!permissions.value.has('thread.create')) return null
+  return ticketThreadStartLink(slug, firstTicketRef.value)
+})
 
 /** Placement is one of: any fitting runner, runners with all of some labels, or one pinned runner (S1 spec §4). */
 const advanced = ref(false)
@@ -474,6 +486,12 @@ async function confirmPrConflict(): Promise<void> {
                   />
                 </FormControl>
                 <p id="dispatch-plan-from-hint" class="text-xs text-muted-foreground">{{ t('fleet.dispatch.planFromHint') }}</p>
+                <NuxtLink
+                  v-if="writeSpecHref"
+                  :to="writeSpecHref"
+                  class="text-sm text-link underline underline-offset-4 hover:underline"
+                  data-testid="dispatch-write-spec"
+                >{{ t('fleet.dispatch.writeSpec', { ref: firstTicketRef }) }}</NuxtLink>
                 <FormMessage id="dispatch-plan-from-error" />
               </FormItem>
             </FormField>

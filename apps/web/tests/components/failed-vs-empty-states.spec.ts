@@ -17,7 +17,7 @@ import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import { allById, byId, call, settle } from '../helpers/roles-dom'
-import { fakeAsyncData, projectPermissionsStub } from '../helpers/permission-nav'
+import { fakeAsyncData, globalPermissionsStub, projectPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 import { ApiError } from '../../composables/useApi'
 import { useProjectMembers } from '../../composables/useProjectMembers'
@@ -307,6 +307,7 @@ async function mountPanel(options: PanelOptions = {}) {
       useI18n: () => enI18n(),
       useAppToast: () => toast,
       useProjectPermissions,
+      useGlobalPermissions: () => globalPermissionsStub(['user.read']),
       useProjectMembers,
       useProjectRoles,
       useRoleBindings,

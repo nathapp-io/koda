@@ -6,7 +6,7 @@
  * the detail it renders is the real `components/audit/AuditEntryDetail.vue` the page imports — not a
  * stub — so these assertions cover the wiring between the two.
  */
-import { afterEach, describe, expect, jest, test } from '@jest/globals'
+import { afterEach, beforeAll, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { computed, h, reactive, ref, watch } from 'vue'
 import type { VNodeChild } from 'vue'
@@ -102,6 +102,17 @@ function mountPage(get: Get, query: Record<string, unknown> = {}) {
   const expand = (index = 0): void => { byId('audit-expand')[index].props.onClick() }
   return { app, route, replace, toast, settle, byId, text, expand }
 }
+
+/**
+ * The first mount compiles the real page and the components it imports, which costs about 2 s alone
+ * but over the 5 s default test budget on a loaded machine. The warm-up pays that cost in a hook with
+ * its own budget, so no test's budget carries it.
+ */
+beforeAll(async () => {
+  const warm = mountPage(reference())
+  await warm.settle()
+  warm.app.unmount()
+}, 60_000)
 
 describe('admin audit page row detail (Permissions P2 US-007)', () => {
   afterEach(() => jest.clearAllMocks())

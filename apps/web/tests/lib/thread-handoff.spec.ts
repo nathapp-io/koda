@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { handoffActionState, isHandoffBusy, showActionBar, showStaleBanner } from '~/lib/thread-handoff'
+import { handoffActionState, isHandoffBusy, showActionBar, showCreatorOnlyNotice, showStaleBanner } from '~/lib/thread-handoff'
 import type { ChatMessageDto, ThreadDetailDto, ThreadHandoff, ThreadHandoffJob, ThreadWorktreeDto } from '~/lib/thread-types'
 
 const message = (overrides: Record<string, unknown> = {}): ChatMessageDto => ({
@@ -261,6 +261,33 @@ describe('US-007 showActionBar scope rule', () => {
     const t = thread({ kind: 'REPO', archivedAt: null, sendRefusal: null })
 
     expect(showActionBar(t, true)).toBe(true)
+  })
+})
+
+/**
+ * web-ux-round4-leftovers US-005: a viewer who is not the creator is told why the Publish, Plan and Run controls are
+ * missing — but only where the creator would see them. An archived thread, a removed worktree and a thread whose send
+ * is disabled offer the creator nothing, so they show the notice to nobody.
+ */
+describe('US-005 showCreatorOnlyNotice', () => {
+  test('US-005: answers true for an eligible thread, a live worktree and a viewer who is not the creator', () => {
+    expect(showCreatorOnlyNotice(thread({ archivedAt: null, sendRefusal: null }), worktree(), false)).toBe(true)
+  })
+
+  test('US-005: answers false for the creator, who sees the bar itself', () => {
+    expect(showCreatorOnlyNotice(thread({ archivedAt: null, sendRefusal: null }), worktree(), true)).toBe(false)
+  })
+
+  test('US-005 AC-8: answers false for an archived thread and a viewer who is not the creator', () => {
+    expect(showCreatorOnlyNotice(thread({ archivedAt: '2026-10-14T00:00:00.000Z' }), worktree(), false)).toBe(false)
+  })
+
+  test('US-005 AC-9: answers false for a worktree with a removedAt and a viewer who is not the creator', () => {
+    expect(showCreatorOnlyNotice(thread(), worktree({ removedAt: '2026-10-14T00:00:00.000Z' }), false)).toBe(false)
+  })
+
+  test('US-005 AC-10: answers false for a thread with the sendRefusal disabled and a viewer who is not the creator', () => {
+    expect(showCreatorOnlyNotice(thread({ sendRefusal: 'disabled' }), worktree(), false)).toBe(false)
   })
 })
 

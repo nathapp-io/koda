@@ -47,9 +47,18 @@ export function useProjectInvites(slug: string) {
   const { $api } = useApi()
   const base = apiPath`/projects/${slug}/invites`
   const invites = ref<InviteDto[]>([])
+  /**
+   * The latest list read. A resend refresh and a cancel refresh can overlap (resend an expired
+   * invite, then cancel it while the first read is outstanding); latest-request-wins keeps the
+   * slower earlier answer from restoring a row a newer answer already dropped.
+   */
+  let reads = 0
 
   async function load(): Promise<void> {
-    invites.value = await $api.get<InviteDto[]>(base)
+    const token = ++reads
+    const list = await $api.get<InviteDto[]>(base)
+    if (token !== reads) return
+    invites.value = list
   }
 
   /** Permissions P1 US-014: a project role key, not the legacy ADMIN/DEVELOPER/VIEWER enum. */

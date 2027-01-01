@@ -11,7 +11,7 @@ import { ref } from 'vue'
 import { mountSfc, webFile, type FakeNode, type Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import { allById, byId, call, settle, typeInto } from '../helpers/roles-dom'
-import { fakeAsyncData } from '../helpers/permission-nav'
+import { fakeAsyncData, globalPermissionsStub } from '../helpers/permission-nav'
 import { ApiError, extractApiError } from '../../composables/useApi'
 import { useProjectMembers } from '../../composables/useProjectMembers'
 import { useProjectRoles } from '../../composables/useProjectRoles'
@@ -183,6 +183,7 @@ async function mountPanel(options: MountOptions = {}): Promise<Mount> {
       useI18n: () => enI18n(),
       useAppToast: () => toast,
       useProjectPermissions,
+      useGlobalPermissions: () => globalPermissionsStub(['user.read']),
       useProjectMembers,
       useProjectRoles,
       useRoleBindings,

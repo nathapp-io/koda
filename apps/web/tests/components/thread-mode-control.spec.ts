@@ -164,6 +164,90 @@ describe('US-012 AC-1..AC-4: ThreadModeControl', () => {
   })
 })
 
+/**
+ * web-ux-round4-leftovers US-005: a closed session only means the last run ended, and sending a message starts a new
+ * one — so the control stays and says that the choice applies from the next run. Archived threads and a caller with no
+ * mode to switch to see no explanation.
+ */
+const closedSession = (): ThreadDetailDto['session'] => ({
+  jobId: 'j1',
+  state: 'closed',
+  resumed: false,
+  contextReset: false,
+  reason: null,
+  at: '2026-10-14T00:00:00.000Z',
+})
+
+describe('US-005 the mode control explains a closed session', () => {
+  test('AC-1: a thread with a closed session and no active job shows the next-run note with the real copy', async () => {
+    const m = mountControl({ thread: thread({ session: closedSession() }), allowed: ['read', 'ask'] })
+    await settle()
+
+    expect(m.byId('thread-mode-next-run')).toBeDefined()
+    expect(m.textOf('thread-mode-next-run')).toContain('Applies from the next run.')
+    expect(m.disabled('thread-mode-full')).toBe(true)
+    m.app.unmount()
+  })
+
+  // Each of the four negative cases is paired with the positive one in the same fixture, so the absence is the
+  // condition's doing and not a control that never renders the note.
+  test('AC-2: a thread whose active job is RUNNING shows no next-run note, while the same thread idle shows it', async () => {
+    const running = mountControl({ thread: thread({ session: closedSession(), activeJob: { id: 'j1', state: 'RUNNING' } }) })
+    await settle()
+
+    expect(running.byId('thread-mode-next-run')).toBeUndefined()
+    running.app.unmount()
+
+    const idle = mountControl({ thread: thread({ session: closedSession(), activeJob: null }) })
+    await settle()
+
+    expect(idle.byId('thread-mode-next-run')).toBeDefined()
+    idle.app.unmount()
+  })
+
+  test('AC-3: a thread with no session and no active job shows no next-run note, while a closed session shows it', async () => {
+    const fresh = mountControl({ thread: thread({ session: null, activeJob: null }) })
+    await settle()
+
+    expect(fresh.byId('thread-mode-next-run')).toBeUndefined()
+    fresh.app.unmount()
+
+    const closed = mountControl({ thread: thread({ session: closedSession(), activeJob: null }) })
+    await settle()
+
+    expect(closed.byId('thread-mode-next-run')).toBeDefined()
+    closed.app.unmount()
+  })
+
+  test('AC-4: a caller with no mode to switch to sees no next-run note, while a caller with one does', async () => {
+    const nothing = mountControl({ thread: thread({ session: closedSession() }), allowed: [] })
+    await settle()
+
+    expect(nothing.byId('thread-mode-next-run')).toBeUndefined()
+    nothing.app.unmount()
+
+    const read = mountControl({ thread: thread({ session: closedSession() }), allowed: ['read'] })
+    await settle()
+
+    expect(read.byId('thread-mode-next-run')).toBeDefined()
+    read.app.unmount()
+  })
+
+  test('AC-5: an archived thread shows no next-run note, while the same thread live shows it', async () => {
+    const archived = mountControl({ thread: thread({ session: closedSession(), archivedAt: '2026-10-14T00:00:00.000Z' }) })
+    await settle()
+
+    expect(archived.byId('thread-mode-next-run')).toBeUndefined()
+    archived.app.unmount()
+
+    const live = mountControl({ thread: thread({ session: closedSession(), archivedAt: null }) })
+    await settle()
+
+    expect(live.byId('thread-mode-next-run')).toBeDefined()
+    live.app.unmount()
+  })
+})
+
 describe('R3-25: mode explanations', () => {
   test('each mode has a one-line explanation under the buttons', () => {
     const { app, byId, textOf } = mountControl({ allowed: ['read', 'ask', 'full'] })

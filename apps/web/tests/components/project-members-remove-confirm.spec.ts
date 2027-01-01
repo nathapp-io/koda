@@ -2,7 +2,7 @@ import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import { nextTick, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
-import { projectPermissionsStub } from '../helpers/permission-nav'
+import { globalPermissionsStub, projectPermissionsStub } from '../helpers/permission-nav'
 
 const confirm = jest.fn(async () => false)
 const remove = jest.fn(async () => undefined)
@@ -17,6 +17,7 @@ async function mount() {
       useProjectRoles: () => ({ roles: ref([{ id: 'r1', key: 'developer', name: 'Developer', description: '', system: true }]), load: jest.fn(async () => []) }),
       useRoleBindings: () => ({ create: jest.fn(async () => undefined), remove }),
       useProjectPermissions: () => projectPermissionsStub(['role.binding.manage']),
+      useGlobalPermissions: () => globalPermissionsStub(['user.read']),
       useAuth: () => ({ user: ref({ id: 'admin' }) }),
       useApi: () => ({ $api: { get: jest.fn(async () => []) } }),
       useI18n: () => enI18n(),

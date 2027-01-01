@@ -41,3 +41,12 @@ describe('US-003 ThreadActionBar',()=>{
  test('US-009 AC-11: action bar passes ticket and open-PR status to the real dialog',async()=>{const app=mount({thread:thread({ticket:{id:'ticket',ref:'WEB-3',title:'Issue',status:'CREATED'},ticketOpenPr:true})});click(app.one('[data-testid="thread-action-run"]'));await settle();expect(app.one('[data-testid="thread-handoff-ack-open-pr"]')).toBeDefined();app.unmount()})
  test('US-009 AC-12: action bar passes closed ticket to the real dialog',async()=>{const app=mount({thread:thread({ticket:{id:'ticket',ref:'WEB-3',title:'Issue',status:'CLOSED'}})});click(app.one('[data-testid="thread-action-plan"]'));await settle();const note=app.one('[data-testid="thread-handoff-ticket-closed"]');expect(note).toBeDefined();app.unmount()})
 })
+
+// web-ux-round4-leftovers US-005: a viewer who is not the creator cannot publish, plan or run — the bar is replaced by
+// the text that says who can, so the controls are explained rather than silently missing.
+describe('US-005 ThreadActionBar creator-only notice',()=>{
+ test('AC-6: a non-creator sees the creator-only notice in place of the bar',()=>{const app=mount({isCreator:false});const notice=app.one('[data-testid="thread-action-creator-only"]');expect(notice).toBeDefined();expect(notice&&app.textOf(notice)).toContain('fleet.threads.handoff.creatorOnly');expect(app.one('[data-testid="thread-action-bar"]')).toBeUndefined();app.unmount()})
+ // Paired with the non-creator view of the same fixture, so the creator's lack of a notice is the notice's own rule.
+ test('AC-7: the creator sees the bar and no creator-only notice, while the same non-creator sees the notice',()=>{const app=mount({isCreator:true});expect(app.one('[data-testid="thread-action-bar"]')).toBeDefined();expect(app.one('[data-testid="thread-action-creator-only"]')).toBeUndefined();app.unmount();const other=mount({isCreator:false});expect(other.one('[data-testid="thread-action-creator-only"]')).toBeDefined();other.unmount()})
+ test('a removed worktree shows no creator-only notice, while the same live worktree does',()=>{const removed=mount({isCreator:false},{removedAt:'2026-10-14T00:00:00.000Z'});expect(removed.one('[data-testid="thread-action-creator-only"]')).toBeUndefined();removed.unmount();const live=mount({isCreator:false},{removedAt:null});expect(live.one('[data-testid="thread-action-creator-only"]')).toBeDefined();live.unmount()})
+})

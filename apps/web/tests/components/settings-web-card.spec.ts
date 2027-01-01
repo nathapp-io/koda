@@ -1,9 +1,9 @@
 import { describe, test, expect, jest, afterEach } from '@jest/globals'
-import { nextTick } from 'vue'
+import { h, nextTick } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
 import { i18nStub, toastRecorder } from '../helpers/fleet-harness'
-import { FORM_FIELD_CLASS } from '../../lib/form-control'
+import { FORM_FIELD_CLASS, FORM_LABEL_CLASS } from '../../lib/form-control'
 import * as apiModule from '../../composables/useApi'
 
 const cardFile = webFile('components', 'SettingsWebCard.vue')
@@ -11,8 +11,10 @@ const patch = jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({})
 const get = jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ status: 'available' }))
 let held = new Set(['project.update', 'project.credential.read'])
 const props = { project: { slug: 'web', webEnabled: false, webSearchBackend: null, webSearchBaseUrl: null } }
+const buttonTypes: unknown[] = []
 function mountCard(over: Record<string, unknown> = {}): Mounted {
-  return mountSfc(cardFile, { props: { project: { ...props.project, ...over } }, alias: { '~/composables/useApi': apiModule }, globals: {
+  buttonTypes.length = 0
+  return mountSfc(cardFile, { props: { project: { ...props.project, ...over } }, components: { Button: { props: ['type', 'disabled'], setup(buttonProps: { type?: string; disabled?: boolean }, { slots }: { slots: { default?: () => unknown } }) { buttonTypes.push(buttonProps.type); return () => h('button', { type: buttonProps.type, disabled: buttonProps.disabled }, slots.default?.()) } } }, alias: { '~/composables/useApi': apiModule }, globals: {
     useApi: () => ({ $api: { patch, get } }), useI18n: () => i18nStub(), useAppToast: () => toastRecorder(),
     useProjectPermissions: () => ({ permissions: { value: { has: (key: string) => held.has(key) } } }),
   } })
@@ -52,6 +54,12 @@ describe('SettingsWebCard acceptance', () => {
   test('AC-14: without project.update switch is disabled', () => { held=new Set(); const a=mountCard(); expect(a.one('[data-testid="web-enabled"]')?.props.disabled).toBe(true); a.unmount() })
   test('AC-15: rejected update restores switch and reports error', async () => { patch.mockRejectedValue(new Error('forbidden')); const a=mountCard(); const n=a.one('[data-testid="web-enabled"]'); (n?.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } }); await nextTick(); await Promise.resolve(); await nextTick(); expect(a.one('[data-testid="web-enabled"]')?.props.checked).toBe(false); expect(patch).toHaveBeenCalledTimes(1); a.unmount() })
   test('AC-15: rejected base URL update restores the saved URL', async () => { patch.mockRejectedValue(new Error('forbidden')); const a=mountCard({webSearchBackend:'searxng', webSearchBaseUrl:'http://saved.lan'}); await inputUrl(a,'http://changed.lan'); await saveUrl(a); await Promise.resolve(); await nextTick(); expect(a.one('[data-testid="web-base-url"]')?.props.value).toBe('http://saved.lan'); expect(patch).toHaveBeenCalledWith('/projects/web',{webSearchBaseUrl:'http://changed.lan'}); a.unmount() })
+  test('US-002 AC-1: SearXNG base URL input has every shared field class', () => { const a=mountCard({webSearchBackend:'searxng'}); const input=a.one('[data-testid="web-base-url"]'); for (const token of FORM_FIELD_CLASS.split(' ')) expect(String(input?.props.class).split(' ')).toContain(token); a.unmount() })
+  test('US-002 AC-2: SearXNG base URL label has every shared label class', () => { const a=mountCard({webSearchBackend:'searxng'}); const label=a.find('label').find(node => node.props.for === 'web-base-url'); for (const token of FORM_LABEL_CLASS.split(' ')) expect(String(label?.props.class).split(' ')).toContain(token); a.unmount() })
+  test('US-002 AC-3: SearXNG save uses registered shared Button with submit type', () => { const a=mountCard({webSearchBackend:'searxng'}); expect(buttonTypes).toContain('submit'); a.unmount() })
+  test('US-002 AC-4: invalid FTP address sets aria-invalid true', async () => { const a=mountCard({webSearchBackend:'searxng'}); await inputUrl(a,'ftp://search.lan'); await saveUrl(a); expect(a.one('[data-testid="web-base-url"]')?.props['aria-invalid']).toBe(true); a.unmount() })
+  test('US-002 AC-5: invalid FTP address describes the rendered error', async () => { const a=mountCard({webSearchBackend:'searxng'}); await inputUrl(a,'ftp://search.lan'); await saveUrl(a); const input=a.one('[data-testid="web-base-url"]'); const error=a.one('[id="web-base-url-error"]'); expect(input?.props['aria-describedby']).toBe(error?.props.id); expect(error?.props.role).toBe('alert'); a.unmount() })
+  test('US-002 AC-6: valid stored address has no aria-describedby', () => { const a=mountCard({webSearchBackend:'searxng',webSearchBaseUrl:'https://search.lan'}); expect(a.one('[data-testid="web-base-url"]')?.props['aria-describedby']).toBeUndefined(); a.unmount() })
   test('AC-8: stale provider status response does not replace the selected provider status', async () => {
     let resolveTavily!: (value: unknown) => void
     let resolveBrave!: (value: unknown) => void

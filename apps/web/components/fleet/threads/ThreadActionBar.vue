@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { handoffActionState, showWorktreeActionBar } from '~/lib/thread-handoff'
+import { handoffActionState, showCreatorOnlyNotice, showWorktreeActionBar } from '~/lib/thread-handoff'
 import type { HandoffAction } from '~/lib/thread-handoff'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import type { ChatMessageDto, ThreadDetailDto, ThreadWorktreeDto } from '~/lib/thread-types'
@@ -28,4 +28,7 @@ function onSubmit(body:ThreadHandoffBody){handoffOpen.value=false;if(command.val
     <FleetThreadsThreadPublishDialog :open="publishOpen" :paths="props.worktree.writtenPaths" :thread="props.thread" :worktree="props.worktree" @update:open="publishOpen=$event" @confirm="onPublish" />
     <FleetThreadsThreadHandoffDialog :open="handoffOpen" :command="command" :ticket="props.thread.ticket" :ticket-open-pr="props.thread.ticketOpenPr" @update:open="handoffOpen=$event" @submit="onSubmit" />
   </div>
+  <!-- web-ux-round4-leftovers US-005: a viewer who is not the creator is told why the bar is missing, in the place it
+       would have stood. Where the creator would see no bar, nobody sees this line. -->
+  <p v-else-if="showCreatorOnlyNotice(props.thread,props.worktree,props.isCreator)" class="text-xs text-muted-foreground" data-testid="thread-action-creator-only">{{ t('fleet.threads.handoff.creatorOnly') }}</p>
 </template>

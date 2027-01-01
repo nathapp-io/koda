@@ -18,6 +18,7 @@ import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
  */
 import { X } from 'lucide-vue-next'
 import { extractApiError } from '~/composables/useApi'
+import { useMemberSuggestions } from '~/composables/useMemberSuggestions'
 import type { MemberBinding, ProjectPrincipalRow } from '~/composables/useProjectMembers'
 
 interface AgentChoice {
@@ -46,6 +47,17 @@ const loading = ref(true)
  */
 const membersRead = ref(false)
 const newEmail = ref('')
+/**
+ * UX round 4 US-004: accounts whose address contains what is typed, minus the people already
+ * listed here. The composable is imported explicitly (the test harness resolves a closed list of
+ * auto-imports), and the field keeps taking any typed address without it.
+ */
+const {
+  suggestions: memberSuggestions,
+  search: searchMembers,
+} = useMemberSuggestions(() =>
+  members.value.map((row) => row.email).filter((email): email is string => email !== null))
+watch(newEmail, (value) => { searchMembers(value) })
 const newRoleKey = ref('')
 const addingMember = ref(false)
 const agentChoices = ref<AgentChoice[]>([])
@@ -303,11 +315,15 @@ onMounted(async () => {
         <Input
           id="member-add-email"
           v-model="newEmail"
+          list="member-add-suggestions"
           data-testid="member-add-email"
           type="email"
           class="max-w-xs"
           :placeholder="t('projects.members.addEmail')"
         />
+        <datalist id="member-add-suggestions" data-testid="member-add-suggestions">
+          <option v-for="suggestion in memberSuggestions" :key="suggestion.email" :value="suggestion.email">{{ suggestion.name }}</option>
+        </datalist>
       </div>
       <select
         data-testid="member-add-role"

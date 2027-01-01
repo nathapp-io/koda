@@ -84,6 +84,7 @@ describe('localized persistent control names (US-001)', () => {
         useAppToast: () => ({ error: () => undefined, success: () => undefined }),
         useApi: () => ({ $api: { get: async () => [] } }), useAuth: () => ({ user: ref(null) }),
         useProjectPermissions: () => projectPermissionsStub(['member.add']),
+        useGlobalPermissions: () => globalPermissionsStub(['user.read']),
         useProjectMembers: () => ({ members, total: ref(0), hasNext: ref(false), load: async () => undefined, reload: async () => undefined, loadMore: async () => undefined, add: async () => undefined }),
         useProjectRoles: () => ({ roles: ref([]), load: async () => undefined }),
         useRoleBindings: () => ({ create: async () => undefined, remove: async () => undefined }),
