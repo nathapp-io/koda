@@ -142,6 +142,8 @@ const envSchema = Joi.object({
   FLEET_JOB_LONG_SEC: Joi.number().integer().min(30).max(86_400).optional(),
   // Operator actions US-004: how long a heartbeating job may stay silent before the operator stops it.
   FLEET_JOB_STOP_SILENT_SEC: Joi.number().integer().min(30).max(86_400).optional(),
+  // operator-leftovers US-013: how long after a job ended the operator stops what it left behind.
+  FLEET_LEFTOVER_STOP_SEC: Joi.number().integer().min(120).max(86_400).optional(),
   // US-002: how long a cancel may go unanswered before the runner is reported as unresponsive.
   FLEET_RUNNER_CANCEL_SEC: Joi.number().integer().min(30).max(86_400).optional(),
   FLEET_PR_REFRESH_MS: Joi.number().integer().min(60_000).max(86_400_000).optional(),

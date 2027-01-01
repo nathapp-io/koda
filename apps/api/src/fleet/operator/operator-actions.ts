@@ -31,6 +31,7 @@ import {
   type RerunCiEvidence,
   type SettledOperatorActionOutcome,
   type StopJobEvidence,
+  type StopLeftoversEvidence,
 } from './domain/operator-action.domain';
 
 const AUDIT_KEY = 'system.operator.act';
@@ -45,12 +46,16 @@ const STOP_JOB = 'stop_job';
 const RESTART_RUNNER = 'restart_runner';
 /** The kind and the switch id of a CI rerun (US-008). */
 const RERUN_CI = 'rerun_ci';
+/** operator-leftovers US-013: the kind and the switch id of a stop of a finished job's leftovers. */
+const STOP_LEFTOVERS = 'stop_leftovers';
 /** The check whose `running` items a stop is started for (US-001). */
 const SILENT_CHECK: AttentionKind = 'job_silent';
 /** The check whose `unresponsive` items a restart is started for (US-002, US-009). */
 const UNHEALTHY_CHECK: AttentionKind = 'runner_unhealthy';
 /** The check whose `timed_out` items a rerun is started for (US-008). */
 const CI_TIMEOUT_CHECK: AttentionKind = 'ci_timed_out';
+/** operator-leftovers US-013: the check whose finished jobs' leftovers a stop is started for (US-010). */
+const LEFTOVER_CHECK: AttentionKind = 'job_leftover';
 /** How many pending actions one run settles (spec US-005). */
 const PENDING_LIMIT = 100;
 /** US-009: how long a started restart may stay unanswered before it is `not_restarted` (spec: five minutes). */
@@ -58,7 +63,9 @@ const RESTART_SETTLE_MS = 5 * 60_000;
 /** The bookkeeping reason of the switch row a lock creates (US-003). */
 const BOOKKEEPING_REASON = 'fleet.operator-action';
 
-type OperatorActionsConfig = Pick<IFleetConfig, 'jobStopSilentSec' | 'jobSilentErrorSec' | 'runnerCancelSec'>;
+type OperatorActionsConfig = Pick<
+  IFleetConfig, 'jobStopSilentSec' | 'jobSilentErrorSec' | 'runnerCancelSec' | 'leftoverStopSec'
+>;
 
 /**
  * What finishing an action reads of its record: the fields its notification event and its audit entry are
@@ -77,6 +84,17 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 class ActionExistsError extends Error {
   constructor(readonly key: string) {
     super(`an action with the key ${key} exists already`);
+  }
+}
+
+/**
+ * operator-leftovers US-013: a leftover stop whose job is not finished (any more), or is gone. Nothing is
+ * stored and no runner is woken, so it is thrown to roll back the request this transaction just queued and
+ * answered as nothing to do — a job that runs on is nobody's leftover.
+ */
+class LeftoverNotEligibleError extends Error {
+  constructor(readonly jobId: string) {
+    super(`job ${jobId} is not a terminal job any more`);
   }
 }
 
@@ -107,7 +125,8 @@ export class OperatorActions {
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly jobs: FleetJobsService,
     // `lockById`: a stop is settled against the job row as the settlement transaction locked it (review B5).
-    @Inject(FLEET_JOB_REPOSITORY) private readonly jobRepo: Pick<IFleetJobRepository, 'lockById' | 'findRepo'>,
+    // `findById`: a leftover stop reads its job without a lock, after the lock on the runner's row (US-013).
+    @Inject(FLEET_JOB_REPOSITORY) private readonly jobRepo: Pick<IFleetJobRepository, 'lockById' | 'findRepo' | 'findById'>,
     private readonly audit: AuditRecorder,
     @Inject(FLEET_CFG) private readonly config: OperatorActionsConfig,
     private readonly runners: RunnersService,
@@ -130,6 +149,8 @@ export class OperatorActions {
     if (on.has(UNHEALTHY_CHECK)) await this.startRestarts(check.items, now);
     // US-008: a run that merely ran out of time is rerun last, after everything that stops or restarts.
     if (on.has(CI_TIMEOUT_CHECK)) await this.startReruns(check.items, now);
+    // operator-leftovers US-013: what a finished job left behind is stopped after all of the above.
+    if (on.has(LEFTOVER_CHECK)) await this.startLeftoverStops(check.items, now);
   }
 
   /** One stop per silent item, each in a transaction of its own: a failure leaves the others alone. */
@@ -300,6 +321,93 @@ export class OperatorActions {
       return;
     }
     if (sent === 'refused') await this.finishRerun(started.action, 'not_rerun', now);
+  }
+
+  /**
+   * operator-leftovers US-013: one stop of leftovers per finished job the runner reported at least
+   * `leftoverStopSec` ago, each in a transaction of its own: a failure leaves the others alone.
+   */
+  private async startLeftoverStops(items: readonly AttentionItem[], now: Date): Promise<void> {
+    const stopBefore = new Date(now.getTime() - this.config.leftoverStopSec * 1000);
+
+    for (const item of items) {
+      if (!isLeftoverToStop(item, stopBefore)) continue;
+      try {
+        await this.startLeftoverStop(item, now);
+      } catch (error) {
+        this.logger.error(`Operator leftover stop of job ${item.subjectId} failed: ${messageOf(error)}`);
+      }
+    }
+  }
+
+  /**
+   * US-013: one leftover stop, in a transaction of its own: lock the action's switch, queue the request on
+   * the runner (which locks its row and stamps it), read the job, store the pending action and record it.
+   * Whatever this transaction wrote is rolled back when the switch is off, the runner has no report, the
+   * job is not finished any more or an action with the key exists already. Only a committed stop wakes the
+   * runner — the one the item names, which needs no read back.
+   */
+  private async startLeftoverStop(item: AttentionItem, now: Date): Promise<void> {
+    const runnerId = item.runnerId;
+    if (runnerId === undefined) return;
+    let stopped: string | null;
+    try {
+      stopped = await this.txManager.run(async () => {
+        // The row the lock creates is bookkeeping: nobody knows yet whether an entry follows it.
+        const enabled = await bookkeeping(BOOKKEEPING_REASON, () => this.actions.lockSwitch(STOP_LEFTOVERS));
+        if (!enabled) return null;
+
+        const request = await this.runners.requestLeftoverStop(runnerId, item.subjectId, now);
+        if (request === null) return null;
+
+        // Read after the runner's row is locked and without a lock of its own: the order of locks is runner
+        // before job, and the runner checks its report again before every signal.
+        const job = await this.jobRepo.findById(item.subjectId);
+        if (job === null || !isTerminal(job.state)) throw new LeftoverNotEligibleError(item.subjectId);
+
+        const key = `${STOP_LEFTOVERS}:${runnerId}:${job.id}:${job.leaseEpoch}`;
+        const created = await this.actions.create({
+          kind: STOP_LEFTOVERS,
+          key,
+          subjectId: job.id,
+          subjectName: job.feature,
+          projectId: job.projectId,
+          evidence: await this.leftoverEvidence(runnerId, job, request),
+          startedAt: now,
+        });
+        // Leftovers of one attempt are stopped once: the request this transaction queued is rolled back
+        // with the throw, so a runner whose stop has an action is not asked twice.
+        if (created === null) throw new ActionExistsError(key);
+
+        await this.audit.record({
+          key: AUDIT_KEY, resourceType: AUDIT_RESOURCE_TYPE, resourceId: job.id, projectId: job.projectId,
+          summary: 'leftover stop requested',
+        });
+        return runnerId;
+      });
+    } catch (error) {
+      // A refusal is not a failure: nothing to stop, or the stop of that attempt exists already.
+      if (error instanceof ActionExistsError || error instanceof LeftoverNotEligibleError) return;
+      throw error;
+    }
+    // Only after the commit: a rolled-back request must not wake the runner.
+    if (stopped !== null) this.runners.wakeRunner(stopped);
+  }
+
+  /** What the leftover stop recorded: the runner that reported it, the attempt, the repo and the report. */
+  private async leftoverEvidence(
+    runnerId: string, job: FleetJobRecord, request: { name: string; processes: number; programs: string[] },
+  ): Promise<StopLeftoversEvidence> {
+    const repo = await this.jobRepo.findRepo(job.repoId);
+    return {
+      runnerId,
+      runnerName: request.name,
+      leaseEpoch: job.leaseEpoch,
+      // The repo row is gone only when it was purged; the id still names the job's repository.
+      repo: repo ? `${repo.owner}/${repo.name}` : job.repoId,
+      processes: request.processes,
+      programs: request.programs,
+    };
   }
 
   /**
@@ -499,6 +607,18 @@ function stopSilentSecOf(item: AttentionItem, limitSec: number): number | null {
   const silentSec = item.silentSec;
   if (typeof silentSec !== 'number' || silentSec <= limitSec) return null;
   return silentSec;
+}
+
+/**
+ * operator-leftovers US-013: whether the item is a finished job whose leftovers the operator stops — a
+ * `job_leftover` item that names its runner and ended at least `stopBefore` ago.
+ */
+function isLeftoverToStop(item: AttentionItem, stopBefore: Date): boolean {
+  if (item.kind !== LEFTOVER_CHECK || item.runnerId === undefined) return false;
+  // `since` of a leftover item is the job's `finishedAt`; one without it names no end to measure from.
+  if (item.since === null) return false;
+  const endedAt = new Date(item.since).getTime();
+  return Number.isFinite(endedAt) && endedAt <= stopBefore.getTime();
 }
 
 /** Whether the item is a runner the operator restarts (US-009): unhealthy because it ignores its cancels. */

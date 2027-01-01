@@ -26,6 +26,8 @@ const IGNORED_CANCEL = new Date('2027-05-01T11:58:30.000Z');
 const ON: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['job_silent']);
 const RESTART_ON: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['runner_unhealthy']);
 const RERUN_ON: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['ci_timed_out']);
+/** operator-leftovers US-013: the check a leftover stop is started for. */
+const LEFTOVER_ON: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['job_leftover']);
 
 const check = (items: AttentionItem[] = []): AttentionCheck => ({
   items,
@@ -137,6 +139,32 @@ const timedOutRunItem = (rowId: string, over: Partial<AttentionItem> = {}): Atte
   ...over,
 });
 
+/**
+ * operator-leftovers US-010: a job_leftover item whose job ended eleven minutes before `NOW` — past the
+ * default leftover limit of ten minutes. `since` is the job's `finishedAt`.
+ */
+const leftoverItem = (jobId: string, over: Partial<AttentionItem> = {}): AttentionItem => ({
+  key: `job_leftover:runner-1:${jobId}`,
+  kind: 'job_leftover',
+  severity: 'warning',
+  subjectType: 'job',
+  subjectId: jobId,
+  subjectName: `feature-${jobId}`,
+  projectSlug: 'web',
+  since: new Date(NOW.getTime() - 11 * 60_000).toISOString(),
+  runnerId: 'runner-1',
+  runnerName: 'box-1',
+  leftover: { processes: 2, programs: ['bun', 'node'] },
+  ...over,
+});
+
+/** A terminal job of the leftover tests: the one a pending stop of it is decided against. */
+const finishedJob = (over: Partial<FleetJobRecord> = {}): FleetJobRecord =>
+  jobRecord({ id: 'job-1', state: 'COMPLETED', leaseEpoch: 3, feature: 'feature-job-1', ...over });
+
+/** What `requestLeftoverStop` answers for a runner that reported the job: its name and the report. */
+const LEFTOVER_REPORT = { name: 'box-1', processes: 2, programs: ['bun', 'node'] };
+
 /** What `CiRerunService.prepare` answers for such a row: the subject, the evidence and the token. */
 const preparedRerun = (rowId: string, over: Partial<PreparedCiRerun> = {}): PreparedCiRerun => ({
   id: rowId,
@@ -180,6 +208,8 @@ function harness(over: {
   const jobRepo = {
     // Review B5: the settlement reads the job (or the runner) under its row lock, inside its transaction.
     lockById: vi.fn<IFleetJobRepository['lockById']>(async (id) => over.jobs?.[id] ?? null),
+    // US-013: the leftover stop reads the job without a lock, after the runner's row is locked.
+    findById: vi.fn<IFleetJobRepository['findById']>(async (id) => over.jobs?.[id] ?? null),
     findRepo: vi.fn<IFleetJobRepository['findRepo']>(
       async () => ({ owner: 'acme', name: 'app' }) as unknown as Awaited<ReturnType<IFleetJobRepository['findRepo']>>,
     ),
@@ -188,6 +218,8 @@ function harness(over: {
   const outbox = { record: vi.fn<(event: OutboxEventInput) => Promise<void>>(async () => undefined) };
   const runners = {
     requestOperatorRestart: vi.fn<RunnersService['requestOperatorRestart']>(async () => null),
+    // operator-leftovers US-013: nothing is queued on a runner until a test says what the report holds.
+    requestLeftoverStop: vi.fn<RunnersService['requestLeftoverStop']>(async () => null),
     wakeRunner: vi.fn<RunnersService['wakeRunner']>(() => undefined),
     recordRestartStarted: vi.fn<RunnersService['recordRestartStarted']>(async () => undefined),
     restartState: vi.fn<RunnersService['restartState']>(async () => null),
@@ -1001,5 +1033,163 @@ describe('OperatorActions', () => {
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('settle transaction aborted'));
     expect(h.ciReruns.send).toHaveBeenCalledTimes(2);
     expect(h.ciReruns.send).toHaveBeenCalledWith(preparedRerun('row-2', { subjectName: 'CI on #row-2' }));
+  });
+
+  it('US-013: starts one pending stop_leftovers with the report evidence and one audit entry of the fleet-job', async () => {
+    const h = harness({ jobs: { 'job-1': finishedJob() } });
+    h.runners.requestLeftoverStop.mockResolvedValue(LEFTOVER_REPORT);
+
+    await h.actions.run(check([leftoverItem('job-1')]), LEFTOVER_ON, NOW);
+
+    expect(h.repo.lockSwitch).toHaveBeenCalledWith('stop_leftovers');
+    expect(h.runners.requestLeftoverStop).toHaveBeenCalledWith('runner-1', 'job-1', NOW);
+    // The job is read without a lock, after the runner's row the request locked.
+    expect(h.jobRepo.findById).toHaveBeenCalledWith('job-1');
+    expect(h.repo.create).toHaveBeenCalledWith({
+      kind: 'stop_leftovers',
+      key: 'stop_leftovers:runner-1:job-1:3',
+      subjectId: 'job-1',
+      subjectName: 'feature-job-1',
+      projectId: 'p1',
+      evidence: {
+        runnerId: 'runner-1', runnerName: 'box-1', leaseEpoch: 3, repo: 'acme/app',
+        processes: 2, programs: ['bun', 'node'],
+      },
+      startedAt: NOW,
+    });
+    expect(h.audit.record).toHaveBeenCalledWith({
+      key: 'system.operator.act', resourceType: 'fleet-job', resourceId: 'job-1', projectId: 'p1',
+      summary: 'leftover stop requested',
+    });
+    expect(h.runners.wakeRunner).toHaveBeenCalledWith('runner-1');
+  });
+
+  it('AC-5: stores no stop_leftovers action and no request while the check job_leftover is off', async () => {
+    const h = harness({ jobs: { 'job-1': finishedJob(), 'job-2': finishedJob({ id: 'job-2' }) } });
+    h.runners.requestLeftoverStop.mockResolvedValue(LEFTOVER_REPORT);
+
+    // `ON` is the check job_silent alone: the leftover check is off.
+    await h.actions.run(check([leftoverItem('job-1')]), ON, NOW);
+    // The control: the same item starts a stop as soon as the check is on.
+    await h.actions.run(check([leftoverItem('job-2')]), LEFTOVER_ON, NOW);
+
+    expect(h.runners.requestLeftoverStop.mock.calls).toEqual([['runner-1', 'job-2', NOW]]);
+    expect(h.repo.create).toHaveBeenCalledTimes(1);
+    expect(h.repo.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'stop_leftovers', subjectId: 'job-2' }));
+  });
+
+  it('starts no stop for a job that ended less than leftoverStopSec ago, nor for another kind or no runner', async () => {
+    const h = harness({
+      jobs: {
+        'job-1': finishedJob({ id: 'job-1' }), 'job-2': finishedJob({ id: 'job-2' }),
+        'job-3': finishedJob({ id: 'job-3' }), 'job-4': finishedJob({ id: 'job-4' }),
+      },
+    });
+    h.runners.requestLeftoverStop.mockResolvedValue(LEFTOVER_REPORT);
+
+    await h.actions.run(check([
+      // 599 seconds: one short of the default ten minutes.
+      leftoverItem('job-1', { since: new Date(NOW.getTime() - 599_000).toISOString() }),
+      leftoverItem('job-2', { kind: 'job_silent' }),
+      leftoverItem('job-3', { runnerId: undefined }),
+      // The control: exactly ten minutes is enough, and so is eleven.
+      leftoverItem('job-4', { since: new Date(NOW.getTime() - 600_000).toISOString() }),
+      leftoverItem('job-5'),
+    ]), LEFTOVER_ON, NOW);
+
+    expect(h.runners.requestLeftoverStop.mock.calls).toEqual([
+      ['runner-1', 'job-4', NOW], ['runner-1', 'job-5', NOW],
+    ]);
+  });
+
+  it('starts nothing while the switch stop_leftovers is off under its lock', async () => {
+    const h = harness({ jobs: { 'job-1': finishedJob() } });
+    h.runners.requestLeftoverStop.mockResolvedValue(LEFTOVER_REPORT);
+    h.repo.lockSwitch.mockResolvedValue(false);
+
+    await h.actions.run(check([leftoverItem('job-1')]), LEFTOVER_ON, NOW);
+
+    expect(h.repo.lockSwitch).toHaveBeenCalledWith('stop_leftovers');
+    expect(h.runners.requestLeftoverStop).not.toHaveBeenCalled();
+    expect(h.repo.create).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+    expect(h.runners.wakeRunner).not.toHaveBeenCalled();
+  });
+
+  it('stores nothing and wakes nobody when the runner has no fresh report, or the job is not terminal', async () => {
+    const noReport = harness({ jobs: { 'job-1': finishedJob() } });
+    await noReport.actions.run(check([leftoverItem('job-1')]), LEFTOVER_ON, NOW);
+    expect(noReport.runners.requestLeftoverStop).toHaveBeenCalledWith('runner-1', 'job-1', NOW);
+    expect(noReport.repo.create).not.toHaveBeenCalled();
+    expect(noReport.runners.wakeRunner).not.toHaveBeenCalled();
+
+    const running = harness({ jobs: { 'job-1': jobRecord({ id: 'job-1', state: 'RUNNING', leaseEpoch: 3 }) } });
+    running.runners.requestLeftoverStop.mockResolvedValue(LEFTOVER_REPORT);
+    await running.actions.run(check([leftoverItem('job-1')]), LEFTOVER_ON, NOW);
+    expect(running.repo.create).not.toHaveBeenCalled();
+    expect(running.audit.record).not.toHaveBeenCalled();
+    expect(running.runners.wakeRunner).not.toHaveBeenCalled();
+    // A job that runs again is no failure: nothing is logged.
+    expect(vi.mocked(Logger.prototype.error)).not.toHaveBeenCalled();
+
+    const gone = harness({ jobs: {} });
+    gone.runners.requestLeftoverStop.mockResolvedValue(LEFTOVER_REPORT);
+    await gone.actions.run(check([leftoverItem('job-gone')]), LEFTOVER_ON, NOW);
+    expect(gone.repo.create).not.toHaveBeenCalled();
+    expect(gone.runners.wakeRunner).not.toHaveBeenCalled();
+  });
+
+  it('AC-8: a leftover stop that fails to start is logged and the next item still starts', async () => {
+    const h = harness({ jobs: { 'job-1': finishedJob({ id: 'job-1' }), 'job-2': finishedJob({ id: 'job-2' }) } });
+    h.runners.requestLeftoverStop.mockImplementation(async (_runnerId, jobId) => {
+      if (jobId === 'job-1') throw new Error('runner row unavailable');
+      return LEFTOVER_REPORT;
+    });
+    const logged = vi.mocked(Logger.prototype.error);
+
+    await expect(
+      h.actions.run(check([leftoverItem('job-1'), leftoverItem('job-2')]), LEFTOVER_ON, NOW),
+    ).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('runner row unavailable'));
+    expect(h.repo.create).toHaveBeenCalledTimes(1);
+    expect(h.repo.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'stop_leftovers', subjectId: 'job-2' }));
+    expect(h.audit.record).toHaveBeenCalledTimes(1);
+    expect(h.runners.wakeRunner).toHaveBeenCalledTimes(1);
+    expect(h.runners.wakeRunner).toHaveBeenCalledWith('runner-1');
+  });
+
+  it('AC-12: wakes the runner of a stored stop once, and not the runner of one that was rolled back', async () => {
+    const h = harness({ jobs: { 'job-1': finishedJob({ id: 'job-1' }), 'job-2': finishedJob({ id: 'job-2' }) } });
+    h.runners.requestLeftoverStop.mockResolvedValue(LEFTOVER_REPORT);
+    // The second action's key exists already: its transaction is rolled back, so it wakes nobody.
+    h.repo.create.mockResolvedValueOnce('act-1').mockResolvedValueOnce(null);
+
+    await h.actions.run(check([
+      leftoverItem('job-1'),
+      leftoverItem('job-2', { runnerId: 'runner-2' }),
+    ]), LEFTOVER_ON, NOW);
+
+    expect(h.repo.create).toHaveBeenCalledTimes(2);
+    expect(h.runners.wakeRunner.mock.calls).toEqual([['runner-1']]);
+    expect(h.audit.record).toHaveBeenCalledTimes(1);
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'job-1', summary: 'leftover stop requested' }));
+  });
+
+  it('starts the leftover stops after the CI reruns of the same run', async () => {
+    const h = harness({ jobs: { 'job-1': finishedJob() } });
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+    h.runners.requestLeftoverStop.mockResolvedValue(LEFTOVER_REPORT);
+
+    await h.actions.run(
+      check([timedOutRunItem('row-1'), leftoverItem('job-1')]),
+      new Set<AttentionKind>(['ci_timed_out', 'job_leftover']),
+      NOW,
+    );
+
+    expect(h.ciReruns.prepare).toHaveBeenCalledWith('row-1');
+    expect(h.runners.requestLeftoverStop).toHaveBeenCalledWith('runner-1', 'job-1', NOW);
+    expect(h.ciReruns.prepare.mock.invocationCallOrder[0])
+      .toBeLessThan(h.runners.requestLeftoverStop.mock.invocationCallOrder[0]);
   });
 });

@@ -43474,7 +43474,8 @@
             "enum": [
               "stop_job",
               "restart_runner",
-              "rerun_ci"
+              "rerun_ci",
+              "stop_leftovers"
             ],
             "type": "string",
             "description": "The action, which is the switch id"
@@ -43656,7 +43657,8 @@
             "enum": [
               "stop_job",
               "restart_runner",
-              "rerun_ci"
+              "rerun_ci",
+              "stop_leftovers"
             ],
             "type": "string"
           },
@@ -43671,7 +43673,9 @@
               "passed",
               "failed_again",
               "not_rerun",
-              "superseded"
+              "superseded",
+              "cleaned",
+              "not_cleaned"
             ],
             "type": "string"
           },
@@ -43717,6 +43721,19 @@
             "items": {
               "type": "string"
             }
+          },
+          "processes": {
+            "type": "number",
+            "nullable": true,
+            "description": "operator-leftovers US-013: how many leftover processes the report named when the stop started; null for another action kind"
+          },
+          "programs": {
+            "nullable": true,
+            "description": "operator-leftovers US-013: the programs of those leftover processes; null for another action kind",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -43731,7 +43748,9 @@
           "silentSec",
           "ignoredCancels",
           "url",
-          "ciJobs"
+          "ciJobs",
+          "processes",
+          "programs"
         ]
       },
       "OperatorActionPageDto": {

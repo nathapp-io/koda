@@ -4,8 +4,11 @@ import type { IPageResult } from '@nathapp/nestjs-data';
 /** The repository token, wired in `OperatorModule` (US-003). */
 export const OPERATOR_ACTION_REPOSITORY = Symbol('OPERATOR_ACTION_REPOSITORY');
 
-/** US-003: what the operator does, and the id of each action's switch. US-008 adds the CI rerun. */
-export const OPERATOR_ACTION_KINDS = ['stop_job', 'restart_runner', 'rerun_ci'] as const;
+/**
+ * US-003: what the operator does, and the id of each action's switch. US-008 adds the CI rerun;
+ * operator-leftovers US-013 adds the stop of a finished job's leftovers.
+ */
+export const OPERATOR_ACTION_KINDS = ['stop_job', 'restart_runner', 'rerun_ci', 'stop_leftovers'] as const;
 export type OperatorActionKind = (typeof OPERATOR_ACTION_KINDS)[number];
 
 /** US-011: whether the text names one of the operator's actions. */
@@ -15,17 +18,21 @@ export function isOperatorActionKind(id: string): id is OperatorActionKind {
 
 /**
  * US-003: how an action ended. `not_stopped`, `not_restarted`, `failed_again` and `not_rerun` are the
- * failures, and `pending` is the only outcome without a `finishedAt`. US-008 adds the CI rerun's four.
+ * failures, and `pending` is the only outcome without a `finishedAt`. US-008 adds the CI rerun's four;
+ * operator-leftovers US-013 adds the two of a stop of leftovers.
  */
 export const OPERATOR_ACTION_OUTCOMES = [
   'pending', 'stopped', 'ended', 'not_stopped', 'restarted', 'not_restarted',
-  'passed', 'failed_again', 'not_rerun', 'superseded',
+  'passed', 'failed_again', 'not_rerun', 'superseded', 'cleaned', 'not_cleaned',
 ] as const;
 export type OperatorActionOutcome = (typeof OPERATOR_ACTION_OUTCOMES)[number];
 
-/** US-003: the outcomes that are failures; US-008 adds the two of a rerun that did not end in `passed`. */
+/**
+ * US-003: the outcomes that are failures; US-008 adds the two of a rerun that did not end in `passed`, and
+ * US-013 the `not_cleaned` of a stop of leftovers.
+ */
 export const FAILED_OPERATOR_ACTION_OUTCOMES: readonly OperatorActionOutcome[] = [
-  'not_stopped', 'not_restarted', 'failed_again', 'not_rerun',
+  'not_stopped', 'not_restarted', 'failed_again', 'not_rerun', 'not_cleaned',
 ];
 
 /** US-003: an outcome that settles an action — everything but `pending`. */
@@ -67,10 +74,34 @@ export interface RerunCiEvidence {
 }
 
 /**
- * stop_job: silentSec, leaseEpoch, repo, requestedById, requestedByType. restart_runner: ignoredCancels,
- * bootId. rerun_ci: repo, prNumber, url, jobs.
+ * operator-leftovers US-013: what a stop of a finished job's leftover processes recorded when it started —
+ * the runner that reported them, the attempt the report belongs to, the repo, and what the report held.
+ * Nothing of a process's own environment: the count and the program names alone.
  */
-export type OperatorActionEvidence = StopJobEvidence | RestartRunnerEvidence | RerunCiEvidence;
+export interface StopLeftoversEvidence {
+  /** The runner the stop was queued on; the one that reported the leftovers. */
+  runnerId: string;
+  runnerName: string;
+  /** The job's lease epoch then; the key of the action names it too. */
+  leaseEpoch: number;
+  /** `<owner>/<name>` of the job's repo. */
+  repo: string;
+  /** How many leftover processes the report named. */
+  processes: number;
+  /** The programs of those processes, as the report named them. */
+  programs: string[];
+}
+
+/**
+ * stop_job: silentSec, leaseEpoch, repo, requestedById, requestedByType. restart_runner: ignoredCancels,
+ * bootId. rerun_ci: repo, prNumber, url, jobs. stop_leftovers: runnerId, runnerName, leaseEpoch, repo,
+ * processes, programs.
+ */
+export type OperatorActionEvidence =
+  | StopJobEvidence
+  | RestartRunnerEvidence
+  | RerunCiEvidence
+  | StopLeftoversEvidence;
 
 /** US-003: one stored action as a read answers it. */
 export interface OperatorActionRecord {

@@ -238,12 +238,15 @@ export type OperatorActionEventOutcome = (typeof OPERATOR_ACTION_EVENT_OUTCOMES)
 /**
  * The outcomes each kind of action can settle with for a person to hear about: a stop only stops or fails to
  * stop, and a restart only ever reaches a person as its failure. A CI rerun tells nobody yet (US-008);
- * `failed_again` and `not_rerun` are its events from US-010 on. Anything else is no event of this type.
+ * `failed_again` and `not_rerun` are its events from US-010 on. operator-leftovers US-013: a stop of leftover
+ * processes tells nobody either, and none of its outcomes names a person until US-015. Anything else is no
+ * event of this type.
  */
 const OPERATOR_ACTION_EVENT_OUTCOMES_OF: Record<OperatorActionKind, readonly OperatorActionEventOutcome[]> = {
   stop_job: ['stopped', 'not_stopped'],
   restart_runner: ['not_restarted'],
   rerun_ci: ['failed_again', 'not_rerun'],
+  stop_leftovers: [],
 };
 
 /**
