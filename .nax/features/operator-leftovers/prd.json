@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T13:12:49.025Z",
+  "updatedAt": "2027-01-01T13:27:30.022Z",
   "userStories": [
     {
       "id": "US-001",
@@ -521,14 +521,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "expert",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Destructive process signalling must stay race-safe across retries, co-marked ownership, asynchronous queueing and immediate shutdown fencing."
+        "reasoning": "Destructive process signalling must stay race-safe across retries, co-marked ownership, asynchronous queueing and immediate shutdown fencing.",
+        "initialComplexity": "expert",
+        "modelTier": "powerful",
+        "initialModelTier": "powerful"
       },
       "contextFiles": [
         "apps/runner/src/daemon/leftover-watch.ts",
@@ -584,7 +587,8 @@
         },
         "costUsd": 0.000027804000000000003,
         "decidedAt": "2027-01-01T11:34:03.647Z"
-      }
+      },
+      "storyGitRef": "7df4e9142246117ac07eebc784606b15791987e8"
     },
     {
       "id": "US-007",
