@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T13:27:30.022Z",
+  "updatedAt": "2027-01-01T13:37:45.674Z",
   "userStories": [
     {
       "id": "US-001",
@@ -611,14 +611,17 @@
         "US-005",
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Adds one optional callback to the existing apply path and one daemon binding; existing sync and daemon-leftovers fixtures exercise ordering and the real-process seam without a new abstraction."
+        "reasoning": "Adds one optional callback to the existing apply path and one daemon binding; existing sync and daemon-leftovers fixtures exercise ordering and the real-process seam without a new abstraction.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/sync/sync-loop.ts",
@@ -674,7 +677,8 @@
         },
         "costUsd": 0.000017514000000000002,
         "decidedAt": "2027-01-01T11:34:03.647Z"
-      }
+      },
+      "storyGitRef": "7b369bac73c466a6fd5f292015672df610a031fe"
     },
     {
       "id": "US-008",
