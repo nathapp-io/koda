@@ -2770,11 +2770,13 @@
         },
         "marker": {
           "published": "Published {count} paths as {sha}",
+          "publishedOne": "Published 1 path as {sha}",
           "publishFailed": "Publish failed: {reason}",
           "publishFailedBranchMoved": "Publish failed: the branch moved",
           "discarded": "Discarded the changes at {sha}",
           "discardFailed": "Discard failed: {reason}"
         },
+        "markerCommit": "View commit",
         "markerPaths": "Paths",
         "markerIgnored": "Ignored",
         "card": {

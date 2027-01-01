@@ -19,7 +19,8 @@ export interface HandoffJobs {
 
 export type ThreadTimelineEntry =
   | { kind: 'message'; key: string; message: ChatMessageDto; steered: boolean }
-  | { kind: 'write'; key: string; write: ThreadWriteResult }
+  /** US-006: `commitHref` is the commit link of a published result, built from its own worktree's pull request. */
+  | { kind: 'write'; key: string; write: ThreadWriteResult; commitHref: string | null }
   | { kind: 'move'; key: 'move' }
   | { kind: 'job'; key: string; command: 'PLAN' | 'RUN'; handoff: ThreadHandoffJob; job: FleetJobDto | null }
 
@@ -41,6 +42,31 @@ interface Marker {
 
 const SHA_LENGTH = 7
 
+/** US-006: a commit sha is hexadecimal, 7 to 64 digits; anything else never reaches an address. */
+const COMMIT_SHA = /^[0-9a-f]{7,64}$/i
+
+/**
+ * US-006: the two pull request addresses koda can read a repository out of — GitHub's `/<owner>/<repo>/pull/<n>` and
+ * GitLab's `/<group path>/-/merge_requests/<n>`. The host is a bare hostname (optionally with a port), the scheme is
+ * https, and nothing may follow the number, so every other address answers no link.
+ */
+const PULL_REQUEST_URL = /^https:\/\/([a-z0-9.-]+(?::\d+)?)\/([^\s/?#]+)\/([^\s/?#]+)\/pull\/\d+$/i
+const MERGE_REQUEST_URL = /^https:\/\/([a-z0-9.-]+(?::\d+)?)\/([^\s?#]+?)\/-\/merge_requests\/\d+$/i
+
+/**
+ * US-006: the commit address of `sha`, built from the address of the repository's pull request — koda knows a
+ * repository's address only through its PR. An address of any other form, or a sha that is not hexadecimal of 7 to 64
+ * digits, gives no link at all.
+ */
+export function commitHref(prUrl: string | null, sha: string): string | null {
+  if (prUrl === null || !COMMIT_SHA.test(sha)) return null
+  const pull = PULL_REQUEST_URL.exec(prUrl)
+  if (pull !== null) return `https://${pull[1]}/${pull[2]}/${pull[3]}/commit/${sha}`
+  const merge = MERGE_REQUEST_URL.exec(prUrl)
+  if (merge !== null) return `https://${merge[1]}/${merge[2]}/-/commit/${sha}`
+  return null
+}
+
 function parseTime(iso: string): number | null {
   const time = Date.parse(iso)
   return Number.isNaN(time) ? null : time
@@ -50,6 +76,15 @@ function parseTime(iso: string): number | null {
 export function writeMarkerView(write: ThreadWriteResult): WriteMarkerView {
   switch (write.kind) {
     case 'published':
+      // US-006: one published path is its own sentence; every other count keeps the counted copy.
+      if (write.paths.length === 1) {
+        return {
+          key: 'fleet.threads.handoff.marker.publishedOne',
+          params: { sha: write.sha.slice(0, SHA_LENGTH) },
+          paths: write.paths,
+          ignored: write.ignored,
+        }
+      }
       return {
         key: 'fleet.threads.handoff.marker.published',
         params: { sha: write.sha.slice(0, SHA_LENGTH), count: write.paths.length },
@@ -135,10 +170,12 @@ export function buildThreadTimeline(
   for (const worktree of thread.worktrees ?? []) {
     const lastWrite = worktree.lastWrite
     if (lastWrite === null) continue
+    // US-006: only a publish has a commit to link, and the address is read from this worktree's own PR.
+    const href = lastWrite.kind === 'published' ? commitHref(worktree.prUrl, lastWrite.sha) : null
     markers.push({
       // branch fix B7: two worktrees of one thread can publish on the same turn, so they share `lastWrite.jobId`;
       // the worktree's repository keeps their marker keys distinct and Vue from reusing one row for the other.
-      entry: { kind: 'write', key: `write:${worktree.repoId}:${lastWrite.jobId}`, write: lastWrite },
+      entry: { kind: 'write', key: `write:${worktree.repoId}:${lastWrite.jobId}`, write: lastWrite, commitHref: href },
       anchor: parseTime(lastWrite.at),
       rank: 0,
     })

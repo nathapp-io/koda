@@ -2749,11 +2749,13 @@
         },
         "marker": {
           "published": "已发布 {count} 个路径，版本 {sha}",
+          "publishedOne": "已发布 1 个路径，版本 {sha}",
           "publishFailed": "发布失败：{reason}",
           "publishFailedBranchMoved": "发布失败：分支已移动",
           "discarded": "已丢弃 {sha} 处的更改",
           "discardFailed": "丢弃失败：{reason}"
         },
+        "markerCommit": "查看提交",
         "markerPaths": "路径",
         "markerIgnored": "已忽略",
         "card": {

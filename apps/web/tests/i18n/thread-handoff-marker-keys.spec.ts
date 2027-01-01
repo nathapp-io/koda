@@ -14,10 +14,13 @@ const leaf = (tree: Tree, path: string): unknown =>
 
 const MARKER_KEYS = [
   'marker.published',
+  // US-006: a publish of exactly one path is its own sentence, and a publish with a pull request links its commit.
+  'marker.publishedOne',
   'marker.publishFailed',
   'marker.publishFailedBranchMoved',
   'marker.discarded',
   'marker.discardFailed',
+  'markerCommit',
   'markerPaths',
   'markerIgnored',
 ]
@@ -40,7 +43,7 @@ describe('US-004 AC-15: marker and card locale keys', () => {
   test('AC-15: the marker subtree holds exactly the pinned kinds in both locales', () => {
     for (const locale of [en, zh]) {
       const marker = leaf(locale as unknown as Tree, `${PREFIX}.marker`) as Tree
-      expect(Object.keys(marker).sort()).toEqual(['discardFailed', 'discarded', 'publishFailed', 'publishFailedBranchMoved', 'published'])
+      expect(Object.keys(marker).sort()).toEqual(['discardFailed', 'discarded', 'publishFailed', 'publishFailedBranchMoved', 'published', 'publishedOne'])
     }
   })
 

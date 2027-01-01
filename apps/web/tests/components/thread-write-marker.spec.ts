@@ -11,9 +11,9 @@ import type { ThreadWriteResult } from '~/lib/thread-types'
 const markerFile = webFile('components', 'fleet', 'threads', 'ThreadWriteMarker.vue')
 const at = '2026-10-14T10:02:00.000Z'
 
-const mountMarker = (write: ThreadWriteResult, useI18n = i18nStub) =>
+const mountMarker = (write: ThreadWriteResult, useI18n = i18nStub, commitHref: string | null = null) =>
   mountSfc(markerFile, {
-    props: { write },
+    props: { write, commitHref },
     components: uiStubs,
     globals: { useI18n: () => useI18n() },
   })
@@ -66,5 +66,34 @@ describe('US-004 ThreadWriteMarker', () => {
 
     expect(app.text()).toContain('<img src=x onerror=alert(1)>')
     expect(app.find('img')).toEqual([])
+  })
+})
+
+/**
+ * US-006: a publish that the thread has a pull request for links its commit. The marker only renders what it is given;
+ * the timeline makes the address from the worktree's own PR.
+ */
+describe('US-006 ThreadWriteMarker commit link', () => {
+  test('a published marker with a commit address shows the markerCommit link beside the published sentence', () => {
+    const app = mountMarker(
+      { kind: 'published', jobId: 'w1', at, sha: 'abcdef1234567', paths: ['a.md'], ignored: [] },
+      () => enI18n(),
+      'https://github.com/acme/app/commit/abcdef1234567',
+    )
+
+    const link = app.one('[data-testid="thread-write-marker-commit"]')
+    expect(link?.props.href).toBe('https://github.com/acme/app/commit/abcdef1234567')
+    expect(app.textOf(link as Parameters<typeof app.textOf>[0])).toBe('View commit')
+    expect(app.text()).toContain('Published 1 path as abcdef1')
+  })
+
+  test('a marker with no commit address renders no commit link', () => {
+    const app = mountMarker(
+      { kind: 'published', jobId: 'w1', at, sha: 'abcdef1234567', paths: ['a.md'], ignored: [] },
+      () => enI18n(),
+    )
+
+    expect(app.find('[data-testid="thread-write-marker-commit"]')).toEqual([])
+    expect(app.text()).toContain('Published 1 path as abcdef1')
   })
 })

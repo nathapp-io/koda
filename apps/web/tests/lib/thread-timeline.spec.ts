@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals'
 import {
   buildThreadTimeline,
+  commitHref,
   safePrHref,
   workflowOutcomeKey,
   writeMarkerView,
@@ -420,5 +421,110 @@ describe('workflowOutcomeKey and safePrHref', () => {
     expect(safePrHref(null)).toBeNull()
     expect(safePrHref('javascript:alert(1)')).toBeNull()
     expect(safePrHref('/relative/pull/1')).toBeNull()
+  })
+})
+
+/**
+ * US-006: the web knows a repository's address only through its pull request, so the commit link is built from that
+ * address. Anything else — http, a script scheme, a URL without a pull request number, a sha that is not hex of 7 to
+ * 64 digits — gives no link at all rather than a broken or unsafe one.
+ */
+describe('US-006 commitHref', () => {
+  const sha = 'abcdef1234567'
+
+  test('AC-7: commitHref of a GitHub pull request answers the commit address of the same repository', () => {
+    expect(commitHref('https://github.com/acme/app/pull/42', sha)).toBe('https://github.com/acme/app/commit/abcdef1234567')
+  })
+
+  test('AC-8: commitHref of a GitLab merge request answers the commit address under the project path', () => {
+    expect(commitHref('https://gitlab.lan/team/sub/app/-/merge_requests/7', sha))
+      .toBe('https://gitlab.lan/team/sub/app/-/commit/abcdef1234567')
+  })
+
+  test('AC-9: commitHref answers null for a null address, an http address, a script scheme and an address with no pull request', () => {
+    expect(commitHref(null, sha)).toBeNull()
+    expect(commitHref('http://github.com/acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref('javascript:alert(1)', sha)).toBeNull()
+    expect(commitHref('https://github.com/acme/app', sha)).toBeNull()
+  })
+
+  test('AC-10: commitHref answers null for a sha that is not hexadecimal', () => {
+    expect(commitHref('https://github.com/acme/app/pull/42', '../x')).toBeNull()
+  })
+
+  test('a sha shorter than 7 or longer than 64 hexadecimal digits gives no link, a 7 and a 64 digit one does', () => {
+    expect(commitHref('https://github.com/acme/app/pull/42', 'abcdef')).toBeNull()
+    expect(commitHref('https://github.com/acme/app/pull/42', 'a'.repeat(65))).toBeNull()
+    expect(commitHref('https://github.com/acme/app/pull/42', 'abcdef1')).toBe('https://github.com/acme/app/commit/abcdef1')
+    expect(commitHref('https://github.com/acme/app/pull/42', 'A'.repeat(64))).toBe(`https://github.com/acme/app/commit/${'A'.repeat(64)}`)
+  })
+})
+
+describe('US-006 the published marker with one path and the entry commit link', () => {
+  test('AC-6: writeMarkerView of a published result with one path answers the publishedOne key', () => {
+    const view = writeMarkerView({ kind: 'published', jobId: 'w1', at: at('10:02'), sha: 'abcdef1234567', paths: ['a.md'], ignored: [] })
+
+    expect(view.key).toBe('fleet.threads.handoff.marker.publishedOne')
+    expect(view.params).toEqual({ sha: 'abcdef1' })
+    expect(view.paths).toEqual(['a.md'])
+  })
+
+  test('every other path count keeps the published key with its count', () => {
+    const none = writeMarkerView({ kind: 'published', jobId: 'w1', at: at('10:02'), sha: 'abcdef1234567', paths: [], ignored: [] })
+    const three = writeMarkerView({ kind: 'published', jobId: 'w1', at: at('10:02'), sha: 'abcdef1234567', paths: ['a.md', 'b.md', 'c.md'], ignored: [] })
+
+    expect(none.key).toBe('fleet.threads.handoff.marker.published')
+    expect(none.params).toEqual({ sha: 'abcdef1', count: 0 })
+    expect(three.key).toBe('fleet.threads.handoff.marker.published')
+    expect(three.params).toEqual({ sha: 'abcdef1', count: 3 })
+  })
+
+  test('AC-13: buildThreadTimeline answers a null commitHref for a discarded result of a worktree with a prUrl', () => {
+    const entries = buildThreadTimeline(
+      [],
+      thread({
+        worktrees: [worktree({
+          prUrl: 'https://github.com/acme/app/pull/42',
+          lastWrite: { kind: 'discarded', jobId: 'w1', at: at('10:02'), sha: 'abcdef1234567' },
+        })],
+      }),
+      NO_JOBS,
+    )
+
+    const write = entries.find(entry => entry.kind === 'write')
+    expect(write).toBeDefined()
+    expect(write?.kind === 'write' ? write.commitHref : 'missing').toBeNull()
+  })
+
+  test('a published result carries the commit link made from its own worktree prUrl', () => {
+    const entries = buildThreadTimeline(
+      [],
+      thread({
+        worktrees: [worktree({
+          prUrl: 'https://github.com/acme/app/pull/42',
+          lastWrite: { kind: 'published', jobId: 'w1', at: at('10:02'), sha: 'abcdef1234567', paths: ['a.md'], ignored: [] },
+        })],
+      }),
+      NO_JOBS,
+    )
+
+    const write = entries.find(entry => entry.kind === 'write')
+    expect(write?.kind === 'write' ? write.commitHref : 'missing').toBe('https://github.com/acme/app/commit/abcdef1234567')
+  })
+
+  test('a published result of a worktree without a prUrl carries no commit link', () => {
+    const entries = buildThreadTimeline(
+      [],
+      thread({
+        worktrees: [worktree({
+          prUrl: null,
+          lastWrite: { kind: 'published', jobId: 'w1', at: at('10:02'), sha: 'abcdef1234567', paths: ['a.md'], ignored: [] },
+        })],
+      }),
+      NO_JOBS,
+    )
+
+    const write = entries.find(entry => entry.kind === 'write')
+    expect(write?.kind === 'write' ? write.commitHref : 'missing').toBeNull()
   })
 })

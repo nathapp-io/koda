@@ -966,3 +966,51 @@ describe('US-003 the transcript fills the page and scrolls alone', () => {
     app.unmount()
   })
 })
+
+/**
+ * US-006: the write marker links the commit of the publish it names. The web knows a repository's address only
+ * through its pull request, so the link is made from that worktree's own `prUrl`: a thread whose two worktrees both
+ * published shows one link, the second worktree's.
+ */
+describe('US-006 the write marker links the commit of its publish', () => {
+  const worktreeRow = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    id: 'tw1', threadId: 'th1', repoId: 'r1', repo: 'acme/app', feature: 'add-auth', baseRef: 'main',
+    specPath: '.nax/features/add-auth/spec.md', writtenPaths: [], publishedSha: null, mocksAhead: false,
+    mockSkipReason: null, uiMockGap: null, latestSpecUiImpact: null, specPublished: false, stale: false,
+    prUrl: null, prNumber: null, prError: null, prReviewJobId: null, prReviewError: null,
+    handoff: { plan: null, run: null },
+    ...over,
+  })
+  const published = (jobId: string, atIso: string): Record<string, unknown> =>
+    ({ kind: 'published', jobId, at: atIso, sha: 'abcdef1234567', paths: ['a.md'], ignored: [] })
+  /** Two worktrees that each published; only the second has a pull request. */
+  const twoWorktrees = (): ThreadDetailDto => threadDetail({
+    worktrees: [
+      worktreeRow({ id: 'tw1', repoId: 'r1', lastWrite: published('w1', '2026-10-14T10:02:00.000Z') }),
+      worktreeRow({
+        id: 'tw2', repoId: 'r2', repo: 'acme/lib', prUrl: 'https://github.com/acme/lib/pull/9',
+        lastWrite: published('w2', '2026-10-14T10:03:00.000Z'),
+      }),
+    ],
+  })
+
+  test('AC-11: the timeline renders one thread-write-marker-commit, with the address made from that worktree prUrl', () => {
+    const app = mountTimeline(twoWorktrees(), [])
+
+    expect(app.find('[data-testid="thread-write-marker"]')).toHaveLength(2)
+    const links = app.find('[data-testid="thread-write-marker-commit"]')
+    expect(links).toHaveLength(1)
+    expect(links[0].props.href).toBe('https://github.com/acme/lib/commit/abcdef1234567')
+    app.unmount()
+  })
+
+  test('AC-12: thread-write-marker-commit has target _blank and rel noopener noreferrer', () => {
+    const app = mountTimeline(twoWorktrees(), [])
+
+    const link = app.one('[data-testid="thread-write-marker-commit"]')
+    expect(link?.props.target).toBe('_blank')
+    expect(link?.props.rel).toBe('noopener noreferrer')
+    expect(app.textOf(link as FakeNode)).toBe('fleet.threads.handoff.markerCommit')
+    app.unmount()
+  })
+})
