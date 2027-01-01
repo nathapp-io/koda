@@ -572,6 +572,7 @@ describe('OperatorActions', () => {
     expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'cleaned', NOW);
     expect(h.runners.clearLeftoverStop).not.toHaveBeenCalled();
     expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ summary: 'leftover stop: cleaned' }));
+    expect(h.outbox.record).not.toHaveBeenCalled();
   });
 
   it('US-014: leaves an old report pending before timeout and clears an expired still-reported stop', async () => {

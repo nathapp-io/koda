@@ -9,6 +9,8 @@ import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { OutboxService } from '@nathapp/nestjs-outbox';
+import { FanOutPublisher } from '../../../../src/outbox/fan-out-publisher';
+import { outboxRecord } from '../../../helpers/outbox-record';
 import { Prisma, type PrismaClient } from '../../../../src/generated/prisma/client';
 import type { IFleetConfig } from '../../../../src/config/fleet.config';
 import { FLEET_CFG } from '../../../../src/config/fleet.config';
@@ -54,6 +56,7 @@ describeIntegration('operator stop of leftovers (PG, operator-leftovers US-013)'
   let jobRepo: IFleetJobRepository;
   let runners: RunnersService;
   let outbox: OutboxService;
+  let publisher: FanOutPublisher;
   let ciReruns: CiRerunService;
   let actionRepo: IOperatorActionRepository;
   let audit: AuditRecorder;
@@ -157,6 +160,15 @@ describeIntegration('operator stop of leftovers (PG, operator-leftovers US-013)'
     request(server).post('/api/fleet/runner/sync')
       .set({ Authorization: `Bearer ${apiKey}` }).send(syncBody()).expect(200);
 
+  const deliverOperatorEvents = async (): Promise<void> => {
+    const rows = await db.outboxEvent.findMany({ where: { type: 'fleet_operator_action' } });
+    for (const row of rows) {
+      await publisher.publish(outboxRecord(row.type, JSON.parse(row.payload), {
+        id: row.id, metadata: { projectId: row.projectId, eventId: row.eventId },
+      }));
+    }
+  };
+
   const savedSyncWait = process.env.FLEET_SYNC_WAIT_MS;
 
   beforeAll(async () => {
@@ -173,6 +185,7 @@ describeIntegration('operator stop of leftovers (PG, operator-leftovers US-013)'
     jobRepo = app.get<IFleetJobRepository>(FLEET_JOB_REPOSITORY, { strict: false });
     runners = app.get(RunnersService, { strict: false });
     outbox = app.get(OutboxService, { strict: false });
+    publisher = app.get(FanOutPublisher);
     ciReruns = app.get(CiRerunService, { strict: false });
     actionRepo = app.get<IOperatorActionRepository>(OPERATOR_ACTION_REPOSITORY, { strict: false });
     audit = app.get(AuditRecorder, { strict: false });
@@ -189,6 +202,9 @@ describeIntegration('operator stop of leftovers (PG, operator-leftovers US-013)'
     else process.env.FLEET_SYNC_WAIT_MS = savedSyncWait;
   });
   beforeEach(async () => {
+    await db.notification.deleteMany();
+    await db.outboxEvent.deleteMany();
+    await db.project.updateMany({ where: { deletedAt: { not: null } }, data: { deletedAt: null } });
     await db.operatorAction.deleteMany();
     await db.operatorActionSwitch.deleteMany();
     await db.operatorFinding.deleteMany();
@@ -255,6 +271,51 @@ describeIntegration('operator stop of leftovers (PG, operator-leftovers US-013)'
     expect(await requestOf(runner.id)).toEqual({ leftoverStopJobIds: [], leftoverStopRequestedAt: null });
     const entries = await db.auditEntry.findMany({ where: { key: AUDIT_KEY, resourceId: job.id } });
     expect(entries.map((entry) => entry.summary)).toEqual(['leftover stop requested', 'leftover stop: cleaned']);
+    expect(await db.outboxEvent.count({ where: { type: 'fleet_operator_action' } })).toBe(0);
+    expect(await db.notification.count({ where: { kind: 'operator_leftovers_not_cleaned' } })).toBe(0);
+  });
+
+  it('US-015 AC-1: persists and fans out a not_cleaned event to admins with the runner and job details', async () => {
+    const now = runAt();
+    const runner = await insertLeftoverRunner(now);
+    const job = await finishedJob(now, 11, { runnerId: runner.id });
+    await db.runner.update({ where: { id: runner.id }, data: { leftovers: report(job.id) as unknown as Prisma.InputJsonValue } });
+    await ticker.run(now);
+
+    const settledAt = new Date(now.getTime() + 5 * 60_000 + 1);
+    await buildActions(audit).run(checkOf([]), new Set<AttentionKind>(), settledAt);
+    expect((await stopActions())[0]).toMatchObject({ outcome: 'not_cleaned', finishedAt: settledAt });
+    const event = await db.outboxEvent.findFirstOrThrow({ where: { type: 'fleet_operator_action' } });
+    expect(JSON.parse(event.payload)).toMatchObject({
+      kind: 'stop_leftovers', outcome: 'not_cleaned', projectId: base.projectId, repo: repoFullName,
+      requestedById: null, runner: runner.name, subjectId: job.id, subjectName: job.feature,
+    });
+
+    await deliverOperatorEvents();
+    const notes = await db.notification.findMany({ where: { kind: 'operator_leftovers_not_cleaned' } });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({
+      userId: base.adminId, category: 'FLEET_HEALTH', title: `Operator could not stop leftover processes on ${runner.name}`,
+      projectId: base.projectId, link: `/${base.projectSlug}/fleet/jobs/${job.id}`,
+      params: { runner: runner.name, feature: job.feature },
+    });
+  });
+
+  it('US-015 AC-6: drops a not_cleaned event when its project was deleted before fan-out', async () => {
+    const now = runAt();
+    const runner = await insertLeftoverRunner(now);
+    const job = await finishedJob(now, 11, { runnerId: runner.id });
+    await db.runner.update({ where: { id: runner.id }, data: { leftovers: report(job.id) as unknown as Prisma.InputJsonValue } });
+    await ticker.run(now);
+    await buildActions(audit).run(checkOf([]), new Set<AttentionKind>(), new Date(now.getTime() + 5 * 60_000 + 1));
+
+    await db.project.update({ where: { id: base.projectId }, data: { deletedAt: new Date() } });
+    try {
+      await deliverOperatorEvents();
+      expect(await db.notification.count({ where: { kind: 'operator_leftovers_not_cleaned' } })).toBe(0);
+    } finally {
+      await db.project.update({ where: { id: base.projectId }, data: { deletedAt: null } });
+    }
   });
 
   it('US-014: rolls back outcome and request cleanup when the settlement audit fails', async () => {

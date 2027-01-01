@@ -1,4 +1,3 @@
-import { Logger } from '@nestjs/common';
 import { FanOutPublisher } from '../../outbox/fan-out-publisher';
 import { noopLastErrors } from '../../../test/helpers/outbox-record';
 import { OperatorActionSubscriber } from './operator-action.subscriber';
@@ -29,16 +28,6 @@ describe('OperatorActionSubscriber leftover failures', () => {
       }),
       expect.objectContaining({ userId: 'admin-2', kind: 'operator_leftovers_not_cleaned' }),
     ]);
-  });
-
-  it('AC-2: sends nothing for a cleaned leftover stop', async () => {
-    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    await subscriber.handle({
-      actionId: 'action-1', kind: 'stop_leftovers', outcome: 'cleaned', subjectId: 'job-1', subjectName: 'feature-x',
-      projectId: 'project-1', repo: 'acme/app', requestedById: null, requestedByType: null, runner: 'runner-blue',
-    });
-    expect(writer.deliver).not.toHaveBeenCalled();
-    warn.mockRestore();
   });
 
   it('AC-6: sends nothing when the project has been deleted', async () => {
