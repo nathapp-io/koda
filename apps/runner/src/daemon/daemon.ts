@@ -24,6 +24,7 @@ import { TokenCache } from '../credentials/token-cache';
 import { ensureSocketDir } from '../credentials/socket-dir';
 import { HostExecutor, type HostExecutorDeps } from '../executor/host-executor';
 import { assertMinGitVersion, createGit, type Git } from '../executor/git';
+import { inheritedJobIds, withoutJobMarkers } from '../executor/job-marker';
 import type { JobExecutor } from '../executor/job-executor';
 import { sweepOrphanProfiles, readProfileMaskedNames } from '../executor/job-profile';
 import { runnerPrivatePaths } from '../executor/private-paths';
@@ -138,6 +139,11 @@ export interface DaemonHandle {
   readonly journal: Journal;
   readonly supervisor: Supervisor;
   readonly stopped: Promise<StopReason | 'stopped'>;
+  /**
+   * operator-leftovers US-002: the jobs whose marker this daemon was started with, in any variable of its own
+   * environment. A process with the marker of one of them is never reported and never signalled by this runner.
+   */
+  readonly inheritedJobIds: ReadonlySet<string>;
   stop(): Promise<void>;
   crash(): void;
   /** D102: probe again now (SIGHUP); a changed report is sent on the next sync. Never rejects. */
@@ -278,6 +284,18 @@ export async function startDaemon(options: DaemonOptions): Promise<DaemonHandle>
   const now = options.now ?? systemNow;
   const sleep = options.sleep ?? systemSleep;
   const git = options.git ?? createGit();
+  // operator-leftovers US-002: a runner can itself be started from inside a job, or from a service file written
+  // there, and then its own environment carries that job's marker — in PATH, or in another variable that holds a
+  // copy of it. Everything it starts would count as a leftover of that job, live jobs included. Before any process
+  // is started: the ids are remembered, so that a process with their marker is never reported and never signalled
+  // by this runner, and the markers come out of its own PATH, so no job it starts carries one of them.
+  const inheritedJobs = inheritedJobIds(process.env, options.config.workspaceRoot);
+  if (inheritedJobs.size > 0) {
+    const ownPath = process.env['PATH'];
+    // An unset PATH stays unset: an empty one would send a lookup to the current folder instead of the default list.
+    if (ownPath !== undefined) process.env['PATH'] = withoutJobMarkers(ownPath, options.config.workspaceRoot);
+    log.warn('runner started with the marker of a job in its environment; leftovers of that job are never reported or signalled', { jobIds: [...inheritedJobs] });
+  }
   await assertMinGitVersion(git);   // D69: refuse to start before anything is created
   // SEC-1: the home dir holds the journal (which carries clone URLs and runner metadata) — match identity.json's
   // 0o700 so a local user on a multi-tenant host cannot list the directory.
@@ -289,7 +307,7 @@ export async function startDaemon(options: DaemonOptions): Promise<DaemonHandle>
   const ownership = await acquireHomeOwnership(home.dir, log);
   const opened: StartupResource[] = [];
   try {
-    return await startOwnedDaemon(options, ownership, { tuning, log, now, sleep, git }, opened);
+    return await startOwnedDaemon(options, ownership, { tuning, log, now, sleep, git, inheritedJobs }, opened);
   } catch (error) {
     // US-001: partial startup cleanup happens here, before the home is handed back: a start that failed after the
     // journal opened must not leave that connection (or a relay, a socket, an upload or the sync loop) open on a home
@@ -304,7 +322,7 @@ export async function startDaemon(options: DaemonOptions): Promise<DaemonHandle>
 async function startOwnedDaemon(
   options: DaemonOptions,
   ownership: HomeOwnership,
-  runner: { readonly tuning: Tuning; readonly log: Logger; readonly now: Now; readonly sleep: Sleep; readonly git: Git },
+  runner: { readonly tuning: Tuning; readonly log: Logger; readonly now: Now; readonly sleep: Sleep; readonly git: Git; readonly inheritedJobs: ReadonlySet<string> },
   /** What this attempt opens, in the order it opens it: the entry point's cleanup retires them if it fails. */
   opened: StartupResource[],
 ): Promise<DaemonHandle> {
@@ -778,5 +796,5 @@ async function startOwnedDaemon(
     if (pending.length === 0) ownership.release();
     else stopping = Promise.all(pending).then(() => ownership.release());
   };
-  return { bootId, journal, supervisor, stopped: running, stop, crash, reprobe };
+  return { bootId, journal, supervisor, stopped: running, stop, crash, reprobe, inheritedJobIds: runner.inheritedJobs };
 }

@@ -42,6 +42,7 @@ import { prepareCheckout } from './checkout';
 import { reasonFromError, type Git } from './git';
 import { handoffRunIds, restoreHandoffRecord } from './handoff-restore';
 import type { ConfigJobContext, ConfigJobRun, JobExecutor, JobWatcher, FinishPlanOptions, PlanPushOutcome, PrepareOptions, PrepareOutcome, PushProgressOptions, SpawnHandle, SpawnOptions, WatchOptions } from './job-executor';
+import { withJobMarker } from './job-marker';
 import { deleteJobProfile, jobProfileName, projectNameFor, readProfileAllowWrite, readProfileDenyRead, writeJobProfile, removeMasksFromJobProfile } from './job-profile';
 import { composeNaxEnv } from './nax-env';
 import { buildFixArgv, buildNaxArgv, isProcessAlive, signalGroup, spawnNax, type SpawnNaxOptions } from './nax-process';
@@ -331,9 +332,9 @@ export class HostExecutor implements JobExecutor {
     });
     const acquired = await this.deps.credentials.acquire(job, { wait: false });
     const binDir = acquired.ok ? acquired.credentials.binDir : null;
-    const inherited = process.env['PATH'] ?? '';
-    // D88: the shims come first on nax's PATH; no token variable is ever set here.
-    const path = binDir ? `${binDir}${delimiter}${inherited}` : inherited;
+    // D88: the shims come first on nax's PATH; no token variable is ever set here. US-002: the marker of the job
+    // follows as the last entry, so every process this start leaves behind can be traced back to the job.
+    const path = this.naxPath(binDir, job.jobId);
     // US-009: the provider-key socket this job epoch serves, never a key: nax's exec helper reads the key over it.
     const socket = await serveProviderSocket(this.deps.credentials, job, this.deps.log);
     // US-006: a REVIEW overlays the stripped environment AFTER stripping, so a copy the daemon inherited cannot leak in.
@@ -384,7 +385,7 @@ export class HostExecutor implements JobExecutor {
     await this.assertRepoProfiles(repoDir);
     await writeJobProfile(this.deps.config.naxHome, job.jobId, outDir, projectNameFor(assign.repo.owner, assign.repo.name), { denyRead, allowWrite, botCostLimitUsd: remainder, context: ruleContext, sandbox: true });
     const masks = await this.decideMasks(job, repoDir, masked, spawnOptions);   // of the profile just written
-    const inherited = process.env['PATH'] ?? '';
+    const path = this.naxPath(binDir, job.jobId);
     const socket = await serveProviderSocket(this.deps.credentials, job, this.deps.log);   // US-009: the same socket as the review step
     try {
       if (masks !== null) await writeMasks(this.deps.config.naxHome, job.jobId, masks, socket);
@@ -394,7 +395,7 @@ export class HostExecutor implements JobExecutor {
       if (unapplied !== null) throw new Error(unapplied);
       const env = composeNaxEnv(variables, {
         NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome,
-        PATH: binDir ? `${binDir}${delimiter}${inherited}` : inherited,
+        PATH: path,
         ...socket,
         NAX_FORGE_TOKEN_FILE: await this.writeForgeToken(job, token), NAX_FORGE_LOGIN: login,
       });
@@ -478,6 +479,17 @@ export class HostExecutor implements JobExecutor {
   }
 
   /**
+   * operator-leftovers US-002: the PATH of every nax start. D88's shims come first and the daemon's own entries follow;
+   * the marker of the job goes last. Nothing exists at that path, so it changes no command lookup, and every process
+   * the start leaves behind inherits it: the watch can tell whose process it is by the marker of the job.
+   */
+  private naxPath(binDir: string | null, jobId: string): string {
+    const inherited = process.env['PATH'] ?? '';
+    const withShims = binDir === null ? inherited : `${binDir}${delimiter}${inherited}`;
+    return withJobMarker(withShims, this.deps.config.workspaceRoot, jobId);
+  }
+
+  /**
    * US-006: a token file must not outlive a start that failed or a job that ended, but its removal must never hide the
    * error that mattered (the spawn failure) or fail a cleanup whose other steps already ran: it warns instead.
    */
@@ -550,8 +562,7 @@ export class HostExecutor implements JobExecutor {
     await this.closeProviderKeys(job);
     const acquired = await this.deps.credentials.acquire(job, { wait: false });
     const binDir = acquired.ok ? acquired.credentials.binDir : null;
-    const inherited = process.env['PATH'] ?? '';
-    const env = composeNaxEnv({}, { NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome, PATH: binDir ? `${binDir}${delimiter}${inherited}` : inherited });
+    const env = composeNaxEnv({}, { NAX_GLOBAL_CONFIG_DIR: this.deps.config.naxHome, PATH: this.naxPath(binDir, job.jobId) });
     await this.keepRemoteSettings(job);   // for a daemon started while the agent ran
     return startGateStep({
       git: this.deps.git, repoDir, jobDir, mirrorDir: this.mirrorDirOf(job), assign: job.assign, naxCommand: this.deps.config.naxCommand, env,
