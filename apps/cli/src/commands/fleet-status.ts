@@ -110,6 +110,17 @@ export function describeAttention(a: AttentionItemDto, now: Date = new Date()): 
     case 'job_unplaceable': return unplaceableText(a);
     case 'ci_sync_failed': return ciSyncText(a);
     case 'ci_timed_out': return ciTimeoutText(a);
+    case 'work_unreleased': {
+      const release = a.release;
+      if (!release) return 'Unreleased work is waiting for a release';
+      return `${release.commits} ${release.commits === 1 ? 'commit' : 'commits'} not included in release ${release.tag}`;
+    }
+    case 'release_undeployed': {
+      const environment = a.environment;
+      if (environment?.state === 'unread') return 'Could not read the environment version';
+      if (!environment) return 'Could not read the environment version';
+      return `Environment is running ${environment.version ?? '?'}; latest release is ${environment.tag ?? '?'}`;
+    }
     default: return (a.conditions ?? []).map(conditionText).join('; ');
   }
 }

@@ -160,6 +160,26 @@ describe('describeAttention', () => {
     }))).toBe('connected, but 2 job(s) ignore their cancel');
   });
 
+  it('words unreleased work with its commit count and release tag', () => {
+    expect(describeAttention(item({
+      kind: 'work_unreleased', subjectType: 'repo', release: { tag: 'v1.2.3', commits: 7, url: 'https://example.test/compare' },
+    }))).toBe('7 commits not included in release v1.2.3');
+  });
+
+  it('words a behind environment with its version and latest release tag', () => {
+    expect(describeAttention(item({
+      kind: 'release_undeployed', subjectType: 'environment',
+      environment: { state: 'behind', version: 'v1.2.3', tag: 'v1.3.0' },
+    }))).toBe('Environment is running v1.2.3; latest release is v1.3.0');
+  });
+
+  it('says when an unread environment version could not be read', () => {
+    expect(describeAttention(item({
+      kind: 'release_undeployed', subjectType: 'environment',
+      environment: { state: 'unread', version: null, tag: 'v1.3.0' },
+    }))).toBe('Could not read the environment version');
+  });
+
   it('words a late heartbeat and its last ping age', () => {
     const now = new Date('2027-03-02T12:00:00.000Z');
     const heartbeat = item({ kind: 'heartbeat_late', subjectType: 'heartbeat', heartbeat: 'late', lastPingAt: '2027-03-01T05:00:00.000Z' } as Partial<AttentionItemDto>);
