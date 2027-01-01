@@ -36,6 +36,9 @@ describeIntegration('runner leftover stop requests (PG, operator-leftovers US-01
   };
   const requestStop = (runnerId: string, jobId: string) => withTestActor({ type: 'SYSTEM', id: 'operator' }, () => tx.run(() => service.requestLeftoverStop(runnerId, jobId, now)));
   const ids = async (runnerId: string) => (await db.runner.findUniqueOrThrow({ where: { id: runnerId }, select: { leftoverStopJobIds: true } })).leftoverStopJobIds;
+  const stopRequestState = async (runnerId: string) => db.runner.findUniqueOrThrow({
+    where: { id: runnerId }, select: { leftoverStopJobIds: true, leftoverStopRequestedAt: true },
+  });
 
   beforeAll(async () => {
     await resetDb();
@@ -75,7 +78,7 @@ describeIntegration('runner leftover stop requests (PG, operator-leftovers US-01
   ])('AC-%s: returns null and does not write', async (_name, over) => {
     const runner = await makeRunner(over);
     await expect(requestStop(runner.id, 'job-a')).resolves.toBeNull();
-    expect(await ids(runner.id)).toEqual([]);
+    expect(await stopRequestState(runner.id)).toEqual({ leftoverStopJobIds: [], leftoverStopRequestedAt: null });
   });
   it('AC-9: state distinguishes reported job presence and includes report time', async () => {
     const runner = await makeRunner({ leftoverStopJobIds: ['job-a'] });
