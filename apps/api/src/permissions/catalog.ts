@@ -189,6 +189,16 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // operator-ci-rerun US-002: the repo's automatic CI rerun switch. Its own key — critical, so an
   // agent's request always waits for a person — because it lets koda rerun CI on its own.
   'fleet.repo.ci.rerun': 'global',
+  // operator-release-watch US-003: the repo's release-watch switch and how many days it waits. Its
+  // own key; the `fleet.repo.` prefix makes it high risk, so an agent's request waits for an approval
+  // by default.
+  'fleet.repo.release.watch': 'global',
+  // operator-release-watch US-004: managing the environments of the release watch, for global admins
+  // only. The inventory predates them, so all four are declared here with their scope.
+  'fleet.environment.read': 'global',
+  'fleet.environment.create': 'global',
+  'fleet.environment.update': 'global',
+  'fleet.environment.delete': 'global',
   // #370: the per-repo rule override. Its own key, so a grant for the other repo toggles never
   // reaches the rules a repo's jobs run with.
   'fleet.repo.rules.configure': 'global',
@@ -297,6 +307,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.operator.retention': 'any',
   // operator-ci-rerun US-004: the CI watch over the watched repositories, every `ciPollSec`; actor id `ci`.
   'system.ci.watch': 'any',
+  // Release observations, as the system component `release`.
+  'system.release.watch': 'any',
   // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,
   // `update` the gated write an approval policy may hold back.
   'instance.security.read': 'global',

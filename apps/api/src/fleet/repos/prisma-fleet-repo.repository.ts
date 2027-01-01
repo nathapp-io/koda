@@ -21,6 +21,7 @@ import type {
   RuleOverrideActor,
   RuleOverrideSummary,
 } from './domain/fleet-repo.domain';
+import type { ReleaseWatchPatch } from './domain/release-watch';
 
 /**
  * The rule-override columns a repo row carries in its summary: the hash, the file count and the
@@ -193,6 +194,11 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
       ciRerun: row.ciRerun === true,
       ciRerunEnabledAt: row.ciRerunEnabledAt ?? null,
       ciCheckedAt: row.ciCheckedAt ?? null,
+      // Operator release watch (US-003): the switch, how many days it waits and the moment it was
+      // switched on. A row written before the columns reads as off, 7 days and nothing.
+      releaseWatch: row.releaseWatch === true,
+      releaseWatchDays: row.releaseWatchDays,
+      releaseWatchEnabledAt: row.releaseWatchEnabledAt ?? null,
       commentCommandsEnabledById: row.commentCommandsEnabledById ?? null,
       commentCommandsEnabledByType: row.commentCommandsEnabledByType === 'USER' || row.commentCommandsEnabledByType === 'AGENT' ? row.commentCommandsEnabledByType : null,
       commentCommandsEnabledAt: row.commentCommandsEnabledAt ?? null,
@@ -203,7 +209,7 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
         : null };
   }
 
-  async create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'missionMerge' | 'ciRerun' | 'ciRerunEnabledAt' | 'ciCheckedAt' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord> {
+  async create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'missionMerge' | 'ciRerun' | 'ciRerunEnabledAt' | 'ciCheckedAt' | 'releaseWatch' | 'releaseWatchDays' | 'releaseWatchEnabledAt' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord> {
     try {
       return this.toDomain(await this.db.fleetRepo.create({ data }));
     } catch (error) {
@@ -242,6 +248,32 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
     return this.toDomain(await this.db.fleetRepo.update({
       where: { id },
       data: { ciRerun: patch.ciRerun, ciRerunEnabledAt: patch.ciRerunEnabledAt, ciCheckedAt: null },
+      include: REPO_WRITE_INCLUDE,
+    }));
+  }
+
+  /**
+   * Operator release watch (US-003): the switch, its number of days and the moment it was turned on,
+   * behind `PATCH /fleet/repos/:id/release-watch`. `forgetRelease` is the switch-on's sweep: the
+   * repository's stored release goes, and the version, read time and behind-since of its environments
+   * are cleared, so nothing the watch saw before the switch is reported after it. It runs in the same
+   * transaction as the row write (the caller holds it), so a switch that fails leaves nothing swept.
+   */
+  async updateReleaseWatch(id: string, patch: ReleaseWatchPatch): Promise<FleetRepoRecord> {
+    if (patch.forgetRelease) {
+      await this.db.fleetRepoRelease.deleteMany({ where: { repoId: id } });
+      await this.db.fleetEnvironment.updateMany({
+        where: { repoId: id },
+        data: { version: null, readAt: null, behindSince: null },
+      });
+    }
+    return this.toDomain(await this.db.fleetRepo.update({
+      where: { id },
+      data: {
+        releaseWatch: patch.releaseWatch,
+        releaseWatchDays: patch.releaseWatchDays,
+        releaseWatchEnabledAt: patch.releaseWatchEnabledAt,
+      },
       include: REPO_WRITE_INCLUDE,
     }));
   }

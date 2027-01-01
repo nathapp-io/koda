@@ -165,6 +165,13 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.repo.mission.merge': 'global',
   // operator-ci-rerun US-002: the repo's automatic CI rerun switch.
   'fleet.repo.ci.rerun': 'global',
+  // operator-release-watch US-003: the repo's release-watch switch and the days it waits.
+  'fleet.repo.release.watch': 'global',
+  // operator-release-watch US-004: managing the environments of the release watch.
+  'fleet.environment.read': 'global',
+  'fleet.environment.create': 'global',
+  'fleet.environment.update': 'global',
+  'fleet.environment.delete': 'global',
   'fleet.repo.rules.configure': 'global',
   'runner.image.read': 'any',
   // mock-publish: the runner reads an approved mock.
@@ -247,6 +254,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.operator.check.update': 'global',
   // operator-ci-rerun US-004: the CI watch over the watched repositories.
   'system.ci.watch': 'any',
+  // Release watch bookkeeping is an any-scope system write, never a role grant.
+  'system.release.watch': 'any',
   // operator-actions US-011: switching one action on or off.
   'fleet.operator.action.update': 'global',
   // operator-findings US-008: nightly removal of closed findings.
@@ -994,6 +1003,25 @@ describe('fleet.repo.ci.rerun', () => {
 });
 
 /**
+ * Operator release watch (US-003): the repo-level `releaseWatch` switch is a global repo write. Its
+ * risk is the one the `fleet.repo.` prefix gives it — high — so an agent's request waits for an
+ * approval by default and no human floor applies.
+ */
+describe('fleet.repo.release.watch', () => {
+  it('is a global role key at the risk its fleet.repo. prefix derives', () => {
+    expect(findCatalogEntry('fleet.repo.release.watch')).toMatchObject({
+      key: 'fleet.repo.release.watch', access: 'role', scope: 'global', risk: 'high',
+    });
+  });
+
+  it('is approvable with an agent default, so an agent\'s request waits for an approval', () => {
+    expect(findCatalogEntry('fleet.repo.release.watch')?.approval).toEqual({
+      approvable: true, floor: 'none', default: 'agent',
+    });
+  });
+});
+
+/**
  * US-007 (#370): the per-repo rule override is a global, approvable repo write. It changes the
  * rules a repo's jobs run with, so an agent's write has to be able to wait for a human.
  */
@@ -1318,6 +1346,42 @@ describe('heartbeat keys', () => {
 
   it('US-003: the delete is a high-risk write an agent asks for by default', () => {
     expect(findCatalogEntry('fleet.heartbeat.delete')).toMatchObject({
+      risk: 'high', approval: { approvable: true, floor: 'none', default: 'agent' },
+    });
+  });
+});
+
+/**
+ * operator-release-watch US-004: the four keys that manage the environments of the release watch.
+ * All are global role keys, like the heartbeat keys; the read is not approvable, the create and the
+ * update ask nobody unless a policy says so, and the delete is a high-risk write an agent asks for
+ * by default.
+ */
+describe('environment keys', () => {
+  it('US-004: the four management keys are global role keys', () => {
+    for (const key of [
+      'fleet.environment.read',
+      'fleet.environment.create',
+      'fleet.environment.update',
+      'fleet.environment.delete',
+    ]) {
+      expect(findCatalogEntry(key), key).toMatchObject({ key, access: 'role', scope: 'global' });
+    }
+  });
+
+  it('US-004: the read is low risk and the create and the update are medium approvable writes', () => {
+    expect(findCatalogEntry('fleet.environment.read')).toMatchObject({
+      risk: 'low', approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+    for (const key of ['fleet.environment.create', 'fleet.environment.update']) {
+      expect(findCatalogEntry(key), key).toMatchObject({
+        risk: 'medium', approval: { approvable: true, floor: 'none', default: 'none' },
+      });
+    }
+  });
+
+  it('US-004: the delete is a high-risk write an agent asks for by default', () => {
+    expect(findCatalogEntry('fleet.environment.delete')).toMatchObject({
       risk: 'high', approval: { approvable: true, floor: 'none', default: 'agent' },
     });
   });

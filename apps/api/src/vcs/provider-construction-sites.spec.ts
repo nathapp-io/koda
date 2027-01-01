@@ -14,6 +14,12 @@ import { sourceFiles } from '../common/test-helpers/source-files';
 
 const SRC_ROOT = join(__dirname, '..');
 const ALLOWED_FACTORY_CALLERS = new Set(['vcs/factory.ts', 'vcs/provider-for-connection.ts']);
+/**
+ * US-008: the release watch is GitHub only — a GitLab repository is refused the switch and has no
+ * environments — and its `work_unreleased` item links the comparison of the release with the branch
+ * on github.com. That is a web page for a person, never the API base of a VCS connection.
+ */
+const ALLOWED_GITHUB_WEB_URL_BUILDERS = new Set(['fleet/dashboard/attention-releases.ts']);
 
 const files = sourceFiles(SRC_ROOT).map((file) => ({
   path: relative(SRC_ROOT, file),
@@ -29,7 +35,9 @@ describe('VCS provider construction sites (BUG-14)', () => {
   });
 
   it('no source builds a github.com repository URL from a connection', () => {
-    const offenders = files.filter((f) => /github\.com\/\$\{/.test(f.source)).map((f) => f.path);
+    const offenders = files
+      .filter((f) => /github\.com\/\$\{/.test(f.source) && !ALLOWED_GITHUB_WEB_URL_BUILDERS.has(f.path))
+      .map((f) => f.path);
     expect(offenders).toEqual([]);
   });
 });

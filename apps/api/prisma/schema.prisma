@@ -1222,6 +1222,15 @@ model FleetRepo {
   /// Operator CI rerun: when a CI run of this repo was last looked at, so a run that ended badly is
   /// read once. Cleared whenever the switch changes, because the settings it was read under moved.
   ciCheckedAt DateTime?
+  /// Operator release watch (US-003): whether koda reports work that waits for a stable release and
+  /// environments that run an older one for this repo. Off by default; audited. Only a GitHub repo
+  /// with an App installation may be switched on.
+  releaseWatch Boolean @default(false)
+  /// Operator release watch (US-003): how many days work waits for a release before it is reported.
+  /// 1 to 90, 7 at first. It also holds for the environment check of this repository.
+  releaseWatchDays Int @default(7)
+  /// Operator release watch (US-003): when the switch was turned on; null while it is off.
+  releaseWatchEnabledAt DateTime?
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
@@ -1242,6 +1251,8 @@ model FleetRepo {
   ciTargets          SecretCiTarget[]
   ciCredential       FleetRepoCiCredential?
   ciRuns             FleetCiRun[]
+  release            FleetRepoRelease?
+  environments       FleetEnvironment[]
 
   @@unique([provider, host, owner, name])
   @@index([projectId])
@@ -1311,6 +1322,44 @@ model FleetRepoRuleOverride {
   updatedAt      DateTime @updatedAt
 
   repo FleetRepo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+}
+
+/// Operator release watch (US-003): what koda last saw of one repository's releases. One row per
+/// repository — the newest stable tag, when it was tagged, how many commits on the default branch
+/// wait for a release and how old the oldest of them is, and when the poller looked. A null `tag`
+/// means the repository has no stable release tag: it is watched and never reported as unreleased.
+model FleetRepoRelease {
+  repoId            String    @id
+  tag               String?
+  taggedAt          DateTime?
+  unreleasedCommits Int
+  oldestUnreleasedAt DateTime?
+  checkedAt         DateTime
+
+  repo FleetRepo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+}
+
+/// Operator release watch (US-003): a place where a repository's release runs. Koda reads its
+/// version from the address, at the field named by `versionField`, and remembers what it saw
+/// (`version`, `readAt`) and since when that version is behind the latest stable release
+/// (`behindSince`). `watchedFrom` is when the environment was added, so a just-added environment
+/// has no unread history behind it. The repository's own `releaseWatchDays` holds for it too.
+model FleetEnvironment {
+  id           String    @id @default(cuid())
+  repoId       String
+  name         String
+  url          String
+  versionField String    @default("version")
+  watchedFrom  DateTime
+  version      String?
+  readAt       DateTime?
+  behindSince  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  repo FleetRepo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@unique([repoId, name])
 }
 
 /// Fleet auto-review: one row per (repo, PR number, head SHA). The claim that stops two passes for the

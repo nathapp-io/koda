@@ -28,10 +28,12 @@ import { SecretsModule } from './secrets/secrets.module';
 import { MissionsModule } from './missions/missions.module';
 import { OperatorModule } from './operator/operator.module';
 import { CiRunsModule } from './ci-runs/ci-runs.module';
+import { ReleaseWatchModule } from './release-watch/release-watch.module';
 import { HeartbeatsModule } from './heartbeats/heartbeats.module';
+import { FleetEnvironmentsModule } from './environments/fleet-environments.module';
 
 /** Fleet S1 (spec docs/superpowers/specs/2026-09-29-fleet-s1-dispatch-design.md). */
 @Module({
-  imports: [FleetRulingsModule, FleetActivityModule, BudgetsModule, ApprovalsModule, SchedulesModule, FleetReposModule, FleetReviewsModule, FleetJobsModule, RepoConfigModule, FleetTicketsModule, FleetPrStateModule, RunnersModule, SyncModule, ArtifactsModule, LogsModule, IngestModule, AnalyticsModule, DashboardModule, ThreadsModule, MocksModule, ThreadIngestModule, AssistantModule, KnowledgeModule, ProviderCredentialsModule, FlowsModule, SecretsModule, MissionsModule, OperatorModule, CiRunsModule, HeartbeatsModule],
+  imports: [FleetRulingsModule, FleetActivityModule, BudgetsModule, ApprovalsModule, SchedulesModule, FleetReposModule, FleetReviewsModule, FleetJobsModule, RepoConfigModule, FleetTicketsModule, FleetPrStateModule, RunnersModule, SyncModule, ArtifactsModule, LogsModule, IngestModule, AnalyticsModule, DashboardModule, ThreadsModule, MocksModule, ThreadIngestModule, AssistantModule, KnowledgeModule, ProviderCredentialsModule, FlowsModule, SecretsModule, MissionsModule, OperatorModule, CiRunsModule, ReleaseWatchModule, HeartbeatsModule, FleetEnvironmentsModule],
 })
 export class FleetModule {}

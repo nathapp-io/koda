@@ -156,6 +156,7 @@ const envSchema = Joi.object({
   FLEET_MISSION_TICK_MS: Joi.number().integer().min(1_000).max(3_600_000).optional(),
   // operator-ci-rerun US-004: how often the CI watch reads the watched repositories (s).
   FLEET_CI_POLL_SEC: Joi.number().integer().min(60).max(3_600).optional(),
+  FLEET_RELEASE_POLL_SEC: Joi.number().integer().min(300).max(21_600).optional(),
   FLEET_FLOW_MERGE_POLL_MS: Joi.number().integer().min(1_000).max(3_600_000).optional(),
   FLEET_FLOW_PR_WAIT_MS: Joi.number().integer().min(60_000).max(86_400_000).optional(),
   // DispatchAgentDto and normalizeDispatch also forbid '..' within an otherwise valid agent name.

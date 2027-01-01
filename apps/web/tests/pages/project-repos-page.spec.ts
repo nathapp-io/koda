@@ -37,6 +37,12 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
       EmptyState: { props: ['message'], setup: (props: { message: string }, { slots }: { slots: Record<string, (() => unknown) | undefined> }) => () => Vue.h('empty-state', [props.message, slots.action?.()] as never) },
       FleetRepoReachabilityBadge: 'badge', FleetRepoAutoReview: 'review', FleetRepoFixChecks: 'checks',
       FleetRepoCommentCommands: 'commands', FleetRepoFixUnprotected: 'unprotected', FleetRepoMissionMerge: 'mission-merge',
+      FleetRepoReleaseWatch: {
+        props: ['repo', 'allowed'],
+        setup: (props: { repo: { id: string }; allowed: boolean }) => () => Vue.h('button', {
+          'data-testid': `release-watch-${props.repo.id}`, 'data-allowed': String(props.allowed), role: 'switch',
+        }, 'Report unreleased work'),
+      },
       FleetRepoCiRerun: {
         props: ['repo', 'allowed'],
         setup: (props: { repo: { id: string }; allowed: boolean }) => () => Vue.h('button', {
@@ -55,6 +61,22 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
 }
 
 describe('project repositories page', () => {
+  test('AC-9: user with release-watch key sees control for installed GitHub repository only', async () => {
+    const get = jest.fn().mockResolvedValue({ records: [
+      { ...repo('gh', 'app'), githubInstallationId: '7' },
+      { ...repo('gl', 'tools'), provider: 'gitlab', githubInstallationId: null },
+    ], hasNext: false })
+    const page = mountInteractive({ get, canRead: true, projectKeys: ['fleet.repo.release.watch'] })
+    await flush()
+    const automation = page.app.find('button').find((button) => page.app.textOf(button) === 'fleet.repos.project.automation')
+    ;(automation?.props.onClick as () => void)()
+    await flush()
+    expect(page.app.find('[data-testid="release-watch-gh"]')).toHaveLength(1)
+    expect(page.app.one('[data-testid="release-watch-gh"]')?.props['data-allowed']).toBe('true')
+    expect(page.app.find('[data-testid="release-watch-gl"]')).toHaveLength(0)
+    page.app.unmount()
+  })
+
   test('AC-7: viewer with only the project CI rerun key sees the GitHub switch', async () => {
     const get = jest.fn().mockResolvedValue({ records: [
       { ...repo('gh', 'app'), githubInstallationId: '7' },

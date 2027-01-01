@@ -12014,6 +12014,82 @@
         ]
       }
     },
+    "/api/fleet/repos/{id}/release-watch": {
+      "patch": {
+        "operationId": "FleetReposController_configureReleaseWatch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReleaseWatchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetRepoDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid: { enabled } is required and must be a boolean, days is a whole number from 1 to 90"
+          },
+          "403": {
+            "description": "fleet.repo.release.watch is missing globally"
+          },
+          "404": {
+            "description": "No such repo"
+          },
+          "422": {
+            "description": "Release watching cannot be allowed for this repo: { reason }"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Watch the releases of a registered repo (fleet.repo.release.watch, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/repos/{id}/gitlab-credentials": {
       "patch": {
         "operationId": "FleetReposController_rotateGitlabCredentials",
@@ -24003,6 +24079,231 @@
         ]
       }
     },
+    "/api/fleet/environments": {
+      "get": {
+        "operationId": "FleetEnvironmentsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetEnvironmentListDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.environment.read is missing globally"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the environments with their repository and last version (fleet.environment.read, global)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "post": {
+        "operationId": "FleetEnvironmentsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFleetEnvironmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetEnvironmentDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The name, address or version field is refused: { reason }"
+          },
+          "403": {
+            "description": "fleet.environment.create is missing globally"
+          },
+          "404": {
+            "description": "No such repo"
+          },
+          "409": {
+            "description": "The repository already has this name, or there are already 100 environments"
+          },
+          "422": {
+            "description": "The repository cannot be watched: { reason }"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add an environment of a registered repository (fleet.environment.create, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/environments/{id}": {
+      "patch": {
+        "operationId": "FleetEnvironmentsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFleetEnvironmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetEnvironmentDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is refused: { reason }"
+          },
+          "403": {
+            "description": "fleet.environment.update is missing globally"
+          },
+          "404": {
+            "description": "No such environment"
+          },
+          "409": {
+            "description": "Another environment of the repository already has this name"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change the name, address or field of an environment (fleet.environment.update, global)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "delete": {
+        "operationId": "FleetEnvironmentsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "fleet.environment.delete is missing globally"
+          },
+          "404": {
+            "description": "No such environment"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete an environment (fleet.environment.delete, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/secrets/{id}/targets": {
       "get": {
         "operationId": "ProjectCiTargetsController_list",
@@ -32998,6 +33299,14 @@
             "type": "boolean",
             "description": "Whether koda may rerun the timed-out CI runs of this repo's pull requests (its own switch, default off)"
           },
+          "releaseWatch": {
+            "type": "boolean",
+            "description": "Whether koda reports this repo's unreleased work and the environments behind its latest release (its own switch, default off)"
+          },
+          "releaseWatchDays": {
+            "type": "number",
+            "description": "How many days work waits for a release before it is reported, 1 to 90"
+          },
           "commentCommandsEnabledAt": {
             "type": "string",
             "nullable": true,
@@ -33051,7 +33360,9 @@
           "fixAllowUnprotected",
           "missionMerge",
           "commentCommands",
-          "ciRerun"
+          "ciRerun",
+          "releaseWatch",
+          "releaseWatchDays"
         ]
       },
       "RepoCheckResultDto": {
@@ -33195,6 +33506,24 @@
           "enabled": {
             "type": "boolean",
             "description": "Allow koda to rerun the timed-out CI runs of this repository's pull requests"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "UpdateReleaseWatchDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Report the unreleased work of this repository and its environments behind the latest release"
+          },
+          "days": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 90,
+            "description": "How many days work waits for a release before it is reported; omitted keeps the stored number"
           }
         },
         "required": [
@@ -35997,6 +36326,55 @@
           "resultPrUrl"
         ]
       },
+      "AttentionReleaseDto": {
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string",
+            "example": "v1.2.0"
+          },
+          "commits": {
+            "type": "number",
+            "description": "Commits the release does not carry"
+          },
+          "url": {
+            "type": "string",
+            "description": "The comparison of the tag with the repository's default branch"
+          }
+        },
+        "required": [
+          "tag",
+          "commits",
+          "url"
+        ]
+      },
+      "AttentionEnvironmentDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "enum": [
+              "behind",
+              "unread"
+            ],
+            "type": "string",
+            "description": "unread once its version was not read for 24 hours, else behind"
+          },
+          "version": {
+            "type": "string",
+            "nullable": true
+          },
+          "tag": {
+            "type": "string",
+            "nullable": true,
+            "description": "The release koda last stored for the repository"
+          }
+        },
+        "required": [
+          "state",
+          "version",
+          "tag"
+        ]
+      },
       "AttentionItemDto": {
         "type": "object",
         "properties": {
@@ -36014,7 +36392,9 @@
               "ci_sync_failed",
               "heartbeat_late",
               "job_long",
-              "ci_timed_out"
+              "ci_timed_out",
+              "work_unreleased",
+              "release_undeployed"
             ],
             "type": "string"
           },
@@ -36033,7 +36413,9 @@
               "secret",
               "ci_target",
               "heartbeat",
-              "ci_run"
+              "ci_run",
+              "repo",
+              "environment"
             ],
             "type": "string"
           },
@@ -36181,6 +36563,22 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/AttentionCiRunDto"
+              }
+            ]
+          },
+          "release": {
+            "description": "work_unreleased: the release the work waits for",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttentionReleaseDto"
+              }
+            ]
+          },
+          "environment": {
+            "description": "release_undeployed: the environment, without its address",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttentionEnvironmentDto"
               }
             ]
           }
@@ -42997,7 +43395,9 @@
               "ci_sync_failed",
               "heartbeat_late",
               "job_long",
-              "ci_timed_out"
+              "ci_timed_out",
+              "work_unreleased",
+              "release_undeployed"
             ],
             "type": "string",
             "description": "The check, which is the attention kind it watches"
@@ -43123,7 +43523,9 @@
               "ci_sync_failed",
               "heartbeat_late",
               "job_long",
-              "ci_timed_out"
+              "ci_timed_out",
+              "work_unreleased",
+              "release_undeployed"
             ],
             "type": "string"
           },
@@ -43354,6 +43756,133 @@
         "required": [
           "enabled"
         ]
+      },
+      "FleetEnvironmentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "repoId": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string",
+            "description": "<owner>/<name> of the repository the environment belongs to"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "The address that answers the version; it holds no credential"
+          },
+          "versionField": {
+            "type": "string",
+            "description": "The field of the answer that carries the version",
+            "example": "version"
+          },
+          "version": {
+            "type": "string",
+            "nullable": true,
+            "description": "The last version koda read; null before"
+          },
+          "readAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "releaseTag": {
+            "type": "string",
+            "nullable": true,
+            "description": "The tag koda last saw for the repository"
+          },
+          "watching": {
+            "type": "boolean",
+            "description": "Whether the repository's release watch is switched on"
+          }
+        },
+        "required": [
+          "id",
+          "repoId",
+          "repo",
+          "name",
+          "url",
+          "versionField",
+          "readAt",
+          "watching"
+        ]
+      },
+      "FleetEnvironmentListDto": {
+        "type": "object",
+        "properties": {
+          "environments": {
+            "description": "Every environment, by repository and then by name",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FleetEnvironmentDto"
+            }
+          }
+        },
+        "required": [
+          "environments"
+        ]
+      },
+      "CreateFleetEnvironmentDto": {
+        "type": "object",
+        "properties": {
+          "repoId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The repository the environment belongs to"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "Trimmed before its length is checked"
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "The http or https address that answers the version; it must hold no credential"
+          },
+          "versionField": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){0,4}$",
+            "description": "The field that carries the version; `version` when absent"
+          }
+        },
+        "required": [
+          "repoId",
+          "name",
+          "url"
+        ]
+      },
+      "UpdateFleetEnvironmentDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "Trimmed before its length is checked"
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "The http or https address that answers the version; it must hold no credential"
+          },
+          "versionField": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){0,4}$",
+            "description": "The field that carries the version"
+          }
+        }
       },
       "CiTargetDto": {
         "type": "object",

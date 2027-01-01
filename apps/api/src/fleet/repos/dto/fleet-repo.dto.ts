@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { gitlabTokenStatus } from '../../git-broker/gitlab-repo-credentials';
 import type { ReviewTrigger } from '../../reviews/review-timing';
 import { REVIEW_INTERVAL_MAX_MINUTES, REVIEW_INTERVAL_MIN_MINUTES, REVIEW_TRIGGERS } from '../domain/fleet-review-setting.domain';
+import { RELEASE_WATCH_DAYS_DEFAULT } from '../domain/release-watch';
 import type { FleetRepoRecord, FleetRepoRuleOverrideRecord, GitLabCredentialView } from '../domain/fleet-repo.domain';
 
 /** One rule file of a repo's override: its path under the rules directory and its body. */
@@ -167,6 +168,12 @@ export class FleetRepoDto {
     description: 'Whether koda may rerun the timed-out CI runs of this repo\'s pull requests (its own switch, default off)',
   })
   declare ciRerun: boolean;
+  @ApiProperty({
+    description: 'Whether koda reports this repo\'s unreleased work and the environments behind its latest release (its own switch, default off)',
+  })
+  declare releaseWatch: boolean;
+  @ApiProperty({ description: 'How many days work waits for a release before it is reported, 1 to 90' })
+  declare releaseWatchDays: number;
   @ApiPropertyOptional({ nullable: true, description: 'When comment commands were switched on for this repo; null while the switch is off (ISO 8601)' })
   declare commentCommandsEnabledAt: string | null;
   @ApiPropertyOptional({ type: () => RuleOverrideSummaryDto, nullable: true, description: 'The repo rule override summary, when the repo has one' })
@@ -197,6 +204,10 @@ export class FleetRepoDto {
       missionMerge: r.missionMerge === true,
       // Operator CI rerun (US-002): the same rule — a record written before the switch reads as off.
       ciRerun: r.ciRerun === true,
+      // Operator release watch (US-003): the same rule for the switch, and the number of days — a
+      // record written before the column reads as the 7 the migration defaulted it to.
+      releaseWatch: r.releaseWatch === true,
+      releaseWatchDays: r.releaseWatchDays ?? RELEASE_WATCH_DAYS_DEFAULT,
       // PR comment commands US-002: its own switch, never derived from autoReview, and the moment it was
       // switched on — the answer the admin page renders beside the toggle.
       commentCommands: r.commentCommands === true,

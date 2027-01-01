@@ -6,6 +6,24 @@ const BASE = {
 };
 
 describe('fleet config', () => {
+  it('release watch AC-12: defaults releasePollSec to 900 without an environment override', () => {
+    delete process.env.FLEET_RELEASE_POLL_SEC;
+    expect(fleetConfig()).toMatchObject({ releasePollSec: 900 });
+    process.env.FLEET_RELEASE_POLL_SEC = '1.8e3';
+    expect(fleetConfig()).toMatchObject({ releasePollSec: 1800 });
+  });
+
+  it.each(['299', '21601', '300.5', 'abc'])(
+    'release watch AC-13: refuses FLEET_RELEASE_POLL_SEC=%s', (value) => {
+      expect(() => validate({ ...BASE, FLEET_RELEASE_POLL_SEC: value })).toThrow();
+    },
+  );
+
+  it.each(['300', '21600'])(
+    'release watch accepts FLEET_RELEASE_POLL_SEC=%s', (value) => {
+      expect(validate({ ...BASE, FLEET_RELEASE_POLL_SEC: value }).FLEET_RELEASE_POLL_SEC).toBe(Number(value));
+    },
+  );
   const saved = { ...process.env };
   afterEach(() => {
     process.env = { ...saved };

@@ -6,10 +6,11 @@ import type { MisfitReason } from '../../jobs/placement-rules';
 import type {
   DashboardActiveJobView, DashboardCountsView, DashboardCredentialView, DashboardRecentJobView, DashboardRunnerView, DashboardView,
 } from '../dashboard-view';
+import { UNDEPLOYED_STATES, type UndeployedState } from '../../release-watch/release-watch.domain';
 import {
   ATTENTION_KINDS, AttentionItem, AttentionKind, AttentionReason, CI_RUN_ATTENTION_STATES, CiRunAttention, CiRunAttentionState,
-  CONDITION_TYPES, ConditionType, CREDENTIAL_WHY, CredentialWhy, MISFIT_REASONS, RunnerCondition, SECRET_STORE_STATES, SecretStoreState,
-  SEVERITIES, Severity, SUBJECT_TYPES, SubjectType, UNPLACEABLE_VERDICTS, UnplaceableVerdict,
+  CONDITION_TYPES, ConditionType, CREDENTIAL_WHY, CredentialWhy, EnvironmentAttention, MISFIT_REASONS, ReleaseAttention, RunnerCondition,
+  SECRET_STORE_STATES, SecretStoreState, SEVERITIES, Severity, SUBJECT_TYPES, SubjectType, UNPLACEABLE_VERDICTS, UnplaceableVerdict,
 } from '../dashboard.types';
 
 const USD = { example: '0.42', description: 'Decimal as string' };
@@ -102,6 +103,20 @@ export class AttentionCiRunDto implements CiRunAttention {
   @ApiProperty({ enum: CI_RUN_ATTENTION_STATES, description: 'timed_out at attempt 1, rerunning at a higher attempt that is not completed, else failed_again' }) state: CiRunAttentionState;
 }
 
+/** US-008: the release a `work_unreleased` item waits for. */
+export class AttentionReleaseDto implements ReleaseAttention {
+  @ApiProperty({ example: 'v1.2.0' }) tag: string;
+  @ApiProperty({ description: 'Commits the release does not carry' }) commits: number;
+  @ApiProperty({ description: 'The comparison of the tag with the repository\'s default branch' }) url: string;
+}
+
+/** US-008: the environment of a `release_undeployed` item. Its address is in no item. */
+export class AttentionEnvironmentDto implements EnvironmentAttention {
+  @ApiProperty({ enum: UNDEPLOYED_STATES, description: 'unread once its version was not read for 24 hours, else behind' }) state: UndeployedState;
+  @ApiProperty(NULLABLE_STRING) version: string | null;
+  @ApiProperty({ ...NULLABLE_STRING, description: 'The release koda last stored for the repository' }) tag: string | null;
+}
+
 export class RunnerConditionDto implements RunnerCondition {
   @ApiProperty({ enum: CONDITION_TYPES, description: 'Project scope sees only offline and configuration' }) type: ConditionType;
   @ApiPropertyOptional({ description: 'offline: runner-held jobs of every project' }) jobsHeld?: number;
@@ -144,6 +159,8 @@ export class AttentionItemDto implements AttentionItem {
   @ApiPropertyOptional({ enum: ['late', 'failed'], description: 'heartbeat_late (global admin scope only): why the heartbeat is reported' }) heartbeat?: 'late' | 'failed';
   @ApiPropertyOptional({ ...NULLABLE_STRING, description: 'heartbeat_late: when the heartbeat last pinged; null when it never did' }) lastPingAt?: string | null;
   @ApiPropertyOptional({ type: AttentionCiRunDto, description: 'ci_timed_out: the run that ran out of time and what has happened to it since' }) ciRun?: AttentionCiRunDto;
+  @ApiPropertyOptional({ type: AttentionReleaseDto, description: 'work_unreleased: the release the work waits for' }) release?: AttentionReleaseDto;
+  @ApiPropertyOptional({ type: AttentionEnvironmentDto, description: 'release_undeployed: the environment, without its address' }) environment?: AttentionEnvironmentDto;
 }
 
 export class FleetDashboardDto implements DashboardView {

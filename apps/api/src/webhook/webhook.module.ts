@@ -10,14 +10,17 @@ import { WebhookDeliveryHandler } from './webhook-delivery.handler';
 import { WebhookOutboxSubscriber } from './webhook-outbox.subscriber';
 import { PrismaWebhookRepository } from './prisma-webhook.repository';
 import { WEBHOOK_REPOSITORY } from './domain/webhook.domain';
-import { DnsResolver } from './outbound/dns-resolver';
+import { OutboundGuardModule } from './outbound/outbound-guard.module';
 import { OutboundHttpClient } from './outbound/outbound-http-client';
-import { OutboundUrlGuard } from './outbound/outbound-url-guard';
 import { OutboxModule } from '../outbox/outbox.module';
 import { ProjectAccessModule } from '../projects/project-access.module';
 
 @Module({
-  imports: [WebhookDispatchModule, ApprovalEngineModule, AuthRepositoryModule, PrismaModule, OutboxModule, ProjectAccessModule],
+  // US-004 (operator-release-watch): `DnsResolver` and `OutboundUrlGuard` moved into the shared
+  // `OutboundGuardModule`, so the release watch checks an environment's address with the same guard
+  // the webhook routes use. The module provides the guard; `OutboundHttpClient` and `WebhookService`
+  // resolve that one instance.
+  imports: [WebhookDispatchModule, ApprovalEngineModule, AuthRepositoryModule, PrismaModule, OutboxModule, ProjectAccessModule, OutboundGuardModule],
   controllers: [WebhookController],
   providers: [
     WebhookRouteCommands,
@@ -26,8 +29,6 @@ import { ProjectAccessModule } from '../projects/project-access.module';
     WebhookService,
     WebhookDeliveryHandler,
     WebhookOutboxSubscriber,
-    DnsResolver,
-    OutboundUrlGuard,
     OutboundHttpClient,
   ],
   exports: [WebhookService, WebhookDispatchModule, WebhookDeliveryHandler],

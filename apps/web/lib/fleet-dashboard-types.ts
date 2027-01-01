@@ -5,7 +5,7 @@
  * are the lists below, pinned against the locale files by tests/i18n/fleet-locale-parity.spec.ts.
  */
 
-export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed', 'heartbeat_late', 'job_long', 'ci_timed_out'] as const
+export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed', 'heartbeat_late', 'job_long', 'ci_timed_out', 'work_unreleased', 'release_undeployed'] as const
 export const SECRET_STORE_STATES = ['locked', 'unreachable'] as const
 export const SEVERITIES = ['error', 'warning'] as const
 export const UNPLACEABLE_VERDICTS = [
@@ -15,9 +15,13 @@ export const CONDITION_TYPES = ['offline', 'credential', 'interaction', 'stale_n
 export const CREDENTIAL_WHY = ['missing', 'unavailable', 'expired', 'expiring'] as const
 /** US-013: what a stored CI run that ran out of time is doing now (`CI_RUN_ATTENTION_STATES` on the API). */
 export const CI_RUN_ATTENTION_STATES = ['timed_out', 'rerunning', 'failed_again'] as const
+/** US-012: states of a release-watch environment finding. */
+export const UNDEPLOYED_STATES = ['behind', 'unread'] as const
 export const TILE_IDS = ['runners', 'queued', 'running', 'attention'] as const
 
 export type Severity = (typeof SEVERITIES)[number]
+export const SUBJECT_TYPES = ['job', 'runner', 'secret_store', 'secret', 'ci_target', 'heartbeat', 'ci_run', 'repo', 'environment'] as const
+export type SubjectType = (typeof SUBJECT_TYPES)[number]
 export type TileId = (typeof TILE_IDS)[number]
 
 export interface DashboardCounts {
@@ -121,6 +125,20 @@ export interface RunnerCondition {
   profile?: string
 }
 
+/** US-008: the release a `work_unreleased` item waits for, and its comparison address. */
+export interface ReleaseAttention {
+  tag: string
+  commits: number
+  url: string
+}
+
+/** The environment carries no URL; state remains a string so newer API values can degrade safely. */
+export interface EnvironmentAttention {
+  state: string
+  version: string | null
+  tag: string | null
+}
+
 /**
  * US-013: the CI run of a `ci_timed_out` item. `url` comes from GitHub and is only ever followed
  * when it is https (`httpsUrl`); `state` says whether the run still sits at its first attempt, is
@@ -144,7 +162,7 @@ export interface AttentionItem {
   kind: string
   severity: string
   /** `ci_target` is a copy whose secret is gone; `heartbeat` is a machine's scheduled ping; `ci_run` a CI run. */
-  subjectType: 'job' | 'runner' | 'secret_store' | 'secret' | 'ci_target' | 'heartbeat' | 'ci_run'
+  subjectType: SubjectType
   subjectId: string
   /** Job feature, runner name, secret store id, secret name, a left-over copy's name or a heartbeat's name. */
   subjectName: string
@@ -175,6 +193,10 @@ export interface AttentionItem {
   lastPingAt?: string | null
   /** US-013: ci_timed_out — the run that ran out of time and what has happened to it since. */
   ciRun?: CiRunAttention
+  /** US-008: work_unreleased — the release the work waits for. */
+  release?: ReleaseAttention
+  /** US-008: release_undeployed — environment state without its address. */
+  environment?: EnvironmentAttention
 }
 
 export interface FleetDashboard {

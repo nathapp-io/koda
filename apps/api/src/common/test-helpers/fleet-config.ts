@@ -54,6 +54,7 @@ export function testFleetConfig(overrides: Partial<IFleetConfig> = {}): IFleetCo
     flowPrWaitMs: 1_800_000,
     flowReviewAgent: 'explore',
     ciPollSec: 300,
+    releasePollSec: 900,
     ...overrides,
   };
 }

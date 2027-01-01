@@ -363,6 +363,7 @@ describeIntegration('API Integration Tests', () => {
       for (const path of ['/api/health', '/api/health/live']) {
         const res = await request(httpServer).get(path).expect(200);
         expect(res.body.status).toBe('ok');
+        expect(res.body.version).toBe((JSON.parse(readFileSync(join(__dirname, '../../../package.json'), 'utf8')) as { version: string }).version);
       }
     });
 

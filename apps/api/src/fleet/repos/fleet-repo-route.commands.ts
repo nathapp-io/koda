@@ -17,6 +17,7 @@ import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import { UpdateMissionMergeDto } from './dto/update-mission-merge.dto';
 import { UpdateCiRerunDto } from './dto/update-ci-rerun.dto';
+import { UpdateReleaseWatchDto } from './dto/update-release-watch.dto';
 import { UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { validateRuleOverride } from './rule-override';
@@ -34,6 +35,8 @@ export const FLEET_REPO_ROUTE_VARIANTS = {
   missionMerge: 'rest:fleet-repos.mission-merge',
   /** US-002 (operator-ci-rerun): the repo's automatic CI rerun switch, its own critical key. */
   ciRerun: 'rest:fleet-repos.ci-rerun',
+  /** US-003 (operator-release-watch): the repo's release-watch switch and the days it waits. */
+  releaseWatch: 'rest:fleet-repos.release-watch',
   gitlabCredentials: 'rest:fleet-repos.gitlab-credentials',
   /** US-006: the GitLab webhook secret, whose redemption is the one answer that carries it. */
   gitlabWebhookSecret: 'rest:fleet-repos.gitlab-webhook-secret',
@@ -86,6 +89,12 @@ interface MissionMergeInput {
 interface CiRerunInput {
   id: string;
   patch: UpdateCiRerunDto;
+}
+
+/** The same `{ id, patch }` shape for the release-watch switch (operator-release-watch US-003). */
+interface ReleaseWatchInput {
+  id: string;
+  patch: UpdateReleaseWatchDto;
 }
 
 /** The same `{ id, patch }` shape for the GitLab credential rotation (US-005). */
@@ -207,6 +216,19 @@ export class FleetRepoRouteCommands implements OnModuleInit {
       },
       prepare: (principal, input) => this.repos.prepareCiRerun(principal, input.id, input.patch),
       run: (principal, input) => this.repos.configureCiRerun(principal, input.id, input.patch),
+      toResult: (result) => result,
+    }, this.loader));
+    // Operator release watch US-003: the repo's release-watch switch and the days its checks wait.
+    // Its own key under its own variant, so an approval frozen for one repo write never runs another.
+    // Nothing is proved at the forge, so the whole write is the command's run (`configureReleaseWatch`
+    // locks the row, writes and audits in one transaction).
+    this.commands.register(routeCommand<ReleaseWatchInput, FleetRepoDto>({
+      key: 'fleet.repo.release.watch', variant: FLEET_REPO_ROUTE_VARIANTS.releaseWatch,
+      parse: (input) => {
+        const { id } = parseRouteInput(input, ['id']);
+        return { id, patch: parseBody(UpdateReleaseWatchDto, (input as { patch?: unknown }).patch) };
+      },
+      run: (principal, input) => this.repos.configureReleaseWatch(principal, input.id, input.patch),
       toResult: (result) => result,
     }, this.loader));
     this.commands.register(routeCommand<RuleOverrideSetInput, FleetRepoDto>({

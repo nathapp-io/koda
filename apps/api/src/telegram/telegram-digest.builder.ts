@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { EmailAvailability } from '../email/email-availability';
-import type { AttentionKind } from '../fleet/dashboard/dashboard.types';
+import type { AttentionKind, EnvironmentAttention } from '../fleet/dashboard/dashboard.types';
 import { HomeService } from '../home/home.service';
 import type { HomeMissionView } from '../home/home.types';
 import { PermissionService } from '../permissions/permission.service';
@@ -85,6 +85,32 @@ export interface TelegramDigestDueReminders {
 }
 
 /**
+ * US-009: the two checks of the release watch. The section `Waiting on you` lists them, and the
+ * Operator section leaves them out of its counts and its list, so nothing is said twice.
+ */
+export const WAITING_CHECK_IDS = ['work_unreleased', 'release_undeployed'] as const;
+export type WaitingCheckId = (typeof WAITING_CHECK_IDS)[number];
+
+/** US-009: one open finding of the two release-watch checks, as the section `Waiting on you` words it. */
+export interface TelegramDigestWaitingFinding {
+  checkId: WaitingCheckId;
+  /** `acme/web`, or `production of acme/web` for an environment. */
+  subjectName: string;
+  /** The moment it has waited since: the oldest unreleased commit, or the day an environment fell behind. */
+  since: string | null;
+  /** `work_unreleased`: the release the work waits for, and the commits it does not carry. */
+  release?: { tag: string; commits: number };
+  /** `release_undeployed`: the environment and the release koda last stored, without its address. */
+  environment?: EnvironmentAttention;
+}
+
+/** US-009: the open findings of the two checks, the oldest first, at most `limit` of them and the total. */
+export interface TelegramDigestWaitingFindings {
+  findings: TelegramDigestWaitingFinding[];
+  total: number;
+}
+
+/**
  * operator-telegram US-009: the reads of a digest, over jobs, missions, findings and the membership
  * that scopes them. Like `PrismaHomeRepository` a deliberate read model over several tables instead of
  * a repository of one, and private to `TelegramModule`.
@@ -105,10 +131,21 @@ export interface ITelegramDigestRepository {
     end: Date,
     limit: number,
   ): Promise<TelegramDigestMissionRuns>;
-  /** The findings of the live projects: open now, the errors among them, and opened and closed in the period. */
+  /**
+   * The findings of the live projects: open now, the errors among them, and opened and closed in the
+   * period. US-009: no finding of the two release-watch checks is counted here.
+   */
   findingCounts(start: Date, end: Date): Promise<TelegramDigestFindingCounts>;
-  /** Up to `limit` open findings of the live projects: errors first, then the oldest. */
+  /**
+   * Up to `limit` open findings of the live projects: errors first, then the oldest. US-009: no
+   * finding of the two release-watch checks is among them.
+   */
   openFindings(limit: number): Promise<TelegramDigestOpenFinding[]>;
+  /**
+   * US-009: the open findings of the two release-watch checks of the live projects, the oldest
+   * `openedAt` first, at most `limit` of them and the total.
+   */
+  waitingFindings(limit: number): Promise<TelegramDigestWaitingFindings>;
   /** Actions that finished in the period, excluding ended actions. */
   actionCounts(start: Date, end: Date): Promise<TelegramDigestActionCounts>;
   /** The user's own reminders that are due, the oldest `dueAt` first, at most `limit` of them. */
@@ -135,12 +172,33 @@ const CHECK_NAMES: Record<AttentionKind, string> = {
   heartbeat_late: 'Heartbeats',
   job_long: 'Long jobs',
   ci_timed_out: 'CI time limits',
+  work_unreleased: 'Unreleased work',
+  release_undeployed: 'Undeployed releases',
 };
 
 const NOTHING_TO_REPORT = 'Nothing to report.';
 
 /** `0.4200` as `0.42`, with no float in the way. */
 const usd = (value: string): string => new Prisma.Decimal(value).toFixed(2);
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * US-009: whole days from the `since` of a finding to the end of the period, never negative. A
+ * finding without a date, or with one koda cannot read, has waited no whole day.
+ */
+function waitingDays(since: string | null, end: Date): number {
+  if (since === null) return 0;
+  const at = new Date(since).getTime();
+  if (Number.isNaN(at)) return 0;
+  return Math.max(0, Math.floor((end.getTime() - at) / MS_PER_DAY));
+}
+
+/** `1 day`, `9 days`. */
+const days = (count: number): string => (count === 1 ? '1 day' : `${count} days`);
+
+/** `1 commit`, `14 commits`. */
+const commits = (count: number): string => (count === 1 ? '1 commit' : `${count} commits`);
 
 /** `2026-12-30`: the date of `at` in `timezone`. */
 function dateIn(timezone: string, at: Date): string {
@@ -186,11 +244,19 @@ export class TelegramDigestBuilder {
 
     const [jobScope, missionScope] = await this.projectScopes(principal, globalKeys);
     const readsOperator = globalKeys.has('fleet.operator.read');
-    const [jobTotals, missionRuns, findingCounts, actionCounts, dueReminders] = await Promise.all([
+    const [
+      jobTotals,
+      missionRuns,
+      findingCounts,
+      actionCounts,
+      waitingFindings,
+      dueReminders,
+    ] = await Promise.all([
       this.repo.finishedJobs(jobScope, period.start, period.end),
       this.repo.missionRuns(missionScope, period.start, period.end, LIST_LIMIT),
       readsOperator ? this.repo.findingCounts(period.start, period.end) : Promise.resolve(null),
       readsOperator ? this.repo.actionCounts(period.start, period.end) : Promise.resolve(null),
+      readsOperator ? this.repo.waitingFindings(LIST_LIMIT) : Promise.resolve(null),
       this.repo.dueReminders(link.userId, LIST_LIMIT),
     ]);
     const openFindings = findingCounts !== null && findingCounts.open > 0
@@ -199,6 +265,9 @@ export class TelegramDigestBuilder {
 
     const sections: Array<[string, string[]]> = [
       ['Needs you', this.needsYouLines(snapshot.needsYou)],
+      ['Waiting on you', waitingFindings === null
+        ? []
+        : this.waitingLines(waitingFindings, period.end)],
       ['What ran', this.whatRanLines(jobTotals, missionRuns)],
       ['Operator', findingCounts === null || actionCounts === null
         ? []
@@ -285,6 +354,39 @@ export class TelegramDigestBuilder {
     const more = missionRuns.total - missionRuns.missions.length;
     if (more > 0) lines.push(`- and ${more} more`);
     return lines;
+  }
+
+  /**
+   * US-009: the open findings of the two release-watch checks, the oldest first as the read answered
+   * them, at most `LIST_LIMIT` lines and then the rest counted. A finding whose stored evidence no
+   * longer says what it waits for is left out of the list; the total of the read still counts it.
+   */
+  private waitingLines(waiting: TelegramDigestWaitingFindings, end: Date): string[] {
+    const lines: string[] = [];
+    for (const finding of waiting.findings) {
+      const line = this.waitingLine(finding, end);
+      if (line !== null) lines.push(line);
+    }
+    const more = waiting.total - lines.length;
+    if (more > 0) lines.push(`- and ${more} more`);
+    return lines;
+  }
+
+  /** US-009: one finding of the two checks: an unreleased repository, or an environment's version. */
+  private waitingLine(finding: TelegramDigestWaitingFinding, end: Date): string | null {
+    if (finding.checkId === 'work_unreleased') {
+      const release = finding.release;
+      if (release === undefined) return null;
+      const waited = days(waitingDays(finding.since, end));
+      return `- Unreleased: ${finding.subjectName}, ${commits(release.commits)} since ${release.tag}, waiting ${waited}`;
+    }
+    const environment = finding.environment;
+    if (environment === undefined) return null;
+    if (environment.state === 'unread') {
+      return `- No version: ${finding.subjectName} could not be read`;
+    }
+    if (environment.version === null || environment.tag === null) return null;
+    return `- Not deployed: ${finding.subjectName} runs ${environment.version}, latest is ${environment.tag}`;
   }
 
   /**

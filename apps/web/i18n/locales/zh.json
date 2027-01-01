@@ -3834,6 +3834,13 @@
         "pending": "审批待处理；已保存的设置尚未更改。",
         "hint": "当拉取请求的 GitHub Actions 运行中的任务达到时间限制时，koda 会将该次运行中失败的任务重新运行一次。这会消耗 CI 分钟数。GitHub App 需要 Actions: write 权限。"
       },
+      "releaseWatch": {
+        "label": "报告尚未发布的工作",
+        "days": "等待天数",
+        "hint": "koda 会报告等待稳定版本发布超过此天数的提交，以及仍运行较旧版本的环境。它不会发布或部署。",
+        "pending": "审批待处理；已保存的设置尚未更改。",
+        "invalidDays": "请输入 1 至 90 之间的整数。"
+      },
       "commentCommands": {
         "label": "评论命令",
         "enabledAt": "启用于 {date}",
@@ -4633,6 +4640,11 @@
           "late": "已迟到 {age}",
           "failed": "{age}前上报了失败"
         },
+        "releaseUndeployed": {
+          "behind": "当前运行版本为 {version}。最新发布版本为 {tag}。",
+          "unread": "koda 无法从该地址读取版本。"
+        },
+        "workUnreleased": "自 {tag} 发布以来，有 {commits} 个提交等待发布。最早的提交已等待 {age}。",
         "ciRun": {
           "timed_out": "触及时间上限：{jobs}",
           "timed_outMore": "触及时间上限：{jobs}，另有 {n} 个",
@@ -4812,6 +4824,14 @@
         "ci_timed_out": {
           "name": "CI 时间上限",
           "description": "拉取请求中触及时间上限的 CI 运行，仅限已开启 CI 重跑的仓库。"
+        },
+        "work_unreleased": {
+          "name": "待发布工作",
+          "description": "等待稳定版本发布过久的提交。"
+        },
+        "release_undeployed": {
+          "name": "尚未部署的版本",
+          "description": "运行版本早于最新稳定版本，或无法读取版本的环境。"
         }
       },
       "heartbeats": {
@@ -4861,6 +4881,46 @@
           "title": "将这行加入你的脚本",
           "hint": "用你自己的命令替换 your-command。令牌不会再显示。",
           "setE": "在使用 `set -e` 的脚本中，这行应放在脚本启动的位置（例如 crontab 中）：否则命令失败时脚本会在调用之前结束。"
+        }
+      },
+      "environments": {
+        "title": "环境",
+        "subtitle": "发布版本运行的地方。koda 从该地址读取版本。",
+        "add": "添加环境",
+        "empty": "还没有环境。",
+        "notReadYet": "尚未读取",
+        "notWatched": "未监视",
+        "noRelease": "无",
+        "latestRelease": "最新发布 {tag}",
+        "lastRead": "上次读取：{age}",
+        "neverRead": "从未读取",
+        "edit": "编辑",
+        "delete": "删除",
+        "pending": "正在等待审批以更改此环境。它将保持原样。",
+        "confirmDeleteTitle": "删除“{name}”？",
+        "confirmDeleteBody": "koda 将停止读取它的版本，任何未处理的告警也会关闭。此操作无法撤销。",
+        "confirmDeleteAction": "删除",
+        "form": {
+          "createTitle": "添加环境",
+          "editTitle": "编辑环境",
+          "repository": "仓库",
+          "name": "名称",
+          "address": "地址",
+          "addressHint": "它必须无需登录就返回 JSON。不要在其中放入密钥。私有地址或 http 需要在 WEBHOOK_ALLOWED_HOSTS 中添加条目。",
+          "versionField": "含版本的字段",
+          "versionFieldHint": "嵌套字段用点号表示，例如 app.version。",
+          "submit": "添加",
+          "save": "保存",
+          "repoRequired": "请选择仓库。",
+          "nameRequired": "请输入名称。",
+          "nameTooLong": "名称最多 80 个字符。",
+          "urlRequired": "请输入地址。",
+          "urlInvalid": "地址必须是 http 或 https URL，且不含用户名和密码。",
+          "versionFieldRequired": "请输入含版本的字段。",
+          "versionFieldInvalid": "字段必须是一到五段由字母、数字、连字符和下划线组成的名字，用点号分隔。",
+          "noRepos": "还没有登记过安装了 GitHub App 的仓库。",
+          "reposTruncated": "还没有列出全部仓库。加载更多以查找它所属的仓库。",
+          "loadMoreRepos": "加载更多仓库"
         }
       }
     },

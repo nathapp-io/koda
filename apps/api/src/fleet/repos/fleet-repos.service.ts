@@ -6,6 +6,7 @@ import { PROFILE_NAME_RE } from '../common/capabilities';
 import { RESERVED_PROFILE_PREFIX } from '../jobs/dispatch-input';
 import { AutoReviewException } from './auto-review.exception';
 import { CiRerunChangedException, CiRerunException } from './ci-rerun.exception';
+import { ReleaseWatchException } from './release-watch.exception';
 import { FixChecksException } from './fix-checks.exception';
 import { FixUnprotectedException } from './fix-unprotected.exception';
 import { MissionMergeException } from './mission-merge.exception';
@@ -40,6 +41,8 @@ import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import type { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import type { UpdateMissionMergeDto } from './dto/update-mission-merge.dto';
 import type { UpdateCiRerunDto } from './dto/update-ci-rerun.dto';
+import { UpdateReleaseWatchDto } from './dto/update-release-watch.dto';
+import { RELEASE_WATCH_DAYS_DEFAULT } from './domain/release-watch';
 import { UpdateCommentCommandsDto } from './dto/update-comment-commands.dto';
 import { assertRotationGiven, type UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { RepoCheckResultDto } from './dto/repo-check-result.dto';
@@ -459,6 +462,62 @@ export class FleetReposService {
       await this.audit.record({
         key: 'fleet.repo.ci.rerun', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId,
         summary: dto.enabled ? 'CI rerun allowed' : 'CI rerun disallowed',
+      });
+      return FleetRepoDto.from(updated);
+    });
+  }
+
+  /**
+   * Operator release watch (US-003): the repo-level `releaseWatch` switch (default off) and the
+   * number of days its checks wait (`releaseWatchDays`, 7 at first, 1 to 90).
+   *
+   * Enabling needs a GitHub repository with an App installation, else 422 `github app required`:
+   * koda reads the releases through the GitHub App, and a GitLab repository is out of scope.
+   * Switching on stores the moment it was switched on and forgets everything an earlier watch saw —
+   * the stored release of the repository and the version, read time and behind-since of its
+   * environments — so nothing old is reported under the new switch. Switching off clears the moment
+   * and keeps the rest, including the number of days a later switch-on waits with. A number of days
+   * that arrives without a switch keeps the stored moment; a request that changes nothing writes
+   * nothing and records nothing, so a repeated enable writes no second entry and bumps no time.
+   *
+   * The write and its one audit entry share the transaction that locks the row with `lockById`, so
+   * the decision (changed or not, switch-on or not) is taken on the row the write lands on. There is
+   * no forge call: unlike the CI rerun switch, nothing has to be proved before the row is written.
+   *
+   * The principal is part of the signature because the approval engine re-enters this method as the
+   * requesting actor; the switch records no attribution of its own.
+   */
+  async configureReleaseWatch(principal: UserPrincipal | AgentPrincipal, id: string, dto: UpdateReleaseWatchDto): Promise<FleetRepoDto> {
+    return this.txManager.run(async () => {
+      const row = await this.repo.lockById(id);
+      if (!row) throw new NotFoundAppException({}, 'fleet.repos');
+      if (dto.enabled && (row.provider !== 'github' || row.githubInstallationId === null)) {
+        throw new ReleaseWatchException('github app required');
+      }
+
+      const storedDays = row.releaseWatchDays ?? RELEASE_WATCH_DAYS_DEFAULT;
+      // The number of days is checked on every request and stored only while the switch is on: a
+      // repository that is switched off keeps the number a later switch-on will wait with.
+      const days = dto.enabled ? dto.days ?? storedDays : storedDays;
+      // A switch that is already on keeps the moment it was switched on; only a real switch-on takes now.
+      const enabledAt = dto.enabled
+        ? (row.releaseWatch === true ? row.releaseWatchEnabledAt ?? new Date() : new Date())
+        : null;
+      const forgetRelease = dto.enabled && row.releaseWatch !== true;
+      const unchanged = (row.releaseWatch === true) === dto.enabled
+        && days === storedDays
+        && sameMoment(row.releaseWatchEnabledAt ?? null, enabledAt);
+      if (unchanged) return FleetRepoDto.from(row);
+
+      const updated = await this.repo.updateReleaseWatch(id, {
+        releaseWatch: dto.enabled,
+        releaseWatchDays: days,
+        releaseWatchEnabledAt: enabledAt,
+        forgetRelease,
+      });
+      await this.audit.record({
+        key: 'fleet.repo.release.watch', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId,
+        summary: dto.enabled ? `release watch on, ${days} days` : 'release watch off',
       });
       return FleetRepoDto.from(updated);
     });
@@ -1174,6 +1233,17 @@ export class FleetReposService {
 /** A repo row without its credential summary: the summary is not part of the row's identity. */
 function withoutCredential(row: FleetRepoRecord | null): FleetRepoRecord | null {
   return row === null ? null : { ...row, gitlabCredential: undefined };
+}
+
+/**
+ * Whether two switch moments are the same moment: both absent, or the same instant. The release
+ * watch compares the moment it would store with the one the row carries, so a request that leaves
+ * the moment alone is recognised as a request that changes nothing — two `Date` objects of one
+ * instant are not `===`.
+ */
+function sameMoment(current: Date | null, next: Date | null): boolean {
+  if (current === null || next === null) return current === next;
+  return current.getTime() === next.getTime();
 }
 
 /**

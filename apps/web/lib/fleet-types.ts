@@ -240,6 +240,10 @@ export interface FleetRepo {
   missionMerge?: boolean
   /** Failed GitHub Actions jobs are retried once after a timeout; absent means off. */
   ciRerun?: boolean
+  /** Release-watch opt-in; absent means off on older API fixtures. */
+  releaseWatch?: boolean
+  /** Stable-release waiting threshold in days. */
+  releaseWatchDays?: number
   ruleOverride: FleetRuleOverrideSummary | null
   /** Null for a GitHub repo and for a GitLab repo with no stored credentials. */
   gitlab: FleetRepoGitlab | null
