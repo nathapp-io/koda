@@ -7,6 +7,7 @@ import { THREAD_JOB_KIND } from '../fleet/common/thread-jobs';
 import { accessibleProjectIds } from '../permissions/membership.queries';
 import {
   DIGEST_JOB_STATES,
+  WAITING_CHECK_IDS,
   type DigestJobState,
   type ITelegramDigestRepository,
   type TelegramDigestActionCounts,
@@ -17,6 +18,8 @@ import {
   type TelegramDigestMissionRuns,
   type TelegramDigestOpenFinding,
   type TelegramDigestProjectScope,
+  type TelegramDigestWaitingFinding,
+  type TelegramDigestWaitingFindings,
 } from './telegram-digest.builder';
 
 /** The states a job has finished in; a job that finished in the period is never still running. */
@@ -141,23 +144,24 @@ export class PrismaTelegramDigestRepository implements ITelegramDigestRepository
   }
 
   async findingCounts(start: Date, end: Date): Promise<TelegramDigestFindingCounts> {
-    const live = liveProjectFinding();
+    const reported = operatorFinding();
     const [open, errors, opened, closed] = await Promise.all([
-      this.prisma.client.operatorFinding.count({ where: { closedAt: null, ...live } }),
-      this.prisma.client.operatorFinding.count({ where: { closedAt: null, severity: 'error', ...live } }),
-      this.prisma.client.operatorFinding.count({ where: { openedAt: { gte: start, lt: end }, ...live } }),
-      this.prisma.client.operatorFinding.count({ where: { closedAt: { gte: start, lt: end }, ...live } }),
+      this.prisma.client.operatorFinding.count({ where: { closedAt: null, ...reported } }),
+      this.prisma.client.operatorFinding.count({ where: { closedAt: null, severity: 'error', ...reported } }),
+      this.prisma.client.operatorFinding.count({ where: { openedAt: { gte: start, lt: end }, ...reported } }),
+      this.prisma.client.operatorFinding.count({ where: { closedAt: { gte: start, lt: end }, ...reported } }),
     ]);
     return { open, errors, opened, closed };
   }
 
   /**
-   * The open findings, errors first (`error` sorts before `warning`) and then the oldest. A finding
-   * whose check koda no longer knows is left out: there is no name to give it.
+   * The open findings of the checks the Operator section reports, errors first (`error` sorts before
+   * `warning`) and then the oldest. A finding whose check koda no longer knows is left out: there is
+   * no name to give it; one of the two release-watch checks is the `Waiting on you` section's (US-009).
    */
   async openFindings(limit: number): Promise<TelegramDigestOpenFinding[]> {
     const rows = await this.prisma.client.operatorFinding.findMany({
-      where: { closedAt: null, ...liveProjectFinding() },
+      where: { closedAt: null, ...operatorFinding() },
       select: { checkId: true, severity: true, evidence: true },
       orderBy: [{ severity: 'asc' }, { openedAt: 'asc' }, { id: 'asc' }],
       take: limit,
@@ -173,6 +177,36 @@ export class PrismaTelegramDigestRepository implements ITelegramDigestRepository
         subjectName,
       }];
     });
+  }
+
+  /**
+   * US-009: the open findings of the two release-watch checks of the live projects, the oldest
+   * `openedAt` first, at most `limit` of them and how many there are in all. A finding whose stored
+   * evidence no longer names the thing it waits for is still counted, and left to the builder to drop.
+   */
+  async waitingFindings(limit: number): Promise<TelegramDigestWaitingFindings> {
+    const where: Prisma.OperatorFindingWhereInput = {
+      closedAt: null,
+      checkId: { in: [...WAITING_CHECK_IDS] },
+      ...liveProjectFinding(),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.client.operatorFinding.findMany({
+        where,
+        select: { checkId: true, evidence: true },
+        orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
+        take: limit,
+      }),
+      this.prisma.client.operatorFinding.count({ where }),
+    ]);
+
+    return {
+      total,
+      findings: rows.flatMap((row) => {
+        const finding = waitingFindingOf(row.checkId, row.evidence);
+        return finding === null ? [] : [finding];
+      }),
+    };
   }
 
   /** Actions finished in the half-open period, excluding ended, pending and deleted projects. */
@@ -218,6 +252,48 @@ export class PrismaTelegramDigestRepository implements ITelegramDigestRepository
 /** A finding of a deleted project is left out; one without a project is counted, whatever the scope. */
 function liveProjectFinding(): Prisma.OperatorFindingWhereInput {
   return { OR: [{ projectId: null }, { project: { deletedAt: null } }] };
+}
+
+/**
+ * US-009: what the Operator section reports — a finding of a live project (or of none) whose check it
+ * names. The two checks of the release watch belong to the `Waiting on you` section: leaving them out
+ * here is what keeps them from being said twice.
+ */
+function operatorFinding(): Prisma.OperatorFindingWhereInput {
+  return { ...liveProjectFinding(), checkId: { notIn: [...WAITING_CHECK_IDS] } };
+}
+
+/**
+ * US-009: one stored finding of the two release-watch checks as the section words it. The evidence is
+ * JSON no schema constrains, so what it says is checked; a finding it no longer words is `null`.
+ */
+function waitingFindingOf(
+  checkId: string,
+  evidence: Prisma.JsonValue,
+): TelegramDigestWaitingFinding | null {
+  if (checkId !== 'work_unreleased' && checkId !== 'release_undeployed') return null;
+  const item = evidence as Partial<AttentionItem> | null;
+  const subjectName = typeof item?.subjectName === 'string' ? item.subjectName : '';
+  const since = typeof item?.since === 'string' ? item.since : null;
+
+  if (checkId === 'work_unreleased') {
+    const release = item?.release;
+    if (typeof release?.tag !== 'string' || typeof release.commits !== 'number') return null;
+    return { checkId, subjectName, since, release: { tag: release.tag, commits: release.commits } };
+  }
+  const environment = item?.environment;
+  const state = environment?.state;
+  if (state !== 'behind' && state !== 'unread') return null;
+  return {
+    checkId,
+    subjectName,
+    since,
+    environment: {
+      state,
+      version: typeof environment?.version === 'string' ? environment.version : null,
+      tag: typeof environment?.tag === 'string' ? environment.tag : null,
+    },
+  };
 }
 
 function isDigestJobState(value: string): value is DigestJobState {

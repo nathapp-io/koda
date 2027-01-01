@@ -12,6 +12,8 @@ import {
   type TelegramDigestJobTotals,
   type TelegramDigestMissionRuns,
   type TelegramDigestOpenFinding,
+  type TelegramDigestWaitingFinding,
+  type TelegramDigestWaitingFindings,
 } from './telegram-digest.builder';
 
 const WEB = 'https://koda.test';
@@ -56,6 +58,26 @@ const view = (needsYou: Partial<HomeView['needsYou']> = {}): HomeView => ({
   activity: [],
 });
 
+const DAY_MS = 86_400_000;
+
+/** US-009: one open finding of the release watch, the oldest commit nine days before the period end. */
+const unreleased = (over: Partial<TelegramDigestWaitingFinding> = {}): TelegramDigestWaitingFinding => ({
+  checkId: 'work_unreleased',
+  subjectName: 'acme/web',
+  since: new Date(END.getTime() - 9 * DAY_MS).toISOString(),
+  release: { tag: 'v0.7.0', commits: 14 },
+  ...over,
+});
+
+/** US-009: one environment of a watched repository that is behind the release. */
+const undeployed = (over: Partial<TelegramDigestWaitingFinding> = {}): TelegramDigestWaitingFinding => ({
+  checkId: 'release_undeployed',
+  subjectName: 'production of acme/web',
+  since: new Date(END.getTime() - 3 * DAY_MS).toISOString(),
+  environment: { state: 'behind', version: '0.6.0', tag: 'v0.7.0' },
+  ...over,
+});
+
 interface SetupOptions {
   globalKeys?: string[];
   projectKeys?: Record<string, string[]>;
@@ -71,6 +93,7 @@ function setup(options: SetupOptions = {}) {
     openFindings: vi.fn(async (): Promise<TelegramDigestOpenFinding[]> => []),
     actionCounts: vi.fn(async (): Promise<TelegramDigestActionCounts> => ({ stopped: 0, restarted: 0, ciPassed: 0, failed: 0 })),
     dueReminders: vi.fn(async (_userId: string, _limit: number): Promise<TelegramDigestDueReminders> => ({ texts: [], total: 0 })),
+    waitingFindings: vi.fn(async (_limit: number): Promise<TelegramDigestWaitingFindings> => ({ findings: [], total: 0 })),
   };
   const home = { snapshot: vi.fn(async (): Promise<HomeView> => options.home ?? view()) };
   const globalKeys = new Set(options.globalKeys ?? []);
@@ -314,22 +337,140 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     ]);
   });
 
-  it('US-008: the Operator section names the two checks of the release watch Unreleased work and Undeployed releases', async () => {
-    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
-    repo.findingCounts.mockResolvedValue({ open: 2, errors: 0, opened: 2, closed: 0 });
-    repo.openFindings.mockResolvedValue([
-      { checkId: 'work_unreleased', severity: 'warning', subjectName: 'acme/web' },
-      { checkId: 'release_undeployed', severity: 'warning', subjectName: 'production of acme/web' },
-    ]);
+  it('US-009 AC-1: the section Waiting on you comes between Needs you and What ran', async () => {
+    const { builder, repo } = setup({
+      globalKeys: ['fleet.job.read', 'fleet.operator.read'],
+      home: view({ approvalsTotal: 1 }),
+    });
+    repo.finishedJobs.mockResolvedValue({
+      counts: { completed: 1, failed: 0, escalated: 0, crashed: 0, cancelled: 0 },
+      costUsd: '0.1000',
+    });
+    repo.waitingFindings.mockResolvedValue({ findings: [unreleased()], total: 1 });
 
     const text = await builder.build(LINK, PERIOD);
 
-    expect(section(text, 'Operator').split('\n')).toEqual([
-      'Operator',
-      '- Open findings: 2. Opened: 2, closed: 0',
-      '- Unreleased work: acme/web',
-      '- Undeployed releases: production of acme/web',
+    expect(text.indexOf('Needs you')).toBeGreaterThan(-1);
+    expect(text.indexOf('What ran')).toBeGreaterThan(-1);
+    expect(text.indexOf('Needs you')).toBeLessThan(text.indexOf('Waiting on you'));
+    expect(text.indexOf('Waiting on you')).toBeLessThan(text.indexOf('What ran'));
+  });
+
+  it('US-009 AC-2: an unreleased repository reads - Unreleased: acme/web, 14 commits since v0.7.0, waiting 9 days', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.waitingFindings.mockResolvedValue({ findings: [unreleased()], total: 1 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Waiting on you')).toBe([
+      'Waiting on you',
+      '- Unreleased: acme/web, 14 commits since v0.7.0, waiting 9 days',
+    ].join('\n'));
+    expect(repo.waitingFindings).toHaveBeenCalledWith(5);
+  });
+
+  it('US-009 AC-3: one commit that waits one day reads 1 commit since tag, waiting 1 day', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.waitingFindings.mockResolvedValue({
+      findings: [unreleased({
+        release: { tag: 'v0.7.0', commits: 1 },
+        since: new Date(END.getTime() - DAY_MS).toISOString(),
+      })],
+      total: 1,
+    });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Waiting on you').split('\n')[1]).toBe(
+      '- Unreleased: acme/web, 1 commit since v0.7.0, waiting 1 day',
+    );
+  });
+
+  it('US-009 AC-4: an environment that is behind reads - Not deployed: production of acme/web runs 0.6.0, latest is v0.7.0', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.waitingFindings.mockResolvedValue({ findings: [undeployed()], total: 1 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Waiting on you').split('\n')[1]).toBe(
+      '- Not deployed: production of acme/web runs 0.6.0, latest is v0.7.0',
+    );
+  });
+
+  it('US-009 AC-5: an unread environment reads - No version: production of acme/web could not be read', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.waitingFindings.mockResolvedValue({
+      findings: [undeployed({ environment: { state: 'unread', version: null, tag: 'v0.7.0' } })],
+      total: 1,
+    });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Waiting on you').split('\n')[1]).toBe(
+      '- No version: production of acme/web could not be read',
+    );
+  });
+
+  it('US-009 AC-6: seven waiting findings read as five lines and - and 2 more', async () => {
+    const findings = Array.from({ length: 5 }, (_, index) => unreleased({ subjectName: `acme/repo-${index + 1}` }));
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.waitingFindings.mockResolvedValue({ findings, total: 7 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    const lines = section(text, 'Waiting on you').split('\n');
+    expect(lines).toEqual([
+      'Waiting on you',
+      '- Unreleased: acme/repo-1, 14 commits since v0.7.0, waiting 9 days',
+      '- Unreleased: acme/repo-2, 14 commits since v0.7.0, waiting 9 days',
+      '- Unreleased: acme/repo-3, 14 commits since v0.7.0, waiting 9 days',
+      '- Unreleased: acme/repo-4, 14 commits since v0.7.0, waiting 9 days',
+      '- Unreleased: acme/repo-5, 14 commits since v0.7.0, waiting 9 days',
+      '- and 2 more',
     ]);
+  });
+
+  it('US-009 AC-7: a user without fleet.operator.read gets no Waiting on you section and the findings are not read', async () => {
+    // The same digest for a user holding the key does show the section, so the check below is not vacuous.
+    const holder = setup({ globalKeys: ['fleet.operator.read'] });
+    holder.repo.waitingFindings.mockResolvedValue({ findings: [unreleased()], total: 1 });
+    expect(await holder.builder.build(LINK, PERIOD)).toContain('Waiting on you');
+
+    const { builder, repo } = setup({ globalKeys: ['project.read'] });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(text).not.toContain('Waiting on you');
+    expect(text).not.toContain('Unreleased:');
+    expect(repo.waitingFindings).not.toHaveBeenCalled();
+  });
+
+  it('US-009 AC-7: a project-scoped fleet.operator.read is not enough for the section', async () => {
+    const { builder, repo } = setup({ projectKeys: { p1: ['fleet.operator.read'] } });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(text).not.toContain('Waiting on you');
+    expect(repo.waitingFindings).not.toHaveBeenCalled();
+  });
+
+  it('US-009 AC-8: without a waiting finding the section is left out', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(repo.waitingFindings).toHaveBeenCalledWith(5);
+    expect(text).not.toContain('Waiting on you');
+  });
+
+  it('US-009: a digest in minimal text reads no waiting findings and stays as it is', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.waitingFindings.mockResolvedValue({ findings: [unreleased()], total: 1 });
+
+    const text = await builder.build({ ...LINK, minimalText: true }, PERIOD);
+
+    expect(text).toBe(`koda digest: 0 need you\n${WEB}/`);
+    expect(repo.waitingFindings).not.toHaveBeenCalled();
   });
 
   it('US-009: the Operator section is left out when open, opened and closed are all zero', async () => {

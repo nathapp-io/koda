@@ -166,6 +166,8 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
     subjectName: string;
     openedAt: Date;
     closedAt?: Date | null;
+    /** US-009: what the finding's evidence says beyond its name — the release, or the environment. */
+    evidence?: Partial<AttentionItem>;
   }
 
   const finding = (seed: FindingSeed) => {
@@ -174,6 +176,7 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
       kind: seed.checkId as AttentionItem['kind'],
       severity: seed.severity,
       subjectName: seed.subjectName,
+      ...seed.evidence,
     };
     return db.operatorFinding.create({
       data: {
@@ -193,6 +196,10 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
   /** The digest of a user over the period every case below counts. */
   const digestOf = (userId: string): Promise<string> =>
     builder.build({ userId, ...DIGEST_LINK }, { start: START, end: END });
+
+  /** The section of a digest that starts with `title`, up to the next blank line. */
+  const section = (text: string, title: string): string =>
+    text.split('\n\n').find((block) => block === title || block.startsWith(`${title}\n`)) ?? '';
 
   beforeAll(async () => {
     process.env['TELEGRAM_BOT_TOKEN'] = BOT_TOKEN;
@@ -403,6 +410,42 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
       openedAt: new Date(START.getTime() + 3_600_000),
     });
 
+    // US-009: the two checks the section `Waiting on you` owns — an unreleased repository, an
+    // environment that is behind and one whose version was not read — and one of the deleted project,
+    // opened before them all, that neither the section nor the Operator counts may show.
+    await finding({
+      checkId: 'work_unreleased', severity: 'warning', projectId: gone.projectId, subjectName: 'acme/gone-web',
+      openedAt: new Date(START.getTime() + 3_600_000),
+      evidence: {
+        since: new Date(END.getTime() - 9 * 86_400_000).toISOString(),
+        release: { tag: 'v1.0.0', commits: 3, url: 'https://github.com/acme/gone-web/compare/v1.0.0...main' },
+      },
+    });
+    await finding({
+      checkId: 'release_undeployed', severity: 'warning', projectId: acme.projectId,
+      subjectName: 'production of acme/web', openedAt: new Date(START.getTime() + 4 * 3_600_000),
+      evidence: {
+        since: new Date(START.getTime() - 4 * 86_400_000).toISOString(),
+        environment: { state: 'behind', version: '0.6.0', tag: 'v0.7.0' },
+      },
+    });
+    await finding({
+      checkId: 'work_unreleased', severity: 'warning', projectId: acme.projectId, subjectName: 'acme/web',
+      openedAt: new Date(START.getTime() + 5 * 3_600_000),
+      evidence: {
+        since: new Date(END.getTime() - 9 * 86_400_000).toISOString(),
+        release: { tag: 'v0.7.0', commits: 14, url: 'https://github.com/acme/web/compare/v0.7.0...main' },
+      },
+    });
+    await finding({
+      checkId: 'release_undeployed', severity: 'warning', projectId: acme.projectId,
+      subjectName: 'staging of acme/web', openedAt: new Date(START.getTime() + 6 * 3_600_000),
+      evidence: {
+        since: new Date(START.getTime() - 2 * 86_400_000).toISOString(),
+        environment: { state: 'unread', version: null, tag: 'v0.7.0' },
+      },
+    });
+
     // AC-1: a link whose digest time has passed, checked out at the period end.
     await db.telegramLink.create({
       data: {
@@ -555,6 +598,75 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
 
     expect(text).not.toContain('Operator');
     expect(text).not.toContain('Open findings');
+  });
+
+  it('US-009 AC-9: a digest built from the database words the open findings of the two checks, the oldest first, without a deleted project', async () => {
+    const repository = app.get(PrismaTelegramDigestRepository);
+
+    // The read the section is built from: three open findings of live projects, the oldest first, and
+    // no finding of the one deleted project, whose own was opened before any of them.
+    await expect(repository.waitingFindings(LIST_LIMIT)).resolves.toEqual({
+      total: 3,
+      findings: [
+        {
+          checkId: 'release_undeployed',
+          subjectName: 'production of acme/web',
+          since: '2027-02-25T00:00:00.000Z',
+          environment: { state: 'behind', version: '0.6.0', tag: 'v0.7.0' },
+        },
+        {
+          checkId: 'work_unreleased',
+          subjectName: 'acme/web',
+          since: '2027-02-21T00:00:00.000Z',
+          release: { tag: 'v0.7.0', commits: 14 },
+        },
+        {
+          checkId: 'release_undeployed',
+          subjectName: 'staging of acme/web',
+          since: '2027-02-27T00:00:00.000Z',
+          environment: { state: 'unread', version: null, tag: 'v0.7.0' },
+        },
+      ],
+    });
+
+    const text = await digestOf(ids.operator);
+
+    expect(section(text, 'Waiting on you').split('\n')).toEqual([
+      'Waiting on you',
+      '- Not deployed: production of acme/web runs 0.6.0, latest is v0.7.0',
+      '- Unreleased: acme/web, 14 commits since v0.7.0, waiting 9 days',
+      '- No version: staging of acme/web could not be read',
+    ]);
+    expect(text).not.toContain('gone-web');
+  });
+
+  it('US-009 AC-10: findingCounts counts no finding of the two checks', async () => {
+    const repository = app.get(PrismaTelegramDigestRepository);
+    // The rows are there — three of a live project and one of the deleted one: the counts below are
+    // what they are because the two checks are left out, not because nothing was stored.
+    const stored = await db.operatorFinding.count({
+      where: { closedAt: null, checkId: { in: ['work_unreleased', 'release_undeployed'] } },
+    });
+    expect(stored).toBe(4);
+
+    await expect(repository.findingCounts(START, END)).resolves.toEqual({
+      open: 2,
+      errors: 1,
+      opened: 3,
+      closed: 2,
+    });
+  });
+
+  it('US-009 AC-11: openFindings answers no finding of the two checks', async () => {
+    const repository = app.get(PrismaTelegramDigestRepository);
+    const stored = await db.operatorFinding.count({
+      where: { closedAt: null, checkId: { in: ['work_unreleased', 'release_undeployed'] } },
+    });
+    expect(stored).toBe(4);
+
+    const findings = await repository.openFindings(10);
+
+    expect(findings.map((one) => one.checkId)).toEqual(['job_silent', 'runner_unhealthy']);
   });
 
   it('AC-1: a digest for a user with one due reminder has the section Reminders due with the line - <text>', async () => {
