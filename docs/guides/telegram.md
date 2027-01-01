@@ -107,6 +107,10 @@ Needs you
 - Mission Billing cleanup (shop): paused, budget
 - Failed or blocked jobs: 1
 
+Waiting on you
+- Unreleased: acme/web, 14 commits since v0.7.0, waiting 9 days
+- Not deployed: production of acme/web runs 0.6.0, latest is v0.7.0
+
 What ran
 - Jobs: 5, 4 completed, 1 failed, $1.32
 - Mission Search (docs): 2 phases, $0.84 of $5.00
@@ -123,6 +127,8 @@ https://koda.example.com/
 ```
 
 - **Needs you** is what the home page shows at that moment, without assigned tickets.
+- **Waiting on you** lists [work that waits for a release or a deployment](operator.md#unreleased-and-undeployed-work), the
+  oldest first. It is there only for users who can see the Operator page, and *Operator* does not count it again.
 - **What ran** covers the time since the last digest, for the projects you can see. The first digest covers 24 hours, and
   none covers more than 7 days. Chat threads are left out, and the jobs of a mission count in the line of that mission.
 - **Operator** is there only for users who can see the [Operator page](operator.md#permissions). *Actions* counts the jobs
