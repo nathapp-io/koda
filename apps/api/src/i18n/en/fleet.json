@@ -216,5 +216,13 @@
     "-2": "exit must be a whole number from 0 to 255",
     "404": "Heartbeat not found",
     "409": "Another heartbeat already has this name, or there are already 100 heartbeats"
+  },
+  "environment": {
+    "-2": "The address of an environment was rejected: {reason}",
+    "404": "Environment not found",
+    "409": "This repository already has an environment with this name, or there are already 100 environments",
+    "422": "This environment cannot be watched: {reason}.",
+    "url": "The address must be an http or https URL with no user name and no password",
+    "versionField": "The field must be one to five names of letters, digits, hyphens and underscores with dots between them, at most 100 characters"
   }
 }

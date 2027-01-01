@@ -167,6 +167,11 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.repo.ci.rerun': 'global',
   // operator-release-watch US-003: the repo's release-watch switch and the days it waits.
   'fleet.repo.release.watch': 'global',
+  // operator-release-watch US-004: managing the environments of the release watch.
+  'fleet.environment.read': 'global',
+  'fleet.environment.create': 'global',
+  'fleet.environment.update': 'global',
+  'fleet.environment.delete': 'global',
   'fleet.repo.rules.configure': 'global',
   'runner.image.read': 'any',
   // mock-publish: the runner reads an approved mock.
@@ -1339,6 +1344,42 @@ describe('heartbeat keys', () => {
 
   it('US-003: the delete is a high-risk write an agent asks for by default', () => {
     expect(findCatalogEntry('fleet.heartbeat.delete')).toMatchObject({
+      risk: 'high', approval: { approvable: true, floor: 'none', default: 'agent' },
+    });
+  });
+});
+
+/**
+ * operator-release-watch US-004: the four keys that manage the environments of the release watch.
+ * All are global role keys, like the heartbeat keys; the read is not approvable, the create and the
+ * update ask nobody unless a policy says so, and the delete is a high-risk write an agent asks for
+ * by default.
+ */
+describe('environment keys', () => {
+  it('US-004: the four management keys are global role keys', () => {
+    for (const key of [
+      'fleet.environment.read',
+      'fleet.environment.create',
+      'fleet.environment.update',
+      'fleet.environment.delete',
+    ]) {
+      expect(findCatalogEntry(key), key).toMatchObject({ key, access: 'role', scope: 'global' });
+    }
+  });
+
+  it('US-004: the read is low risk and the create and the update are medium approvable writes', () => {
+    expect(findCatalogEntry('fleet.environment.read')).toMatchObject({
+      risk: 'low', approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+    for (const key of ['fleet.environment.create', 'fleet.environment.update']) {
+      expect(findCatalogEntry(key), key).toMatchObject({
+        risk: 'medium', approval: { approvable: true, floor: 'none', default: 'none' },
+      });
+    }
+  });
+
+  it('US-004: the delete is a high-risk write an agent asks for by default', () => {
+    expect(findCatalogEntry('fleet.environment.delete')).toMatchObject({
       risk: 'high', approval: { approvable: true, floor: 'none', default: 'agent' },
     });
   });

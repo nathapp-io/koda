@@ -1,0 +1,201 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
+import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
+import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
+import { isUniqueViolation } from '../../common/utils/prisma-errors';
+import { OutboundUrlGuard, OutboundUrlRejection } from '../../webhook/outbound/outbound-url-guard';
+import {
+  FLEET_ENVIRONMENTS_MAX,
+  FLEET_ENVIRONMENT_REPOSITORY,
+  VERSION_FIELD_DEFAULT,
+  type FleetEnvironmentEntry,
+  type FleetEnvironmentPatch,
+  type IFleetEnvironmentRepository,
+} from './domain/fleet-environment.domain';
+import {
+  FleetEnvironmentDto,
+  FleetEnvironmentListDto,
+  type CreateFleetEnvironmentDto,
+  type UpdateFleetEnvironmentDto,
+} from './dto/fleet-environment.dto';
+import { FleetEnvironmentException } from './fleet-environment.exception';
+
+/** The refusal sentences of `fleet.json`, under `environment` (400, 404, 409 and 422). */
+const I18N_PREFIX = 'fleet.environment';
+/** An unknown repository answers the repository texts, not a second copy of the same sentence. */
+const REPO_I18N_PREFIX = 'fleet.repos';
+/** The audit resource type every write records. */
+const RESOURCE_TYPE = 'fleet-environment';
+
+const CREATE_KEY = 'fleet.environment.create';
+const UPDATE_KEY = 'fleet.environment.update';
+const DELETE_KEY = 'fleet.environment.delete';
+
+/**
+ * US-004: the environment writes. The repository stays private to `FleetEnvironmentsModule`; this
+ * service is what the controller calls.
+ *
+ * Every write runs in one transaction with its single audit entry. No entry, and no log line, ever
+ * holds the address: the summary names the word `created`/`deleted`, or the fields a patch changed.
+ */
+@Injectable()
+export class FleetEnvironmentsService {
+  constructor(
+    @Inject(FLEET_ENVIRONMENT_REPOSITORY) private readonly repo: IFleetEnvironmentRepository,
+    @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
+    private readonly audit: AuditRecorder,
+    private readonly urlGuard: OutboundUrlGuard,
+  ) {}
+
+  /** `GET /fleet/environments`: every environment of a live project, by repository and then by name. */
+  async list(): Promise<FleetEnvironmentListDto> {
+    const rows = await this.repo.list();
+    return { environments: rows.map((row) => FleetEnvironmentDto.from(row)) };
+  }
+
+  /**
+   * `POST /fleet/environments`: a new environment with `watchedFrom` now and nothing read yet.
+   *
+   * Refused with 422 `github app required` unless the repository is a GitHub one with an App
+   * installation, with 400 when the address the guard refuses as an outbound destination, with 409
+   * when the repository already has the name or `FLEET_ENVIRONMENTS_MAX` environments already exist.
+   *
+   * The quota lock is taken before the count, in the same transaction as the insert: two concurrent
+   * creates at 99 rows would otherwise both read 99 and leave 101. The address check runs before the
+   * transaction opens, so no row lock is held across a DNS lookup.
+   */
+  async create(input: CreateFleetEnvironmentDto, now = new Date()): Promise<FleetEnvironmentDto> {
+    const name = input.name.trim();
+    const url = input.url.trim();
+    const versionField = input.versionField ?? VERSION_FIELD_DEFAULT;
+    const repo = await this.repo.findRepo(input.repoId);
+    if (repo === null) throw new NotFoundAppException({}, REPO_I18N_PREFIX);
+    if (repo.provider !== 'github' || repo.githubInstallationId === null) {
+      throw new FleetEnvironmentException('github app required');
+    }
+    await this.assertAddressAllowed(url);
+    try {
+      return await this.txManager.run(async () => {
+        await this.repo.lockQuota();
+        if ((await this.repo.count()) >= FLEET_ENVIRONMENTS_MAX) throw new ConflictAppException({}, I18N_PREFIX);
+        const created = await this.repo.create({ repoId: repo.id, name, url, versionField, watchedFrom: now });
+        await this.audit.record({
+          key: CREATE_KEY, resourceType: RESOURCE_TYPE, resourceId: created.id,
+          projectId: repo.projectId, summary: 'created',
+        });
+        return FleetEnvironmentDto.from(created);
+      });
+    } catch (error) {
+      if (isUniqueViolation(error, 'name')) throw new ConflictAppException({}, I18N_PREFIX);
+      throw error;
+    }
+  }
+
+  /**
+   * `PATCH /fleet/environments/:id`: only the fields whose value differs from the stored one are
+   * written, and a body that changes nothing writes nothing and records no entry.
+   *
+   * A new address is checked with the outbound guard before the transaction opens, so a refused
+   * destination leaves the stored address in place. A change of the address or of the field also
+   * moves `watchedFrom` to now and forgets what was read (`version`, `readAt`, `behindSince`),
+   * because the version that was read belongs to the address koda no longer calls.
+   */
+  async update(id: string, body: UpdateFleetEnvironmentDto, now = new Date()): Promise<FleetEnvironmentDto> {
+    const existing = await this.repo.find(id);
+    if (existing === null) throw new NotFoundAppException({}, I18N_PREFIX);
+
+    const { patch, fields } = changesOf(existing, body, now);
+    if (fields.length === 0) return FleetEnvironmentDto.from(existing);
+    if (patch.url !== undefined) await this.assertAddressAllowed(patch.url);
+
+    try {
+      return await this.txManager.run(async () => {
+        const updated = await this.repo.update(id, patch);
+        if (updated === null) throw new NotFoundAppException({}, I18N_PREFIX);
+        await this.audit.record({
+          key: UPDATE_KEY, resourceType: RESOURCE_TYPE, resourceId: id,
+          projectId: updated.projectId, summary: `fields: ${fields.join(', ')}`,
+        });
+        return FleetEnvironmentDto.from(updated);
+      });
+    } catch (error) {
+      if (isUniqueViolation(error, 'name')) throw new ConflictAppException({}, I18N_PREFIX);
+      throw error;
+    }
+  }
+
+  /** `DELETE /fleet/environments/:id`: the row goes with what it has read. */
+  async remove(id: string): Promise<void> {
+    await this.txManager.run(async () => {
+      const existing = await this.repo.find(id);
+      if (existing === null) throw new NotFoundAppException({}, I18N_PREFIX);
+      if (!(await this.repo.delete(id))) throw new NotFoundAppException({}, I18N_PREFIX);
+      await this.audit.record({
+        key: DELETE_KEY, resourceType: RESOURCE_TYPE, resourceId: id,
+        projectId: existing.projectId, summary: 'deleted',
+      });
+    });
+  }
+
+  /**
+   * The address of an environment is an outbound destination koda will call, so it passes the guard
+   * the outgoing webhooks pass: a private address, or a plain `http` one without an entry in
+   * `WEBHOOK_ALLOWED_HOSTS`, is refused. The refusal names its reason and stores nothing.
+   */
+  private async assertAddressAllowed(url: string): Promise<void> {
+    try {
+      await this.urlGuard.checkUrl(url);
+    } catch (error) {
+      if (error instanceof OutboundUrlRejection) {
+        throw new ValidationAppException({ reason: error.reason }, I18N_PREFIX);
+      }
+      throw error;
+    }
+  }
+}
+
+/**
+ * The patch one body asks for: a field only when its value differs from the stored one, plus the
+ * names of the fields that changed, sorted so the audit summary is stable.
+ *
+ * A change of the address or of the field restarts the watch from `now` — `watchedFrom` — and
+ * forgets the version that was read, because that version was read from the old address or at the
+ * old field.
+ */
+function changesOf(
+  existing: FleetEnvironmentEntry,
+  body: UpdateFleetEnvironmentDto,
+  now: Date,
+): { patch: FleetEnvironmentPatch; fields: string[] } {
+  const patch: FleetEnvironmentPatch = {};
+  const fields: string[] = [];
+
+  if (body.name !== undefined) {
+    const name = body.name.trim();
+    if (name !== existing.name) {
+      patch.name = name;
+      fields.push('name');
+    }
+  }
+  if (body.url !== undefined) {
+    const url = body.url.trim();
+    if (url !== existing.url) {
+      patch.url = url;
+      fields.push('url');
+    }
+  }
+  if (body.versionField !== undefined && body.versionField !== existing.versionField) {
+    patch.versionField = body.versionField;
+    fields.push('versionField');
+  }
+  if (patch.url !== undefined || patch.versionField !== undefined) {
+    patch.watchedFrom = now;
+    patch.version = null;
+    patch.readAt = null;
+    patch.behindSince = null;
+  }
+
+  fields.sort();
+  return { patch, fields };
+}

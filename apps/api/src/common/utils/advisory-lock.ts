@@ -15,6 +15,8 @@ export const GlobalLock = {
   USER_ADMINISTRATION: 2,
   /** The `HEARTBEATS_MAX` quota: a create counts the rows and inserts under this lock. */
   HEARTBEAT_QUOTA: 3,
+  /** The `FLEET_ENVIRONMENTS_MAX` quota: a create counts the rows and inserts under this lock. */
+  ENVIRONMENT_QUOTA: 4,
 } as const;
 export type GlobalLockKey = (typeof GlobalLock)[keyof typeof GlobalLock];
 

@@ -15,7 +15,10 @@ describe('US-002: WebhookModule outbound guard wiring', () => {
     }
   });
 
-  it('US-002: WebhookModule provides DnsResolver and OutboundUrlGuard with the webhook config', async () => {
+  // US-004 (operator-release-watch): the two providers moved into `OutboundGuardModule`, which
+  // `WebhookModule` imports, so the webhook routes and the release watch check an address with the
+  // same guard. The module still resolves both, against the same `WEBHOOK_CFG`.
+  it('US-002: WebhookModule resolves DnsResolver and OutboundUrlGuard with the webhook config', async () => {
     moduleRef = await Test.createTestingModule({
       imports: [GlobalStubsModule, WebhookModule],
     }).compile();

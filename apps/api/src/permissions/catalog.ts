@@ -193,6 +193,12 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // own key; the `fleet.repo.` prefix makes it high risk, so an agent's request waits for an approval
   // by default.
   'fleet.repo.release.watch': 'global',
+  // operator-release-watch US-004: managing the environments of the release watch, for global admins
+  // only. The inventory predates them, so all four are declared here with their scope.
+  'fleet.environment.read': 'global',
+  'fleet.environment.create': 'global',
+  'fleet.environment.update': 'global',
+  'fleet.environment.delete': 'global',
   // #370: the per-repo rule override. Its own key, so a grant for the other repo toggles never
   // reaches the rules a repo's jobs run with.
   'fleet.repo.rules.configure': 'global',
