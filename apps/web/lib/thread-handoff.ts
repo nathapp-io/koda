@@ -44,6 +44,15 @@ export function showWorktreeActionBar(thread: ThreadDetailDto, worktree: ThreadW
   return showActionBar(thread, isCreator) && !worktreeRemoved(worktree)
 }
 
+/**
+ * web-ux-round4-leftovers US-005: a viewer who is not the creator cannot publish, plan or run from the thread page, so
+ * the bar is replaced by one line naming who can. It shows only where the creator would see the bar itself: an archived
+ * thread, a removed worktree and a thread whose send is disabled offer the creator nothing, so they explain nothing.
+ */
+export function showCreatorOnlyNotice(thread: ThreadDetailDto, worktree: ThreadWorktreeDto, isCreator: boolean): boolean {
+  return !isCreator && showWorktreeActionBar(thread, worktree, true)
+}
+
 /** thread-grow-in-place US-014: stale is per worktree, so one row shows the banner while another does not. */
 export function showStaleBanner(worktree: ThreadWorktreeDto): boolean {
   // worktree-cleanup US-009: a removed worktree is gone from the runner, and the banner's Discard is an action a

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { extractApiError } from '~/composables/useApi'
+import { sessionLabel } from '~/lib/thread-view'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import type { ThreadDto, ThreadMode } from '~/lib/thread-types'
 import ThreadModeHints from '~/components/fleet/threads/ThreadModeHints.vue'
@@ -28,6 +29,14 @@ const { t } = useI18n()
 const MODES: ThreadMode[] = ['read', 'ask', 'full']
 
 const current = computed<ThreadMode>(() => props.thread.mode ?? 'read')
+
+/**
+ * web-ux-round4-leftovers US-005: a closed session only means the last run ended, and sending a message starts a new
+ * one — so the control stays and says the choice applies from the next run. An archived thread, a running job and a
+ * caller with no mode to switch to are each a different reason, and none of them is this one.
+ */
+const showNextRunNote = computed<boolean>(() =>
+  sessionLabel(props.thread) === 'closed' && props.thread.archivedAt === null && props.allowed.length > 0)
 const busy = ref(false)
 const errorText = ref('')
 
@@ -66,6 +75,9 @@ async function select(mode: ThreadMode): Promise<void> {
       </Button>
     </div>
     <ThreadModeHints id="thread-mode-hints" class="sr-only" />
+    <!-- web-ux-round4-leftovers US-005: a closed session is not a dead thread — the buttons stay, and this says the
+         choice takes effect from the next run. -->
+    <p v-if="showNextRunNote" class="text-xs text-muted-foreground" data-testid="thread-mode-next-run">{{ t('fleet.threads.mode.nextRun') }}</p>
     <p v-if="errorText" class="basis-full text-xs text-status-rejected" role="alert" data-testid="thread-mode-error">{{ errorText }}</p>
   </div>
 </template>

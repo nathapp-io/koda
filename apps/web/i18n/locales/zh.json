@@ -2605,7 +2605,8 @@
         "readHint": "阅读代码并起草文档；不修改代码，也不执行命令。",
         "askHint": "每个操作经你批准后才编辑代码或执行命令。",
         "fullHint": "无需批准，直接编辑代码并执行命令。",
-        "noPermission": "你没有切换到该模式的权限。"
+        "noPermission": "你没有切换到该模式的权限。",
+        "nextRun": "从下一次运行开始生效。"
       },
       "approval": {
         "unsandboxed": "非沙箱",
@@ -2709,6 +2710,7 @@
           "submit": "提交"
         },
         "flowRunning": "流程运行中：{step}",
+        "creatorOnly": "只有创建此线程的人才能在这里发布、规划或运行。",
         "blocked": {
           "nothingToPublish": "没有可发布的内容",
           "turnRunning": "有一轮正在运行",

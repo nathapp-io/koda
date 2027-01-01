@@ -2626,7 +2626,8 @@
         "readHint": "Reads the code and drafts docs; it makes no code edits and runs no commands.",
         "askHint": "Edits code and runs commands after you approve each action.",
         "fullHint": "Edits code and runs commands without asking for approval.",
-        "noPermission": "You do not have permission to switch to this mode."
+        "noPermission": "You do not have permission to switch to this mode.",
+        "nextRun": "Applies from the next run."
       },
       "approval": {
         "unsandboxed": "Unsandboxed",
@@ -2730,6 +2731,7 @@
           "submit": "Submit"
         },
         "flowRunning": "Flow running: {step}",
+        "creatorOnly": "Only the person who started this thread can publish, plan or run from here.",
         "blocked": {
           "nothingToPublish": "Nothing to publish",
           "turnRunning": "A turn is running",
