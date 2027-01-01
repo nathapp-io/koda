@@ -118,6 +118,17 @@ describe('FleetOperatorCheckList (US-007)', () => {
     }
   })
 
+  it('AC-8: both release-watch checks have a name and sentence in both locales', () => {
+    for (const [locale, tree] of [['en', en as Tree], ['zh', zh as Tree]] as const) {
+      for (const kind of ['work_unreleased', 'release_undeployed']) {
+        const name = at(tree, `fleet.operator.checks.${kind}.name`)
+        const description = at(tree, `fleet.operator.checks.${kind}.description`)
+        expect([locale, kind, typeof name === 'string' && name.trim().length > 0]).toEqual([locale, kind, true])
+        expect([locale, kind, typeof description === 'string' && description.trim().length > 0]).toEqual([locale, kind, true])
+      }
+    }
+  })
+
   it('US-013 AC-12: the CI time-limit check is shown with its name and its sentence', () => {
     const app = mount({ checks: [check('ci_timed_out', { openFindings: 2 })], now: NOW })
     expect(app.textOf(byId(app, 'fleet-operator-check-name')[0])).toBe('CI time limits')

@@ -1,7 +1,7 @@
 import { describe, test, expect } from '@jest/globals'
 import { createI18n } from 'vue-i18n'
 import { CELL_STATES } from '~/lib/fleet-credential-board'
-import { ATTENTION_KINDS, CONDITION_TYPES, CREDENTIAL_WHY, SEVERITIES, TILE_IDS, UNPLACEABLE_VERDICTS } from '~/lib/fleet-dashboard-types'
+import { ATTENTION_KINDS, CONDITION_TYPES, CREDENTIAL_WHY, SEVERITIES, TILE_IDS, UNDEPLOYED_STATES, UNPLACEABLE_VERDICTS } from '~/lib/fleet-dashboard-types'
 
 const en = require('../../i18n/locales/en.json') as Record<string, unknown>
 const zh = require('../../i18n/locales/zh.json') as Record<string, unknown>
@@ -92,6 +92,7 @@ const ENUMS: Record<string, string[]> = {
   'fleet.dashboard.attention.condition.interaction': ['base', 'profile'],
   'fleet.dashboard.attention.secretStore': ['locked', 'unreachable', 'body', 'levels'],
   'fleet.dashboard.attention.ciSync': ['failed', 'orphan', 'orphanTokenMissing', 'orphanTokenInvalid'],
+  'fleet.dashboard.attention.releaseUndeployed': ['behind', 'unread'],
   // operator-heartbeats-reminders US-010: a heartbeat item is worded from `heartbeat` (late or failed).
   'fleet.dashboard.attention.heartbeat': ['late', 'failed'],
   // The Operator page's Heartbeats section words a heartbeat's state and its two unit selects through
@@ -264,6 +265,7 @@ describe('Fleet locale parity (en and zh)', () => {
   test('the dashboard pins match the wire value lists (D415)', () => {
     expect([...ENUMS['fleet.dashboard.severity']].sort()).toEqual([...SEVERITIES].sort())
     expect([...ENUMS['fleet.dashboard.tiles']].sort()).toEqual([...TILE_IDS].sort())
+    expect([...ENUMS['fleet.dashboard.attention.releaseUndeployed']].sort()).toEqual([...UNDEPLOYED_STATES].sort())
     expect(['offline', 'credential', 'interaction', 'stale_nax', 'configuration', 'unresponsive'].sort()).toEqual([...CONDITION_TYPES].sort())
     expect(ENUMS['fleet.dashboard.attention.verdict'].filter((v) => v !== 'unknown').sort()).toEqual([...UNPLACEABLE_VERDICTS].sort())
     expect([...ENUMS['fleet.dashboard.attention.condition.credential']].sort()).toEqual([...CREDENTIAL_WHY].sort())

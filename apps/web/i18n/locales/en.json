@@ -4661,6 +4661,11 @@
           "late": "Late since {age}",
           "failed": "Reported a failure {age} ago"
         },
+        "releaseUndeployed": {
+          "behind": "Runs {version}. The latest release is {tag}.",
+          "unread": "koda could not read a version from its address."
+        },
+        "workUnreleased": "{commits} commits have waited for a release since {tag}. The oldest is from {age} ago.",
         "ciRun": {
           "timed_out": "Hit the time limit: {jobs}",
           "timed_outMore": "Hit the time limit: {jobs} and {n} more",
@@ -4840,6 +4845,14 @@
         "ci_timed_out": {
           "name": "CI time limits",
           "description": "CI runs of pull requests that hit a time limit, in repositories where CI rerun is on."
+        },
+        "work_unreleased": {
+          "name": "Unreleased work",
+          "description": "Commits that wait too long for a stable release."
+        },
+        "release_undeployed": {
+          "name": "Undeployed releases",
+          "description": "Environments that run an older version than the latest stable release, or whose version cannot be read."
         }
       },
       "heartbeats": {

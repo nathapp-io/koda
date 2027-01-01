@@ -248,6 +248,25 @@ const CI_JOBS_SHOWN = 3
  * at most. Only the first attempt says why it is not rerun: a run that was rerun is not blocked.
  * A run this web does not know (no `ciRun`, or a state a newer API added) needs attention.
  */
+function releaseWatchMessage(item: AttentionItem, now: Date): AttentionMessage {
+  if (item.kind === 'work_unreleased') {
+    const release = item.release
+    if (!release) return { summary: { key: `${A}.unknown` }, details: [], more: 0 }
+    return oneReleaseWork(release.commits, release.tag, ageParts(item.since, now) ?? secParts(0))
+  }
+  const environment = item.environment
+  if (!environment || (environment.state !== 'behind' && environment.state !== 'unread')) {
+    return { summary: { key: `${A}.unknown` }, details: [], more: 0 }
+  }
+  if (environment.state === 'unread') return { summary: { key: `${A}.releaseUndeployed.unread` }, details: [], more: 0 }
+  if (!environment.version || !environment.tag) return { summary: { key: `${A}.unknown` }, details: [], more: 0 }
+  return { summary: { key: `${A}.releaseUndeployed.behind`, params: { version: environment.version, tag: environment.tag } }, details: [], more: 0 }
+}
+
+function oneReleaseWork(commits: number, tag: string, age: AgeParts): AttentionMessage {
+  return { summary: { key: `${A}.workUnreleased`, params: { commits, tag }, ages: { age } }, details: [], more: 0 }
+}
+
 function ciTimedOut(item: AttentionItem): AttentionMessage {
   const run = item.ciRun
   const state = known(CI_RUN_ATTENTION_STATES, run?.state) ? run.state : null
@@ -293,6 +312,9 @@ export function attentionMessage(item: AttentionItem, generatedAt: string, now: 
       return heartbeatMessage(item, now)
     case 'ci_timed_out':
       return ciTimedOut(item)
+    case 'work_unreleased':
+    case 'release_undeployed':
+      return releaseWatchMessage(item, now)
     case 'runner_unhealthy': {
       // A runner item without conditions (a newer API) must still say something.
       const details = (item.conditions ?? []).map(conditionText)
@@ -332,7 +354,9 @@ const projectSecretsPath = (slug: string): string => `/${slug}/settings?tab=secr
 export function attentionLink(item: AttentionItem, scope: ScopeKind, canReadSecrets = false): string | null {
   if (item.subjectType === 'runner') return scope === 'global' ? '/admin/fleet/runners' : null
   // US-010: a heartbeat belongs to the installation, so it is managed on the Operator page, admin only.
-  if (item.subjectType === 'heartbeat') return scope === 'global' ? '/admin/operator' : null
+  if (item.subjectType === 'heartbeat' || item.subjectType === 'environment') return scope === 'global' ? '/admin/operator' : null
+  // US-012: a repository finding links only to the API-provided HTTPS comparison.
+  if (item.subjectType === 'repo') return httpsUrl(item.release?.url)
   // US-013: a CI run links to its page on GitHub, and only over https whatever the API stored.
   if (item.subjectType === 'ci_run') return httpsUrl(item.ciRun?.url)
   // The secrets page needs its own permission; the dashboard's alone would lead to a no-access page.

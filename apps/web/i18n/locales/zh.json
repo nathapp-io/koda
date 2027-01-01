@@ -4640,6 +4640,11 @@
           "late": "已迟到 {age}",
           "failed": "{age}前上报了失败"
         },
+        "releaseUndeployed": {
+          "behind": "当前运行版本为 {version}。最新发布版本为 {tag}。",
+          "unread": "koda 无法从该地址读取版本。"
+        },
+        "workUnreleased": "自 {tag} 发布以来，有 {commits} 个提交等待发布。最早的提交已等待 {age}。",
         "ciRun": {
           "timed_out": "触及时间上限：{jobs}",
           "timed_outMore": "触及时间上限：{jobs}，另有 {n} 个",
@@ -4819,6 +4824,14 @@
         "ci_timed_out": {
           "name": "CI 时间上限",
           "description": "拉取请求中触及时间上限的 CI 运行，仅限已开启 CI 重跑的仓库。"
+        },
+        "work_unreleased": {
+          "name": "待发布工作",
+          "description": "等待稳定版本发布过久的提交。"
+        },
+        "release_undeployed": {
+          "name": "尚未部署的版本",
+          "description": "运行版本早于最新稳定版本，或无法读取版本的环境。"
         }
       },
       "heartbeats": {
