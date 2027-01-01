@@ -110,7 +110,7 @@ Between the read of the journal and a signal nothing is awaited. Each process is
 
 ### Saying that a runner can do it (US-008)
 
-`NaxProbeDeps` gains `listsMarkedProcesses?: () => Promise<boolean>`. `NaxCapabilityProbe` reports `leftovers: true` when it answers true, and no such field when it answers false or is absent. The configuration that `createCapabilityProbe` takes gains `workspaceRoot`, and it passes one that calls `listMarkedProcesses` with that root and answers whether it resolved. A runner whose capabilities are written in `runner.json` reports what that file says, as for `restart`. This story comes after the stop, so a runner that says it can also does.
+`NaxProbeDeps` gains `listsMarkedProcesses?: () => Promise<boolean>`. `NaxCapabilityProbe` reports `leftovers: true` when it answers true, and no such field when it answers false or is absent. The configuration that `createCapabilityProbe` takes gains `workspaceRoot`, and it passes one that calls `listMarkedProcesses` with that root and answers whether it resolved. A runner whose capabilities are written in `runner.json` reports what that file says. The parser of that file in `runner-config.ts` keeps known fields only, so it and `StaticCapabilities` gain `leftovers?: true`; any other value than `true` is a configuration error. This story comes after the stop, so a runner that says it can also does.
 
 ### Storing the report (US-009)
 
@@ -427,6 +427,7 @@ Run `bun run generate:cli` at the repository root before the work, so that the t
 **US-008**
 - `apps/runner/src/capabilities/nax-probe.ts` — the capabilities, and `listsProcesses` as such a dependency
 - `apps/runner/src/capabilities/create-probe.ts` — builds the probe
+- `apps/runner/src/config/runner-config.ts` — the capabilities that `runner.json` can hold
 - `apps/runner/src/executor/job-processes.ts` — created by US-003
 
 **US-009**
@@ -535,6 +536,7 @@ Run `bun run generate:cli` at the repository root before the work, so that the t
 **US-017**
 - `apps/web/tests/i18n/fleet-locale-parity.spec.ts` — its closed lists gain the switch `stop_leftovers` and the four log rows of that kind.
 - `apps/web/tests/i18n/notifications-fleet-kinds-locale-parity.spec.ts` — its closed list gains `operator_leftovers_not_cleaned` with `runner` and `feature`.
+- `apps/web/tests/pages/admin-operator-actions.spec.ts` — its complete `OperatorAction` fixtures gain `processes` and `programs`, null. The sentences and links it expects stay the same.
 - `apps/web/tests/components/fleet-operator-check-list.spec.ts` — it goes through the known checks and their names. It gains `job_leftover`.
 
 ### Seams
@@ -641,6 +643,9 @@ Run `bun run generate:cli` at the repository root before the work, so that the t
 2. [unit] `NaxCapabilityProbe` reports no `leftovers` when `listsMarkedProcesses` answers false.
 3. [unit] `NaxCapabilityProbe` reports no `leftovers` without `listsMarkedProcesses`.
 4. [integration] The probe of `createCapabilityProbe` reports `leftovers: true` on this host. Skipped inside the sandbox of nax.
+5. [unit] A `runner.json` with `capabilities.leftovers: true` gives a probe that reports `leftovers: true`.
+6. [unit] A `runner.json` with capabilities and without `leftovers` gives a probe that reports no `leftovers`.
+7. [unit] `parseRunnerConfig` refuses `capabilities.leftovers: false`.
 
 ### US-009
 
