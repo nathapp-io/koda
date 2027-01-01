@@ -1,10 +1,15 @@
 import { Global, Module } from '@nestjs/common';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { HealthExecutorService } from '@nathapp/nestjs-health';
 import { PrismaService } from '@nathapp/nestjs-prisma';
+import { of } from 'rxjs';
 import { RequiresGuard } from '../permissions/requires.guard';
 import { HealthController } from './health.controller';
 import { HealthModule } from './health.module';
 
+const API_VERSION = (JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf8')) as { version: string }).version;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
 
 let moduleRef: TestingModule | undefined;
@@ -24,6 +29,16 @@ async function boot(queryRaw: () => Promise<unknown>) {
 }
 
 describe('HealthController', () => {
+  it('AC-1: readiness includes the injected version', async () => {
+    const controller = new HealthController({ runReadiness: () => of({}) } as unknown as HealthExecutorService, '1.2.3');
+    await expect(controller.check()).resolves.toMatchObject({ status: 'ok', version: '1.2.3' });
+  });
+
+  it('AC-2: liveness includes the injected version', () => {
+    const controller = new HealthController({ runReadiness: () => of({}) } as unknown as HealthExecutorService, '1.2.3');
+    expect(controller.live()).toMatchObject({ status: 'ok', version: '1.2.3' });
+  });
+
   afterEach(async () => {
     vi.useRealTimers();
     await moduleRef?.close();
@@ -33,7 +48,7 @@ describe('HealthController', () => {
   it('readiness asks the database and answers ok', async () => {
     const { controller, queryRaw } = await boot(async () => [{ '?column?': 1 }]);
     const result = await controller.check();
-    expect(result).toEqual({ status: 'ok', timestamp: expect.stringMatching(ISO) });
+    expect(result).toEqual({ status: 'ok', timestamp: expect.stringMatching(ISO), version: API_VERSION });
     expect(queryRaw).toHaveBeenCalledTimes(1);
   });
 
@@ -54,7 +69,7 @@ describe('HealthController', () => {
 
   it('liveness never asks the database', async () => {
     const { controller, queryRaw } = await boot(async () => { throw new Error('down'); });
-    expect(controller.live()).toEqual({ status: 'ok', timestamp: expect.stringMatching(ISO) });
+    expect(controller.live()).toEqual({ status: 'ok', timestamp: expect.stringMatching(ISO), version: API_VERSION });
     expect(queryRaw).not.toHaveBeenCalled();
   });
 });

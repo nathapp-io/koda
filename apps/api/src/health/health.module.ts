@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { HealthModule as CoreHealthModule, PRISMA_HEALTH_SOURCE, PrismaHealthCheck } from '@nathapp/nestjs-health';
 import { PrismaHealthIndicator } from '@nathapp/nestjs-prisma';
 import { HealthController } from './health.controller';
+import { APP_VERSION, readAppVersion } from './app-version';
 
 /** Below the 3 s timeout of the container healthchecks, so a hung database answers 503 instead of a cut connection. */
 const READINESS_TIMEOUT_MS = 2_000;
@@ -23,5 +24,6 @@ class PrismaHealthSourceModule {}
     }),
   ],
   controllers: [HealthController],
+  providers: [{ provide: APP_VERSION, useFactory: readAppVersion }],
 })
 export class HealthModule {}
