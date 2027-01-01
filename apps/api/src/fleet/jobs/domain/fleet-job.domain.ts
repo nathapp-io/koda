@@ -23,6 +23,9 @@ export const FLEET_JOB_REPOSITORY = Symbol('FLEET_JOB_REPOSITORY');
  */
 export const RESTART_REQUEST_TTL_MS = 5 * 60_000;
 
+/** operator-leftovers US-012: a stop request is delivered only within five minutes of being requested. */
+export const LEFTOVER_STOP_TTL_MS = 5 * 60_000;
+
 /** mock-publish: the approved mocks of the worktree a PUBLISH turn addresses, and what it last published. */
 export interface PublishMockSource {
   approved: ThreadMockRef[];
@@ -637,6 +640,10 @@ export interface IFleetJobRepository {
    * or one made for a boot the runner left, answers false: it is cleared by the take that follows and never sent.
    */
   hasPendingRestart(runnerId: string, now: Date): Promise<boolean>;
+  /** operator-leftovers US-012: true only while an enabled runner has a fresh stop request. */
+  hasPendingLeftoverStop(runnerId: string, now: Date): Promise<boolean>;
+  /** Atomically clears the stop request; ids are returned only for an enabled runner and fresh request. */
+  takeLeftoverStops(runnerId: string, now: Date): Promise<string[]>;
   /**
    * operator-actions US-007: takes the runner's pending restart request, clearing `restartRequestedAt` and the boot
    * it was made for in one conditional statement. True only for a request at most `RESTART_REQUEST_TTL_MS` old and

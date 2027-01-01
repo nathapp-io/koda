@@ -24,6 +24,8 @@ function harness() {
   repository.takeReprobeRequest.mockResolvedValue(false);
   repository.hasPendingRestart.mockResolvedValue(false);
   repository.takeRestartRequest.mockResolvedValue(false);
+  repository.hasPendingLeftoverStop.mockResolvedValue(false);
+  repository.takeLeftoverStops.mockResolvedValue([]);
   const notifier = createMock<RunnerNotifier>();
   const service = new SyncService(
     repository, createMock(), createMock<CommandAckProcessor>({ process: async () => ({ live: [] }) }), createMock<PlacementService>(), createMock(), notifier,
@@ -137,5 +139,56 @@ describe('SyncService restart request', () => {
     await expect(ready()).resolves.toBe(false);
     // The predicate asked, so the false above is the repository's answer and not a missing branch.
     expect(h.repository.hasPendingRestart).toHaveBeenCalledWith('runner-1', expect.any(Date));
+  });
+
+  it('AC-3: leaves leftover stop request pending when the runner closed the request', async () => {
+    const h = harness();
+    const take = vi.fn(async () => ['job-1']);
+    (h.repository as IFleetJobRepository & { takeLeftoverStops: typeof take }).takeLeftoverStops = take;
+    const abort = new AbortController();
+    abort.abort();
+
+    const response = await h.sync('runner-1', abort.signal);
+
+    expect(take).not.toHaveBeenCalled();
+    expect(Object.hasOwn(response, 'stopLeftovers')).toBe(false);
+  });
+
+  it('AC-4: leftover stop request wakes the long poll', async () => {
+    const h = harness();
+    const hasPending = vi.fn(async () => true);
+    (h.repository as IFleetJobRepository & { hasPendingLeftoverStop: typeof hasPending }).hasPendingLeftoverStop = hasPending;
+    (h.repository as IFleetJobRepository & { takeLeftoverStops: typeof hasPending }).takeLeftoverStops = vi.fn(async () => []);
+
+    await h.sync();
+
+    const ready = h.notifier.wait.mock.calls[0]?.[2];
+    if (!ready) throw new Error('wait was called without a ready predicate');
+    await expect(ready()).resolves.toBe(true);
+    expect(hasPending).toHaveBeenCalledWith('runner-1', expect.any(Date));
+  });
+
+  it('AC-1: returns ids from the atomic take after restart delivery', async () => {
+    const h = harness();
+    h.repository.takeRestartRequest.mockResolvedValue(true);
+    h.repository.takeLeftoverStops.mockResolvedValue(['job-1', 'job-2']);
+
+    const response = await h.sync();
+
+    expect(response).toMatchObject({ restart: true, stopLeftovers: ['job-1', 'job-2'] });
+    expect(h.repository.takeLeftoverStops.mock.invocationCallOrder[0]).toBeGreaterThan(
+      h.repository.takeRestartRequest.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('AC-5: omits stopLeftovers when the take returns no ids', async () => {
+    const h = harness();
+    const take = vi.fn(async () => []);
+    (h.repository as IFleetJobRepository & { takeLeftoverStops: typeof take }).takeLeftoverStops = take;
+
+    const response = await h.sync();
+
+    expect(take).toHaveBeenCalledWith('runner-1', expect.any(Date));
+    expect(Object.hasOwn(response, 'stopLeftovers')).toBe(false);
   });
 });
