@@ -233,6 +233,46 @@ describeIntegration('operator stop of leftovers (PG, operator-leftovers US-013)'
     expect(answer.stopLeftovers).toEqual([job.id]);
   });
 
+  it('US-014: settles a started stop as cleaned from a newer report and audits the outcome once', async () => {
+    const now = runAt();
+    const runner = await insertLeftoverRunner(now);
+    const job = await finishedJob(now, 11, { runnerId: runner.id });
+    await db.runner.update({ where: { id: runner.id }, data: { leftovers: report(job.id) as unknown as Prisma.InputJsonValue } });
+
+    await ticker.run(now);
+    await db.runner.update({
+      where: { id: runner.id },
+      data: {
+        leftovers: [] as unknown as Prisma.InputJsonValue,
+        leftoversAt: new Date(now.getTime() + 1),
+        leftoverStopJobIds: [],
+        leftoverStopRequestedAt: null,
+      },
+    });
+    await buildActions(audit).run(checkOf([]), new Set<AttentionKind>(), now);
+
+    expect((await stopActions())[0]).toMatchObject({ outcome: 'cleaned', finishedAt: now });
+    expect(await requestOf(runner.id)).toEqual({ leftoverStopJobIds: [], leftoverStopRequestedAt: null });
+    const entries = await db.auditEntry.findMany({ where: { key: AUDIT_KEY, resourceId: job.id } });
+    expect(entries.map((entry) => entry.summary)).toEqual(['leftover stop requested', 'leftover stop: cleaned']);
+  });
+
+  it('US-014: rolls back outcome and request cleanup when the settlement audit fails', async () => {
+    const now = runAt();
+    const runner = await insertLeftoverRunner(now);
+    const job = await finishedJob(now, 11, { runnerId: runner.id });
+    await db.runner.update({ where: { id: runner.id }, data: { leftovers: report(job.id) as unknown as Prisma.InputJsonValue } });
+    await ticker.run(now);
+
+    const failingActions = buildActions({ record: vi.fn(async () => { throw new Error('audit storage unavailable'); }) });
+    const later = new Date(now.getTime() + 5 * 60_000 + 1);
+    await failingActions.run(checkOf([]), new Set<AttentionKind>(), later);
+
+    expect((await stopActions())[0]).toMatchObject({ outcome: 'pending', finishedAt: null });
+    expect(await requestOf(runner.id)).toEqual({ leftoverStopJobIds: [job.id], leftoverStopRequestedAt: now });
+    expect(await db.auditEntry.count({ where: { key: AUDIT_KEY, resourceId: job.id } })).toBe(1);
+  });
+
   it('AC-2: records exactly one audit entry system.operator.act of the fleet-job with summary leftover stop requested', async () => {
     const now = runAt();
     const runner = await insertLeftoverRunner(now);

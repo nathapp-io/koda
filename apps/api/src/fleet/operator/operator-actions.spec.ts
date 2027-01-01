@@ -76,6 +76,21 @@ const pendingStop = (id: string, jobId: string, over: Partial<OperatorActionReco
   ...over,
 });
 
+const pendingLeftover = (id: string, jobId: string, over: Partial<OperatorActionRecord> = {}): OperatorActionRecord => ({
+  id,
+  kind: 'stop_leftovers',
+  key: `stop_leftovers:runner-1:${jobId}:3`,
+  subjectId: jobId,
+  subjectName: `feature-${jobId}`,
+  projectId: 'p1',
+  projectSlug: 'web',
+  evidence: { runnerId: 'runner-1', runnerName: 'box-1', leaseEpoch: 3, repo: 'acme/app', processes: 2, programs: ['bun'] },
+  outcome: 'pending',
+  startedAt: NOW,
+  finishedAt: null,
+  ...over,
+});
+
 const pendingRestart = (id: string, runnerId: string, over: Partial<OperatorActionRecord> = {}): OperatorActionRecord => ({
   id,
   kind: 'restart_runner',
@@ -224,6 +239,8 @@ function harness(over: {
     recordRestartStarted: vi.fn<RunnersService['recordRestartStarted']>(async () => undefined),
     restartState: vi.fn<RunnersService['restartState']>(async () => null),
     clearRestartRequest: vi.fn<RunnersService['clearRestartRequest']>(async () => undefined),
+    leftoverState: vi.fn<RunnersService['leftoverState']>(async () => ({ reportedAt: NOW, present: true })),
+    clearLeftoverStop: vi.fn<RunnersService['clearLeftoverStop']>(async () => undefined),
   };
   const txManager = {
     // Every transaction is the caller's: the callback's own rejections roll the work back.
@@ -542,6 +559,101 @@ describe('OperatorActions', () => {
     expect(h.repo.create).toHaveBeenCalledTimes(1);
     expect(h.repo.create).toHaveBeenCalledWith(expect.objectContaining({ subjectId: 'job-2' }));
     expect(h.jobs.publishCancellation).toHaveBeenCalledTimes(1);
+  });
+
+  it('US-014: cleans a terminal attempt when a newer runner report omits the job', async () => {
+    const h = harness({ pending: [pendingLeftover('act-1', 'job-1')], jobs: { 'job-1': finishedJob() } });
+    h.runners.leftoverState.mockResolvedValue({ reportedAt: new Date(NOW.getTime() + 1), present: false });
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.runners.leftoverState).toHaveBeenCalledWith('runner-1', 'job-1');
+    expect(h.jobRepo.findById).toHaveBeenCalledWith('job-1');
+    expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'cleaned', NOW);
+    expect(h.runners.clearLeftoverStop).not.toHaveBeenCalled();
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ summary: 'leftover stop: cleaned' }));
+  });
+
+  it('US-014: leaves an old report pending before timeout and clears an expired still-reported stop', async () => {
+    const h = harness({
+      pending: [pendingLeftover('act-1', 'job-1', { startedAt: new Date(NOW.getTime() + 1_000) }), pendingLeftover('act-2', 'job-2')],
+      jobs: { 'job-1': finishedJob(), 'job-2': finishedJob({ id: 'job-2' }) },
+    });
+    h.runners.leftoverState
+      .mockResolvedValueOnce({ reportedAt: NOW, present: false })
+      .mockResolvedValueOnce({ reportedAt: NOW, present: true });
+    const later = new Date(NOW.getTime() + 300_001);
+
+    await h.actions.run(check(), ON, later);
+
+    expect(h.repo.finish).toHaveBeenCalledTimes(1);
+    expect(h.repo.finish).toHaveBeenCalledWith('act-2', 'not_cleaned', later);
+    expect(h.runners.clearLeftoverStop).toHaveBeenCalledWith('runner-1', 'job-2');
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ summary: 'leftover stop: not_cleaned' }));
+  });
+
+  it('AC-1: ends a pending stop when the job is running, regardless of a newer report omitting it', async () => {
+    const h = harness({ pending: [pendingLeftover('act-1', 'job-1')], jobs: { 'job-1': jobRecord({ leaseEpoch: 3 }) } });
+    h.runners.leftoverState.mockResolvedValue({ reportedAt: new Date(NOW.getTime() + 1), present: false });
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'ended', NOW);
+    expect(h.runners.clearLeftoverStop).toHaveBeenCalledWith('runner-1', 'job-1');
+  });
+
+  it('AC-6: marks a terminal same-attempt stop not_cleaned when its runner is gone', async () => {
+    const h = harness({ pending: [pendingLeftover('act-1', 'job-1')], jobs: { 'job-1': finishedJob() } });
+    h.runners.leftoverState.mockResolvedValue(null);
+
+    await h.actions.run(check(), ON, new Date(NOW.getTime() + 300_001));
+
+    expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'not_cleaned', new Date(NOW.getTime() + 300_001));
+    expect(h.runners.clearLeftoverStop).toHaveBeenCalledWith('runner-1', 'job-1');
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ summary: 'leftover stop: not_cleaned' }));
+  });
+
+  it('US-014: ends a changed job attempt before considering report freshness and clears its queued id', async () => {
+    const h = harness({
+      pending: [pendingLeftover('act-1', 'job-1')],
+      jobs: { 'job-1': finishedJob({ leaseEpoch: 4 }) },
+    });
+    h.runners.leftoverState.mockResolvedValue({ reportedAt: new Date(NOW.getTime() + 1), present: false });
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.repo.finish).toHaveBeenCalledWith('act-1', 'ended', NOW);
+    expect(h.runners.clearLeftoverStop).toHaveBeenCalledWith('runner-1', 'job-1');
+    expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ summary: 'leftover stop: ended' }));
+  });
+
+  it('AC-11: processes a pending stop_leftovers alongside a restart whose boot id has changed', async () => {
+    const h = harness({
+      pending: [pendingRestart('act-1', 'runner-1'), pendingLeftover('act-2', 'job-1')],
+      jobs: { 'job-1': finishedJob() },
+    });
+    h.runners.restartState.mockResolvedValue({ bootId: 'boot-2' });
+    h.runners.leftoverState.mockResolvedValue({ reportedAt: new Date(NOW.getTime() + 1), present: false });
+
+    await h.actions.run(check(), ON, NOW);
+
+    expect(h.repo.finish.mock.calls).toEqual([['act-1', 'restarted', NOW], ['act-2', 'cleaned', NOW]]);
+  });
+
+  it('AC-8: logs one failed leftover settlement and continues to settle the next action', async () => {
+    const h = harness({
+      pending: [pendingLeftover('act-1', 'job-1'), pendingLeftover('act-2', 'job-2')],
+      jobs: { 'job-1': finishedJob(), 'job-2': finishedJob({ id: 'job-2' }) },
+    });
+    h.runners.leftoverState.mockRejectedValueOnce(new Error('runner row unavailable'));
+    h.runners.leftoverState.mockResolvedValueOnce({ reportedAt: new Date(NOW.getTime() + 1), present: false });
+    const logged = vi.mocked(Logger.prototype.error);
+
+    await expect(h.actions.run(check(), ON, NOW)).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('runner row unavailable'));
+    expect(h.repo.finish).toHaveBeenCalledTimes(1);
+    expect(h.repo.finish).toHaveBeenCalledWith('act-2', 'cleaned', NOW);
   });
 
   it('settles the pending actions before it starts a new stop', async () => {

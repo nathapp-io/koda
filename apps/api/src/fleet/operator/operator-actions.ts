@@ -478,6 +478,7 @@ export class OperatorActions {
         if (action.kind === STOP_JOB) await this.settleStop(action, now);
         else if (action.kind === RESTART_RUNNER) await this.settleRestart(action, now);
         else if (action.kind === RERUN_CI) await this.settleRerun(action, now);
+        else if (action.kind === STOP_LEFTOVERS) await this.settleLeftoverStop(action, now);
       } catch (error) {
         this.logger.error(`Operator action ${action.id} could not be settled: ${messageOf(error)}`);
       }
@@ -526,6 +527,28 @@ export class OperatorActions {
       await this.audit.record({
         key: AUDIT_KEY, resourceType: AUDIT_RUNNER_RESOURCE_TYPE, resourceId: action.subjectId, projectId: null,
         summary: `restart: ${outcome}`,
+      });
+    });
+  }
+
+  /**
+   * operator-leftovers US-014: runner state is locked first, then the job is read without a lock. Each stop
+   * settles independently so a failure rolls back its outcome and request cleanup without blocking the next.
+   */
+  private async settleLeftoverStop(action: OperatorActionRecord, now: Date): Promise<void> {
+    const evidence = leftoverStopEvidenceOf(action);
+    await this.txManager.run(async () => {
+      const runner = await this.runners.leftoverState(evidence.runnerId, action.subjectId);
+      const job = await this.jobRepo.findById(action.subjectId);
+      const outcome = leftoverStopOutcomeOf(job, runner, evidence.leaseEpoch, action.startedAt, now);
+      if (outcome === null) return;
+      if (!(await this.actions.finish(action.id, outcome, now))) return;
+      if (outcome === 'ended' || outcome === 'not_cleaned') {
+        await this.runners.clearLeftoverStop(evidence.runnerId, action.subjectId);
+      }
+      await this.audit.record({
+        key: AUDIT_KEY, resourceType: AUDIT_RESOURCE_TYPE, resourceId: action.subjectId, projectId: action.projectId,
+        summary: `leftover stop: ${outcome}`,
       });
     });
   }
@@ -649,6 +672,29 @@ function stopLeaseEpochOf(action: OperatorActionRecord): number {
     throw new Error(`action ${action.id} holds no stop evidence`);
   }
   return evidence.leaseEpoch;
+}
+
+/** The attempt and runner a leftover stop recorded; stored evidence is JSON, so it is checked. */
+function leftoverStopEvidenceOf(action: OperatorActionRecord): StopLeftoversEvidence {
+  const evidence = action.evidence as Partial<StopLeftoversEvidence>;
+  if (typeof evidence.runnerId !== 'string' || typeof evidence.leaseEpoch !== 'number') {
+    throw new Error(`action ${action.id} holds no leftover stop evidence`);
+  }
+  return evidence as StopLeftoversEvidence;
+}
+
+/** The pending leftover stop outcome; rows are evaluated in the story's specified order. */
+function leftoverStopOutcomeOf(
+  job: FleetJobRecord | null,
+  runner: { reportedAt: Date | null; present: boolean } | null,
+  leaseEpoch: number,
+  startedAt: Date,
+  now: Date,
+): SettledOperatorActionOutcome | null {
+  if (job === null || !isTerminal(job.state) || job.leaseEpoch !== leaseEpoch) return 'ended';
+  if (runner === null) return 'not_cleaned';
+  if (runner.reportedAt !== null && runner.reportedAt.getTime() > startedAt.getTime() && !runner.present) return 'cleaned';
+  return now.getTime() - startedAt.getTime() > 5 * 60_000 ? 'not_cleaned' : null;
 }
 
 /** The boot id a restart recorded; the stored evidence is JSON no schema constrains, so it is checked. */
