@@ -1,4 +1,4 @@
-import { describe, expect, jest, test } from '@jest/globals'
+import { beforeAll, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { computed, h, nextTick, reactive, ref, watch } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
@@ -157,6 +157,17 @@ function mountPage(job: FleetJobDto) {
   }
   return { app, settle }
 }
+
+/**
+ * The first mount compiles the real job page and every module it imports, which costs about 300 ms
+ * alone but over the 5 s default test budget on a loaded machine. The warm-up pays that cost in a
+ * hook with its own budget, so no test's budget carries it.
+ */
+beforeAll(async () => {
+  const warm = mountPage(jobFixture())
+  await warm.settle()
+  warm.app.unmount()
+}, 60_000)
 
 describe('job detail workflow (US-006)', () => {
   test('AC-8: a job with a non-null workflow renders the workflow outcome', async () => {

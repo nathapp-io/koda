@@ -46,24 +46,63 @@ const SHA_LENGTH = 7
 const COMMIT_SHA = /^[0-9a-f]{7,64}$/i
 
 /**
- * US-006: the two pull request addresses koda can read a repository out of — GitHub's `/<owner>/<repo>/pull/<n>` and
- * GitLab's `/<group path>/-/merge_requests/<n>`. The host is a bare hostname (optionally with a port), the scheme is
- * https, and nothing may follow the number, so every other address answers no link.
+ * US-006 B4: the raw path text of an absolute URL, before the URL parser normalises dot segments or turns a backslash
+ * into a slash. Anchored, so a query or a fragment after the number fails the match instead of being trimmed.
  */
-const PULL_REQUEST_URL = /^https:\/\/([a-z0-9.-]+(?::\d+)?)\/([^\s/?#]+)\/([^\s/?#]+)\/pull\/\d+$/i
-const MERGE_REQUEST_URL = /^https:\/\/([a-z0-9.-]+(?::\d+)?)\/([^\s?#]+?)\/-\/merge_requests\/\d+$/i
+const RAW_PATH = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(\/[^?#]*)?$/i
+
+/**
+ * A path segment the parser would leave alone: never empty, `.` or `..`, never an encoded dot (which the parser
+ * treats as a dot segment) and never a backslash (which it turns into a slash). A repository path carrying any of
+ * those is not a pull request address koda can build a commit link out of.
+ */
+function safeSegment(segment: string): boolean {
+  return segment !== '' && segment !== '.' && segment !== '..'
+    && !segment.includes('\\') && !/%2e/i.test(segment)
+}
+
+/**
+ * The origin and raw path segments of a supported pull request address, or null for every other form. The URL
+ * parser decides scheme, host and port (an out-of-range port never parses), and the raw path must equal the parsed
+ * one, so the answer is never built from a path the browser would normalize into something else.
+ */
+function pullRequestAddress(prUrl: string): { origin: string; segments: string[] } | null {
+  let url: URL
+  try {
+    url = new URL(prUrl)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' || url.username !== '' || url.password !== ''
+    || url.search !== '' || url.hash !== '') return null
+  const rawPath = RAW_PATH.exec(prUrl)?.[1] ?? ''
+  if (rawPath === '' || rawPath !== url.pathname) return null
+  const segments = rawPath.split('/').slice(1)
+  if (!segments.every(safeSegment)) return null
+  return { origin: url.origin, segments }
+}
 
 /**
  * US-006: the commit address of `sha`, built from the address of the repository's pull request — koda knows a
- * repository's address only through its PR. An address of any other form, or a sha that is not hexadecimal of 7 to 64
+ * repository's address only through its PR. The supported forms are GitHub's `/<owner>/<repo>/pull/<n>` and GitLab's
+ * `/<group path>/-/merge_requests/<n>` over https; any other address, or a sha that is not hexadecimal of 7 to 64
  * digits, gives no link at all.
  */
 export function commitHref(prUrl: string | null, sha: string): string | null {
   if (prUrl === null || !COMMIT_SHA.test(sha)) return null
-  const pull = PULL_REQUEST_URL.exec(prUrl)
-  if (pull !== null) return `https://${pull[1]}/${pull[2]}/${pull[3]}/commit/${sha}`
-  const merge = MERGE_REQUEST_URL.exec(prUrl)
-  if (merge !== null) return `https://${merge[1]}/${merge[2]}/-/commit/${sha}`
+  const parsed = pullRequestAddress(prUrl)
+  if (parsed === null) return null
+  const { origin, segments } = parsed
+  const last = segments.length - 1
+  // GitHub: /<owner>/<repo>/pull/<number>
+  if (segments.length === 4 && segments[2] === 'pull' && /^\d+$/.test(segments[3])) {
+    return `${origin}/${segments[0]}/${segments[1]}/commit/${sha}`
+  }
+  // GitLab: /<group path>/-/merge_requests/<number>, with at least one group segment
+  if (segments.length >= 4 && segments[last - 2] === '-' && segments[last - 1] === 'merge_requests'
+    && /^\d+$/.test(segments[last])) {
+    return `${origin}/${segments.slice(0, last - 2).join('/')}/-/commit/${sha}`
+  }
   return null
 }
 

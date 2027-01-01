@@ -2,7 +2,7 @@
  * US-007 — the dispatch page's spec field offers "Write a spec from {ref}" when the form is a PLAN
  * for a chosen ticket with no spec picked yet and the viewer may create a thread.
  */
-import { describe, expect, jest, test } from '@jest/globals'
+import { beforeAll, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { useField } from 'vee-validate'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
@@ -61,6 +61,17 @@ function mountDispatch(opts: { keys?: string[]; query?: Record<string, unknown> 
   })
   return { app, fields }
 }
+
+/**
+ * The first mount of the real page compiles it and every module it imports, which costs about 300 ms
+ * alone but over the 5 s default test budget on the gate's loaded machine. The warm-up pays that
+ * cost in a hook with its own budget, so no test's budget carries it.
+ */
+beforeAll(async () => {
+  const warm = mountDispatch({ keys: ['fleet.job.dispatch', 'thread.create'], query: { command: 'PLAN', tickets: 'WEB-3' } })
+  await settle()
+  warm.app.unmount()
+}, 60_000)
 
 describe('dispatch page: Write a spec from the ticket (US-007)', () => {
   test('AC-9: a PLAN for WEB-3 with thread.create links to the ticket-prefilled new-thread page', async () => {

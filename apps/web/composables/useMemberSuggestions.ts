@@ -9,7 +9,7 @@
  * leaves none and says nothing, and a short query sends no request. A read still waiting when the
  * panel goes away (or when the person types on) is dropped.
  */
-import { getCurrentScope, onScopeDispose, ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, watch } from 'vue'
 import type { Ref } from 'vue'
 import type { AdminUserPage } from '~/composables/useAdminUsers'
 import { createDebouncer } from '~/lib/debounce'
@@ -39,10 +39,21 @@ export function useMemberSuggestions(listedEmails: () => readonly string[]): {
   let disposed = false
   let pending = ''
 
+  /**
+   * Whether the caller may read accounts right now. The permission set fails closed while it is
+   * refreshed, so a revoked key closes the gate even before a keystroke arrives.
+   */
+  const canRead = (): boolean => permissions.value.has('user.read')
+  /** Whether an answer for `token` may still write: nothing disposed, superseded, or lost the key. */
+  const current = (token: number): boolean => !disposed && token === latest && canRead()
+
   async function read(email: string, token: number): Promise<void> {
+    // The key can go away between the debounce being scheduled and it firing.
+    if (!current(token)) return
     try {
       const answer = await $api.get<AdminUserPage>('/admin/users', { query: { email, size: PAGE_SIZE } })
-      if (disposed || token !== latest) return
+      // And while the read is in flight, or a refresh is running when it lands.
+      if (!current(token)) return
       const listed = new Set(listedEmails().map((address) => address.toLowerCase()))
       const records = Array.isArray(answer?.records) ? answer.records : []
       suggestions.value = records
@@ -54,12 +65,13 @@ export function useMemberSuggestions(listedEmails: () => readonly string[]): {
     }
     catch {
       // The field works without suggestions: a failed read leaves none and no error is shown.
-      if (disposed || token !== latest) return
+      if (!current(token)) return
       suggestions.value = []
     }
   }
 
   const debouncer = createDebouncer(() => {
+    if (!canRead()) return
     void read(pending, latest)
   }, DEBOUNCE_MS)
 
@@ -67,7 +79,7 @@ export function useMemberSuggestions(listedEmails: () => readonly string[]): {
     const query = text.trim()
     // Every call supersedes the answers still in flight, whichever way it ends.
     latest += 1
-    if (query.length < MIN_LENGTH || !permissions.value.has('user.read')) {
+    if (query.length < MIN_LENGTH || !canRead()) {
       debouncer.cancel()
       suggestions.value = []
       return
@@ -75,6 +87,16 @@ export function useMemberSuggestions(listedEmails: () => readonly string[]): {
     pending = query
     debouncer.trigger()
   }
+
+  // US-004 B2: losing `user.read` — a refresh that fails closed, or a revoked key — must take the
+  // suggestions with it without waiting for another keystroke: the waiting read is cancelled and
+  // every answer still in flight is invalidated.
+  watch(canRead, (allowed) => {
+    if (allowed) return
+    latest += 1
+    debouncer.cancel()
+    suggestions.value = []
+  })
 
   if (getCurrentScope()) {
     onScopeDispose(() => {

@@ -458,6 +458,37 @@ describe('US-006 commitHref', () => {
     expect(commitHref('https://github.com/acme/app/pull/42', 'abcdef1')).toBe('https://github.com/acme/app/commit/abcdef1')
     expect(commitHref('https://github.com/acme/app/pull/42', 'A'.repeat(64))).toBe(`https://github.com/acme/app/commit/${'A'.repeat(64)}`)
   })
+
+  test('B4: malformed hosts give no commit link', () => {
+    expect(commitHref('https://github.com:99999/acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref('https://user@github.com/acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref('https://github.com/acme/app/pull/42?x=1', sha)).toBeNull()
+    expect(commitHref('https://github.com/acme/app/pull/42#top', sha)).toBeNull()
+    expect(commitHref('https:///acme/app/pull/42', sha)).toBeNull()
+  })
+
+  test('B4: malformed repository paths give no commit link', () => {
+    expect(commitHref('https://github.com/acme/../pull/42', sha)).toBeNull()
+    expect(commitHref('https://github.com/./acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref('https://github.com/acme/%2e%2e/app/pull/42', sha)).toBeNull()
+    expect(commitHref('https://github.com/acme/%2E%2E/pull/42', sha)).toBeNull()
+    expect(commitHref('https://github.com/acme\\..\\pull/42', sha)).toBeNull()
+    expect(commitHref('https://gitlab.lan/team//app/-/merge_requests/7', sha)).toBeNull()
+    expect(commitHref('https://gitlab.lan/team/../app/-/merge_requests/7', sha)).toBeNull()
+    expect(commitHref('https://gitlab.lan/team/%2e%2e/app/-/merge_requests/7', sha)).toBeNull()
+    expect(commitHref('https://gitlab.lan/team\\app/-/merge_requests/7', sha)).toBeNull()
+    expect(commitHref('https://gitlab.lan/-/merge_requests/7', sha)).toBeNull()
+    expect(commitHref('https://github.com/acme/app/pull/42/', sha)).toBeNull()
+    expect(commitHref('https://github.com/acme/pull/42', sha)).toBeNull()
+    expect(commitHref('https://github.com/acme/app/pull/x', sha)).toBeNull()
+  })
+
+  test('a single-segment GitLab group path stays supported, and an explicit port is kept', () => {
+    expect(commitHref('https://gitlab.lan/team/-/merge_requests/7', sha))
+      .toBe('https://gitlab.lan/team/-/commit/abcdef1234567')
+    expect(commitHref('https://github.com:8443/acme/app/pull/42', sha))
+      .toBe('https://github.com:8443/acme/app/commit/abcdef1234567')
+  })
 })
 
 describe('US-006 the published marker with one path and the entry commit link', () => {

@@ -546,4 +546,69 @@ describe('ProjectInvitesPanel (US-003: pending and expired invites)', () => {
     expect(p.toast.error).toHaveBeenCalledWith('Invite list read failed')
     p.app.unmount()
   })
+
+  /**
+   * The panel over the real `useProjectInvites`: the resend refresh and the cancel refresh overlap,
+   * which a `load` double cannot show.
+   */
+  function mountPanelWithStore(get: jest.Mock, post: jest.Mock, del: jest.Mock) {
+    const toast = { error: jest.fn(), success: jest.fn() }
+    const app = mountSfc(panelPath, {
+      props: { slug: 'my-project' },
+      components: uiStubs,
+      globals: {
+        useI18n: () => enI18n(),
+        useAppToast: () => toast,
+        useProjectPermissions: () => projectPermissionsStub(ALL_INVITE_KEYS),
+        useConfirm: () => ({ confirm }),
+        useProjectRoles: () => ({
+          roles: ref(PROJECT_ROLES),
+          pending: ref(false),
+          error: ref<unknown>(null),
+          load: jest.fn(async () => PROJECT_ROLES),
+        }),
+        useApi: () => ({ $api: { get, post, delete: del } }),
+      },
+    })
+    return { app, toast }
+  }
+
+  test('B3: a slower resend refresh does not restore a row the cancellation refresh already dropped', async () => {
+    confirm.mockResolvedValue(true)
+    const lists: Array<(value: unknown) => void> = []
+    const get = jest.fn(() => new Promise((resolve) => { lists.push(resolve) }))
+    const post = jest.fn(async () => ({ invite: invite(), invitePath: '/invite/tok456', emailed: false }))
+    const del = jest.fn(async () => undefined)
+    const p = mountPanelWithStore(get, post, del)
+    await settle()
+
+    // The mount read answers with one expired invite.
+    expect(lists).toHaveLength(1)
+    lists[0]?.([invite({ id: 'i1', email: 'old@x.io', status: 'EXPIRED' })])
+    await settle()
+    expect(rowsOf(p.app)).toHaveLength(1)
+
+    // Resend: its refresh stays outstanding.
+    fire(node(p.app, 'invite-resend-i1'), 'onClick')
+    await settle()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(lists).toHaveLength(2)
+
+    // Cancel while the resend refresh is still outstanding: a second refresh starts.
+    fire(node(p.app, 'invite-cancel-i1'), 'onClick')
+    await settle()
+    expect(del).toHaveBeenCalledTimes(1)
+    expect(lists).toHaveLength(3)
+
+    // The cancellation refresh answers first: the row is gone.
+    lists[2]?.([])
+    await settle()
+    expect(rowsOf(p.app)).toHaveLength(0)
+
+    // The older resend refresh answers last and must not put the cancelled row back.
+    lists[1]?.([invite({ id: 'i1', email: 'old@x.io', status: 'PENDING' })])
+    await settle()
+    expect(rowsOf(p.app)).toHaveLength(0)
+    p.app.unmount()
+  })
 })

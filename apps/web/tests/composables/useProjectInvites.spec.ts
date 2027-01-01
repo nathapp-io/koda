@@ -68,6 +68,38 @@ describe('useProjectInvites (US-007)', () => {
     expect(store.invites.value[0]?.roleName).toBe('Developer')
   })
 
+  test('B3: a slower earlier load does not replace the list a later load already answered', async () => {
+    const pending: Array<(value: unknown) => void> = []
+    const get = jest.fn(() => new Promise((resolve) => { pending.push(resolve) }))
+    withApi({ get })
+    const { useProjectInvites } = await import(composablePath)
+    const store = useProjectInvites('my-project')
+    const cancelled = {
+      id: 'i1',
+      email: 'old@x.io',
+      roleKey: 'developer',
+      roleName: 'Developer',
+      status: 'PENDING',
+      inviterName: null,
+      expiresAt: '2026-12-01T00:00:00Z',
+      createdAt: '2026-11-01T00:00:00Z',
+    }
+
+    const resendRead = store.load()
+    const cancelRead = store.load()
+    expect(pending).toHaveLength(2)
+
+    // The cancellation refresh answers first: the cancelled row is gone.
+    pending[1]?.([])
+    await cancelRead
+    expect(store.invites.value).toEqual([])
+
+    // The earlier resend refresh lands afterwards and must not put the row back.
+    pending[0]?.([cancelled])
+    await resendRead
+    expect(store.invites.value).toEqual([])
+  })
+
   test('inviteLink joins window.location.origin with the invite path', async () => {
     const { inviteLink } = await import(composablePath)
 

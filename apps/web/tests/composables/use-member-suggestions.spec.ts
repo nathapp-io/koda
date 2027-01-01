@@ -11,7 +11,7 @@ import type { Ref } from 'vue'
 import { useMemberSuggestions } from '~/composables/useMemberSuggestions'
 import type { MemberSuggestion } from '~/composables/useMemberSuggestions'
 import type { AdminUser } from '~/composables/useAdminUsers'
-import { permissionSet } from '~/lib/permissions'
+import { EMPTY_PERMISSIONS, permissionSet } from '~/lib/permissions'
 import { mountSfc, mountSetup, webFile, type Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import { globalPermissionsStub, projectPermissionsStub } from '../helpers/permission-nav'
@@ -56,17 +56,20 @@ interface Harness {
   search: (text: string) => void
   get: jest.Mock
   keys: Ref<string[]>
+  pending: Ref<boolean>
   unmount: () => void
 }
 
 function setupComposable(options: HarnessOptions = {}): Harness {
   const keys = ref<string[]>(options.keys ?? ['user.read'])
   const listed = ref<string[]>(options.listed ?? [])
+  const pending = ref(false)
   const get = options.get ?? jest.fn(async () => page([]))
   g.useApi = () => ({ $api: { get } })
+  // The real `useGlobalPermissions` fails closed while a read is in flight, so the double does too.
   g.useGlobalPermissions = () => ({
-    permissions: computed(() => permissionSet(keys.value)),
-    pending: ref(false),
+    permissions: computed(() => (pending.value ? EMPTY_PERMISSIONS : permissionSet(keys.value))),
+    pending,
     error: ref(null),
     refresh: async () => undefined,
   })
@@ -76,7 +79,7 @@ function setupComposable(options: HarnessOptions = {}): Harness {
   })
   const api = captured[0]
   if (!api) throw new Error('useMemberSuggestions was not called during setup')
-  return { suggestions: api.suggestions, search: api.search, get, keys, unmount }
+  return { suggestions: api.suggestions, search: api.search, get, keys, pending, unmount }
 }
 
 interface PanelOptions {
@@ -223,6 +226,70 @@ describe('useMemberSuggestions', () => {
     expect(h.suggestions.value).toEqual([])
     await advance(300)
     expect(get).toHaveBeenCalledTimes(1)
+    h.unmount()
+  })
+
+  test('B2: revoking user.read during the debounce cancels the waiting read without another search', async () => {
+    const get = jest.fn(async () => page([user()]))
+    const h = setupComposable({ keys: ['user.read'], get })
+
+    h.search('ann')
+    await advance(100)
+    h.keys.value = []
+    await flush()
+    await advance(1000)
+
+    expect(get).not.toHaveBeenCalled()
+    expect(h.suggestions.value).toEqual([])
+    h.unmount()
+  })
+
+  test('B2: revoking user.read during an outstanding request drops the answer without another search', async () => {
+    let resolveRead: (value: unknown) => void = () => undefined
+    const get = jest.fn(() => new Promise((resolve) => { resolveRead = resolve }))
+    const h = setupComposable({ keys: ['user.read'], get })
+
+    h.search('ann')
+    await advance(300)
+    expect(get).toHaveBeenCalledTimes(1)
+
+    h.keys.value = []
+    await flush()
+    resolveRead(page([user()]))
+    await flush()
+
+    expect(h.suggestions.value).toEqual([])
+    h.unmount()
+  })
+
+  test('B2: revoking user.read after suggestions are shown clears them without another search', async () => {
+    const get = jest.fn(async () => page([user()]))
+    const h = setupComposable({ keys: ['user.read'], get })
+
+    h.search('ann')
+    await advance(300)
+    expect(h.suggestions.value).toHaveLength(1)
+
+    h.keys.value = []
+    await flush()
+
+    expect(h.suggestions.value).toEqual([])
+    expect(get).toHaveBeenCalledTimes(1)
+    h.unmount()
+  })
+
+  test('B2: a permission refresh fails closed and clears the shown suggestions without another search', async () => {
+    const get = jest.fn(async () => page([user()]))
+    const h = setupComposable({ keys: ['user.read'], get })
+
+    h.search('ann')
+    await advance(300)
+    expect(h.suggestions.value).toHaveLength(1)
+
+    h.pending.value = true
+    await flush()
+
+    expect(h.suggestions.value).toEqual([])
     h.unmount()
   })
 
