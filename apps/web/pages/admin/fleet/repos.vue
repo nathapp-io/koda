@@ -170,6 +170,7 @@ onMounted(() => reload())
               <FleetRepoFixUnprotected v-if="(repo.provider === 'github' && repo.githubInstallationId) || (repo.provider === 'gitlab' && repo.gitlab !== null)" :repo="repo" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
               <FleetRepoMissionMerge v-if="repo.provider === 'github' && repo.githubInstallationId" :repo="repo" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
               <FleetRepoCiRerun v-if="repo.provider === 'github' && repo.githubInstallationId" :repo="repo" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
+              <FleetRepoReleaseWatch v-if="repo.provider === 'github' && repo.githubInstallationId" :repo="repo" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
               <FleetRepoCommentCommands v-if="(repo.provider === 'github' && repo.githubInstallationId) || (repo.provider === 'gitlab' && repo.gitlab !== null)" :repo="repo" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
             </TableCell>
             <TableCell class="space-x-1 whitespace-nowrap text-right">

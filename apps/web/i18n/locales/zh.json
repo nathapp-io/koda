@@ -3834,6 +3834,13 @@
         "pending": "审批待处理；已保存的设置尚未更改。",
         "hint": "当拉取请求的 GitHub Actions 运行中的任务达到时间限制时，koda 会将该次运行中失败的任务重新运行一次。这会消耗 CI 分钟数。GitHub App 需要 Actions: write 权限。"
       },
+      "releaseWatch": {
+        "label": "报告尚未发布的工作",
+        "days": "等待天数",
+        "hint": "koda 会报告等待稳定版本发布超过此天数的提交，以及仍运行较旧版本的环境。它不会发布或部署。",
+        "pending": "审批待处理；已保存的设置尚未更改。",
+        "invalidDays": "请输入 1 至 90 之间的整数。"
+      },
       "commentCommands": {
         "label": "评论命令",
         "enabledAt": "启用于 {date}",

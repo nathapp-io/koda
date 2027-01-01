@@ -3855,6 +3855,13 @@
         "pending": "Approval is pending; the saved setting has not changed.",
         "hint": "When a job in a pull request's GitHub Actions run hits its time limit, koda reruns that run's failed jobs once. This uses CI minutes. The GitHub App needs the Actions: write permission."
       },
+      "releaseWatch": {
+        "label": "Report unreleased work",
+        "days": "Days to wait",
+        "hint": "koda reports commits that wait longer than this for a stable release, and environments that run an older one. It never releases or deploys.",
+        "pending": "Approval is pending; the saved setting has not changed.",
+        "invalidDays": "Enter a whole number from 1 to 90."
+      },
       "commentCommands": {
         "label": "Comment commands",
         "enabledAt": "Enabled {date}",
