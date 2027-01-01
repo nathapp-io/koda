@@ -3,7 +3,7 @@
   "feature": "operator-release-watch",
   "branchName": "feat/operator-release-watch",
   "createdAt": "2027-01-01T05:34:12.840Z",
-  "updatedAt": "2027-01-01T08:03:35.439Z",
+  "updatedAt": "2027-01-01T08:10:48.453Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1253,14 +1253,20 @@
       "dependencies": [
         "US-008"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 8 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 8 criteria -> medium (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "fast",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/web/lib/fleet-dashboard.ts",
@@ -1325,7 +1331,8 @@
         },
         "costUsd": 0.000020370000000000003,
         "decidedAt": "2027-01-01T05:37:09.323Z"
-      }
+      },
+      "storyGitRef": "0f010ac1dc653b6476d027ce271b4cf31cfd19f7"
     },
     {
       "id": "US-013",
