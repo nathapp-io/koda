@@ -16,11 +16,18 @@ import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
  *
  * A gate only hides or disables: every refusal still comes back from the API and is toasted with
  * `extractApiError`, leaving the last loaded list on screen and the form's values in place.
+ *
+ * US-003: the list answers a `status` — `EXPIRED` is worked out on read — and only the invites an
+ * admin can still act on are listed (`PENDING`, `EXPIRED`), in the API's order. An expired row is
+ * marked with the `Expired` chip and an `Expired {date}` line, and keeps both actions: a resend
+ * makes it pending again, so the list is read again once a resend succeeded. A failed read then is
+ * toasted and leaves the new link on screen.
  */
 import { extractApiError } from '~/composables/useApi'
 import { useProjectInvites } from '~/composables/useProjectInvites'
 import { useLocalDates } from '~/lib/local-dates'
-import type { InviteDto } from '~/composables/useProjectInvites'
+import { TICKET_CHIP_CLASS } from '~/lib/ticket-chips'
+import type { InviteDto, InviteStatus } from '~/composables/useProjectInvites'
 import type { Ref } from 'vue'
 
 const props = defineProps<{ slug: string }>()
@@ -40,6 +47,15 @@ const canCreate = computed(() => permissions.value.has('invite.create'))
 const canResend = computed(() => permissions.value.has('invite.resend'))
 const canCancel = computed(() => permissions.value.has('invite.cancel'))
 
+/**
+ * US-003: the statuses the list shows. `ACCEPTED` and `CANCELLED` are history — an accepted invite
+ * is a member and a cancelled one is gone — so neither earns a row. `EXPIRED` is decided by the
+ * API on read; the row stays because the invite can still be resent or cancelled.
+ */
+const LISTED_STATUSES: readonly InviteStatus[] = ['PENDING', 'EXPIRED']
+/** The rows on screen, in the order the API answered: filtering never reorders. */
+const visibleInvites = computed(() => invites.value.filter(invite => LISTED_STATUSES.includes(invite.status)))
+
 const email = ref('')
 const roleKey = ref('')
 const submitting = ref(false)
@@ -49,6 +65,14 @@ const emailed = ref<boolean | null>(null)
 
 function withOrigin(path: string): string {
   return `${window.location.origin}${path}`
+}
+
+/** `Expires {date}` while pending, `Expired {date}` once the API works the expiry out on read. */
+function expiryLine(invite: InviteDto): string {
+  const date = dates.date(invite.expiresAt)
+  return invite.status === 'EXPIRED'
+    ? t('projects.invites.expiredOn', { date })
+    : t('projects.invites.expires', { date })
 }
 
 /** Run one API call, toasting its refusal with the API's own message. */
@@ -111,7 +135,11 @@ async function onResend(invite: InviteDto): Promise<void> {
     emailed.value = result.emailed
   } catch (err: unknown) {
     toast.error(extractApiError(err))
+    return
   }
+  // US-003: the resend made the invite pending again, so the list is read once more. A failed read
+  // is toasted on its own (`run`) and leaves the one-time link the resend returned on screen.
+  await run(load)
 }
 
 async function onCancel(invite: InviteDto): Promise<void> {
@@ -173,16 +201,25 @@ async function onCancel(invite: InviteDto): Promise<void> {
       <p v-if="emailed === false" class="text-sm text-muted-foreground">{{ t('projects.invites.notEmailed') }}</p>
     </div>
 
-    <p v-if="invites.length === 0" class="text-sm text-muted-foreground">{{ t('projects.invites.empty') }}</p>
+    <p v-if="visibleInvites.length === 0" class="text-sm text-muted-foreground">{{ t('projects.invites.empty') }}</p>
     <ul v-else class="divide-y divide-border">
-      <li v-for="invite in invites" :key="invite.id" data-testid="invite-row" class="flex items-center justify-between gap-4 py-2">
+      <li v-for="invite in visibleInvites" :key="invite.id" data-testid="invite-row" class="flex items-center justify-between gap-4 py-2">
         <div>
-          <div class="text-sm font-medium">{{ invite.email }}</div>
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-medium">{{ invite.email }}</span>
+            <span
+              v-if="invite.status === 'EXPIRED'"
+              :class="[TICKET_CHIP_CLASS, 'text-muted-foreground']"
+              :data-testid="`invite-expired-${invite.id}`"
+            >
+              {{ t('projects.invites.expired') }}
+            </span>
+          </div>
           <div data-testid="invite-row-role" class="text-xs text-muted-foreground">
             {{ invite.roleName ?? t('projects.invites.noRole') }}
           </div>
           <div data-testid="invite-row-dates" class="text-xs text-muted-foreground">
-            {{ t('projects.invites.sent', { date: dates.date(invite.createdAt) }) }} · {{ t('projects.invites.expires', { date: dates.date(invite.expiresAt) }) }}
+            {{ t('projects.invites.sent', { date: dates.date(invite.createdAt) }) }} · {{ expiryLine(invite) }}
           </div>
         </div>
         <div class="flex items-center gap-2">

@@ -896,6 +896,8 @@
       "noRole": "未分配角色",
       "sent": "发送于 {date}",
       "expires": "过期于 {date}",
+      "expired": "已过期",
+      "expiredOn": "已于 {date} 过期",
       "cancelConfirmBody": "该邀请链接将失效。",
       "roles": {
         "ADMIN": "管理员",

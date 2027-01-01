@@ -897,6 +897,8 @@
       "noRole": "No role",
       "sent": "Sent {date}",
       "expires": "Expires {date}",
+      "expired": "Expired",
+      "expiredOn": "Expired {date}",
       "roles": {
         "ADMIN": "Admin",
         "DEVELOPER": "Developer",
