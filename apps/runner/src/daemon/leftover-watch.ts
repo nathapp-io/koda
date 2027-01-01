@@ -3,7 +3,11 @@ import { errorMessage } from '../errors';
 import type { MarkedProcess } from '../executor/job-processes';
 import type { Journal } from '../journal/journal';
 import type { Logger } from '../logger';
-import type { Sleep } from '../time';
+import { assertSegment } from '../paths/safe-segment';
+import { systemSleep, type Sleep } from '../time';
+import { LEFTOVER_STOP_GRACE_MS, LEFTOVER_STOP_KILL_WAIT_MS, LEFTOVER_STOP_POLL_MS } from './tuning';
+
+export { LEFTOVER_STOP_GRACE_MS, LEFTOVER_STOP_POLL_MS } from './tuning';
 
 /** The server's `SYNC_LIMITS.leftovers`: one report carries at most this many finished jobs. */
 export const LEFTOVER_JOBS_MAX = 100;
@@ -52,6 +56,9 @@ const byText = (left: string, right: string): number => (left < right ? -1 : lef
  * newest report until a request that carried it is answered with 2xx, 400 or 413; `settle(status)` applies that
  * answer, never dropping a report newer than the one the request carried. A rejected listing reports nothing, keeps
  * the stored report, and logs one warning until a listing works again.
+ *
+ * Stops share the same worker: valid ids are deduplicated while queued, each pass re-checks ownership after every
+ * listing, and TERM escalates to KILL within a seven-second polling window. Every pass is followed by a fresh look.
  */
 export class LeftoverWatch {
   private pending: PendingReport | undefined;
@@ -59,6 +66,8 @@ export class LeftoverWatch {
   private seq = 0;
   private running: Promise<void> | null = null;
   private again = false;
+  /** Removed before starting a pass: the active id may be queued once more while that pass runs. */
+  private readonly stops = new Set<string>();
   private closed = false;
   private listingFailed = false;
   /** Aborted by `close()`, so a pause of the stop pass (US-006) ends at once. */
@@ -69,11 +78,25 @@ export class LeftoverWatch {
   /** Starts a look, or marks one more look to follow the running one. Starts nothing after `close()`. */
   look(): Promise<void> {
     if (this.closed) return Promise.resolve();
-    if (this.running !== null) {
-      this.again = true;
-      return this.running;
+    this.again = true;
+    return this.startWork();
+  }
+
+  /** Queues one background stop per valid id; duplicates arriving during a pass wait once after it. */
+  stop(jobIds: readonly string[]): void {
+    if (this.closed) return;
+    for (const jobId of jobIds) {
+      try {
+        this.stops.add(assertSegment('job id', jobId));
+      } catch {
+        // Invalid server data is dropped before it can trigger even a listing.
+      }
     }
-    this.running = this.runLooks();
+    if (this.stops.size > 0) void this.startWork();
+  }
+
+  private startWork(): Promise<void> {
+    this.running ??= this.runWork();
     return this.running;
   }
 
@@ -107,19 +130,98 @@ export class LeftoverWatch {
   async close(): Promise<void> {
     this.closed = true;
     this.again = false;
+    this.stops.clear();
     this.pauses.abort();
     const running = this.running;
     if (running !== null) await running.catch(() => undefined);
   }
 
-  private async runLooks(): Promise<void> {
+  /** Looks and stops share one worker so an older in-flight look cannot overwrite a stop's new report. */
+  private async runWork(): Promise<void> {
     try {
-      do {
+      while (!this.closed && (this.again || this.stops.size > 0)) {
+        const jobId = this.stops.values().next().value;
+        if (jobId !== undefined) {
+          this.stops.delete(jobId);
+          await this.stopOnce(jobId);
+          if (this.closed) break;
+        }
+        // Every pass is followed immediately by a look, also satisfying a queued periodic look.
         this.again = false;
         await this.lookOnce();
-      } while (this.again && !this.closed);
+      }
     } finally {
       this.running = null;
+    }
+  }
+
+  private isFinished(jobId: string): boolean {
+    return !this.closed && this.deps.journal.jobsById(jobId).every((row) => row.doneAt !== null);
+  }
+
+  private async stopOnce(jobId: string): Promise<void> {
+    const { nowMs = Date.now, sleep = systemSleep, signal = (pid, name) => { process.kill(pid, name); } } = this.deps;
+    const termSent = new Set<number>();
+    const killSent = new Set<number>();
+    const found = new Set<number>();
+    const programs = new Set<string>();
+    let started: number | undefined;
+    let empty = 0;
+    try {
+      while (!this.closed) {
+        // Ownership is checked only AFTER this await. A retry can have been assigned during the listing.
+        let listed: readonly MarkedProcess[];
+        try {
+          listed = await this.deps.list();
+        } catch (error) {
+          if (!this.closed) {
+            // This pass owns the outage warning; its immediate re-look must not warn a second time.
+            this.listingFailed = true;
+            this.deps.log.warn('leftover watch: stop process listing failed', { jobId, reason: errorMessage(error) });
+          }
+          return;
+        }
+        if (this.closed) return;
+        this.listingFailed = false;
+        if (!this.isFinished(jobId)) {
+          this.deps.log.warn('leftover watch: stop job is not finished', { jobId });
+          return;
+        }
+        const marked = listed.filter((entry) => entry.jobIds.includes(jobId));
+        empty = marked.length === 0 ? empty + 1 : 0;
+        if (empty === 2) return;
+        started ??= nowMs();
+        const elapsed = nowMs() - started;
+        if (elapsed >= LEFTOVER_STOP_GRACE_MS + LEFTOVER_STOP_KILL_WAIT_MS) {
+          this.deps.log.warn('leftover watch: stop processes still running', { jobId });
+          return;
+        }
+        const name = elapsed >= LEFTOVER_STOP_GRACE_MS ? 'SIGKILL' : 'SIGTERM';
+        const sent = name === 'SIGTERM' ? termSent : killSent;
+        for (const entry of marked) {
+          if (this.closed) return;
+          if (sent.has(entry.pid)) continue;
+          if (entry.jobIds.some((id) => this.deps.inheritedJobIds.has(id))) continue;
+          // Re-check each target's full ownership immediately before its individual (positive-pid) signal.
+          // Nothing is awaited here: assignment persists its row before it spawns the retry with the same marker.
+          if (!entry.jobIds.every((id) => this.isFinished(id))) continue;
+          if (this.closed) return;
+          sent.add(entry.pid);
+          found.add(entry.pid);
+          if (entry.program !== '') programs.add(entry.program);
+          try {
+            signal(entry.pid, name);
+          } catch {
+            // Gone already or not ours to signal; the next listing, not this error, decides.
+          }
+        }
+        if (this.closed) return;
+        await sleep(LEFTOVER_STOP_POLL_MS, this.pauses.signal);
+      }
+    } catch (error) {
+      if (!this.closed) this.deps.log.warn('leftover watch: stop check failed', { jobId, reason: errorMessage(error) });
+    } finally {
+      this.deps.log.info('leftover watch: stop pass', { jobId, processes: found.size, programs: [...programs].sort(byText) });
     }
   }
 
