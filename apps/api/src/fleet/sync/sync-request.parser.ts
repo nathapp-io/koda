@@ -1,5 +1,5 @@
 import { ValidationAppException } from '@nathapp/nestjs-common';
-import type { CommandAck, DoneWorktree, JobReport, JobVariableRequest, MaskedValueRequest, ProviderKeyRequest, RemovedWorktree, RunnerDiskUsage, RunnerEvent, RunnerHousekeepingReport, SyncRequest, TokenRequest } from '../common/protocol';
+import type { CommandAck, DoneWorktree, JobLeftovers, JobReport, JobVariableRequest, MaskedValueRequest, ProviderKeyRequest, RemovedWorktree, RunnerDiskUsage, RunnerEvent, RunnerHousekeepingReport, SyncRequest, TokenRequest } from '../common/protocol';
 import { PROVIDER_ID_PATTERN } from '../provider-credentials/provider-credential.domain';
 import { SECRET_NAME_MAX_LENGTH, SECRET_NAME_PATTERN } from '../secrets/secret.domain';
 
@@ -7,7 +7,13 @@ export const SYNC_LIMITS = Object.freeze({
   jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, variableRequests: 16, maskedValueRequests: 64, payloadBytes: 16_384,
   /** worktree-cleanup US-003: the most removals one housekeeping report may carry. */
   removedWorktrees: 256,
+  /** operator-leftovers US-009: the most jobs one leftover report may carry. */
+  leftovers: 100,
 });
+/** operator-leftovers US-009: the bounds of one leftover entry (spec §"Storing the report"). */
+const LEFTOVER_PROCESSES_MAX = 100_000;
+const LEFTOVER_PROGRAMS_MAX = 5;
+const LEFTOVER_PROGRAM_LENGTH = 60;
 const EVENT_TYPES: readonly string[] = ['state', 'snapshot', 'lifecycle', 'log', 'approval_request'];
 const MAX_INT = 2_147_483_647;
 /** worktree-cleanup US-003: the two reasons a runner may report for a removal (`WorktreeRemovalReason`). */
@@ -135,6 +141,26 @@ function parseDiskUsage(v: unknown): RunnerDiskUsage {
   return { threadsBytes: v.threadsBytes as number, workspaceBytes: v.workspaceBytes as number, measuredAt: v.measuredAt as string };
 }
 
+/**
+ * operator-leftovers US-009: one finished job's leftovers — its id, the number of processes and the names of the
+ * programs. Every bound is the spec's ("Storing the report"); anything else refuses the whole field.
+ */
+function parseLeftover(v: unknown): JobLeftovers {
+  if (!isObj(v) || !isStr(v.jobId, 64) || !isInt(v.processes, 1, LEFTOVER_PROCESSES_MAX)) fail('leftovers');
+  const programs = v.programs;
+  if (!Array.isArray(programs) || programs.length > LEFTOVER_PROGRAMS_MAX || !programs.every((program) => isStr(program, LEFTOVER_PROGRAM_LENGTH))) {
+    fail('leftovers');
+  }
+  return { jobId: v.jobId as string, processes: v.processes as number, programs: [...(programs as string[])] };
+}
+
+/** operator-leftovers US-009: the complete report of the newest look, at most 100 entries, one per job. */
+function parseLeftovers(v: unknown): JobLeftovers[] {
+  const entries = list(v, SYNC_LIMITS.leftovers, 'leftovers').map(parseLeftover);
+  if (new Set(entries.map((entry) => entry.jobId)).size !== entries.length) fail('leftovers');
+  return entries;
+}
+
 /** worktree-cleanup US-003: bounded removals plus an optional disk measurement (spec §"Recording removals"). */
 function parseHousekeeping(v: unknown): RunnerHousekeepingReport {
   if (!isObj(v)) fail('housekeeping');
@@ -181,5 +207,7 @@ export function parseSyncRequest(raw: unknown): ParsedSync {
       ? { maskedValueRequests: list(raw.maskedValueRequests, SYNC_LIMITS.maskedValueRequests, 'maskedValueRequests').map(parseMaskedValueRequest) }
       : {}),
     ...(raw.housekeeping !== undefined ? { housekeeping: parseHousekeeping(raw.housekeeping) } : {}),
+    // operator-leftovers US-009: absent stays absent — a sync without the field keeps what the runner stored.
+    ...(raw.leftovers !== undefined ? { leftovers: parseLeftovers(raw.leftovers) } : {}),
   };
 }

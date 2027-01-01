@@ -36,6 +36,7 @@ export type {
   EnrollResponse,
   InteractionCheck,
   JobAck,
+  JobLeftovers,
   JobReport,
   LifecycleEventPayload,
   LogEventPayload,

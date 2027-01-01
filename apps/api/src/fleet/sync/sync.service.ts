@@ -143,6 +143,8 @@ export class SyncService {
       now, bootId: req.bootId, daemonVersion: req.daemonVersion, protocolVersion: req.protocolVersion, capabilities,
       // worktree-cleanup US-003: the housekeeping report's disk measurement rides the heartbeat write.
       ...(req.housekeeping?.diskUsage !== undefined ? { diskUsage: req.housekeeping.diskUsage } : {}),
+      // operator-leftovers US-009: the leftover report rides the heartbeat write; absent leaves the stored one.
+      ...(req.leftovers !== undefined ? { leftovers: req.leftovers } : {}),
     }));
     if (!seen) throw new AuthException({}, 'fleet.runnerAuth');
     // worktree-cleanup US-003: the worktrees this runner says it removed. The report is bounded by

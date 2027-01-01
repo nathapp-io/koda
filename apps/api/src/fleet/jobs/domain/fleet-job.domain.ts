@@ -6,7 +6,7 @@ import type { ThreadVariableScope } from '../../common/thread-variables';
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import type { FleetCommandType, FleetJobKind, FleetJobState } from '../../../common/enums';
-import type { RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../../common/protocol';
+import type { JobLeftovers, RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../../common/protocol';
 import type { PlacementRunner } from '../placement-rules';
 import type { ThreadAssign } from '../../common/thread-jobs';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
@@ -615,10 +615,11 @@ export interface IFleetJobRepository {
   findSilentHeldIds(runnerSeenBefore: Date): Promise<string[]>;
   /**
    * Updates lastSeenAt and the reported fields (worktree-cleanup US-003 adds the housekeeping report's disk
-   * measurement); returns the boot id, the enabled snapshot and the capabilities in force after this sync — the
-   * reported ones, or those already stored when the request carries none — or null if the runner is gone.
+   * measurement, operator-leftovers US-009 the leftover report and the time of its sync); returns the boot id, the
+   * enabled snapshot and the capabilities in force after this sync — the reported ones, or those already stored
+   * when the request carries none — or null if the runner is gone.
    */
-  recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities; diskUsage?: RunnerDiskUsage }): Promise<{ previousBootId: string; enabled: boolean; capabilities?: RunnerCapabilities } | null>;
+  recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities; diskUsage?: RunnerDiskUsage; leftovers?: JobLeftovers[] }): Promise<{ previousBootId: string; enabled: boolean; capabilities?: RunnerCapabilities } | null>;
   /**
    * US-005: whether the runner has an operator re-probe request waiting. Read by the idle long poll's
    * ready predicate, so a request wakes a waiting sync instead of waiting out the poll.

@@ -259,7 +259,7 @@ function parseCredential(c: unknown, i: number): RunnerCredential {
 export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropReporter): RunnerCapabilities {
   if (!isObj(raw)) fail('not an object');
   if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > MAX_CAPABILITIES_BYTES) fail('too large');
-  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadMcpComposer, threadMcpOAuth, threadPublishPr, threadMocks, threadSteer, workspaceThreads, worktreeCleanup, restart, botReview, botFix, botRulings, providerVault, agentsRun, builtinExplore, missions, missionReview } = raw;
+  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadMcpComposer, threadMcpOAuth, threadPublishPr, threadMocks, threadSteer, workspaceThreads, worktreeCleanup, leftovers, restart, botReview, botFix, botRulings, providerVault, agentsRun, builtinExplore, missions, missionReview } = raw;
 
   if (
     !isObj(nax) || !isStr(nax.version) || !Array.isArray(nax.protocols) || nax.protocols.length === 0 ||
@@ -289,6 +289,9 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
   // worktree-cleanup US-003: strict like projectThreads; only exactly `true` is meaningful (done/idle worktree
   // cleanup and the housekeeping report). Absent on runners that do not clean up thread worktrees.
   if (worktreeCleanup !== undefined && worktreeCleanup !== true) fail('worktreeCleanup');
+  // operator-leftovers US-009: strict like worktreeCleanup; only exactly `true` is meaningful (the runner lists
+  // and stops what its jobs left behind). Absent on older runners, which never report leftovers.
+  if (leftovers !== undefined && leftovers !== true) fail('leftovers');
   // operator-actions US-007: strict like worktreeCleanup; only exactly `true` is meaningful. It says a service
   // manager starts the runner again after it exits, which is what a `restart: true` sync answer relies on.
   // Absent on a runner started by hand, which is never asked to restart.
@@ -365,6 +368,8 @@ export function parseCapabilitiesCore(raw: unknown, onDrop?: CapabilityDropRepor
     ...(workspaceThreads === true ? { workspaceThreads: true as const } : {}),
     // worktree-cleanup US-003: the runner prunes done and idle thread worktrees and reports its housekeeping.
     ...(worktreeCleanup === true ? { worktreeCleanup: true as const } : {}),
+    // operator-leftovers US-009: the runner lists and stops what its jobs left behind.
+    ...(leftovers === true ? { leftovers: true as const } : {}),
     // operator-actions US-007: a service manager starts this runner again after it exits, so it may be asked to.
     ...(restart === true ? { restart: true as const } : {}),
     ...(botReview === true ? { botReview: true as const } : {}),

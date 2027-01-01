@@ -8,7 +8,7 @@ import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import { FleetFlowState } from '../flows/flow-states';
 import { FleetCommandAckResult, FleetCommandType, FleetJobState, FleetJobKind } from '../../common/enums';
-import type { RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../common/protocol';
+import type { JobLeftovers, RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../common/protocol';
 import { FLEET_ASK_KEYS } from '../approvals/domain/approval.domain';
 import { ACTIVE_STATES, RUNNER_HELD_STATES } from './job-state';
 import { findAttentionFailureIds } from './attention-failures.query';
@@ -606,7 +606,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     return rows.map((r) => r.id);
   }
 
-  async recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities; diskUsage?: RunnerDiskUsage }) {
+  async recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities; diskUsage?: RunnerDiskUsage; leftovers?: JobLeftovers[] }) {
     const before = await this.db.runner.findUnique({ where: { id: runnerId }, select: { bootId: true, enabled: true, capabilities: true } });
     if (!before) return null;
     await this.db.runner.update({
@@ -618,6 +618,9 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
         ...(s.capabilities ? { capabilities: s.capabilities as unknown as Prisma.InputJsonValue } : {}),
         // worktree-cleanup US-003: the runner's latest disk measurement; a sync that carries none keeps the last one.
         ...(s.diskUsage !== undefined ? { diskUsage: s.diskUsage as unknown as Prisma.InputJsonValue } : {}),
+        // operator-leftovers US-009: the complete report of the newest look and the time of this sync. A sync that
+        // carries none keeps both; an empty list is a report too and replaces the stored one.
+        ...(s.leftovers !== undefined ? { leftovers: s.leftovers as unknown as Prisma.InputJsonValue, leftoversAt: s.now } : {}),
       },
     });
     // worktree-cleanup US-003: the capabilities in force after this sync — the reported ones, or the ones already
