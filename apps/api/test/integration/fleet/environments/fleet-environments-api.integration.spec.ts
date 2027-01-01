@@ -244,9 +244,11 @@ describeIntegration('fleet environment routes (PG)', () => {
   it('AC-8: POST answers 400 for versionField a..b and for one with six names', async () => {
     const target = await repo();
 
-    await create(bodyOf(target.id, { versionField: 'a..b' })).expect(400);
+    const emptySegment = await create(bodyOf(target.id, { versionField: 'a..b' })).expect(400);
     await create(bodyOf(target.id, { versionField: 'a.b.c.d.e.f' })).expect(400);
 
+    // The message is the translated `fleet.environment.versionField` text, not the key itself.
+    expect(String(emptySegment.body.message)).toContain('one to five names');
     expect(await db.fleetEnvironment.count()).toBe(0);
   });
 
@@ -372,7 +374,10 @@ describeIntegration('fleet environment routes (PG)', () => {
     const target = await repo();
 
     await create(bodyOf(target.id, { url: `https://example.com/${'x'.repeat(500)}` })).expect(400);
-    await create(bodyOf(target.id, { url: 'ftp://93.184.215.14/version' })).expect(400);
+    const notHttp = await create(bodyOf(target.id, { url: 'ftp://93.184.215.14/version' })).expect(400);
+
+    // The message is the translated `fleet.environment.url` text, not the key itself.
+    expect(String(notHttp.body.message)).toContain('http or https URL');
   });
 
   it('refuses a PATCH that sends null for a field, and stores nothing', async () => {
