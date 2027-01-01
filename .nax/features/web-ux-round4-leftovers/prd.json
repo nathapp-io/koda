@@ -3,7 +3,7 @@
   "feature": "web-ux-round4-leftovers",
   "branchName": "feat/web-ux-round4-leftovers",
   "createdAt": "2027-01-01T02:39:36.555Z",
-  "updatedAt": "2027-01-01T03:20:30.088Z",
+  "updatedAt": "2027-01-01T03:29:40.932Z",
   "userStories": [
     {
       "id": "US-001",
@@ -504,14 +504,20 @@
       ],
       "tags": [],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "test-after",
-        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)"
+        "reasoning": "compiled from the spec: 13 criteria -> complex (1-4 simple, 5-9 medium, 10+ complex)",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "agent": "native",
+        "initialAgent": "native",
+        "initialModelTier": "balanced",
+        "tierSource": "classifier"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadFlowsPanel.vue",
@@ -574,7 +580,8 @@
         },
         "costUsd": 0.000030156,
         "decidedAt": "2027-01-01T02:41:39.642Z"
-      }
+      },
+      "storyGitRef": "03e13eb70608f1fa300ae027543642bec179caf4"
     },
     {
       "id": "US-007",
