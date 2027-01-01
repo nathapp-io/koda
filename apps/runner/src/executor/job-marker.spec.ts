@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { delimiter } from 'node:path';
 import { PathError } from '../paths/safe-segment';
-import { inheritedJobIds, jobMarker, withJobMarker, withoutJobMarkers } from './job-marker';
+import { inheritedJobIds, jobIdsInText, jobMarker, withJobMarker, withoutJobMarkers } from './job-marker';
 
 const WS = '/ws';
 const OTHER = '/other';
@@ -109,5 +109,32 @@ describe('inheritedJobIds', () => {
   test('a value that merely holds the marker as part of another path is not a marker of a job', () => {
     const env = { ODD: `/ws/.jobs/job-1/koda-job/extra${delimiter}/ws/.jobs/job-1/koda-job-2` };
     expect(inheritedJobIds(env, WS)).toEqual(new Set());
+  });
+});
+
+/** Review B3: the environment of a `ps -E` listing is one block of text, its variables separated by spaces. */
+describe('jobIdsInText', () => {
+  test('a marker of a workspace root that holds a space is found whole', () => {
+    const root = '/Users/test/Build Jobs';
+    const text = `HOME=/Users/test PATH=/usr/bin:/bin:${jobMarker(root, 'job-1')} LANG=en_US.UTF-8`;
+    expect(jobIdsInText(text, root)).toEqual(new Set(['job-1']));
+  });
+
+  test('a marker stands as an entry of its own, after a separator or beside a space', () => {
+    const text = `A=${jobMarker(WS, 'job-1')} B=/x:${jobMarker(WS, 'job-2')}:${jobMarker(WS, 'job-3')} C=${jobMarker(WS, 'job-1')}`;
+    expect(jobIdsInText(text, WS)).toEqual(new Set(['job-1', 'job-2', 'job-3']));
+  });
+
+  test('a marker under another workspace root, a longer path and a folder that is no job segment mark nothing', () => {
+    const root = '/Users/test/Build Jobs';
+    const text = [
+      `PATH=${jobMarker(OTHER, 'job-1')}`,
+      `ODD=${jobMarker(root, 'job-1')}/extra`,
+      `LONG=/x${jobMarker(root, 'job-1')}`,
+      `BAD=${root}/.jobs/../koda-job`,
+      `SPACE=${root}/.jobs/bad id/koda-job`,
+      `SHORT=${root}/.jobs/job-1`,
+    ].join(' ');
+    expect(jobIdsInText(text, root)).toEqual(new Set());
   });
 });

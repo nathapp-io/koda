@@ -85,6 +85,18 @@ describeIntegration('runner leftover stop requests (PG, operator-leftovers US-01
     await expect(service.leftoverState(runner.id, 'job-a')).resolves.toEqual({ reportedAt: now, present: true });
     await expect(service.leftoverState(runner.id, 'job-z')).resolves.toEqual({ reportedAt: now, present: false });
   });
+  /**
+   * Review B1: presence is what the runner's stored report says, never what is still queued. The sync that delivers
+   * a stop empties `leftoverStopJobIds`, so a queue-based answer reads "the processes are gone" as soon as the
+   * runner was asked. The queue is empty here and the report still names the job; and the other way round.
+   */
+  it('AC-9: present follows the stored report, whatever the queue of stop requests holds', async () => {
+    const reported = await makeRunner({ leftoverStopJobIds: [] });
+    await expect(service.leftoverState(reported.id, 'job-a')).resolves.toEqual({ reportedAt: now, present: true });
+
+    const gone = await makeRunner({ leftovers: [], leftoverStopJobIds: ['job-b'] });
+    await expect(service.leftoverState(gone.id, 'job-b')).resolves.toEqual({ reportedAt: now, present: false });
+  });
   it('AC-10: state is null for an unknown runner', async () => {
     await expect(service.leftoverState('missing-runner', 'job-a')).resolves.toBeNull();
   });

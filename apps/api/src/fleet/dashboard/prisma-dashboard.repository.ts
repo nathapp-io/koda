@@ -8,7 +8,6 @@ import { type ActiveJobRef, agentInputOf, type FleetJobPrRulings, type FleetJobS
 import { jobFeatureFor, readableThreadWhere } from '../common/readable-thread';
 import { ACTIVE_STATES, RUNNER_HELD_STATES, TERMINAL_STATES } from '../jobs/job-state';
 import type { DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardScope, DashboardThreadTurn, IgnoredCancel, JobLeftover, PendingSummary } from './dashboard.types';
-import { readCapabilities } from './dashboard-view';
 import type { IDashboardRepository, RawRunnerRow } from './domain/dashboard.domain';
 
 const JOB_SELECT = {
@@ -93,31 +92,18 @@ const scopeWhere = (scope: DashboardScope): Prisma.FleetJobWhereInput => ({
   ...(scope.kind === 'project' ? { projectId: scope.projectId } : {}),
 });
 
-/** One entry of a runner's stored leftover report, as the parser of US-009 stored it. */
-interface ReportedLeftover {
+/** One row of the leftover read: a report entry joined to the job it names (`findLeftovers`). */
+interface LeftoverRow {
+  runnerId: string;
+  runnerName: string;
   jobId: string;
+  feature: string;
+  projectId: string;
+  projectSlug: string;
   processes: number;
   programs: string[];
+  finishedAt: Date;
 }
-
-/**
- * operator-leftovers US-010: a stored report is untrusted JSON. Anything that is not a list counts as empty
- * (the failure handling of the story: the other runners are still read), and an entry that does not carry a
- * job id, a whole process count and its programs is left out.
- */
-function storedLeftovers(raw: unknown): ReportedLeftover[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((entry): ReportedLeftover[] => {
-    if (typeof entry !== 'object' || entry === null) return [];
-    const { jobId, processes, programs } = entry as Record<string, unknown>;
-    if (typeof jobId !== 'string' || typeof processes !== 'number' || !Number.isInteger(processes) || processes < 0) return [];
-    if (!Array.isArray(programs) || !programs.every((one): one is string => typeof one === 'string')) return [];
-    return [{ jobId, processes, programs }];
-  });
-}
-
-/** Code-unit order, so two runs of the same input answer the same sequence on every host. */
-const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** S2b (c) spec §1.3 (D402): the dashboard's own non-locking reads. */
 @Injectable()
@@ -211,41 +197,57 @@ export class PrismaDashboardRepository implements IDashboardRepository {
    * capabilities have `leftovers`. An offline runner's report still counts, because it is the last thing
    * known. A job that is not terminal here, whose project is deleted, or that is outside the scope is not
    * answered; the rest are the oldest `finishedAt` first, then by job id.
+   *
+   * Review B4: the whole read is one bounded query. The reports are unpacked in the database and joined to the
+   * jobs they name, so the scope, the terminal state, the cutoff, the order and the limit all apply there: no
+   * runner row, capability blob or foreign job is read into this process, and the answer is at most `limit` rows
+   * however large the fleet is. The report is untrusted JSON (the failure handling of the story: anything that is
+   * not a list counts as empty), so an entry that is not a `JobLeftovers` is dropped by the query itself and does
+   * not cost another entry its place in the limit.
    */
   async findLeftovers(scope: DashboardScope, finishedBefore: Date, limit: number): Promise<JobLeftover[]> {
-    const runners = await this.db.runner.findMany({
-      where: { enabled: true },
-      orderBy: { id: 'asc' },
-      select: { id: true, name: true, capabilities: true, leftovers: true },
-    });
-    const reported = runners.flatMap((runner) => {
-      if (readCapabilities(runner.capabilities)?.leftovers !== true) return [];
-      return storedLeftovers(runner.leftovers).map((entry) => ({ ...entry, runnerId: runner.id, runnerName: runner.name }));
-    });
-    if (reported.length === 0) return [];
-    const jobs = await this.db.fleetJob.findMany({
-      where: {
-        id: { in: [...new Set(reported.map((entry) => entry.jobId))] },
-        state: { in: [...TERMINAL_STATES] },
-        finishedAt: { lt: finishedBefore },
-        ...scopeWhere(scope),
-      },
-      select: { id: true, feature: true, projectId: true, finishedAt: true, project: { select: { slug: true } } },
-    });
-    const byId = new Map(jobs.map((job) => [job.id, job] as const));
-    return reported
-      .flatMap((entry): JobLeftover[] => {
-        const job = byId.get(entry.jobId);
-        if (job === undefined || job.finishedAt === null) return [];
-        return [{
-          runnerId: entry.runnerId, runnerName: entry.runnerName, jobId: job.id, feature: job.feature,
-          projectId: job.projectId, projectSlug: job.project.slug, processes: entry.processes,
-          programs: entry.programs, finishedAt: job.finishedAt,
-        }];
-      })
-      .sort((a, b) => a.finishedAt.getTime() - b.finishedAt.getTime()
-        || compareText(a.jobId, b.jobId) || compareText(a.runnerId, b.runnerId))
-      .slice(0, limit);
+    const rows = await this.db.$queryRaw<LeftoverRow[]>(Prisma.sql`
+      SELECT r."id" AS "runnerId", r."name" AS "runnerName",
+             j."id" AS "jobId", j."feature" AS "feature", j."projectId" AS "projectId", p."slug" AS "projectSlug",
+             (element ->> 'processes')::int AS "processes", element -> 'programs' AS "programs",
+             j."finishedAt" AS "finishedAt"
+        FROM "Runner" r
+        CROSS JOIN LATERAL jsonb_array_elements(
+          CASE WHEN jsonb_typeof(r."leftovers") = 'array' THEN r."leftovers" ELSE '[]'::jsonb END
+        ) AS entry(element)
+        JOIN "FleetJob" j ON j."id" = (element ->> 'jobId')
+        JOIN "Project" p ON p."id" = j."projectId" AND p."deletedAt" IS NULL
+       WHERE r."enabled" = true
+         -- The capability as the dashboard reads it: the shape the sync parser stores, with leftovers.
+         AND jsonb_typeof(r."capabilities") = 'object'
+         AND r."capabilities" -> 'leftovers' = 'true'::jsonb
+         AND jsonb_typeof(r."capabilities" -> 'nax') = 'object'
+         AND jsonb_typeof(r."capabilities" -> 'profiles') = 'object'
+         AND jsonb_typeof(r."capabilities" -> 'credentials') = 'array'
+         AND jsonb_typeof(r."capabilities" -> 'tools') = 'object'
+         AND jsonb_typeof(r."capabilities" -> 'executors') = 'array'
+         -- The report entry: a job id, a whole process count and program names, as US-009 stored them.
+         AND jsonb_typeof(element) = 'object'
+         AND jsonb_typeof(element -> 'jobId') = 'string'
+         AND jsonb_typeof(element -> 'processes') = 'number'
+         AND (element ->> 'processes') ~ '^[0-9]{1,9}$'
+         AND jsonb_typeof(element -> 'programs') = 'array'
+         AND NOT EXISTS (
+           SELECT 1 FROM jsonb_array_elements(element -> 'programs') AS program(name)
+            WHERE jsonb_typeof(program.name) <> 'string'
+         )
+         AND j."state" IN (${Prisma.join([...TERMINAL_STATES])})
+         AND j."finishedAt" IS NOT NULL
+         AND j."finishedAt" < ${finishedBefore}
+         ${scope.kind === 'project' ? Prisma.sql`AND j."projectId" = ${scope.projectId}` : Prisma.empty}
+       ORDER BY j."finishedAt" ASC, j."id" ASC, r."id" ASC
+       LIMIT ${limit}
+    `);
+    return rows.map((row) => ({
+      runnerId: row.runnerId, runnerName: row.runnerName, jobId: row.jobId, feature: row.feature,
+      projectId: row.projectId, projectSlug: row.projectSlug, processes: row.processes,
+      programs: row.programs, finishedAt: row.finishedAt,
+    }));
   }
 
   /**

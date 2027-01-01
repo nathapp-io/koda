@@ -628,7 +628,9 @@ async function startOwnedDaemon(
     restartRefused = reason;
     log.warn(`refusing to restart: ${reason}`);
   };
+  let restarting = false;
   const restart = (): void => {
+    if (restarting) return;
     if (options.supervised !== true) {
       refuseRestart('this runner is not supervised, so it would stay down');
       return;
@@ -638,9 +640,15 @@ async function startOwnedDaemon(
       refuseRestart(`holding ${stranded.length} job(s) that a restart would strand: no cancel was recorded`);
       return;
     }
+    restarting = true;
     log.warn('koda asked for a restart; stopping so a service manager starts this runner again');
-    stopReason = { kind: 'restart', message: 'koda asked for a restart' };
-    stopForRestart();
+    // Review B6: one answer can carry both a leftover stop and the restart. koda consumed the one-shot stop
+    // request with that answer, while the shutdown closes the watch, drops its queued passes and fences every
+    // signal: a restart that started at once would discard stop work this runner accepted. The passes end first.
+    void leftoverWatch.idle().then(() => {
+      stopReason = { kind: 'restart', message: 'koda asked for a restart' };
+      stopForRestart();
+    });
   };
   const reprobe = async (): Promise<void> => {
     try {

@@ -88,13 +88,14 @@ class ActionExistsError extends Error {
 }
 
 /**
- * operator-leftovers US-013: a leftover stop whose job is not finished (any more), or is gone. Nothing is
- * stored and no runner is woken, so it is thrown to roll back the request this transaction just queued and
- * answered as nothing to do — a job that runs on is nobody's leftover.
+ * operator-leftovers US-013: a leftover stop whose job is not eligible (any more): it is gone, it is not in a
+ * terminal state, or it ended too recently to be stopped yet. Nothing is stored and no runner is woken, so it is
+ * thrown to roll back the request this transaction just queued and answered as nothing to do — a job that runs
+ * on is nobody's leftover.
  */
 class LeftoverNotEligibleError extends Error {
   constructor(readonly jobId: string) {
-    super(`job ${jobId} is not a terminal job any more`);
+    super(`job ${jobId} is not an eligible finished job`);
   }
 }
 
@@ -333,7 +334,7 @@ export class OperatorActions {
     for (const item of items) {
       if (!isLeftoverToStop(item, stopBefore)) continue;
       try {
-        await this.startLeftoverStop(item, now);
+        await this.startLeftoverStop(item, stopBefore, now);
       } catch (error) {
         this.logger.error(`Operator leftover stop of job ${item.subjectId} failed: ${messageOf(error)}`);
       }
@@ -347,7 +348,7 @@ export class OperatorActions {
    * job is not finished any more or an action with the key exists already. Only a committed stop wakes the
    * runner — the one the item names, which needs no read back.
    */
-  private async startLeftoverStop(item: AttentionItem, now: Date): Promise<void> {
+  private async startLeftoverStop(item: AttentionItem, stopBefore: Date, now: Date): Promise<void> {
     const runnerId = item.runnerId;
     if (runnerId === undefined) return;
     let stopped: string | null;
@@ -364,6 +365,12 @@ export class OperatorActions {
         // before job, and the runner checks its report again before every signal.
         const job = await this.jobRepo.findById(item.subjectId);
         if (job === null || !isTerminal(job.state)) throw new LeftoverNotEligibleError(item.subjectId);
+        // Review B5: the delay is measured on the job as it is here, not on the dashboard's snapshot. A retry
+        // that started and ended between the read of the dashboard and this transaction is an attempt of its
+        // own with a lease epoch of its own, and its leftovers are a new case rather than these.
+        if (job.finishedAt === null || job.finishedAt.getTime() > stopBefore.getTime()) {
+          throw new LeftoverNotEligibleError(item.subjectId);
+        }
 
         const key = `${STOP_LEFTOVERS}:${runnerId}:${job.id}:${job.leaseEpoch}`;
         const created = await this.actions.create({

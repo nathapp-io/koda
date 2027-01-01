@@ -163,6 +163,52 @@ describe('listMarkedProcesses on macOS (operator-leftovers US-003)', () => {
     const found = await listMarkedProcesses(WS, { ...darwin, run: darwinPs(rows) });
     expect(found.map((process) => process.jobIds)).toEqual([['job-1']]);
   });
+
+  /**
+   * Review B2: a row whose environment the listing cannot attribute is still a row of the process table. Dropping
+   * it before building the chain of parents broke the chain, and a marked grandparent before the gap came through
+   * as an unrelated process — which `stop` would then signal.
+   */
+  test('a parent whose command differs between the listings keeps the runner\'s ancestor chain whole', async () => {
+    const env = `PATH=/usr/bin:${mark('job-1')}`;
+    const rows: Row[] = [
+      // The runner (52), then its parent (51) whose command text does not stand in the listing with the environment,
+      // then the marked grandparent (50): the gap must not hide it.
+      { pid: 50, ppid: 1, env },
+      { pid: 51, ppid: 50, command: 'node parent.js', withEnv: 'node other.js PATH=/usr/bin' },
+      { pid: 52, ppid: 51, command: 'node runner.js', withEnv: `node runner.js ${env}` },
+      // The control: the same marked process further up, with the chain unbroken, is an unrelated process.
+      { pid: 60, ppid: 1, env },
+    ];
+    const found = await listMarkedProcesses(WS, { platform: 'darwin', uid: UID, selfPid: 52, run: darwinPs(rows) });
+    expect(found.map((process) => process.pid)).toEqual([60]);
+  });
+
+  /**
+   * Review B2: `comm` may hold a space (`/My Tools/app`). The command column starts where the whole command text of
+   * the other listing stands, so the row keeps its program name and its environment.
+   */
+  test('a comm that holds a space keeps its program name and its environment', async () => {
+    const rows: Row[] = [
+      { pid: 300, comm: '/My Tools/app', command: '/My Tools/app serve', env: `PATH=/usr/bin:${mark('job-1')}` },
+    ];
+    const found = await listMarkedProcesses(WS, { ...darwin, run: darwinPs(rows) });
+    expect(found).toEqual([{ pid: 300, jobIds: ['job-1'], program: 'app' }]);
+  });
+
+  /**
+   * Review B3: `ps -E` prints the environment as one block separated by spaces, and the marker holds the workspace
+   * root. A root with a space in it therefore survives whole instead of being cut at the space.
+   */
+  test('a workspace root that holds a space keeps its markers on macOS', async () => {
+    const root = '/Users/test/Build Jobs';
+    const rows: Row[] = [
+      { pid: 300, env: `HOME=/Users/test PATH=/usr/bin:/bin:${mark('job-space', root)} LANG=en_US.UTF-8` },
+      { pid: 400, env: 'HOME=/Users/test PATH=/usr/bin:/bin' },
+    ];
+    const found = await listMarkedProcesses(root, { ...darwin, run: darwinPs(rows) });
+    expect(found).toEqual([{ pid: 300, jobIds: ['job-space'], program: 'node' }]);
+  });
 });
 
 describe('listMarkedProcesses on Linux (operator-leftovers US-003)', () => {

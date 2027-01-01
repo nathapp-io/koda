@@ -66,3 +66,43 @@ export function inheritedJobIds(env: Readonly<Record<string, string | undefined>
   }
   return found;
 }
+
+/**
+ * Review B3: the characters an entry of a block of text can start after and end before. A marker stands as an
+ * entry of its own: after the start of the text, a `:`, an `=` or a NUL — and, since a listing of `ps -E`
+ * separates its variables by spaces and escapes nothing inside a value, beside a space.
+ */
+const isEntryStart = (character: string | undefined): boolean =>
+  character === undefined || character === delimiter || character === '=' || character === '\0' || /\s/.test(character);
+const isEntryEnd = (character: string | undefined): boolean =>
+  character === undefined || character === delimiter || character === '\0' || /\s/.test(character);
+
+/**
+ * The ids of the jobs whose marker under this workspace root stands in one block of text, such as the environment
+ * a listing of `ps -E` prints. `inheritedJobIds` reads a whole environment and splits each value at the path
+ * delimiter, which loses a marker whose workspace root holds a space: the root is part of the marker, while `ps`
+ * separates its variables by spaces and does not quote a space inside a value. So the marker is looked for whole
+ * here, and the characters around it only say whether it stands as an entry of its own.
+ */
+export function jobIdsInText(text: string, workspaceRoot: string): Set<string> {
+  const root = markersRoot(workspaceRoot);
+  const found = new Set<string>();
+  for (let at = text.indexOf(root); at >= 0; at = text.indexOf(root, at + root.length)) {
+    if (!isEntryStart(text[at - 1])) continue;
+    const rest = text.slice(at + root.length);
+    const slash = rest.indexOf(sep);
+    // Nothing before the first separator: the text ends inside the marker, or holds no job id at all.
+    if (slash <= 0) continue;
+    const jobId = rest.slice(0, slash);
+    const marker = `${root}${jobId}${sep}${MARKER_FILE}`;
+    if (text.slice(at, at + marker.length) !== marker || !isEntryEnd(text[at + marker.length])) continue;
+    try {
+      // Only what `jobMarker` itself would build for this workspace root counts, as for a whole PATH entry.
+      if (jobMarker(workspaceRoot, jobId) !== marker) continue;
+    } catch {
+      continue;
+    }
+    found.add(jobId);
+  }
+  return found;
+}

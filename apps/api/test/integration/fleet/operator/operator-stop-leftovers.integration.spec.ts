@@ -334,6 +334,83 @@ describeIntegration('operator stop of leftovers (PG, operator-leftovers US-013)'
     expect(await db.auditEntry.count({ where: { key: AUDIT_KEY, resourceId: job.id } })).toBe(1);
   });
 
+  /**
+   * Review B1: delivering the request empties `leftoverStopJobIds`, so the settlement must read presence from the
+   * runner's stored report. A newer report that still names the job says the processes are still there: the action
+   * stays pending until its five minutes pass, and then settles as `not_cleaned` with the admins told once.
+   */
+  it('US-014 AC-4, AC-5: a delivered stop whose newer report still names the job stays pending, then is not_cleaned', async () => {
+    const now = runAt();
+    const runner = await insertLeftoverRunner(now);
+    const job = await finishedJob(now, 11, { runnerId: runner.id });
+    await db.runner.update({ where: { id: runner.id }, data: { leftovers: report(job.id) as unknown as Prisma.InputJsonValue } });
+
+    await ticker.run(now);
+
+    // The runner takes the request in its next sync: the queue is emptied while the job is still reported.
+    expect(data<SyncResponse>(await sync(runner.apiKey)).stopLeftovers).toEqual([job.id]);
+    expect(await requestOf(runner.id)).toEqual({ leftoverStopJobIds: [], leftoverStopRequestedAt: null });
+
+    // A newer report, written after the stop started, still names the job: the processes were not ended.
+    const reportedAt = new Date(now.getTime() + 1_000);
+    await db.runner.update({
+      where: { id: runner.id },
+      data: {
+        leftovers: report(job.id) as unknown as Prisma.InputJsonValue,
+        leftoversAt: reportedAt, lastSeenAt: reportedAt,
+      },
+    });
+
+    // Before the five minutes are up everything else holds, so the action stays pending.
+    await buildActions(audit).run(checkOf([]), new Set<AttentionKind>(), new Date(now.getTime() + 60_000));
+    expect((await stopActions())[0]).toMatchObject({ outcome: 'pending', finishedAt: null });
+    expect(await db.auditEntry.count({ where: { key: AUDIT_KEY, resourceId: job.id } })).toBe(1);
+    expect(await db.notification.count({ where: { kind: 'operator_leftovers_not_cleaned' } })).toBe(0);
+
+    // Past the deadline it is a failure, and every admin hears of it once.
+    const settledAt = new Date(now.getTime() + 5 * 60_000 + 1);
+    await buildActions(audit).run(checkOf([]), new Set<AttentionKind>(), settledAt);
+    expect((await stopActions())[0]).toMatchObject({ outcome: 'not_cleaned', finishedAt: settledAt });
+    await deliverOperatorEvents();
+    const notes = await db.notification.findMany({ where: { kind: 'operator_leftovers_not_cleaned' } });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({
+      userId: base.adminId, category: 'FLEET_HEALTH',
+      params: { runner: runner.name, feature: job.feature }, link: `/${base.projectSlug}/fleet/jobs/${job.id}`,
+    });
+  });
+
+  /**
+   * Review B5: the delay is measured on the job the transaction reads, not on the item's snapshot. A retry that
+   * started and ended between the dashboard read and the transaction is a new attempt: the stale item stores no
+   * action, and the request it queued is rolled back with its transaction.
+   */
+  it('US-013: stores no action and no request when the job ended again with a higher epoch by the time the stop starts', async () => {
+    const now = runAt();
+    const runner = await insertLeftoverRunner(now);
+    const restarted = await finishedJob(now, 11, { runnerId: runner.id });
+    // The control: a second job of the same report that is still old enough is stopped by this very run.
+    const due = await finishedJob(now, 11, { runnerId: runner.id });
+    await db.runner.update({
+      where: { id: runner.id },
+      data: { leftovers: [...report(restarted.id), ...report(due.id)] as unknown as Prisma.InputJsonValue },
+    });
+    // The retry of the job started and finished just now, at a lease epoch of its own: the item is stale.
+    await db.fleetJob.update({
+      where: { id: restarted.id }, data: { leaseEpoch: 3, state: 'COMPLETED', finishedAt: now },
+    });
+
+    await buildActions(audit).run(
+      checkOf([leftoverItem(runner, restarted, now), leftoverItem(runner, due, now)]), LEFTOVER_ON, now,
+    );
+
+    expect((await stopActions()).map((action) => action.subjectId)).toEqual([due.id]);
+    // The request the stale item queued was rolled back; only the eligible job's request stands.
+    expect(await requestOf(runner.id)).toEqual({ leftoverStopJobIds: [due.id], leftoverStopRequestedAt: now });
+    expect(await db.auditEntry.findMany({ where: { key: AUDIT_KEY } }))
+      .toEqual([expect.objectContaining({ resourceId: due.id, summary: 'leftover stop requested' })]);
+  });
+
   it('AC-2: records exactly one audit entry system.operator.act of the fleet-job with summary leftover stop requested', async () => {
     const now = runAt();
     const runner = await insertLeftoverRunner(now);

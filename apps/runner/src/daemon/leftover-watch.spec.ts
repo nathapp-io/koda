@@ -375,6 +375,37 @@ describe('LeftoverWatch (US-004)', () => {
     expect(watch.next()).toBeUndefined();
   });
 
+  /**
+   * Review B7: the journal is read while the report is built, so a look can fail after its listing worked. The
+   * report that was pending stays, one warning is logged, and the watch goes on — nothing of it leaves the call.
+   */
+  test('a journal read that fails during a look keeps the stored report, warns once and works again', async () => {
+    const journal = Journal.open(':memory:');
+    addJob(journal, 'job-1', 1, true);
+    const log = createMemoryLogger();
+    let broken = false;
+    const watch = makeWatch({
+      journal: { jobsById: (jobId) => { if (broken) throw new Error('journal is closed'); return journal.jobsById(jobId); } },
+      log,
+      list: async () => [proc(101, ['job-1'], 'node')],
+    }, log);
+    const expected = [{ jobId: 'job-1', processes: 1, programs: ['node'] }];
+
+    await watch.look();
+    expect(watch.next()).toEqual(expected);
+    watch.settle(503);
+
+    broken = true;
+    await expect(watch.look()).resolves.toBeUndefined();
+    expect(watch.next()).toEqual(expected);
+    expect(log.lines.filter((line) => line.level === 'warn').map((line) => line.message))
+      .toEqual(['leftover watch: report failed']);
+
+    broken = false;
+    await watch.look();
+    expect(watch.next()).toEqual(expected);
+  });
+
   test('close resolves at once when no look is running', async () => {
     const watch = makeWatch({ list: async () => [] });
     await expect(watch.close()).resolves.toBeUndefined();

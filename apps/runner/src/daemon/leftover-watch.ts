@@ -136,6 +136,14 @@ export class LeftoverWatch {
     if (running !== null) await running.catch(() => undefined);
   }
 
+  /**
+   * Resolves when the work this watch accepted so far has ended: no look or stop pass is running. Used before a
+   * restart, so a stop the same answer of the API accepted is not dropped by the shutdown that closes the watch.
+   */
+  async idle(): Promise<void> {
+    while (this.running !== null) await this.running;
+  }
+
   /** Looks and stops share one worker so an older in-flight look cannot overwrite a stop's new report. */
   private async runWork(): Promise<void> {
     try {
@@ -150,6 +158,10 @@ export class LeftoverWatch {
         this.again = false;
         await this.lookOnce();
       }
+    } catch (error) {
+      // Review B7: the daemon starts and stopping work with `void`, so nothing of this worker may escape as an
+      // unhandled rejection. A look and a pass each handle their own failures; this is the last guard.
+      if (!this.closed) this.deps.log.warn('leftover watch: work failed', { reason: errorMessage(error) });
     } finally {
       this.running = null;
     }
@@ -238,8 +250,17 @@ export class LeftoverWatch {
     // A closed watch reads no journal and reports nothing: the caller may close the journal right after close().
     if (this.closed) return;
     this.listingFailed = false;
+    let entries: JobLeftovers[];
+    try {
+      entries = this.report(listed);
+    } catch (error) {
+      // Review B7: building the report reads the journal, and a journal read can fail. The report that was there
+      // stays pending, one warning is logged, and the next look starts over — the failure never leaves the watch.
+      if (!this.closed) this.deps.log.warn('leftover watch: report failed', { reason: errorMessage(error) });
+      return;
+    }
     this.seq += 1;
-    this.pending = { seq: this.seq, entries: this.report(listed) };
+    this.pending = { seq: this.seq, entries };
   }
 
   /** One warm line per outage of the listing, logged again only after a listing worked. */

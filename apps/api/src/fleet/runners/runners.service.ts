@@ -36,6 +36,19 @@ export interface OperatorRestart {
 }
 
 /**
+ * operator-leftovers US-011: the entry a stored runner report holds for one job, or null when the report does not
+ * name it. The stored report is JSON no schema constrains, so the entry is checked: a job id alone is not enough
+ * to act on.
+ */
+function reportedLeftover(leftovers: unknown, jobId: string): JobLeftovers | null {
+  if (!Array.isArray(leftovers)) return null;
+  const report = leftovers.find((entry): entry is JobLeftovers =>
+    typeof entry === 'object' && entry !== null && 'jobId' in entry && entry.jobId === jobId);
+  if (!report || typeof report.processes !== 'number' || !Array.isArray(report.programs)) return null;
+  return report;
+}
+
+/**
  * operator-actions US-009: the oldest cancel the runner ignored, or null when this runner may not be
  * restarted for them: no job is held, or one is not `ASSIGNED`/`RUNNING` (a thread session included — an
  * upload is a run finishing its own work) or was not asked to stop before the cutoff.
@@ -175,10 +188,8 @@ export class RunnersService {
     if (readCapabilities(runner.capabilities)?.leftovers !== true) return null;
     const reportedAt = runner.leftoversAt;
     if (reportedAt === null || now.getTime() - reportedAt.getTime() > LEFTOVER_REPORT_TTL_MS) return null;
-    if (!Array.isArray(runner.leftovers)) return null;
-    const report = runner.leftovers.find((entry): entry is JobLeftovers =>
-      typeof entry === 'object' && entry !== null && 'jobId' in entry && entry.jobId === jobId);
-    if (!report || typeof report.processes !== 'number' || !Array.isArray(report.programs)) return null;
+    const report = reportedLeftover(runner.leftovers, jobId);
+    if (report === null) return null;
     const jobIds = runner.leftoverStopJobIds.includes(jobId)
       ? runner.leftoverStopJobIds
       : [...runner.leftoverStopJobIds, jobId];
@@ -186,11 +197,16 @@ export class RunnersService {
     return { name: runner.name, processes: report.processes, programs: [...report.programs] };
   }
 
-  /** operator-leftovers US-011: reads whether a stop is queued against the runner's latest report. */
+  /**
+   * operator-leftovers US-011: whether the runner's stored report names a job, and when that report was written.
+   * Review B1: `present` is read from the report itself, never from the queue of stop requests — the sync that
+   * delivers a request empties `leftoverStopJobIds`, so a queue-based answer would read "the processes are gone"
+   * as soon as the runner was asked, whatever its next report says.
+   */
   async leftoverState(runnerId: string, jobId: string): Promise<{ reportedAt: Date | null; present: boolean } | null> {
     await this.repo.lockForUpdate(runnerId);
     const runner = await this.repo.findLeftoverState(runnerId);
-    return runner === null ? null : { reportedAt: runner.leftoversAt, present: runner.leftoverStopJobIds.includes(jobId) };
+    return runner === null ? null : { reportedAt: runner.leftoversAt, present: reportedLeftover(runner.leftovers, jobId) !== null };
   }
 
   /** operator-leftovers US-011: removes only the selected job id, clearing the timestamp when the queue empties. */

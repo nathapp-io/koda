@@ -40,7 +40,7 @@ describe('operatorJobActionDraft leftovers', () => {
 });
 
 describe('operatorCiRerunDraft', () => {
-  const payload: FleetOperatorActionPayload = { actionId: 'act-ci', kind: 'rerun_ci', outcome: 'failed_again', subjectId: 'ci-1', subjectName: 'CI on #12', projectId: 'p1', repo: 'acme/web', requestedById: null, requestedByType: null };
+  const payload: FleetOperatorActionPayload = { actionId: 'act-ci', kind: 'rerun_ci', outcome: 'failed_again', subjectId: 'ci-1', subjectName: 'CI on #12', projectId: 'p1', repo: 'acme/web', requestedById: null, requestedByType: null, runner: null };
   it('AC-5: drafts failed-again title, repo and run params', () => expect(operatorCiRerunDraft(payload, 'admin-1')).toMatchObject({ kind: 'operator_ci_failed_again', title: 'CI failed again after a rerun on acme/web', link: '/admin/operator', params: { repo: 'acme/web', run: 'CI on #12' } }));
   it('AC-6: drafts not-rerun title', () => expect(operatorCiRerunDraft({ ...payload, outcome: 'not_rerun' }, 'admin-1')).toMatchObject({ kind: 'operator_ci_not_rerun', title: 'Operator could not rerun CI on acme/web', params: { repo: 'acme/web', run: 'CI on #12' } }));
 });

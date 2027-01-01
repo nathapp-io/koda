@@ -351,4 +351,53 @@ describe('LeftoverWatch.stop (US-006)', () => {
     expect(h.passes()).toHaveLength(1);
     await h.watch.close();
   });
+
+  /**
+   * Review B7: the look that follows a pass reads the journal to build its report, and that read can fail. Nothing
+   * of it may escape — the daemon starts this work with `void` — the report that was there stays, one warning is
+   * logged, and a later look works again.
+   */
+  test('a journal that cannot be read during the look after a pass warns, keeps the report and lets the watch go on', async () => {
+    let broken = false;
+    let breakAfterPass = true;
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown): void => { rejections.push(reason); };
+    process.on('unhandledRejection', onRejection);
+    const h = harness({
+      list: async () => {
+        // The pass is over once it logged its end: the listing from here on is the look that follows it, and it
+        // still sees a marked process — another job's — so building the report reads the journal again.
+        if (h.passes().length > 0 && breakAfterPass) broken = true;
+        return h.signals.length === 0 ? [proc(101)] : [proc(201, ['job-2'])];
+      },
+      journal: {
+        jobsById: (jobId) => {
+          if (broken) throw new Error('journal is closed');
+          return h.journal.jobsById(jobId);
+        },
+      },
+    });
+    try {
+      await h.watch.look();
+      expect(h.watch.next()).toEqual([{ jobId: 'job-1', processes: 1, programs: ['node'] }]);
+      h.watch.settle(503);
+
+      h.watch.stop(['job-1']);
+      await flush();
+
+      expect(h.signals).toEqual([{ pid: 101, signal: 'SIGTERM', at: 0 }]);
+      expect(h.warnings().map((line) => line.message)).toEqual(['leftover watch: report failed']);
+      expect(h.watch.next()).toEqual([{ jobId: 'job-1', processes: 1, programs: ['node'] }]);
+      expect(rejections).toEqual([]);
+
+      // A journal that can be read again is reported as it always was.
+      broken = false;
+      breakAfterPass = false;
+      await h.watch.look();
+      expect(h.watch.next()).toEqual([{ jobId: 'job-2', processes: 1, programs: ['node'] }]);
+      await h.watch.close();
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
 });

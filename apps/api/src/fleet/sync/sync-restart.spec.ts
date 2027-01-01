@@ -144,7 +144,7 @@ describe('SyncService restart request', () => {
   it('AC-3: leaves leftover stop request pending when the runner closed the request', async () => {
     const h = harness();
     const take = vi.fn(async () => ['job-1']);
-    (h.repository as IFleetJobRepository & { takeLeftoverStops: typeof take }).takeLeftoverStops = take;
+    (h.repository as unknown as IFleetJobRepository & { takeLeftoverStops: typeof take }).takeLeftoverStops = take;
     const abort = new AbortController();
     abort.abort();
 
@@ -157,8 +157,9 @@ describe('SyncService restart request', () => {
   it('AC-4: leftover stop request wakes the long poll', async () => {
     const h = harness();
     const hasPending = vi.fn(async () => true);
-    (h.repository as IFleetJobRepository & { hasPendingLeftoverStop: typeof hasPending }).hasPendingLeftoverStop = hasPending;
-    (h.repository as IFleetJobRepository & { takeLeftoverStops: typeof hasPending }).takeLeftoverStops = vi.fn(async () => []);
+    const take = vi.fn(async (): Promise<string[]> => []);
+    (h.repository as unknown as IFleetJobRepository & { hasPendingLeftoverStop: typeof hasPending }).hasPendingLeftoverStop = hasPending;
+    (h.repository as unknown as IFleetJobRepository & { takeLeftoverStops: typeof take }).takeLeftoverStops = take;
 
     await h.sync();
 
@@ -184,7 +185,7 @@ describe('SyncService restart request', () => {
   it('AC-5: omits stopLeftovers when the take returns no ids', async () => {
     const h = harness();
     const take = vi.fn(async () => []);
-    (h.repository as IFleetJobRepository & { takeLeftoverStops: typeof take }).takeLeftoverStops = take;
+    (h.repository as unknown as IFleetJobRepository & { takeLeftoverStops: typeof take }).takeLeftoverStops = take;
 
     const response = await h.sync();
 

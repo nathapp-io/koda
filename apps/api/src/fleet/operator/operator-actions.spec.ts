@@ -58,6 +58,7 @@ const jobRecord = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
   cancelReason: null,
   requestedById: 'user-1',
   requestedByType: 'USER',
+  finishedAt: null,
   ...over,
 } as unknown as FleetJobRecord);
 
@@ -173,9 +174,13 @@ const leftoverItem = (jobId: string, over: Partial<AttentionItem> = {}): Attenti
   ...over,
 });
 
-/** A terminal job of the leftover tests: the one a pending stop of it is decided against. */
+/** A terminal job of the leftover tests: the one a pending stop of it is decided against. It ended eleven minutes
+ * before `NOW`, so it is past the default ten-minute limit, as the `job_leftover` item that names it says. */
 const finishedJob = (over: Partial<FleetJobRecord> = {}): FleetJobRecord =>
-  jobRecord({ id: 'job-1', state: 'COMPLETED', leaseEpoch: 3, feature: 'feature-job-1', ...over });
+  jobRecord({
+    id: 'job-1', state: 'COMPLETED', leaseEpoch: 3, feature: 'feature-job-1',
+    finishedAt: new Date(NOW.getTime() - 11 * 60_000), ...over,
+  });
 
 /** What `requestLeftoverStop` answers for a runner that reported the job: its name and the report. */
 const LEFTOVER_REPORT = { name: 'box-1', processes: 2, programs: ['bun', 'node'] };
@@ -1252,6 +1257,33 @@ describe('OperatorActions', () => {
     await gone.actions.run(check([leftoverItem('job-gone')]), LEFTOVER_ON, NOW);
     expect(gone.repo.create).not.toHaveBeenCalled();
     expect(gone.runners.wakeRunner).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Review B5: a retry that started and finished between the dashboard read and the transaction is an attempt of
+   * its own, so the stale item of the old attempt stores nothing and its queued request is rolled back.
+   */
+  it('stores nothing when the job ended again with a fresh finishedAt after the item was read', async () => {
+    const h = harness({
+      jobs: { 'job-1': finishedJob({ leaseEpoch: 4, finishedAt: new Date(NOW.getTime() - 60_000) }) },
+    });
+    h.runners.requestLeftoverStop.mockResolvedValue(LEFTOVER_REPORT);
+    const logged = vi.mocked(Logger.prototype.error);
+
+    await h.actions.run(check([leftoverItem('job-1')]), LEFTOVER_ON, NOW);
+
+    expect(h.runners.requestLeftoverStop).toHaveBeenCalledWith('runner-1', 'job-1', NOW);
+    expect(h.repo.create).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+    expect(h.runners.wakeRunner).not.toHaveBeenCalled();
+    // Too recent is no failure: nothing is logged.
+    expect(logged).not.toHaveBeenCalled();
+
+    // The control: the same item with the job still carrying the end it ended at is stopped.
+    const current = harness({ jobs: { 'job-1': finishedJob() } });
+    current.runners.requestLeftoverStop.mockResolvedValue(LEFTOVER_REPORT);
+    await current.actions.run(check([leftoverItem('job-1')]), LEFTOVER_ON, NOW);
+    expect(current.repo.create).toHaveBeenCalledTimes(1);
   });
 
   it('AC-8: a leftover stop that fails to start is logged and the next item still starts', async () => {

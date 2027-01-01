@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import type { JobLeftovers, SyncRequest, SyncResponse } from '@nathapp/fleet-protocol';
 import { parseRunnerConfig, resolveHome, type RunnerConfig, type RunnerHome } from '../../src/config/runner-config';
-import { startDaemon, type DaemonHandle } from '../../src/daemon/daemon';
+import { startDaemon, type DaemonHandle, type DaemonOptions } from '../../src/daemon/daemon';
 import type { Tuning } from '../../src/daemon/tuning';
 import { jobMarker } from '../../src/executor/job-marker';
 import { Journal } from '../../src/journal/journal';
@@ -75,8 +75,48 @@ async function slowListing(base: string) {
   };
 }
 
+/**
+ * A `ps` of this spec's own, in a folder on the daemon's `PATH`: it lists one marked process for as long as that
+ * process lives, in the formats of both systems (the listing with `-E`, the plain listing and the Linux one), and
+ * prints nothing once the process is gone. So a stop pass ends after the process it signalled has ended, on any
+ * host and inside the sandbox alike (a real `ps` is refused there).
+ */
+async function listedProcess(base: string, row: { pid: number; uid: number; comm: string; command: string; env: string }) {
+  const bin = join(base, 'bin');
+  await mkdir(bin, { recursive: true });
+  const rows = {
+    darwinEnv: `${row.pid} 1 ${row.uid} S ${row.comm} ${row.command} ${row.env}`,
+    darwinPlain: `${row.pid} ${row.command}`,
+    linux: `${row.pid} 1 ${row.uid} S ${row.comm}`,
+  };
+  const files = {
+    env: join(base, 'ps-darwin-env'), plain: join(base, 'ps-darwin-plain'), linux: join(base, 'ps-linux'),
+  };
+  await writeFile(files.env, `${rows.darwinEnv}\n`);
+  await writeFile(files.plain, `${rows.darwinPlain}\n`);
+  await writeFile(files.linux, `${rows.linux}\n`);
+  const ps = join(bin, 'ps');
+  await writeFile(ps, [
+    '#!/bin/sh',
+    'kill -0 "$FAKE_PS_PID" 2>/dev/null || exit 0',
+    'case "$*" in',
+    '  *-E*) cat "$FAKE_PS_DARWIN_ENV" ;;',
+    '  *command=*) cat "$FAKE_PS_DARWIN_PLAIN" ;;',
+    '  *) cat "$FAKE_PS_LINUX" ;;',
+    'esac',
+    '',
+  ].join('\n'));
+  await chmod(ps, 0o755);
+  return {
+    env: {
+      PATH: `${bin}${delimiter}${process.env['PATH'] ?? ''}`,
+      FAKE_PS_PID: String(row.pid), FAKE_PS_DARWIN_ENV: files.env, FAKE_PS_DARWIN_PLAIN: files.plain, FAKE_PS_LINUX: files.linux,
+    },
+  };
+}
+
 /** One runner home, its configuration and a fake API that records every sync request it answers. */
-async function runner(prefix: string, response: SyncResponse = empty) {
+async function runner(prefix: string, response: SyncResponse | (() => SyncResponse) = empty) {
   const base = await tmp.make(prefix);
   const home = resolveHome({}, join(base, 'home'));
   await mkdir(home.dir, { recursive: true });
@@ -92,16 +132,18 @@ async function runner(prefix: string, response: SyncResponse = empty) {
     if (url.pathname === '/api/fleet/runner/sync') {
       syncs.push(JSON.parse(String(init?.body ?? '{}')) as SyncRequest);
       await Bun.sleep(10);
-      return envelope(response);
+      return envelope(typeof response === 'function' ? response() : response);
     }
     return new Response('nope', { status: 404 });
   };
   const identity = { runnerId: 'r1', apiKey: 'kr_test', serverUrl: SERVER, name: 'box', enrolledAt: '2026-10-01T00:00:00.000Z' };
-  const start = (over: Partial<Tuning> = {}): Promise<DaemonHandle> => startDaemon({
-    fetchFn, home, config, identity, log: createMemoryLogger(), executorFactory: () => new FakeExecutor(),
+  const log = createMemoryLogger();
+  const start = (over: Partial<Tuning> = {}, options: Partial<DaemonOptions> = {}): Promise<DaemonHandle> => startDaemon({
+    fetchFn, home, config, identity, log, executorFactory: () => new FakeExecutor(),
     tuning: { syncMinGapMs: 5, statusPollMs: 5, ackPollMs: 5, ...over },
+    ...options,
   });
-  return { base, home, config, identity, syncs, start };
+  return { base, home, config, identity, syncs, log, start };
 }
 
 /** One finished job of this runner, in the journal the daemon opens. */
@@ -144,6 +186,38 @@ describe('daemon stop-leftovers responses (operator-leftovers US-007)', () => {
     } finally {
       await daemon.stop();
     }
+  }, 30_000);
+
+  /**
+   * Review B6: one answer carried both a leftover stop and the restart. koda consumed the one-shot stop with that
+   * answer; the shutdown that follows closes the watch, which clears its queued passes and fences every signal. The
+   * restart therefore waits for the accepted pass to end, and the leftover is gone by the time it is reported.
+   */
+  test('a restart in the same answer as a stop is only reported once the accepted stop pass has ended', async () => {
+    const combined: SyncResponse = { ...empty, stopLeftovers: ['job-restart'], restart: true };
+    let answers = 0;
+    const w = await runner('dl-combined', () => {
+      answers += 1;
+      return answers === 1 ? combined : empty;
+    });
+    finishJob(w.home, w.config.workspaceRoot, 'job-restart');
+    const pid = markedBun(w.config.workspaceRoot, 'job-restart');
+    const listing = await listedProcess(w.base, {
+      pid, uid: process.getuid?.() ?? 0, comm: process.execPath, command: 'bun -e setInterval',
+      env: `PATH=${jobMarker(w.config.workspaceRoot, 'job-restart')}:/usr/bin:/bin`,
+    });
+    await withEnv(listing.env, async () => {
+      const daemon = await w.start({}, { supervised: true });
+      try {
+        const reason = await daemon.stopped;
+        expect(reason).toMatchObject({ kind: 'restart' });
+        // The stop was accepted by the same answer: it ended before the restart, not after it.
+        expect(() => process.kill(pid, 0)).toThrow();
+        expect(w.log.lines.map((line) => line.message)).toContain('leftover watch: stop pass');
+      } finally {
+        await daemon.stop();
+      }
+    });
   }, 30_000);
 
   test.skipIf(isNaxSandboxed())('AC-4: daemon stop during TERM grace does not kill an ignoring leftover', async () => {
