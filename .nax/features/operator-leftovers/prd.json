@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T14:27:22.806Z",
+  "updatedAt": "2027-01-01T14:34:48.526Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1132,14 +1132,17 @@
       "dependencies": [
         "US-011"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Extends the existing restart-request CTE/take and long-poll predicate with one more request type in three source files; established DB and sync fixtures cover atomicity, expiry and abort behavior."
+        "reasoning": "Extends the existing restart-request CTE/take and long-poll predicate with one more request type in three source files; established DB and sync fixtures cover atomicity, expiry and abort behavior.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
@@ -1197,7 +1200,8 @@
         },
         "costUsd": 0.000020118,
         "decidedAt": "2027-01-01T11:34:03.647Z"
-      }
+      },
+      "storyGitRef": "f1e04f4f35299bda2dbd74bb38ccd0c8cc597609"
     },
     {
       "id": "US-013",
