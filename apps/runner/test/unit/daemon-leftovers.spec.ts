@@ -76,7 +76,7 @@ async function slowListing(base: string) {
 }
 
 /** One runner home, its configuration and a fake API that records every sync request it answers. */
-async function runner(prefix: string) {
+async function runner(prefix: string, response: SyncResponse = empty) {
   const base = await tmp.make(prefix);
   const home = resolveHome({}, join(base, 'home'));
   await mkdir(home.dir, { recursive: true });
@@ -92,7 +92,7 @@ async function runner(prefix: string) {
     if (url.pathname === '/api/fleet/runner/sync') {
       syncs.push(JSON.parse(String(init?.body ?? '{}')) as SyncRequest);
       await Bun.sleep(10);
-      return envelope(empty);
+      return envelope(response);
     }
     return new Response('nope', { status: 404 });
   };
@@ -130,6 +130,46 @@ function markedBun(workspaceRoot: string, jobId: string): number {
 }
 
 const reportsOf = (syncs: readonly SyncRequest[]): JobLeftovers[] => syncs.flatMap((sync) => sync.leftovers ?? []);
+
+describe('daemon stop-leftovers responses (operator-leftovers US-007)', () => {
+  test.skipIf(isNaxSandboxed())('AC-3: stops a real detached bun leftover named by the sync answer', async () => {
+    const w = await runner('dl-stop-response', { ...empty, stopLeftovers: ['job-stop'] });
+    finishJob(w.home, w.config.workspaceRoot, 'job-stop');
+    const pid = markedBun(w.config.workspaceRoot, 'job-stop');
+    const daemon = await w.start();
+    try {
+      await waitFor(() => {
+        try { process.kill(pid, 0); return false; } catch { return true; }
+      }, { timeoutMs: 15_000, message: 'marked leftover was not stopped' });
+    } finally {
+      await daemon.stop();
+    }
+  }, 30_000);
+
+  test.skipIf(isNaxSandboxed())('AC-4: daemon stop during TERM grace does not kill an ignoring leftover', async () => {
+    const w = await runner('dl-stop-grace', { ...empty, stopLeftovers: ['job-ignore-term'] });
+    finishJob(w.home, w.config.workspaceRoot, 'job-ignore-term');
+    const termSeen = join(w.base, 'term-seen');
+    const proc = Bun.spawn([process.execPath, '-e', 'process.on("SIGTERM", () => { require("node:fs").writeFileSync(process.env.TERM_SEEN, "yes"); }); setInterval(() => {}, 1000)'], {
+      cwd: '/', detached: true, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
+      env: { PATH: `${jobMarker(w.config.workspaceRoot, 'job-ignore-term')}${delimiter}/usr/bin${delimiter}/bin`, TERM_SEEN: termSeen },
+    });
+    spawned.push(proc);
+    const daemon = await w.start();
+    try {
+      await waitFor(async () => {
+        try { await stat(termSeen); return true; } catch { return false; }
+      }, { timeoutMs: 15_000, message: 'leftover never received SIGTERM' });
+      await daemon.stop();
+      await Bun.sleep(6_000);
+      expect(() => process.kill(proc.pid, 0)).not.toThrow();
+    } finally {
+      await daemon.stop();
+      proc.kill('SIGKILL');
+      await proc.exited;
+    }
+  }, 30_000);
+});
 
 describe('a daemon reports what its finished jobs left behind (operator-leftovers US-005)', () => {
   // The listing reads `ps`, which the sandbox of a nax session refuses.

@@ -689,6 +689,7 @@ async function startOwnedDaemon(
     leftovers: leftoverWatch,
     onReprobe: () => { void reprobe(); },
     onRestart: restart,
+    onStopLeftovers: (jobIds) => leftoverWatch.stop(jobIds),
     onTokens: (requested, granted, errors) => {
       tokens.apply(requested, granted, errors, Date.now());
       for (const error of errors) log.warn('git token refused', { jobId: error.jobId, reason: error.reason });

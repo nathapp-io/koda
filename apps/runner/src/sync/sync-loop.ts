@@ -117,6 +117,8 @@ export interface SyncLoopDeps {
    * whether it may restart and stops the loop when it may; a daemon that refuses keeps syncing.
    */
   readonly onRestart?: () => void;
+  /** operator-leftovers US-007: koda asked the runner to stop leftovers from these finished jobs. */
+  readonly onStopLeftovers?: (jobIds: readonly string[]) => void;
   /**
    * US-003: the idle, non-closing thread sessions this runner holds (Supervisor.idleThreadSessions). Read once per
    * sync; absent, the request carries no count.
@@ -325,6 +327,8 @@ export class SyncLoop {
     // operator-actions US-008: koda asks this runner to exit so a service manager starts it again. The loop only
     // reports the request, once the commands of this answer were handled: the daemon decides whether it may restart
     // (it must be supervised and hold no job a restart would strand) and stops the loop when it may.
+    // operator-leftovers US-007: stop requests follow command handling from the same answer.
+    if (response.stopLeftovers && response.stopLeftovers.length > 0) this.deps.onStopLeftovers?.(response.stopLeftovers);
     if (response.restart === true) this.deps.onRestart?.();
     return { kind: 'ok' };
   }

@@ -1129,6 +1129,26 @@ describe('requested capability re-probes (US-006)', () => {
   });
 });
 
+describe('requested leftover stops (operator-leftovers US-007)', () => {
+  test('AC-1: calls onStopLeftovers with ids after commands in the same answer are handled', async () => {
+    const order: string[] = [];
+    script.push(ok({ stopLeftovers: ['job-a', 'job-b'], commands: [assignCmd] }));
+    const loop = makeLoop({
+      handleCommands: async () => { order.push('commands'); return []; },
+      onStopLeftovers: (ids) => { order.push(`stop:${ids.join(',')}`); },
+    });
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect(order).toEqual(['commands', 'stop:job-a,job-b']);
+  });
+
+  test('AC-2: does not call onStopLeftovers when the answer omits stopLeftovers', async () => {
+    script.push(ok({ commands: [assignCmd] }));
+    let calls = 0;
+    await makeLoop({ onStopLeftovers: () => { calls += 1; } }).syncOnce();
+    expect(calls).toBe(0);
+  });
+});
+
 // operator-actions US-008: koda asks the runner to exit so a service manager starts it again. The loop only reports
 // the request: the daemon decides whether it may restart, and stops the loop when it may.
 describe('requested restart (operator-actions US-008)', () => {
@@ -1148,6 +1168,17 @@ describe('requested restart (operator-actions US-008)', () => {
     expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
     expect(restarts).toBe(1);
     expect(order).toEqual(['commands:1', 'commands-settled', 'restart']);
+  });
+
+  test('AC-5: commands still precede restart when no stopLeftovers is present', async () => {
+    const order: string[] = [];
+    script.push(ok({ restart: true, commands: [assignCmd] }));
+    await makeLoop({
+      handleCommands: async () => { order.push('commands'); return []; },
+      onStopLeftovers: () => { order.push('leftovers'); },
+      onRestart: () => { order.push('restart'); },
+    }).syncOnce();
+    expect(order).toEqual(['commands', 'restart']);
   });
 
   test('does not call onRestart when the answer carries no restart', async () => {
