@@ -307,6 +307,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.operator.retention': 'any',
   // operator-ci-rerun US-004: the CI watch over the watched repositories, every `ciPollSec`; actor id `ci`.
   'system.ci.watch': 'any',
+  // Release observations, as the system component `release`.
+  'system.release.watch': 'any',
   // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,
   // `update` the gated write an approval policy may hold back.
   'instance.security.read': 'global',

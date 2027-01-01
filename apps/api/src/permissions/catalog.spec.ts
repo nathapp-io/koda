@@ -254,6 +254,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.operator.check.update': 'global',
   // operator-ci-rerun US-004: the CI watch over the watched repositories.
   'system.ci.watch': 'any',
+  // Release watch bookkeeping is an any-scope system write, never a role grant.
+  'system.release.watch': 'any',
   // operator-actions US-011: switching one action on or off.
   'fleet.operator.action.update': 'global',
   // operator-findings US-008: nightly removal of closed findings.

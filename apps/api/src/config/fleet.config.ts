@@ -90,6 +90,8 @@ export interface IFleetConfig {
   missionTickMs: number;
   /** operator-ci-rerun US-004: how often the CI watch reads the watched repositories (s). */
   ciPollSec: number;
+  /** How often the release watch reads repositories and environments (s). */
+  releasePollSec: number;
 }
 
 export class FleetConfigSchema {
@@ -144,6 +146,7 @@ export class FleetConfigSchema {
   @IsOptional() @IsString() FLEET_FLOW_REVIEW_AGENT: string;
   @IsOptional() @IsString() FLEET_MISSION_TICK_MS: string;
   @IsOptional() @IsString() FLEET_CI_POLL_SEC: string;
+  @IsOptional() @IsString() FLEET_RELEASE_POLL_SEC: string;
 }
 
 const int = (key: string, fallback: number): number => Number.parseInt(process.env[key] ?? String(fallback), 10);
@@ -232,6 +235,7 @@ export const fleetConfig = registerAs(FLEET_CFG, (): IFleetConfig => {
     missionTickMs: Number(process.env['FLEET_MISSION_TICK_MS'] ?? 5_000),
     // Joi accepts numeric notation such as 6e1; Number keeps the value Joi validated, not just its prefix.
     ciPollSec: Number(process.env['FLEET_CI_POLL_SEC'] ?? 300),
+    releasePollSec: Number(process.env['FLEET_RELEASE_POLL_SEC'] ?? 900),
   };
 });
 
