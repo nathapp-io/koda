@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Web UX round 4 leftovers</title>
+<style>
+:root{--bg:hsl(220 23% 97%);--fg:hsl(224 32% 11%);--card:#fff;--muted:hsl(220 20% 94%);--mfg:hsl(220 13% 38%);--border:hsl(220 16% 89%);--input:hsl(220 16% 86%);--primary:hsl(243 75% 55%);--link:hsl(243 75% 55%);--active:hsl(243 75% 55%);--review:hsl(38 92% 40%);--done:hsl(152 60% 32%);--rej:hsl(0 72% 50%)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:hsl(224 10% 7%);--fg:hsl(220 20% 94%);--card:hsl(224 8% 10%);--muted:hsl(224 6% 14%);--mfg:hsl(220 14% 68%);--border:hsl(224 6% 18%);--input:hsl(224 6% 22%);--primary:hsl(243 80% 64%);--link:hsl(243 80% 74%);--active:hsl(238 90% 74%);--review:hsl(40 92% 58%);--done:hsl(152 55% 52%);--rej:hsl(0 80% 68%)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+main{max-width:900px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:20px;margin:0}h2{font-size:18px;margin:0}h3{font-size:14px;margin:0 0 8px}p{margin:0}a{color:var(--link)}
+section{margin-top:40px;padding-top:24px;border-top:2px dashed var(--border)}
+.note{color:var(--mfg);margin:4px 0 16px}.m{color:var(--mfg);font-size:12px}.label{font-weight:500;display:block;margin-bottom:6px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:24px}.card+.card{margin-top:16px}
+.stack>*+*{margin-top:16px}.tight>*+*{margin-top:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.between{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+input,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--input);border-radius:6px;height:40px;padding:0 12px;max-width:100%}
+.full{width:100%}.bad{border-color:var(--rej)}.err{color:var(--rej)}
+button,.btn{font:inherit;font-weight:500;color:inherit;background:var(--bg);border:1px solid var(--input);border-radius:6px;height:36px;padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.primary{background:var(--primary);border-color:var(--primary);color:#fff}button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.list>*{padding:12px 0}.list>*+*{border-top:1px solid var(--border)}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--border);background:var(--card);border-radius:6px;padding:2px 8px;font-size:12px;font-weight:500;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%}.mono{font:12px/1.5 ui-monospace,monospace}
+.marker{border:1px solid var(--border);background:var(--muted);border-radius:6px;padding:6px 12px;font-size:12px;color:var(--mfg)}
+.pop{width:320px;max-width:100%;background:var(--card);border:1px solid var(--border);border-radius:6px;box-shadow:0 4px 16px #0003;margin-top:4px}.pop div{padding:8px 12px}.pop div:first-child{background:var(--muted)}
+.wt{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:8px 12px}.end{margin-left:auto}
+code{background:var(--muted);border-radius:4px;padding:2px 6px;font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>Web UX round 4 leftovers</h1>
+<p class="note">Only the parts this feature changes are drawn. Everything else keeps its place.</p>
+
+<section id="thread"><h2>Thread, session closed, for its creator</h2>
+<p class="note">US-005, US-006. The controls stay. One line says when a mode change applies. The commit is a link because the thread has a pull request.</p>
+<div class="stack">
+<div class="marker tight"><div>Published 1 path as abcdef1 · <a href="#thread">View commit</a></div><details><summary>Paths</summary><span class="mono">.nax/features/login/spec.md</span></details></div>
+<div class="card tight"><p>This session has ended. Sending a message queues another run and may use the remaining thread budget.</p><input class="full" aria-label="Message the thread…" placeholder="Message the thread…">
+<div class="between"><div class="row"><span class="m">Mode</span><button>Read</button><button class="primary" aria-pressed="true">Ask</button><button>Full</button><span class="m">Applies from the next run.</span></div><button class="primary">Send</button></div></div>
+<div><h3>Flows</h3><div class="card list" style="padding:0 16px">
+<div class="between"><div class="row"><a href="#thread">login, logout</a><span class="chip"><span class="dot" style="background:var(--review)"></span>Waiting for answers</span></div><div class="row"><span class="mono">$1.50 / $9.00</span><time class="m">1 Jan 2027, 09:12</time></div></div>
+<div class="between"><div class="row"><a href="#thread">billing-export</a><span class="chip"><span class="dot" style="background:var(--done)"></span>Completed</span></div><div class="row"><span class="mono">$4.20 / $5.00</span><time class="m">30 Dec 2026, 16:40</time></div></div>
+</div></div>
+</div></section>
+
+<section id="reader"><h2>The same thread, for somebody else</h2>
+<p class="note">US-005. The text stands where the creator has Publish, Plan and Run.</p>
+<div class="wt"><strong>acme/app</strong><code>feat/login</code><span class="m">1 written files</span><span class="m end">Only the person who started this thread can publish, plan or run from here.</span></div>
+</section>
+
+<section id="members"><h2>Project settings, Members</h2>
+<p class="note">US-003, US-004. The browser draws the suggestion list. Only people who may list all users get it. Accepted and cancelled invites are gone from the list.</p>
+<div class="card stack"><h2>Members <span class="m">(4)</span></h2>
+<div class="row" style="align-items:flex-end"><div style="max-width:100%"><label class="label" for="em">Add an existing user by email</label><input id="em" value="ann" style="width:320px"></div><select aria-label="Role"><option>Choose a role</option></select><button class="primary" disabled style="height:40px">Add member</button></div>
+<div class="pop" aria-hidden="true"><div>ann@example.com<br><span class="m">Ann Lee</span></div><div>joanne@example.com<br><span class="m">Joanne Park</span></div></div></div>
+<div class="card"><h2>Invites</h2><div class="list" style="margin-top:8px">
+<div class="between"><div><strong>new@example.com</strong><p class="m">Developer</p><p class="m">Sent 30 Dec 2026 · Expires 6 Jan 2027</p></div><div class="row"><button>Resend</button><button>Cancel invite</button></div></div>
+<div class="between"><div><div class="row"><strong>old@example.com</strong><span class="chip">Expired</span></div><p class="m">Viewer</p><p class="m">Sent 2 Nov 2026 · Expired 9 Nov 2026</p></div><div class="row"><button>Resend</button><button>Cancel invite</button></div></div>
+</div></div></section>
+
+<section id="search"><h2>Project settings, web search with SearXNG</h2>
+<p class="note">US-002. The address field and Save look like the select above them. Shown with an address that was refused.</p>
+<div class="card stack"><div><label class="label" for="pr">Search provider</label><select id="pr" class="full"><option>SearXNG</option></select></div>
+<div><label class="label" for="ba">SearXNG base URL</label><input id="ba" class="full bad" value="ftp://search.lan" aria-invalid="true" aria-describedby="web-base-url-error"><p id="web-base-url-error" class="err" role="alert" style="margin-top:6px">Enter a valid HTTP or HTTPS URL.</p></div><button class="primary">Save</button></div></section>
+
+<section id="ticket"><h2>Ticket with a finished plan whose run failed</h2>
+<p class="note">US-007. It looks as today. Dispatch now opens the form with Implement, the plan's repository, feature and branch.</p>
+<div class="card between" style="padding:12px"><div><p class="m">Ticket work</p><p>The latest run needs attention</p></div><div class="row"><a class="btn primary" href="#ticket">Inspect run</a><a class="btn" href="#ticket">Dispatch</a></div></div></section>
+
+<section id="dispatch"><h2>Dispatch, Plan for a ticket without a spec</h2>
+<p class="note">US-007. The link opens a new thread that already holds the ticket's title and description. It goes away once a spec is chosen.</p>
+<div class="card"><label class="label" for="sp">Spec</label><input id="sp" class="full"><p class="m" style="margin-top:6px">No specs on this ref. Type the path.</p><p style="margin-top:8px"><a href="#dispatch">Write a spec from WEB-3</a></p></div></section>
+
+<section id="job"><h2>Crashed thread job</h2>
+<p class="note">US-001. Requeue is gone. The link to the thread, where a new message starts a new run, stays.</p>
+<div class="card between"><div><div class="row"><strong>Thread turn</strong><span class="chip"><span class="dot" style="background:var(--rej)"></span>Crashed</span></div><p class="m">Thread: <a href="#job">Login spec</a></p></div><button>Dismiss</button></div></section>
+</main>
+</body>
+</html>
