@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Release watch</title>
+<style>
+:root{--bg:hsl(220 23% 97%);--fg:hsl(224 32% 11%);--card:#fff;--muted:hsl(220 20% 94%);--mfg:hsl(220 13% 38%);--border:hsl(220 16% 89%);--link:hsl(243 75% 55%);--todo:hsl(220 9% 46%);--active:hsl(243 75% 55%);--review:hsl(38 92% 40%);--done:hsl(152 60% 32%);--rej:hsl(0 72% 50%)}
+@media(prefers-color-scheme:dark){:root{--bg:hsl(224 10% 7%);--fg:hsl(220 20% 94%);--card:hsl(224 8% 10%);--muted:hsl(224 6% 14%);--mfg:hsl(220 14% 68%);--border:hsl(224 6% 18%);--link:hsl(243 80% 74%);--todo:hsl(220 12% 62%);--active:hsl(238 90% 74%);--review:hsl(40 92% 58%);--done:hsl(152 55% 52%);--rej:hsl(0 72% 65%)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px 64px}
+section{margin-top:28px}
+h1{font-size:20px;margin:0}h2{font-size:14px;margin:0 0 8px}
+p{margin:0}a{color:var(--link)}
+.sub,.m{color:var(--mfg)}.mono{font:12px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+.head{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.box{background:var(--card);border:1px solid var(--border);border-radius:8px}
+.box>*{padding:12px 14px}.box>*+*{border-top:1px solid var(--border)}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--border);background:var(--card);border-radius:6px;padding:2px 8px;font-size:12px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--todo)}
+.active{background:var(--active)}.review{background:var(--review)}.done{background:var(--done)}.rej{background:var(--rej)}
+button,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--border);border-radius:6px}
+button{padding:6px 12px;cursor:pointer}textarea{width:100%;min-height:64px;padding:8px;margin:8px 0}
+button:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 12px;white-space:nowrap}
+th{font-size:12px;color:var(--mfg);font-weight:500;background:var(--muted)}tbody tr{border-top:1px solid var(--border)}
+.scroll{overflow-x:auto}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 24px;margin:0}dt{color:var(--mfg)}dd{margin:0;overflow-wrap:anywhere}
+ul{margin:6px 0 0;padding-left:18px}
+hr{border:0;border-top:2px dashed var(--border);margin:48px 0}
+input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--border);border-radius:6px;width:100%;padding:8px;min-height:40px}
+label{display:block;font-weight:500;margin-bottom:4px}.f{margin-top:16px}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.primary{background:var(--link);color:var(--card);border-color:var(--link)}.err{color:var(--rej)}details{margin-top:16px}summary{cursor:pointer;font-weight:500}pre{white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;max-height:220px;overflow:auto;margin:8px 0 0}
+fieldset{border:0;padding:0;margin:0}form{max-width:680px}
+
+.sw{width:36px;height:20px;border-radius:99px;background:var(--link);position:relative;padding:0;flex:none}
+.sw::after{content:"";position:absolute;top:2px;right:2px;width:14px;height:14px;border-radius:50%;background:var(--card)}
+.sw.off{background:var(--muted)}.sw.off::after{right:auto;left:2px;background:var(--mfg)}
+.sev{border-radius:6px;padding:2px 8px;font-size:12px;border:1px solid var(--border);white-space:nowrap}.sev.error{background:var(--rej);color:#fff;border-color:var(--rej)}
+.item{display:flex;gap:12px;align-items:flex-start}.item>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.tabs button[aria-pressed=true]{background:var(--muted);font-weight:600}select{width:auto}
+.end{justify-content:flex-end}
+</style>
+</head>
+<body>
+<main><h1>Operator</h1><p class="sub">Only the parts this feature adds are drawn. Everything else keeps its place.</p>
+<section><h2>Findings</h2><div class="box">
+<div class="item"><span class="sev">Warning</span><div><div class="row"><a href="#">acme/web</a><span class="m">web, opened 2d ago</span></div><p>14 commits have waited for a release since v0.7.0. The oldest is from 9d ago.</p></div></div>
+<div class="item"><span class="sev">Warning</span><div><div class="row"><a href="#">production of acme/web</a><span class="m">web, opened 1d ago</span></div><p>Runs 0.6.0. The latest release is v0.7.0.</p></div></div>
+<div class="item"><span class="sev">Warning</span><div><div class="row"><a href="#">staging of acme/web</a><span class="m">web, opened 3h ago</span></div><p>koda could not read a version from its address.</p></div></div>
+</div></section>
+<section><h2>Checks</h2><div class="box">
+<div class="item"><div><strong>Unreleased work</strong><p class="sub">Commits that wait too long for a stable release.</p></div><button class="sw" aria-label="Unreleased work"></button></div>
+<div class="item"><div><strong>Undeployed releases</strong><p class="sub">Environments that run an older version than the latest stable release, or whose version cannot be read.</p></div><button class="sw" aria-label="Undeployed releases"></button></div>
+</div></section>
+<section><div class="head"><div><h2>Environments</h2><p class="sub">Where a release runs. koda reads the version from the address.</p></div><button>Add environment</button></div>
+<div class="box scroll" style="margin-top:8px"><table><thead><tr><th>Name</th><th>Repository</th><th>Version</th><th>Latest release</th><th>Last read</th><th></th></tr></thead><tbody>
+<tr><td>production</td><td>acme/web</td><td class="mono">0.6.0</td><td class="mono">v0.7.0</td><td>4m ago</td><td><div class="row end"><button>Edit</button><button>Delete</button></div></td></tr>
+<tr><td>staging</td><td>acme/web</td><td class="m">Not read yet</td><td class="mono">v0.7.0</td><td class="m">Never</td><td><div class="row end"><button>Edit</button><button>Delete</button></div></td></tr>
+<tr><td>demo</td><td><div class="row">acme/shop<span class="chip"><span class="dot"></span>Not watched</span></div></td><td class="mono">2.1.0</td><td class="m">None</td><td>6d ago</td><td><div class="row end"><button>Edit</button><button>Delete</button></div></td></tr>
+</tbody></table></div></section>
+<hr>
+<h1>Add environment</h1><form onsubmit="return false">
+<div class="f"><label for="r">Repository</label><select id="r" style="width:100%"><option>acme/web</option></select></div>
+<div class="f"><label for="n">Name</label><input id="n" value="production"></div>
+<div class="f"><label for="u">Address</label><input id="u" value="https://app.example.com/api/health"><p class="sub">It must answer JSON without a login. Do not put a secret in it. A private address or http needs an entry in WEBHOOK_ALLOWED_HOSTS.</p></div>
+<div class="f"><label for="v">Field with the version</label><input id="v" value="version"><p class="sub">Use dots for a nested field, such as app.version.</p></div>
+<div class="row end f"><button>Cancel</button><button class="primary">Add</button></div></form>
+<hr>
+<h1>Repositories</h1><section><h2>acme/web, automation</h2><div class="box"><div>
+<div class="row"><button class="sw" aria-label="Report unreleased work"></button><span>Report unreleased work</span></div>
+<p class="sub" style="margin-top:6px">koda reports commits that wait longer than this for a stable release, and environments that run an older one. It never releases or deploys.</p>
+<div class="row f"><label for="d" style="margin:0">Days to wait</label><input id="d" type="number" min="1" max="90" value="7" style="width:88px"><button>Save</button></div>
+</div><div><div class="row"><button class="sw off" aria-label="Report unreleased work"></button><span>Report unreleased work</span></div></div></div></section>
+</main></body></html>
