@@ -54,9 +54,9 @@ export function useFleetRepos() {
 
   /**
    * Append the next page of the registry. `load()` reads page one; a caller that has to offer every
-   * repository — the environment form's picker — walks the rest through `loadAllRepoPages`, which
-   * reads them to the end. A page that fails throws to the caller and appends nothing, so the
-   * registry it already holds stays whole.
+   * repository — the environment form's picker — walks the rest through `loadAllRepoPages`, and reads
+   * one more page at a time past its cap, where `hasMore` still says a page is unread. A page that
+   * fails throws to the caller and appends nothing, so the registry it already holds stays whole.
    */
   async function loadMore(): Promise<void> {
     if (pending.value || !hasMore.value) return

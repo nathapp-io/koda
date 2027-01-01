@@ -33,6 +33,12 @@ const UPDATE_KEY = 'fleet.environment.update';
 const DELETE_KEY = 'fleet.environment.delete';
 
 /**
+ * How many locked reads one patch makes: the first answers the row as it was read, and the second
+ * answers the retry a concurrent address change forced. Nothing needs a third.
+ */
+const UPDATE_ATTEMPTS_MAX = 2;
+
+/**
  * US-004: the environment writes. The repository stays private to `FleetEnvironmentsModule`; this
  * service is what the controller calls.
  *
@@ -104,39 +110,55 @@ export class FleetEnvironmentsService {
    * address or of the field also moves `watchedFrom` to now and forgets what was read (`version`,
    * `readAt`, `behindSince`), because the version that was read belongs to the address koda no
    * longer calls.
+   *
+   * One case would need a lookup after the lock: a body whose address repeats the row read before
+   * the transaction, while another request changes the stored address in between, so the body's
+   * address becomes an effective change this request has not been checked for. That attempt leaves
+   * the transaction without writing; the address is then checked here and the locked read is made
+   * again with the patch recomputed.
    */
   async update(id: string, body: UpdateFleetEnvironmentDto, now = new Date()): Promise<FleetEnvironmentDto> {
-    const existing = await this.repo.find(id);
-    if (existing === null) throw new NotFoundAppException({}, I18N_PREFIX);
-
-    // The candidate address is validated here, before the lock is taken. Only the address as it was
-    // read is skipped: a body that repeats the stored one changes nothing about it.
     const candidate = body.url === undefined ? null : body.url.trim();
+    /** The addresses this request already asked the guard about: a lookup never runs in a transaction. */
     const checked = new Set<string>();
-    if (candidate !== null && candidate !== existing.url) {
-      await this.assertAddressAllowed(candidate);
-      checked.add(candidate);
-    }
+    /** Set once a locked read found the candidate to be a change it had not been checked for. */
+    let mustCheck = false;
 
     try {
-      return await this.txManager.run(async () => {
-        // Read the row again behind its lock: another patch or the release-watch pass may have
-        // written it since the read above, and the patch has to answer that row, not the snapshot.
-        const stored = await this.repo.lock(id);
-        if (stored === null) throw new NotFoundAppException({}, I18N_PREFIX);
-        const { patch, fields } = changesOf(stored, body, now);
-        if (fields.length === 0) return FleetEnvironmentDto.from(stored);
-        // A patch that changes the address checks it, unless this request already did above: only a
-        // concurrent write can leave an address here that was not the one the body was checked with.
-        if (patch.url !== undefined && !checked.has(patch.url)) await this.assertAddressAllowed(patch.url);
-        const updated = await this.repo.update(id, patch);
-        if (updated === null) throw new NotFoundAppException({}, I18N_PREFIX);
-        await this.audit.record({
-          key: UPDATE_KEY, resourceType: RESOURCE_TYPE, resourceId: id,
-          projectId: updated.projectId, summary: `fields: ${fields.join(', ')}`,
+      for (let attempt = 0; attempt < UPDATE_ATTEMPTS_MAX; attempt += 1) {
+        const existing = await this.repo.find(id);
+        if (existing === null) throw new NotFoundAppException({}, I18N_PREFIX);
+
+        // The candidate address is validated here, before the lock is taken. Only the address as it
+        // was read is skipped: a body that repeats the stored one changes nothing about it — unless a
+        // locked read already found it to be a change this request must write (`mustCheck`).
+        if (candidate !== null && !checked.has(candidate) && (mustCheck || candidate !== existing.url)) {
+          await this.assertAddressAllowed(candidate);
+          checked.add(candidate);
+        }
+
+        const outcome = await this.txManager.run(async () => {
+          // Read the row again behind its lock: another patch or the release-watch pass may have
+          // written it since the read above, and the patch has to answer that row, not the snapshot.
+          const stored = await this.repo.lock(id);
+          if (stored === null) throw new NotFoundAppException({}, I18N_PREFIX);
+          const { patch, fields } = changesOf(stored, body, now);
+          if (fields.length === 0) return { kind: 'done' as const, dto: FleetEnvironmentDto.from(stored) };
+          // An address the guard has not answered for cannot be written from inside the transaction:
+          // the lookup runs outside it, and the locked read is then made again.
+          if (patch.url !== undefined && !checked.has(patch.url)) return { kind: 'retry' as const };
+          const updated = await this.repo.update(id, patch);
+          if (updated === null) throw new NotFoundAppException({}, I18N_PREFIX);
+          await this.audit.record({
+            key: UPDATE_KEY, resourceType: RESOURCE_TYPE, resourceId: id,
+            projectId: updated.projectId, summary: `fields: ${fields.join(', ')}`,
+          });
+          return { kind: 'done' as const, dto: FleetEnvironmentDto.from(updated) };
         });
-        return FleetEnvironmentDto.from(updated);
-      });
+        if (outcome.kind === 'done') return outcome.dto;
+        mustCheck = true;
+      }
+      throw new ConflictAppException({}, I18N_PREFIX);
     } catch (error) {
       if (isUniqueViolation(error, 'name')) throw new ConflictAppException({}, I18N_PREFIX);
       throw error;

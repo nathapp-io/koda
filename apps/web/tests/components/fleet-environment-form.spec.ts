@@ -4,6 +4,7 @@ import {
 } from '../helpers/operator-environments'
 import { enI18n } from '../helpers/fleet-harness'
 import { ApiError } from '../../composables/useApi'
+import { MAX_REPO_PAGES } from '~/lib/repo-pages'
 
 /**
  * US-011 — the environment form, driven through the Operator page: the repository picker offers only
@@ -58,6 +59,74 @@ describe('admin operator page — the environment form (US-011)', () => {
     expect(p.optionValues('fleet-environment-form-repo')).toEqual(['r9'])
     expect(p.byId('fleet-environment-form-no-repos')).toHaveLength(0)
     expect(p.fieldValue('fleet-environment-form-repo')).toBe('r9')
+    p.app.unmount()
+  })
+
+  test('AC-5: past the page cap the listing is not reported empty and the next page is one click away', async () => {
+    // Every page up to MAX_REPO_PAGES holds an ineligible repository, so the first read stops at the
+    // cap with another page still unread. Only the page past the cap carries an eligible one.
+    const ineligiblePage = (current: number) => ({
+      ...repoPage([repoRow({ id: `i${current}`, owner: 'acme', name: `api-${current}`, githubInstallationId: null })]),
+      current,
+      hasNext: true,
+    })
+    const p = mountOperatorPage({
+      environments: () => listing([environmentRow()]),
+      repos: (_path, query) => {
+        const current = Number(query?.current ?? '1')
+        if (current <= MAX_REPO_PAGES) return ineligiblePage(current)
+        return { ...repoPage([repoRow({ id: 'r21', owner: 'acme', name: 'later' })]), current, hasNext: false }
+      },
+    })
+    await p.settle()
+    p.click('fleet-environment-add')
+    await p.settle()
+
+    expect(p.repoReads()).toBe(MAX_REPO_PAGES)
+    // Unread pages remain, so the form says the listing is unfinished, never that it is empty.
+    expect(p.byId('fleet-environment-form-no-repos')).toHaveLength(0)
+    expect(p.byId('fleet-environment-form-repos-truncated')).toHaveLength(1)
+    expect(p.byId('fleet-environment-form-submit')[0].props.disabled).toBe(true)
+
+    p.click('fleet-environment-form-repos-more')
+    await p.settle()
+
+    expect(p.repoReads()).toBe(MAX_REPO_PAGES + 1)
+    expect(p.optionLabels('fleet-environment-form-repo')).toEqual(['acme/later'])
+    expect(p.optionValues('fleet-environment-form-repo')).toEqual(['r21'])
+    expect(p.fieldValue('fleet-environment-form-repo')).toBe('r21')
+    expect(p.byId('fleet-environment-form-repos-truncated')).toHaveLength(0)
+    expect(p.byId('fleet-environment-form-submit')[0].props.disabled).toBe(false)
+    p.app.unmount()
+  })
+
+  test('AC-5: a next page that fails says why and leaves the rest of the form usable', async () => {
+    const p = mountOperatorPage({
+      environments: () => listing([environmentRow()]),
+      repos: (_path, query) => {
+        const current = Number(query?.current ?? '1')
+        if (current > MAX_REPO_PAGES) throw new ApiError(50000, 'The repositories could not be listed')
+        return {
+          ...repoPage([repoRow({ id: `i${current}`, owner: 'acme', name: `api-${current}`, githubInstallationId: null })]),
+          current,
+          hasNext: true,
+        }
+      },
+    })
+    await p.settle()
+    p.click('fleet-environment-add')
+    await p.settle()
+
+    p.click('fleet-environment-form-repos-more')
+    await p.settle()
+
+    expect(p.repoReads()).toBe(MAX_REPO_PAGES + 1)
+    expect(p.app.textOf(p.byId('fleet-environment-form-repos-more-error')[0]))
+      .toBe('The repositories could not be listed')
+    // The listing that did answer still stands, so the form is not told the repositories are gone.
+    expect(p.byId('fleet-environment-form-repos-error')).toHaveLength(0)
+    expect(p.byId('fleet-environment-form-repos-truncated')).toHaveLength(1)
+    expect(p.byId('fleet-environment-form-submit')).toHaveLength(1)
     p.app.unmount()
   })
 

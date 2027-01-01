@@ -19,6 +19,13 @@
           <!-- A create cannot be sent until the repositories are known: which one it belongs to is a choice. -->
           <p v-if="reposError" role="alert" class="text-sm text-status-rejected" data-testid="fleet-environment-form-repos-error">{{ reposError }}</p>
           <p v-else-if="noRepos" class="text-sm text-muted-foreground" data-testid="fleet-environment-form-no-repos">{{ t('fleet.operator.environments.form.noRepos') }}</p>
+          <!-- Past the page cap the listing is short: the list is not empty, it is unfinished, and
+               the next page is one click away. -->
+          <div v-if="reposTruncated" class="space-y-2" data-testid="fleet-environment-form-repos-truncated">
+            <p class="text-xs text-muted-foreground">{{ t('fleet.operator.environments.form.reposTruncated') }}</p>
+            <p v-if="moreError" role="alert" class="text-sm text-status-rejected" data-testid="fleet-environment-form-repos-more-error">{{ moreError }}</p>
+            <Button type="button" variant="outline" data-testid="fleet-environment-form-repos-more" :disabled="loadingMore" @click="loadNextRepos">{{ t('fleet.operator.environments.form.loadMoreRepos') }}</Button>
+          </div>
         </div>
 
         <FormField v-slot="{ componentField }" name="name">
@@ -101,6 +108,10 @@ const creating = computed(() => props.environment === null)
 const { repos, hasMore, load, loadMore } = useFleetRepos()
 /** The refusal of `GET /fleet/repos`, or '' while the listing succeeded (or is not needed). */
 const reposError = ref('')
+/** The refusal of a further page the person asked for; the rows already listed stay usable. */
+const moreError = ref('')
+/** Whether a further page is still being read. */
+const loadingMore = ref(false)
 /** Whether the repository listing has answered; a create waits for it before it may be sent. */
 const reposLoaded = ref(false)
 
@@ -109,8 +120,15 @@ const eligible = computed(() => installableRepos(repos.value))
 
 const repoOptions = computed(() => eligible.value.map((repo) => ({ value: repo.id, label: repoLabel(repo) })))
 
+/**
+ * The listing stopped at the page cap while the API still held another page: the list is not empty,
+ * it is unfinished, so it must not be reported as an installation with no eligible repository.
+ */
+const reposTruncated = computed(() => creating.value && reposLoaded.value && reposError.value === '' && hasMore.value)
+
 /** A create with no repository to choose from — the listing said so, or it holds no eligible one. */
-const noRepos = computed(() => creating.value && reposLoaded.value && reposError.value === '' && eligible.value.length === 0)
+const noRepos = computed(() =>
+  creating.value && reposLoaded.value && reposError.value === '' && !hasMore.value && eligible.value.length === 0)
 
 /** A create needs the repository listing; an edit asks for no repository at all. */
 const canSubmit = computed(() => {
@@ -157,7 +175,7 @@ const schema = computed(() => toTypedSchema(z.object({
   }
 })))
 
-const { handleSubmit, errors, setFieldValue } = useForm({
+const { handleSubmit, errors, setFieldValue, values } = useForm({
   validationSchema: schema,
   initialValues: initial,
 })
@@ -166,20 +184,46 @@ const { handleSubmit, errors, setFieldValue } = useForm({
  * The list of repositories is read only when one has to be chosen, so an edit never asks for it and
  * still works when `GET /fleet/repos` is refused. It is read to the end of the list, not just the
  * first page: an eligible repository on a later page must be selectable, and only a complete read
- * can say that the installation has no eligible repository at all. The first eligible repository is
- * chosen for the person, as the mock's picker opens on `acme/web`.
+ * can say that the installation has no eligible repository at all. Past the page cap the listing is
+ * short rather than empty, and `loadNextRepos` reads one more page at a time. The first eligible
+ * repository is chosen for the person, as the mock's picker opens on `acme/web`.
  */
 onMounted(async () => {
   if (!creating.value) return
   try {
     await loadAllRepoPages({ hasMore, load, loadMore })
     reposLoaded.value = true
-    const first = eligible.value[0]
-    if (first !== undefined) setFieldValue('repoId', first.id)
+    chooseFirstEligible()
   } catch (err: unknown) {
     reposError.value = extractApiError(err)
   }
 })
+
+/** Choose the first eligible repository for the person, unless one is already chosen. */
+function chooseFirstEligible(): void {
+  if (values.repoId !== '') return
+  const first = eligible.value[0]
+  if (first !== undefined) setFieldValue('repoId', first.id)
+}
+
+/**
+ * Read one more page of repositories: the way past `MAX_REPO_PAGES`, where the first read stopped
+ * with pages still unread. A failed page leaves the repositories already listed in place and says
+ * why, so a person who already has a repository to choose keeps it.
+ */
+async function loadNextRepos(): Promise<void> {
+  if (loadingMore.value) return
+  loadingMore.value = true
+  moreError.value = ''
+  try {
+    await loadMore()
+    chooseFirstEligible()
+  } catch (err: unknown) {
+    moreError.value = extractApiError(err)
+  } finally {
+    loadingMore.value = false
+  }
+}
 
 const onSubmit = handleSubmit((values) => {
   if (!canSubmit.value) return

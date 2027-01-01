@@ -4918,7 +4918,9 @@
           "urlInvalid": "地址必须是 http 或 https URL，且不含用户名和密码。",
           "versionFieldRequired": "请输入含版本的字段。",
           "versionFieldInvalid": "字段必须是一到五段由字母、数字、连字符和下划线组成的名字，用点号分隔。",
-          "noRepos": "还没有登记过安装了 GitHub App 的仓库。"
+          "noRepos": "还没有登记过安装了 GitHub App 的仓库。",
+          "reposTruncated": "还没有列出全部仓库。加载更多以查找它所属的仓库。",
+          "loadMoreRepos": "加载更多仓库"
         }
       }
     },

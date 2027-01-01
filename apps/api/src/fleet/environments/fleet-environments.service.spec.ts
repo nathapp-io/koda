@@ -160,6 +160,39 @@ describe('FleetEnvironmentsService', () => {
     });
   });
 
+  it('US-004: an address that only became a change under the lock is checked outside the transaction', async () => {
+    // The body names the address the read before the transaction held, so it was not checked there;
+    // another request changed the stored address before this one took the lock. The address is an
+    // effective change now, so the first attempt writes nothing and the guard is asked between the
+    // two attempts: a DNS lookup must never run while the row lock is held.
+    let inTransaction = false;
+    guard.checkUrl.mockImplementation(async () => {
+      if (inTransaction) throw new Error('the address was checked inside a transaction');
+    });
+    txManager.run = vi.fn(async (fn: () => Promise<unknown>) => {
+      inTransaction = true;
+      try {
+        return await fn();
+      } finally {
+        inTransaction = false;
+      }
+    });
+    repo.lock.mockResolvedValue(entryOf({ url: OTHER_URL }));
+
+    await service.update('env-1', { name: 'renamed', url: URL }, NOW);
+
+    expect(guard.checkUrl).toHaveBeenCalledExactlyOnceWith(URL);
+    // The attempt that saw the unchecked address released the transaction; the retry then wrote.
+    expect(txManager.run).toHaveBeenCalledTimes(2);
+    expect(repo.update).toHaveBeenCalledExactlyOnceWith('env-1', {
+      name: 'renamed', url: URL, watchedFrom: NOW, version: null, readAt: null, behindSince: null,
+    });
+    expect(audit.record).toHaveBeenCalledExactlyOnceWith({
+      key: 'fleet.environment.update', resourceType: 'fleet-environment', resourceId: 'env-1',
+      projectId: 'project-1', summary: 'fields: name, url',
+    });
+  });
+
   it('US-004: a patch that changes nothing against the locked row writes nothing, even after a concurrent change', async () => {
     // The read before the transaction named another name, which a concurrent write already applied.
     repo.find.mockResolvedValue(entryOf({ name: 'staging' }));

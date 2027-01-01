@@ -4939,7 +4939,9 @@
           "urlInvalid": "The address must be an http or https URL with no user name and no password.",
           "versionFieldRequired": "Enter the field that holds the version.",
           "versionFieldInvalid": "The field must be one to five names of letters, digits, hyphens and underscores with dots between them.",
-          "noRepos": "No GitHub repository with an installation has been registered yet."
+          "noRepos": "No GitHub repository with an installation has been registered yet.",
+          "reposTruncated": "Not every repository has been listed yet. Load more to look for the one it belongs to.",
+          "loadMoreRepos": "Load more repositories"
         }
       }
     },
