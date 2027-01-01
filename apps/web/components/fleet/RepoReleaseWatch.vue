@@ -21,7 +21,9 @@ import { extractApiError } from '~/composables/useApi'
 import { useFleetRepos } from '~/composables/useFleetRepos'
 import type { FleetRepo } from '~/lib/fleet-types'
 
-const props = defineProps<{ repo: FleetRepo; allowed?: boolean; commit?: (repo: FleetRepo) => void }>()
+const props = withDefaults(defineProps<{ repo: FleetRepo; allowed?: boolean; commit?: (repo: FleetRepo) => void }>(), {
+  allowed: undefined,
+})
 const emit = defineEmits<{ (e: 'saved', repo: FleetRepo): void }>()
 const { t } = useI18n()
 const { permissions } = useGlobalPermissions()

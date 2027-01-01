@@ -170,8 +170,11 @@ describe('Fleet admin Repos page (behaviour)', () => {
       repo('gitlab', { provider: 'gitlab', githubInstallationId: null }),
     ] })
     await settle()
-    expect(app.find('[data-stub="switch"]', rowOf('github-installed')).map((item) => item.props['aria-label']))
+    const installedSwitches = app.find('[data-stub="switch"]', rowOf('github-installed'))
+    expect(installedSwitches.map((item) => item.props['aria-label']))
       .toContain('Report unreleased work')
+    const releaseWatchSwitch = installedSwitches.find((item) => item.props['aria-label'] === 'Report unreleased work')
+    expect(releaseWatchSwitch?.props.disabled).toBe(false)
     expect(app.find('[data-stub="switch"]', rowOf('github-bare')).map((item) => item.props['aria-label']))
       .not.toContain('Report unreleased work')
     expect(app.find('[data-stub="switch"]', rowOf('gitlab')).map((item) => item.props['aria-label']))
