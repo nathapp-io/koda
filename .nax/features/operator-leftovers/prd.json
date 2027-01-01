@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T14:34:48.526Z",
+  "updatedAt": "2027-01-01T14:54:34.738Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1234,14 +1234,17 @@
         "US-010",
         "US-012"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd-lite",
-        "reasoning": "Adds a fourth action using established switch locking, dedup-rollback, audit and post-commit-wake patterns; configuration, DTO and delivery integration make it cross-module, but it introduces no new architecture or permission path."
+        "reasoning": "Adds a fourth action using established switch locking, dedup-rollback, audit and post-commit-wake patterns; configuration, DTO and delivery integration make it cross-module, but it introduces no new architecture or permission path.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/operator/operator-actions.ts",
@@ -1326,7 +1329,8 @@
         },
         "costUsd": 0.000031521,
         "decidedAt": "2027-01-01T11:34:03.647Z"
-      }
+      },
+      "storyGitRef": "fb262ef37f54749d0d24736be1805f7b657d9834"
     },
     {
       "id": "US-014",
