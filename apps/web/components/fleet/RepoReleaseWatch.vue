@@ -16,7 +16,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetRepos } from '~/composables/useFleetRepos'
 import type { FleetRepo } from '~/lib/fleet-types'
@@ -29,6 +29,14 @@ const { t } = useI18n()
 const { permissions } = useGlobalPermissions()
 const permitted = computed(() => props.allowed ?? permissions.value.has('fleet.repo.release.watch'))
 const days = ref(String(props.repo.releaseWatchDays ?? 7))
+watch(
+  [() => props.repo.releaseWatchDays, () => props.repo.releaseWatch],
+  ([storedDays, enabled], [previousDays, previouslyEnabled]) => {
+    if (storedDays !== previousDays || (enabled && !previouslyEnabled)) {
+      days.value = String(storedDays ?? 7)
+    }
+  },
+)
 const daysId = computed(() => `fleet-repo-release-watch-days-${props.repo.id}`)
 const saving = ref(false)
 const notice = ref('')
