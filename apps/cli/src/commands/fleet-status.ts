@@ -106,6 +106,12 @@ export function describeAttention(a: AttentionItemDto, now: Date = new Date()): 
         ? `Assigned to ${a.runnerName ?? '?'} ${secText(a.silentSec)} ago, not started`
         : `No heartbeat for ${secText(a.silentSec)} on ${a.runnerName ?? '?'}`;
     case 'job_long': return `Running for ${secText(a.runningSec)} on ${a.runnerName ?? '?'}`;
+    case 'job_leftover': {
+      const leftover = a.leftover;
+      if (!leftover) return 'Processes left running';
+      const count = leftover.processes;
+      return `${count} ${count === 1 ? 'process' : 'processes'} left running on ${a.runnerName ?? '?'}: ${leftover.programs.join(', ')}`;
+    }
     case 'job_waiting_approval': return `${a.pending ?? 0} approval(s) pending, oldest ${secText(a.oldestSec)}`;
     case 'job_unplaceable': return unplaceableText(a);
     case 'ci_sync_failed': return ciSyncText(a);
