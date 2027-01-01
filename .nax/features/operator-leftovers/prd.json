@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T11:20:30.866Z",
+  "updatedAt": "2027-01-01T11:37:41.186Z",
   "userStories": [
     {
       "id": "US-001",
@@ -22,21 +22,71 @@
         "protocol"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "simple",
         "testStrategy": "no-test",
         "reasoning": "A single additive wire-declaration file with no version change or runtime code.",
-        "noTestJustification": "Only optional interface fields and an exported interface are added; they have no runtime implementation or behavioral change. The spec criteria and the added negative-type/backward-compatibility guards are review checks of declarations, not runtime behavior."
+        "noTestJustification": "Only optional interface fields and an exported interface are added; they have no runtime implementation or behavioral change. The spec criteria and the added negative-type/backward-compatibility guards are review checks of declarations, not runtime behavior.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "packages/fleet-protocol/src/index.ts"
       ],
       "workdir": "packages/fleet-protocol",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.95,
+        "answers": {
+          "difficulty": 0.95,
+          "config_or_rename": 0.06,
+          "new_subsystem": 0.09,
+          "security_critical": 0.17,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.12
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 928,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000019488,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "e8e1d7fafb87411fa092752ba162610eb827577f"
     },
     {
       "id": "US-002",
@@ -84,7 +134,54 @@
         "apps/runner/test/unit/host-executor-job-marker.spec.ts"
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.83,
+        "answers": {
+          "difficulty": 2.09,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.84,
+          "novel_algorithm": 0.14,
+          "convention_heavy": 0.04
+        },
+        "override": "ac-floor",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1513,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000031773,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-003",
@@ -134,7 +231,53 @@
         "apps/runner/test/unit/job-processes.spec.ts"
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.56,
+        "answers": {
+          "difficulty": 2.56,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.97,
+          "novel_algorithm": 0.24,
+          "convention_heavy": 0.07
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1336,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000028056,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-004",
@@ -185,7 +328,53 @@
         "apps/runner/src/daemon/leftover-watch.spec.ts"
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.6,
+        "answers": {
+          "difficulty": 2.35,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.05,
+          "novel_algorithm": 0.13,
+          "convention_heavy": 0.05
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1290,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00002709,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-005",
@@ -239,7 +428,53 @@
         }
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.63,
+        "answers": {
+          "difficulty": 2.37,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.45,
+          "novel_algorithm": 0.07,
+          "convention_heavy": 0.04
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1070,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00002247,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-006",
@@ -287,7 +522,53 @@
         "apps/runner/src/paths/safe-segment.ts"
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.51,
+        "answers": {
+          "difficulty": 2.52,
+          "config_or_rename": 0,
+          "new_subsystem": 0.92,
+          "security_critical": 0.47,
+          "novel_algorithm": 0.19,
+          "convention_heavy": 0.03
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1324,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000027804000000000003,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-007",
@@ -327,7 +608,53 @@
         "apps/runner/test/unit/daemon-leftovers.spec.ts"
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.92,
+        "answers": {
+          "difficulty": 2.03,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.97,
+          "security_critical": 0.08,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.05
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 834,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000017514000000000002,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-008",
@@ -373,7 +700,53 @@
         }
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.94,
+        "answers": {
+          "difficulty": 1.94,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.93,
+          "security_critical": 0.06,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.04
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1048,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000022008000000000003,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-009",
@@ -429,7 +802,54 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.97,
+        "answers": {
+          "difficulty": 2.01,
+          "config_or_rename": 0,
+          "new_subsystem": 0.9,
+          "security_critical": 0.15,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.08
+        },
+        "override": "ac-floor",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1075,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000022575,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-010",
@@ -506,7 +926,53 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.74,
+        "answers": {
+          "difficulty": 2.26,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.03,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.16
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1385,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000029085,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-011",
@@ -555,7 +1021,54 @@
         "apps/api/test/integration/fleet/runner-leftover-requests.integration.spec.ts"
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.92,
+        "answers": {
+          "difficulty": 2.02,
+          "config_or_rename": 0,
+          "new_subsystem": 0.84,
+          "security_critical": 0.11,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.03
+        },
+        "override": "ac-floor",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1078,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000022638,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-012",
@@ -598,7 +1111,53 @@
         "apps/api/test/integration/fleet/runner-leftover-delivery.integration.spec.ts"
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.94,
+        "answers": {
+          "difficulty": 2.05,
+          "config_or_rename": 0,
+          "new_subsystem": 0.96,
+          "security_critical": 0.11,
+          "novel_algorithm": 0.05,
+          "convention_heavy": 0.06
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 958,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000020118,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-013",
@@ -677,7 +1236,53 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.6,
+        "answers": {
+          "difficulty": 2.4,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.2,
+          "novel_algorithm": 0.06,
+          "convention_heavy": 0.06
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1501,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000031521,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-014",
@@ -725,7 +1330,54 @@
         "apps/api/test/integration/fleet/operator/operator-leftover-outcomes.integration.spec.ts"
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.86,
+        "answers": {
+          "difficulty": 1.98,
+          "config_or_rename": 0,
+          "new_subsystem": 0.95,
+          "security_critical": 0.07,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.03
+        },
+        "override": "ac-floor",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1103,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000023163,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-015",
@@ -784,7 +1436,53 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.92,
+        "answers": {
+          "difficulty": 2.08,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.72,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.21
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1016,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000021336,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-016",
@@ -833,7 +1531,53 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.83,
+        "answers": {
+          "difficulty": 1.83,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.45,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.46
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 909,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000019089,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-017",
@@ -899,7 +1643,53 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.98,
+        "answers": {
+          "difficulty": 2,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.93,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.98
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1199,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000025179,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     },
     {
       "id": "US-018",
@@ -934,7 +1724,53 @@
         "apps/cli/src/generated/types.gen.ts"
       ],
       "workdir": "apps/cli",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.84,
+        "answers": {
+          "difficulty": 1.16,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.32,
+          "security_critical": 0.01,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.31
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 862,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000018102,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      }
     }
   ],
   "analysis": "Architecture and discovery: This is an enhancement of the existing Bun/Turborepo monorepo, not a greenfield service. Direct file reads and text searches were used because the codebase-memory MCP tools are unavailable in this session. The authoritative app contexts are .nax/mono/apps/runner/context.md, .nax/mono/apps/api/context.md, .nax/mono/apps/web/context.md and .nax/mono/apps/cli/context.md. In particular, the web is Nuxt 4/Vue, not Next.js as the supplied detection table suggests (.nax/mono/apps/web/context.md:18). The API is NestJS/Fastify with Prisma/PostgreSQL and Vitest; the runner is Bun-only with bun:sqlite and bun:test; the CLI is Commander with a generated OpenAPI client and Jest. Preserve these boundaries: the runner proves process ownership locally, the API decides when to request a stop, and web/CLI only word structured data. No model, new page, manual stop endpoint, or new transport is needed. The binding 18-story graph takes precedence over the generic recommended story count.\n\nProtocol and compatibility: packages/fleet-protocol/src/index.ts:9 pins FLEET_PROTOCOL_VERSION to 4; RunnerCapabilities begins at line 80 and the existing worktreeCleanup/restart optional-true fields at lines 132-134 establish the additive capability convention. Add JobLeftovers and optional request/response fields without a version change. The API must continue using type-only protocol imports. Absence of leftovers means retain the previous observation, whereas [] is a new observation clearing it. Older runners never advertise leftovers and must never be asked to stop; static runner.json capability overrides remain authoritative. The API validates untrusted report fields before storage; no pid, argv, environment or cwd crosses the wire. The report is a bounded, latest-snapshot hint, not a durable process inventory.\n\nRunner marking and ownership: apps/runner/src/paths/safe-segment.ts:13 validates segments and :48 builds jobDirFor using the resolved workspace root. The new marker must derive from jobDirFor rather than concatenating unchecked ids, and must never be created on disk. HostExecutor has three distinct start paths: spawn at apps/runner/src/executor/host-executor.ts:313, spawnFixStep at :358 and spawnGateStep at :548; existing PATH construction occurs at :334, :387 and :553. Preserve credential-shim-first order, then append exactly the current job marker after removing this workspace's old markers. composeNaxEnv at apps/runner/src/executor/nax-env.ts:8 merges credential-filtered daemon environment, job variables and runner-owned entries in that order; PATH remains runner-owned. This story touches credential-bearing launch paths, so use the strict security test strategy even though it must not change credential behavior. startDaemon begins at apps/runner/src/daemon/daemon.ts:274: capture inherited markers across every environment value and clean process.env.PATH before any subprocess is launched, including probes. Cleaning PATH alone is insufficient because copied variables and Bun's inherited environment can still contain markers; the remembered inherited-job set must exempt the entire process in both look and stop. The marker identifies a job, not an epoch: any unfinished journal row for that id protects every attempt and every co-marked process.\n\nProcess discovery: apps/runner/src/executor/phase-job/leftover-processes.ts:30 exports commandOutput, which runs commands with a timeout and ignores stderr; :87 currently has private lineage accepting full ProcessEntry rows. Export lineage with only pid/ppid requirements and leave endLeftovers (:127) and its process-group/cwd behavior unchanged. The new job-processes listing is separate: Linux reads same-user /proc environ; macOS subtracts matching command text from an unlimited-width environment listing, rejecting mismatched prefixes so an argv-only marker is never proof. Exclude pid <= 1, zombies, other users and the full runner lineage. Use basename(comm), control stripping and a 60-character cap. A failed/timed-out listing must reject with safe diagnostics, never command output. The ownership proof is deliberately environment inheritance, not arbitrary command text, cwd or a process group. Real-process seam S-1 must use HostExecutor.spawn and an actual detached Bun process outside the checkout, not only parser fixtures.\n\nWatch/report lifecycle: apps/runner/src/daemon/housekeeping-report.ts:21 models next/settle snapshot identity and refusal handling; :59 demonstrates 2xx delivery, 400/413 drop and retaining newer observations. Build LeftoverWatch with injected listing, journal, inherited ids, logger, signal, sleep and clock. Journal.jobsById at apps/runner/src/journal/journal.ts:168 and activeJobs at :172 expose all epochs/unfinished rows; read only after each asynchronous listing. Pruned jobs count as finished. Look coalescing, stop deduplication and synchronous close fencing are the principal concurrency risks. close must immediately forbid journal reads/signals, cancel pauses and suppress queued work even when crash does not await it. No await may appear between the final journal check and individual positive-pid signals. Two empty listings prove termination; TERM/KILL timing is 5 seconds plus 2 seconds with 250 ms polls. A listing failure stops that job's pass without affecting the next queued id. Re-look after each pass supplies settlement evidence. Truncation to 100 sorted job ids is explicitly accepted and may make a cut-off job appear cleaned.\n\nSync and daemon integration: apps/runner/src/sync/sync-loop.ts:46 defines SyncLoopDeps; :105 has housekeeping, :115 onRestart and :155 the abortable-idle wake rule. syncOnce snapshots housekeeping at :217. Leftover reports must be independently settled only by requests that carried them, not by capability-isolation probes. Unlike housekeeping, a leftovers-only request remains abortable and does not force an immediate API answer. apps/runner/src/sync/batch.ts:33 defines BuildInput; :80 builds the head, and :106 subtracts head bytes before taking journal events under MAX_BODY_BYTES = 900000 (:6). Charge the report there. Daemon housekeeping construction (:402), loop hooks (:656), timer set (:707), stop (:723) and crash (:758) are existing integration points. Add the startup look, 60000 ms timer, graceful awaited close and immediate non-awaited crash close before journal.close. Update the complete TUNING assertion in apps/runner/src/daemon/tuning.spec.ts. NaxProbeDeps is apps/runner/src/capabilities/nax-probe.ts:83 and the existing injected listsProcesses hook is :112. createCapabilityProbe at apps/runner/src/capabilities/create-probe.ts:21 currently takes capabilities/naxCommand/naxHome and returns the static override before constructing the dynamic probe. Add workspaceRoot and the marked-listing capability check, retaining static semantics and updating hand-built configs in create-probe.spec.ts. Advertise only after stop wiring exists.\n\nAPI persistence and command delivery: Runner currently has restart request columns and diskUsage at apps/api/prisma/schema.prisma:1114-1142. Add exactly one additive migration, apps/api/prisma/migrations/20270308120000_runner_leftovers/migration.sql, plus the matching schema fields; regenerate the Prisma client, using the project's existing adapter/client conventions. Existing rows get null observations/timestamps and an empty pending-id array, so no backfill or immediate destructive action is needed. Extend RunnerRecord/projections where needed, not public runner DTOs with raw process metadata. parseSyncRequest at apps/api/src/fleet/sync/sync-request.parser.ts:153 conditionally copies optional report fields; the parser's fail helper at :31 and bounded string/integer helpers at :21 are the pattern. Extend capabilities-core.ts's strict optional-true parsing. recordRunnerSync at apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:609 performs the heartbeat update; store leftovers and leftoversAt in that same write, preserving both on absence. Its interface and caller at apps/api/src/fleet/sync/sync.service.ts:142 must change together. The migration fixture apps/api/test/integration/fleet/thread-worktree-cleanup-migration.integration.spec.ts applies only selected historical migrations, so it must also apply this new one when creating current Runner rows.\n\nRunnersService and sync: requestOperatorRestart at apps/api/src/fleet/runners/runners.service.ts:145, restartState at :182 and wakeRunner at :163 are the request/state/wake patterns. Extend the runner repository interface at apps/api/src/fleet/runners/domain/runner.domain.ts:63 and writes beside requestRestart/clearRestartRequest at apps/api/src/fleet/runners/prisma-runner.repository.ts:116-143. requestLeftoverStop requires a transaction, runner-row lock, enabled/online/capability checks and a matching observation no older than five minutes; append ids once without erasing others. State reads lock the runner too. The job repository has hasPendingRestart at apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:656 and a single-statement locked take at :680. Mirror the atomic consume/clear pattern for the list and timestamp, discard expired/disabled requests, and omit an empty response field. SyncService's wait predicate is :230-236, restart take :253 and response construction :268. Add leftover delivery after restart under the existing runner.command-delivery bookkeeping, extend that reason's wording, and never consume after abort. Response loss intentionally loses this request; do not add resend machinery. No transaction spans the long poll.\n\nDashboard/operator finding flow: apps/api/src/fleet/dashboard/domain/dashboard.domain.ts:14 is IDashboardRepository. PrismaDashboardRepository uses scopeWhere at apps/api/src/fleet/dashboard/prisma-dashboard.repository.ts:91 to exclude deleted projects and constrain project reads. Add a scoped join from valid enabled-capable runner reports to terminal jobs, retaining offline reports and ordering by finishedAt then job id before limit. Corrupt non-list data from one runner is empty, not a failure for every runner. ATTENTION_KINDS currently has 11 entries at apps/api/src/fleet/dashboard/dashboard.types.ts:158; OPERATOR_CHECK_IDS aliases that array at apps/api/src/fleet/operator/domain/operator.domain.ts:9. Append job_leftover; do not reorder prior checks. AttentionInput at apps/api/src/fleet/dashboard/attention-rules.ts:17 and buildAttention at :70 consume already scoped evidence. FleetDashboardService.readAttention at apps/api/src/fleet/dashboard/dashboard.service.ts:139 and partialKindsOf at :65 need the new 120-second read and full-200 partial flag in both snapshot and attentionCheck. The existing OperatorTicker is apps/api/src/fleet/operator/operator.ticker.ts, with a dot, not operator-ticker.ts. Its existing finding persistence should consume the added rule without a second finding engine. Add the item fields to the Swagger DTO and regenerate openapi.json via the existing root generate:spec alias (package.json:22). Closed-list fixtures needing extension are attention-heartbeats.spec.ts, attention-ci-timeouts.spec.ts, attention-releases.spec.ts, attention-rules.spec.ts and dashboard.service.spec.ts.\n\nOperator action flow: apps/api/src/fleet/operator/domain/operator-action.domain.ts:9 defines kinds, :22 outcomes, :29 failure outcomes and :77 evidence union. A kind without a switch row is already on; append stop_leftovers to obtain the required default-on switch without a new switch migration. OperatorActions at apps/api/src/fleet/operator/operator-actions.ts:101 has nine constructor parameters; preserve that count. Extend its existing config Pick (:57) and jobRepo Pick (:111) with leftoverStopSec and findById. runActions (:128) currently settles then starts stops, restarts and CI reruns; leftovers start last. The restart transaction (:184) demonstrates switch locking, request write, duplicate-triggered rollback and post-commit wake. The new action must lock runner before reading job without a job lock, record leaseEpoch, use stop_leftovers:<runnerId>:<jobId>:<leaseEpoch>, and roll back both request and action when the job is no longer terminal or dedup refuses creation. Do not reuse the existing silent-job cancellation path: leftovers never change FleetJob.state. settlePending (:365), settleRestart (:406), actions.finish, audit and outbox patterns are reusable, but settlement must check job existence/state/epoch before trusting a new empty report. Runner state is read under lock first; the job is read via findById after it. Successful cleanup requires a strictly newer report; missing or stale reports are not success. Timeout is strictly more than five minutes. Clear pending ids only for ended/not_cleaned as specified. Failure of one transaction is isolated. operator-action.dto.ts:33 projects evidence into a public action row without exposing users or pids; extend it with nullable processes/programs. Update fleet-openapi.contract.spec.ts, complete API action-row fixtures and switch fixtures in test/integration/fleet/operator/operator-actions-api.integration.spec.ts and operator-action-repository.integration.spec.ts. Configuration has interface/env binding/default layers at apps/api/src/config/fleet.config.ts:60, :127 and :210, plus Joi validation in env.validation.ts:144; extend the complete test configuration in src/common/test-helpers/fleet-config.ts.\n\nNotification and digest flow: apps/api/src/notifications/fleet/fleet-notification-events.ts:235 lists notifying outcomes, :243 maps each action kind to permitted outcomes, :253 defines FleetOperatorActionPayload and :273 parses it. US-013 adds an empty stop_leftovers map entry to keep intermediate behavior silent; US-015 alone enables not_cleaned and adds the runner payload field. Legacy other-kind payloads without runner normalize to null, but stop_leftovers must carry a runner. OperatorActionSubscriber at apps/api/src/notifications/fleet/operator-action.subscriber.ts:30 fans out events through NotificationWriter; the new branch broadcasts only to global admins and checks that the project still exists before creating job links. This role-based recipient path uses strict security TDD. Follow the existing notification draft functions at apps/api/src/notifications/fleet/fleet-notification-drafts.ts:114-142, outbox transaction, deduplication and eligibility behavior; never insert notifications directly. Include seam S-6 through actual outbox fan-out. TelegramDigestActionCounts is apps/api/src/telegram/telegram-digest.builder.ts:67, CHECK_NAMES :165, operatorLines :403, and actionCounts is apps/api/src/telegram/prisma-telegram-digest.repository.ts:213. Add cleaned to the SQL outcome selection and grouped counters, classify not_cleaned as failed, keep ended excluded, and add cleaned wording after CI runs before failures. Update complete count fixtures in both builder specs and test/integration/telegram/telegram-digest.integration.spec.ts.\n\nClients and regression anchors: apps/web/lib/fleet-dashboard.ts:286 dispatches attentionMessage and :361 routes attention links by subject type. The existing job link rule already serves leftovers. Mirror the API fields and appended kind in fleet-dashboard-types.ts; preserve unknown-field fallbacks. apps/web/lib/fleet-operator-types.ts:27 defines failure outcomes and :61 the action row. apps/web/components/fleet/operator/ActionList.vue:68 links only stop_job to jobs today, and :82-94 supplies log translation parameters; extend both for leftovers, using text interpolation and locale list separators, never v-html. Add English and Chinese check, switch, four log outcomes and notification copy without changing layout/navigation/tokens. Extend tests/i18n/fleet-locale-parity.spec.ts, notifications-fleet-kinds-locale-parity.spec.ts and tests/components/fleet-operator-check-list.spec.ts. CLI describeAttention at apps/cli/src/commands/fleet-status.ts:91 and printStatus at :133 already separate wording from control-escaped rendering. Add the singular/plural and missing-field fallback there; preserve JSON output and existing escapeControls. Regenerate CLI types with root bun run generate:cli first; never hand-edit apps/cli/src/generated. US-010/US-013 root spec generation and US-018 root CLI generation are generated-artifact exceptions to their binding app workdirs, not reasons to alter the specified story scopes.\n\nTesting and rollout: Each implementation story carries its own tests rather than adding test-only stories. Runner unit tests use injected commands, fake clocks and real in-memory/temp SQLite; real-process tests belong under apps/runner/test/unit with isolateGit/fake nax fixtures where needed. Gate only host-dependent ps/socket/process tests with isNaxSandboxed; do not skip injected parsing/ownership/close tests. Existing tests to extend include apps/runner/src/sync/sync-loop.spec.ts, batch.spec.ts, capabilities/nax-probe.spec.ts, create-probe.spec.ts, daemon/tuning.spec.ts and test/unit/daemon.spec.ts/host-executor-auth.spec.ts/host-executor.spec.ts. API unit tests are colocated *.spec.ts using vi; DB behavior belongs in test/integration and must use the host testScoped command/real Postgres gates, never provision another database or remove sandbox markers. Keep Nest DI registration tests DB-free if new wiring needs them. Seam S-1 is US-003, S-2 US-005, S-3 US-007, S-4 US-010, S-5 US-013 and S-6 US-015. Deploy the additive schema before the API that reads it, regenerate Prisma/OpenAPI and then the CLI, and enable runner advertisement only after listing and stopping are wired. Existing runners/reports remain compatible. Main risks are false attribution from inherited environment/argv, killing a concurrent retry, close-versus-signal races, report-ack races, request loss, inconsistent lock ordering and premature cleanup settlement. The accepted limitations remain explicit in outOfScope. Do not modify generated guides, .nax runtime configuration, or changesets during implementation; this requested PRD artifact is the planning output only.\n\nAdditional implementation constraints confirmed against source: StaticCapabilities at apps/runner/src/config/runner-config.ts:14 currently has only core fields, and its local parseCapabilities at :166 reconstructs those fields rather than forwarding arbitrary optional flags. US-008 must therefore extend that declaration and local parser to retain explicit leftovers: true; otherwise a runner.json override silently loses the feature before createCapabilityProbe sees it. StaticCapabilityProbe at apps/runner/src/capabilities/capability-probe.ts:21 already clones and spreads the static fields, so retain its existing timestamp/build-feature behavior and do not infer leftovers for an override that omitted it. The spec's comparison to restart describes the intended override behavior, not evidence that the current local parser already preserves restart; fixing unrelated restart parsing is not part of this feature. In the web, I18nText at apps/web/lib/fleet-dashboard.ts:117 and renderText at :135 distinguish raw name lists from named scalar arguments; preserve that flow instead of treating a program name as a translation key. The existing fallback namespace is fleet.dashboard.attention.unknown (:156 and the attentionMessage switch). ActionList's n argument currently comes from ignoredCancels at apps/web/components/fleet/operator/ActionList.vue:91; add leftover counts without overwriting the restart count. Complete OperatorAction fixtures in apps/web/tests/pages/admin-operator-actions.spec.ts:56 also need the added nullable processes/programs fields.\n\nAcceptance mapping: All 156 original spec acceptance criteria remain in their original stories, in the first N positions of each acceptanceCriteria array: US-001 AC-1 through AC-4; US-002 AC-1 through AC-9; US-003 AC-1 through AC-11; US-004 AC-1 through AC-15; US-005 AC-1 through AC-9; US-006 AC-1 through AC-14; US-007 AC-1 through AC-4; US-008 AC-1 through AC-4; US-009 AC-1 through AC-11; US-010 AC-1 through AC-14; US-011 AC-1 through AC-11; US-012 AC-1 through AC-6; US-013 AC-1 through AC-12; US-014 AC-1 through AC-9; US-015 AC-1 through AC-7; US-016 AC-1 through AC-5; US-017 AC-1 through AC-8; US-018 AC-1 through AC-3. Sandbox skips, concurrent-report preservation, retry-state conditions, the after-action-ended condition, rollback/wake exclusions and both-language qualifiers remain attached to their source assertions. Further criteria are limited to the specified failure handling, observable backward-compatibility guards, the missing negative type/segment cases and the static-override path needed by the design. All 20 feature-level out-of-scope items and every binding workdir/dependency are retained.",
