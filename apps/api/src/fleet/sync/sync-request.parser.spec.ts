@@ -303,6 +303,27 @@ describe('parseSyncRequest leftovers (operator-leftovers US-009)', () => {
     expect(() => withLeftovers([one, { ...one, processes: 1 }])).toThrow(ValidationAppException);
   });
 
+  it('refuses lone surrogates in jobId and programs before the report can reach jsonb, and keeps a valid pair', () => {
+    for (const leftovers of [
+      [{ ...one, jobId: 'job-\ud800' }],
+      [{ ...one, jobId: 'job-\udc00' }],
+      [{ ...one, programs: ['bun\ud800'] }],
+      [{ ...one, programs: ['bun\udc00'] }],
+    ]) {
+      let error: unknown;
+      try {
+        withLeftovers(leftovers);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(ValidationAppException);
+      expect(error).toMatchObject({ args: { reason: 'leftovers' } });
+    }
+    const pair = '\u{1F600}';
+    expect(withLeftovers([{ ...one, jobId: `job-${pair}`, programs: [`bun${pair}`] }]).leftovers)
+      .toEqual([{ ...one, jobId: `job-${pair}`, programs: [`bun${pair}`] }]);
+  });
+
   it.each([
     ['not a list', one],
     ['an entry that is not an object', ['job-1']],

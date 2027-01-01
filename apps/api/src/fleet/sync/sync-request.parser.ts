@@ -25,6 +25,23 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isStr = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !v.includes('\u0000');
 const isInt = (v: unknown, min: number, max = MAX_INT): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+/**
+ * Postgres rejects a lone surrogate in jsonb (`JSON.stringify` writes it as an unpaired `\udXXX` escape), which
+ * would turn an accepted sync into a storage error. Refuse it at the boundary, like the capability parser does.
+ */
+const isWellFormed = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+};
 
 /**
  * worktree-cleanup US-003: a byte count is any non-negative safe integer. A runner's disk holds multi-GiB totals,
@@ -146,9 +163,12 @@ function parseDiskUsage(v: unknown): RunnerDiskUsage {
  * programs. Every bound is the spec's ("Storing the report"); anything else refuses the whole field.
  */
 function parseLeftover(v: unknown): JobLeftovers {
-  if (!isObj(v) || !isStr(v.jobId, 64) || !isInt(v.processes, 1, LEFTOVER_PROCESSES_MAX)) fail('leftovers');
+  if (!isObj(v) || !isStr(v.jobId, 64) || !isWellFormed(v.jobId) || !isInt(v.processes, 1, LEFTOVER_PROCESSES_MAX)) fail('leftovers');
   const programs = v.programs;
-  if (!Array.isArray(programs) || programs.length > LEFTOVER_PROGRAMS_MAX || !programs.every((program) => isStr(program, LEFTOVER_PROGRAM_LENGTH))) {
+  if (
+    !Array.isArray(programs) || programs.length > LEFTOVER_PROGRAMS_MAX ||
+    !programs.every((program) => isStr(program, LEFTOVER_PROGRAM_LENGTH) && isWellFormed(program))
+  ) {
     fail('leftovers');
   }
   return { jobId: v.jobId as string, processes: v.processes as number, programs: [...(programs as string[])] };
