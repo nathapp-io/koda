@@ -395,6 +395,8 @@ const FLEET_COMPONENT_FILES: Record<FleetComponentName, string> = {
   FleetOperatorActionList: 'operator/ActionList.vue',
   // US-010: the Heartbeats section of the Operator page.
   FleetOperatorHeartbeatList: 'operator/HeartbeatList.vue',
+  // US-011: the Environments section of the Operator page.
+  FleetOperatorEnvironmentList: 'operator/EnvironmentList.vue',
   FleetCredentialsCredentialGrid: 'credentials/CredentialGrid.vue',
   FleetCredentialsProfileInventory: 'credentials/ProfileInventory.vue',
   FleetCredentialsStoredKeys: 'credentials/StoredKeys.vue',
@@ -537,5 +539,5 @@ export type FleetComponentName =
   | 'FleetAnalyticsIngestNotice' | 'FleetAnalyticsIngestTable'
   | 'FleetDashboardTiles' | 'FleetDashboardAttentionList' | 'FleetDashboardActiveRunsTable' | 'FleetDashboardRecentRunsList'
   | 'FleetDashboardRunnerHealthList' | 'FleetDashboardCredentialDigestChips' | 'FleetDashboardOverview'
-  | 'FleetOperatorFindingList' | 'FleetOperatorCheckList' | 'FleetOperatorActionList' | 'FleetOperatorHeartbeatList'
+  | 'FleetOperatorFindingList' | 'FleetOperatorCheckList' | 'FleetOperatorActionList' | 'FleetOperatorHeartbeatList' | 'FleetOperatorEnvironmentList'
   | 'FleetCredentialsCredentialGrid' | 'FleetCredentialsProfileInventory' | 'FleetCredentialsStoredKeys' | 'FleetThreadsThreadQueuedNotice'

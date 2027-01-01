@@ -37,6 +37,11 @@ const canUpdateActions = computed(() => permissions.value.has('fleet.operator.ac
  * viewer who may read heartbeats — nothing is ever read from `/fleet/heartbeats` without the key.
  */
 const canReadHeartbeats = computed(() => permissions.value.has('fleet.heartbeat.read'))
+/**
+ * US-011: the same for the Environments section below the heartbeats — nothing is ever read from
+ * `/fleet/environments` without `fleet.environment.read`.
+ */
+const canReadEnvironments = computed(() => permissions.value.has('fleet.environment.read'))
 
 const checks = computed(() => data.value?.checks ?? [])
 /** US-013: the switches come from the overview; an overview without `actions` shows no section. */
@@ -175,6 +180,9 @@ onBeforeUnmount(stop)
 
       <!-- US-010: the section holds the heartbeat poll of its own, so it is mounted only with its key. -->
       <FleetOperatorHeartbeatList v-if="canReadHeartbeats" />
+
+      <!-- US-011: the Environments section, after the heartbeats, mounted only with its own key. -->
+      <FleetOperatorEnvironmentList v-if="canReadEnvironments" />
     </template>
   </div>
 </template>

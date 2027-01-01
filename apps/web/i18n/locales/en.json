@@ -4890,6 +4890,44 @@
           "hint": "Put your own command in place of your-command. The token is not shown again.",
           "setE": "In a script with `set -e` this line belongs where the script is started, such as in the crontab: a failing command would end the script before the call."
         }
+      },
+      "environments": {
+        "title": "Environments",
+        "subtitle": "Where a release runs. koda reads the version from the address.",
+        "add": "Add environment",
+        "empty": "No environments yet.",
+        "notReadYet": "Not read yet",
+        "notWatched": "Not watched",
+        "noRelease": "None",
+        "latestRelease": "Latest release {tag}",
+        "lastRead": "Last read {age}",
+        "neverRead": "Never read",
+        "edit": "Edit",
+        "delete": "Delete",
+        "pending": "Waiting for approval to change this environment. It stays as it was.",
+        "confirmDeleteTitle": "Delete \"{name}\"?",
+        "confirmDeleteBody": "koda stops reading its version and any open finding closes. This cannot be undone.",
+        "confirmDeleteAction": "Delete",
+        "form": {
+          "createTitle": "Add environment",
+          "editTitle": "Edit environment",
+          "repository": "Repository",
+          "name": "Name",
+          "address": "Address",
+          "addressHint": "It must answer JSON without a login. Do not put a secret in it. A private address or http needs an entry in WEBHOOK_ALLOWED_HOSTS.",
+          "versionField": "Field with the version",
+          "versionFieldHint": "Use dots for a nested field, such as app.version.",
+          "submit": "Add",
+          "save": "Save",
+          "repoRequired": "Choose the repository.",
+          "nameRequired": "Enter a name.",
+          "nameTooLong": "The name has at most 80 characters.",
+          "urlRequired": "Enter the address.",
+          "urlInvalid": "The address must be an http or https URL with no user name and no password.",
+          "versionFieldRequired": "Enter the field that holds the version.",
+          "versionFieldInvalid": "The field must be one to five names of letters, digits, hyphens and underscores with dots between them.",
+          "noRepos": "No GitHub repository with an installation has been registered yet."
+        }
       }
     },
     "config": {
