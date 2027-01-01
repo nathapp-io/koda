@@ -67,7 +67,7 @@ const span = (sec: number): string => {
  */
 function linkOf(action: OperatorAction): string | null {
   if (action.kind === 'restart_runner') return '/admin/fleet/runners'
-  if (action.kind === 'stop_job' && action.projectSlug !== null) return jobPath(action.projectSlug, action.subjectId)
+  if ((action.kind === 'stop_job' || action.kind === 'stop_leftovers') && action.projectSlug !== null) return jobPath(action.projectSlug, action.subjectId)
   if (action.kind === 'rerun_ci') return httpsUrl(action.url)
   return null
 }
@@ -86,6 +86,8 @@ function sentenceOf(action: OperatorAction): string {
     silent: action.silentSec === null ? '—' : span(action.silentSec),
     n: action.ignoredCancels ?? 0,
     jobs: jobsOf(action),
+    processes: action.processes ?? 0,
+    programs: (action.programs ?? []).join(t('fleet.common.listSeparator')),
   })
 }
 

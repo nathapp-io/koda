@@ -58,14 +58,14 @@ const stoppedJob: OperatorAction = {
   id: 'a1', kind: 'stop_job', outcome: 'stopped',
   subjectId: 'j1', subjectName: 'add-search', projectSlug: 'acme',
   startedAt: '2026-10-05T11:58:00.000Z', finishedAt: '2026-10-05T11:58:30.000Z',
-  silentSec: 1920, ignoredCancels: null, url: null, ciJobs: null,
+  silentSec: 1920, ignoredCancels: null, url: null, ciJobs: null, processes: null, programs: null,
 }
 
 const failedRestart: OperatorAction = {
   id: 'a2', kind: 'restart_runner', outcome: 'not_restarted',
   subjectId: 'r3', subjectName: 'runner-3', projectSlug: null,
   startedAt: '2026-10-04T12:00:00.000Z', finishedAt: '2026-10-04T12:00:20.000Z',
-  silentSec: null, ignoredCancels: 2, url: null, ciJobs: null,
+  silentSec: null, ignoredCancels: 2, url: null, ciJobs: null, processes: null, programs: null,
 }
 
 /** A CI rerun that passed: the run's page on GitHub and the two jobs that hit their time limit. */
@@ -74,7 +74,7 @@ const passedRerun: OperatorAction = {
   subjectId: 'c1', subjectName: 'CI on #11', projectSlug: 'acme',
   startedAt: '2026-10-05T09:00:00.000Z', finishedAt: '2026-10-05T09:20:00.000Z',
   silentSec: null, ignoredCancels: null,
-  url: 'https://github.com/acme/web/actions/runs/42', ciJobs: ['test', 'build'],
+  url: 'https://github.com/acme/web/actions/runs/42', ciJobs: ['test', 'build'], processes: null, programs: null,
 }
 
 /** The approval request a gated write answers with instead of its result (HTTP 202). */

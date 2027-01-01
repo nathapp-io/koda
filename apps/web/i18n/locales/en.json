@@ -4666,6 +4666,7 @@
           "unread": "koda could not read a version from its address."
         },
         "workUnreleased": "{commits} commits have waited for a release since {tag}. The oldest is from {age} ago.",
+        "jobLeftover": "{n} leftover process(es) ({programs}) on {runner}.",
         "ciRun": {
           "timed_out": "Hit the time limit: {jobs}",
           "timed_outMore": "Hit the time limit: {jobs} and {n} more",
@@ -4767,6 +4768,10 @@
           "rerun_ci": {
             "name": "Rerun timed-out CI",
             "description": "When a CI job of a pull request hit its time limit, the failed jobs run once more. Only for repositories where this is switched on."
+          },
+          "stop_leftovers": {
+            "name": "Stop leftover processes",
+            "description": "koda stops only processes marked by a finished job."
           }
         },
         "log": {
@@ -4785,6 +4790,12 @@
             "pending": "Restarting the runner. Ignored cancels: {n}.",
             "restarted": "Runner restarted. Ignored cancels: {n}.",
             "not_restarted": "The runner did not restart. Ignored cancels: {n}."
+          },
+          "stop_leftovers": {
+            "pending": "Stopping {processes} leftover processes: {programs}.",
+            "cleaned": "Stopped {processes} leftover processes: {programs}.",
+            "ended": "The job ended before leftovers were stopped ({processes} processes: {programs}).",
+            "not_cleaned": "Could not stop {processes} leftover processes: {programs}."
           },
           "rerun_ci": {
             "pending": "Rerunning CI. Hit the time limit: {jobs}.",
@@ -4853,6 +4864,10 @@
         "release_undeployed": {
           "name": "Undeployed releases",
           "description": "Environments that run an older version than the latest stable release, or whose version cannot be read."
+        },
+        "job_leftover": {
+          "name": "Leftover processes",
+          "description": "Processes that a finished job left running."
         }
       },
       "heartbeats": {
@@ -5208,7 +5223,8 @@
       "operator_job_not_stopped": "Operator could not stop {feature} in {repo}",
       "operator_runner_not_restarted": "Operator could not restart runner {runner}",
       "operator_ci_failed_again": "CI failed again after a rerun on {repo}: {run}",
-      "operator_ci_not_rerun": "Operator could not rerun CI on {repo}: {run}"
+      "operator_ci_not_rerun": "Operator could not rerun CI on {repo}: {run}",
+      "operator_leftovers_not_cleaned": "Operator could not stop leftover processes on {runner} for {feature}"
     },
     "categories": {
       "ASSIGNED": {
