@@ -8,8 +8,10 @@ import { testFleetConfig } from '../../../../src/common/test-helpers/fleet-confi
 import { FleetHttpClient } from '../../../../src/fleet/git-broker/fleet-http-client';
 import { GitHubAppClient } from '../../../../src/fleet/git-broker/github-app-client';
 import { GithubReleasesClient } from '../../../../src/fleet/release-watch/github-releases.client';
+import { EnvironmentVersionClient } from '../../../../src/fleet/release-watch/environment-version.client';
 import { PrismaReleaseWatchRepository } from '../../../../src/fleet/release-watch/prisma-release-watch.repository';
 import { ReleaseWatchPoller } from '../../../../src/fleet/release-watch/release-watch.poller';
+import { OutboundUrlGuard } from '../../../../src/webhook/outbound/outbound-url-guard';
 import type { PrismaClient } from '../../../../src/generated/prisma/client';
 import { startFakeForge, type FakeForge } from '../../../helpers/fake-forge';
 import { resetDb } from '../../../helpers/reset-db';
@@ -70,7 +72,13 @@ describeDb('ReleaseWatchPoller (PG)', () => {
     const http = new FleetHttpClient(config);
     const github = new GitHubAppClient(config, { githubApiUrl: forge.url }, http, {} as never);
     releases = new GithubReleasesClient(http, { githubApiUrl: forge.url });
-    poller = new ReleaseWatchPoller(repository, github, releases, tx, { sweepEnabled: false, releasePollSec: 900 });
+    // These cases have no environments; the allow-list is empty, so no address could ever be read.
+    const versions = new EnvironmentVersionClient(
+      new OutboundUrlGuard({ allowedHostnames: [], allowedCidrs: [], deliveryTimeoutMs: 2000 }, { resolve: async () => [] } as never),
+    );
+    poller = new ReleaseWatchPoller(repository, github, releases, versions, tx, {
+      sweepEnabled: false, releasePollSec: 900,
+    });
   }, 60_000);
 
   beforeEach(async () => {

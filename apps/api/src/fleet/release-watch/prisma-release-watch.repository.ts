@@ -1,12 +1,30 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { Prisma, PrismaClient } from '../../generated/prisma/client';
-import type { IReleaseWatchRepository, ReleaseRepoPage, RepoReleaseRecord, WatchedReleaseRepo } from './release-watch.domain';
+import { FLEET_ENVIRONMENTS_MAX } from '../environments/domain/fleet-environment.domain';
+import type {
+  EnvironmentVersion,
+  IReleaseWatchRepository,
+  ReleaseRepoPage,
+  RepoReleaseRecord,
+  StoredEnvironment,
+  StoredRelease,
+  WatchedEnvironment,
+  WatchedReleaseRepo,
+} from './release-watch.domain';
 
 type WatchedRow = Omit<WatchedReleaseRepo, 'enabledAt' | 'githubInstallationId'> & {
   releaseWatchEnabledAt: Date | null;
   githubInstallationId: bigint | null;
 };
+
+/** One `FleetEnvironment` row as the raw read answers it. */
+interface EnvironmentRow {
+  id: string;
+  url: string;
+  versionField: string;
+  behindSince: Date | null;
+}
 
 function watched(row: WatchedRow): WatchedReleaseRepo | null {
   if (row.githubInstallationId === null) return null;
@@ -67,5 +85,42 @@ export class PrismaReleaseWatchRepository implements IReleaseWatchRepository {
     await this.prisma.client.fleetRepoRelease.upsert({
       where: { repoId }, create: { repoId, ...facts }, update: facts,
     });
+  }
+
+  async listEnvironments(repoId: string): Promise<WatchedEnvironment[]> {
+    return this.prisma.client.fleetEnvironment.findMany({
+      where: { repoId },
+      select: { id: true, url: true, versionField: true },
+      orderBy: { name: 'asc' },
+      // An installation keeps at most FLEET_ENVIRONMENTS_MAX environments, so this is every one.
+      take: FLEET_ENVIRONMENTS_MAX,
+    });
+  }
+
+  async readEnvironment(id: string): Promise<StoredEnvironment | null> {
+    // The row lock fences a change of the address: the writer of a new `url` or `versionField`
+    // locks this same row, so the read below sees a committed change and the write is skipped.
+    const rows = await this.prisma.client.$queryRaw<EnvironmentRow[]>(Prisma.sql`
+      SELECT env."id", env."url", env."versionField", env."behindSince"
+      FROM "FleetEnvironment" env
+      WHERE env."id" = ${id}
+      FOR UPDATE
+    `);
+    const row = rows[0];
+    if (row === undefined) return null;
+    return {
+      id: row.id, url: row.url, versionField: row.versionField, behindSince: row.behindSince,
+    };
+  }
+
+  async readRelease(repoId: string): Promise<StoredRelease | null> {
+    return this.prisma.client.fleetRepoRelease.findUnique({
+      where: { repoId },
+      select: { tag: true, taggedAt: true },
+    });
+  }
+
+  async storeEnvironmentVersion(id: string, version: EnvironmentVersion): Promise<void> {
+    await this.prisma.client.fleetEnvironment.update({ where: { id }, data: version });
   }
 }

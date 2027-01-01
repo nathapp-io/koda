@@ -19,9 +19,10 @@ describe('ReleaseWatchPoller', () => {
   let repo: IReleaseWatchRepository;
   let github: { mintReadOnlyToken: ReturnType<typeof vi.fn> };
   let releases: { listTagNames: ReturnType<typeof vi.fn> };
+  let versions: { read: ReturnType<typeof vi.fn> };
   let poller: ReleaseWatchPoller;
   const build = (sweepEnabled = true) => new ReleaseWatchPoller(
-    repo, github as never, releases as never,
+    repo, github as never, releases as never, versions as never,
     { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) } as never,
     { sweepEnabled, releasePollSec: 900 },
   );
@@ -31,9 +32,16 @@ describe('ReleaseWatchPoller', () => {
       listWatchedRepos: vi.fn(async () => []),
       lockWatchedRepo: vi.fn(async (id) => watched(id)),
       storeRelease: vi.fn(async () => undefined),
+      listEnvironments: vi.fn(async () => []),
+      readEnvironment: vi.fn(async (id) => ({
+        id, url: 'http://env.test/version', versionField: 'version', behindSince: null,
+      })),
+      readRelease: vi.fn(async () => null),
+      storeEnvironmentVersion: vi.fn(async () => undefined),
     };
     github = { mintReadOnlyToken: vi.fn(async () => ({ token: 'secret' })) };
     releases = { listTagNames: vi.fn(async () => []) };
+    versions = { read: vi.fn(async () => ({ version: '0.7.0' })) };
     poller = build();
   });
   afterEach(() => {
@@ -95,6 +103,26 @@ describe('ReleaseWatchPoller', () => {
     expect(repo.listWatchedRepos).toHaveBeenLastCalledWith({ afterId: 'r1000', take: 50 });
     await poller.poll();
     expect(repo.listWatchedRepos).toHaveBeenLastCalledWith({ afterId: null, take: 50 });
+  });
+
+  it('AC-10: a failed environment read logs the id and the error word, and never the address', async () => {
+    const address = 'https://env.test:8443/status?token=s3cr3t';
+    vi.mocked(repo.listWatchedRepos).mockResolvedValue([watched('r1')]);
+    vi.mocked(repo.listEnvironments).mockResolvedValue([
+      { id: 'env-1', url: address, versionField: 'version' },
+    ]);
+    versions.read.mockResolvedValueOnce({ error: 'no_version' });
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockClear();
+
+    await poller.poll();
+
+    expect(versions.read).toHaveBeenCalledWith(address, 'version');
+    const logged = JSON.stringify(warn.mock.calls);
+    expect(logged).toContain('env-1');
+    expect(logged).toContain('no_version');
+    expect(logged).not.toContain('env.test');
+    expect(logged).not.toContain('s3cr3t');
+    expect(repo.storeEnvironmentVersion).not.toHaveBeenCalled();
   });
 
   it('writes as the release system actor with the release-watch bookkeeping reason', async () => {

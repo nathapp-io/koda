@@ -6,12 +6,15 @@ import { FLEET_CFG, type IFleetConfig } from '../../config/fleet.config';
 import { SystemWriter } from '../../permissions/system-writer.decorator';
 import { GitHubAppClient } from '../git-broker/github-app-client';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
+import { EnvironmentVersionClient } from './environment-version.client';
 import { GithubReleasesClient } from './github-releases.client';
 import { latestStableTag } from './release-version';
 import {
   RELEASE_WATCH_REPOSITORY,
+  behindSinceOf,
   type IReleaseWatchRepository,
   type RepoReleaseRecord,
+  type WatchedEnvironment,
   type WatchedReleaseRepo,
 } from './release-watch.domain';
 
@@ -20,6 +23,8 @@ const MAX_PAGES = 20;
 type PollerConfig = Pick<IFleetConfig, 'sweepEnabled' | 'releasePollSec'>;
 /** Never log foreign messages or arbitrary error properties: they can contain installation tokens. */
 const reasonOf = (error: unknown): string => error instanceof RepoCheckException ? error.reason : 'unexpected_error';
+/** An error's name only: its message can repeat the address or the body an answer carried. */
+const errorNameOf = (error: unknown): string => error instanceof Error ? error.name : 'unknown_error';
 
 @Injectable()
 @SystemWriter('system.release.watch')
@@ -33,6 +38,7 @@ export class ReleaseWatchPoller implements OnModuleInit, OnModuleDestroy {
     @Inject(RELEASE_WATCH_REPOSITORY) private readonly repo: IReleaseWatchRepository,
     private readonly github: GitHubAppClient,
     private readonly releases: GithubReleasesClient,
+    private readonly versions: EnvironmentVersionClient,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     @Inject(FLEET_CFG) private readonly config: PollerConfig,
   ) {}
@@ -82,24 +88,82 @@ export class ReleaseWatchPoller implements OnModuleInit, OnModuleDestroy {
     this.logger.warn(`Release watch reached its ${REPO_PAGE * MAX_PAGES}-repository limit; the rest wait for the next pass`);
   }
 
+  /** One repository: its release first, then the environments, one after the other. */
   private async watchRepo(repo: WatchedReleaseRepo, now: Date): Promise<void> {
-    // All forge reads precede the transaction: an incomplete read cannot replace a stored snapshot.
-    const { token } = await this.github.mintReadOnlyToken(repo.githubInstallationId, repo.name);
-    const tag = latestStableTag(await this.releases.listTagNames(token, repo.owner, repo.name));
-    const facts = tag === null ? null : await this.releases.compareWithTag(
-      token, repo.owner, repo.name, tag, repo.defaultBranch,
-    );
-    const record: RepoReleaseRecord = {
-      repoId: repo.id, tag, taggedAt: facts?.taggedAt ?? null,
-      unreleasedCommits: facts?.commits ?? 0, oldestUnreleasedAt: facts?.oldestAt ?? null, checkedAt: now,
-    };
-    await this.txManager.run(async () => {
-      const current = await this.repo.lockWatchedRepo(repo.id);
-      if (current === null
-        || current.githubInstallationId !== repo.githubInstallationId
-        || current.defaultBranch !== repo.defaultBranch
-        || (current.enabledAt?.getTime() ?? null) !== (repo.enabledAt?.getTime() ?? null)) return;
-      await this.repo.storeRelease(record);
-    });
+    await this.storeRelease(repo, now);
+    const environments = await this.repo.listEnvironments(repo.id);
+    for (const environment of environments) {
+      await this.watchEnvironment(repo, environment, now);
+    }
+  }
+
+  /**
+   * Reads the release of the repository on GitHub and stores it. A read that fails leaves the
+   * stored snapshot as it is and still lets the environments be read: they are compared with the
+   * release koda last stored.
+   */
+  private async storeRelease(repo: WatchedReleaseRepo, now: Date): Promise<void> {
+    try {
+      // All forge reads precede the transaction: an incomplete read cannot replace a stored snapshot.
+      const { token } = await this.github.mintReadOnlyToken(repo.githubInstallationId, repo.name);
+      const tag = latestStableTag(await this.releases.listTagNames(token, repo.owner, repo.name));
+      const facts = tag === null ? null : await this.releases.compareWithTag(
+        token, repo.owner, repo.name, tag, repo.defaultBranch,
+      );
+      const record: RepoReleaseRecord = {
+        repoId: repo.id, tag, taggedAt: facts?.taggedAt ?? null,
+        unreleasedCommits: facts?.commits ?? 0, oldestUnreleasedAt: facts?.oldestAt ?? null, checkedAt: now,
+      };
+      await this.txManager.run(async () => {
+        const current = await this.repo.lockWatchedRepo(repo.id);
+        if (current === null
+          || current.githubInstallationId !== repo.githubInstallationId
+          || current.defaultBranch !== repo.defaultBranch
+          || (current.enabledAt?.getTime() ?? null) !== (repo.enabledAt?.getTime() ?? null)) return;
+        await this.repo.storeRelease(record);
+      });
+    } catch (error) {
+      this.logger.warn(`Release watch could not read ${repo.owner}/${repo.name}: ${reasonOf(error)}`);
+    }
+  }
+
+  /**
+   * Reads one environment's address and stores what it answered. The transaction locks the
+   * repository's row and re-reads the switch, the release and the environment's address, so a
+   * change made while the address was being read leaves the row as it is.
+   */
+  private async watchEnvironment(
+    repo: WatchedReleaseRepo,
+    environment: WatchedEnvironment,
+    now: Date,
+  ): Promise<void> {
+    const read = await this.versions.read(environment.url, environment.versionField);
+    if ('error' in read) {
+      // The environment's id and the error word only: never the address or the body.
+      this.logger.warn(`Release watch could not read environment ${environment.id}: ${read.error}`);
+      return;
+    }
+    try {
+      await this.txManager.run(async () => {
+        const current = await this.repo.lockWatchedRepo(repo.id);
+        if (current === null
+          || (current.enabledAt?.getTime() ?? null) !== (repo.enabledAt?.getTime() ?? null)) return;
+        const stored = await this.repo.readEnvironment(environment.id);
+        if (stored === null
+          || stored.url !== environment.url
+          || stored.versionField !== environment.versionField) return;
+        const release = await this.repo.readRelease(repo.id);
+        await this.repo.storeEnvironmentVersion(environment.id, {
+          version: read.version,
+          readAt: now,
+          behindSince: behindSinceOf(read.version, release, stored.behindSince, now),
+        });
+      });
+    } catch (error) {
+      // The id and the error's name only: a foreign message can hold the address or the answer.
+      this.logger.error(
+        `Release watch could not store environment ${environment.id}: ${errorNameOf(error)}`,
+      );
+    }
   }
 }
