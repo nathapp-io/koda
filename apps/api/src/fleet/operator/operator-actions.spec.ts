@@ -1083,6 +1083,7 @@ describe('OperatorActions', () => {
       jobs: {
         'job-1': finishedJob({ id: 'job-1' }), 'job-2': finishedJob({ id: 'job-2' }),
         'job-3': finishedJob({ id: 'job-3' }), 'job-4': finishedJob({ id: 'job-4' }),
+        'job-5': finishedJob({ id: 'job-5' }),
       },
     });
     h.runners.requestLeftoverStop.mockResolvedValue(LEFTOVER_REPORT);
@@ -1092,7 +1093,7 @@ describe('OperatorActions', () => {
       leftoverItem('job-1', { since: new Date(NOW.getTime() - 599_000).toISOString() }),
       leftoverItem('job-2', { kind: 'job_silent' }),
       leftoverItem('job-3', { runnerId: undefined }),
-      // The control: exactly ten minutes is enough, and so is eleven.
+      // The controls: exactly ten minutes is enough, and so is eleven.
       leftoverItem('job-4', { since: new Date(NOW.getTime() - 600_000).toISOString() }),
       leftoverItem('job-5'),
     ]), LEFTOVER_ON, NOW);
@@ -1100,6 +1101,7 @@ describe('OperatorActions', () => {
     expect(h.runners.requestLeftoverStop.mock.calls).toEqual([
       ['runner-1', 'job-4', NOW], ['runner-1', 'job-5', NOW],
     ]);
+    expect(h.repo.create.mock.calls.map(([data]) => data.subjectId)).toEqual(['job-4', 'job-5']);
   });
 
   it('starts nothing while the switch stop_leftovers is off under its lock', async () => {
