@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T13:49:08.196Z",
+  "updatedAt": "2027-01-01T14:04:22.262Z",
   "userStories": [
     {
       "id": "US-001",
@@ -803,14 +803,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd-lite",
-        "reasoning": "Adds a schema migration and strict wire validation across repository interfaces, heartbeat writes and HTTP integration fixtures."
+        "reasoning": "Adds a schema migration and strict wire validation across repository interfaces, heartbeat writes and HTTP integration fixtures.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/sync/sync-request.parser.ts",
@@ -877,7 +880,8 @@
         },
         "costUsd": 0.000022575,
         "decidedAt": "2027-01-01T11:34:03.647Z"
-      }
+      },
+      "storyGitRef": "fd62c1276a409c760d8aaf74b9e7bfd970801e4b"
     },
     {
       "id": "US-010",
