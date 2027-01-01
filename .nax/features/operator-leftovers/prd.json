@@ -3,7 +3,7 @@
   "feature": "operator-leftovers",
   "branchName": "feat/operator-leftovers",
   "createdAt": "2027-01-01T11:20:30.866Z",
-  "updatedAt": "2027-01-01T14:54:34.738Z",
+  "updatedAt": "2027-01-01T15:02:10.909Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1358,14 +1358,17 @@
       "dependencies": [
         "US-013"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Adds one settlement branch in OperatorActions using the existing per-action transaction, finish and audit pattern; runner-state helpers already exist from US-011 and the outcome precedence is explicitly specified."
+        "reasoning": "Adds one settlement branch in OperatorActions using the existing per-action transaction, finish and audit pattern; runner-state helpers already exist from US-011 and the outcome precedence is explicitly specified.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/operator/operator-actions.ts",
@@ -1425,7 +1428,8 @@
         },
         "costUsd": 0.000023163,
         "decidedAt": "2027-01-01T11:34:03.647Z"
-      }
+      },
+      "storyGitRef": "6192e8f9adfa14fd123fa543ffd197fffd727d38"
     },
     {
       "id": "US-015",
