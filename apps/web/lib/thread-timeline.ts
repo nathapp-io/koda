@@ -61,10 +61,25 @@ function safeSegment(segment: string): boolean {
     && !segment.includes('\\') && !/%2e/i.test(segment)
 }
 
+/** One label of a host name: 1 to 63 letters, digits or hyphens, never starting or ending with a hyphen. */
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i
+
+/**
+ * B4: the parsed host name is one a browser resolves. The WHATWG parser keeps an empty label (`git..example.com`,
+ * `.`, a trailing dot `github.com.`) and a label that starts or ends with a hyphen, so the name is checked label
+ * by label as well. A bracketed IPv6 literal is kept as the parser accepted it, and an IPv4 address passes as four
+ * numeric labels (the parser turns a host that ends in a number into one, and rejects a bad one).
+ */
+function validHost(hostname: string): boolean {
+  if (hostname.startsWith('[') && hostname.endsWith(']')) return true
+  return hostname.split('.').every(label => HOST_LABEL.test(label))
+}
+
 /**
  * The origin and raw path segments of a supported pull request address, or null for every other form. The URL
- * parser decides scheme, host and port (an out-of-range port never parses), and the raw path must equal the parsed
- * one, so the answer is never built from a path the browser would normalize into something else.
+ * parser decides scheme, host and port (an out-of-range port never parses), the host must then be a valid host
+ * name, and the raw path must equal the parsed one, so the answer is never built from a path the browser would
+ * normalize into something else.
  */
 function pullRequestAddress(prUrl: string): { origin: string; segments: string[] } | null {
   let url: URL
@@ -74,7 +89,7 @@ function pullRequestAddress(prUrl: string): { origin: string; segments: string[]
     return null
   }
   if (url.protocol !== 'https:' || url.username !== '' || url.password !== ''
-    || url.search !== '' || url.hash !== '') return null
+    || url.search !== '' || url.hash !== '' || !validHost(url.hostname)) return null
   const rawPath = RAW_PATH.exec(prUrl)?.[1] ?? ''
   if (rawPath === '' || rawPath !== url.pathname) return null
   const segments = rawPath.split('/').slice(1)

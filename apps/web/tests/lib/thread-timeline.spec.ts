@@ -467,6 +467,28 @@ describe('US-006 commitHref', () => {
     expect(commitHref('https:///acme/app/pull/42', sha)).toBeNull()
   })
 
+  test('B4: hosts the URL parser accepts but are not a valid host give no commit link', () => {
+    // Empty hostname labels, a dot-only host and a trailing dot: the WHATWG parser keeps all of these.
+    expect(commitHref('https://git..example.com/acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref('https://.github.com/acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref('https://github.com./acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref('https://./acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref('https://../acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref('https://.acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref('https://gitlab.lan../team/-/merge_requests/7', sha)).toBeNull()
+    // A label that starts or ends with a hyphen, and one that is longer than 63 characters.
+    expect(commitHref('https://-bad.example.com/acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref('https://bad-.example.com/acme/app/pull/42', sha)).toBeNull()
+    expect(commitHref(`https://${'a'.repeat(64)}.example.com/acme/app/pull/42`, sha)).toBeNull()
+  })
+
+  test('B4: an IPv4 address, an IPv6 literal, a punycode host and a single-label host stay supported', () => {
+    expect(commitHref('https://127.0.0.1/acme/app/pull/42', sha)).toBe('https://127.0.0.1/acme/app/commit/abcdef1234567')
+    expect(commitHref('https://[::1]:8443/acme/app/pull/42', sha)).toBe('https://[::1]:8443/acme/app/commit/abcdef1234567')
+    expect(commitHref('https://münchen.example/acme/app/pull/42', sha)).toBe('https://xn--mnchen-3ya.example/acme/app/commit/abcdef1234567')
+    expect(commitHref('https://gitlab/acme/app/pull/42', sha)).toBe('https://gitlab/acme/app/commit/abcdef1234567')
+  })
+
   test('B4: malformed repository paths give no commit link', () => {
     expect(commitHref('https://github.com/acme/../pull/42', sha)).toBeNull()
     expect(commitHref('https://github.com/./acme/app/pull/42', sha)).toBeNull()
