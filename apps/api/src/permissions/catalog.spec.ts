@@ -165,6 +165,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.repo.mission.merge': 'global',
   // operator-ci-rerun US-002: the repo's automatic CI rerun switch.
   'fleet.repo.ci.rerun': 'global',
+  // operator-release-watch US-003: the repo's release-watch switch and the days it waits.
+  'fleet.repo.release.watch': 'global',
   'fleet.repo.rules.configure': 'global',
   'runner.image.read': 'any',
   // mock-publish: the runner reads an approved mock.
@@ -989,6 +991,25 @@ describe('fleet.repo.ci.rerun', () => {
   it('is approvable with a human floor and a human default, so an agent always waits for a person', () => {
     expect(findCatalogEntry('fleet.repo.ci.rerun')?.approval).toEqual({
       approvable: true, floor: 'human', default: 'human',
+    });
+  });
+});
+
+/**
+ * Operator release watch (US-003): the repo-level `releaseWatch` switch is a global repo write. Its
+ * risk is the one the `fleet.repo.` prefix gives it — high — so an agent's request waits for an
+ * approval by default and no human floor applies.
+ */
+describe('fleet.repo.release.watch', () => {
+  it('is a global role key at the risk its fleet.repo. prefix derives', () => {
+    expect(findCatalogEntry('fleet.repo.release.watch')).toMatchObject({
+      key: 'fleet.repo.release.watch', access: 'role', scope: 'global', risk: 'high',
+    });
+  });
+
+  it('is approvable with an agent default, so an agent\'s request waits for an approval', () => {
+    expect(findCatalogEntry('fleet.repo.release.watch')?.approval).toEqual({
+      approvable: true, floor: 'none', default: 'agent',
     });
   });
 });

@@ -42,6 +42,10 @@
     "422": "Rerunning CI cannot be allowed: {reason}.",
     "409": "The repository's CI rerun switch changed while this request was being prepared. Try again."
   },
+  "releaseWatch": {
+    "422": "Watching releases cannot be allowed: {reason}.",
+    "days": "Days to wait must be a whole number from 1 to 90"
+  },
   "ruleOverride": { "-2": "Invalid rule override: {reason}", "400": "Invalid rule override: {reason}" },
   "rulings": {
     "notDraft": { "409": "Only draft RUN jobs with a pull or merge request can be ruled" },

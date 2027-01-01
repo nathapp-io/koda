@@ -20,6 +20,7 @@ import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import { UpdateMissionMergeDto } from './dto/update-mission-merge.dto';
 import { UpdateCiRerunDto } from './dto/update-ci-rerun.dto';
+import { UpdateReleaseWatchDto } from './dto/update-release-watch.dto';
 import { assertRotationGiven, UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { validateRuleOverride } from './rule-override';
@@ -261,6 +262,35 @@ export class FleetReposController {
     const outcome = await this.routeGate.run<FleetRepoDto>({
       key: 'fleet.repo.ci.rerun',
       variant: FLEET_REPO_ROUTE_VARIANTS.ciRerun,
+      projectId: null,
+      input: { id, patch: dto },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
+  /**
+   * Operator release watch (US-003): the repo's release-watch switch and the number of days its
+   * checks wait — whether koda reports the commits that wait too long for a stable release and the
+   * environments that run an older one. Off by default and read again for every pass, so switching
+   * it off stops the reports at once; koda never releases or deploys anything. It holds its own key,
+   * high risk from its `fleet.repo.` prefix, so an agent's request waits for an approval.
+   */
+  @Patch(':id/release-watch')
+  @HttpCode(200)
+  @UseGuards(RequiresGuard)
+  @Requires('fleet.repo.release.watch')
+  @ApprovalGated()
+  @ApiOperation({ summary: 'Watch the releases of a registered repo (fleet.repo.release.watch, global)' })
+  @ApiResponse({ status: 200, type: FleetRepoDto })
+  @ApiResponse({ status: 400, description: 'The body is not valid: { enabled } is required and must be a boolean, days is a whole number from 1 to 90' })
+  @ApiResponse({ status: 403, description: 'fleet.repo.release.watch is missing globally' })
+  @ApiResponse({ status: 404, description: 'No such repo' })
+  @ApiResponse({ status: 422, description: 'Release watching cannot be allowed for this repo: { reason }' })
+  async configureReleaseWatch(@Param('id') id: string, @Body() dto: UpdateReleaseWatchDto) {
+    const outcome = await this.routeGate.run<FleetRepoDto>({
+      key: 'fleet.repo.release.watch',
+      variant: FLEET_REPO_ROUTE_VARIANTS.releaseWatch,
       projectId: null,
       input: { id, patch: dto },
     });

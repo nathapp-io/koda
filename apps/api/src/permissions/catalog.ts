@@ -189,6 +189,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // operator-ci-rerun US-002: the repo's automatic CI rerun switch. Its own key — critical, so an
   // agent's request always waits for a person — because it lets koda rerun CI on its own.
   'fleet.repo.ci.rerun': 'global',
+  // operator-release-watch US-003: the repo's release-watch switch and how many days it waits. Its
+  // own key; the `fleet.repo.` prefix makes it high risk, so an agent's request waits for an approval
+  // by default.
+  'fleet.repo.release.watch': 'global',
   // #370: the per-repo rule override. Its own key, so a grant for the other repo toggles never
   // reaches the rules a repo's jobs run with.
   'fleet.repo.rules.configure': 'global',

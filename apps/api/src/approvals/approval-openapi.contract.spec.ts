@@ -63,6 +63,8 @@ const gatedOperations = [
   ['patch', '/api/fleet/repos/{id}/mission-merge'],
   // operator-ci-rerun US-002: the per-repo automatic CI rerun switch, its own critical key.
   ['patch', '/api/fleet/repos/{id}/ci-rerun'],
+  // operator-release-watch US-003: the per-repo release-watch switch and the days it waits.
+  ['patch', '/api/fleet/repos/{id}/release-watch'],
   // US-002 (pr-commands): the per-repo comment-command switch is a gated write of the same shape.
   ['patch', '/api/fleet/repos/{id}/comment-commands'],
   ['patch', '/api/fleet/repos/{id}/gitlab-credentials'],
@@ -260,7 +262,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 190 gated operations', () => {
+describe('OpenAPI contract for 191 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -367,9 +369,9 @@ describe('OpenAPI contract for 190 gated operations', () => {
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 190 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 191 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(190);
+    expect(expected).toHaveLength(191);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });

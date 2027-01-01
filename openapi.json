@@ -12014,6 +12014,82 @@
         ]
       }
     },
+    "/api/fleet/repos/{id}/release-watch": {
+      "patch": {
+        "operationId": "FleetReposController_configureReleaseWatch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReleaseWatchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetRepoDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid: { enabled } is required and must be a boolean, days is a whole number from 1 to 90"
+          },
+          "403": {
+            "description": "fleet.repo.release.watch is missing globally"
+          },
+          "404": {
+            "description": "No such repo"
+          },
+          "422": {
+            "description": "Release watching cannot be allowed for this repo: { reason }"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Watch the releases of a registered repo (fleet.repo.release.watch, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/repos/{id}/gitlab-credentials": {
       "patch": {
         "operationId": "FleetReposController_rotateGitlabCredentials",
@@ -32998,6 +33074,14 @@
             "type": "boolean",
             "description": "Whether koda may rerun the timed-out CI runs of this repo's pull requests (its own switch, default off)"
           },
+          "releaseWatch": {
+            "type": "boolean",
+            "description": "Whether koda reports this repo's unreleased work and the environments behind its latest release (its own switch, default off)"
+          },
+          "releaseWatchDays": {
+            "type": "number",
+            "description": "How many days work waits for a release before it is reported, 1 to 90"
+          },
           "commentCommandsEnabledAt": {
             "type": "string",
             "nullable": true,
@@ -33051,7 +33135,9 @@
           "fixAllowUnprotected",
           "missionMerge",
           "commentCommands",
-          "ciRerun"
+          "ciRerun",
+          "releaseWatch",
+          "releaseWatchDays"
         ]
       },
       "RepoCheckResultDto": {
@@ -33195,6 +33281,24 @@
           "enabled": {
             "type": "boolean",
             "description": "Allow koda to rerun the timed-out CI runs of this repository's pull requests"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "UpdateReleaseWatchDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Report the unreleased work of this repository and its environments behind the latest release"
+          },
+          "days": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 90,
+            "description": "How many days work waits for a release before it is reported; omitted keeps the stored number"
           }
         },
         "required": [

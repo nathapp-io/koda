@@ -90,9 +90,9 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // switch (operator-findings US-005); 188 after the four gated heartbeat writes (operator-heartbeats-
   // reminders US-003: create, update, token rotate and delete); 189 after the operator action switch
   // (operator-actions US-011); 190 after the per-repo automatic CI rerun switch (operator-ci-rerun
-  // US-002).
-  it('AC-12 (US-007): collects exactly 190 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(190);
+  // US-002); 191 after the per-repo release-watch switch (operator-release-watch US-003).
+  it('AC-12 (US-007): collects exactly 191 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(191);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

@@ -1,6 +1,7 @@
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import type { FleetReviewSettingValue } from '../../reviews/review-timing';
+import type { ReleaseWatchPatch } from './release-watch';
 import type { RuleOverrideInput } from '../rule-override';
 
 export const FLEET_REPO_REPOSITORY = Symbol('FLEET_REPO_REPOSITORY');
@@ -112,6 +113,20 @@ export interface FleetRepoRecord {
    */
   ciCheckedAt?: Date | null;
   /**
+   * Operator release watch (US-003): whether koda reports this repo's unreleased work and the
+   * environments that run an older release. Optional so a fixture written before the column stays
+   * valid; absent means `false` (the migration default). Only a GitHub repo with an App installation
+   * may be switched on.
+   */
+  releaseWatch?: boolean;
+  /**
+   * Operator release watch (US-003): how many days work waits for a release before it is reported,
+   * 1 to 90. Optional so older fixtures stay valid; absent means 7 (the migration default).
+   */
+  releaseWatchDays?: number;
+  /** Operator release watch (US-003): when the switch was turned on; null while it is off. */
+  releaseWatchEnabledAt?: Date | null;
+  /**
    * US-002 (PR comment commands): whether this repo accepts `/koda review` and `/koda fix` in its PR
    * comments. Optional so a fixture written before the column stays valid; absent means `false` (the
    * migration default). It is its own switch — never derived from `autoReview`.
@@ -203,7 +218,7 @@ export type CommentCommandPatch = Partial<Pick<FleetRepoRecord,
 export interface IFleetRepoRepository {
   findProject(slug: string): Promise<{ id: string; slug: string } | null>;
   /** Throws ConflictAppException(fleet.repos) on a duplicate (provider, owner, name). */
-  create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'missionMerge' | 'ciRerun' | 'ciRerunEnabledAt' | 'ciCheckedAt' | 'commentCommands' | 'commentCommandsEnabledById' | 'commentCommandsEnabledByType' | 'commentCommandsEnabledAt' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord>;
+  create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'missionMerge' | 'ciRerun' | 'ciRerunEnabledAt' | 'ciCheckedAt' | 'releaseWatch' | 'releaseWatchDays' | 'releaseWatchEnabledAt' | 'commentCommands' | 'commentCommandsEnabledById' | 'commentCommandsEnabledByType' | 'commentCommandsEnabledAt' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord>;
   findById(id: string): Promise<FleetRepoRecord | null>;
   /**
    * US-002: the repo, only while its owning project is live. A repo whose project was soft-deleted
@@ -256,6 +271,14 @@ export interface IFleetRepoRepository {
    * switch just moved. Answers the hydrated record, the way every other repo write does.
    */
   updateCiRerun(id: string, patch: CiRerunPatch): Promise<FleetRepoRecord>;
+  /**
+   * Operator release watch (US-003): the switch, the number of days it waits and the moment it was
+   * switched on, in one statement. With `forgetRelease` the write also deletes the repository's
+   * stored release and clears the version, read time and behind-since of its environments, so a
+   * switch-on reports nothing the watch saw before it. Answers the hydrated record, the way every
+   * other repo write does.
+   */
+  updateReleaseWatch(id: string, patch: ReleaseWatchPatch): Promise<FleetRepoRecord>;
   /**
    * US-002: writes the comment-command columns in one statement — the switch together with the
    * enabler's id, type and time on enable, and the switch alone with three nulls on disable — and
