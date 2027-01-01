@@ -125,8 +125,8 @@ export function fakePolling() {
 export interface PageOptions {
   /** What `GET /fleet/environments` answers. */
   environments?: () => Promise<unknown> | unknown
-  /** What `GET /fleet/repos` answers — the form's picker. */
-  repos?: (path: string) => Promise<unknown> | unknown
+  /** What `GET /fleet/repos` answers — the form's picker, with the paging it asked for. */
+  repos?: (path: string, query?: Record<string, string>) => Promise<unknown> | unknown
   post?: (path: string, body: Record<string, unknown>) => Promise<unknown>
   patch?: (path: string, body: Record<string, unknown>) => Promise<unknown>
   delete_?: (path: string) => Promise<unknown>
@@ -170,11 +170,13 @@ export function mountOperatorPage(o: PageOptions = {}): MountedPage {
   const order: string[] = []
   const answer = o.confirmAnswer ?? true
   const api: Api = {
-    get: jest.fn(async (path: string) => {
+    get: jest.fn(async (path: string, opts?: { query?: Record<string, string> }) => {
       if (path === '/fleet/operator') return overview
       if (path === '/fleet/operator/findings') return noFindings
       if (path === '/fleet/environments') return await (o.environments ?? (() => listing([])))()
-      if (path === '/fleet/repos') return await (o.repos ?? ((_: string) => repoPage([repoRow()])))(path)
+      if (path === '/fleet/repos') {
+        return await (o.repos ?? ((_: string) => repoPage([repoRow()])))(path, opts?.query)
+      }
       throw new Error(`unexpected GET ${path}`)
     }) as unknown as Api['get'],
     post: jest.fn(async (path: string, body: Record<string, unknown>) => {

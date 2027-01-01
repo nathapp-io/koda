@@ -68,7 +68,7 @@
       :environment="editing"
       :busy="isBusy(FORM_WRITE)"
       @submit="onFormSubmit"
-      @close="closeForm"
+      @close="closeForm()"
     />
   </section>
 </template>
@@ -105,6 +105,13 @@ const { data, now, stale, forbidden, read, start, stop, create, update, remove }
 
 const formOpen = ref(false)
 const editing = ref<FleetEnvironmentDto | null>(null)
+/**
+ * Which open of the form is on screen. A write belongs to the form that sent it: the dialog can be
+ * dismissed and another environment opened while the request is still out, and the first answer
+ * must not close that other form or throw away what was typed in it.
+ */
+let openedForm = 0
+const formInstance = ref(0)
 
 /**
  * The writes that are out right now, by key (`form`, `delete:<id>`), as in `HeartbeatList`: a write
@@ -162,14 +169,22 @@ const empty = computed(() => data.value !== null && rows.value.length === 0)
 function openCreate(): void {
   editing.value = null
   formOpen.value = true
+  formInstance.value = ++openedForm
 }
 
 function openEdit(environment: FleetEnvironmentDto): void {
   editing.value = environment
   formOpen.value = true
+  formInstance.value = ++openedForm
 }
 
-function closeForm(): void {
+/**
+ * Close the form. Without an instance this is the form's own dismissal; with one, only that open is
+ * closed, so a write that finishes after the dialog was dismissed and another one opened leaves the
+ * open form and its input alone.
+ */
+function closeForm(instance?: number): void {
+  if (instance !== undefined && instance !== formInstance.value) return
   formOpen.value = false
   editing.value = null
 }
@@ -181,9 +196,11 @@ function closeForm(): void {
  */
 async function onFormSubmit(payload: FleetEnvironmentFormSubmit): Promise<void> {
   if (!beginWrite(FORM_WRITE)) return
+  // The form that sent this write: its answer closes that open only.
+  const instance = formInstance.value
   try {
     if (payload.id !== null && Object.keys(payload.values).length === 0) {
-      closeForm()
+      closeForm(instance)
       return
     }
     const answer = payload.id === null
@@ -191,10 +208,10 @@ async function onFormSubmit(payload: FleetEnvironmentFormSubmit): Promise<void> 
       : await update(payload.id, payload.values)
     if (answer.kind === 'pending') {
       toast.success(t('fleet.operator.environments.pending'))
-      closeForm()
+      closeForm(instance)
       return
     }
-    closeForm()
+    closeForm(instance)
     await read()
   } catch (err: unknown) {
     toast.error(extractApiError(err))

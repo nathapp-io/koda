@@ -146,6 +146,40 @@ describe('admin operator page — Environments (US-011)', () => {
     p.app.unmount()
   })
 
+  test('a write that finishes after another form was opened leaves that form and its input alone', async () => {
+    const held: Array<(value: unknown) => void> = []
+    const p = mountOperatorPage({
+      environments: () => listing([
+        environmentRow({ id: 'e1', name: 'production' }),
+        environmentRow({ id: 'e2', name: 'staging' }),
+      ]),
+      patch: () => new Promise<unknown>((resolve) => { held.push(resolve) }),
+    })
+    await p.settle()
+    p.clickRow('fleet-environment-edit', 'e1')
+    await p.settle()
+    p.set('fleet-environment-form-name', 'prod-eu')
+    await p.submit()
+    await p.settle()
+    expect(p.api.patch).toHaveBeenCalledTimes(1)
+
+    // The dialog is dismissed and another environment is opened while the write is still out.
+    p.click('fleet-environment-form-cancel')
+    await p.settle()
+    expect(p.byId('fleet-environment-form')).toHaveLength(0)
+    p.clickRow('fleet-environment-edit', 'e2')
+    await p.settle()
+    p.set('fleet-environment-form-name', 'staging-eu')
+
+    // The first request answers: the open form stays open with what was typed in it.
+    held[0](environmentRow({ id: 'e1', name: 'prod-eu' }))
+    await p.settle()
+
+    expect(p.byId('fleet-environment-form')).toHaveLength(1)
+    expect(p.fieldValue('fleet-environment-form-name')).toBe('staging-eu')
+    p.app.unmount()
+  })
+
   test('AC-9: Delete sends DELETE only after the confirmation, and the section reads again', async () => {
     const p = mountOperatorPage({ environments: () => listing([environmentRow()]) })
     await p.settle()

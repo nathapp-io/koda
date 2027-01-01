@@ -68,6 +68,7 @@ import { useForm } from 'vee-validate'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetRepos } from '~/composables/useFleetRepos'
+import { loadAllRepoPages } from '~/lib/repo-pages'
 import { toTypedSchema } from '~/lib/zod-vee-adapter'
 import FleetNativeSelect from '~/components/fleet/NativeSelect.vue'
 import {
@@ -97,7 +98,7 @@ const { t } = useI18n()
 
 const creating = computed(() => props.environment === null)
 
-const { repos, load } = useFleetRepos()
+const { repos, hasMore, load, loadMore } = useFleetRepos()
 /** The refusal of `GET /fleet/repos`, or '' while the listing succeeded (or is not needed). */
 const reposError = ref('')
 /** Whether the repository listing has answered; a create waits for it before it may be sent. */
@@ -163,13 +164,15 @@ const { handleSubmit, errors, setFieldValue } = useForm({
 
 /**
  * The list of repositories is read only when one has to be chosen, so an edit never asks for it and
- * still works when `GET /fleet/repos` is refused. The first eligible repository is chosen for the
- * person, as the mock's picker opens on `acme/web`.
+ * still works when `GET /fleet/repos` is refused. It is read to the end of the list, not just the
+ * first page: an eligible repository on a later page must be selectable, and only a complete read
+ * can say that the installation has no eligible repository at all. The first eligible repository is
+ * chosen for the person, as the mock's picker opens on `acme/web`.
  */
 onMounted(async () => {
   if (!creating.value) return
   try {
-    await load()
+    await loadAllRepoPages({ hasMore, load, loadMore })
     reposLoaded.value = true
     const first = eligible.value[0]
     if (first !== undefined) setFieldValue('repoId', first.id)

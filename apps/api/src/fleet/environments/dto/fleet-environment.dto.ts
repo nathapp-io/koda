@@ -18,9 +18,17 @@ import {
   VERSION_FIELD_PATTERN,
   type FleetEnvironmentEntry,
 } from '../domain/fleet-environment.domain';
+import { StorableTextConstraint } from '../../../common/validation/storable-text.validator';
 
 const DATE = { format: 'date-time' } as const;
 const NULLABLE_DATE = { type: String, format: 'date-time', nullable: true } as const;
+
+/**
+ * The stored text rule of both bodies: a name or an address holding a NUL or a lone surrogate passes
+ * the URL and the length rules and then cannot be written to PostgreSQL, and the approval request
+ * opened for it could not be written either. The message is the i18n key the filter translates.
+ */
+const STORABLE_TEXT = { message: 'common.validation.storableText' } as const;
 
 /** The trim both bodies apply before their length rule, so `  prod  ` counts as `prod`. */
 const trim = ({ value }: { value: unknown }): unknown => (typeof value === 'string' ? value.trim() : value);
@@ -121,6 +129,7 @@ export class CreateFleetEnvironmentDto {
   @IsString({ message: 'common.validation.isString' })
   @MinLength(1, { message: 'common.validation.minLength|{"min":1}' })
   @MaxLength(ENVIRONMENT_NAME_MAX, { message: 'common.validation.maxLength|{"max":80}' })
+  @Validate(StorableTextConstraint, STORABLE_TEXT)
   name!: string;
 
   @ApiProperty({
@@ -131,6 +140,7 @@ export class CreateFleetEnvironmentDto {
   @IsString({ message: 'common.validation.isString' })
   @MinLength(1, { message: 'common.validation.minLength|{"min":1}' })
   @MaxLength(ENVIRONMENT_URL_MAX, { message: 'common.validation.maxLength|{"max":500}' })
+  @Validate(StorableTextConstraint, STORABLE_TEXT)
   @Validate(EnvironmentUrlConstraint)
   url!: string;
 
@@ -157,6 +167,7 @@ export class UpdateFleetEnvironmentDto {
   @IsString({ message: 'common.validation.isString' })
   @MinLength(1, { message: 'common.validation.minLength|{"min":1}' })
   @MaxLength(ENVIRONMENT_NAME_MAX, { message: 'common.validation.maxLength|{"max":80}' })
+  @Validate(StorableTextConstraint, STORABLE_TEXT)
   name?: string;
 
   @ApiPropertyOptional({
@@ -168,6 +179,7 @@ export class UpdateFleetEnvironmentDto {
   @IsString({ message: 'common.validation.isString' })
   @MinLength(1, { message: 'common.validation.minLength|{"min":1}' })
   @MaxLength(ENVIRONMENT_URL_MAX, { message: 'common.validation.maxLength|{"max":500}' })
+  @Validate(StorableTextConstraint, STORABLE_TEXT)
   @Validate(EnvironmentUrlConstraint)
   url?: string;
 

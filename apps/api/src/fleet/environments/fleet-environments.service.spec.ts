@@ -39,6 +39,7 @@ describe('FleetEnvironmentsService', () => {
     repo = {
       list: vi.fn(async () => [entryOf()]),
       find: vi.fn(async () => entryOf()),
+      lock: vi.fn(async () => entryOf()),
       findRepo: vi.fn(async () => repoOf()),
       count: vi.fn(async () => 0),
       lockQuota: vi.fn(async () => undefined),
@@ -140,6 +141,44 @@ describe('FleetEnvironmentsService', () => {
       key: 'fleet.environment.update', resourceType: 'fleet-environment', resourceId: 'env-1',
       projectId: 'project-1', summary: 'fields: name',
     });
+  });
+
+  it('US-004: a patch recomputes its fields from the row it locks, not from the read before the transaction', async () => {
+    // Another request changed the address between this request's read and its write.
+    repo.lock.mockResolvedValue(entryOf({ url: OTHER_URL }));
+
+    await service.update('env-1', { name: 'renamed', url: URL }, NOW);
+
+    // The address the body named is written back, so the other request's value is not left silently.
+    expect(guard.checkUrl).toHaveBeenCalledExactlyOnceWith(URL);
+    expect(repo.update).toHaveBeenCalledExactlyOnceWith('env-1', {
+      name: 'renamed', url: URL, watchedFrom: NOW, version: null, readAt: null, behindSince: null,
+    });
+    expect(audit.record).toHaveBeenCalledExactlyOnceWith({
+      key: 'fleet.environment.update', resourceType: 'fleet-environment', resourceId: 'env-1',
+      projectId: 'project-1', summary: 'fields: name, url',
+    });
+  });
+
+  it('US-004: a patch that changes nothing against the locked row writes nothing, even after a concurrent change', async () => {
+    // The read before the transaction named another name, which a concurrent write already applied.
+    repo.find.mockResolvedValue(entryOf({ name: 'staging' }));
+    repo.lock.mockResolvedValue(entryOf());
+
+    const dto = await service.update('env-1', { name: 'prod' }, NOW);
+
+    expect(dto).toMatchObject({ id: 'env-1', name: 'prod' });
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('US-004: a locked row that is gone answers 404 and writes nothing', async () => {
+    repo.lock.mockResolvedValue(null);
+
+    await expect(service.update('env-1', { name: 'renamed' }, NOW)).rejects.toMatchObject({ status: 404 });
+
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 
   it('US-004: a patch that changes nothing writes nothing and records no entry', async () => {

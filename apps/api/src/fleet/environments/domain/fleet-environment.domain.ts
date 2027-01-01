@@ -121,6 +121,12 @@ export interface IFleetEnvironmentRepository {
   list(): Promise<FleetEnvironmentEntry[]>;
   /** One environment with its repository facts; null when no row has the id. */
   find(id: string): Promise<FleetEnvironmentEntry | null>;
+  /**
+   * The same row behind a row lock, or null when it is gone. Call only inside `txManager.run`: the
+   * release-watch pass locks this same row before it stores a version, so a change of the address
+   * and a read of it serialize.
+   */
+  lock(id: string): Promise<FleetEnvironmentEntry | null>;
   /** The repository a create names, with the two facts the refusal and the audit need. */
   findRepo(repoId: string): Promise<FleetEnvironmentRepo | null>;
   /** Every environment of the installation, so a create knows whether the quota is spent. */

@@ -40,6 +40,27 @@ describe('admin operator page — the environment form (US-011)', () => {
     p.app.unmount()
   })
 
+  test('AC-5: an eligible repository that is only on the second page is offered too', async () => {
+    const pages = [
+      { ...repoPage([repoRow({ id: 'r3', owner: 'acme', name: 'api', githubInstallationId: null })]), hasNext: true },
+      { ...repoPage([repoRow({ id: 'r9', owner: 'acme', name: 'later' })]), current: 2, hasNext: false },
+    ]
+    const p = mountOperatorPage({
+      environments: () => listing([environmentRow()]),
+      repos: (_path, query) => pages[Number(query?.current ?? '1') - 1] ?? repoPage([]),
+    })
+    await p.settle()
+    p.click('fleet-environment-add')
+    await p.settle()
+
+    expect(p.repoReads()).toBe(2)
+    expect(p.optionLabels('fleet-environment-form-repo')).toEqual(['acme/later'])
+    expect(p.optionValues('fleet-environment-form-repo')).toEqual(['r9'])
+    expect(p.byId('fleet-environment-form-no-repos')).toHaveLength(0)
+    expect(p.fieldValue('fleet-environment-form-repo')).toBe('r9')
+    p.app.unmount()
+  })
+
   test('AC-6: submitting the form sends repoId, name, url and versionField to POST /fleet/environments', async () => {
     const p = mountOperatorPage({ environments: () => listing([environmentRow()]), repos: () => REPOS })
     await p.settle()

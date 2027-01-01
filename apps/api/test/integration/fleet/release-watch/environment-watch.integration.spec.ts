@@ -15,6 +15,8 @@ import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { PrismaTransactionManager, type PrismaService } from '@nathapp/nestjs-prisma';
 import { testFleetConfig } from '../../../../src/common/test-helpers/fleet-config';
+import { PrismaFleetEnvironmentRepository } from '../../../../src/fleet/environments/prisma-fleet-environment.repository';
+import { FleetEnvironmentsService } from '../../../../src/fleet/environments/fleet-environments.service';
 import { FleetHttpClient } from '../../../../src/fleet/git-broker/fleet-http-client';
 import { GitHubAppClient } from '../../../../src/fleet/git-broker/github-app-client';
 import { EnvironmentVersionClient } from '../../../../src/fleet/release-watch/environment-version.client';
@@ -133,6 +135,7 @@ describeDb('US-007: the release watch reads the environments of a repository (PG
   let server: EnvServer;
   let releases: GithubReleasesClient;
   let poller: ReleaseWatchPoller;
+  let environments: FleetEnvironmentsService;
   let keyDir: string;
   let seq = 0;
 
@@ -215,6 +218,12 @@ describeDb('US-007: the release watch reads the environments of a repository (PG
     poller = new ReleaseWatchPoller(
       repository, github, releases, new EnvironmentVersionClient(guard), tx,
       { sweepEnabled: false, releasePollSec: 900 },
+    );
+    // The real PATCH path of `PATCH /fleet/environments/:id` (its audit entry is the only stub), so a
+    // case can run it while the pass is reading an address.
+    environments = new FleetEnvironmentsService(
+      new PrismaFleetEnvironmentRepository(service), tx,
+      { record: async () => undefined } as never, guard,
     );
   }, 60_000);
 
@@ -343,6 +352,31 @@ describeDb('US-007: the release watch reads the environments of a repository (PG
     expect(await envRow(env.id)).toMatchObject({ version: '0.6.0', readAt: NOW, behindSince: null });
   });
 
+  it('a PATCH of the address while it is read leaves the environment as the PATCH wrote it', async () => {
+    const repo = await watchedRepo();
+    publish(repo, ['v0.7.0']);
+    const env = await environment(repo.id, {
+      name: 'prod', version: '0.5.0', readAt: OLDER, behindSince: TAGGED,
+    });
+    server.answer('/prod', 200, JSON.stringify({ version: '0.6.0' }));
+    server.answer('/moved', 200, JSON.stringify({ version: '0.7.0' }));
+    server.hold('/prod');
+
+    const polling = poller.poll(NOW);
+    await vi.waitFor(() => expect(server.requests).toContain('/prod'), { timeout: 10_000 });
+    // The real write of `PATCH /fleet/environments/:id`: it locks the row and reads it again, so the
+    // pass cannot store a version read from the address this request replaced.
+    const patched = await environments.update(env.id, { url: server.url('/moved') }, NOW);
+    server.release('/prod');
+    await polling;
+
+    expect(patched).toMatchObject({ url: server.url('/moved'), name: 'prod', version: null, readAt: null });
+    expect(await envRow(env.id)).toMatchObject({
+      url: server.url('/moved'), version: null, readAt: null, behindSince: null, watchedFrom: NOW,
+    });
+    expect(server.requests).toEqual(['/prod']);
+  });
+
   it('AC-8: an address changed while it is read stores no version', async () => {
     const repo = await watchedRepo();
     publish(repo, ['v0.7.0']);
@@ -383,6 +417,53 @@ describeDb('US-007: the release watch reads the environments of a repository (PG
     expect(server.requests).toEqual(['/live']);
     expect(await envRow(live.id)).toMatchObject({ version: '0.7.0', readAt: NOW });
     expect(await envRow(quiet.id)).toEqual(quiet);
+  });
+
+  it('calls no address when the switch is turned off while GitHub is read', async () => {
+    const repo = await watchedRepo();
+    publish(repo, ['v0.7.0']);
+    const env = await environment(repo.id, { name: 'prod' });
+    server.answer('/prod', 200, JSON.stringify({ version: '0.6.0' }));
+    const compare = releases.compareWithTag.bind(releases);
+    vi.spyOn(releases, 'compareWithTag').mockImplementationOnce(async (...args) => {
+      const result = await compare(...args);
+      // The switch goes off between the forge read and the transaction that would store it.
+      await prisma.fleetRepo.update({
+        where: { id: repo.id }, data: { releaseWatch: false, releaseWatchEnabledAt: null },
+      });
+      return result;
+    });
+
+    await poller.poll(NOW);
+
+    // The forge read happened, and the environment's address was never called.
+    expect(forge.requests.some((request) => request.path.includes('/compare/'))).toBe(true);
+    expect(server.requests).toEqual([]);
+    expect(await releaseRow(repo.id)).toBeNull();
+    expect(await envRow(env.id)).toMatchObject({ version: null, readAt: null, behindSince: null });
+  });
+
+  it('calls no further address when the switch is turned off while an address is read', async () => {
+    const repo = await watchedRepo();
+    publish(repo, ['v0.7.0']);
+    const alpha = await environment(repo.id, { name: 'alpha' });
+    const beta = await environment(repo.id, { name: 'beta' });
+    server.answer('/alpha', 200, JSON.stringify({ version: '0.6.0' }));
+    server.answer('/beta', 200, JSON.stringify({ version: '0.6.0' }));
+    server.hold('/alpha');
+
+    const polling = poller.poll(NOW);
+    await vi.waitFor(() => expect(server.requests).toContain('/alpha'), { timeout: 10_000 });
+    await prisma.fleetRepo.update({
+      where: { id: repo.id }, data: { releaseWatch: false, releaseWatchEnabledAt: null },
+    });
+    server.release('/alpha');
+    await polling;
+
+    // The first address was read once, and the second one was never called.
+    expect(server.requests).toEqual(['/alpha']);
+    expect(await envRow(alpha.id)).toMatchObject({ version: null, readAt: null, behindSince: null });
+    expect(await envRow(beta.id)).toMatchObject({ version: null, readAt: null, behindSince: null });
   });
 
   it('AC-11: a switch turned off and on while an address is read writes no version and no behindSince', async () => {

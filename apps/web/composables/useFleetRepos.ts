@@ -37,6 +37,8 @@ export function useFleetRepos() {
   const pending = ref(false)
   const checks = ref<Record<string, RepoCheckState>>({})
   const projects = ref<ProjectOption[]>([])
+  /** The page `repos` currently holds; `loadMore` reads the next one. */
+  let loadedPage = 1
 
   async function load(): Promise<void> {
     pending.value = true
@@ -44,9 +46,29 @@ export function useFleetRepos() {
       const res = await $api.get<FleetPage<FleetRepo>>('/fleet/repos', { query: { size: String(FLEET_LIST_SIZE) } })
       repos.value = res.records ?? []
       hasMore.value = res.hasNext === true
+      loadedPage = 1
     } finally {
       pending.value = false
     }
+  }
+
+  /**
+   * Append the next page of the registry. `load()` reads page one; a caller that has to offer every
+   * repository — the environment form's picker — walks the rest through `loadAllRepoPages`, which
+   * reads them to the end. A page that fails throws to the caller and appends nothing, so the
+   * registry it already holds stays whole.
+   */
+  async function loadMore(): Promise<void> {
+    if (pending.value || !hasMore.value) return
+    const nextPage = loadedPage + 1
+    const res = await $api.get<FleetPage<FleetRepo>>('/fleet/repos', {
+      query: { size: String(FLEET_LIST_SIZE), current: String(nextPage) },
+    })
+    const rows = new Map(repos.value.map((repo) => [repo.id, repo]))
+    for (const repo of res.records ?? []) rows.set(repo.id, repo)
+    repos.value = [...rows.values()]
+    hasMore.value = res.hasNext === true
+    loadedPage = nextPage
   }
 
   async function loadProjects(): Promise<void> {
@@ -185,5 +207,5 @@ export function useFleetRepos() {
     checks.value = Object.fromEntries(Object.entries(checks.value).filter(([key]) => key !== id))
   }
 
-  return { repos, hasMore, pending, checks, projects, load, loadProjects, check, checkAll, create, rotateGitlabCredentials, createGitlabWebhookSecret, getReviewSettings, setReviewSettings, setAutoReview, setFixChecks, setFixUnprotected, setMissionMerge, setCiRerun, setReleaseWatch, setCommentCommands, getRuleOverride, setRuleOverride, clearRuleOverride, remove }
+  return { repos, hasMore, pending, checks, projects, load, loadMore, loadProjects, check, checkAll, create, rotateGitlabCredentials, createGitlabWebhookSecret, getReviewSettings, setReviewSettings, setAutoReview, setFixChecks, setFixUnprotected, setMissionMerge, setCiRerun, setReleaseWatch, setCommentCommands, getRuleOverride, setRuleOverride, clearRuleOverride, remove }
 }

@@ -96,21 +96,39 @@ export class FleetEnvironmentsService {
    * `PATCH /fleet/environments/:id`: only the fields whose value differs from the stored one are
    * written, and a body that changes nothing writes nothing and records no entry.
    *
-   * A new address is checked with the outbound guard before the transaction opens, so a refused
-   * destination leaves the stored address in place. A change of the address or of the field also
-   * moves `watchedFrom` to now and forgets what was read (`version`, `readAt`, `behindSince`),
-   * because the version that was read belongs to the address koda no longer calls.
+   * The address the body names is checked with the outbound guard before the transaction opens, so
+   * no row lock is held across the DNS lookup and a refused destination leaves the stored address in
+   * place. The patch itself, and the names the audit entry lists, are then computed from the row the
+   * transaction locks: two concurrent patches would otherwise each decide from the same stale read,
+   * and the one that names the address as it was could silently leave the other's. A change of the
+   * address or of the field also moves `watchedFrom` to now and forgets what was read (`version`,
+   * `readAt`, `behindSince`), because the version that was read belongs to the address koda no
+   * longer calls.
    */
   async update(id: string, body: UpdateFleetEnvironmentDto, now = new Date()): Promise<FleetEnvironmentDto> {
     const existing = await this.repo.find(id);
     if (existing === null) throw new NotFoundAppException({}, I18N_PREFIX);
 
-    const { patch, fields } = changesOf(existing, body, now);
-    if (fields.length === 0) return FleetEnvironmentDto.from(existing);
-    if (patch.url !== undefined) await this.assertAddressAllowed(patch.url);
+    // The candidate address is validated here, before the lock is taken. Only the address as it was
+    // read is skipped: a body that repeats the stored one changes nothing about it.
+    const candidate = body.url === undefined ? null : body.url.trim();
+    const checked = new Set<string>();
+    if (candidate !== null && candidate !== existing.url) {
+      await this.assertAddressAllowed(candidate);
+      checked.add(candidate);
+    }
 
     try {
       return await this.txManager.run(async () => {
+        // Read the row again behind its lock: another patch or the release-watch pass may have
+        // written it since the read above, and the patch has to answer that row, not the snapshot.
+        const stored = await this.repo.lock(id);
+        if (stored === null) throw new NotFoundAppException({}, I18N_PREFIX);
+        const { patch, fields } = changesOf(stored, body, now);
+        if (fields.length === 0) return FleetEnvironmentDto.from(stored);
+        // A patch that changes the address checks it, unless this request already did above: only a
+        // concurrent write can leave an address here that was not the one the body was checked with.
+        if (patch.url !== undefined && !checked.has(patch.url)) await this.assertAddressAllowed(patch.url);
         const updated = await this.repo.update(id, patch);
         if (updated === null) throw new NotFoundAppException({}, I18N_PREFIX);
         await this.audit.record({

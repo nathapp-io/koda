@@ -121,6 +121,12 @@ export function behindSinceOf(
 export interface IReleaseWatchRepository {
   listWatchedRepos(page: ReleaseRepoPage): Promise<WatchedReleaseRepo[]>;
   lockWatchedRepo(repoId: string): Promise<WatchedReleaseRepo | null>;
+  /**
+   * The watch of one repository as it stands now, read without a row lock, or null when the
+   * repository is no longer watched. It decides whether the pass may still call an environment's
+   * address: a watch that ended while GitHub was read sends no request to any of them.
+   */
+  readWatchedRepo(repoId: string): Promise<WatchedReleaseRepo | null>;
   storeRelease(record: RepoReleaseRecord): Promise<void>;
   /** The environments of one repository, by name, read after its release was stored. */
   listEnvironments(repoId: string): Promise<WatchedEnvironment[]>;

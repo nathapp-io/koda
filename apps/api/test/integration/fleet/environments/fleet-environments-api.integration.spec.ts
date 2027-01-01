@@ -12,6 +12,10 @@
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { grantKeys } from '../../../../src/approvals/test-helpers/approval-fixtures';
+import {
+  FLEET_ENVIRONMENT_REPOSITORY,
+  type IFleetEnvironmentRepository,
+} from '../../../../src/fleet/environments/domain/fleet-environment.domain';
 import { PermissionCache } from '../../../../src/permissions/permission-cache';
 import { fixtureDb } from '../../../helpers/action-context';
 import { seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../../../helpers/fleet-fixtures';
@@ -360,6 +364,24 @@ describeIntegration('fleet environment routes (PG)', () => {
     expect(body.versionField).toBe('app.release-1_build.dot.name');
   });
 
+  it('refuses a name or an address PostgreSQL cannot store, and stores nothing', async () => {
+    const target = await repo();
+    const { body: existing } = await createEnv();
+
+    const nulName = await create(bodyOf(target.id, { name: 'pro\u0000d' })).expect(400);
+    const nulUrl = await create(bodyOf(target.id, { url: 'https://93.184.215.14/version\u0000' })).expect(400);
+    const badUnicode = await create(bodyOf(target.id, { name: 'pro\uD800d' })).expect(400);
+    await patch(existing.id, { name: 'stag\u0000ing' }).expect(400);
+    await patch(existing.id, { url: 'https://93.184.215.14/ver\u0000sion' }).expect(400);
+
+    const message = 'Must not contain null characters or invalid Unicode';
+    expect(String(nulName.body.message)).toContain(message);
+    expect(String(nulUrl.body.message)).toContain(message);
+    expect(String(badUnicode.body.message)).toContain(message);
+    expect(await db.fleetEnvironment.count()).toBe(1);
+    expect(await stored(existing.id)).toMatchObject({ name: existing.name, url: ALLOWED_URL });
+  });
+
   it('trims the name and refuses one that is empty or longer than 80 characters', async () => {
     const target = await repo();
 
@@ -396,6 +418,39 @@ describeIntegration('fleet environment routes (PG)', () => {
 
     expect(body).toMatchObject({ name: existing.name, url: ALLOWED_URL });
     expect(await db.auditEntry.count({ where: { key: UPDATE_KEY, resourceId: existing.id } })).toBe(0);
+  });
+
+  it('two concurrent PATCHes keep the address the first request named, whatever the second one wrote', async () => {
+    const { body: existing } = await createEnv();
+    const repository = app.get<IFleetEnvironmentRepository>(FLEET_ENVIRONMENT_REPOSITORY, { strict: false });
+    let atSnapshot!: () => void;
+    const snapshotRead = new Promise<void>((resolve) => { atSnapshot = resolve; });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const find = repository.find.bind(repository);
+    // The first request reads the row, then waits while a second one changes the address.
+    const spy = vi.spyOn(repository, 'find').mockImplementationOnce(async (id) => {
+      const found = await find(id);
+      atSnapshot();
+      await gate;
+      return found;
+    });
+    try {
+      const first = patch(existing.id, { name: 'production', url: ALLOWED_URL }).then((res) => res);
+      await snapshotRead;
+      await patch(existing.id, { url: OTHER_ALLOWED_URL }).expect(200);
+      release();
+
+      const res = await first;
+
+      // The address the first request named is written again: its patch was recomputed from the
+      // locked row, so the other request's address is not left in place silently.
+      expect(res.status).toBe(200);
+      expect(data<EnvironmentBody>(res)).toMatchObject({ name: 'production', url: ALLOWED_URL });
+      expect(await stored(existing.id)).toMatchObject({ name: 'production', url: ALLOWED_URL });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('a PATCH of versionField alone clears the read version and moves watchedFrom', async () => {

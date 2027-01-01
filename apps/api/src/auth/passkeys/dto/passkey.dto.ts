@@ -1,15 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsNotEmpty, IsObject, IsString, MaxLength, Validate, ValidatorConstraint } from 'class-validator';
-import type { ValidatorConstraintInterface } from 'class-validator';
-
-/** No NUL and no lone surrogate: PostgreSQL TEXT cannot store either. */
-@ValidatorConstraint({ name: 'storableText', async: false })
-class StorableTextConstraint implements ValidatorConstraintInterface {
-  validate(value: unknown): boolean {
-    return typeof value === 'string' && !value.includes(String.fromCharCode(0)) && (value as string & { isWellFormed(): boolean }).isWellFormed();
-  }
-}
+import { IsNotEmpty, IsObject, IsString, MaxLength, Validate } from 'class-validator';
+import { StorableTextConstraint } from '../../../common/validation/storable-text.validator';
 
 export const PASSKEY_NAME_MAX = 100;
 

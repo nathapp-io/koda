@@ -310,6 +310,50 @@ describeDb('release watch checks (PG)', () => {
       expect((await reader().read(null, at(10))).partial).toBe(true);
     });
 
+    it('compares the three waiting thresholds in UTC under a session time zone that is not UTC', async () => {
+      // Six days and twenty hours before the read: a session nine hours ahead of UTC would make the
+      // naive columns look more than seven days old if the bound were read in the session's zone.
+      const almost = new Date(at(0).getTime() - 6 * DAY_MS - 20 * 3_600_000);
+      const waiting = await watchedRepo();
+      await storedRelease(waiting.repo.id, { oldestUnreleasedAt: almost, checkedAt: at(0) });
+      const envAlmost = await environment(waiting.repo.id, {
+        behindSince: almost, readAt: hoursBefore(20, at(0)),
+      });
+
+      const overdue = await watchedRepo();
+      await storedRelease(overdue.repo.id, { oldestUnreleasedAt: daysBefore(7, at(0)), checkedAt: at(0) });
+      const envBehind = await environment(overdue.repo.id, {
+        name: 'production', behindSince: daysBefore(7, at(0)), readAt: hoursBefore(2, at(0)),
+      });
+      // Read 23 hours ago: an hour short of the unread rule, and 24 hours ago for the positive control.
+      const envRecent = await environment(overdue.repo.id, {
+        name: 'staging', behindSince: null, readAt: hoursBefore(23, at(0)),
+      });
+      const envUnread = await environment(overdue.repo.id, {
+        name: 'demo', behindSince: null, readAt: hoursBefore(24, at(0)),
+      });
+
+      const inTokyo = await db.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL TIME ZONE 'Asia/Tokyo'`);
+        const zoned = new PrismaReleaseWatchRepository({ client: tx } as never);
+        return {
+          zone: (await tx.$queryRawUnsafe<Array<{ zone: string }>>('SELECT current_setting(\'TimeZone\') AS zone'))[0]?.zone,
+          unreleased: await zoned.listUnreleased(null, at(0), RELEASE_ITEMS_MAX),
+          undeployed: await zoned.listUndeployed(null, at(0), RELEASE_ITEMS_MAX),
+        };
+      });
+
+      // The session really was nine hours ahead of UTC, so neither list can be vacuous.
+      expect(inTokyo.zone).toBe('Asia/Tokyo');
+      expect(inTokyo.unreleased.map((one) => one.repoId)).toEqual([overdue.repo.id]);
+      expect(inTokyo.undeployed.map((one) => one.environmentId).sort())
+        .toEqual([envBehind.id, envUnread.id].sort());
+      expect(inTokyo.undeployed.find((one) => one.environmentId === envBehind.id)).toMatchObject({ state: 'behind' });
+      expect(inTokyo.undeployed.find((one) => one.environmentId === envUnread.id)).toMatchObject({ state: 'unread' });
+      expect(inTokyo.undeployed.map((one) => one.environmentId)).not.toContain(envAlmost.id);
+      expect(inTokyo.undeployed.map((one) => one.environmentId)).not.toContain(envRecent.id);
+    });
+
     it('answers partial true when a list has 200 entries, oldest first', async () => {
       const project = await db.project.create({
         data: { name: 'release-watch-many', slug: `release-watch-many-${++seq}`, key: `RWM${seq}` },

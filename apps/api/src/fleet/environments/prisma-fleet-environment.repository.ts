@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nathapp/nestjs-prisma';
-import type { PrismaClient } from '../../generated/prisma/client';
+import { Prisma, type PrismaClient } from '../../generated/prisma/client';
 import { GlobalLock, lockGlobal } from '../../common/utils/advisory-lock';
 import {
   FLEET_ENVIRONMENTS_MAX,
@@ -106,6 +106,17 @@ export class PrismaFleetEnvironmentRepository implements IFleetEnvironmentReposi
   async find(id: string): Promise<FleetEnvironmentEntry | null> {
     const row = await this.db.fleetEnvironment.findUnique({ where: { id }, include: ENTRY_INCLUDE });
     return row === null ? null : toEntry(row);
+  }
+
+  async lock(id: string): Promise<FleetEnvironmentEntry | null> {
+    // The row lock is what a PATCH and the release-watch pass share: the pass reads this same row
+    // `FOR UPDATE` before it writes a version, so a change of the address cannot be overwritten by a
+    // version read from the old one.
+    const rows = await this.db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT env."id" FROM "FleetEnvironment" env WHERE env."id" = ${id} FOR UPDATE
+    `);
+    if (rows.length === 0) return null;
+    return this.find(id);
   }
 
   async findRepo(repoId: string): Promise<FleetEnvironmentRepo | null> {

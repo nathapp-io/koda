@@ -109,6 +109,22 @@ export class PrismaReleaseWatchRepository implements IReleaseWatchRepository {
     return rows[0] === undefined ? null : watched(rows[0]);
   }
 
+  async readWatchedRepo(repoId: string): Promise<WatchedReleaseRepo | null> {
+    // The same predicates as `listWatchedRepos`, without the lock: this read only decides whether
+    // the pass may still send a request to an environment's address.
+    const row = await this.prisma.client.fleetRepo.findFirst({
+      where: {
+        id: repoId, releaseWatch: true, provider: 'github', githubInstallationId: { not: null },
+        project: { deletedAt: null },
+      },
+      select: {
+        id: true, owner: true, name: true, defaultBranch: true,
+        githubInstallationId: true, releaseWatchEnabledAt: true,
+      },
+    });
+    return row === null ? null : watched(row);
+  }
+
   async storeRelease(record: RepoReleaseRecord): Promise<void> {
     const { repoId, ...facts } = record;
     await this.prisma.client.fleetRepoRelease.upsert({
@@ -155,6 +171,11 @@ export class PrismaReleaseWatchRepository implements IReleaseWatchRepository {
 
   async listUnreleased(projectId: string | null, now: Date, limit: number): Promise<UnreleasedWork[]> {
     const inProject = projectId === null ? Prisma.empty : Prisma.sql`AND repo."projectId" = ${projectId}`;
+    // `oldestUnreleasedAt` is a timestamp without time zone, so the bound instant is turned into the
+    // same kind of value in UTC first: comparing it with a timestamptz expression would read the
+    // stored timestamp in the session's time zone, and the interval subtraction would count calendar
+    // days across a DST boundary. All three waiting thresholds below use this bound.
+    const boundNow = Prisma.sql`(${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
     // A watched repository is the one `listWatchedRepos` names: the switch is on, on GitHub, with an
     // installation and a project that is not deleted. The days are the repository's own.
     return this.prisma.client.$queryRaw<UnreleasedRow[]>(Prisma.sql`
@@ -171,7 +192,7 @@ export class PrismaReleaseWatchRepository implements IReleaseWatchRepository {
         AND release."tag" IS NOT NULL
         AND release."unreleasedCommits" > 0
         AND release."oldestUnreleasedAt" IS NOT NULL
-        AND release."oldestUnreleasedAt" <= ${now}::timestamptz - (repo."releaseWatchDays" * INTERVAL '1 day')
+        AND release."oldestUnreleasedAt" <= ${boundNow} - (repo."releaseWatchDays" * INTERVAL '1 day')
         ${inProject}
       ORDER BY release."oldestUnreleasedAt" ASC, repo."id" ASC
       LIMIT ${limit}
@@ -180,14 +201,18 @@ export class PrismaReleaseWatchRepository implements IReleaseWatchRepository {
 
   async listUndeployed(projectId: string | null, now: Date, limit: number): Promise<UndeployedRelease[]> {
     const inProject = projectId === null ? Prisma.empty : Prisma.sql`AND repo."projectId" = ${projectId}`;
+    // The same UTC timestamp without time zone as `listUnreleased`: `watchedFrom`, `readAt` and
+    // `behindSince` are timestamps without time zone too.
+    const boundNow = Prisma.sql`(${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
+    const dayAgo = Prisma.sql`${boundNow} - INTERVAL '24 hours'`;
     // An environment is unread when the latest of its read, its addition and the switch's moment is 24
     // hours ago (`GREATEST` ignores the nulls); being behind is read from the release koda stored.
     return this.prisma.client.$queryRaw<UndeployedRow[]>(Prisma.sql`
       SELECT waiting."environmentId", waiting."environmentName", waiting."repoId", waiting."owner",
              waiting."name", waiting."projectSlug", waiting."version", waiting."tag",
-             CASE WHEN waiting."quietSince" <= ${now}::timestamptz - INTERVAL '24 hours'
+             CASE WHEN waiting."quietSince" <= ${dayAgo}
                   THEN 'unread' ELSE 'behind' END AS "state",
-             CASE WHEN waiting."quietSince" <= ${now}::timestamptz - INTERVAL '24 hours'
+             CASE WHEN waiting."quietSince" <= ${dayAgo}
                   THEN waiting."quietSince" ELSE waiting."behindSince" END AS "since"
       FROM (
         SELECT env."id" AS "environmentId", env."name" AS "environmentName", repo."id" AS "repoId",
@@ -204,11 +229,11 @@ export class PrismaReleaseWatchRepository implements IReleaseWatchRepository {
           AND project."deletedAt" IS NULL
           ${inProject}
       ) waiting
-      WHERE waiting."quietSince" <= ${now}::timestamptz - INTERVAL '24 hours'
+      WHERE waiting."quietSince" <= ${dayAgo}
          OR (waiting."behindSince" IS NOT NULL
-             AND waiting."behindSince" <= ${now}::timestamptz - (waiting."days" * INTERVAL '1 day')
+             AND waiting."behindSince" <= ${boundNow} - (waiting."days" * INTERVAL '1 day')
              AND waiting."tag" IS NOT NULL)
-      ORDER BY CASE WHEN waiting."quietSince" <= ${now}::timestamptz - INTERVAL '24 hours'
+      ORDER BY CASE WHEN waiting."quietSince" <= ${dayAgo}
                     THEN waiting."quietSince" ELSE waiting."behindSince" END ASC,
                waiting."environmentId" ASC
       LIMIT ${limit}

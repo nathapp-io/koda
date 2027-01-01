@@ -31,6 +31,7 @@ describe('ReleaseWatchPoller', () => {
     repo = {
       listWatchedRepos: vi.fn(async () => []),
       lockWatchedRepo: vi.fn(async (id) => watched(id)),
+      readWatchedRepo: vi.fn(async (id) => watched(id)),
       storeRelease: vi.fn(async () => undefined),
       listEnvironments: vi.fn(async () => []),
       readEnvironment: vi.fn(async (id) => ({
@@ -127,6 +128,45 @@ describe('ReleaseWatchPoller', () => {
     expect(logged).not.toContain('env.test');
     expect(logged).not.toContain('s3cr3t');
     expect(repo.storeEnvironmentVersion).not.toHaveBeenCalled();
+  });
+
+  it('calls no address when the switch is turned off while GitHub is read', async () => {
+    vi.mocked(repo.listWatchedRepos).mockResolvedValue([watched('r1')]);
+    vi.mocked(repo.listEnvironments).mockResolvedValue([
+      { id: 'env-1', url: 'https://env.test/version', versionField: 'version' },
+    ]);
+    vi.mocked(releases.listTagNames).mockResolvedValue([]);
+    // The watch ended during the forge read: the locked row no longer matches the pass's observation.
+    vi.mocked(repo.lockWatchedRepo).mockResolvedValue(null);
+
+    await poller.poll();
+
+    expect(repo.storeRelease).not.toHaveBeenCalled();
+    expect(repo.listEnvironments).not.toHaveBeenCalled();
+    expect(versions.read).not.toHaveBeenCalled();
+    expect(repo.storeEnvironmentVersion).not.toHaveBeenCalled();
+  });
+
+  it('calls no further address when the switch is turned off between two environment reads', async () => {
+    vi.mocked(repo.listWatchedRepos).mockResolvedValue([watched('r1')]);
+    vi.mocked(repo.listEnvironments).mockResolvedValue([
+      { id: 'env-1', url: 'https://env.test/one', versionField: 'version' },
+      { id: 'env-2', url: 'https://env.test/two', versionField: 'version' },
+    ]);
+    vi.mocked(repo.readEnvironment).mockImplementation(async (id) => ({
+      id, url: id === 'env-1' ? 'https://env.test/one' : 'https://env.test/two',
+      versionField: 'version', behindSince: null,
+    }));
+    // The watch is still there for the first address, and gone by the time the second one is due.
+    vi.mocked(repo.readWatchedRepo)
+      .mockResolvedValueOnce(watched('r1'))
+      .mockResolvedValueOnce(null);
+
+    await poller.poll();
+
+    expect(versions.read).toHaveBeenCalledTimes(1);
+    expect(versions.read).toHaveBeenCalledWith('https://env.test/one', 'version');
+    expect(repo.storeEnvironmentVersion).toHaveBeenCalledTimes(1);
   });
 
   it('writes as the release system actor with the release-watch bookkeeping reason', async () => {
