@@ -130,13 +130,53 @@ describe('job_leftover (US-010)', () => {
   it('AC-15: with leftovers empty, returns the previously supported items with unchanged order, keys and fields', () => {
     const items = buildAttention(input({ kind: 'global' }), DASH_NOW, DASH_THRESHOLDS);
 
-    expect(items.map((i) => [i.key, i.kind, i.severity, i.subjectType, i.subjectId, i.subjectName, i.projectSlug, i.since])).toEqual([
-      ['runner_unhealthy:r2', 'runner_unhealthy', 'error', 'runner', 'r2', 'old-box', null, secAgo(500).toISOString()],
-      ['secret_store:bao', 'secret_store_unavailable', 'error', 'secret_store', 'bao', 'bao', null, DASH_NOW.toISOString()],
-      ['job_unplaceable:j9', 'job_unplaceable', 'warning', 'job', 'j9', 'secret-feature', 'ops', '2026-10-05T11:55:00.000Z'],
+    // Complete objects, so losing any optional field (conditions, verdict, reasons, store details) fails here too.
+    expect(items).toEqual([
+      {
+        key: 'runner_unhealthy:r2',
+        kind: 'runner_unhealthy',
+        severity: 'error',
+        subjectType: 'runner',
+        subjectId: 'r2',
+        subjectName: 'old-box',
+        projectSlug: null,
+        since: secAgo(500).toISOString(),
+        conditions: [
+          { type: 'offline', jobsHeld: 1 },
+          { type: 'credential', providerId: 'deepseek', why: 'unavailable' },
+          { type: 'stale_nax', version: '0.82.0', latest: '0.83.3' },
+        ],
+      },
+      {
+        key: 'secret_store:bao',
+        kind: 'secret_store_unavailable',
+        severity: 'error',
+        subjectType: 'secret_store',
+        subjectId: 'bao',
+        subjectName: 'bao',
+        projectSlug: null,
+        since: DASH_NOW.toISOString(),
+        storeId: 'bao',
+        state: 'locked',
+        levels: ['LOW'],
+      },
+      {
+        key: 'job_unplaceable:j9',
+        kind: 'job_unplaceable',
+        severity: 'warning',
+        subjectType: 'job',
+        subjectId: 'j9',
+        subjectName: 'secret-feature',
+        projectSlug: 'ops',
+        since: secAgo(300).toISOString(),
+        verdict: 'no_fit',
+        reasons: [
+          { runnerName: 'new-box', reason: 'labels' },
+          { runnerName: 'old-box', reason: 'offline' },
+        ],
+        reasonsTotal: 2,
+      },
     ]);
-    expect(items.some((i) => i.kind === 'job_leftover')).toBe(false);
-    expect(JSON.stringify(items)).not.toContain('leftover');
   });
 
   it('adds one leftover item in both scopes, keeping the other items', () => {
