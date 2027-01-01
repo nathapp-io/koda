@@ -1,8 +1,9 @@
 # Operator
 
 The operator is the part of koda that watches the fleet when nobody is looking. Once a minute it runs a fixed list of
-checks and stores what they find. For two problems it also [acts](#actions): it stops a silent run, and it restarts a
-runner that ignores a cancel. It uses rules only: no model, so it costs nothing to run.
+checks and stores what they find. For three problems it also [acts](#actions): it stops a silent run, it restarts a
+runner that ignores a cancel, and it reruns CI that ran out of time. It uses rules only: no model, so it costs nothing to
+run. A CI rerun does use CI minutes.
 
 It can also watch work that runs outside koda, such as a nightly backup: see [Heartbeats](heartbeats.md).
 
@@ -11,7 +12,8 @@ The page is **Operator** in the *Admin* group of the sidebar (`/admin/operator`)
 ## What this version does not do
 
 - **No message per finding.** A finding reaches you through the page and the daily digest, see [Telegram](telegram.md).
-- **Two actions only.** It does not rerun CI, and it never starts a job, also not one that it stopped.
+- **Three actions only.** It never starts a koda job, also not one that it stopped, and it does not rerun CI that really
+  failed.
 - **No acknowledging or closing by hand.** A finding closes when its condition is over.
 - **No thresholds on the page.** The checks and actions use the fleet settings of the API, see [the checks](#the-checks)
   and [the actions](#actions).
@@ -48,12 +50,14 @@ open it, and the operator stores the answer of the same rules once a minute, so 
 | CI secret copies | A secret could not be copied to CI. A temporary failure counts after 15 minutes. | none |
 | Heartbeats | A script outside koda did not call in time, or reported a failure. See [Heartbeats](heartbeats.md). | none, set per heartbeat |
 | Long jobs | An agent, plan, review or fix job has run for a long time. These jobs send no signs of life, so they are only reported, never stopped. | `FLEET_JOB_LONG_SEC` (3600) |
+| CI time limits | A GitHub Actions run of an open pull request hit the time limit of a job. Only for repositories where [CI rerun](#rerun-ci-after-a-timeout) is switched on. An error when it failed again after a rerun. | `FLEET_CI_POLL_SEC` (300), how often koda asks GitHub, from 60 to 3600 |
 
 Each check shows how many findings it has open, when it last ran and how that ended:
 
 - **Ran** — it saw everything.
-- **Not every item could be checked** — there was more than one run reads, or a secret store's health could not be read.
-  The check still opens findings, but closes none until a run sees everything again.
+- **Not every item could be checked** — there was more than one run reads, a secret store's health could not be read, or
+  the CI of a repository was not read for three times `FLEET_CI_POLL_SEC`. The check still opens findings, but closes
+  none until a run sees everything again.
 - **The last run failed** — nothing was opened or closed. The API log has the reason, and the next minute tries again.
 
 ### Switch a check off
@@ -65,16 +69,18 @@ Switching on opens a finding for every condition that still holds, at the next r
 condition was known before is in the closed ones.
 
 **The actions need their check.** With *Silent jobs* off, no job is stopped. With *Runner health* off, no runner is
-restarted.
+restarted. With *CI time limits* off, no CI is rerun.
 
 ## Actions
 
-Both actions are on from the start. The operator does each at most once for one problem.
+All three are on from the start, but CI is rerun only for repositories that you switch on. The operator does each at most
+once for one problem.
 
 | Action | When | Setting of the API (default) |
 |---|---|---|
 | Stop a silent job | A run gave no sign of life for 30 minutes. The operator cancels it. | `FLEET_JOB_STOP_SILENT_SEC` (1800). A value below `FLEET_JOB_SILENT_ERROR_SEC` counts as that one. |
 | Restart a runner | A runner is connected, but did not act on a cancel for 10 minutes. | `FLEET_RUNNER_CANCEL_SEC` (600) |
+| Rerun timed-out CI | A GitHub Actions run failed only because a job hit its time limit. Its failed jobs run once more. | none, [set per repository](#rerun-ci-after-a-timeout) |
 
 A healthy run can be silent for a while: one was silent for 17 minutes. Keep the limit for stopping well above that.
 
@@ -101,16 +107,48 @@ older version needs [one more step](../deployment/runner.md#let-koda-restart-the
 When the runner is not back after 5 minutes, the global admins are told, and the operator does not try again for the same
 cancel. Restart it [by hand](../deployment/runner.md#operate). A restart that worked sends no message.
 
+### Rerun CI after a timeout
+
+Off for every repository at first. To switch it on:
+
+1. Give koda's GitHub App the repository permission **Actions: Read and write**. The owner of the installation must accept
+   the change on GitHub.
+2. Switch on **Rerun CI after a timeout** for the repository, on the admin repositories page or on the project's
+   repositories page. It takes the global permission `fleet.repo.ci.rerun`, which is `critical`: a request by an agent
+   always waits for a person. koda refuses while the App lacks the permission.
+
+koda then reads the CI of every open pull request whose branch is in the repository itself, whoever opened it. Runs that
+ended before the switch was on do not count. Try it on a repository that does not matter first.
+
+A run is rerun only when all of this is true:
+
+- A job hit its time limit, and no other job really failed. A job that failed only because it waits for the timed-out one
+  does not count as a failure.
+- No person cancelled the run or ran it again.
+- The pull request is open and has no newer commit.
+
+GitHub runs the failed jobs again, and the jobs that depend on them. Jobs that passed keep their result. **Each run is
+rerun once**, never twice. A run that koda may not rerun is still a finding, and the finding says why.
+
+The global admins are told when CI failed again, and when GitHub did not take the rerun. A rerun that passed sends no
+message; the log and the digest show it. A job that keeps hitting its limit needs a higher `timeout-minutes` or less work:
+koda changes neither.
+
+Not covered: GitLab, other CI systems, pull requests from a fork, and runs of a push, a schedule or a tag.
+
 ### The action log
 
-**Action log** on the page lists what the operator did, the newest first, with a link to the job or the runners. A line
-says how the action ended: the job stopped, ended by itself or did not stop; the runner restarted or did not. The
-[digest](telegram.md#the-daily-digest) counts them. A finished action is kept for 30 days.
+**Action log** on the page lists what the operator did, the newest first, with a link to the job, the runners or the CI
+run. A line says how the action ended: the job stopped, ended by itself or did not stop; the runner restarted or did not;
+CI passed, failed again, was not rerun, or no longer needed it because the pull request changed or somebody else reran it.
+The [digest](telegram.md#the-daily-digest) counts them, except a rerun that was no longer needed. A finished action is
+kept for 30 days.
 
 ### Switch an action off
 
 The switches are under **Actions**. An action that is off starts nothing new; one that is under way is followed to its
-end. The checks go on reporting.
+end. The checks go on reporting. *Rerun timed-out CI* covers all repositories at once; the switch of a repository covers
+only that one, and with it off koda does not read the repository's CI at all.
 
 ## After a restart of the API
 
@@ -129,6 +167,7 @@ All keys are global. A role in a project does not give them. Heartbeats have [ke
 | `fleet.operator.read` | Seeing the page. |
 | `fleet.operator.check.update` | Switching a check on or off. Without it the switches of the checks are disabled. |
 | `fleet.operator.action.update` | Switching an action on or off. Without it the switches of the actions are disabled. |
+| `fleet.repo.ci.rerun` | Switching CI rerun on or off for a repository. |
 
 A policy can require an approval for a switch. It then stays as it was until the request is approved. The audit log
 records every switch, every run that opened or closed a finding, and the start and the end of every action.

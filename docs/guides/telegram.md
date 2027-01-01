@@ -114,7 +114,7 @@ What ran
 Operator
 - Open findings: 1, 1 error. Opened: 2, closed: 1
 - Runner health: build-1
-- Actions: 1 job stopped
+- Actions: 1 job stopped, 1 CI run passed after a rerun
 
 Reminders due
 - Renew the certificate
@@ -126,7 +126,8 @@ https://koda.example.com/
 - **What ran** covers the time since the last digest, for the projects you can see. The first digest covers 24 hours, and
   none covers more than 7 days. Chat threads are left out, and the jobs of a mission count in the line of that mission.
 - **Operator** is there only for users who can see the [Operator page](operator.md#permissions). *Actions* counts the jobs
-  it stopped, the runners it restarted, and the actions that failed, since the last digest.
+  it stopped, the runners it restarted, the CI runs that passed after a rerun, and the actions that failed, since the last
+  digest.
 - **Reminders due** lists your own [reminders](reminders.md) that you have not marked as done.
 
 A list shows five lines, then how many more there are. A section with nothing to say is left out. When all are empty, the
