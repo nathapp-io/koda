@@ -255,8 +255,10 @@ integration('fleet flow PR-phase rulings against the database (PG)', () => {
     });
     await app.get(FanOutPublisher).publish(record);
 
-    const ticket = await db.ticket.findFirstOrThrow({ where: { projectId, title: 'Fleet flow: ruled-ac5' } });
-    const comments = await db.comment.findMany({ where: { ticketId: ticket.id }, take: 5 });
+    // #849: the ruling opened a ticket for this RUN already, so the questions join it instead of a second one.
+    expect(await db.ticket.count({ where: { projectId, title: 'Fleet flow: ruled-ac5' } })).toBe(0);
+    const ticket = await db.ticket.findFirstOrThrow({ where: { projectId, title: `Finish draft PR #${PR} (ruled-ac5)` } });
+    const comments = await db.comment.findMany({ where: { ticketId: ticket.id, body: { startsWith: 'Flow needs answers' } }, take: 5 });
     expect(comments).toHaveLength(1);
     expect(comments[0].body.startsWith(`Flow needs answers (FIX job ${fixId}):`)).toBe(true);
 
