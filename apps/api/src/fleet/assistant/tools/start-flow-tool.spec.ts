@@ -127,6 +127,8 @@ interface HarnessOptions {
   unready?: readonly string[];
   /** #849: the open tickets the published spec names. */
   mentioned?: string[];
+  /** The open ticket an earlier, stopped flow left. */
+  stopTicket?: string;
 }
 
 /** The tool over its three collaborators, with every call spied. */
@@ -144,6 +146,7 @@ function harness(options: HarnessOptions = {}) {
   const publishedSpecContent = vi.fn(async () => 'the spec');
   const findLive = vi.fn(async (_threadId: string, repoId: string) =>
     (options.liveRepoIds ?? []).includes(repoId) ? { id: `flow-${repoId}`, repoId } : null);
+  const openStopTicketRef = vi.fn(async () => options.stopTicket ?? null);
   const start = vi.fn(async () => (options.started ?? { flows: [] }) as StartedFlowBundle);
   const findById = vi.fn(async (id: string) => ({
     id, permissionKey: 'fleet.flow.start', createdAt: REQUEST_CREATED_AT, status: 'approved',
@@ -151,7 +154,7 @@ function harness(options: HarnessOptions = {}) {
   const findUnready = vi.fn(async () => [...(options.unready ?? [])]);
   const tool = startFlowTool(
     { get, publishedSpecContent } as unknown as ThreadsService,
-    { findLive, start } as unknown as FleetFlowBundleService,
+    { findLive, openStopTicketRef, start } as unknown as FleetFlowBundleService,
     { findById } as unknown as ApprovalRequestQueries,
     { findIdentity: vi.fn(async (id: string) => (id === 'r1' ? { provider: 'github', owner: 'acme', name: 'app' } : id === 'r2' ? { provider: 'github', owner: 'acme', name: 'lib' } : null)) },
     { findUnready },
@@ -789,6 +792,16 @@ describe('koda_start_flow tickets (#849)', () => {
     expect(ticketService.openTicketsNamedIn).toHaveBeenCalledWith('p-web', 'the spec');
     expect(text).toContain('acme/app: the spec names KEY-3, which this flow will not move');
     expect(text).not.toMatch(/names KEY-1/);
+  });
+
+  it('names the ticket that an earlier flow left, because the flow takes it along', async () => {
+    const { tool, context } = harness({ thread: one(), stopTicket: 'KEY-7', mentioned: ['KEY-7'] });
+    const text = await previewOf(tool, context, { tickets: [] });
+    expect(text).toContain('  tickets KEY-7 "Title of KEY-7"');
+    expect(text).not.toContain('will not move');
+    expect((await proposalOf(tool, context, { tickets: ['KEY-7', 'KEY-1'] })).repos[0].tickets).toEqual(['KEY-7', 'KEY-1']);
+    const full = Array.from({ length: 20 }, (_, i) => `KEY-${i + 100}`);
+    expect((await proposalOf(tool, context, { tickets: full })).repos[0].tickets).toEqual(full);
   });
 
   it('refuses a closed ticket by name, and one list for two repositories', async () => {

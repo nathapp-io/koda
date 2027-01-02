@@ -100,6 +100,19 @@ describeDb('retry of a flow\'s failed step (PG)', () => {
   const fail = (id: string, cost: string) =>
     db.fleetJob.update({ where: { id }, data: { state: 'FAILED', stateReason: 'it failed', costSpentUsd: cost, finishedAt: new Date() } });
 
+  it.each([['REVIEW', 'IN_PROGRESS'], ['FIX', 'IN_PROGRESS'], ['PRD_REVIEW', 'VERIFIED']] as const)('a retried %s leaves a ticket whose work was stopped %s', async (step, status) => {
+    const { flow, job } = await seed(step);
+    await db.project.update({ where: { id: projectId }, data: { key: 'FLOW' } });
+    const ticket = await db.ticket.create({ data: { projectId, number: 900 + ++serial, type: 'TASK', title: 'stopped', status: 'VERIFIED' } });
+    if (step !== 'PRD_REVIEW') {
+      await db.fleetJob.create({ data: { projectId, repoId, feature: flow.features[0].feature, profiles: [], selectorLabels: [], requestedById: creatorId, flowId: flow.id,
+        flowFeatureId: flow.features[0].id, ref: flow.branch, command: 'RUN', flowStep: 'RUN', state: 'COMPLETED', maxCostUsd: '1', queuedAt: new Date(Date.now() - 350_000),
+        finishedAt: new Date(Date.now() - 320_000), tickets: { create: { ticketId: ticket.id } } } });
+    }
+    await press(flow.id, job.id);
+    expect((await db.ticket.findUniqueOrThrow({ where: { id: ticket.id } })).status).toBe(status);
+  });
+
   it.each(STEPS)('runs a failed %s again in its flow, and the tick waits for it', async (step) => {
     const { flow, job } = await seed(step);
 

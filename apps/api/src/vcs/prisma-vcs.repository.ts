@@ -1,3 +1,4 @@
+import { followedPr } from './followed-pr';
 import { Injectable, Inject, Optional } from '@nestjs/common';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { bookkeeping } from '../action-context/audit-coverage';
@@ -421,7 +422,7 @@ export class PrismaVcsRepository implements IVcsRepository {
       },
       where: {
         prNumber: { not: null },
-        prState: { notIn: ['merged', 'closed'] },
+        ...followedPr(new Date()),
         ticket: { projectId, deletedAt: null },
       },
     })) as TicketLinkData[];

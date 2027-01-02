@@ -5,8 +5,12 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { actorForeignKeys } from '../../auth/principal/actor-foreign-keys';
 import { CommentType, TicketLinkSource } from '../../common/enums';
+import { followedPr } from '../../vcs/followed-pr';
 import { linkedPrNumber } from '../common/pr-url';
 import { parseTicketRef } from '../../common/utils/ticket-ref.util';
+
+/** Open links, then drafts, then closed ones, so that the closed ones never take the place of an open one. */
+const FOLLOWED_ORDER = [{ prState: 'desc' }, { prUpdatedAt: 'asc' }] satisfies Prisma.TicketLinkOrderByWithRelationInput[];
 
 export interface TicketRow { id: string; number: number; title: string; status: string; deletedAt: Date | null }
 export interface LinkedTicket { ticketId: string; ref: string; title: string; status: string; notifiedEpoch: number | null }
@@ -252,7 +256,7 @@ export class PrismaFleetTicketsRepository {
     const repo = { select: { id: true, projectId: true, provider: true, owner: true, name: true, githubInstallationId: true, host: true } } as const;
     const rows = await this.db.ticketLink.findMany({
       where: {
-        source: TicketLinkSource.VCS, linkType: 'pr', prNumber: { not: null }, prState: { notIn: ['merged', 'closed'] },
+        source: TicketLinkSource.VCS, linkType: 'pr', prNumber: { not: null }, ...followedPr(new Date()),
         ticket: { deletedAt: null, project: { fleetRepos: { some: {} } } },
       },
       select: {
@@ -261,7 +265,7 @@ export class PrismaFleetTicketsRepository {
           id: true, status: true, projectId: true, number: true, externalVcsId: true, project: { select: { fleetRepos: repo } },
         } },
       },
-      orderBy: { prUpdatedAt: 'asc' },
+      orderBy: FOLLOWED_ORDER,
       take: limit,
     });
     return rows.flatMap(({ ticket: { project, ...ticket }, prNumber, ...rest }) => {
@@ -276,14 +280,14 @@ export class PrismaFleetTicketsRepository {
     const rows = await this.db.ticketLink.findMany({
       where: {
         source: TicketLinkSource.FLEET, jobId: { not: null }, prNumber: { not: null },
-        prState: { notIn: ['merged', 'closed'] }, ticket: { deletedAt: null },
+        ...followedPr(new Date()), ticket: { deletedAt: null },
       },
       select: {
         id: true, ticketId: true, url: true, prNumber: true, prState: true, externalRef: true, source: true,
         ticket: { select: { id: true, status: true, projectId: true, number: true, externalVcsId: true } },
         job: { select: { repo: { select: { id: true, projectId: true, provider: true, owner: true, name: true, githubInstallationId: true, host: true } } } },
       },
-      orderBy: { prUpdatedAt: 'asc' },
+      orderBy: FOLLOWED_ORDER,
       take: limit,
     });
     return rows.flatMap(({ job, prNumber, ...rest }) =>

@@ -17,6 +17,7 @@ import { resolveThreadWorktree, type FlowThreadRecord } from '../threads/domain/
 import type { ThreadWorktreeRecord } from '../threads/domain/thread-worktree.domain';
 import { ThreadsService } from '../threads/threads.service';
 import { FleetTicketsService } from '../tickets/fleet-tickets.service';
+import { MAX_DISPATCH_TICKETS } from '../tickets/ticket-refs';
 import type { ThreadSpecPublishedEvent } from '../threads/ingest/thread-spec-published.event';
 import { GIT_REF_RE } from '../jobs/dispatch-input';
 import {
@@ -384,7 +385,7 @@ export class FleetFlowsService {
         ? (position === 0 && target.threadTicketId ? [target.threadTicketId] : [])
         : (await this.fleetTickets.resolveForDispatch(target.projectId, tickets)).map(({ id }) => id);
       // A ticket that an earlier, stopped flow opened for this feature is done when this flow's PR merges.
-      const stopTicket = await this.flows.findOpenStopTicket(target.repoId, feature);
+      const stopTicket = named.length < MAX_DISPATCH_TICKETS ? await this.flows.findOpenStopTicket(target.repoId, feature) : null;
       ticketIds.push([...new Set([...named, ...(stopTicket ? [stopTicket.id] : [])])]);
     }
     const uiMockGap = target.mocks?.gap ?? null;

@@ -1,4 +1,4 @@
-import { HEARTBEATS_MAX, heartbeatStatus, type HeartbeatRecord } from './heartbeat.domain';
+import { HEARTBEATS_MAX, fellDueInPause, heartbeatStatus, type HeartbeatRecord } from './heartbeat.domain';
 
 const at = (iso: string): Date => new Date(iso);
 
@@ -92,5 +92,29 @@ describe('heartbeatStatus', () => {
 
   it('caps a read at HEARTBEATS_MAX', () => {
     expect(HEARTBEATS_MAX).toBe(100);
+  });
+});
+
+describe('fellDueInPause', () => {
+  /** Expected daily at 02:00 with an hour of grace: late after 03:00. */
+  const daily: HeartbeatRecord = { ...base, intervalSec: 86_400, graceSec: 3600, lastPingAt: at('2027-03-01T02:00:00.000Z'), lastPingOk: true };
+  const held = (now: string, ...pauses: Array<[string, string]>) =>
+    fellDueInPause(daily, at(`2027-03-02T${now}:00.000Z`), pauses.map(([from, to]) => ({ from: at(`2027-03-02T${from}:00.000Z`), to: at(`2027-03-02T${to}:00.000Z`) })));
+
+  it('a sleep over the end of the grace gives the rest of it again after the wake', () => {
+    expect(held('08:02', ['02:05', '08:00'])).toBe(true);
+    expect(held('08:55', ['02:05', '08:00'])).toBe(true);
+    expect(held('08:56', ['02:05', '08:00'])).toBe(false);
+  });
+
+  it('a sleep inside the grace puts its end off by as long', () => {
+    expect(held('03:20', ['02:10', '02:30'])).toBe(true);
+    expect(held('03:21', ['02:10', '02:30'])).toBe(false);
+  });
+
+  it('a second sleep counts when the first one kept the grace open, in any order', () => {
+    expect(held('06:10', ['03:10', '06:00'], ['02:10', '02:30'])).toBe(true);
+    expect(held('06:11', ['03:10', '06:00'], ['02:10', '02:30'])).toBe(false);
+    expect(held('06:05', ['03:10', '06:00'])).toBe(false);
   });
 });

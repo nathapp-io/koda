@@ -86,19 +86,21 @@ export function heartbeatStatus(h: HeartbeatRecord, now: Date): HeartbeatStatus 
 /**
  * Whether koda slept while the ping was to be heard, so that its absence says nothing yet. Asleep at the moment the
  * ping was expected, koda missed it for certain: a script that runs once a day gets its next day. Asleep only during
- * the grace that follows, koda gives that time again and no more, so a real miss is not hidden for an interval.
+ * the grace that follows, koda gives that time again after the wake and no more, so a real miss is not hidden for an
+ * interval.
  */
 export function fellDueInPause(h: HeartbeatRecord, now: Date, pauses: ReadonlyArray<{ from: Date; to: Date }>): boolean {
   const { state, dueAt } = heartbeatStatus(h, now);
   if (state !== 'late') return false;
   const expectedMs = dueAt.getTime() - h.graceSec * SECOND_MS;
   const nextDueMs = (h.intervalSec + h.graceSec) * SECOND_MS;
-  let sleptInGraceMs = 0;
-  for (const pause of pauses) {
+  /** When the grace is really over: every sleep while it still ran puts its end off. */
+  let graceEndMs = dueAt.getTime();
+  for (const pause of [...pauses].sort((a, b) => a.from.getTime() - b.from.getTime())) {
     const from = pause.from.getTime();
     const to = pause.to.getTime();
     if (from <= expectedMs && expectedMs <= to && now.getTime() <= to + nextDueMs) return true;
-    sleptInGraceMs += Math.max(0, Math.min(to, dueAt.getTime()) - Math.max(from, expectedMs));
+    if (from < graceEndMs) graceEndMs += Math.max(0, to - Math.max(from, expectedMs));
   }
-  return now.getTime() <= dueAt.getTime() + sleptInGraceMs;
+  return now.getTime() <= graceEndMs;
 }

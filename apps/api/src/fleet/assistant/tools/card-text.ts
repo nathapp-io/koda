@@ -1,4 +1,4 @@
-import { maskSecrets, namesSecret } from '../assistant-tool-safety';
+import { maskForCard, namesSecret } from '../assistant-tool-safety';
 
 /**
  * The untrusted parts of the text a person approves. A masked value may run to the end of its text, so every part is
@@ -6,9 +6,13 @@ import { maskSecrets, namesSecret } from '../assistant-tool-safety';
  * line of its own, so it cannot imitate one.
  */
 
-/** Characters that break a line, and the other ones that cannot be seen: `\p{Cf}` has the bidirectional and zero-width marks. */
+/**
+ * Characters that break a line, and the other ones that cannot be seen: `\p{Cf}` has the bidirectional and zero-width
+ * marks, and the default-ignorable ones are blank letters and variation selectors, which can carry hidden text. U+2800 is
+ * a blank Braille cell. One U+FE0E or U+FE0F after an emoji only picks how that looks.
+ */
 const LINE_BREAKS = /\r\n?|[\n\v\f\u0085\u2028\u2029]/g;
-const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
+const INVISIBLE = /(?!(?<=\p{Extended_Pictographic})[\uFE0E\uFE0F])(?:\p{Cc}|\p{Cf}|\p{Default_Ignorable_Code_Point}|\u2800)/gu;
 const LATER_LINE_INDENT = '    ';
 
 /**
@@ -17,11 +21,11 @@ const LATER_LINE_INDENT = '    ';
  */
 function maskPart(text: string): string {
   const hidden = (text.match(INVISIBLE) ?? []).filter((char) => char !== '\n').length;
-  if (hidden === 0) return maskSecrets(text);
+  if (hidden === 0) return maskForCard(text);
   const replaced = (show: (char: string) => string) => text.replace(INVISIBLE, (char) => (char === '\n' ? char : show(char)));
   const bare = replaced(() => '');
   const shown = replaced((char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`);
-  return maskSecrets(bare) === bare && maskSecrets(shown) === shown ? shown : `[masked: a secret and ${hidden} hidden character(s)]`;
+  return maskForCard(bare) === bare && maskForCard(shown) === shown ? shown : `[masked: a secret and ${hidden} hidden character(s)]`;
 }
 
 /** A value that belongs on one line: a title, a name, a branch. */

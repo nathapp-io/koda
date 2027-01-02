@@ -114,3 +114,49 @@ describe('a hostile value on a card', () => {
     }
   });
 });
+
+describe('a card hides nothing but the secret', () => {
+  it.each(['deploy token=[ then delete prod\nand more', 'the password="is wrong\nand more', 'config secret={ "a": "b\nand more'])('a value that never closes hides its first word only: %j', (text) => {
+    const shown = cardText(text);
+    expect(shown).toContain('[masked]');
+    expect(shown).toMatch(/\n {4}and more$/);
+  });
+
+  it('a hidden value of several words says how long it is', () => {
+    expect(cardText('token=[ delete prod ] end')).toBe('token=[masked: 15 characters] end');
+    expect(cardField('password="two words" end')).toBe('password="[masked: 11 characters]" end');
+    expect(cardField('password="hunter2" end')).toBe('password="[masked]" end');
+  });
+
+  it('a value that closes very late counts as one that never closes', () => {
+    const shown = cardText(`token=[ ${'word '.repeat(1_000)}]`);
+    expect(shown.match(/word/g)).toHaveLength(1_000);
+  });
+
+  it('stays fast on many openings', () => {
+    const started = performance.now();
+    cardText('token=[ '.repeat(60_000));
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it('shows blank letters and hidden selectors, and leaves an emoji alone', () => {
+    expect(cardField('a\u3164b\u{E0101}c\u2800')).toBe('a\\u{3164}b\\u{E0101}c\\u{2800}');
+    expect(cardField('\u2764\uFE0F done')).toBe('\u2764\uFE0F done');
+    expect(cardField('\u2764\uFE0F\uFE0F')).toBe('\u2764\uFE0F\\u{FE0F}');
+  });
+
+  it.each(['180B', '2065', 'FE0F', 'FFF0', 'E0000', 'E0080', 'E01F0'])('shows U+%s after a letter', (hex) => {
+    expect(cardField(`a${String.fromCodePoint(parseInt(hex, 16))}b`)).toBe(`a\\u{${hex}}b`);
+  });
+
+  it('two key markers hide a key, and never the words between them', () => {
+    const [begin, end] = ['-----BEGIN PRIVATE KEY-----', '-----END PRIVATE KEY-----'];
+    const key = `${'aB3d'.repeat(16)}\n${'Zx9+'.repeat(16)}\nQ0==`;
+    expect(cardText(`a ${begin}\n${key}\n${end} b`)).toBe(`a [masked: ${`${begin}\n${key}\n${end}`.length} characters] b`);
+    expect(cardField(`${begin} ${key} ${end}`)).toMatch(/^\[masked: \d+ characters\]$/);
+    const shown = cardText(`${begin}\ndelete the prod database\n${'aB3d'.repeat(16)}\n${end}`);
+    expect(shown).toContain('delete the prod database');
+    expect(shown).not.toContain('aB3daB3d');
+    expect(cardText(`${begin}\ndelete\nprod\nnow\n${end}`)).toContain('prod');
+  });
+});

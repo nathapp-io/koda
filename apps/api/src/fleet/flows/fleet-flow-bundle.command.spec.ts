@@ -14,7 +14,10 @@ const SHA_R2 = '2'.repeat(40);
 const ROLES = { reviewer: 'acp:claude', supervisor: 'native:fast' };
 
 function setup() {
-  const bundle = { start: vi.fn().mockResolvedValue({ flows: [] }) };
+  const bundle = {
+    start: vi.fn().mockResolvedValue({ flows: [] }),
+    openStopTicketRef: vi.fn(async (_repoId: string, _feature: string): Promise<string | null> => null),
+  };
   const repos = {
     findIdentity: vi.fn(async (id: string) => id === 'r1'
       ? { provider: 'github', owner: 'acme', name: 'bundle-one' }
@@ -84,6 +87,22 @@ describe('FleetFlowBundleCommand', () => {
     threads.get.mockResolvedValue({ ...thread, ticket: { id: 't', ref: 'KEY-5', title: 'Own', status: 'CREATED' } } as never);
     const details = await command.details(requestFor(command.parse(input)));
     expect(details?.repos).toMatchObject([{ tickets: ['KEY-1'] }, { tickets: ['KEY-5'] }]);
+  });
+
+  it('the card names the ticket an earlier flow left, which the flow takes along, unless the list is full', async () => {
+    const { command, bundle } = setup();
+    bundle.openStopTicketRef.mockImplementation(async (repoId) => (repoId === 'r1' ? 'KEY-7' : null));
+    const input = routeInput() as { body: { repos: Array<Record<string, unknown>> } };
+    const ticketsOf = async (tickets: string[]) => {
+      input.body.repos[0] = { ...input.body.repos[0], tickets };
+      const details = await command.details(requestFor(command.parse(input)));
+      const [first] = (details?.repos ?? []) as Array<{ tickets: string[] }>;
+      return first?.tickets;
+    };
+    expect(await ticketsOf(['KEY-1'])).toEqual(['KEY-1', 'KEY-7']);
+    expect(await ticketsOf(['KEY-7'])).toEqual(['KEY-7']);
+    expect(await ticketsOf(Array.from({ length: 20 }, (_, i) => `KEY-${i + 100}`))).toHaveLength(20);
+    expect(bundle.openStopTicketRef).toHaveBeenCalledWith('r1', 'bundle-alpha');
   });
 
   it('#849: refuses tickets that are not refs, naming the pin', () => {

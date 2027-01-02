@@ -13,6 +13,7 @@ import { FleetJobsService, type RequeuedJob } from '../jobs/fleet-jobs.service';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { mayDispatch } from '../schedules/schedule-access';
 import { ThreadsService } from '../threads/threads.service';
+import { FleetJobTicketEffects } from '../tickets/fleet-job-ticket.effects';
 import { FLEET_FLOW_STEP_REPOSITORY, type IFleetFlowStepRepository } from './domain/fleet-flow-step.domain';
 import { FLEET_FLOW_REPOSITORY, type FleetFlowRecord, type IFleetFlowRepository } from './domain/fleet-flow.domain';
 import type { FlowCreator } from './fleet-flows.service';
@@ -44,6 +45,7 @@ export class FlowRetryService {
     private readonly audit: AuditRecorder,
     private readonly activity: FleetActivityService,
     private readonly outbox: OutboxService,
+    private readonly ticketEffects: FleetJobTicketEffects,
   ) {}
 
   /** A stale page, or an approval that came late, never retries a failure its caller did not see. */
@@ -61,7 +63,18 @@ export class FlowRetryService {
       throw await this.jobs.requeueError(error, failure.jobId);
     }
     await this.jobs.finishRequeue(result.requeued);
+    await this.startTickets(flowId, result.requeued);
     return result.flow;
+  }
+
+  /**
+   * A requeued RUN starts its own tickets. After the RUN, the flow goes on with its PR, and only a ticket in progress
+   * moves when that merges, so work that was stopped after the failure starts again here too.
+   */
+  private async startTickets(flowId: string, { job, actor }: RequeuedJob): Promise<void> {
+    if (job.command === 'RUN' || !job.flowFeatureId) return;
+    const runId = await this.steps.latestRunJobId(flowId, job.flowFeatureId);
+    if (runId !== null) await this.ticketEffects.onRunRequeued(runId, actor);
   }
 
   /** The state change and the requeue commit together: between them the tick would cancel the job or stop the flow. */

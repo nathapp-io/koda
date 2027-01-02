@@ -2,6 +2,7 @@ import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { Prisma } from '../../generated/prisma/client';
 import type { FleetReposService } from '../repos/fleet-repos.service';
 import type { ThreadsService } from '../threads/threads.service';
+import { MAX_DISPATCH_TICKETS } from '../tickets/ticket-refs';
 import { threadTicketRefs } from './fleet-flows.service';
 import type { FlowBundlePin } from './fleet-flow-bundle.service';
 
@@ -24,6 +25,8 @@ export async function flowBundleDetails(
   threads: Pick<ThreadsService, 'get'>,
   repos: Pick<FleetReposService, 'findIdentity'>,
   input: FlowBundleDetailsInput,
+  /** For pins the caller worded: the ticket an earlier, stopped flow left, which the flow takes along. */
+  stopTicketRef: (repoId: string, feature: string) => Promise<string | null> = async () => null,
 ): Promise<Record<string, unknown> | null> {
   let thread: Awaited<ReturnType<ThreadsService['get']>>;
   try {
@@ -39,12 +42,14 @@ export async function flowBundleDetails(
     const identity = identities[index];
     const worktree = thread.worktrees.find((candidate) => candidate.repoId === pin.repoId);
     if (!identity || !worktree) return null;
+    const named = pin.tickets ?? threadTicketRefs(thread);
+    const left = named.length < MAX_DISPATCH_TICKETS ? await stopTicketRef(pin.repoId, worktree.feature) : null;
     entries.push({
       repo: `${identity.owner}/${identity.name}`,
       feature: worktree.feature,
       specSha: pin.specSha,
       costCapUsd: pin.costCapUsd,
-      tickets: pin.tickets ?? threadTicketRefs(thread),
+      tickets: left === null || named.includes(left) ? named : [...named, left],
     });
   }
 

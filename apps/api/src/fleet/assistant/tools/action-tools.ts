@@ -1,4 +1,4 @@
-import { cardField } from './card-text';
+import { cardField, cardText } from './card-text';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { isAgentPrincipal } from '../../../auth/principal/koda-principal.types';
@@ -7,7 +7,6 @@ import { CommentType } from '../../../common/enums';
 import { TicketsService } from '../../../tickets/tickets.service';
 import { ASSISTANT_ACTION_REQUEST_REPOSITORY, type AssistantActionRequestRepository } from '../requests/assistant-action-request.domain';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
-import { maskSecrets } from '../assistant-tool-safety';
 import { KODA_ADD_COMMENT, KODA_GET_ACTION } from '../koda-tool-descriptors';
 import { ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { TICKET_REF } from './ticket-tools';
@@ -58,7 +57,7 @@ export function addCommentTool(deps: { tickets: TicketsService; comments: Commen
      */
     async preview(ctx: ToolContext, input: AddCommentInput): Promise<string> {
       const ticket = await deps.tickets.findByRef(ctx.projectSlug, input.ref);
-      return `Add a comment to ${ticket.ref} "${cardField(ticket.title)}":\n\n${maskSecrets(input.body)}`;
+      return `Add a comment to ${ticket.ref} "${cardField(ticket.title)}":\n\n${cardText(input.body)}`;
     },
     /** 2a-D13: what an approve runs. The comment is authored by the thread's creator, in the project they act in. */
     async execute(ctx: ToolContext, input: AddCommentInput): Promise<string> {
