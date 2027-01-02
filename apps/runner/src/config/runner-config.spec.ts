@@ -28,6 +28,9 @@ describe('parseRunnerConfig', () => {
   test('AC-7: rejects capabilities.leftovers false', () => {
     expect(() => parse({ capabilities: { ...capabilities, leftovers: false } })).toThrow(ConfigError);
   });
+  test.each([false, null, 'true', 1])('#840: rejects capabilities.restart %p', (restart) => {
+    expect(() => parse({ capabilities: { ...capabilities, restart } })).toThrow('capabilities.restart must be true');
+  });
   test('D95: capabilities may be omitted or null; the runner then probes nax', () => {
     expect(parse({ capabilities: undefined }).capabilities).toBeNull();
     expect(parse({ capabilities: null }).capabilities).toBeNull();

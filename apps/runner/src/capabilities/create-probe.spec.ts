@@ -70,6 +70,18 @@ describe('createCapabilityProbe (D95)', () => {
     expect(capabilities.leftovers).toBe(true);
   });
 
+  test('#840: runner.json restart true survives parsing and the static capability probe', async () => {
+    const parsed = config({ ...STATIC, restart: true });
+    const { capabilities } = await createCapabilityProbe(parsed, now, new FakeNaxCli()).probe();
+    expect(capabilities.restart).toBe(true);
+  });
+
+  test('#840: a static capabilities block without restart does not infer it from the supervisor', async () => {
+    const probe = createCapabilityProbe(config(STATIC), now, new FakeNaxCli(), undefined, undefined, undefined, true);
+    const { capabilities } = await probe.probe();
+    expect('restart' in capabilities).toBe(false);
+  });
+
   test('AC-6: a static capabilities block without leftovers does not infer it from the host', async () => {
     const parsed = config(STATIC);
     const { capabilities } = await createCapabilityProbe(parsed, now, new FakeNaxCli()).probe();
