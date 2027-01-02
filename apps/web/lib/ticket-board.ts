@@ -5,7 +5,7 @@ export type BoardLane = 'todo' | 'progress' | 'check' | 'done'
 
 /** In `include=work` lists only; absent on an older API. */
 export interface TicketWork {
-  kind: 'questions' | 'running' | 'waiting' | 'failed'
+  kind: 'questions' | 'running' | 'waiting' | 'failed' | 'merge'
   step: string | null
   count: number | null
   at: string
@@ -29,6 +29,8 @@ const LANE_STATUSES: Record<BoardLane, readonly TicketStatus[]> = {
   done: ['CLOSED', 'REJECTED'],
 }
 
+const ASKS: ReadonlySet<TicketWork['kind']> = new Set(['questions', 'failed', 'merge'])
+
 export const DONE_DAYS = 7
 const DAY_MS = 86_400_000
 
@@ -47,11 +49,11 @@ export function isRecentlyDone(ticket: LaneTicket, now: Date): boolean {
   return ticket.updatedAt === undefined || now.getTime() - Date.parse(ticket.updatedAt) < DONE_DAYS * DAY_MS
 }
 
-/** A fix to check, a question to answer, or work that ended badly. */
+/** A fix to check, a question to answer, a pull request to merge, or work that ended badly. */
 export function needsYou(ticket: LaneTicket): boolean {
   if (ticket.status === 'VERIFY_FIX') return true
   if (ticket.status === 'CLOSED' || ticket.status === 'REJECTED') return false
-  return ticket.work?.kind === 'questions' || ticket.work?.kind === 'failed'
+  return ticket.work != null && ASKS.has(ticket.work.kind)
 }
 
 const STEPS: ReadonlySet<string> = new Set(['SPEC_REVIEW', 'PLAN', 'PRD_REVIEW', 'RUN', 'RULE', 'REVIEW', 'FIX'])
@@ -63,6 +65,7 @@ export function workLine(work: TicketWork | null | undefined): { key: string; co
   if (!work) return null
   switch (work.kind) {
     case 'questions': return { key: 'tickets.work.questions', count: work.count ?? 0, tone: 'ask' }
+    case 'merge': return { key: 'tickets.work.merge', tone: 'ask' }
     case 'failed': return { key: 'tickets.work.failed', tone: 'bad' }
     case 'running': return { key: work.step !== null && STEPS.has(work.step) ? `tickets.work.step.${work.step}` : 'tickets.work.running', tone: 'live' }
     case 'waiting': return { key: WAITS[work.step ?? ''] ?? 'tickets.work.waitingApproval', tone: 'calm' }

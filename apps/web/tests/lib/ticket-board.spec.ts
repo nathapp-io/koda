@@ -30,6 +30,7 @@ describe('what needs a person', () => {
     expect(needsYou({ status: 'VERIFY_FIX' })).toBe(true)
     expect(needsYou({ status: 'IN_PROGRESS', work: work({ kind: 'questions' }) })).toBe(true)
     expect(needsYou({ status: 'IN_PROGRESS', work: work({ kind: 'failed' }) })).toBe(true)
+    expect(needsYou({ status: 'IN_PROGRESS', work: work({ kind: 'merge' }) })).toBe(true)
     expect(needsYou({ status: 'IN_PROGRESS', work: work() })).toBe(false)
     expect(needsYou({ status: 'IN_PROGRESS', work: work({ kind: 'waiting' }) })).toBe(false)
     expect(needsYou({ status: 'CLOSED', work: work({ kind: 'failed' }) })).toBe(false)
@@ -42,7 +43,7 @@ describe('the work line', () => {
 
   test('every line has words in both languages', () => {
     const steps = ['SPEC_REVIEW', 'PLAN', 'PRD_REVIEW', 'RUN', 'RULE', 'REVIEW', 'FIX', 'UNKNOWN', null]
-    const lines = [...steps.map(step => work({ step })), work({ kind: 'questions', count: 2 }), work({ kind: 'failed' }), work({ kind: 'waiting' }), work({ kind: 'waiting', step: 'WAITING_MERGE' }), work({ kind: 'waiting', step: 'WAITING_TURN' })].map(workLine)
+    const lines = [...steps.map(step => work({ step })), work({ kind: 'questions', count: 2 }), work({ kind: 'failed' }), work({ kind: 'merge' }), work({ kind: 'waiting' }), work({ kind: 'waiting', step: 'WAITING_MERGE' }), work({ kind: 'waiting', step: 'WAITING_TURN' })].map(workLine)
     for (const line of lines) for (const locale of [en, zh]) expect(typeof messages(locale, line?.key ?? '')).toBe('string')
   })
 

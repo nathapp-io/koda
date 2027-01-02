@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CircleHelp, Clock, LoaderCircle, TriangleAlert } from 'lucide-vue-next'
+import { CircleHelp, Clock, GitMerge, LoaderCircle, TriangleAlert } from 'lucide-vue-next'
 import { cardPullRequest, priorityDotClass, TICKET_CHIP_CLASS, TICKET_DOT_CLASS } from '~/lib/ticket-chips'
+import { isHttpUrl } from '~/lib/safe-url'
 import { workHref, workLine, type TicketStatus, type TicketWork } from '~/lib/ticket-board'
 
 interface Assignee {
@@ -57,6 +58,9 @@ function prStateVariant(state: string): string {
 /** Once the fix waits for a check, the state of the work behind it is history. */
 const work = computed(() => props.ticket.status === 'VERIFY_FIX' ? null : props.ticket.work ?? null)
 const line = computed(() => workLine(work.value))
+const icon = computed(() => work.value?.kind === 'merge' ? GitMerge : TONE_ICON[line.value?.tone ?? 'calm'])
+/** A merge happens on the forge, so that card leads to the pull request. */
+const prUrl = computed(() => work.value?.kind === 'merge' && pullRequest.value && isHttpUrl(pullRequest.value.url) ? pullRequest.value.url : null)
 const href = computed(() => workHref(props.projectSlug, work.value))
 /** The icon carries the color; small colored text on a tint is too faint to read. */
 const TONE_CLASS = { ask: 'bg-status-review/10', bad: 'bg-status-rejected/10', live: 'bg-muted', calm: 'bg-muted' }
@@ -106,11 +110,12 @@ const panelTicket = computed(() => ({ ...props.ticket, status: props.ticket.stat
         </Badge>
       </div>
       <p v-if="line && work" :class="['flex items-start gap-2 rounded-md px-2 py-1.5 text-xs', TONE_CLASS[line.tone]]" data-testid="ticket-card-work" :data-kind="work.kind">
-        <component :is="TONE_ICON[line.tone]" :class="['mt-0.5 h-3.5 w-3.5 shrink-0', TONE_ICON_CLASS[line.tone]]" aria-hidden="true" />
+        <component :is="icon" :class="['mt-0.5 h-3.5 w-3.5 shrink-0', TONE_ICON_CLASS[line.tone]]" aria-hidden="true" />
         <span class="min-w-0">{{ t(line.key, { n: line.count ?? 0 }) }} · <FleetAge :iso="work.at" :now="now" mode="ago" /></span>
       </p>
-      <div v-if="href || cardActions.length > 0" class="flex flex-wrap items-center gap-2">
-        <NuxtLink v-if="href" :to="href" :aria-describedby="titleId" class="inline-flex h-11 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted sm:h-9" data-testid="ticket-card-work-link">
+      <div v-if="prUrl || href || cardActions.length > 0" class="flex flex-wrap items-center gap-2">
+        <a v-if="prUrl" :href="prUrl" target="_blank" rel="noopener noreferrer" :aria-describedby="titleId" class="inline-flex h-11 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted sm:h-9" data-testid="ticket-card-pr-link">{{ t('tickets.work.openPr') }}</a>
+        <NuxtLink v-else-if="href" :to="href" :aria-describedby="titleId" class="inline-flex h-11 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted sm:h-9" data-testid="ticket-card-work-link">
           {{ t(work?.kind === 'questions' ? 'tickets.work.answer' : 'tickets.work.open') }}
         </NuxtLink>
         <TicketActionPanel v-if="cardActions.length > 0" :only="cardActions" :described-by="titleId" :ticket="panelTicket" :project-slug="projectSlug" @transition="emit('changed')" />

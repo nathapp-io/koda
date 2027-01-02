@@ -4,7 +4,7 @@ import { TicketType, TicketStatus, Priority } from '../../common/enums';
 import { TicketLinkResponseDto } from '../../ticket-links/dto/ticket-link-response.dto';
 
 export class TicketWorkDto {
-  @ApiProperty({ enum: ['questions', 'running', 'waiting', 'failed'] }) kind!: 'questions' | 'running' | 'waiting' | 'failed';
+  @ApiProperty({ enum: ['questions', 'running', 'waiting', 'failed', 'merge'] }) kind!: 'questions' | 'running' | 'waiting' | 'failed' | 'merge';
   @ApiProperty({ type: String, nullable: true, description: 'The step or command; for `waiting`, the state of the flow' }) step!: string | null;
   @ApiProperty({ type: Number, nullable: true, description: 'Questions that wait for an answer' }) count!: number | null;
   @ApiProperty() at!: Date;

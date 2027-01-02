@@ -1123,6 +1123,8 @@
       "waitingApproval": "Waits for approval",
       "waitingMerge": "Waits for a merge",
       "waitingTurn": "Waits for its turn in the flow",
+      "merge": "Ready to merge",
+      "openPr": "Open the pull request",
       "answer": "Answer",
       "open": "Open the run",
       "step": {
