@@ -31,6 +31,11 @@ export interface MarkedProcessDeps {
 
 const MAX_PROGRAM = 60;
 const PS_ENV: Record<string, string> = { LC_ALL: 'C' };
+/**
+ * macOS: in the C locale ps writes every non-ASCII byte as an escape, and a marker under such a root is never found.
+ * `LC_ALL`, because one inherited `LC_*` that names a locale this Mac does not have puts ps back in the C locale.
+ */
+const DARWIN_PS_ENV: Record<string, string> = { LC_ALL: 'en_US.UTF-8' };
 /** One process of a listing, before its environment is read. */
 interface Candidate {
   readonly pid: number;
@@ -117,17 +122,17 @@ function environmentOf(before: string | undefined, withEnv: string | undefined, 
 }
 
 async function darwinCommands(run: typeof commandOutput): Promise<Map<number, string>> {
-  const plain = await run(['ps', '-A', '-ww', '-o', 'pid=,command='], PS_ENV);
+  const plain = await run(['ps', '-A', '-ww', '-o', 'pid=,command='], DARWIN_PS_ENV);
   if (plain.code !== 0) throw psFailed(plain.code);
   return tailsByPid(plain.text);
 }
 
 /** Keep `comm` in its own listing so the reported program never comes from arguments or the environment. */
 async function darwinListing(run: typeof commandOutput): Promise<Candidate[]> {
-  const table = await run(['ps', '-A', '-ww', '-o', 'pid=,ppid=,uid=,stat=,comm='], PS_ENV);
+  const table = await run(['ps', '-A', '-ww', '-o', 'pid=,ppid=,uid=,stat=,comm='], DARWIN_PS_ENV);
   if (table.code !== 0) throw psFailed(table.code);
   const before = await darwinCommands(run);
-  const withEnv = await run(['ps', '-A', '-E', '-ww', '-o', 'pid=,command='], PS_ENV);
+  const withEnv = await run(['ps', '-A', '-E', '-ww', '-o', 'pid=,command='], DARWIN_PS_ENV);
   if (withEnv.code !== 0) throw psFailed(withEnv.code);
   const after = await darwinCommands(run);
   const environments = tailsByPid(withEnv.text);

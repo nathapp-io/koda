@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsInt, IsString, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsInt, IsString, Max, MaxLength, Min, MinLength, Validate, ValidateIf } from 'class-validator';
+import { StorableTextConstraint } from '../../../common/validation/storable-text.validator';
 import {
   heartbeatStatus,
   type HeartbeatRecord,
@@ -80,6 +81,7 @@ export class CreateHeartbeatDto {
   @IsString({ message: 'common.validation.isString' })
   @MinLength(1, { message: 'common.validation.minLength|{"min":1}' })
   @MaxLength(HEARTBEAT_NAME_MAX, { message: 'common.validation.maxLength|{"max":80}' })
+  @Validate(StorableTextConstraint, { message: 'common.validation.storableText' })
   name!: string;
 
   @ApiProperty({ minimum: HEARTBEAT_INTERVAL.min, maximum: HEARTBEAT_INTERVAL.max })
@@ -109,6 +111,7 @@ export class UpdateHeartbeatDto {
   @IsString({ message: 'common.validation.isString' })
   @MinLength(1, { message: 'common.validation.minLength|{"min":1}' })
   @MaxLength(HEARTBEAT_NAME_MAX, { message: 'common.validation.maxLength|{"max":80}' })
+  @Validate(StorableTextConstraint, { message: 'common.validation.storableText' })
   name?: string;
 
   @ApiPropertyOptional({ minimum: HEARTBEAT_INTERVAL.min, maximum: HEARTBEAT_INTERVAL.max })

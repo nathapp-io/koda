@@ -5,6 +5,7 @@ import { bookkeeping } from '../../action-context/audit-coverage';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { SystemWriter } from '../../permissions/system-writer.decorator';
+import { PauseWatch } from '../common/pause-watch';
 import type { AttentionCheck } from '../dashboard/dashboard.service';
 import { FleetDashboardService } from '../dashboard/dashboard.service';
 import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types';
@@ -19,8 +20,6 @@ import { planFindings } from './finding-plan';
 import { OperatorActions } from './operator-actions';
 
 const CHECK_INTERVAL_MS = 60_000;
-/** Longer than this between two ticks of the timer, the process did not run: the host slept or was paused. */
-const PAUSE_GAP_MS = 3 * CHECK_INTERVAL_MS;
 /** A running job beats about once a minute, so a grace after a pause is never shorter than this. */
 const RESUME_GRACE_MIN_SEC = 90;
 /** The bookkeeping reason of the run's uncounted writes (US-002). */
@@ -58,11 +57,7 @@ function enabledChecks(rows: readonly OperatorCheckRecord[]): AttentionKind[] {
 @SystemWriter('system.operator.check')
 export class OperatorTicker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(OperatorTicker.name);
-  private readonly bootedAtMs = Date.now();
-  /** When the timer last ticked, also while an earlier poll still ran. */
-  private lastTickMs = this.bootedAtMs;
-  /** No check runs before this moment; moved on when the process was paused. */
-  private resumeGraceUntilMs = 0;
+  private readonly pauses: PauseWatch;
   private timer: NodeJS.Timeout | null = null;
   private polling = false;
 
@@ -73,7 +68,14 @@ export class OperatorTicker implements OnModuleInit, OnModuleDestroy {
     @Inject(FLEET_CFG) private readonly config: OperatorConfig,
     private readonly audit: AuditRecorder,
     private readonly actions: OperatorActions,
-  ) {}
+  ) {
+    this.pauses = new PauseWatch({
+      intervalMs: CHECK_INTERVAL_MS,
+      bootedAtMs: Date.now(),
+      bootGraceMs: config.runnerOfflineSec * 1000,
+      resumeGraceMs: Math.max(config.runnerOfflineSec, RESUME_GRACE_MIN_SEC) * 1000,
+    });
+  }
 
   onModuleInit(): void {
     if (!this.config.sweepEnabled) return;
@@ -94,7 +96,10 @@ export class OperatorTicker implements OnModuleInit, OnModuleDestroy {
    */
   async poll(): Promise<void> {
     // Before the guard: a pause during a running poll must be seen too.
-    this.notePause(Date.now());
+    const pause = this.pauses.tick();
+    if (pause !== null) {
+      this.logger.warn(`Operator checks wait: nothing ran here for ${Math.round((pause.to.getTime() - pause.from.getTime()) / 1000)}s`);
+    }
     if (this.polling) return;
     this.polling = true;
     try {
@@ -104,16 +109,6 @@ export class OperatorTicker implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Starts a new grace when the time since the last tick says that this process was not running. */
-  private notePause(nowMs: number): void {
-    const gapMs = nowMs - this.lastTickMs;
-    this.lastTickMs = nowMs;
-    if (gapMs <= PAUSE_GAP_MS) return;
-    const graceSec = Math.max(this.config.runnerOfflineSec, RESUME_GRACE_MIN_SEC);
-    this.resumeGraceUntilMs = nowMs + graceSec * 1000;
-    this.logger.warn(`Operator checks wait ${graceSec}s: nothing ran here for ${Math.round(gapMs / 1000)}s`);
-  }
-
   /** One run of the checks as the `operator` system component (the permission key names the actor). */
   run(now = new Date()): Promise<OperatorRunResult> {
     return runAsSystemWriter(this, () => this.runChecks(now));
@@ -121,9 +116,7 @@ export class OperatorTicker implements OnModuleInit, OnModuleDestroy {
 
   private async runChecks(now: Date): Promise<OperatorRunResult> {
     // Compared against the `now` the run was given, never against the clock: the tests drive this.
-    if (now.getTime() < this.bootedAtMs + this.config.runnerOfflineSec * 1000) return nothing();
-
-    if (now.getTime() < this.resumeGraceUntilMs) return nothing();
+    if (this.pauses.inGrace(now)) return nothing();
 
     const on = enabledChecks(await this.repo.listChecks());
     if (on.length === 0) return nothing();

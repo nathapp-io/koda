@@ -192,6 +192,11 @@ export interface ITelegramDeliveryRepository {
   queueNotifications(rows: ReadonlyArray<NewTelegramNotification>): Promise<void>;
   /** One DUE digest row for the user's period. */
   queueDigest(row: NewTelegramDigest): Promise<void>;
+  /**
+   * Deletes the user's digests that still wait to be sent, and answers the earliest start of their periods, or null
+   * when none waited: the digest queued next covers them.
+   */
+  dropWaitingDigests(userId: string): Promise<Date | null>;
   /** Deletes the user's `DIGEST` rows created before `before`; answers how many went. */
   deleteOldDigests(userId: string, before: Date): Promise<number>;
   claimDue(now: Date, limit: number, kinds: ReadonlyArray<TelegramDeliveryKind>): Promise<TelegramDeliveryRow[]>;

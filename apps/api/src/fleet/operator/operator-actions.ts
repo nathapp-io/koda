@@ -591,10 +591,10 @@ export class OperatorActions {
 
   /**
    * US-009: a pending rerun, settled in a transaction of its own from what the poller stored — never from a
-   * call to GitHub, so a repository that cannot be read leaves the action pending.
+   * call to GitHub, so a repository that cannot be read leaves the action pending, for a day.
    */
   private async settleRerun(action: OperatorActionRecord, now: Date): Promise<void> {
-    const outcome = await this.ciReruns.outcome(action.subjectId, action.startedAt);
+    const outcome = await this.ciReruns.outcome(action.subjectId, action.startedAt, now);
     if (outcome === null) return;
     await this.finishRerun(action, outcome, now);
   }

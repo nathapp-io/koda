@@ -35,6 +35,7 @@ function mount(command = 'PLAN') {
       '~/components/fleet/FleetTokenListInput.vue': { props: ['testId'], render(this: { testId: string }) { return Vue.h('x-token', { 'data-testid': this.testId }) } },
       '~/components/fleet/TicketPicker.vue': { props: ['testId'], render(this: { testId: string }) { return Vue.h('x-ticket', { 'data-testid': this.testId }) } },
       '~/components/fleet/DispatchSpecPicker.vue': Picker,
+      '~/composables/useThreadsEnabled': { useThreadsEnabled: () => ({ enabled: Vue.ref(null), ask: async () => undefined }) },
       '~/composables/useDispatchSpecs': { useDispatchSpecs: () => specApi },
       '~/composables/useProjectDispatchDefaults': { useProjectDispatchDefaults: () => ({ recommendedProfiles: Vue.ref([]), load: async () => undefined }) },
     },

@@ -67,4 +67,13 @@ describe('GitHubAppClient CI run tokens', () => {
     request.mockResolvedValue({ status: 403, body: { message: 'Resource not accessible by integration' } });
     await expect(client.mintCiRerunToken(7n, 'app')).rejects.toMatchObject({ reason: 'app_permissions_insufficient' });
   });
+
+  it('a rate limit on reading pull requests is told apart from another provider error', async () => {
+    request.mockResolvedValue({ status: 403, body: { message: 'API rate limit exceeded for installation ID 7.' } });
+    await expect(client.getPullRequest('t', 'acme', 'app', 12)).rejects.toBeInstanceOf(GithubRateLimitedException);
+    await expect(client.listOpenPullRequests('t', 'acme', 'app')).rejects.toBeInstanceOf(GithubRateLimitedException);
+
+    request.mockResolvedValue({ status: 500, body: { message: 'boom' } });
+    await expect(client.getPullRequest('t', 'acme', 'app', 12)).rejects.not.toBeInstanceOf(GithubRateLimitedException);
+  });
 });

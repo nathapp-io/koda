@@ -576,6 +576,7 @@ export class GitHubAppClient {
     const path = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/pulls/${number}`;
     const res = await this.http.request('GET', `${this.api}${path}`, this.headers(token));
     if (res.status === 404) return null;
+    if (isGithubRateLimited(res)) throw new GithubRateLimitedException();
     if (res.status !== 200) throw new RepoCheckException('provider_error');
     const b = obj(res.body);
     if (typeof b.state !== 'string' || typeof b.html_url !== 'string') throw new RepoCheckException('provider_error');
@@ -599,6 +600,7 @@ export class GitHubAppClient {
     const repo = `${owner}/${name}`;
     const path = `${this.repoPath(owner, name)}/pulls?state=open&per_page=100`;
     const response = await this.http.request('GET', `${this.api}${path}`, this.headers(token));
+    if (isGithubRateLimited(response)) throw new GithubRateLimitedException();
     if (response.status !== 200 || !Array.isArray(response.body)) throw new RepoCheckException('provider_error');
 
     const pullRequests = response.body.map((raw): OpenPullRequest => {

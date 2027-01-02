@@ -57,9 +57,19 @@ describe('EmailContentBuilder (S4b US-002)', () => {
     expect(preferences.emailAllowed).not.toHaveBeenCalled();
   });
 
-  it('a notification without a project asks for no access', async () => {
+  it('a fleet health notice to somebody who is no global admin any more yields skip NO_ACCESS', async () => {
     const { builder, setNotification, setUser, permissions } = setup();
     setNotification({ id: 'n1', readAt: null, category: 'FLEET_HEALTH', title: 'T', body: null, link: '/l', projectId: null });
+    setUser({ id: 'u1', disabled: false });
+    permissions.effectiveKeys.mockResolvedValue(new Set());
+
+    await expect(builder.build(row())).resolves.toEqual({ skip: 'NO_ACCESS' });
+    expect(permissions.effectiveKeys).toHaveBeenCalledWith({ type: 'USER', id: 'u1' }, 'global');
+  });
+
+  it('a notification without a project asks for no access', async () => {
+    const { builder, setNotification, setUser, permissions } = setup();
+    setNotification({ id: 'n1', readAt: null, category: 'ASSIGNED', title: 'T', body: null, link: '/l', projectId: null });
     setUser({ id: 'u1', disabled: false });
 
     await expect(builder.build(row())).resolves.toMatchObject({ userId: 'u1' });

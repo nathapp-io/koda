@@ -498,6 +498,22 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
     }));
   });
 
+  it('dropWaitingDigests deletes only the digests of the user that wait, and answers the earliest start', async () => {
+    const userId = await makeUser();
+    const other = await makeUser();
+    for (const [user, start] of [[userId, min(-20)], [userId, min(-30)], [other, min(-40)]] as const) {
+      await deliveries.queueDigest({ userId: user, periodStart: start, periodEnd: T0, dueAt: T0 });
+    }
+    const sent = await db.telegramDelivery.create({ data: { userId, kind: 'DIGEST', status: 'SENT', periodStart: min(-50), periodEnd: T0, dueAt: T0 } });
+
+    expect(await deliveries.dropWaitingDigests(userId)).toEqual(min(-30));
+    expect(await deliveries.dropWaitingDigests(userId)).toBeNull();
+
+    const left = await db.telegramDelivery.findMany({ where: { kind: 'DIGEST', userId: { in: [userId, other] } } });
+    expect(left.map((row) => row.id).includes(sent.id)).toBe(true);
+    expect(left.map((row) => row.userId).sort()).toEqual([userId, other].sort());
+  });
+
   it('AC-14: deleting a notification deletes its TelegramDelivery row', async () => {
     const userId = await makeUser();
     const notificationId = await makeNotification(userId);

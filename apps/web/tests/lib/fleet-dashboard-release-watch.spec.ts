@@ -22,6 +22,11 @@ describe('release-watch attention (US-012)', () => {
       .toBe('14 commits have waited for a release since v0.7.0. The oldest is from 9d ago.')
   })
 
+  test('one commit is worded in the singular', () => {
+    expect(words(item({ release: { commits: 1, tag: 'v0.7.0', url: 'https://github.com/acme/web/compare/v0.7.0...main' } })))
+      .toBe('1 commit has waited for a release since v0.7.0. It is from 9d ago.')
+  })
+
   test('AC-2: behind environment includes its version and latest tag', () => {
     expect(words(item({ kind: 'release_undeployed', subjectType: 'environment', subjectName: 'production of acme/web', environment: { state: 'behind', version: '0.6.0', tag: 'v0.7.0' } })))
       .toBe('Runs 0.6.0. The latest release is v0.7.0.')

@@ -24,7 +24,8 @@ const DIGEST_RETENTION_MS = 30 * DAY_MS;
  * A due link becomes one `DIGEST` row due now. The move of `digestNextAt` is guarded on the
  * `digestNextAt` that was read, inside the same transaction as the row, so two ticks reading the same
  * link add one digest between them. The next time is computed from `now`, so a time in which koda was
- * down leaves one digest, not one per missed day.
+ * down leaves one digest, not one per missed day. A digest that still waits, because Telegram could not be reached or
+ * refused the bot token, is replaced by the new one, which covers its period too.
  */
 @Injectable()
 export class TelegramDigestScheduler {
@@ -58,7 +59,6 @@ export class TelegramDigestScheduler {
     // `dueDigests` only answers links with a time at or before `now`, so this cannot be null.
     if (expectedNextAt === null) return;
     const nextNextAt = nextDigestAt(link.digestTime, link.timezone, now);
-    const periodStart = this.periodStart(link.digestLastAt, now);
 
     await this.txManager.run(async () => {
       const moved = await this.links.moveDigest({
@@ -68,9 +68,10 @@ export class TelegramDigestScheduler {
         now,
       });
       if (!moved) return;
+      const waitingSince = await this.deliveries.dropWaitingDigests(link.userId);
       await this.deliveries.queueDigest({
         userId: link.userId,
-        periodStart,
+        periodStart: this.periodStart(waitingSince ?? link.digestLastAt, now),
         periodEnd: now,
         dueAt: now,
       });

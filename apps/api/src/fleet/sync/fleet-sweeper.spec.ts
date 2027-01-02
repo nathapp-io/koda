@@ -39,11 +39,40 @@ describe('FleetSweeper background context (US-004)', () => {
     );
 
     sweeper.onModuleInit();
+    // The first ticks fall into the grace after the start: every runner looks silent until it syncs again.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(seen).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(30_000);
     sweeper.onModuleDestroy();
 
     expect(seen).toHaveLength(1);
     expect(seen[0]?.actor).toEqual({ type: 'SYSTEM', id: 'job' });
+  });
+});
+
+describe('FleetSweeper after the host slept', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('sweeps nothing until the runners had time to sync again', async () => {
+    vi.useFakeTimers();
+    const repo = { findSilentHeldIds: vi.fn(async () => []) };
+    const sweeper = new FleetSweeper(
+      repo as never, {} as never, {} as never, { run: (fn: () => unknown) => fn() } as never,
+      testFleetConfig({ sweepEnabled: true }), {} as never, {} as never, mockAuditRecorder,
+    );
+    sweeper.onModuleInit();
+    await vi.advanceTimersByTimeAsync(120_000);
+    const before = repo.findSilentHeldIds.mock.calls.length;
+    expect(before).toBeGreaterThan(0);
+
+    // Ten minutes pass on the clock without a tick, as they do for a process on a sleeping host.
+    vi.setSystemTime(Date.now() + 600_000);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(repo.findSilentHeldIds).toHaveBeenCalledTimes(before);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(repo.findSilentHeldIds.mock.calls.length).toBeGreaterThan(before);
+    sweeper.onModuleDestroy();
   });
 });
 

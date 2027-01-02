@@ -699,6 +699,17 @@ describe('admin operator page — Heartbeats (US-010)', () => {
     p.app.unmount()
   })
 
+  test('a period that is no whole number of hours or days is shown as it was set', async () => {
+    const p = mountPage({ heartbeats: () => listing([
+      heartbeatRow({ intervalSec: 5_400, graceSec: 600 }),
+      heartbeatRow({ id: 'h2', name: 'Mail relay', intervalSec: 129_600, graceSec: 86_400 }),
+    ]) })
+    await p.settle()
+    expect(p.byId('fleet-heartbeat-schedule').map((node) => p.app.textOf(node)))
+      .toEqual(['Expected every 90m, 10m grace', 'Expected every 36h, 1d grace'])
+    p.app.unmount()
+  })
+
   test('two rotations that answer before the first dialog is closed show both tokens, one after the other', async () => {
     const held = new Map<string, (value: unknown) => void>()
     const p = mountPage({

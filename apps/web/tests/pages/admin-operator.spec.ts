@@ -251,14 +251,13 @@ describe('admin operator page (US-006)', () => {
     p.app.unmount()
   })
 
-  test('an empty page after the first still offers Newer and goes back to the previous page', async () => {
+  test('the last page offers Newer, not Older, and goes back to the previous page', async () => {
     const p = mountPage(apiGet((query) => (query.current === '2'
-      ? pageOf([], { current: 2, hasPrev: true, hasNext: false })
-      : pageOf([runnerFinding], { current: 1, hasPrev: false, hasNext: true }))))
+      ? pageOf([projectFinding], { current: 2, total: 21, hasPrev: true, hasNext: false })
+      : pageOf([runnerFinding], { current: 1, total: 21, hasPrev: false, hasNext: true }))))
     await p.settle()
     ;(p.byId('fleet-operator-findings-older')[0].props.onClick as () => void)()
     await p.settle()
-    expect(p.app.textOf(p.byId('fleet-operator-findings-empty')[0])).toBe('No open findings.')
     expect(p.byId('fleet-operator-findings-older')[0].props.disabled).toBe(true)
     expect(p.byId('fleet-operator-findings-newer')[0].props.disabled).toBe(false)
 
@@ -266,6 +265,61 @@ describe('admin operator page (US-006)', () => {
     await p.settle()
     expect(p.findingsCalls().at(-1)).toMatchObject({ state: 'open', current: '1' })
     expect(p.byId('fleet-operator-finding')).toHaveLength(1)
+    p.app.unmount()
+  })
+
+  test('a page that emptied steps back to the last page that has rows instead of saying nothing is open', async () => {
+    let emptied = false
+    const p = mountPage(apiGet((query) => {
+      if (query.current === '2') {
+        return emptied
+          ? pageOf([], { current: 2, total: 20, hasPrev: true })
+          : pageOf([runnerFinding], { current: 2, total: 21, hasPrev: true })
+      }
+      return pageOf([projectFinding], { total: emptied ? 20 : 21, hasNext: !emptied })
+    }))
+    await p.settle()
+    ;(p.byId('fleet-operator-findings-older')[0].props.onClick as () => void)()
+    await p.settle()
+    emptied = true
+    await p.polling.poll()
+    await p.settle()
+
+    expect(p.findingsCalls().at(-1)).toMatchObject({ current: '1' })
+    expect(p.byId('fleet-operator-findings-empty')).toHaveLength(0)
+    expect(p.byId('fleet-operator-finding')).toHaveLength(1)
+    p.app.unmount()
+  })
+
+  test('a second click on Older before the answer does not skip a page', async () => {
+    const held: Array<() => void> = []
+    const p = mountPage(apiGet((query) => query.current === '1'
+      ? pageOf([projectFinding], { total: 60, hasNext: true })
+      : new Promise((resolve) => { held.push(() => resolve(pageOf([runnerFinding], { current: 2, total: 60, hasPrev: true, hasNext: true }))) })))
+    await p.settle()
+    const older = (): void => (p.byId('fleet-operator-findings-older')[0].props.onClick as () => void)()
+    older()
+    older()
+    await p.settle()
+    expect(p.findingsCalls().map((query) => query.current)).toEqual(['1', '2'])
+    held[0]()
+    await p.settle()
+    p.app.unmount()
+  })
+
+  test('a filter change that fails does not leave the other list under the new filter', async () => {
+    const p = mountPage(apiGet((query) => {
+      if (query.state === 'closed') throw new ApiError(50000, 'bad gateway')
+      return pageOf([runnerFinding])
+    }))
+    await p.settle()
+    expect(p.byId('fleet-operator-finding')).toHaveLength(1)
+    ;(p.byId('fleet-operator-findings-closed')[0].props.onClick as () => void)()
+    await p.settle()
+
+    expect(p.byId('fleet-operator-finding')).toHaveLength(0)
+    expect(p.byId('fleet-operator-load-failed')).toHaveLength(1)
+    expect(p.byId('fleet-operator-stale')).toHaveLength(0)
     p.app.unmount()
   })
 

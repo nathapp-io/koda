@@ -228,6 +228,8 @@ export interface CiRerunOutcomeRow {
 
 /** US-009: how long after its start a repository must have been looked at again for `not_rerun`. */
 const RERUN_SETTLE_MS = 5 * 60_000;
+/** How long a pending rerun waits for a repository koda cannot read any more before it is given up. */
+const RERUN_UNREAD_MS = 24 * 60 * 60_000;
 
 /**
  * US-009: what the stored run makes of a pending rerun, the spec's rows applied in their order; null leaves
@@ -249,6 +251,15 @@ export function rerunOutcomeOf(row: CiRerunOutcomeRow | null, startedAt: Date): 
   if (row.attempt === 1 && row.ciCheckedAt !== null
     && row.ciCheckedAt.getTime() - startedAt.getTime() >= RERUN_SETTLE_MS) return 'not_rerun';
   return null;
+}
+
+/**
+ * Whether the repository of a pending rerun was not read for a day, because the GitHub App was removed for example.
+ * Also true right after koda itself was down for a day, so the caller waits for the poller before it gives up.
+ */
+export function isRerunUnread(row: CiRerunOutcomeRow | null, startedAt: Date, now: Date): boolean {
+  const lastNews = Math.max(startedAt.getTime(), row?.ciCheckedAt?.getTime() ?? 0);
+  return now.getTime() - lastNews >= RERUN_UNREAD_MS;
 }
 
 /**

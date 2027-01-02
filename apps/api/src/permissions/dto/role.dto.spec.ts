@@ -31,6 +31,11 @@ describe('RoleDto', () => {
     expect(stored).toEqual(['no.such.key']);
   });
 
+  it('leaves out an entry this version does not know and shows what the role still grants', () => {
+    expect(RoleDto.from(role({ permissions: ['ticket.read', 'no.such.key'] })).expandedKeys).toEqual(['ticket.read']);
+    expect(RoleDto.from(role({ permissions: ['ticket.read', '!no.such.key'] })).expandedKeys).toEqual([]);
+  });
+
   it('answers the expanded keys of a valid entry list, ascending', () => {
     const dto = RoleDto.from(
       role({ permissions: ['ticket.read', 'comment.update.own', 'ticket.create'] }),

@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { KodaPrincipal } from '../auth/principal/koda-principal.types';
 import { findCatalogEntry } from './catalog';
-import { expandEntries } from './entry-matcher';
+import { expandEntries, expandStoredEntries } from './entry-matcher';
 import { PermissionCache } from './permission-cache';
 import { ROLE_BINDING_REPOSITORY, ROLE_REPOSITORY } from './permissions.tokens';
 import type {
@@ -171,7 +171,7 @@ export class PermissionService {
     const globalRoleIds = roles.filter((role) => {
       if (GLOBAL_ADMIN_ROLE_KEYS.includes(role.key)) return true;
       try {
-        return expandEntries(role.permissions, 'GLOBAL').has(key);
+        return expandStoredEntries(role.permissions, 'GLOBAL').keys.has(key);
       } catch {
         // A hand-edited invalid role grants nothing; computeKeys owns its warning on evaluation.
         return false;
@@ -238,10 +238,17 @@ export class PermissionService {
     return keys;
   }
 
-  /** A role row that no longer expands (hand-edited) grants nothing instead of failing every check. */
+  /**
+   * A role row that no longer expands (hand-edited) grants nothing instead of failing every check. A key this version
+   * does not know is only left out (`expandStoredEntries`).
+   */
   private addEntries(target: Set<string>, roleKey: string, scope: RoleDomain['scope'], entries: string[]): void {
     try {
-      for (const key of expandEntries(entries, scope)) target.add(key);
+      const { keys, unknown } = expandStoredEntries(entries, scope);
+      if (unknown.length > 0) {
+        this.logger.warn(`role ${roleKey} has permission entries this version does not know; they are left out`);
+      }
+      for (const key of keys) target.add(key);
     } catch (error) {
       this.logger.warn(`role ${roleKey} has an invalid permission entry and grants nothing: ${String(error)}`);
     }

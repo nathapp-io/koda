@@ -152,6 +152,7 @@ onBeforeUnmount(stop)
           @newer="setPage(page - 1)"
           @older="setPage(page + 1)"
         />
+        <LoadingState v-else-if="!loadFailed" />
       </section>
 
       <!-- US-013: only an overview that carries `actions` has this section; an API without it never is asked for the log. -->

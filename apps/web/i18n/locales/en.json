@@ -4658,7 +4658,7 @@
           "body": "Running for {age} on {runner}"
         },
         "heartbeat": {
-          "late": "Late since {age}",
+          "late": "Late for {age}",
           "failed": "Reported a failure {age} ago"
         },
         "releaseUndeployed": {
@@ -4666,6 +4666,7 @@
           "unread": "koda could not read a version from its address."
         },
         "workUnreleased": "{commits} commits have waited for a release since {tag}. The oldest is from {age} ago.",
+        "workUnreleasedOne": "1 commit has waited for a release since {tag}. It is from {age} ago.",
         "jobLeftover": "{n} leftover process(es) ({programs}) on {runner}.",
         "ciRun": {
           "timed_out": "Hit the time limit: {jobs}",
@@ -5247,7 +5248,7 @@
       },
       "FLEET_HEALTH": {
         "label": "Fleet health",
-        "description": "Budget alerts, offline runners and expiring credentials (admins)."
+        "description": "Budget alerts, offline runners, expiring credentials, missed heartbeats and what the operator could not do (admins)."
       },
       "REMINDERS": {
         "label": "Reminders",

@@ -12,7 +12,7 @@ import type { KodaPrincipal } from '../auth/principal/koda-principal.types';
 import { ConflictAppException } from '../common/exceptions/conflict-app.exception';
 import { isForeignKeyViolation, isRecordNotFound, isUniqueViolation } from '../common/utils/prisma-errors';
 import { findCatalogEntry } from './catalog';
-import { expandEntries, ScopeMismatchEntryError, UnknownPermissionEntryError } from './entry-matcher';
+import { expandEntries, expandStoredEntries, ScopeMismatchEntryError, UnknownPermissionEntryError } from './entry-matcher';
 import { ROLE_KEY_FOR_LEGACY_ROLE } from './legacy-project-roles';
 import { AfterCommitService } from './after-commit.service';
 import { MembershipService } from './membership.service';
@@ -429,13 +429,14 @@ export class RoleAdminService {
   }
 
   /**
-   * `expandEntries` for an already-stored role, or null when its entries no longer expand. A role
-   * whose entries are invalid grants nothing (`PermissionService` logs and skips it), so there is
-   * nothing for the caller to escalate to and there is no principal-type rule to break.
+   * The keys an already-stored role grants, or null when its entries no longer expand. Such a role
+   * grants nothing (`PermissionService` logs and skips it), so there is nothing for the caller to
+   * escalate to and there is no principal-type rule to break. A role that only holds a key this version
+   * does not know still grants its other keys, and those count here as they do in every check.
    */
   private expandStored(role: RoleDomain): ReadonlySet<string> | null {
     try {
-      return expandEntries(role.permissions, role.scope);
+      return expandStoredEntries(role.permissions, role.scope).keys;
     } catch {
       return null;
     }

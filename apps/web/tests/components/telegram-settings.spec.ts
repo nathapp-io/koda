@@ -256,6 +256,30 @@ describe('TelegramSettings section (US-011)', () => {
     m.app.unmount()
   })
 
+  test('an old read that answers after Cancel and Connect again does not end the new wait', async () => {
+    let hold = false
+    const held: Array<(value: unknown) => void> = []
+    const m = mountTelegram({
+      get: () => hold ? new Promise((resolve) => { held.push(resolve) }) : linkSettings(null, { pendingUntil: future() }),
+      post: () => ({ ...start }),
+    })
+    await m.settle()
+    await m.click('telegram-connect')
+    hold = true
+    const tick = m.polling.tick()
+    await m.click('telegram-cancel')
+    await m.click('telegram-connect')
+    expect(held).toHaveLength(1)
+
+    // The first code was replaced, so at the moment of this old read none waited.
+    held[0]?.(linkSettings(null))
+    await tick
+    await m.settle()
+    expect(m.one('telegram-open')).toBeDefined()
+    expect(m.one('telegram-expired')).toBeUndefined()
+    m.app.unmount()
+  })
+
   test('AC-7: Cancel hides the link and the command and stops the reads', async () => {
     const m = mountTelegram({ get: () => linkSettings(null), post: () => start })
     await m.settle()

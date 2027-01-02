@@ -5,7 +5,8 @@ import { OutboxService } from '@nathapp/nestjs-outbox';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { isRunnerOnline } from '../../fleet/common/runner-online';
 import { readCapabilities } from '../../fleet/dashboard/dashboard-view';
-import { heartbeatStatus } from '../../fleet/heartbeats/domain/heartbeat.domain';
+import { PauseWatch } from '../../fleet/common/pause-watch';
+import { fellDueInPause, heartbeatStatus } from '../../fleet/heartbeats/domain/heartbeat.domain';
 import { HeartbeatReader } from '../../fleet/heartbeats/heartbeat.reader';
 import { runAsSystemWriter } from '../../action-context/action-context';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
@@ -15,13 +16,15 @@ import { planHealthChanges } from './fleet-health-plan';
 import { FLEET_HEALTH_ALERT, FleetHealthAlertPayload } from './fleet-notification-events';
 
 const DETECT_INTERVAL_MS = 60_000;
+/** The grace after the host slept is never shorter than this, whatever `runnerOfflineSec` says. */
+const RESUME_GRACE_MIN_SEC = 90;
 type HealthConfig = Pick<IFleetConfig, 'sweepEnabled' | 'runnerOfflineSec' | 'credentialExpiryWarnDays'>;
 
 /**
  * Fleet S4a §2.4 (D507, D515): opens and closes runner-offline and credential-expiring episodes every 60 s,
  * in process (single API instance), like FleetSweeper. Each opened episode and its fleet_health_alert event
  * commit in one transaction. For the first runnerOfflineSec after boot, offline checks are skipped: every
- * runner's lastSeenAt is stale after an API restart until it syncs again.
+ * runner's lastSeenAt is stale after an API restart until it syncs again. The same holds after the host slept.
  *
  * US-005: the same episodes cover the heartbeats, read through `HeartbeatReader`. A heartbeat read that fails
  * rejects the whole run, so nothing is opened or closed and the next tick tries again.
@@ -30,7 +33,7 @@ type HealthConfig = Pick<IFleetConfig, 'sweepEnabled' | 'runnerOfflineSec' | 'cr
 @SystemWriter('system.health.detect')
 export class FleetHealthDetector implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(FleetHealthDetector.name);
-  private readonly bootedAtMs = Date.now();
+  private readonly pauses: PauseWatch;
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -41,11 +44,19 @@ export class FleetHealthDetector implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditRecorder,
     private readonly notifications: NotificationsRepository,
     private readonly heartbeats: HeartbeatReader,
-  ) {}
+  ) {
+    this.pauses = new PauseWatch({
+      intervalMs: DETECT_INTERVAL_MS,
+      bootedAtMs: Date.now(),
+      bootGraceMs: cfg.runnerOfflineSec * 1000,
+      resumeGraceMs: Math.max(cfg.runnerOfflineSec, RESUME_GRACE_MIN_SEC) * 1000,
+    });
+  }
 
   onModuleInit(): void {
     if (!this.cfg.sweepEnabled) return;
     this.timer = setInterval(() => {
+      this.pauses.tick();
       this.detect().catch((error: unknown) => this.logger.error(`Fleet health detect failed: ${error instanceof Error ? error.message : String(error)}`));
     }, DETECT_INTERVAL_MS);
     this.timer.unref();
@@ -70,11 +81,11 @@ export class FleetHealthDetector implements OnModuleInit, OnModuleDestroy {
         online: isRunnerOnline(r.lastSeenAt, now, this.cfg.runnerOfflineSec),
         capabilities: readCapabilities(r.capabilities),
       })),
-      heartbeats: heartbeats.map((h) => ({ id: h.id, name: h.name, state: heartbeatStatus(h, now).state })),
+      heartbeats: heartbeats.map((h) => ({ id: h.id, name: h.name, state: heartbeatStatus(h, now).state, heldByPause: fellDueInPause(h, now, this.pauses.recentPauses) })),
       openAlerts,
       now,
       warnDays: this.cfg.credentialExpiryWarnDays,
-      inBootGrace: now.getTime() < this.bootedAtMs + this.cfg.runnerOfflineSec * 1000,
+      inBootGrace: this.pauses.inGrace(now),
     });
     let opened = 0;
     for (const req of plan.open) {

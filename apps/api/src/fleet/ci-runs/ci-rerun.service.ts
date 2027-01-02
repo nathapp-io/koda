@@ -5,6 +5,7 @@ import { RepoCheckException } from '../git-broker/repo-check.exception';
 import {
   CI_RUN_REPOSITORY,
   canClaimCiRerun,
+  isRerunUnread,
   rerunOutcomeOf,
   runBelongsToPullRequest,
   type CiRerunOutcome,
@@ -12,6 +13,9 @@ import {
   type ICiRunRepository,
 } from './ci-run.domain';
 import { GithubCiRunsClient } from './github-ci-runs.client';
+
+/** How long a repository must stay unread while koda runs: longer than the poller takes to read every repository. */
+const UNREAD_CONFIRM_MS = 60 * 60_000;
 
 /** Everything a rerun needs once GitHub confirmed it: the action's subject, the evidence, and the token. */
 export interface PreparedCiRerun {
@@ -45,6 +49,9 @@ export type CiRerunSendResult = 'sent' | 'refused' | 'rate_limited';
  */
 @Injectable()
 export class CiRerunService {
+  /** When koda first saw that the repository of a pending rerun was not read for a day. */
+  private readonly unreadSince = new Map<string, number>();
+
   constructor(
     @Inject(CI_RUN_REPOSITORY) private readonly repo: ICiRunRepository,
     private readonly github: GitHubAppClient,
@@ -125,9 +132,21 @@ export class CiRerunService {
   /**
    * US-009: how the rerun of this row ended, answered from what the poller stored — never from a call to
    * GitHub, so a repository koda cannot read decides nothing. Null leaves the action pending for a later run.
+   * A repository that was not read for a day, and is still not read an hour later, ends the wait as `superseded`.
+   * The hour lets the poller read first when koda itself was down for that day.
    */
-  async outcome(id: string, startedAt: Date): Promise<CiRerunOutcome | null> {
-    return rerunOutcomeOf(await this.repo.findOutcomeRow(id), startedAt);
+  async outcome(id: string, startedAt: Date, now: Date): Promise<CiRerunOutcome | null> {
+    const row = await this.repo.findOutcomeRow(id);
+    const decided = rerunOutcomeOf(row, startedAt);
+    if (decided !== null || !isRerunUnread(row, startedAt, now)) {
+      this.unreadSince.delete(id);
+      return decided;
+    }
+    const since = this.unreadSince.get(id) ?? now.getTime();
+    this.unreadSince.set(id, since);
+    if (now.getTime() - since < UNREAD_CONFIRM_MS) return null;
+    this.unreadSince.delete(id);
+    return 'superseded';
   }
 
   /**

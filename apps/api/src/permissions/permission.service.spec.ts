@@ -352,7 +352,7 @@ describe('PermissionService', () => {
       (source === 'roles' ? roles.findRolesByScope : bindings.findCandidatePrincipalIds).mockRejectedValueOnce(error);
       await expect(subject.principalIdsWithKey('USER', 'p1', 'project.read')).rejects.toBe(error);
     });
-    it('AC-17: effectiveKeys keeps the invalid GLOBAL entry warning and grants nothing', async () => {
+    it('AC-17: effectiveKeys warns about an unknown GLOBAL entry and grants nothing for it', async () => {
       const bindings = { findEffectiveBindings: vi.fn().mockResolvedValue([
         { binding: { projectId: null }, roleKey: 'bad', roleScope: 'GLOBAL', rolePermissions: ['not.a.key'] },
       ]) };
@@ -361,7 +361,31 @@ describe('PermissionService', () => {
       warn.mockClear();
       expect(await subject.effectiveKeys({ type: 'USER', id: 'u1' }, { projectId: 'p1' })).toEqual(new Set());
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('role bad has an invalid permission entry'));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('role bad has permission entries this version does not know'));
+    });
+  });
+
+  describe('a role with entries of another version', () => {
+    const keysOf = async (rolePermissions: string[]): Promise<ReadonlySet<string>> => {
+      store.roles.push({ id: 'custom', key: 'custom', name: 'custom', description: '', scope: 'GLOBAL',
+        system: false, locked: false, permissions: rolePermissions });
+      store.bind({ type: 'USER', id: 'u1' }, 'custom', null);
+      return service.effectiveKeys({ type: 'USER', id: 'u1' }, 'global');
+    };
+
+    it('leaves out a key it does not know and keeps the rest of the role', async () => {
+      const keys = await keysOf(['agent.read', 'fleet.newer.read', 'newer.*']);
+      expect(keys.has('agent.read')).toBe(true);
+      expect(keys.has('fleet.newer.read')).toBe(false);
+    });
+
+    it('names the holders of such a role for a key that it still grants', async () => {
+      await keysOf(['project.read', 'fleet.newer.read']);
+      await expect(service.principalIdsWithKey('USER', 'p1', 'project.read')).resolves.toContain('u1');
+    });
+
+    it('still grants nothing for an exclusion it does not know', async () => {
+      expect((await keysOf(['agent.read', '!fleet.newer.read'])).size).toBe(0);
     });
   });
 

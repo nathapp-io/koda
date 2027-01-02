@@ -199,6 +199,12 @@ function waitingDays(since: string | null, end: Date): number {
 /** `1 day`, `9 days`. */
 const days = (count: number): string => (count === 1 ? '1 day' : `${count} days`);
 
+/**
+ * The subject of a finding can come from outside koda, as the name of a CI workflow does: one line of at most this
+ * many characters, so it cannot push the rest of the digest out of the message.
+ */
+const SUBJECT_MAX = 120;
+
 /** `1 commit`, `14 commits`. */
 const commits = (count: number): string => (count === 1 ? '1 commit' : `${count} commits`);
 
@@ -332,7 +338,7 @@ export class TelegramDigestBuilder {
 
   /** One mission that needs the user: its state, and why, or how many items wait for an answer. */
   private needLine(mission: HomeMissionView): string {
-    const why = mission.reason ?? `${mission.openItems} open items`;
+    const why = mission.reason ?? (mission.openItems === 1 ? '1 open item' : `${mission.openItems} open items`);
     return `${missionLabel(mission.name, mission.projectSlug)}: ${mission.state.toLowerCase()}, ${why}`;
   }
 
@@ -376,19 +382,20 @@ export class TelegramDigestBuilder {
 
   /** US-009: one finding of the two checks: an unreleased repository, or an environment's version. */
   private waitingLine(finding: TelegramDigestWaitingFinding, end: Date): string | null {
+    const subject = truncate(finding.subjectName, SUBJECT_MAX);
     if (finding.checkId === 'work_unreleased') {
       const release = finding.release;
       if (release === undefined) return null;
       const waited = days(waitingDays(finding.since, end));
-      return `- Unreleased: ${finding.subjectName}, ${commits(release.commits)} since ${release.tag}, waiting ${waited}`;
+      return `- Unreleased: ${subject}, ${commits(release.commits)} since ${release.tag}, waiting ${waited}`;
     }
     const environment = finding.environment;
     if (environment === undefined) return null;
     if (environment.state === 'unread') {
-      return `- No version: ${finding.subjectName} could not be read`;
+      return `- No version: ${subject} could not be read`;
     }
     if (environment.version === null || environment.tag === null) return null;
-    return `- Not deployed: ${finding.subjectName} runs ${environment.version}, latest is ${environment.tag}`;
+    return `- Not deployed: ${subject} runs ${environment.version}, latest is ${environment.tag}`;
   }
 
   /**
@@ -413,7 +420,7 @@ export class TelegramDigestBuilder {
       lines.push(`- Open findings: ${counts.open}${errors}. Opened: ${counts.opened}, closed: ${counts.closed}`);
     }
     for (const finding of openFindings) {
-      lines.push(`- ${CHECK_NAMES[finding.checkId]}: ${finding.subjectName}`);
+      lines.push(`- ${CHECK_NAMES[finding.checkId]}: ${truncate(finding.subjectName, SUBJECT_MAX)}`);
     }
     const more = counts.open - openFindings.length;
     if (more > 0) lines.push(`- and ${more} more`);

@@ -70,6 +70,7 @@ function mountDispatch(query: Record<string, unknown> = {}, permissionKeys: stri
         render(this: { testId: string }) { return Vue.h('x-ticket-picker', { 'data-testid': this.testId }) },
       },
       '~/components/fleet/DispatchSpecPicker.vue': { props: ['testId'], render(this: { testId: string }) { return Vue.h('x-spec-picker', { 'data-testid': this.testId }) } },
+      '~/composables/useThreadsEnabled': { useThreadsEnabled: () => ({ enabled: Vue.ref(null), ask: async () => undefined }) },
       '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: Vue.ref([]), status: Vue.ref('idle'), truncated: Vue.ref(false), load: async () => undefined, reset: () => undefined }) },
       '~/composables/useProjectDispatchDefaults': { useProjectDispatchDefaults: () => ({ recommendedProfiles: Vue.ref([]), load: async () => undefined }) },
     },

@@ -300,6 +300,18 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
     expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'NO_ACCESS' }, T0);
   });
 
+  it('a fleet health notice to somebody who is no global admin any more is skipped', async () => {
+    const { dispatcher, deliveries, client, permissions } = setupWith([row()]);
+    deliveries.content.mockResolvedValue({ userDisabled: false, notification: note({ projectId: null, category: 'FLEET_HEALTH' }) });
+    permissions.effectiveKeys.mockResolvedValue(new Set());
+
+    await dispatcher.tick(T0);
+
+    expect(permissions.effectiveKeys).toHaveBeenCalledWith({ type: 'USER', id: 'u1' }, 'global');
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'NO_ACCESS' }, T0);
+  });
+
   it('a notification without a project is sent without asking for access', async () => {
     const { dispatcher, deliveries, client, permissions } = setupWith([row()]);
     deliveries.content.mockResolvedValue({ userDisabled: false, notification: note({ projectId: null }) });

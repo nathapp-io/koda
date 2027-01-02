@@ -135,6 +135,35 @@ describe('CiRerunService', () => {
     vi.restoreAllMocks();
   });
 
+  it('a repository that was not read for a day ends the wait as superseded', async () => {
+    repo.findOutcomeRow.mockResolvedValue(outcomeRow({ ciCheckedAt: secondsAfterStart(60) }));
+    const day = 24 * 60 * 60;
+
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(60 + day))).resolves.toBeNull();
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(60 + day + 3599))).resolves.toBeNull();
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(60 + day + 3600))).resolves.toBe('superseded');
+  });
+
+  it('a rerun that passed while koda was down for more than a day is not given up before the poller read it', async () => {
+    const day = 24 * 60 * 60;
+    repo.findOutcomeRow.mockResolvedValueOnce(outcomeRow({ ciCheckedAt: secondsAfterStart(60) }));
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(2 * day))).resolves.toBeNull();
+
+    repo.findOutcomeRow.mockResolvedValueOnce(
+      outcomeRow({ attempt: 2, conclusion: 'success', ciCheckedAt: secondsAfterStart(2 * day + 240) }),
+    );
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(2 * day + 300))).resolves.toBe('passed');
+  });
+
+  it('a second attempt that runs for more than a day is still followed while its repository is read', async () => {
+    const day = 24 * 60 * 60;
+    repo.findOutcomeRow.mockResolvedValue(outcomeRow({
+      attempt: 2, status: 'in_progress', conclusion: null, ciCheckedAt: secondsAfterStart(2 * day),
+    }));
+
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(2 * day + 60))).resolves.toBeNull();
+  });
+
   it('send answers rate_limited when GitHub put the rerun off', async () => {
     ciRuns.rerunFailedJobs.mockRejectedValue(new GithubRateLimitedException());
 
@@ -313,7 +342,7 @@ describe('CiRerunService', () => {
       outcomeRow({ attempt: 2, conclusion: 'success', clearedAt: new Date('2027-03-02T12:06:00.000Z') }),
     );
 
-    await expect(service.outcome('row-1', STARTED)).resolves.toBe('passed');
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(600))).resolves.toBe('passed');
     expect(repo.findOutcomeRow).toHaveBeenCalledWith('row-1');
     // The answer is the stored row's: not one call of GitHub decided it.
     expect(github.mintCiReadToken).not.toHaveBeenCalled();
@@ -325,7 +354,7 @@ describe('CiRerunService', () => {
       outcomeRow({ attempt: 2, conclusion: 'failure', clearedAt: new Date('2027-03-02T12:06:00.000Z') }),
     );
 
-    await expect(service.outcome('row-1', STARTED)).resolves.toBe('failed_again');
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(600))).resolves.toBe('failed_again');
   });
 
   it('F1: outcome answers failed_again for a cleared row at attempt 2, completed with no conclusion at all', async () => {
@@ -333,13 +362,13 @@ describe('CiRerunService', () => {
       outcomeRow({ attempt: 2, conclusion: null, clearedAt: new Date('2027-03-02T12:06:00.000Z') }),
     );
 
-    await expect(service.outcome('row-1', STARTED)).resolves.toBe('failed_again');
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(600))).resolves.toBe('failed_again');
   });
 
   it('AC-3: outcome answers failed_again for an open row at attempt 2, completed with cancelled', async () => {
     repo.findOutcomeRow.mockResolvedValueOnce(outcomeRow({ attempt: 2, conclusion: 'cancelled' }));
 
-    await expect(service.outcome('row-1', STARTED)).resolves.toBe('failed_again');
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(600))).resolves.toBe('failed_again');
   });
 
   it('AC-4: outcome answers superseded for a cleared row at attempt 2, completed with cancelled', async () => {
@@ -347,7 +376,7 @@ describe('CiRerunService', () => {
       outcomeRow({ attempt: 2, conclusion: 'cancelled', clearedAt: new Date('2027-03-02T12:06:00.000Z') }),
     );
 
-    await expect(service.outcome('row-1', STARTED)).resolves.toBe('superseded');
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(600))).resolves.toBe('superseded');
   });
 
   it.each<[string, CiRerunOutcomeRow | null]>([
@@ -358,13 +387,13 @@ describe('CiRerunService', () => {
   ])('AC-5: outcome answers superseded when %s', async (_case, stored) => {
     repo.findOutcomeRow.mockResolvedValueOnce(stored);
 
-    await expect(service.outcome('row-1', STARTED)).resolves.toBe('superseded');
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(600))).resolves.toBe('superseded');
   });
 
   it('AC-7: outcome answers not_rerun at attempt 1 when the repository was looked at 300 seconds on', async () => {
     repo.findOutcomeRow.mockResolvedValueOnce(outcomeRow({ attempt: 1, ciCheckedAt: secondsAfterStart(300) }));
 
-    await expect(service.outcome('row-1', STARTED)).resolves.toBe('not_rerun');
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(600))).resolves.toBe('not_rerun');
   });
 
   it.each<[string, CiRerunOutcomeRow]>([
@@ -374,7 +403,7 @@ describe('CiRerunService', () => {
   ])('stays pending when %s', async (_case, stored) => {
     repo.findOutcomeRow.mockResolvedValueOnce(stored);
 
-    await expect(service.outcome('row-1', STARTED)).resolves.toBeNull();
+    await expect(service.outcome('row-1', STARTED, secondsAfterStart(600))).resolves.toBeNull();
   });
 });
 
