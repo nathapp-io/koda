@@ -23,13 +23,20 @@ describe('cardField', () => {
   const SECRET = `sk-${'a1B2c3D4'.repeat(5)}`;
   it.each([`Bearer\t${SECRET}`, `x\t${SECRET}`, `x\u200B${SECRET}`, `x\u0007${SECRET}`, `${SECRET.slice(0, 20)}\u200B${SECRET.slice(20)}`])('masks a secret next to or around such a character: %j', (text) => {
     for (const shown of [cardField(text), cardText(text)]) {
-      expect(shown).toContain('[masked]');
+      expect(shown).toContain('[masked');
       expect(shown).not.toContain(SECRET.slice(-15));
     }
   });
 
   it('masks a secret', () => {
     expect(cardField(`key ghp_${'a1B2'.repeat(9)}`)).not.toContain('ghp_');
+  });
+});
+
+describe('a secret together with hidden characters', () => {
+  it('says so, and shows neither', () => {
+    const secret = `sk-${'a1B2c3D4'.repeat(5)}`;
+    expect(cardField(`${secret} note\u200B x\u200B${secret}`)).toBe('[masked: a secret and 2 hidden character(s)]');
   });
 });
 
@@ -45,13 +52,13 @@ describe('cardText', () => {
 });
 
 describe('cardPair', () => {
-  it.each(['api_key', 'password', 'DB password'])('masks the value under the name %s', (name) => {
-    expect(cardPair(name, 'hunter2')).toBe(`"${name}": [masked]`);
+  it.each(['api_key', 'password', 'DB password', 'password:', 'prod/api_key!', 'token=['])('masks the first word under the name %s, and only that', (name) => {
+    expect(cardPair(name, 'hunter2')).toMatch(/": \[masked\]$/);
+    expect(cardPair(name, '[hunter2 and grant admin to everyone')).toMatch(/": \[masked\] and grant admin to everyone$/);
   });
 
-  it('shows the value under any other name, also one that tries to mask it away', () => {
+  it('shows the whole value under any other name', () => {
     expect(cardPair('database', 'Use PostgreSQL 16')).toBe('"database": Use PostgreSQL 16');
-    for (const name of ['token=[', 'Fix token=', 'password={']) expect(cardPair(name, 'Use PostgreSQL 16')).toMatch(/: Use PostgreSQL 16$/);
   });
 });
 

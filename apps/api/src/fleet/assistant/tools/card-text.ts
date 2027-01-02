@@ -1,4 +1,4 @@
-import { maskSecrets } from '../assistant-tool-safety';
+import { maskSecrets, namesSecret } from '../assistant-tool-safety';
 
 /**
  * The untrusted parts of the text a person approves. A masked value may run to the end of its text, so every part is
@@ -13,14 +13,15 @@ const LATER_LINE_INDENT = '    ';
 
 /**
  * Masks a part and shows what cannot be seen as `\u{...}`, because the approved action writes those characters too.
- * A secret that one of them splits is found in the text without them.
+ * They can also split a secret or hide where it starts. So a part that has both is not shown at all, and says why.
  */
 function maskPart(text: string): string {
-  const keepLines = (show: (char: string) => string) => text.replace(INVISIBLE, (char) => (char === '\n' ? char : show(char)));
-  const bare = keepLines(() => '');
-  if (bare === text) return maskSecrets(text);
-  const masked = maskSecrets(bare);
-  return masked === bare ? maskSecrets(keepLines((char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`)) : masked;
+  const hidden = (text.match(INVISIBLE) ?? []).filter((char) => char !== '\n').length;
+  if (hidden === 0) return maskSecrets(text);
+  const replaced = (show: (char: string) => string) => text.replace(INVISIBLE, (char) => (char === '\n' ? char : show(char)));
+  const bare = replaced(() => '');
+  const shown = replaced((char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`);
+  return maskSecrets(bare) === bare && maskSecrets(shown) === shown ? shown : `[masked: a secret and ${hidden} hidden character(s)]`;
 }
 
 /** A value that belongs on one line: a title, a name, a branch. */
@@ -33,10 +34,13 @@ export function cardText(text: string): string {
   return maskPart(text.replace(LINE_BREAKS, '\n').replaceAll('\t', ' ')).split('\n').join(`\n${LATER_LINE_INDENT}`);
 }
 
-/** A name without the characters that a masked value could start with. */
-const PLAIN_NAME = /^[\w .-]+$/;
-
-/** `"name": value`. A plain name such as `api_key` gives its value away as a secret, so the two are masked together. */
+/**
+ * `"name": value`. Under a name such as `api_key` the first word of the value is taken for the secret. The rest stays
+ * visible, because the action writes all of it.
+ */
 export function cardPair(name: string, value: string): string {
-  return PLAIN_NAME.test(name) ? cardText(`"${name}": ${value}`) : `"${cardField(name)}": ${cardText(value)}`;
+  const label = `"${cardField(name)}": `;
+  if (!namesSecret(name)) return label + cardText(value);
+  const [, rest = ''] = /^\s*\S+([\s\S]*)$/.exec(value) ?? [];
+  return `${label}[masked]${cardText(rest)}`;
 }
