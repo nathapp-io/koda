@@ -92,7 +92,12 @@ export interface TicketListFilters {
   unassigned?: boolean;
   /** S5b US-003 1b-R3: case-insensitive substring match on the title, used by the koda tool search and the REST `search` query. */
   titleContains?: string;
+  /** `number` (the default) is oldest first. `open_first` is for a board: open tickets, then finished ones, each newest first. */
+  order?: TicketOrder;
 }
+
+export const TICKET_ORDERS = ['number', 'open_first'] as const;
+export type TicketOrder = (typeof TICKET_ORDERS)[number];
 
 export interface CreateTicketData {
   projectId: string;

@@ -47,6 +47,15 @@ export const PRIORITY_STRIPE: Record<string, string> = {
 
 const FALLBACK_DOT = 'bg-muted-foreground'
 
+/** The states a card's PR chip has words for, the one that needs work first. */
+const PR_STATE_ORDER = ['open', 'draft', 'merged', 'closed']
+
+/** The pull or merge request a board card shows, on any forge. */
+export function cardPullRequest<T extends { prState?: string | null }>(links: readonly T[] | undefined): T | null {
+  const rank = (link: T) => PR_STATE_ORDER.indexOf(link.prState ?? '')
+  return [...(links ?? [])].filter(link => rank(link) >= 0).sort((a, b) => rank(a) - rank(b))[0] ?? null
+}
+
 export function statusDotClass(status: string): string {
   return STATUS_DOT[status] ?? FALLBACK_DOT
 }

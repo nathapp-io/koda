@@ -95,4 +95,28 @@ describeIntegration('ticket list pagination (PG)', () => {
 
     expect(page.records.map((t) => t.number)).toEqual([9]);
   });
+
+  it('open_first: every open ticket before every finished one, newest first, over page borders', async () => {
+    const all = await prisma.client.ticket.findMany({ where: { projectId, deletedAt: null }, select: { number: true, status: true } });
+    const done = (status: string) => status === 'CLOSED' || status === 'REJECTED';
+    await prisma.client.ticket.updateMany({ where: { projectId, number: { in: all.slice(0, 2).map(({ number }) => number) } }, data: { status: 'CLOSED' } });
+    const rows = await prisma.client.ticket.findMany({ where: { projectId, deletedAt: null }, select: { number: true, status: true } });
+    const newest = (list: typeof rows) => list.map(({ number }) => number).sort((a, b) => b - a);
+    const expected = [...newest(rows.filter(({ status }) => !done(status))), ...newest(rows.filter(({ status }) => done(status)))];
+
+    const seen: number[] = [];
+    for (let current = 1; ; current += 1) {
+      const page = await repo.findTicketPage({ projectId, order: 'open_first' }, { current, size: 3 });
+      expect(page.total).toBe(rows.length);
+      seen.push(...page.records.map(({ number }) => number));
+      if (!page.hasNext) break;
+    }
+    expect(seen).toEqual(expected);
+  });
+
+  it('open_first: keeps the filters', async () => {
+    const page = await repo.findTicketPage({ projectId, status: 'CLOSED', order: 'open_first' }, { current: 1, size: 20 });
+    expect(page.records.every(({ status }) => status === 'CLOSED')).toBe(true);
+    expect(page.total).toBe(page.records.length);
+  });
 });

@@ -9,7 +9,7 @@ import TicketMocks from '~/components/TicketMocks.vue'
 import TicketWatchButton from '~/components/TicketWatchButton.vue'
 import { isLinkableTicket, ticketDispatchQuery } from '~/lib/fleet-ticket-links'
 import { safePrUrl } from '~/lib/fleet-jobs'
-import { readyPlan, ticketFixHref, ticketNextStepHref, ticketThreadSpecPublished } from '~/lib/ticket-next-step'
+import { readyPlan, stepForStatus, ticketFixHref, ticketNextStepHref, ticketThreadSpecPublished } from '~/lib/ticket-next-step'
 import { useTicketNextStep } from '~/composables/useTicketNextStep'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
@@ -339,7 +339,7 @@ const dispatchHref = computed(() => {
 
 const nextStep = computed(() => {
   const current = ticket.value
-  let step = ticketStep.value
+  let step = current ? stepForStatus(current.status, ticketStep.value) : null
   if (!current || !step || missingLinks.value || ticketDeleted.value) return null
   if ('jobId' in step) {
     if (!canViewJob.value) return null

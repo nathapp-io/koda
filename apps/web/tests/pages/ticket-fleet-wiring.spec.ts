@@ -18,7 +18,7 @@ describe('ticket page fleet wiring (C9 §4)', () => {
   test('Dispatch shows for fleet.job.dispatch on an open ticket of a project with a fleet repo (D461, P2)', () => {
     expect(page).toContain("import { isLinkableTicket, ticketDispatchQuery } from '~/lib/fleet-ticket-links'")
     // US-007: the link follows the ticket's finished plan, so the page reads it from the runs.
-    expect(page).toContain("import { readyPlan, ticketFixHref, ticketNextStepHref, ticketThreadSpecPublished } from '~/lib/ticket-next-step'")
+    expect(page).toContain("import { readyPlan, stepForStatus, ticketFixHref, ticketNextStepHref, ticketThreadSpecPublished } from '~/lib/ticket-next-step'")
     expect(page).toContain('apiPath`/projects/${slug}/fleet/repos`')
     expect(page).toContain("{ query: { size: '1' } }")
     expect(page).toMatch(/onMounted\(\(\) => \{\s*watch\(canDispatch, loadFleetRepoFlag, \{ immediate: true \}\)/)

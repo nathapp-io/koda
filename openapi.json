@@ -5264,6 +5264,20 @@
               "maxLength": 100,
               "type": "string"
             }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "description": "`number`: oldest first. `open_first`: open tickets, then closed and rejected ones, each newest first",
+            "schema": {
+              "default": "number",
+              "type": "string",
+              "enum": [
+                "number",
+                "open_first"
+              ]
+            }
           }
         ],
         "responses": {

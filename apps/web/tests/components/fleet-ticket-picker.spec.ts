@@ -34,10 +34,10 @@ const byTestid = (app: ReturnType<typeof mountSfc>, testid: string) =>
   app.find('[data-testid="' + testid + '"]')
 
 describe('FleetTicketPicker (C9 §4, P1)', () => {
-  test('loads 100 newest tickets once and suggests open ones only', async () => {
+  test('loads 100 tickets once, open and newest first, and suggests open ones only', async () => {
     const { app, gets } = mountPicker([])
     await flush()
-    expect(gets).toEqual([{ path: '/projects/web/tickets', query: { size: '100' } }])
+    expect(gets).toEqual([{ path: '/projects/web/tickets', query: { size: '100', order: 'open_first' } }])
     expect(byTestid(app, 'dispatch-tickets-suggestion')).toHaveLength(0)
     const input = byTestid(app, 'dispatch-tickets-input')[0]
     ;(input.props['onUpdate:modelValue'] as (value: string) => void)('web')

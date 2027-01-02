@@ -145,4 +145,18 @@ describe('ticket next-step page', () => {
     expect(draft ? app.textOf(draft) : '').not.toContain('Spec published')
     app.unmount()
   })
+  test('a failed run leads while the ticket is in progress, and not once its fix waits for a person', async () => {
+    const jobs = [job('RUN', { state: 'FAILED', resultPrUrl: null })]
+    const keys = ['fleet.ticket-job.read', 'fleet.job.read', 'thread.create']
+    const working = mountTicketPage({ keys, jobs, status: 'IN_PROGRESS' })
+    await settle()
+    expect(actionText(working.app)).toBe('Inspect run')
+    working.app.unmount()
+    for (const status of ['VERIFY_FIX', 'CLOSED']) {
+      const { app } = mountTicketPage({ keys, jobs, status })
+      await settle()
+      expect(byId(app, 'ticket-primary-action')).toBeUndefined()
+      app.unmount()
+    }
+  })
 })

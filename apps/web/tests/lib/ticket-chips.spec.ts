@@ -1,3 +1,4 @@
+import { cardPullRequest } from '../../lib/ticket-chips'
 import { describe, test, expect } from '@jest/globals'
 import {
   PRIORITY_DOT, PRIORITY_STRIPE, STATUS_DOT, TYPE_CLASS, priorityDotClass, priorityStripeClass, statusDotClass, typeChipClass,
@@ -46,5 +47,23 @@ describe('ticket-chips token maps', () => {
     expect(priorityStripeClass('MYSTERY')).toBe(PRIORITY_STRIPE.LOW)
     expect(typeChipClass('MYSTERY')[1]).toBe(TYPE_CLASS.TASK)
     expect(typeChipClass('BUG')).toEqual([expect.stringContaining('rounded-full'), TYPE_CLASS.BUG])
+  })
+})
+
+describe('cardPullRequest', () => {
+  const link = (prState: string | null, provider = 'github') => ({ provider, prState })
+
+  test('shows a GitLab merge request as it shows a GitHub pull request', () => {
+    expect(cardPullRequest([link('merged', 'gitlab')])).toEqual(link('merged', 'gitlab'))
+  })
+
+  test('prefers the one that still needs work', () => {
+    expect(cardPullRequest([link('merged'), link('closed'), link('draft', 'gitlab')])?.prState).toBe('draft')
+    expect(cardPullRequest([link('closed'), link('merged')])?.prState).toBe('merged')
+  })
+
+  test('ignores links without a state', () => {
+    expect(cardPullRequest([link(null)])).toBeNull()
+    expect(cardPullRequest(undefined)).toBeNull()
   })
 })

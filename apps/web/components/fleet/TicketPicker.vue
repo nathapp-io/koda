@@ -26,7 +26,7 @@ const query = ref('')
 
 onMounted(async () => {
   try {
-    const page = await $api.get<FleetPage<TicketOption>>(apiPath`/projects/${props.slug}/tickets`, { query: { size: OPTION_PAGE_SIZE } })
+    const page = await $api.get<FleetPage<TicketOption>>(apiPath`/projects/${props.slug}/tickets`, { query: { size: OPTION_PAGE_SIZE, order: 'open_first' } })
     options.value = (page.records ?? [])
       .filter(o => isLinkableTicket(o.status))
       .map(o => ({ ref: o.ref, title: o.title, status: o.status }))

@@ -1,8 +1,9 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsEnum, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { KodaPageQuery } from '../../common/dto/koda-page.query';
 import { Priority, TicketStatus, TicketType } from '../../common/enums';
+import { TICKET_ORDERS, type TicketOrder } from '../domain/ticket.domain';
 
 // 'true'/'false' become booleans; anything else is left as-is so @IsBoolean rejects it.
 const toBoolean = ({ value }: { value: unknown }) =>
@@ -40,4 +41,9 @@ export class ListTicketsQuery extends KodaPageQuery {
   @IsString()
   @MaxLength(100)
   search?: string;
+
+  @ApiPropertyOptional({ enum: TICKET_ORDERS, default: 'number', description: '`number`: oldest first. `open_first`: open tickets, then closed and rejected ones, each newest first' })
+  @IsOptional()
+  @IsIn(TICKET_ORDERS)
+  order?: TicketOrder;
 }

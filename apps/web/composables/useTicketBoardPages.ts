@@ -9,7 +9,13 @@ export interface TicketPage<T> {
   hasPrev: boolean
 }
 
-export function useTicketBoardPages<T>(
+/** A ticket that changes between two page loads can move to a later page; its first, newer row is kept. */
+function uniqueById<T extends { id: string }>(rows: readonly T[]): T[] {
+  const seen = new Set<string>()
+  return rows.filter(({ id }) => !seen.has(id) && seen.add(id))
+}
+
+export function useTicketBoardPages<T extends { id: string }>(
   firstPage: Ref<TicketPage<T> | null | undefined>,
   fetchPage: (current: number) => Promise<TicketPage<T>>,
   reportError: (error: unknown) => void,
@@ -27,7 +33,7 @@ export function useTicketBoardPages<T>(
     lastPage.value = null
   }, { flush: 'sync' })
 
-  const tickets = computed(() => [...(firstPage.value?.records ?? []), ...moreTickets.value])
+  const tickets = computed(() => uniqueById([...(firstPage.value?.records ?? []), ...moreTickets.value]))
   const hasNext = computed(() => (lastPage.value ?? firstPage.value)?.hasNext ?? false)
 
   async function loadMoreTickets() {
