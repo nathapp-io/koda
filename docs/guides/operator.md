@@ -1,9 +1,9 @@
 # Operator
 
 The operator is the part of koda that watches the fleet when nobody is looking. Once a minute it runs a fixed list of
-checks and stores what they find. For three problems it also [acts](#actions): it stops a silent run, it restarts a
-runner that ignores a cancel, and it reruns CI that ran out of time. It uses rules only: no model, so it costs nothing to
-run. A CI rerun does use CI minutes.
+checks and stores what they find. For four problems it also [acts](#actions): it stops a silent run, it restarts a
+runner that ignores a cancel, it reruns CI that ran out of time, and it stops processes that a finished job left running.
+It uses rules only: no model, so it costs nothing to run. A CI rerun does use CI minutes.
 
 It can also watch work that runs outside koda, such as a nightly backup: see [Heartbeats](heartbeats.md). And it can
 report finished work that [waits for a release or a deployment](#unreleased-and-undeployed-work).
@@ -13,7 +13,7 @@ The page is **Operator** in the *Admin* group of the sidebar (`/admin/operator`)
 ## What this version does not do
 
 - **No message per finding.** A finding reaches you through the page and the daily digest, see [Telegram](telegram.md).
-- **Three actions only.** It never starts a koda job, also not one that it stopped, and it does not rerun CI that really
+- **Four actions only.** It never starts a koda job, also not one that it stopped, and it does not rerun CI that really
   failed.
 - **No releasing and no deploying.** It only reports that work waits for it.
 - **No acknowledging or closing by hand.** A finding closes when its condition is over.
@@ -55,6 +55,7 @@ open it, and the operator stores the answer of the same rules once a minute, so 
 | CI time limits | A GitHub Actions run of an open pull request hit the time limit of a job. Only for repositories where [CI rerun](#rerun-ci-after-a-timeout) is switched on. An error when it failed again after a rerun. | `FLEET_CI_POLL_SEC` (300), how often koda asks GitHub, from 60 to 3600 |
 | Unreleased work | Commits waited too long for a stable release. Only for repositories where the [release watch](#unreleased-and-undeployed-work) is switched on. | `FLEET_RELEASE_POLL_SEC` (900), how often koda looks, from 300 to 21600. The days are set per repository. |
 | Undeployed releases | An environment of such a repository runs an older version than the latest stable release for too long, or koda could not read its version for 24 hours. | the same |
+| Leftover processes | A job ended more than 2 minutes ago, and processes that it started still run on its runner. See [which ones koda can see](#stop-leftover-processes). | none |
 
 Each check shows how many findings it has open, when it last ran and how that ended:
 
@@ -73,11 +74,11 @@ Switching on opens a finding for every condition that still holds, at the next r
 condition was known before is in the closed ones.
 
 **The actions need their check.** With *Silent jobs* off, no job is stopped. With *Runner health* off, no runner is
-restarted. With *CI time limits* off, no CI is rerun.
+restarted. With *CI time limits* off, no CI is rerun. With *Leftover processes* off, no process is stopped.
 
 ## Actions
 
-All three are on from the start, but CI is rerun only for repositories that you switch on. The operator does each at most
+All four are on from the start, but CI is rerun only for repositories that you switch on. The operator does each at most
 once for one problem.
 
 | Action | When | Setting of the API (default) |
@@ -85,6 +86,7 @@ once for one problem.
 | Stop a silent job | A run gave no sign of life for 30 minutes. The operator cancels it. | `FLEET_JOB_STOP_SILENT_SEC` (1800). A value below `FLEET_JOB_SILENT_ERROR_SEC` counts as that one. |
 | Restart a runner | A runner is connected, but did not act on a cancel for 10 minutes. | `FLEET_RUNNER_CANCEL_SEC` (600) |
 | Rerun timed-out CI | A GitHub Actions run failed only because a job hit its time limit. Its failed jobs run once more. | none, [set per repository](#rerun-ci-after-a-timeout) |
+| Stop leftover processes | A job ended 10 minutes ago, and processes that it started still run. The runner ends them. | `FLEET_LEFTOVER_STOP_SEC` (600), from 120 to 86400 |
 
 A healthy run can be silent for a while: one was silent for 17 minutes. Keep the limit for stopping well above that.
 
@@ -140,13 +142,45 @@ koda changes neither.
 
 Not covered: GitLab, other CI systems, pull requests from a fork, and runs of a push, a schedule or a tag.
 
+### Stop leftover processes
+
+Agents start servers in the background and forget them. A runner marks every process that a job starts, and looks once a
+minute for marked processes whose job has ended. koda shows them as a finding on the page, with their number, the names of
+at most five programs and the runner. It never gets their arguments or their environment.
+
+Ten minutes after the job ended, koda asks the runner to stop them. The runner checks again that the job has ended, asks
+each process to end, and after 5 seconds forces it. A process without the mark is never touched, and neither is one that
+also belongs to a job that still runs.
+
+**A service that a job starts on purpose is stopped too**, for example a database, a build daemon, a terminal multiplexer
+or a virtual machine that was not running before. Start what should outlive a job yourself, outside koda, or switch the
+action off.
+
+**Two runners on one host need a `workspaceRoot` each.** With a shared one, each runner takes the jobs of the other for
+ended and stops their processes while they work.
+
+The global admins are told when processes still run 5 minutes after the request. koda does not try again for the same
+job: end them by hand on the runner's machine. A stop that worked sends no message.
+
+It needs a runner of this version that is enabled and online. A `capabilities` block in `runner.json` must have
+`"leftovers": true`, because such a block replaces what the runner would report.
+
+koda cannot see:
+
+- **Containers** that a job started.
+- **Processes of chat threads and config jobs.**
+- **Processes that a service manager started** for a job, for example with `systemd-run` or `launchctl`.
+- **On macOS, programs of the system itself**, such as `/bin/bash` or `/bin/sleep`. It sees node, bun and python.
+- **Processes of jobs that started before the runner was upgraded.**
+
 ### The action log
 
 **Action log** on the page lists what the operator did, the newest first, with a link to the job, the runners or the CI
 run. A line says how the action ended: the job stopped, ended by itself or did not stop; the runner restarted or did not;
-CI passed, failed again, was not rerun, or no longer needed it because the pull request changed or somebody else reran it.
-The [digest](telegram.md#the-daily-digest) counts them, except a rerun that was no longer needed. A finished action is
-kept for 30 days.
+CI passed, failed again, was not rerun, or no longer needed it because the pull request changed or somebody else reran it;
+the leftover processes stopped or did not, or the stop was dropped because the job was started again or is gone. The
+[digest](telegram.md#the-daily-digest) counts them, except a rerun that was no longer needed and a stop of leftover
+processes that was dropped. A finished action is kept for 30 days.
 
 ### Switch an action off
 
