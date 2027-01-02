@@ -26,6 +26,10 @@ export interface DispatchTicket {
 
 const NOT_LINKABLE: ReadonlySet<string> = new Set([TicketStatus.CLOSED, TicketStatus.REJECTED]);
 
+/** A ref as a spec writes it. Ticket numbers are at most nine digits, so a number always fits the column. */
+const TICKET_MENTION = /\b([A-Z]{2,6})-([1-9]\d{0,8})\b/g;
+const MAX_NAMED_TICKETS = 50;
+
 function fail(reason: string): never {
   throw new ValidationAppException({ reason }, 'fleet.dispatchInput');
 }
@@ -52,6 +56,18 @@ export class FleetTicketsService {
       if (!row || row.deletedAt !== null || NOT_LINKABLE.has(row.status)) fail(`ticket ${p.ref}`);
       return { id: row.id, ref: p.ref, title: row.title, status: row.status };
     });
+  }
+
+  /** #849: the project's open tickets whose refs a text names, in the order it names them. A mention links nothing. */
+  async openTicketsNamedIn(projectId: string, text: string): Promise<string[]> {
+    const project = await this.repo.findProject(projectId);
+    if (!project) return [];
+    const numbers = [...new Set([...text.matchAll(TICKET_MENTION)]
+      .filter(([, key]) => key === project.key).map(([, , number]) => Number(number)))].slice(0, MAX_NAMED_TICKETS);
+    const rows = await this.repo.findTicketsByNumbers(projectId, numbers);
+    return numbers
+      .filter((number) => rows.some((row) => row.number === number && row.deletedAt === null && !NOT_LINKABLE.has(row.status)))
+      .map((number) => `${project.key}-${number}`);
   }
 
   /** Call inside the dispatch transaction (D450). */

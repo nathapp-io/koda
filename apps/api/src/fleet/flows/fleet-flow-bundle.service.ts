@@ -11,6 +11,8 @@ export interface FlowBundlePin {
   repoId: string;
   specSha: string;
   costCapUsd: string;
+  /** #849: refs of the tickets the flow delivers; absent takes the thread's own ticket. */
+  tickets?: string[];
 }
 
 /** The validated bundle the owner approved once: a thread, its repositories and the shared roles. */
@@ -90,7 +92,7 @@ export class FleetFlowBundleService {
           entry: 'THREAD',
           // One feature per flow, the checkout's own spec: a bundle has no shared cap and no
           // dependencies between the flows of its repositories.
-          features: [{ feature, specPath, dependsOn: [] }],
+          features: [{ feature, specPath, dependsOn: [], ...(pin.tickets === undefined ? {} : { tickets: pin.tickets }) }],
           roles: input.roles,
           costCapUsd: pin.costCapUsd,
           ackNoMock: input.ackNoMock,

@@ -526,6 +526,11 @@ export function openThreadTicketId(thread: Pick<FlowThreadRecord, 'ticket'>): st
   return ticket && ticket.status !== 'CLOSED' && ticket.status !== 'REJECTED' ? ticket.id : null;
 }
 
+/** #849: the refs a start without `tickets` delivers: the thread's own open ticket, or none. */
+export function threadTicketRefs(thread: Pick<FlowThreadRecord, 'ticket'>): string[] {
+  return thread.ticket && openThreadTicketId(thread) !== null ? [thread.ticket.ref] : [];
+}
+
 /** The committed mocks a feature can name, sorted: only the feature whose directory holds them. */
 function mockPathsOf(mocks: FlowWorktreeMocks | null, feature: string): string[] {
   if (mocks === null || mocks.feature !== feature) return [];
