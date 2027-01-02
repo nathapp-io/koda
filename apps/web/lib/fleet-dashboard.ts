@@ -315,6 +315,15 @@ export function attentionMessage(item: AttentionItem, generatedAt: string, now: 
     case 'work_unreleased':
     case 'release_undeployed':
       return releaseWatchMessage(item, now)
+    case 'job_leftover':
+      return item.leftover
+        ? one({
+          key: `${A}.jobLeftover`,
+          params: { n: item.leftover.processes, ...runnerArg(item.runnerName).params },
+          labels: runnerArg(item.runnerName).labels,
+          names: { programs: item.leftover.programs },
+        })
+        : one({ key: `${A}.unknown` })
     case 'runner_unhealthy': {
       // A runner item without conditions (a newer API) must still say something.
       const details = (item.conditions ?? []).map(conditionText)

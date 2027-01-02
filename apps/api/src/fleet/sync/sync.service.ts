@@ -143,6 +143,8 @@ export class SyncService {
       now, bootId: req.bootId, daemonVersion: req.daemonVersion, protocolVersion: req.protocolVersion, capabilities,
       // worktree-cleanup US-003: the housekeeping report's disk measurement rides the heartbeat write.
       ...(req.housekeeping?.diskUsage !== undefined ? { diskUsage: req.housekeeping.diskUsage } : {}),
+      // operator-leftovers US-009: the leftover report rides the heartbeat write; absent leaves the stored one.
+      ...(req.leftovers !== undefined ? { leftovers: req.leftovers } : {}),
     }));
     if (!seen) throw new AuthException({}, 'fleet.runnerAuth');
     // worktree-cleanup US-003: the worktrees this runner says it removed. The report is bounded by
@@ -233,7 +235,9 @@ export class SyncService {
         (await this.repo.findPendingCommands(runnerId)).length > 0
         || (await this.repo.hasPendingReprobe(runnerId))
         // operator-actions US-007: a restart request wakes the poll too, so it is answered by this sync.
-        || (await this.repo.hasPendingRestart(runnerId, new Date())), signal);
+        || (await this.repo.hasPendingRestart(runnerId, new Date()))
+        // operator-leftovers US-012: a fresh stop request wakes the poll for delivery in this response.
+        || (await this.repo.hasPendingLeftoverStop(runnerId, new Date())), signal);
       if (!signal?.aborted) commands = await this.deliver(runnerId, new Date());
     }
     // US-005: a re-probe request is a command handed to the runner, so taking it is bookkeeping. It is taken last,
@@ -253,6 +257,10 @@ export class SyncService {
     const restart = signal?.aborted
       ? false
       : await bookkeeping('runner.command-delivery', () => this.repo.takeRestartRequest(runnerId, new Date(), req.bootId));
+    // operator-leftovers US-012: take after restart so both requests can travel in one response; abort leaves it pending.
+    const stopLeftovers = signal?.aborted
+      ? []
+      : await bookkeeping('runner.command-delivery', () => this.repo.takeLeftoverStops(runnerId, new Date()));
     const threadCapacityPressure = reservation && 'capacity' in reservation ? reservation.capacity : undefined;
     // worktree-cleanup US-003: the done worktrees of this runner, only when its stored capabilities advertise the
     // cleanup — a runner that cannot prune them is never sent the list. `seen.capabilities` is what is stored after
@@ -278,6 +286,7 @@ export class SyncService {
       ...(reprobe === true ? { reprobe: true as const } : {}),
       // operator-actions US-007: the same strictness for the restart request — absent unless this sync took one.
       ...(restart === true ? { restart: true as const } : {}),
+      ...(stopLeftovers.length > 0 ? { stopLeftovers } : {}),
     };
   }
 

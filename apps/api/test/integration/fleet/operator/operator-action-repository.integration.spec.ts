@@ -72,6 +72,8 @@ describeIntegration('PrismaOperatorActionRepository (PG)', () => {
       { id: 'restart_runner', enabled: true },
       // operator-ci-rerun US-008: the CI rerun's switch, on without a row.
       { id: 'rerun_ci', enabled: true },
+      // operator-leftovers US-013: the leftover stop's switch, on without a row.
+      { id: 'stop_leftovers', enabled: true },
     ]);
     expect(await prisma.operatorActionSwitch.findMany()).toEqual([]);
   });
@@ -264,6 +266,7 @@ describeIntegration('PrismaOperatorActionRepository (PG)', () => {
       { id: 'stop_job', enabled: true },
       { id: 'restart_runner', enabled: false },
       { id: 'rerun_ci', enabled: true },
+      { id: 'stop_leftovers', enabled: true },
     ]);
 
     await repo.setSwitch('restart_runner', false);

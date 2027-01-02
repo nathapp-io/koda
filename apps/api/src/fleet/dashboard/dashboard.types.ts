@@ -158,7 +158,7 @@ export type IgnoredCancelSummary = ReadonlyMap<string, { count: number; oldest: 
 
 export const ATTENTION_KINDS = [
   'job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed',
-  'heartbeat_late', 'job_long', 'ci_timed_out', 'work_unreleased', 'release_undeployed',
+  'heartbeat_late', 'job_long', 'ci_timed_out', 'work_unreleased', 'release_undeployed', 'job_leftover',
 ] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 export const SUBJECT_TYPES = ['job', 'runner', 'secret_store', 'secret', 'ci_target', 'heartbeat', 'ci_run', 'repo', 'environment'] as const;
@@ -233,6 +233,22 @@ export interface EnvironmentAttention {
   tag: string | null;
 }
 
+/**
+ * operator-leftovers US-010: one finished job whose leftover processes a runner reported, as `findLeftovers`
+ * answers it: the runner (named), the job with its feature and project, the count and the programs.
+ */
+export interface JobLeftover {
+  runnerId: string;
+  runnerName: string;
+  jobId: string;
+  feature: string;
+  projectId: string;
+  projectSlug: string;
+  processes: number;
+  programs: string[];
+  finishedAt: Date;
+}
+
 /** Spec §2: one flat shape; the per-kind fields are optional. No prose (repo i18n rule). */
 export interface AttentionItem {
   key: string;
@@ -269,6 +285,10 @@ export interface AttentionItem {
   release?: ReleaseAttention;
   /** US-008: release_undeployed — the environment, without its address. */
   environment?: EnvironmentAttention;
+  /** operator-leftovers US-010: job_leftover — the runner that reported the leftovers; this kind alone sets it. */
+  runnerId?: string;
+  /** operator-leftovers US-010: job_leftover — how many processes the job left behind and their programs. */
+  leftover?: { processes: number; programs: string[] };
 }
 
 /** Whole seconds from `at` to `now`, never negative. */

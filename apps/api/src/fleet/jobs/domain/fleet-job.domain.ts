@@ -6,7 +6,7 @@ import type { ThreadVariableScope } from '../../common/thread-variables';
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import type { FleetCommandType, FleetJobKind, FleetJobState } from '../../../common/enums';
-import type { RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../../common/protocol';
+import type { JobLeftovers, RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../../common/protocol';
 import type { PlacementRunner } from '../placement-rules';
 import type { ThreadAssign } from '../../common/thread-jobs';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
@@ -22,6 +22,9 @@ export const FLEET_JOB_REPOSITORY = Symbol('FLEET_JOB_REPOSITORY');
  * process (or a different problem), and a restart it no longer needs would interrupt whatever it is doing.
  */
 export const RESTART_REQUEST_TTL_MS = 5 * 60_000;
+
+/** operator-leftovers US-012: a stop request is delivered only within five minutes of being requested. */
+export const LEFTOVER_STOP_TTL_MS = 5 * 60_000;
 
 /** mock-publish: the approved mocks of the worktree a PUBLISH turn addresses, and what it last published. */
 export interface PublishMockSource {
@@ -615,10 +618,11 @@ export interface IFleetJobRepository {
   findSilentHeldIds(runnerSeenBefore: Date): Promise<string[]>;
   /**
    * Updates lastSeenAt and the reported fields (worktree-cleanup US-003 adds the housekeeping report's disk
-   * measurement); returns the boot id, the enabled snapshot and the capabilities in force after this sync — the
-   * reported ones, or those already stored when the request carries none — or null if the runner is gone.
+   * measurement, operator-leftovers US-009 the leftover report and the time of its sync); returns the boot id, the
+   * enabled snapshot and the capabilities in force after this sync — the reported ones, or those already stored
+   * when the request carries none — or null if the runner is gone.
    */
-  recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities; diskUsage?: RunnerDiskUsage }): Promise<{ previousBootId: string; enabled: boolean; capabilities?: RunnerCapabilities } | null>;
+  recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities; diskUsage?: RunnerDiskUsage; leftovers?: JobLeftovers[] }): Promise<{ previousBootId: string; enabled: boolean; capabilities?: RunnerCapabilities } | null>;
   /**
    * US-005: whether the runner has an operator re-probe request waiting. Read by the idle long poll's
    * ready predicate, so a request wakes a waiting sync instead of waiting out the poll.
@@ -636,6 +640,10 @@ export interface IFleetJobRepository {
    * or one made for a boot the runner left, answers false: it is cleared by the take that follows and never sent.
    */
   hasPendingRestart(runnerId: string, now: Date): Promise<boolean>;
+  /** operator-leftovers US-012: true only while an enabled runner has a fresh stop request. */
+  hasPendingLeftoverStop(runnerId: string, now: Date): Promise<boolean>;
+  /** Atomically clears the stop request; ids are returned only for an enabled runner and fresh request. */
+  takeLeftoverStops(runnerId: string, now: Date): Promise<string[]>;
   /**
    * operator-actions US-007: takes the runner's pending restart request, clearing `restartRequestedAt` and the boot
    * it was made for in one conditional statement. True only for a request at most `RESTART_REQUEST_TTL_MS` old and

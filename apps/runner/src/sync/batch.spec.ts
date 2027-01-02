@@ -250,6 +250,32 @@ describe('masked value requests', () => {
   });
 });
 
+describe('leftover report (operator-leftovers US-005)', () => {
+  const report = Array.from({ length: 100 }, (_, i) => ({
+    jobId: `job-${String(i).padStart(3, '0')}`, processes: 3, programs: ['bun', 'node', 'sh'],
+  }));
+
+  test('AC-5: the report is priced in the head, so fewer events fit into the request', () => {
+    add('a');
+    for (let i = 0; i < 150; i += 1) j.appendEvent('a', 1, 'log', { stream: 'run', text: 'x'.repeat(7_000) });
+
+    const plain = build();
+    const request = build({ leftovers: report });
+
+    expect(request.leftovers).toEqual(report);
+    expect(byteLength(request)).toBeLessThanOrEqual(MAX_BODY_BYTES);
+    const withReport = request.jobs.flatMap((job) => job.events).length;
+    expect(withReport).toBeGreaterThan(0);   // the events still go out: the report takes bytes, not the whole batch
+    expect(withReport).toBeLessThan(plain.jobs.flatMap((job) => job.events).length);
+  });
+
+  test('an empty list is a report (nothing was found), and an absent one leaves the key off', () => {
+    expect(build({ leftovers: [] }).leftovers).toEqual([]);
+    expect('leftovers' in build({ leftovers: [] })).toBe(true);
+    expect('leftovers' in build()).toBe(false);
+  });
+});
+
 describe('token requests that ask to push (missions)', () => {
   test('carry push to the server', () => {
     const tokenRequests = [{ jobId: 'j1', leaseEpoch: 1, push: true as const }, { jobId: 'j2', leaseEpoch: 1 }];

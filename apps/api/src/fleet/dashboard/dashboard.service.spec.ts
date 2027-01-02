@@ -15,6 +15,7 @@ import type { HeartbeatReader } from '../heartbeats/heartbeat.reader';
 import type { UndeployedRelease, UnreleasedWork } from '../release-watch/release-watch.domain';
 import type { ReleaseWatchReader } from '../release-watch/release-watch.reader';
 import { FleetDashboardService } from './dashboard.service';
+import type { JobLeftover } from './dashboard.types';
 import type { IDashboardRepository, RawRunnerRow } from './domain/dashboard.domain';
 
 const rawRunner = (over: Partial<RawRunnerRow> = {}): RawRunnerRow => ({
@@ -32,6 +33,7 @@ function fakeRepo(over: Partial<IDashboardRepository> = {}): Mocked<IDashboardRe
     countActiveByState: vi.fn().mockResolvedValue(new Map([['RUNNING', 1]])),
     pendingSummaryByJob: vi.fn().mockResolvedValue([]),
     findIgnoredCancels: vi.fn().mockResolvedValue([]),
+    findLeftovers: vi.fn().mockResolvedValue([]),
     ...over,
   } as Mocked<IDashboardRepository>;
 }
@@ -503,6 +505,52 @@ describe('FleetDashboardService CI timeouts (US-006)', () => {
 
     expect(check.items.map((item) => item.key)).toEqual(['ci_timed_out:c1']);
     expect(check.partialKinds.size).toBe(0);
+  });
+});
+
+describe('FleetDashboardService leftovers (US-010)', () => {
+  /** A service over a quiet fleet whose leftover read is `findLeftovers`. */
+  const serviceWith = (findLeftovers: IDashboardRepository['findLeftovers']) => new FleetDashboardService(
+    fakeRepo({ findActiveJobs: vi.fn().mockResolvedValue([]), findLeftovers }),
+    budgets, testFleetConfig(), credentials, variables, stores, ciFailures, heartbeats, ciTimeouts, releaseWatch,
+  );
+
+  const leftover = (over: Partial<JobLeftover> = {}): JobLeftover => ({
+    runnerId: 'r1', runnerName: 'wk-mac', jobId: 'j1', feature: 'add-auth', projectId: 'p1', projectSlug: 'web',
+    processes: 2, programs: ['bun'], finishedAt: secAgo(600), ...over,
+  });
+
+  it('AC-9: attentionCheck asks findLeftovers for the global scope, ending before now minus 120 seconds, at most 200', async () => {
+    const findLeftovers = vi.fn<IDashboardRepository['findLeftovers']>(async () => []);
+
+    await serviceWith(findLeftovers).attentionCheck(DASH_NOW);
+
+    expect(findLeftovers).toHaveBeenCalledExactlyOnceWith(
+      { kind: 'global' }, new Date(DASH_NOW.getTime() - 120_000), 200,
+    );
+  });
+
+  it('AC-10: names job_leftover in partialKinds when 200 entries were returned', async () => {
+    const many = Array.from({ length: 200 }, (_, i) => leftover({ jobId: `j${i}` }));
+
+    const check = await serviceWith(vi.fn(async () => many)).attentionCheck(DASH_NOW);
+
+    expect([...check.partialKinds]).toEqual(['job_leftover']);
+  });
+
+  it('answers one item per entry, in the global and the project scope, and is not partial under 200', async () => {
+    const one = leftover();
+    const service = serviceWith(vi.fn(async () => [one]));
+
+    const global = await service.attentionCheck(DASH_NOW);
+    expect(global.items).toEqual([expect.objectContaining({
+      key: 'job_leftover:r1:j1', kind: 'job_leftover', runnerId: 'r1', runnerName: 'wk-mac',
+      leftover: { processes: 2, programs: ['bun'] },
+    })]);
+    expect(global.partialKinds.size).toBe(0);
+
+    const snapshot = await service.snapshot({ kind: 'project', projectId: 'p1' }, DASH_NOW, 'u1');
+    expect(snapshot.attention.map((item) => item.key)).toEqual(['job_leftover:r1:j1']);
   });
 });
 

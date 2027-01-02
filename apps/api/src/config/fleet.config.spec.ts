@@ -388,4 +388,20 @@ describe('fleet config', () => {
   it.each(['60', '3600'])('US-004 AC-14: accepts the bounds FLEET_CI_POLL_SEC=%s', (value) => {
     expect(() => validate({ ...BASE, FLEET_CI_POLL_SEC: value })).not.toThrow();
   });
+
+  it('US-013 AC-10: answers leftoverStopSec 600 without FLEET_LEFTOVER_STOP_SEC and reads an override', () => {
+    delete process.env.FLEET_LEFTOVER_STOP_SEC;
+    expect(fleetConfig().leftoverStopSec).toBe(600);
+    process.env.FLEET_LEFTOVER_STOP_SEC = '900';
+    expect(fleetConfig().leftoverStopSec).toBe(900);
+    delete process.env.FLEET_LEFTOVER_STOP_SEC;
+  });
+
+  it.each(['119', '86401', '1.5', 'abc'])('US-013 AC-11: refuses boot on FLEET_LEFTOVER_STOP_SEC=%s', (value) => {
+    expect(() => validate({ ...BASE, FLEET_LEFTOVER_STOP_SEC: value })).toThrow();
+  });
+
+  it.each(['120', '600', '86400'])('US-013: accepts the bounds FLEET_LEFTOVER_STOP_SEC=%s', (value) => {
+    expect(validate({ ...BASE, FLEET_LEFTOVER_STOP_SEC: value }).FLEET_LEFTOVER_STOP_SEC).toBe(Number(value));
+  });
 });

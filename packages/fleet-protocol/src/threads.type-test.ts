@@ -186,3 +186,20 @@ export const publishedSkippingMocks: PublishedLine = { ...publishedBase, mockSet
 export const publishedWithoutMocks: PublishedLine = publishedBase;
 // @ts-expect-error -- a skip names the set it was for
 export const publishedSkippingNoSet: PublishedLine = { ...publishedBase, mockSkip: 'unsupported' };
+
+// US-001 leftovers wire contracts.
+import type { JobLeftovers, SyncRequest, SyncResponse } from './index';
+type LeftoverCapability = Expect<Equal<RunnerCapabilities['leftovers'], true | undefined>>;
+type LeftoverShape = Expect<Equal<JobLeftovers, { jobId: string; processes: number; programs: string[] }>>;
+type RequestLeftovers = Expect<Equal<SyncRequest['leftovers'], JobLeftovers[] | undefined>>;
+type ResponseStopLeftovers = Expect<Equal<SyncResponse['stopLeftovers'], string[] | undefined>>;
+const legacyRequest: SyncRequest = { protocolVersion: 4, bootId: 'boot', daemonVersion: '1', freeSlots: 1, jobs: [], commandAcks: [], tokenRequests: [] };
+const requestWithNoLeftovers: SyncRequest = { ...legacyRequest, leftovers: [] };
+const leftoverRequest: SyncRequest = { ...legacyRequest, leftovers: [{ jobId: 'job-1', processes: 2, programs: ['node'] }] };
+const legacyResponse: SyncResponse = { jobAcks: [], commands: [], gitTokens: [], gitTokenErrors: [], unknownJobIds: [] };
+const responseWithStop: SyncResponse = { ...legacyResponse, stopLeftovers: ['job-1'] };
+// @ts-expect-error capability is a presence-only literal flag
+const falseLeftoversCapability: RunnerCapabilities['leftovers'] = false;
+// @ts-expect-error leftovers need a numeric process count
+const invalidLeftover: JobLeftovers = { jobId: 'job-1', processes: '2', programs: [] };
+void [legacyRequest, requestWithNoLeftovers, leftoverRequest, legacyResponse, responseWithStop, falseLeftoversCapability, invalidLeftover];

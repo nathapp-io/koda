@@ -88,10 +88,17 @@ describe('koda fleet status', () => {
     expect((console.error as jest.Mock).mock.calls.flat().join('\n')).toContain('global-admin');
   });
 
-  it('prints the DTO unchanged with --json', async () => {
-    (projectFleetDashboardControllerGet as jest.Mock).mockResolvedValue(ok(snapshot()));
+  it('prints the DTO unchanged with --json, including leftover fields', async () => {
+    const attention = [item({
+      kind: 'job_leftover', subjectType: 'job', leftover: { processes: 2, programs: ['node', 'vite'] }, runnerName: 'build-1',
+    })];
+    const dashboard = snapshot(attention);
+    (projectFleetDashboardControllerGet as jest.Mock).mockResolvedValue(ok(dashboard));
     await run('--json');
-    expect(JSON.parse(out())).toMatchObject({ counts: { runnersTotal: 3 }, attention: [] });
+    expect(out()).toBe(JSON.stringify(dashboard, null, 2));
+    expect(JSON.parse(out()).attention[0]).toMatchObject({
+      kind: 'job_leftover', leftover: { processes: 2, programs: ['node', 'vite'] },
+    });
   });
 
   it('escapes control characters in names coming from the API', async () => {
@@ -147,6 +154,23 @@ describe('describeAttention', () => {
     const value = { ...ciRun, repo: 'acme/web', prNumber: 12, url: 'https://github.com/acme/web/pull/12' };
     expect(describeAttention(item({ kind: 'ci_timed_out', subjectType: 'ci_run', ciRun: value } as unknown as Partial<AttentionItemDto>)))
       .toBe(expected);
+  });
+
+  it('words plural leftover processes with their runner and programs', () => {
+    expect(describeAttention(item({
+      kind: 'job_leftover', subjectType: 'job', leftover: { processes: 2, programs: ['node', 'vite'] }, runnerName: 'build-1',
+    }))).toBe('2 processes left running on build-1: node, vite');
+  });
+
+  it('words one leftover process in the singular', () => {
+    expect(describeAttention(item({
+      kind: 'job_leftover', subjectType: 'job', leftover: { processes: 1, programs: ['node'] }, runnerName: 'build-1',
+    }))).toBe('1 process left running on build-1: node');
+  });
+
+  it('uses the fallback when leftover details are missing', () => {
+    expect(describeAttention(item({ kind: 'job_leftover', subjectType: 'job' })))
+      .toBe('Processes left running');
   });
 
   it('words a long-running job using secText and its runner', () => {

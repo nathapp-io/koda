@@ -11,6 +11,7 @@ import {
   type RestartRunnerEvidence,
   type RerunCiEvidence,
   type StopJobEvidence,
+  type StopLeftoversEvidence,
 } from '../domain/operator-action.domain';
 
 const DATE = { format: 'date-time' } as const;
@@ -48,6 +49,10 @@ export class OperatorActionDto {
   declare url: string | null;
   @ApiProperty({ type: [String], nullable: true, description: 'The CI jobs retried by a rerun' })
   declare ciJobs: string[] | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'operator-leftovers US-013: how many leftover processes the report named when the stop started; null for another action kind' })
+  declare processes: number | null;
+  @ApiProperty({ type: [String], nullable: true, description: 'operator-leftovers US-013: the programs of those leftover processes; null for another action kind' })
+  declare programs: string[] | null;
 
   static from(action: OperatorActionRecord): OperatorActionDto {
     return Object.assign(new OperatorActionDto(), {
@@ -63,6 +68,8 @@ export class OperatorActionDto {
       ignoredCancels: ignoredCancelsOf(action),
       url: rerunUrlOf(action),
       ciJobs: rerunJobsOf(action),
+      processes: leftoverProcessesOf(action),
+      programs: leftoverProgramsOf(action),
     });
   }
 }
@@ -120,4 +127,20 @@ function ignoredCancelsOf(action: OperatorActionRecord): number | null {
   if (action.kind !== 'restart_runner') return null;
   const evidence = action.evidence as Partial<RestartRunnerEvidence>;
   return typeof evidence.ignoredCancels === 'number' ? evidence.ignoredCancels : null;
+}
+
+/** US-013: how many leftover processes a stop recorded; null for another kind or evidence without it. */
+function leftoverProcessesOf(action: OperatorActionRecord): number | null {
+  if (action.kind !== 'stop_leftovers') return null;
+  const evidence = action.evidence as Partial<StopLeftoversEvidence>;
+  return typeof evidence.processes === 'number' ? evidence.processes : null;
+}
+
+/** US-013: the programs of the leftover processes; null for another kind or malformed evidence. */
+function leftoverProgramsOf(action: OperatorActionRecord): string[] | null {
+  if (action.kind !== 'stop_leftovers') return null;
+  const evidence = action.evidence as Partial<StopLeftoversEvidence>;
+  return Array.isArray(evidence.programs) && evidence.programs.every((program) => typeof program === 'string')
+    ? evidence.programs
+    : null;
 }

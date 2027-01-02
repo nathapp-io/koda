@@ -196,7 +196,7 @@ describe('parseOperatorActionPayload (US-010)', () => {
   it('AC-7: accepts rerun failures with no requester', () => {
     const rerun = { actionId: 'act-ci', kind: 'rerun_ci', outcome: 'failed_again', subjectId: 'ci-1', subjectName: 'CI on #12',
       projectId: 'p1', repo: 'acme/web', requestedById: null, requestedByType: null };
-    expect(parseOperatorActionPayload(rerun)).toEqual(rerun);
+    expect(parseOperatorActionPayload(rerun)).toEqual({ ...rerun, runner: null });
   });
 
   it('AC-8: rejects an unsupported rerun outcome', () => {
@@ -205,12 +205,31 @@ describe('parseOperatorActionPayload (US-010)', () => {
     expect(parseOperatorActionPayload(rerun)).toBeNull();
   });
 
+  it('AC-3: accepts not_cleaned leftover stop with its runner name', () => {
+    const payload = { ...stop, kind: 'stop_leftovers', outcome: 'not_cleaned', runner: 'runner-1', requestedById: null, requestedByType: null };
+    expect(parseOperatorActionPayload(payload)).toEqual(payload);
+  });
+
+  it('AC-4: rejects incompatible leftover stop outcomes and kinds', () => {
+    expect(parseOperatorActionPayload({ ...stop, kind: 'stop_leftovers', outcome: 'stopped', runner: 'runner-1', requestedById: null, requestedByType: null })).toBeNull();
+    expect(parseOperatorActionPayload({ ...stop, kind: 'stop_job', outcome: 'not_cleaned', runner: null })).toBeNull();
+  });
+
+  it('AC-5: reads a legacy stop_job payload without runner as runner null', () => {
+    expect(parseOperatorActionPayload(stop)).toEqual({ ...stop, runner: null });
+  });
+
+  it('AC-7: rejects a leftover stop without a runner', () => {
+    const { runner: _runner, ...payload } = { ...stop, kind: 'stop_leftovers', outcome: 'not_cleaned', runner: null, requestedById: null, requestedByType: null };
+    expect(parseOperatorActionPayload(payload)).toBeNull();
+  });
+
   it('reads a stop and a restart with the outcomes people hear about', () => {
-    expect(parseOperatorActionPayload(stop)).toEqual(stop);
+    expect(parseOperatorActionPayload(stop)).toEqual({ ...stop, runner: null });
     for (const outcome of ['stopped', 'not_stopped'] as const) {
-      expect(parseOperatorActionPayload({ ...stop, outcome })).toEqual({ ...stop, outcome });
+      expect(parseOperatorActionPayload({ ...stop, outcome })).toEqual({ ...stop, outcome, runner: null });
     }
-    expect(parseOperatorActionPayload(restart)).toEqual(restart);
+    expect(parseOperatorActionPayload(restart)).toEqual({ ...restart, runner: null });
   });
 
   it('AC-8: answers null for an unknown outcome', () => {

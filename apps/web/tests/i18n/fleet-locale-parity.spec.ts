@@ -101,7 +101,8 @@ const ENUMS: Record<string, string[]> = {
   'fleet.operator.heartbeats.unit': ['minutes', 'hours', 'days'],
   // operator-actions US-013: the Actions section words an action's name through `switch.<id>.*` and a
   // log row through `log.<kind>.<outcome>`, both dynamic keys the source scan cannot see.
-  'fleet.operator.actions.switch': ['stop_job', 'restart_runner', 'rerun_ci'],
+  'fleet.operator.actions.switch': ['stop_job', 'restart_runner', 'rerun_ci', 'stop_leftovers'],
+  'fleet.operator.actions.log.stop_leftovers': ['pending', 'cleaned', 'ended', 'not_cleaned'],
   'fleet.operator.actions.log.stop_job': ['pending', 'stopped', 'ended', 'not_stopped'],
   'fleet.operator.actions.log.restart_runner': ['pending', 'restarted', 'not_restarted'],
   // operator-ci-rerun US-013: the two failures of a rerun join the two failures of a stop and a restart,

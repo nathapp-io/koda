@@ -68,6 +68,9 @@ describeDb('FleetFlow schema defaults and constraints', () => {
       await scratch.db.$executeRaw`
         INSERT INTO "FleetRepo" ("id", "projectId", "provider", "owner", "name", "defaultBranch", "createdById")
         VALUES ('repo', 'project', 'github', 'acme', 'app', 'main', 'creator')`;
+      // operator-leftovers US-009: a `Runner` create sends the columns with a default (leftoverStopJobIds), so
+      // the scratch schema must carry that later migration's columns too.
+      await applyMigration(scratch.db, '20270308120000_runner_leftovers');
       const runner = await insertRunner(scratch.db);
       await scratch.db.$executeRaw`
         INSERT INTO "ChatThread" (

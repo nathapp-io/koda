@@ -5,7 +5,7 @@
  * are the lists below, pinned against the locale files by tests/i18n/fleet-locale-parity.spec.ts.
  */
 
-export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed', 'heartbeat_late', 'job_long', 'ci_timed_out', 'work_unreleased', 'release_undeployed'] as const
+export const ATTENTION_KINDS = ['job_silent', 'job_waiting_approval', 'job_unplaceable', 'runner_unhealthy', 'secret_store_unavailable', 'ci_sync_failed', 'heartbeat_late', 'job_long', 'ci_timed_out', 'work_unreleased', 'release_undeployed', 'job_leftover'] as const
 export const SECRET_STORE_STATES = ['locked', 'unreachable'] as const
 export const SEVERITIES = ['error', 'warning'] as const
 export const UNPLACEABLE_VERDICTS = [
@@ -197,6 +197,8 @@ export interface AttentionItem {
   release?: ReleaseAttention
   /** US-008: release_undeployed — environment state without its address. */
   environment?: EnvironmentAttention
+  /** US-017: job_leftover — marked processes left by a finished job. */
+  leftover?: { processes: number; programs: string[] }
 }
 
 export interface FleetDashboard {

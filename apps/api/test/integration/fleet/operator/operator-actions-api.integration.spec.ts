@@ -9,6 +9,7 @@ import { grantKeys } from '../../../../src/approvals/test-helpers/approval-fixtu
 import {
   OPERATOR_ACTION_KINDS,
   type OperatorActionEvidence,
+  type StopLeftoversEvidence,
 } from '../../../../src/fleet/operator/domain/operator-action.domain';
 import { OperatorTicker } from '../../../../src/fleet/operator/operator.ticker';
 import { PermissionCache } from '../../../../src/permissions/permission-cache';
@@ -53,6 +54,8 @@ interface ActionView {
   ignoredCancels: number | null;
   url: string | null;
   ciJobs: string[] | null;
+  processes: number | null;
+  programs: string[] | null;
 }
 
 interface PageView<T> {
@@ -139,6 +142,31 @@ describeIntegration('fleet operator actions API (PG)', () => {
     });
   };
 
+  /** operator-leftovers US-013: a stored stop of a finished job's leftovers, as the operator writes it. */
+  const createStopLeftovers = (
+    over: { projectId: string | null; startedAt: Date; outcome?: string; finishedAt?: Date | null },
+  ): Promise<{ id: string }> => {
+    const jobId = `job-left-${++seq}`;
+    const runnerId = `runner-left-${seq}`;
+    const evidence: StopLeftoversEvidence = {
+      runnerId, runnerName: `box-${seq}`, leaseEpoch: 2, repo: 'acme/app', processes: 3, programs: ['bun', 'node'],
+    };
+    return db.operatorAction.create({
+      data: {
+        kind: 'stop_leftovers',
+        key: `stop_leftovers:${runnerId}:${jobId}:2`,
+        subjectId: jobId,
+        subjectName: `left-${seq}`,
+        projectId: over.projectId,
+        evidence: evidence as unknown as Prisma.InputJsonValue,
+        outcome: over.outcome ?? 'pending',
+        startedAt: over.startedAt,
+        finishedAt: over.finishedAt ?? null,
+      },
+      select: { id: true },
+    });
+  };
+
   /** The policy that makes an agent's switch wait for a person. */
   const humanAgentPolicy = (): Promise<unknown> => db.approvalPolicy.create({
     data: {
@@ -208,6 +236,8 @@ describeIntegration('fleet operator actions API (PG)', () => {
       { id: 'restart_runner', enabled: true },
       // operator-ci-rerun US-008: the CI rerun's switch, on without a row.
       { id: 'rerun_ci', enabled: true },
+      // operator-leftovers US-013: the leftover stop's switch, on without a row.
+      { id: 'stop_leftovers', enabled: true },
     ]);
     expect(body.actions.map((action) => action.id)).toEqual([...OPERATOR_ACTION_KINDS]);
   });
@@ -248,6 +278,46 @@ describeIntegration('fleet operator actions API (PG)', () => {
     });
   });
 
+  it('US-013 AC-9: GET /fleet/operator/actions answers processes and programs for a stop_leftovers', async () => {
+    const stop = await createStopLeftovers({ projectId: world.projectId, startedAt: minute(0) });
+
+    const page = await actionsPage();
+
+    expect(page.total).toBe(1);
+    expect(page.records[0]).toMatchObject({
+      id: stop.id, kind: 'stop_leftovers', outcome: 'pending', subjectName: expect.stringMatching(/^left-\d+$/),
+      projectSlug: 'web',
+      processes: 3, programs: ['bun', 'node'],
+      // The log fields of the other kinds stay empty on a stop of leftovers.
+      silentSec: null, ignoredCancels: null, url: null, ciJobs: null,
+    });
+  });
+
+  it('US-013 AC-14: answers processes null and programs null for stop_job, restart_runner and rerun_ci, keeping their other log fields', async () => {
+    await createStop({ projectId: world.projectId, startedAt: minute(0) });
+    await createRestart({ startedAt: minute(1), finishedAt: minute(2) });
+    await db.operatorAction.create({
+      data: {
+        kind: 'rerun_ci', key: `rerun-${++seq}`, subjectId: 'run-1', subjectName: 'CI on #12',
+        projectId: world.projectId,
+        evidence: { repo: 'acme/app', prNumber: 12, url: 'https://github.com/acme/app/actions/runs/12', jobs: ['test'] },
+        outcome: 'passed', startedAt: minute(3), finishedAt: minute(4),
+      },
+    });
+
+    const page = await actionsPage();
+
+    expect(page.records.map((record) => record.kind)).toEqual(['rerun_ci', 'restart_runner', 'stop_job']);
+    for (const record of page.records) expect(record).toMatchObject({ processes: null, programs: null });
+    expect(page.records[0]).toMatchObject({
+      url: 'https://github.com/acme/app/actions/runs/12', ciJobs: ['test'], silentSec: null, ignoredCancels: null,
+    });
+    expect(page.records[1]).toMatchObject({ ignoredCancels: 2, silentSec: null, url: null, ciJobs: null, projectSlug: null });
+    expect(page.records[2]).toMatchObject({
+      silentSec: 1801, ignoredCancels: null, url: null, ciJobs: null, projectSlug: 'web',
+    });
+  });
+
   it('US-011 AC-2: stop action answers null URL and CI jobs', async () => {
     await createStop({ projectId: world.projectId, startedAt: minute(0) });
 
@@ -266,8 +336,8 @@ describeIntegration('fleet operator actions API (PG)', () => {
     expect(serialised).not.toContain(world.ids.root);
     expect(serialised).not.toContain('boot-secret-9');
     expect(Object.keys(page.records[0] ?? {}).sort()).toEqual([
-      'ciJobs', 'finishedAt', 'id', 'ignoredCancels', 'kind', 'outcome', 'projectSlug',
-      'silentSec', 'startedAt', 'subjectId', 'subjectName', 'url',
+      'ciJobs', 'finishedAt', 'id', 'ignoredCancels', 'kind', 'outcome', 'processes', 'programs',
+      'projectSlug', 'silentSec', 'startedAt', 'subjectId', 'subjectName', 'url',
     ]);
     // The restart carries its ignored cancels and no silent time.
     const restart = page.records.find((record) => record.kind === 'restart_runner');
@@ -299,6 +369,7 @@ describeIntegration('fleet operator actions API (PG)', () => {
       { id: 'stop_job', enabled: false },
       { id: 'restart_runner', enabled: true },
       { id: 'rerun_ci', enabled: true },
+      { id: 'stop_leftovers', enabled: true },
     ]);
   });
 
@@ -347,6 +418,7 @@ describeIntegration('fleet operator actions API (PG)', () => {
       { id: 'stop_job', enabled: true },
       { id: 'restart_runner', enabled: true },
       { id: 'rerun_ci', enabled: true },
+      { id: 'stop_leftovers', enabled: true },
     ]);
     expect(await db.operatorActionSwitch.count()).toBe(0);
   });

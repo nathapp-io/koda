@@ -1,0 +1,1868 @@
+{
+  "project": "koda",
+  "feature": "operator-leftovers",
+  "branchName": "feat/operator-leftovers",
+  "createdAt": "2027-01-01T11:20:30.866Z",
+  "updatedAt": "2027-01-01T15:34:13.527Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Declare leftovers in the protocol",
+      "description": "**Goal** — Add the optional leftover observation, capability and stop request to the existing fleet wire types.\n\n**Motivation** — Agents start servers in the background and forget them.\n\n**Approach** — `packages/fleet-protocol` gains four things. The protocol version does not move.\n\n```ts\n/** What a finished job left running on this runner. */\nexport interface JobLeftovers { jobId: string; processes: number; programs: string[] }\n```\n\n- `RunnerCapabilities.leftovers?: true`: this runner lists and stops what its jobs leave behind.\n- `SyncRequest.leftovers?: JobLeftovers[]`: the complete list of the newest look, empty when there is nothing; absent when there is no new look to report.\n- `SyncResponse.stopLeftovers?: string[]`: ids of finished jobs whose leftovers the runner should stop.\n\nkoda names jobs and never process ids, so a reused pid cannot be hit.\n\n**Scope** — In: additive protocol declarations and explanatory comments. Out: runner implementation (US-002–US-008), API validation/storage (US-009), and a protocol version bump.\n\n**Interface** — `export interface JobLeftovers { jobId: string; processes: number; programs: string[] }`; `RunnerCapabilities.leftovers?: true`; `SyncRequest.leftovers?: JobLeftovers[]`; `SyncResponse.stopLeftovers?: string[]`.",
+      "acceptanceCriteria": [
+        "[review] RunnerCapabilities in packages/fleet-protocol/src/index.ts has the optional field leftovers of the type true, with a comment that says what a runner with it can do.",
+        "[review] JobLeftovers is exported from packages/fleet-protocol/src/index.ts with jobId, processes and programs.",
+        "[review] SyncRequest has the optional field leftovers of the type JobLeftovers[], with a comment that says that an empty list means nothing was found and an absent one that there is no new look.",
+        "[review] SyncResponse has the optional field stopLeftovers of the type string[], with a comment that says that it names finished jobs.",
+        "[review] RunnerCapabilities.leftovers does not admit false: its declaration permits only true or absence.",
+        "[review] The SyncRequest and SyncResponse declarations retain their pre-feature required fields and keep leftovers and stopLeftovers optional, so existing payloads without either field remain representable."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "protocol"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "no-test",
+        "reasoning": "A single additive wire-declaration file with no version change or runtime code.",
+        "noTestJustification": "Only optional interface fields and an exported interface are added; they have no runtime implementation or behavioral change. The spec criteria and the added negative-type/backward-compatibility guards are review checks of declarations, not runtime behavior.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "packages/fleet-protocol/src/index.ts"
+      ],
+      "workdir": "packages/fleet-protocol",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.95,
+        "answers": {
+          "difficulty": 0.95,
+          "config_or_rename": 0.06,
+          "new_subsystem": 0.09,
+          "security_critical": 0.17,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.12
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 928,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000019488,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "e8e1d7fafb87411fa092752ba162610eb827577f"
+    },
+    {
+      "id": "US-002",
+      "title": "Mark the processes of a job",
+      "description": "**Goal** — Mark every HostExecutor nax launch through PATH and protect against markers inherited by the daemon.\n\n**Motivation** — Agents start servers in the background and forget them.\n\n**Approach** — This is the seventh and last slice of the always-on operator: rules on a schedule, no model. The owner decided on 2027-01-01: stopping is switched on from the start; it happens ten minutes after the job ended; containers are not part of this feature, because nothing proves which job a container belongs to.\n\nMeasured the same day. nax hands only a short list of variables to the agents it starts over ACP, so a variable of koda's own would be lost there, while `PATH` is always handed on. On macOS `ps -E` shows the environment of node, bun and python processes, also inside the sandbox, but hides it for the programs of the system, such as `/bin/bash` and `/bin/sleep`. It writes a line break inside a value as `\\012`, so a value cannot fake a line of the listing.\n\nNew file `apps/runner/src/executor/job-marker.ts`:\n\n```ts\n/** `<workspace>/.jobs/<jobId>/koda-job`. Nothing ever exists at this path. */\nexport function jobMarker(workspaceRoot: string, jobId: string): string;\n/** The PATH value without any entry that is a marker under this workspace root. */\nexport function withoutJobMarkers(path: string, workspaceRoot: string): string;\n/** `withoutJobMarkers`, and then the marker of the job as the last entry. */\nexport function withJobMarker(path: string, workspaceRoot: string, jobId: string): string;\n/** The ids of the jobs whose marker under this workspace root stands in any value of the environment. */\nexport function inheritedJobIds(env: Readonly<Record<string, string | undefined>>, workspaceRoot: string): Set<string>;\n```\n\n`jobMarker` is built on `jobDirFor`. `HostExecutor` sets the `PATH` of every nax process it starts through `withJobMarker`: in `spawn`, `spawnFixStep` and `spawnGateStep`, with or without credentials. Every process inherits it. Being the last entry, and a path that does not exist, it changes no command lookup. A retry of a job has the same marker, because the job directory is the same.\n\nA runner can itself be started from inside a job, or from a service file that was written there, and then its own `PATH` carries the marker of that job. Everything it starts would count as a leftover of it, live jobs included. So `startDaemon` does two things before it starts any process:\n\n1. It remembers the **inherited jobs**: every job id whose marker under its workspace root stands anywhere in its own environment, in any variable, read by `inheritedJobIds(env, workspaceRoot)` of the same file.\n2. It puts its own `process.env.PATH` through `withoutJobMarkers`, so that the jobs it starts do not carry those markers.\n\nThe second alone is not enough. Another variable can hold a copy of the `PATH`, and a child that Bun starts without an explicit environment gets the one the runner was started with. So a process with the marker of an inherited job is never reported and never signalled by this runner.\n\n**Scope** — In: marker helpers, all three HostExecutor starts, early daemon capture/cleanup and credential/no-credential launch regression tests. Out: process enumeration (US-003), inherited-job filtering in the watch (US-004/US-006), and reporting/sync (US-005). Processes of thread sessions and of the config jobs `CONFIG_EDIT` and `CONFIG_DRIFT`. They carry no marker, and the ledger of owned processes covers the backends of threads.\n\n**Interface** — The four exported signatures above are the marker API; the remembered inherited-job set is passed to LeftoverWatch when US-005 wires it.",
+      "acceptanceCriteria": [
+        "[unit] withJobMarker('/usr/bin:/bin', '/ws', 'job-1') returns '/usr/bin:/bin:/ws/.jobs/job-1/koda-job'.",
+        "[integration] HostExecutor.spawn starts nax for a RUN job with credentials with a PATH whose first entry is the shim directory and whose last entry is the marker of the job.",
+        "[integration] HostExecutor.spawn starts nax for a PLAN job without credentials with a PATH whose last entry is the marker of the job.",
+        "[integration] HostExecutor.spawnFixStep starts nax with a PATH whose last entry is the marker of the job.",
+        "[integration] HostExecutor.spawnGateStep starts nax with a PATH whose last entry is the marker of the job.",
+        "[unit] withJobMarker returns a value without the marker of another job that stood in the given value.",
+        "[unit] withoutJobMarkers keeps a marker under another workspace root.",
+        "[integration] A daemon that was started with the marker of a job in its PATH has no such entry in process.env.PATH after its start.",
+        "[unit] inheritedJobIds returns a job whose marker stands in a variable other than PATH, and none under another workspace root.",
+        "[unit] withoutJobMarkers('/usr/bin:/bin', '/ws') returns '/usr/bin:/bin', preserving command-lookup order when the daemon inherited no job marker.",
+        "[unit] jobMarker('/ws', '../other') throws PathError with message 'invalid jobId' through jobDirFor's existing segment validation."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "runner",
+        "executor",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Touches credential-bearing process environments across three launch paths and daemon startup; strict isolation protects credential and ownership boundaries.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/executor/host-executor.ts",
+        "apps/runner/src/executor/nax-env.ts",
+        "apps/runner/src/paths/safe-segment.ts",
+        "apps/runner/src/daemon/daemon.ts",
+        "apps/runner/test/unit/host-executor-auth.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/executor/job-marker.ts",
+        "apps/runner/src/executor/job-marker.spec.ts",
+        "apps/runner/test/unit/host-executor-job-marker.spec.ts"
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.83,
+        "answers": {
+          "difficulty": 2.09,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.84,
+          "novel_algorithm": 0.14,
+          "convention_heavy": 0.04
+        },
+        "override": "ac-floor",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1513,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000031773,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "d68a3428b1a5c5ae7baa249e542ce3327ce20ae2"
+    },
+    {
+      "id": "US-003",
+      "title": "List the marked processes",
+      "description": "**Goal** — Enumerate only same-user processes whose environments prove inheritance of this workspace's job markers.\n\n**Motivation** — A server that an agent started in a group of its own, or from another directory, escapes both, and for the other kinds of job nothing looks at all.\n\n**Approach** — New file `apps/runner/src/executor/job-processes.ts`:\n\n```ts\nexport interface MarkedProcess { readonly pid: number; readonly jobIds: readonly string[]; readonly program: string }\nexport function listMarkedProcesses(workspaceRoot: string, deps?: MarkedProcessDeps): Promise<MarkedProcess[]>;\n```\n\nIt answers the processes of the runner's own user whose **environment** holds a marker under this workspace root, where the directory between `.jobs/` and `/koda-job` passes `assertSegment`. `jobIds` has each such job once: a process can carry several markers when one job started another. Left out: pids up to 1, zombies, and the runner with every parent of it, by the same rule as `lineage` in `leftover-processes.ts`, which is exported for this and takes any entries with a `pid` and a `ppid`.\n\n- **Linux:** `/proc/<pid>/environ`. A process whose file cannot be read is left out.\n- **macOS:** two listings of `ps`, one with the environment (`-E`) and one without, both unlimited in width. The environment is what follows the command text of the same pid in the first listing. When the text of the first does not begin with the text of the second, the process is left out of this listing. So a marker that stands only in the arguments of a command, as in `ls <marker>`, does not count.\n\n`program` is the base name of `comm` as `ps` prints it, on both systems, without control characters, at most 60 characters. Arguments and environments can hold secrets: they are never logged, stored or reported, also not in an error.\n\nThe listing rejects when a command fails or is ended by its time limit. Commands are run with `commandOutput` of `leftover-processes.ts`. `MarkedProcessDeps` is `{ platform?, run?, readEnviron?, selfPid?, uid? }`: the platform, the command runner with the signature of `commandOutput`, the read of `/proc/<pid>/environ`, and who the runner is. Each has the real one as its default.\n\n**Scope** — In: injectable Linux/macOS listing, safe program summaries, exported generalized lineage and seam S-1 with a real HostExecutor-spawned Bun process. Out: report/watch aggregation (US-004), signalling (US-006), changing endLeftovers, hidden system environments, service-manager processes and Windows.\n\n**Interface** — `export interface MarkedProcess { readonly pid: number; readonly jobIds: readonly string[]; readonly program: string }`; `export function listMarkedProcesses(workspaceRoot: string, deps?: MarkedProcessDeps): Promise<MarkedProcess[]>;`. `lineage` is exported with entries of `Pick<ProcessEntry, 'pid' | 'ppid'>`; what it answers stays the same.",
+      "acceptanceCriteria": [
+        "[integration] listMarkedProcesses returns the pid and the job id of a real bun process that was started detached, with the marker in its PATH and another working directory. Skipped inside the sandbox of nax, which refuses ps.",
+        "[integration] listMarkedProcesses returns a bun process that HostExecutor.spawn started as nax, with the id of its job. Skipped inside the sandbox of nax.",
+        "[unit] On macOS listMarkedProcesses leaves out a process that has the marker only in its command text.",
+        "[unit] On macOS listMarkedProcesses leaves out a process whose line with the environment does not begin with its command text of the other listing.",
+        "[unit] On Linux listMarkedProcesses returns the other processes when the environ of one cannot be read.",
+        "[unit] listMarkedProcesses leaves out a process with a marker under another workspace root.",
+        "[unit] listMarkedProcesses leaves out the runner and a parent of the runner that carry a marker.",
+        "[unit] listMarkedProcesses leaves out a marked process of another user and a marked zombie.",
+        "[unit] program is 'node' for the executable '/opt/homebrew/bin/node', and is cut to 60 characters.",
+        "[unit] listMarkedProcesses rejects when ps exits with an error, and the message of the error holds nothing that ps printed.",
+        "[unit] listMarkedProcesses returns both job ids for a process with the markers of two jobs.",
+        "[unit] lineage([{ pid: 30, ppid: 20 }, { pid: 20, ppid: 1 }], [30]) returns the set {30, 20}, matching the ancestor set for equivalent full ProcessEntry rows and preserving the exclusion of pid 1."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "runner",
+        "processes",
+        "privacy"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "New cross-platform process-inspection abstraction, safe diagnostics and a real executor-to-listing integration seam.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/executor/phase-job/leftover-processes.ts",
+        "apps/runner/src/executor/job-marker.ts",
+        "apps/runner/src/paths/safe-segment.ts",
+        "apps/runner/src/executor/host-executor.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/executor/job-processes.ts",
+        "apps/runner/src/executor/job-processes.spec.ts",
+        "apps/runner/test/unit/job-processes.spec.ts"
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.56,
+        "answers": {
+          "difficulty": 2.56,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.97,
+          "novel_algorithm": 0.24,
+          "convention_heavy": 0.07
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1336,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000028056,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "345623e9890e5f389290f0190f1993940f05e607"
+    },
+    {
+      "id": "US-004",
+      "title": "Find what finished jobs left behind",
+      "description": "**Goal** — Add a coalescing, close-safe watch that aggregates marked processes into the newest finished-job report.\n\n**Motivation** — Agents start servers in the background and forget them.\n\n**Approach** — New `LeftoverWatch` in `apps/runner/src/daemon/leftover-watch.ts`, with `look(): Promise<void>`, and `next()` and `settle(status)` like `HousekeepingReport`. Its dependencies are `{ list, journal, inheritedJobIds, log, signal, sleep, nowMs }`, so a test needs no real process and no real clock. Two looks never run at once: a call during a running one makes exactly one more look follow it.\n\n`LeftoverWatch.close(): Promise<void>` starts nothing new and resolves when a running look or stop has ended. From the moment it is called no signal is sent and the journal is not read any more: a look or pass that waits for a listing or a pause ends at its next step, and a pause ends at once. So a caller that does not wait may close the journal right after it.\n\n`look` lists the marked processes and then reads the journal. A job is **finished** for the runner when the journal has no row of it without a `doneAt`; a job whose rows were pruned is finished too. A process with the marker of an inherited job does not count. Any other counts only when **every** job in its `jobIds` is finished, and then it counts for each of them. The report has one entry for each finished job with such a process: the number of processes, and at most 5 different program names in alphabetical order. The entries are in the order of their job ids as text, and only the first `LEFTOVER_JOBS_MAX`, 100, are kept. What the API would refuse is left out: a job id of more than 64 characters, and an empty program name.\n\nThe newest report replaces one that was not sent, and `settle` never drops a report that is newer than the one the request carried. `next()` answers it until a request that carried it was answered with 2xx, 400 or 413. When a listing rejects, nothing is reported, and one warning is logged until a listing works again.\n\nFailure handling: When the processes cannot be listed, the runner reports nothing, and the stored report and its findings stay (US-004).\n\n**Scope** — In: look/report/settle/close, dependency injection, unfinished-epoch and inherited-job protection, deterministic limits and failure suppression. Out: periodic daemon/sync integration (US-005), stop passes (US-006), and more than 100 finished jobs with leftovers on one runner. The list is cut, and a job that is cut off reads as cleaned.\n\n**Interface** — `look(): Promise<void>`; `next(): JobLeftovers[] | undefined`; `settle(status: number | null): void`; `LeftoverWatch.close(): Promise<void>`. Dependencies: `{ list, journal, inheritedJobIds, log, signal, sleep, nowMs }`.",
+      "acceptanceCriteria": [
+        "[unit] After look, next() of LeftoverWatch returns [{ jobId: 'job-1', processes: 2, programs: ['bun', 'node'] }] for a finished job with a marked node and a marked bun process.",
+        "[unit] next() returns an empty list after a look that found nothing.",
+        "[unit] look leaves out a job whose older journal row has a doneAt and whose newer row has none.",
+        "[unit] look reports a job that has no row in the journal.",
+        "[unit] look leaves out a process that carries the markers of a finished job and of a job that is not finished.",
+        "[unit] An entry with processes of 7 different programs names the first 5 in alphabetical order.",
+        "[unit] look reports the 100 lowest job ids when 101 finished jobs have marked processes.",
+        "[unit] next() returns undefined after settle(200) until the next look.",
+        "[unit] next() returns the same report again after settle(503).",
+        "[unit] settle(200) keeps a report of a look that ended after the request was built.",
+        "[unit] Two looks in a row whose listing rejects log one warning and leave next() at undefined.",
+        "[unit] Two calls of look during a running one start one more listing after it.",
+        "[unit] look leaves out a process with the marker of an inherited job.",
+        "[unit] look leaves out a job id of 65 characters.",
+        "[unit] close during a pending listing resolves, and the journal is not read after it was called."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "runner",
+        "concurrency"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "Introduces asynchronous coalescing, report snapshot acknowledgement and immediate close fencing over a synchronous journal.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/daemon/housekeeping-report.ts",
+        "apps/runner/src/executor/job-processes.ts",
+        "apps/runner/src/journal/journal.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/daemon/leftover-watch.ts",
+        "apps/runner/src/daemon/leftover-watch.spec.ts"
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.6,
+        "answers": {
+          "difficulty": 2.35,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.05,
+          "novel_algorithm": 0.13,
+          "convention_heavy": 0.05
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1290,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00002709,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "b3485ac40626d32a8d2ae040c8cf2246f2776166"
+    },
+    {
+      "id": "US-005",
+      "title": "Send the report with the sync",
+      "description": "**Goal** — Schedule the watch in the daemon and carry bounded, independently settled observations through sync.\n\n**Motivation** — Agents start servers in the background and forget them.\n\n**Approach** — `Tuning` gains `leftoverLookMs`, 60000. The daemon builds the watch, calls `look` once at its start and then at that interval, with its other timers. `stop()` stops the timer and awaits `close()` before the journal is closed and the home is released; `crash()` calls `close()` before it closes the journal and does not wait.\n\n`SyncLoopDeps` gains `leftovers?: { next(): JobLeftovers[] | undefined; settle(status: number | null): void }`. The report does not keep a sync from being woken, and is no reason to answer at once. Its bytes count against the limit of a request, like those of the housekeeping report. A request with a report is not one that only tries the capabilities, and the requests that do try them carry no report. So a refused report never makes the runner withhold its capabilities.\n\n`startDaemon` reads the inherited jobs and takes their markers out of its own `PATH` first (US-002), and runs and closes the watch (US-005). `SyncLoopDeps` also has `leftovers?: { next(); settle(status) }` (US-005).\n\n**Scope** — In: startup look, timer, inherited-job wiring, shutdown/crash fencing, request byte accounting and capability-isolation/report-settlement behavior; seam S-2. Out: implementing stop passes (US-006), response callback wiring (US-007), and capability advertisement (US-008).\n\n**Interface** — `leftovers?: { next(): JobLeftovers[] | undefined; settle(status: number | null): void }`; `Tuning` gains `leftoverLookMs`. Update `apps/runner/src/daemon/tuning.spec.ts`'s complete `TUNING` expectation with `leftoverLookMs: 60_000`.",
+      "acceptanceCriteria": [
+        "[unit] SyncLoop.syncOnce sends the pending report in leftovers.",
+        "[unit] A request that carries only leftovers is ended by wake.",
+        "[unit] When the API returns 400 to a request with capabilities and leftovers, the request that tries the capabilities alone has no leftovers.",
+        "[unit] When only the request with leftovers is refused, the runner goes on reporting its capabilities.",
+        "[unit] buildSyncRequest takes fewer events into a request when the report needs the bytes.",
+        "[integration] A daemon whose journal has a finished job with a live marked bun process sends that job in leftovers of a sync request. Skipped inside the sandbox of nax.",
+        "[integration] The daemon looks again after leftoverLookMs: a process that is started after the first look is in a later sync request. Skipped inside the sandbox of nax.",
+        "[integration] A daemon with the marker of a finished job in a variable of its own environment reports no leftovers of that job.",
+        "[integration] crash() of the daemon during a look leaves no unhandled rejection.",
+        "[unit] SyncLoop.syncOnce sends no leftovers key when SyncLoopDeps has no leftovers dependency, preserving the existing request shape for callers that do not supply the watch.",
+        "[unit] Given an in-flight request carries housekeeping but no leftovers, SyncLoop.wake does not abort that request, preserving the existing housekeeping non-idle rule."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "runner",
+        "sync",
+        "lifecycle"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "Crosses daemon timers and shutdown, sync payload budgeting, wake semantics and capability-isolation retries.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/daemon/daemon.ts",
+        "apps/runner/src/daemon/tuning.ts",
+        "apps/runner/src/sync/sync-loop.ts",
+        "apps/runner/src/sync/batch.ts",
+        "apps/runner/src/daemon/leftover-watch.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/test/unit/daemon-leftovers.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/daemon/tuning.spec.ts",
+          "reason": "it compares the complete `TUNING`. It gains `leftoverLookMs: 60_000`."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.63,
+        "answers": {
+          "difficulty": 2.37,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.45,
+          "novel_algorithm": 0.07,
+          "convention_heavy": 0.04
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1070,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.00002247,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "6190753d2cd94405f6641ce4917316a95b7ac3c6"
+    },
+    {
+      "id": "US-006",
+      "title": "Stop the leftovers of a job",
+      "description": "**Goal** — Add bounded per-job stop passes that signal only marked processes of finished jobs and stop immediately on close.\n\n**Motivation** — A server that an agent started in a group of its own, or from another directory, escapes both, and for the other kinds of job nothing looks at all.\n\n**Approach** — `LeftoverWatch.stop(jobIds: readonly string[]): void` works through the jobs in the background, one pass for each; ids that arrive meanwhile wait, each once. An id that does not pass `assertSegment` is dropped. For one job a pass goes like this:\n\n1. List the marked processes, and **after** the listing read the journal. When the job is not finished, the pass ends with one warning, and nothing is signalled. A process is a target only when it carries the marker of this job, no marker of an inherited job, and every other job in its `jobIds` is finished too. A retry has the same marker, and its row is written before its nax starts, so its processes are never signalled.\n2. Send SIGTERM to each listed process of the job that did not get one.\n3. List again every `LEFTOVER_STOP_POLL_MS`, 250 ms, with the same check. Two listings in a row without a process of the job end the pass.\n4. After `LEFTOVER_STOP_GRACE_MS`, 5 seconds, send SIGKILL instead, and give up 2 seconds later with one warning.\n\nBetween the read of the journal and a signal nothing is awaited. Each process is signalled on its own, never a process group, because a group could hold a process without the marker. A signal that fails is ignored; the next listing tells. After a pass `look` runs at once, so the next sync reports the result. The log line of a pass has the job id, the number of processes and the program names.\n\nFailure handling: When a listing fails during a stop, the pass ends for that job with one warning and nothing further is signalled (US-006).\n\n`LeftoverWatch.close(): Promise<void>` starts nothing new and resolves when a running look or stop has ended. From the moment it is called no signal is sent and the journal is not read any more: a look or pass that waits for a listing or a pause ends at its next step, and a pause ends at once. So a caller that does not wait may close the journal right after it.\n\n**Scope** — In: asynchronous deduplicated stop queue, fresh ownership/journal checks before each signal, TERM/KILL timing, two-empty-list termination, warning isolation, immediate re-look and close fencing. Out: sync response routing (US-007), process-group or cwd cleanup changes, and retrying one attempt after an operator action has settled. A process that forks faster than it is signalled is bounded by the seven-second pass; pid reuse between a listing and its following non-awaited signal remains excluded.\n\n**Interface** — `LeftoverWatch.stop(jobIds: readonly string[]): void`; `LEFTOVER_STOP_POLL_MS`, 250 ms; `LEFTOVER_STOP_GRACE_MS`, 5 seconds. Use the watch's existing injected `signal`, `sleep`, `nowMs`, `journal` and `inheritedJobIds`.",
+      "acceptanceCriteria": [
+        "[unit] LeftoverWatch.stop sends SIGTERM once to each marked process of the job.",
+        "[unit] stop sends no signal to a process that carries the marker of the job and of a job that is not finished.",
+        "[unit] stop sends SIGKILL to a process that is still listed 5 seconds after its SIGTERM.",
+        "[unit] stop sends no signal when the journal has a row of the job without a doneAt.",
+        "[unit] When such a row appears between the SIGTERM and the time for the SIGKILL, stop sends no SIGKILL.",
+        "[unit] stop ends with one warning that names the job when a process is still listed 2 seconds after the SIGKILL.",
+        "[unit] When a listing rejects, stop ends that job's pass with one warning, sends no further signal for that job and works on the next one.",
+        "[unit] Given the job remains finished and listings succeed, a stop pass reaches its empty-process completion only after two listings in a row without a process of the job; a single empty listing does not complete it.",
+        "[unit] An id that arrives twice during a pass is worked through once after it.",
+        "[unit] stop starts no listing for the id '../other'.",
+        "[unit] After a pass that ended the process, next() returns a report without the job.",
+        "[unit] The log line of a pass has the job id, the number of processes and the program names.",
+        "[unit] close during a pass resolves, and no signal is sent after it was called.",
+        "[unit] stop sends no signal to a process with the marker of an inherited job."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "runner",
+        "processes",
+        "safety"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "expert",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Destructive process signalling must stay race-safe across retries, co-marked ownership, asynchronous queueing and immediate shutdown fencing.",
+        "initialComplexity": "expert",
+        "modelTier": "powerful",
+        "initialModelTier": "powerful"
+      },
+      "contextFiles": [
+        "apps/runner/src/daemon/leftover-watch.ts",
+        "apps/runner/src/daemon/leftover-watch.spec.ts",
+        "apps/runner/src/executor/phase-job/leftover-processes.ts",
+        "apps/runner/src/journal/journal.ts",
+        "apps/runner/src/paths/safe-segment.ts"
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.51,
+        "answers": {
+          "difficulty": 2.52,
+          "config_or_rename": 0,
+          "new_subsystem": 0.92,
+          "security_critical": 0.47,
+          "novel_algorithm": 0.19,
+          "convention_heavy": 0.03
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1324,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000027804000000000003,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "7df4e9142246117ac07eebc784606b15791987e8"
+    },
+    {
+      "id": "US-007",
+      "title": "Stop on the request of koda",
+      "description": "**Goal** — Route stopLeftovers responses to the daemon's watch after normal commands are handled.\n\n**Motivation** — Agents start servers in the background and forget them.\n\n**Approach** — `SyncLoopDeps` gains `onStopLeftovers?: (jobIds: readonly string[]) => void`, called after the commands of the answer were handled when `stopLeftovers` has an id. The daemon passes the ids to `LeftoverWatch.stop`.\n\n**Scope** — In: response callback ordering, optional-field behavior, daemon wiring, seam S-3 with a real detached Bun leftover, and graceful-close cancellation during the TERM grace period. Out: stop algorithm changes (US-006), capability advertisement (US-008), and API request persistence/delivery (US-011/US-012).\n\n**Interface** — `onStopLeftovers?: (jobIds: readonly string[]) => void`; the daemon forwards to `LeftoverWatch.stop(jobIds: readonly string[]): void`.",
+      "acceptanceCriteria": [
+        "[unit] SyncLoop calls onStopLeftovers with the ids of stopLeftovers after it handled the commands of the same answer.",
+        "[unit] SyncLoop does not call onStopLeftovers for an answer without stopLeftovers.",
+        "[integration] A daemon that is answered stopLeftovers with a finished job ends a real detached bun process that carries the marker of the job. Skipped inside the sandbox of nax.",
+        "[integration] A real bun process that ignores SIGTERM still lives 6 seconds after stop() of the daemon resolved, when stop() was called during the grace time. Skipped inside the sandbox of nax.",
+        "[unit] Given a sync response contains commands and restart: true but no stopLeftovers, SyncLoop's observable callback order remains handleCommands then onRestart, preserving the existing restart-response behavior."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "runner",
+        "sync",
+        "processes"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Adds one optional callback to the existing apply path and one daemon binding; existing sync and daemon-leftovers fixtures exercise ordering and the real-process seam without a new abstraction.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/sync/sync-loop.ts",
+        "apps/runner/src/daemon/daemon.ts",
+        "apps/runner/src/daemon/leftover-watch.ts",
+        "apps/runner/src/sync/sync-loop.spec.ts",
+        "apps/runner/test/unit/daemon-leftovers.spec.ts"
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.92,
+        "answers": {
+          "difficulty": 2.03,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.97,
+          "security_critical": 0.08,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.05
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 834,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000017514000000000002,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "7b369bac73c466a6fd5f292015672df610a031fe"
+    },
+    {
+      "id": "US-008",
+      "title": "Say that a runner handles leftovers",
+      "description": "**Goal** — Advertise leftovers only from a dynamic probe that can list marked processes or an explicit static capability override.\n\n**Motivation** — Agents start servers in the background and forget them.\n\n**Approach** — `NaxProbeDeps` gains `listsMarkedProcesses?: () => Promise<boolean>`. `NaxCapabilityProbe` reports `leftovers: true` when it answers true, and no such field when it answers false or is absent. The configuration that `createCapabilityProbe` takes gains `workspaceRoot`, and it passes one that calls `listMarkedProcesses` with that root and answers whether it resolved. A runner whose capabilities are written in `runner.json` reports what that file says. The parser of that file in `runner-config.ts` keeps known fields only, so it and `StaticCapabilities` gain `leftovers?: true`; any other value than `true` is a configuration error. This story comes after the stop, so a runner that says it can also does.\n\n**Scope** — In: optional injected probe, workspace-root configuration plumbing, real listing success check and static override preservation, including the local StaticCapabilities declaration and runner.json parsing. The current local parser reconstructs a fixed set of fields, so it must retain an explicitly declared leftovers: true before the static probe can report it; keeping the static probe's spread alone is insufficient. Preserve absence rather than dynamically enabling leftovers for a static override. Out: implementing listing (US-003), stopping/delivery (US-006/US-007), server-side capability parsing (US-009), and changing existing restart parsing semantics.\n\n**Interface** — `listsMarkedProcesses?: () => Promise<boolean>`; `createCapabilityProbe`'s configuration gains `workspaceRoot`. `apps/runner/src/capabilities/create-probe.spec.ts` builds the configuration by hand. Each gains a temporary `workspaceRoot`, and the expectations stay the same.",
+      "acceptanceCriteria": [
+        "[unit] NaxCapabilityProbe reports leftovers: true when listsMarkedProcesses returns true.",
+        "[unit] NaxCapabilityProbe reports no leftovers when listsMarkedProcesses returns false.",
+        "[unit] NaxCapabilityProbe reports no leftovers without listsMarkedProcesses.",
+        "[integration] The probe of createCapabilityProbe reports leftovers: true on this host. Skipped inside the sandbox of nax.",
+        "[unit] Given runner.json explicitly declares capabilities.leftovers: true, parseRunnerConfig followed by createCapabilityProbe(...).probe() returns capabilities.leftovers: true.",
+        "[unit] Given runner.json has a static capabilities block without leftovers, createCapabilityProbe(...).probe() returns no leftovers field, preserving the static override rather than inferring it from host availability.",
+        "parseRunnerConfig throws ConfigError when runner.json declares capabilities.leftovers: false."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "runner",
+        "capabilities"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Adds a narrowly scoped injectable check to established dynamic/static probe patterns; no credential probing behavior changes.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/capabilities/nax-probe.ts",
+        "apps/runner/src/capabilities/create-probe.ts",
+        "apps/runner/src/executor/job-processes.ts",
+        "apps/runner/src/config/runner-config.ts",
+        "apps/runner/src/capabilities/capability-probe.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/capabilities/create-probe.spec.ts",
+          "reason": "it builds the configuration by hand. Each gains a temporary `workspaceRoot`, and the expectations stay the same."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.94,
+        "answers": {
+          "difficulty": 1.94,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.93,
+          "security_critical": 0.06,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.04
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1048,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000022008000000000003,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "65d8d5272178abbdd4cc4656081889f7b8d8b7dd"
+    },
+    {
+      "id": "US-009",
+      "title": "Store what a runner reports",
+      "description": "**Goal** — Validate bounded leftover reports and persist complete observations with the runner heartbeat using an additive migration.\n\n**Motivation** — Four runs of koda's own repository once left 75 database servers behind, which held 3.2 GB for days.\n\n**Approach** — One migration, `20270308120000_runner_leftovers`, adds to `Runner`: `leftovers Json?`, `leftoversAt DateTime?`, `leftoverStopJobIds String[] @default([])` and `leftoverStopRequestedAt DateTime?`.\n\nThe API parses the capability as strictly as `worktreeCleanup`. `parseSyncRequest` takes `leftovers`: at most 100 entries, each with a `jobId` of 1 to 64 characters, `processes` a whole number from 1 to 100000, and at most 5 `programs` of 1 to 60 characters each; the same job twice, or anything else, is a 400 for the field `leftovers`. `recordRunnerSync` stores the list and the time of the sync in the write of the heartbeat; a sync without the field keeps both.\n\n`recordRunnerSync` also takes `leftovers?: JobLeftovers[]` (US-009).\n\n**Scope** — In: Prisma schema and single four-column migration, strict optional-true capability, bounded parser, heartbeat interface/caller/write and migration fixture compatibility. Out: querying findings (US-010), requesting a stop (US-011), and delivery (US-012).\n\n**Interface** — Runner columns: `leftovers Json?`, `leftoversAt DateTime?`, `leftoverStopJobIds String[] @default([])`, `leftoverStopRequestedAt DateTime?`; `recordRunnerSync` gains `leftovers?: JobLeftovers[]`. Extend `apps/api/test/integration/fleet/thread-worktree-cleanup-migration.integration.spec.ts` to apply the new migration as it does for the restart columns.",
+      "acceptanceCriteria": [
+        "[unit] parseCapabilitiesCore keeps leftovers: true.",
+        "[unit] parseCapabilitiesCore refuses leftovers: false with the field name leftovers.",
+        "[unit] parseSyncRequest returns the entries of leftovers, and returns an empty list for an empty list.",
+        "[unit] parseSyncRequest returns no key leftovers for a request without it.",
+        "[unit] parseSyncRequest refuses 101 entries.",
+        "[unit] parseSyncRequest refuses processes of 0 and of 1.5.",
+        "[unit] parseSyncRequest refuses an entry with 6 programs, and one with a program of 61 characters.",
+        "[unit] parseSyncRequest refuses the same job twice.",
+        "[integration] POST /fleet/runner/sync with leftovers stores the list and the time of the sync on the row of the runner.",
+        "[integration] A later sync without the field keeps the stored list and its time.",
+        "[integration] A later sync with an empty list stores an empty list and a new time.",
+        "[unit] parseCapabilitiesCore accepts the existing capability document without a leftovers field and returns it without that field, preserving older-runner compatibility."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "api",
+        "protocol",
+        "migration"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "Adds a schema migration and strict wire validation across repository interfaces, heartbeat writes and HTTP integration fixtures.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/sync/sync-request.parser.ts",
+        "apps/api/src/fleet/common/capabilities-core.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/src/fleet/sync/sync.service.ts",
+        "apps/api/prisma/schema.prisma"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270308120000_runner_leftovers/migration.sql",
+        "apps/api/test/integration/fleet/runner-leftovers-sync.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/integration/fleet/thread-worktree-cleanup-migration.integration.spec.ts",
+          "reason": "it creates a `Runner` in a schema that stops at an older migration. It also applies the new migration, as it does for the restart columns."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.97,
+        "answers": {
+          "difficulty": 2.01,
+          "config_or_rename": 0,
+          "new_subsystem": 0.9,
+          "security_critical": 0.15,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.08
+        },
+        "override": "ac-floor",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1075,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000022575,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "fd62c1276a409c760d8aaf74b9e7bfd970801e4b"
+    },
+    {
+      "id": "US-010",
+      "title": "Report leftovers as a finding",
+      "description": "**Goal** — Turn stored leftover observations for settled terminal jobs into the operator's twelfth check in both dashboard scopes.\n\n**Motivation** — Four runs of koda's own repository once left 75 database servers behind, which held 3.2 GB for days.\n\n**Approach** — `ATTENTION_KINDS` gains `job_leftover` at its end, and with it the operator gains a twelfth check. The digest calls it `Leftover processes`. `AttentionItem` and its DTO gain `leftover?: { processes: number; programs: string[] }` and `runnerId?: string`, which this kind alone sets.\n\n`IDashboardRepository` gains `findLeftovers(scope: DashboardScope, finishedBefore: Date, limit: number): Promise<JobLeftover[]>`, with `JobLeftover` `{ runnerId, runnerName, jobId, feature, projectId, projectSlug, processes, programs, finishedAt }`. It reads the stored reports of the enabled runners whose stored capabilities have `leftovers`, and answers the entries whose job exists in the scope, has a project that is not deleted, is in a terminal state and has a `finishedAt` before `finishedBefore`, the oldest first and then by job id. A job that the report names but that is not terminal in koda is not answered. The report of a runner that is offline still counts, because it is the last thing known.\n\n`readAttention` asks for `LEFTOVER_ITEMS_MAX`, 200, entries that ended more than `LEFTOVER_SETTLE_SEC`, 120 seconds, ago: a normal end can take a moment. A full answer makes the kind partial. `leftoverItems` in the new file `attention-leftovers.ts` makes one item of each: key `job_leftover:<runnerId>:<jobId>`, severity `warning`, subject type `job`, the job's id, its feature as the name, its project's slug, `since` the job's `finishedAt`, `runnerId`, `runnerName` and `leftover`. `buildAttention` adds them in both scopes, and `AttentionInput` gains `leftovers`.\n\nFailure handling: When the stored report of one runner cannot be read as a list, it counts as empty, and the other runners are read (US-010).\n\n**Scope** — In: scoped repository read, pure rule, append-only kind/check registration, DTO shape, partial evidence, digest check name, finding open/close seam S-4 and root `bun run generate:spec`. Out: starting/settling actions (US-013/US-014), digest action counts (US-016), client wording (US-017/US-018), and expiring an offline runner's last known finding.\n\n**Interface** — `findLeftovers(scope: DashboardScope, finishedBefore: Date, limit: number): Promise<JobLeftover[]>`; `leftover?: { processes: number; programs: string[] }`; `runnerId?: string`; `AttentionInput` also has `leftovers: readonly JobLeftover[]`. Extend the complete inputs and closed-list assertions in attention-heartbeats.spec.ts, attention-ci-timeouts.spec.ts, attention-releases.spec.ts, attention-rules.spec.ts and dashboard.service.spec.ts; prior behavior stays unchanged.",
+      "acceptanceCriteria": [
+        "[integration] findLeftovers returns a job in the state COMPLETED that a runner reported, with the runner's name, the project's slug, the number of processes and the programs.",
+        "[integration] findLeftovers leaves out a reported job that is RUNNING.",
+        "[integration] findLeftovers leaves out a job whose finishedAt is not before finishedBefore.",
+        "[integration] findLeftovers leaves out the report of a disabled runner, and of a runner without the capability.",
+        "[integration] findLeftovers in the scope of a project returns only jobs of that project.",
+        "[integration] findLeftovers leaves out a job of a deleted project, and an id that no job has.",
+        "[integration] findLeftovers returns the entries of the other runners when the stored report of one is not a list.",
+        "[unit] leftoverItems returns exactly the item of the design for one entry: kind job_leftover, key job_leftover:<runnerId>:<jobId>, severity warning, subject type job with the job's id and feature, project slug, since finishedAt, runnerId, runnerName and leftover containing processes and programs.",
+        "[unit] FleetDashboardService.attentionCheck(now) calls findLeftovers with global scope, finishedBefore equal to now minus 120 seconds, and limit 200, so the repository returns only jobs that ended strictly before that cutoff.",
+        "[unit] attentionCheck names job_leftover in partialKinds when 200 entries were returned.",
+        "[integration] A report that arrived through POST /fleet/runner/sync opens one finding of the check job_leftover in the next run of OperatorTicker.run.",
+        "[integration] The finding closes in the next run after a report without the job arrived.",
+        "[unit] The digest names an open finding of the check 'Leftover processes'.",
+        "[integration] findLeftovers returns the job that ended first when the limit is 1.",
+        "[unit] Given AttentionInput.leftovers is empty and all other evidence is unchanged, buildAttention returns the previously supported attention items with unchanged order, keys and fields."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "api",
+        "operator",
+        "dashboard",
+        "scope"
+      ],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-module finding integration includes project-scope data isolation and deleted-project filtering, requiring strict access-boundary test isolation.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/dashboard/dashboard.types.ts",
+        "apps/api/src/fleet/dashboard/attention-releases.ts",
+        "apps/api/src/fleet/dashboard/attention-rules.ts",
+        "apps/api/src/fleet/dashboard/dashboard.service.ts",
+        "apps/api/src/fleet/dashboard/prisma-dashboard.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/dashboard/attention-leftovers.ts",
+        "apps/api/src/fleet/dashboard/attention-leftovers.spec.ts",
+        "apps/api/test/integration/fleet/operator/operator-leftover-findings.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/dashboard/attention-heartbeats.spec.ts",
+          "reason": "it pins `OPERATOR_CHECK_IDS` as a closed list of 11 and builds a complete `AttentionInput`. The list gains `job_leftover` at its end, the number is 12, and the input gains an empty `leftovers`."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/attention-ci-timeouts.spec.ts",
+          "reason": "it pins `OPERATOR_CHECK_IDS` as a closed list of 11 and builds a complete `AttentionInput`. The list gains `job_leftover` at its end, the number is 12, and the input gains an empty `leftovers`."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/attention-releases.spec.ts",
+          "reason": "it pins the two kinds of the release watch as the last two of `ATTENTION_KINDS`. `job_leftover` now follows them, and the two stay next to each other."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/attention-rules.spec.ts",
+          "reason": "its complete `AttentionInput` gains an empty `leftovers`, and the expectations stay the same."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/dashboard.service.spec.ts",
+          "reason": "its fake repository gains `findLeftovers` with no entries, and the expectations stay the same."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.74,
+        "answers": {
+          "difficulty": 2.26,
+          "config_or_rename": 0,
+          "new_subsystem": 0.99,
+          "security_critical": 0.03,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.16
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1385,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000029085,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "3d078d4d0b3bedc9149a9b718066775baf019c03"
+    },
+    {
+      "id": "US-011",
+      "title": "Keep a stop request for a runner",
+      "description": "**Goal** — Add transaction-scoped services that safely queue, inspect and clear per-runner leftover stop requests.\n\n**Motivation** — Agents start servers in the background and forget them.\n\n**Approach** — `RunnersService` gains `requestLeftoverStop(runnerId: string, jobId: string, now: Date): Promise<{ name: string; processes: number; programs: string[] } | null>`, for a caller that holds the transaction. It locks the runner's row, and answers null and writes nothing unless the runner is enabled, online, has the capability `leftovers`, and has a stored report that names the job and is at most `LEFTOVER_REPORT_TTL_MS`, 5 minutes, old. Else it adds the job's id to `leftoverStopJobIds`, once, and sets `leftoverStopRequestedAt` to `now`.\n\nThe same service gains `leftoverState(runnerId: string, jobId: string): Promise<{ reportedAt: Date | null; present: boolean } | null>`, null when the runner does not exist, which locks the row, and `clearLeftoverStop(runnerId, jobId)`, which removes the one id. `wakeRunner` is used as it is.\n\n**Scope** — In: runner-row locks, capability/online/fresh-report guards, deduplicated append, state read and one-id removal through runner repository interfaces. Out: sync take/delivery (US-012), action creation and job eligibility checks (US-013), and settlement policy (US-014). No stop is queued for an offline, disabled or older runner.\n\n**Interface** — `requestLeftoverStop(runnerId: string, jobId: string, now: Date): Promise<{ name: string; processes: number; programs: string[] } | null>`; `leftoverState(runnerId: string, jobId: string): Promise<{ reportedAt: Date | null; present: boolean } | null>`; `clearLeftoverStop(runnerId, jobId)`.",
+      "acceptanceCriteria": [
+        "[integration] requestLeftoverStop for a reported job of an online runner stores the job's id and the time, and returns the runner's name, the number of processes and the programs.",
+        "[integration] requestLeftoverStop for a second job keeps the id of the first.",
+        "[integration] requestLeftoverStop twice for one job stores its id once.",
+        "[integration] requestLeftoverStop returns null and stores nothing when the runner is offline.",
+        "[integration] requestLeftoverStop returns null when the runner is disabled.",
+        "[integration] requestLeftoverStop returns null when the report does not name the job.",
+        "[integration] requestLeftoverStop returns null when the report is older than 5 minutes.",
+        "[integration] requestLeftoverStop returns null for a runner without the capability.",
+        "[integration] leftoverState returns present true for a reported job and false for another, with the time of the report.",
+        "[integration] leftoverState returns null for a runner that does not exist.",
+        "[integration] clearLeftoverStop removes the one id and keeps the others.",
+        "[integration] Given a runner has an existing restart request, requestLeftoverStop leaves restartRequestedAt and restartRequestedBootId unchanged while queueing a leftover stop."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "api",
+        "runners",
+        "transactions"
+      ],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Reuses requestOperatorRestart's existing runner-lock, online and capability checks in the same service/repository pair; the new list and timestamp writes require DB tests but no new abstraction.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/runners/runners.service.ts",
+        "apps/api/src/fleet/runners/prisma-runner.repository.ts",
+        "apps/api/src/fleet/runners/domain/runner.domain.ts",
+        "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+        "apps/api/src/fleet/runners/runners.service.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/runner-leftover-requests.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.92,
+        "answers": {
+          "difficulty": 2.02,
+          "config_or_rename": 0,
+          "new_subsystem": 0.84,
+          "security_critical": 0.11,
+          "novel_algorithm": 0.04,
+          "convention_heavy": 0.03
+        },
+        "override": "ac-floor",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1078,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000022638,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "07b4f17eb9cf4ab43a5d1f678273aac18737433f"
+    },
+    {
+      "id": "US-012",
+      "title": "Hand the stop request to the runner",
+      "description": "**Goal** — Atomically consume fresh stop requests into the runner's sync response and wake waiting syncs for them.\n\n**Motivation** — Agents start servers in the background and forget them.\n\n**Approach** — `IFleetJobRepository` gains `hasPendingLeftoverStop(runnerId, now)` and `takeLeftoverStops(runnerId, now): Promise<string[]>`, beside the two methods of the restart request. Taking empties the list and the time in one conditional statement, and answers the ids only when the runner is enabled and the request is at most `LEFTOVER_STOP_TTL_MS`, 5 minutes, old. `SyncService` wakes from its wait for such a request, takes it after the restart request as bookkeeping under `runner.command-delivery`, whose text also names it, and sends `stopLeftovers` only when it got at least one id, so a take that answers nothing adds no key. It is not taken when the runner closed the request. A lost answer loses the request.\n\n**Scope** — In: repository pending predicate and atomic take/clear, long-poll wake, abort protection, delivery ordering, bookkeeping text and optional response field. Out: runner response handling (US-007), action creation (US-013), and sending a request again when its answer was lost.\n\n**Interface** — `hasPendingLeftoverStop(runnerId, now)`; `takeLeftoverStops(runnerId, now): Promise<string[]>`; `SyncResponse.stopLeftovers?: string[]`.",
+      "acceptanceCriteria": [
+        "[integration] POST /fleet/runner/sync returns stopLeftovers with the stored ids and empties them, and the next sync returns without the key.",
+        "[integration] A request older than 5 minutes is emptied and not sent.",
+        "[unit] SyncService.sync does not call takeLeftoverStops when its AbortSignal is aborted, leaving the pending leftover stop request unconsumed.",
+        "[unit] The wait of SyncService.sync ends when hasPendingLeftoverStop returns true.",
+        "[unit] The response of SyncService.sync has no key stopLeftovers when nothing was taken.",
+        "[integration] A request for a runner that was disabled meanwhile is not sent.",
+        "[integration] Given an enabled runner has both a fresh restart request for the syncing boot and a fresh leftover stop request, POST /fleet/runner/sync returns restart: true alongside stopLeftovers, preserving restart delivery."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "api",
+        "sync",
+        "transactions"
+      ],
+      "dependencies": [
+        "US-011"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Extends the existing restart-request CTE/take and long-poll predicate with one more request type in three source files; established DB and sync fixtures cover atomicity, expiry and abort behavior.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+        "apps/api/src/fleet/sync/sync.service.ts",
+        "apps/api/src/action-context/audit-coverage.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/runner-leftover-delivery.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.94,
+        "answers": {
+          "difficulty": 2.05,
+          "config_or_rename": 0,
+          "new_subsystem": 0.96,
+          "security_critical": 0.11,
+          "novel_algorithm": 0.05,
+          "convention_heavy": 0.06
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 958,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000020118,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "f1e04f4f35299bda2dbd74bb38ccd0c8cc597609"
+    },
+    {
+      "id": "US-013",
+      "title": "Stop leftovers after ten minutes",
+      "description": "**Goal** — Start one audited, default-on leftover stop action per eligible finished-job attempt after the configured ten-minute delay.\n\n**Motivation** — Four runs of koda's own repository once left 75 database servers behind, which held 3.2 GB for days.\n\n**Approach** — `OPERATOR_ACTION_KINDS` gains `stop_leftovers`, and `OPERATOR_ACTION_OUTCOMES` gains `cleaned` and `not_cleaned`; the last is a failure. The evidence is `{ runnerId, runnerName, leaseEpoch, repo, processes, programs }`, as `StopLeftoversEvidence`. `OperatorActionDto` gains `processes` and `programs`, null for the other kinds. `OPERATOR_ACTION_EVENT_OUTCOMES_OF` gains the kind with an empty list until US-015, so a settled stop tells nobody before that story.\n\n`IFleetConfig` gains `leftoverStopSec`, from `FLEET_LEFTOVER_STOP_SEC`, 600 when absent, validated in `env.validation.ts` from 120 to 86400.\n\n`OperatorActions.run` starts a stop for each item of the kind `job_leftover` whose `since` is at least `leftoverStopSec` ago, when that check is on, after the CI reruns, each in a transaction of its own:\n\n1. `lockSwitch('stop_leftovers')`. When it is off, nothing happens.\n2. `requestLeftoverStop`, which locks the row of the runner. When it answers null, nothing happens.\n3. Read the job with `findById`, without a lock: the order of locks is runner before job, and the runner checks again before every signal. When the job does not exist or is not in a terminal state, the transaction is rolled back.\n4. `create` with the key `stop_leftovers:<runnerId>:<jobId>:<leaseEpoch>`, the job as the subject, its feature as the name and its project. When an action with that key exists, the transaction is rolled back, so no request is stored. So leftovers of one attempt are stopped once, and never again while the action is kept.\n5. One audit entry, `system.operator.act`, resource type `fleet-job`, summary `leftover stop requested`.\n\nAfter the commit the runner is woken. The runner of an item is its `runnerId`.\n\nFailure handling: When starting or settling one stop fails, its transaction is rolled back, the error is logged, and the others go on (US-013, US-014).\n\n**Scope** — In: appended kind/outcomes/evidence and default-on switch, guarded per-item action start, dedup rollback, audit and post-commit wake, configuration/default validation, public log fields and seam S-5; run `bun run generate:spec` at the repository root. Out: settling the pending action (US-014), enabling notifications (US-015), client wording (US-017), another stop after the same attempt's action, and supporting multiple operator API processes beyond the existing unique-key/row-lock protection. The action stays pending until US-014.\n\n**Interface** — `OperatorActions`'s `OperatorActionsConfig` also has `leftoverStopSec`, and its `jobRepo` also offers `findById`; the number of constructor parameters stays as it is. `OperatorActionEvidence` also has `StopLeftoversEvidence`. Evidence: `{ runnerId, runnerName, leaseEpoch, repo, processes, programs }`. `IFleetConfig` gains `leftoverStopSec`. Extend the complete configuration helper, fleet.config.spec.ts, operator-actions.spec.ts, fleet-openapi.contract.spec.ts and the closed switch/log-row fixtures in operator-actions-api.integration.spec.ts and operator-action-repository.integration.spec.ts; the other actions keep their existing behavior.",
+      "acceptanceCriteria": [
+        "[integration] OperatorTicker.run with a fresh report of a terminal job that ended 11 minutes ago stores one pending stop_leftovers with evidence containing runnerId, runnerName, leaseEpoch, repo, processes and programs, and the next POST /fleet/runner/sync of that runner returns stopLeftovers with the job's id.",
+        "[integration] When OperatorTicker.run starts a leftover stop for an eligible terminal job, it writes exactly one audit entry with key system.operator.act, resource type fleet-job and summary 'leftover stop requested'.",
+        "[integration] Given a reported terminal job ended 9 minutes ago and leftoverStopSec is the default 600, OperatorTicker.run stores no stop_leftovers action or runner stop request for that job.",
+        "[integration] Given an otherwise eligible job, OperatorTicker.run stores no stop_leftovers action or runner stop request while the stop_leftovers switch is off.",
+        "[unit] Given an otherwise eligible job_leftover item, OperatorActions.run stores no stop_leftovers action or runner stop request while the job_leftover check is off.",
+        "[integration] OperatorActions.run with an item of a job that is RUNNING by now stores no action and no request on the runner.",
+        "[integration] A second run with the same report, after the action ended, stores no second action and no request.",
+        "[unit] When starting a stop for one item rejects, the error is logged and the next item is started.",
+        "[integration] GET /fleet/operator/actions returns processes and programs for a stop_leftovers.",
+        "[unit] leftoverStopSec is 600 without FLEET_LEFTOVER_STOP_SEC and takes its value when it is set.",
+        "[unit] The validation of the environment refuses FLEET_LEFTOVER_STOP_SEC of 119.",
+        "[unit] After a stored stop wakeRunner is called once with the runner of the item, and not after one that was rolled back.",
+        "When starting one stop fails after writes within its transaction, then that transaction's request, action and audit writes are rolled back.",
+        "[integration] GET /fleet/operator/actions returns processes: null and programs: null for existing stop_job, restart_runner and rerun_ci rows while preserving their other log fields."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "api",
+        "operator",
+        "transactions",
+        "configuration"
+      ],
+      "dependencies": [
+        "US-010",
+        "US-012"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "Adds a fourth action using established switch locking, dedup-rollback, audit and post-commit-wake patterns; configuration, DTO and delivery integration make it cross-module, but it introduces no new architecture or permission path.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/operator/operator-actions.ts",
+        "apps/api/src/fleet/operator/domain/operator-action.domain.ts",
+        "apps/api/src/fleet/operator/dto/operator-action.dto.ts",
+        "apps/api/src/config/fleet.config.ts",
+        "apps/api/src/fleet/operator/operator-actions.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/operator/operator-stop-leftovers.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/common/test-helpers/fleet-config.ts",
+          "reason": "the complete test configuration gains `leftoverStopSec: 600`."
+        },
+        {
+          "path": "apps/api/src/config/fleet.config.spec.ts",
+          "reason": "it goes through the settings and their defaults. It gains `leftoverStopSec`."
+        },
+        {
+          "path": "apps/api/src/fleet/operator/operator-actions.spec.ts",
+          "reason": "its configuration and its fake `RunnersService` gain what the new action reads, and the expectations of the other actions stay the same."
+        },
+        {
+          "path": "apps/api/src/fleet/fleet-openapi.contract.spec.ts",
+          "reason": "it pins the complete list of the fields of `OperatorActionDto`. The list gains `processes` and `programs`, and still holds no user and no process id."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/operator/operator-actions-api.integration.spec.ts",
+          "reason": "it pins the closed list of switches and complete log rows. The list gains `stop_leftovers`, switched on, at its end, and the rows gain `processes` and `programs`, null."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/operator/operator-action-repository.integration.spec.ts",
+          "reason": "it pins the closed list of switches. The list gains `stop_leftovers`, switched on, at its end."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.6,
+        "answers": {
+          "difficulty": 2.4,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.2,
+          "novel_algorithm": 0.06,
+          "convention_heavy": 0.06
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1501,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000031521,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "fb262ef37f54749d0d24736be1805f7b657d9834"
+    },
+    {
+      "id": "US-014",
+      "title": "Follow a stop to its end",
+      "description": "**Goal** — Settle pending leftover actions using the ordered job-attempt, runner-existence, report-freshness and timeout rules.\n\n**Motivation** — Agents start servers in the background and forget them.\n\n**Approach** — Settling a pending stop: `leftoverState` first, which locks the row of the runner, then the job with `findById`. The rows apply in this order:\n\n| What is found | Outcome |\n|---|---|\n| the job does not exist, is not in a terminal state, or has another `leaseEpoch` than the evidence | `ended` |\n| the runner does not exist | `not_cleaned` |\n| a report newer than the start of the action does not name the job | `cleaned` |\n| anything else, and the action started more than 5 minutes ago | `not_cleaned` |\n| anything else | stays `pending` |\n\n`ended` means that the job was started again or is gone, so nothing says any more whose processes these are. What is left after a new attempt is a new case with a key of its own. `ended` and `not_cleaned` also call `clearLeftoverStop`. Each has one audit entry, summary `leftover stop: <outcome>`.\n\nFailure handling: When starting or settling one stop fails, its transaction is rolled back, the error is logged, and the others go on (US-013, US-014).\n\n**Scope** — In: ordered settlement rules within one transaction per action, attempt-epoch protection, request cleanup on ended/not_cleaned, five-minute timeout and one audit record per successful settlement. Out: starting actions (US-013), notifying people (US-015), and requesting a second stop for the same attempt. Preserve the empty event-outcome map until US-015.\n\n**Interface** — Reuse `leftoverState(runnerId: string, jobId: string): Promise<{ reportedAt: Date | null; present: boolean } | null>`, `clearLeftoverStop(runnerId, jobId)` and `jobRepo.findById`. The new settled outcomes are `cleaned`, `not_cleaned` and the existing `ended`.",
+      "acceptanceCriteria": [
+        "[integration] A pending stop is ended when the job was started again and is RUNNING, also when a newer report does not name it.",
+        "[integration] A pending stop is ended when the job ended again with a higher leaseEpoch.",
+        "[integration] Given the job is still terminal at the action's recorded leaseEpoch and its runner exists, a pending stop is cleaned when a report newer than the action's start does not name the job.",
+        "[integration] Given the same terminal job attempt and a stop not yet past its five-minute settlement deadline, the stop stays pending when the newest report is older than its start, also when that older report does not name the job.",
+        "[integration] Given the same terminal job attempt, a pending stop that started more than 5 minutes ago and is still reported is not_cleaned, and the id of the job is not in leftoverStopJobIds.",
+        "[integration] Given the job still exists and is terminal at the action's recorded leaseEpoch, a pending stop is not_cleaned when the runner does not exist any more.",
+        "[integration] A stop that settles writes one audit entry system.operator.act with the summary 'leftover stop: cleaned' or 'leftover stop: not_cleaned'.",
+        "[unit] When settling one stop rejects, the error is logged and the next pending action is settled.",
+        "[integration] ended removes the id of the job from leftoverStopJobIds.",
+        "When settling one stop fails after writes within its transaction, then that transaction's outcome, request-cleanup and audit writes are rolled back.",
+        "[unit] Given a pending restart_runner action whose evidence bootId differs from the runner's current bootId, OperatorActions.run still settles that action as restarted while also processing stop_leftovers actions."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "api",
+        "operator",
+        "transactions"
+      ],
+      "dependencies": [
+        "US-013"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Adds one settlement branch in OperatorActions using the existing per-action transaction, finish and audit pattern; runner-state helpers already exist from US-011 and the outcome precedence is explicitly specified.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/operator/operator-actions.ts",
+        "apps/api/src/fleet/runners/runners.service.ts",
+        "apps/api/src/fleet/operator/domain/operator-action.domain.ts",
+        "apps/api/src/fleet/operator/operator-actions.spec.ts",
+        "apps/api/test/integration/fleet/operator/operator-stop-leftovers.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/operator/operator-leftover-outcomes.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 2,
+        "complexity": "medium",
+        "rung": {
+          "tier": "balanced",
+          "agent": "native"
+        },
+        "confidence": 0.86,
+        "answers": {
+          "difficulty": 1.98,
+          "config_or_rename": 0,
+          "new_subsystem": 0.95,
+          "security_critical": 0.07,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.03
+        },
+        "override": "ac-floor",
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1103,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000023163,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "6192e8f9adfa14fd123fa543ffd197fffd727d38"
+    },
+    {
+      "id": "US-015",
+      "title": "Tell the admins when a stop did not work",
+      "description": "**Goal** — Fan out a failure-only leftover notification to global admins through the existing transactional outbox.\n\n**Motivation** — Four runs of koda's own repository once left 75 database servers behind, which held 3.2 GB for days.\n\n**Approach** — `OPERATOR_ACTION_EVENT_OUTCOMES` gains `not_cleaned`, for the kind `stop_leftovers` only. `cleaned` and `ended` send nothing. The payload has the project and the repository, and null for who asked. Every global admin gets one notification of the category `FLEET_HEALTH` and the kind `operator_leftovers_not_cleaned`, titled `Operator could not stop leftover processes on <runner>`, with the parameters `runner` and `feature` and a link to the job's page. `FleetOperatorActionPayload` gains `runner: string | null` for it, null for the other kinds; for those a payload without the key is read as null, and for a `stop_leftovers` it is malformed. When the project is deleted nothing is sent.\n\n**Scope** — In: notifying-outcome allowlists, transactionally recorded payload, backward-compatible parsing, draft, admin-only subscriber branch and seam S-6 through outbox fan-out. Out: success/ended notifications, settlement policy changes (US-014), web notification translations (US-017), and direct notification-table writes.\n\n**Interface** — `FleetOperatorActionPayload` gains `runner: string | null`; `OPERATOR_ACTION_EVENT_OUTCOMES_OF` enables `not_cleaned` only for `stop_leftovers`. Extend complete payload expectations in fleet-notification-events.spec.ts, fleet-notification-drafts.spec.ts and operator-actions.spec.ts with `runner`, null for the other kinds.",
+      "acceptanceCriteria": [
+        "[integration] A stop that settles as not_cleaned gives every global admin one notification operator_leftovers_not_cleaned of category FLEET_HEALTH, titled 'Operator could not stop leftover processes on <runner>' with the runner's name substituted, with runner and feature parameters and a link to the job's page.",
+        "[integration] A stop that settles as cleaned gives nobody a notification.",
+        "[unit] parseOperatorActionPayload returns the payload of a stop_leftovers with not_cleaned and its runner.",
+        "[unit] parseOperatorActionPayload returns null for a stop_leftovers with the outcome stopped, and for a stop_job with not_cleaned.",
+        "[unit] parseOperatorActionPayload reads a payload of a stop_job without the key runner as one with runner null.",
+        "[integration] A stop that settles as not_cleaned creates no operator_leftovers_not_cleaned notification when the project of the job is deleted.",
+        "[unit] parseOperatorActionPayload returns null for a stop_leftovers without runner."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "api",
+        "notifications",
+        "outbox",
+        "security"
+      ],
+      "dependencies": [
+        "US-014"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Adds a draft and subscriber branch using the existing operator-action outbox pattern; the scope is additive, but global-admin recipient selection requires the strict security test strategy.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/notifications/fleet/fleet-notification-events.ts",
+        "apps/api/src/notifications/fleet/fleet-notification-drafts.ts",
+        "apps/api/src/notifications/fleet/operator-action.subscriber.ts",
+        "apps/api/src/fleet/operator/operator-actions.ts",
+        "apps/api/src/notifications/notification-writer.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/operator/operator-leftover-notifications.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-notification-events.spec.ts",
+          "reason": "it compares complete payloads. Each gains `runner`, null for the other kinds."
+        },
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-notification-drafts.spec.ts",
+          "reason": "its complete payload gains `runner`, null."
+        },
+        {
+          "path": "apps/api/src/fleet/operator/operator-actions.spec.ts",
+          "reason": "it compares complete payloads of the event. Each gains `runner`, null for the other kinds."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.92,
+        "answers": {
+          "difficulty": 2.08,
+          "config_or_rename": 0,
+          "new_subsystem": 0.98,
+          "security_critical": 0.72,
+          "novel_algorithm": 0.03,
+          "convention_heavy": 0.21
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1016,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000021336,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "c13ddc2f91cdd8668ff97b5bba7694eff0dda1f5"
+    },
+    {
+      "id": "US-016",
+      "title": "Count cleaned jobs in the digest",
+      "description": "**Goal** — Count successful cleanup separately and include cleaned jobs in the existing daily Operator actions line.\n\n**Motivation** — Four runs of koda's own repository once left 75 database servers behind, which held 3.2 GB for days.\n\n**Approach** — The line of the actions in the section Operator gains a part after the CI runs: `2 jobs cleaned up`, or `1 job cleaned up`, left out when it is zero. `not_cleaned` counts as failed, and `ended` is not counted, as today. `actionCounts` answers `cleaned` as well.\n\n**Scope** — In: digest action-count interface, grouped outcome selection/counters, singular/plural/zero wording and complete count fixtures. Out: finding/check construction and its digest name (US-010), action starts/settlement (US-013/US-014), and notifications (US-015).\n\n**Interface** — `TelegramDigestActionCounts` also has `cleaned: number`. `apps/api/src/telegram/telegram-digest.builder.spec.ts`'s fake repository answers complete action counts. Each gains `cleaned`, 0, and the expected texts stay the same. `apps/api/test/integration/telegram/telegram-digest.integration.spec.ts` compares complete action counts. They gain `cleaned`.",
+      "acceptanceCriteria": [
+        "[integration] actionCounts counts an action that ended as cleaned in the period in cleaned.",
+        "[integration] actionCounts counts an action that ended as not_cleaned in failed.",
+        "[unit] The digest has '2 jobs cleaned up' in the line of the actions, after the part of the CI runs, for cleaned 2.",
+        "[unit] The digest has '1 job cleaned up' for cleaned 1.",
+        "[unit] Given cleaned is 0, the digest's Operator actions line contains no cleaned-up-jobs part.",
+        "[integration] Given only ended actions finished in the requested period, actionCounts returns stopped: 0, restarted: 0, ciPassed: 0, cleaned: 0 and failed: 0, preserving the existing exclusion of ended outcomes."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "api",
+        "digest"
+      ],
+      "dependencies": [
+        "US-010",
+        "US-013"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Extends established grouped counts and text-building patterns without a new abstraction or lifecycle.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/telegram/telegram-digest.builder.ts",
+        "apps/api/src/telegram/prisma-telegram-digest.repository.ts",
+        "apps/api/src/telegram/telegram-digest.builder.spec.ts",
+        "apps/api/test/integration/telegram/telegram-digest.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/telegram/telegram-digest.builder.spec.ts",
+          "reason": "its fake repository answers complete action counts. Each gains `cleaned`, 0, and the expected texts stay the same."
+        },
+        {
+          "path": "apps/api/test/integration/telegram/telegram-digest.integration.spec.ts",
+          "reason": "it compares complete action counts. They gain `cleaned`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.83,
+        "answers": {
+          "difficulty": 1.83,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.45,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.46
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 909,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000019089,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "9b18ac85a7a44763195f6009d9a521c78bfa76a7"
+    },
+    {
+      "id": "US-017",
+      "title": "Word leftovers in the web",
+      "description": "**Goal** — Add English and Chinese wording for leftover findings, the check, switch, action outcomes and failure notification in the existing Operator UI.\n\n**Motivation** — Agents start servers in the background and forget them.\n\n**Approach** — No new layout: the lists of findings, switches, log rows and checks exist, and this story adds their words in both languages.\n\n- The web's `ATTENTION_KINDS` gains `job_leftover`, and its `AttentionItem` gains `leftover`. `attentionMessage` words it with the number of processes, the programs and the runner. Without the field it is `unknown`, as for the other kinds. It links to the job, as every item with the subject type `job` does.\n- The check and the switch `stop_leftovers` each have a name and a sentence. The sentence of the switch says that koda stops only processes that carry the mark of a finished job.\n- The action log words `pending`, `cleaned`, `ended` and `not_cleaned` with the number of processes and the programs, links to the job, and marks `not_cleaned` as an error.\n- The notification kind has its words.\n\n**Scope** — In: hand-written client fields, attention wording/fallback, existing job links, switch/check copy, four action-log sentences, failure styling and both locale files. Out: new layout/navigation, server-side rules (US-010/US-013–US-015), a manual stop button, a page timing control, and CLI wording (US-018).\n\n**Interface** — Mirror `leftover?: { processes: number; programs: string[] }` on the attention item and nullable `processes`/`programs` on the action row. Extend apps/web/tests/i18n/fleet-locale-parity.spec.ts with switch `stop_leftovers` and its four log rows, apps/web/tests/i18n/notifications-fleet-kinds-locale-parity.spec.ts with `operator_leftovers_not_cleaned` parameters `runner` and `feature`, and apps/web/tests/components/fleet-operator-check-list.spec.ts with `job_leftover`. Use the existing I18nText/renderText pipeline: counts and runner labels are named arguments, while raw program-name lists can travel in names and are joined by the existing locale list separator. Keep runner-written names rendered as text, not HTML. Preserve the existing ignoredCancels-based n argument for restart rows when adding process-count arguments for leftover rows. Existing complete OperatorAction fixtures in apps/web/tests/pages/admin-operator-actions.spec.ts also gain nullable processes and programs fields; their existing rendered sentences and links stay unchanged.",
+      "acceptanceCriteria": [
+        "[unit] attentionMessage for a job_leftover returns the key and the parameters of the number of processes, the programs and the runner.",
+        "[unit] attentionMessage for a job_leftover without leftover returns summary.key equal to 'fleet.dashboard.attention.unknown', the existing unknown fallback.",
+        "[unit] The list of checks shows the name and the sentence of job_leftover in English and in Chinese.",
+        "[unit] ActionList shows the name and the sentence of the switch stop_leftovers.",
+        "[unit] ActionList words a stop_leftovers that ended as cleaned with the number of processes and the programs, and links to the job.",
+        "[unit] ActionList marks a stop_leftovers that ended as not_cleaned as an error.",
+        "[unit] Given a pending stop_leftovers, ActionList renders the localized fleet.operator.actions.log.stop_leftovers.pending sentence with its process count and program names instead of the unknown-outcome fallback.",
+        "[unit] The notification kind operator_leftovers_not_cleaned has a text with runner and feature in both languages.",
+        "[unit] Given an existing restart_runner action with ignoredCancels: 2 and processes/programs null, ActionList still renders its restart sentence using the two ignored cancels and links to /admin/fleet/runners, preserving the pre-existing log behavior."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "web",
+        "i18n",
+        "operator"
+      ],
+      "dependencies": [
+        "US-010",
+        "US-013",
+        "US-015"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Uses existing attention, switch, log and locale patterns; the change is additive presentation, not new page architecture.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/fleet-dashboard.ts",
+        "apps/web/lib/fleet-dashboard-types.ts",
+        "apps/web/components/fleet/operator/ActionList.vue",
+        "apps/web/lib/fleet-operator-types.ts",
+        "apps/web/i18n/locales/en.json"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/fleet-operator-leftovers.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/i18n/fleet-locale-parity.spec.ts",
+          "reason": "its closed lists gain the switch `stop_leftovers` and the four log rows of that kind."
+        },
+        {
+          "path": "apps/web/tests/i18n/notifications-fleet-kinds-locale-parity.spec.ts",
+          "reason": "its closed list gains `operator_leftovers_not_cleaned` with `runner` and `feature`."
+        },
+        {
+          "path": "apps/web/tests/components/fleet-operator-check-list.spec.ts",
+          "reason": "it goes through the known checks and their names. It gains `job_leftover`."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-operator-actions.spec.ts",
+          "reason": "its complete `OperatorAction` fixtures gain `processes` and `programs`, null. The sentences and links it expects stay the same."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.98,
+        "answers": {
+          "difficulty": 2,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.93,
+          "security_critical": 0.02,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.98
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 1199,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000025179,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "9ce4225a894b6fafc40ad74cf589ad0b57a6f18e"
+    },
+    {
+      "id": "US-018",
+      "title": "Word leftovers in the CLI",
+      "description": "**Goal** — Add singular/plural leftover wording and a missing-field fallback to koda fleet status using regenerated API types.\n\n**Motivation** — Agents start servers in the background and forget them.\n\n**Approach** — `koda fleet status` words `job_leftover` with the number of processes, the programs and the runner, in the singular for one process.\n\nRun `bun run generate:cli` at the repository root before the work, so that the types know the new field.\n\n**Scope** — In: generated client refresh from the exported spec and one describeAttention branch with concrete singular/plural/fallback output. Out: hand-editing generated clients, API findings (US-010), web wording (US-017), and adding a manual stop command. Preserve machine JSON output and existing control escaping.\n\n**Interface** — Extend the existing `describeAttention` behavior for the generated `AttentionItemDto` carrying `leftover`; output `2 processes left running on build-1: node, vite`, `1 process left running on build-1: node`, or `Processes left running` when `leftover` is absent.",
+      "acceptanceCriteria": [
+        "[cli] koda fleet status prints '2 processes left running on build-1: node, vite' for a job_leftover with these two programs.",
+        "[cli] koda fleet status prints '1 process left running on build-1: node' for one process.",
+        "[cli] koda fleet status prints 'Processes left running' for a job_leftover without the field leftover.",
+        "[cli] Given a dashboard containing job_leftover, koda fleet status --json prints that dashboard unchanged as JSON rather than the human-readable leftover sentence, preserving the existing machine-output contract."
+      ],
+      "tags": [
+        "operator-leftovers",
+        "cli",
+        "formatting"
+      ],
+      "dependencies": [
+        "US-010"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "tdd-simple",
+        "reasoning": "One formatting branch and its existing Jest spec, with generated types refreshed through the established command.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/cli/src/commands/fleet-status.ts",
+        "apps/cli/src/commands/fleet-status.spec.ts",
+        "apps/cli/src/generated/types.gen.ts"
+      ],
+      "workdir": "apps/cli",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "classifierDecision": {
+        "mode": "shadow",
+        "model": "openrouter/~typesafe/jev-latest",
+        "level": 1,
+        "complexity": "simple",
+        "rung": {
+          "tier": "fast",
+          "agent": "native"
+        },
+        "confidence": 0.84,
+        "answers": {
+          "difficulty": 1.16,
+          "config_or_rename": 0.01,
+          "new_subsystem": 0.32,
+          "security_critical": 0.01,
+          "novel_algorithm": 0.02,
+          "convention_heavy": 0.31
+        },
+        "settings": {
+          "thresholds": {
+            "level2At": 2.2,
+            "level3At": 2.9
+          },
+          "floorFlags": [
+            "novel_algorithm"
+          ],
+          "floorAcCount": 10,
+          "minConfidence": 0.5,
+          "fallbackLevel": 2,
+          "models": [
+            "openrouter/~typesafe/jev-latest",
+            "openai/gpt-6-luna"
+          ]
+        },
+        "usage": {
+          "inputTokens": 862,
+          "outputTokens": 113,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "costUsd": 0.000018102,
+        "decidedAt": "2027-01-01T11:34:03.647Z"
+      },
+      "storyGitRef": "7cc977e298a3710faa76d69f85e3bc5dd709c78b"
+    }
+  ],
+  "analysis": "Architecture and discovery: This is an enhancement of the existing Bun/Turborepo monorepo, not a greenfield service. Direct file reads and text searches were used because the codebase-memory MCP tools are unavailable in this session. The authoritative app contexts are .nax/mono/apps/runner/context.md, .nax/mono/apps/api/context.md, .nax/mono/apps/web/context.md and .nax/mono/apps/cli/context.md. In particular, the web is Nuxt 4/Vue, not Next.js as the supplied detection table suggests (.nax/mono/apps/web/context.md:18). The API is NestJS/Fastify with Prisma/PostgreSQL and Vitest; the runner is Bun-only with bun:sqlite and bun:test; the CLI is Commander with a generated OpenAPI client and Jest. Preserve these boundaries: the runner proves process ownership locally, the API decides when to request a stop, and web/CLI only word structured data. No model, new page, manual stop endpoint, or new transport is needed. The binding 18-story graph takes precedence over the generic recommended story count.\n\nProtocol and compatibility: packages/fleet-protocol/src/index.ts:9 pins FLEET_PROTOCOL_VERSION to 4; RunnerCapabilities begins at line 80 and the existing worktreeCleanup/restart optional-true fields at lines 132-134 establish the additive capability convention. Add JobLeftovers and optional request/response fields without a version change. The API must continue using type-only protocol imports. Absence of leftovers means retain the previous observation, whereas [] is a new observation clearing it. Older runners never advertise leftovers and must never be asked to stop; static runner.json capability overrides remain authoritative. The API validates untrusted report fields before storage; no pid, argv, environment or cwd crosses the wire. The report is a bounded, latest-snapshot hint, not a durable process inventory.\n\nRunner marking and ownership: apps/runner/src/paths/safe-segment.ts:13 validates segments and :48 builds jobDirFor using the resolved workspace root. The new marker must derive from jobDirFor rather than concatenating unchecked ids, and must never be created on disk. HostExecutor has three distinct start paths: spawn at apps/runner/src/executor/host-executor.ts:313, spawnFixStep at :358 and spawnGateStep at :548; existing PATH construction occurs at :334, :387 and :553. Preserve credential-shim-first order, then append exactly the current job marker after removing this workspace's old markers. composeNaxEnv at apps/runner/src/executor/nax-env.ts:8 merges credential-filtered daemon environment, job variables and runner-owned entries in that order; PATH remains runner-owned. This story touches credential-bearing launch paths, so use the strict security test strategy even though it must not change credential behavior. startDaemon begins at apps/runner/src/daemon/daemon.ts:274: capture inherited markers across every environment value and clean process.env.PATH before any subprocess is launched, including probes. Cleaning PATH alone is insufficient because copied variables and Bun's inherited environment can still contain markers; the remembered inherited-job set must exempt the entire process in both look and stop. The marker identifies a job, not an epoch: any unfinished journal row for that id protects every attempt and every co-marked process.\n\nProcess discovery: apps/runner/src/executor/phase-job/leftover-processes.ts:30 exports commandOutput, which runs commands with a timeout and ignores stderr; :87 currently has private lineage accepting full ProcessEntry rows. Export lineage with only pid/ppid requirements and leave endLeftovers (:127) and its process-group/cwd behavior unchanged. The new job-processes listing is separate: Linux reads same-user /proc environ; macOS subtracts matching command text from an unlimited-width environment listing, rejecting mismatched prefixes so an argv-only marker is never proof. Exclude pid <= 1, zombies, other users and the full runner lineage. Use basename(comm), control stripping and a 60-character cap. A failed/timed-out listing must reject with safe diagnostics, never command output. The ownership proof is deliberately environment inheritance, not arbitrary command text, cwd or a process group. Real-process seam S-1 must use HostExecutor.spawn and an actual detached Bun process outside the checkout, not only parser fixtures.\n\nWatch/report lifecycle: apps/runner/src/daemon/housekeeping-report.ts:21 models next/settle snapshot identity and refusal handling; :59 demonstrates 2xx delivery, 400/413 drop and retaining newer observations. Build LeftoverWatch with injected listing, journal, inherited ids, logger, signal, sleep and clock. Journal.jobsById at apps/runner/src/journal/journal.ts:168 and activeJobs at :172 expose all epochs/unfinished rows; read only after each asynchronous listing. Pruned jobs count as finished. Look coalescing, stop deduplication and synchronous close fencing are the principal concurrency risks. close must immediately forbid journal reads/signals, cancel pauses and suppress queued work even when crash does not await it. No await may appear between the final journal check and individual positive-pid signals. Two empty listings prove termination; TERM/KILL timing is 5 seconds plus 2 seconds with 250 ms polls. A listing failure stops that job's pass without affecting the next queued id. Re-look after each pass supplies settlement evidence. Truncation to 100 sorted job ids is explicitly accepted and may make a cut-off job appear cleaned.\n\nSync and daemon integration: apps/runner/src/sync/sync-loop.ts:46 defines SyncLoopDeps; :105 has housekeeping, :115 onRestart and :155 the abortable-idle wake rule. syncOnce snapshots housekeeping at :217. Leftover reports must be independently settled only by requests that carried them, not by capability-isolation probes. Unlike housekeeping, a leftovers-only request remains abortable and does not force an immediate API answer. apps/runner/src/sync/batch.ts:33 defines BuildInput; :80 builds the head, and :106 subtracts head bytes before taking journal events under MAX_BODY_BYTES = 900000 (:6). Charge the report there. Daemon housekeeping construction (:402), loop hooks (:656), timer set (:707), stop (:723) and crash (:758) are existing integration points. Add the startup look, 60000 ms timer, graceful awaited close and immediate non-awaited crash close before journal.close. Update the complete TUNING assertion in apps/runner/src/daemon/tuning.spec.ts. NaxProbeDeps is apps/runner/src/capabilities/nax-probe.ts:83 and the existing injected listsProcesses hook is :112. createCapabilityProbe at apps/runner/src/capabilities/create-probe.ts:21 currently takes capabilities/naxCommand/naxHome and returns the static override before constructing the dynamic probe. Add workspaceRoot and the marked-listing capability check, retaining static semantics and updating hand-built configs in create-probe.spec.ts. Advertise only after stop wiring exists.\n\nAPI persistence and command delivery: Runner currently has restart request columns and diskUsage at apps/api/prisma/schema.prisma:1114-1142. Add exactly one additive migration, apps/api/prisma/migrations/20270308120000_runner_leftovers/migration.sql, plus the matching schema fields; regenerate the Prisma client, using the project's existing adapter/client conventions. Existing rows get null observations/timestamps and an empty pending-id array, so no backfill or immediate destructive action is needed. Extend RunnerRecord/projections where needed, not public runner DTOs with raw process metadata. parseSyncRequest at apps/api/src/fleet/sync/sync-request.parser.ts:153 conditionally copies optional report fields; the parser's fail helper at :31 and bounded string/integer helpers at :21 are the pattern. Extend capabilities-core.ts's strict optional-true parsing. recordRunnerSync at apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:609 performs the heartbeat update; store leftovers and leftoversAt in that same write, preserving both on absence. Its interface and caller at apps/api/src/fleet/sync/sync.service.ts:142 must change together. The migration fixture apps/api/test/integration/fleet/thread-worktree-cleanup-migration.integration.spec.ts applies only selected historical migrations, so it must also apply this new one when creating current Runner rows.\n\nRunnersService and sync: requestOperatorRestart at apps/api/src/fleet/runners/runners.service.ts:145, restartState at :182 and wakeRunner at :163 are the request/state/wake patterns. Extend the runner repository interface at apps/api/src/fleet/runners/domain/runner.domain.ts:63 and writes beside requestRestart/clearRestartRequest at apps/api/src/fleet/runners/prisma-runner.repository.ts:116-143. requestLeftoverStop requires a transaction, runner-row lock, enabled/online/capability checks and a matching observation no older than five minutes; append ids once without erasing others. State reads lock the runner too. The job repository has hasPendingRestart at apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:656 and a single-statement locked take at :680. Mirror the atomic consume/clear pattern for the list and timestamp, discard expired/disabled requests, and omit an empty response field. SyncService's wait predicate is :230-236, restart take :253 and response construction :268. Add leftover delivery after restart under the existing runner.command-delivery bookkeeping, extend that reason's wording, and never consume after abort. Response loss intentionally loses this request; do not add resend machinery. No transaction spans the long poll.\n\nDashboard/operator finding flow: apps/api/src/fleet/dashboard/domain/dashboard.domain.ts:14 is IDashboardRepository. PrismaDashboardRepository uses scopeWhere at apps/api/src/fleet/dashboard/prisma-dashboard.repository.ts:91 to exclude deleted projects and constrain project reads. Add a scoped join from valid enabled-capable runner reports to terminal jobs, retaining offline reports and ordering by finishedAt then job id before limit. Corrupt non-list data from one runner is empty, not a failure for every runner. ATTENTION_KINDS currently has 11 entries at apps/api/src/fleet/dashboard/dashboard.types.ts:158; OPERATOR_CHECK_IDS aliases that array at apps/api/src/fleet/operator/domain/operator.domain.ts:9. Append job_leftover; do not reorder prior checks. AttentionInput at apps/api/src/fleet/dashboard/attention-rules.ts:17 and buildAttention at :70 consume already scoped evidence. FleetDashboardService.readAttention at apps/api/src/fleet/dashboard/dashboard.service.ts:139 and partialKindsOf at :65 need the new 120-second read and full-200 partial flag in both snapshot and attentionCheck. The existing OperatorTicker is apps/api/src/fleet/operator/operator.ticker.ts, with a dot, not operator-ticker.ts. Its existing finding persistence should consume the added rule without a second finding engine. Add the item fields to the Swagger DTO and regenerate openapi.json via the existing root generate:spec alias (package.json:22). Closed-list fixtures needing extension are attention-heartbeats.spec.ts, attention-ci-timeouts.spec.ts, attention-releases.spec.ts, attention-rules.spec.ts and dashboard.service.spec.ts.\n\nOperator action flow: apps/api/src/fleet/operator/domain/operator-action.domain.ts:9 defines kinds, :22 outcomes, :29 failure outcomes and :77 evidence union. A kind without a switch row is already on; append stop_leftovers to obtain the required default-on switch without a new switch migration. OperatorActions at apps/api/src/fleet/operator/operator-actions.ts:101 has nine constructor parameters; preserve that count. Extend its existing config Pick (:57) and jobRepo Pick (:111) with leftoverStopSec and findById. runActions (:128) currently settles then starts stops, restarts and CI reruns; leftovers start last. The restart transaction (:184) demonstrates switch locking, request write, duplicate-triggered rollback and post-commit wake. The new action must lock runner before reading job without a job lock, record leaseEpoch, use stop_leftovers:<runnerId>:<jobId>:<leaseEpoch>, and roll back both request and action when the job is no longer terminal or dedup refuses creation. Do not reuse the existing silent-job cancellation path: leftovers never change FleetJob.state. settlePending (:365), settleRestart (:406), actions.finish, audit and outbox patterns are reusable, but settlement must check job existence/state/epoch before trusting a new empty report. Runner state is read under lock first; the job is read via findById after it. Successful cleanup requires a strictly newer report; missing or stale reports are not success. Timeout is strictly more than five minutes. Clear pending ids only for ended/not_cleaned as specified. Failure of one transaction is isolated. operator-action.dto.ts:33 projects evidence into a public action row without exposing users or pids; extend it with nullable processes/programs. Update fleet-openapi.contract.spec.ts, complete API action-row fixtures and switch fixtures in test/integration/fleet/operator/operator-actions-api.integration.spec.ts and operator-action-repository.integration.spec.ts. Configuration has interface/env binding/default layers at apps/api/src/config/fleet.config.ts:60, :127 and :210, plus Joi validation in env.validation.ts:144; extend the complete test configuration in src/common/test-helpers/fleet-config.ts.\n\nNotification and digest flow: apps/api/src/notifications/fleet/fleet-notification-events.ts:235 lists notifying outcomes, :243 maps each action kind to permitted outcomes, :253 defines FleetOperatorActionPayload and :273 parses it. US-013 adds an empty stop_leftovers map entry to keep intermediate behavior silent; US-015 alone enables not_cleaned and adds the runner payload field. Legacy other-kind payloads without runner normalize to null, but stop_leftovers must carry a runner. OperatorActionSubscriber at apps/api/src/notifications/fleet/operator-action.subscriber.ts:30 fans out events through NotificationWriter; the new branch broadcasts only to global admins and checks that the project still exists before creating job links. This role-based recipient path uses strict security TDD. Follow the existing notification draft functions at apps/api/src/notifications/fleet/fleet-notification-drafts.ts:114-142, outbox transaction, deduplication and eligibility behavior; never insert notifications directly. Include seam S-6 through actual outbox fan-out. TelegramDigestActionCounts is apps/api/src/telegram/telegram-digest.builder.ts:67, CHECK_NAMES :165, operatorLines :403, and actionCounts is apps/api/src/telegram/prisma-telegram-digest.repository.ts:213. Add cleaned to the SQL outcome selection and grouped counters, classify not_cleaned as failed, keep ended excluded, and add cleaned wording after CI runs before failures. Update complete count fixtures in both builder specs and test/integration/telegram/telegram-digest.integration.spec.ts.\n\nClients and regression anchors: apps/web/lib/fleet-dashboard.ts:286 dispatches attentionMessage and :361 routes attention links by subject type. The existing job link rule already serves leftovers. Mirror the API fields and appended kind in fleet-dashboard-types.ts; preserve unknown-field fallbacks. apps/web/lib/fleet-operator-types.ts:27 defines failure outcomes and :61 the action row. apps/web/components/fleet/operator/ActionList.vue:68 links only stop_job to jobs today, and :82-94 supplies log translation parameters; extend both for leftovers, using text interpolation and locale list separators, never v-html. Add English and Chinese check, switch, four log outcomes and notification copy without changing layout/navigation/tokens. Extend tests/i18n/fleet-locale-parity.spec.ts, notifications-fleet-kinds-locale-parity.spec.ts and tests/components/fleet-operator-check-list.spec.ts. CLI describeAttention at apps/cli/src/commands/fleet-status.ts:91 and printStatus at :133 already separate wording from control-escaped rendering. Add the singular/plural and missing-field fallback there; preserve JSON output and existing escapeControls. Regenerate CLI types with root bun run generate:cli first; never hand-edit apps/cli/src/generated. US-010/US-013 root spec generation and US-018 root CLI generation are generated-artifact exceptions to their binding app workdirs, not reasons to alter the specified story scopes.\n\nTesting and rollout: Each implementation story carries its own tests rather than adding test-only stories. Runner unit tests use injected commands, fake clocks and real in-memory/temp SQLite; real-process tests belong under apps/runner/test/unit with isolateGit/fake nax fixtures where needed. Gate only host-dependent ps/socket/process tests with isNaxSandboxed; do not skip injected parsing/ownership/close tests. Existing tests to extend include apps/runner/src/sync/sync-loop.spec.ts, batch.spec.ts, capabilities/nax-probe.spec.ts, create-probe.spec.ts, daemon/tuning.spec.ts and test/unit/daemon.spec.ts/host-executor-auth.spec.ts/host-executor.spec.ts. API unit tests are colocated *.spec.ts using vi; DB behavior belongs in test/integration and must use the host testScoped command/real Postgres gates, never provision another database or remove sandbox markers. Keep Nest DI registration tests DB-free if new wiring needs them. Seam S-1 is US-003, S-2 US-005, S-3 US-007, S-4 US-010, S-5 US-013 and S-6 US-015. Deploy the additive schema before the API that reads it, regenerate Prisma/OpenAPI and then the CLI, and enable runner advertisement only after listing and stopping are wired. Existing runners/reports remain compatible. Main risks are false attribution from inherited environment/argv, killing a concurrent retry, close-versus-signal races, report-ack races, request loss, inconsistent lock ordering and premature cleanup settlement. The accepted limitations remain explicit in outOfScope. Do not modify generated guides, .nax runtime configuration, or changesets during implementation; this requested PRD artifact is the planning output only.\n\nAdditional implementation constraints confirmed against source: StaticCapabilities at apps/runner/src/config/runner-config.ts:14 currently has only core fields, and its local parseCapabilities at :166 reconstructs those fields rather than forwarding arbitrary optional flags. US-008 must therefore extend that declaration and local parser to retain explicit leftovers: true; otherwise a runner.json override silently loses the feature before createCapabilityProbe sees it. StaticCapabilityProbe at apps/runner/src/capabilities/capability-probe.ts:21 already clones and spreads the static fields, so retain its existing timestamp/build-feature behavior and do not infer leftovers for an override that omitted it. The spec's comparison to restart describes the intended override behavior, not evidence that the current local parser already preserves restart; fixing unrelated restart parsing is not part of this feature. In the web, I18nText at apps/web/lib/fleet-dashboard.ts:117 and renderText at :135 distinguish raw name lists from named scalar arguments; preserve that flow instead of treating a program name as a translation key. The existing fallback namespace is fleet.dashboard.attention.unknown (:156 and the attentionMessage switch). ActionList's n argument currently comes from ignoredCancels at apps/web/components/fleet/operator/ActionList.vue:91; add leftover counts without overwriting the restart count. Complete OperatorAction fixtures in apps/web/tests/pages/admin-operator-actions.spec.ts:56 also need the added nullable processes/programs fields.\n\nAcceptance mapping: All 156 original spec acceptance criteria remain in their original stories, in the first N positions of each acceptanceCriteria array: US-001 AC-1 through AC-4; US-002 AC-1 through AC-9; US-003 AC-1 through AC-11; US-004 AC-1 through AC-15; US-005 AC-1 through AC-9; US-006 AC-1 through AC-14; US-007 AC-1 through AC-4; US-008 AC-1 through AC-4; US-009 AC-1 through AC-11; US-010 AC-1 through AC-14; US-011 AC-1 through AC-11; US-012 AC-1 through AC-6; US-013 AC-1 through AC-12; US-014 AC-1 through AC-9; US-015 AC-1 through AC-7; US-016 AC-1 through AC-5; US-017 AC-1 through AC-8; US-018 AC-1 through AC-3. Sandbox skips, concurrent-report preservation, retry-state conditions, the after-action-ended condition, rollback/wake exclusions and both-language qualifiers remain attached to their source assertions. Further criteria are limited to the specified failure handling, observable backward-compatibility guards, the missing negative type/segment cases and the static-override path needed by the design. All 20 feature-level out-of-scope items and every binding workdir/dependency are retained.",
+  "outOfScope": [
+    "Containers that a job started, neither listing nor stopping them.",
+    "Processes of thread sessions and of the config jobs `CONFIG_EDIT` and `CONFIG_DRIFT`. They carry no marker, and the ledger of owned processes covers the backends of threads.",
+    "Processes whose environment the system hides. On macOS these are the programs of the system itself, such as a plain `/bin/bash` loop.",
+    "Processes that a service manager started for a job, such as with `launchctl` or `systemd-run`. They inherit nothing from the job.",
+    "Changing how a mission phase ends what it left in its group and its clone. `endLeftovers` stays as it is.",
+    "Stopping leftovers of a job that runs again. They carry the same marker as the new attempt and are stopped after it ended.",
+    "A shared service that a job started on purpose, such as a virtual machine or a terminal multiplexer. It carries the marker and is stopped like any other leftover.",
+    "Trying a second time to stop the leftovers of one attempt. A person does it after `not_cleaned`.",
+    "A button or a CLI command to stop leftovers by hand, and changing the time on the page.",
+    "Reporting arguments, environments, working directories or process ids to koda.",
+    "A leftover stop on a runner that is offline, disabled or older than this feature.",
+    "Windows runners.",
+    "Two runners that share one workspace root. Each would take the jobs of the other for finished.",
+    "Leftovers of a job from inside which the runner itself was started. This runner leaves them alone.",
+    "Editing `.nax/`, the guides and the changeset file. A person does that after the run, no story does.",
+    "US-004 only: more than 100 finished jobs with leftovers on one runner. The list is cut, and a job that is cut off reads as cleaned.",
+    "US-006 only: a process that forks faster than it is signalled. The pass gives up after 7 seconds and the action becomes `not_cleaned`.",
+    "US-006 only: a pid that is reused between a listing and the signal that follows it without a wait. The time is too short to matter.",
+    "US-012 only: sending a request again when its answer was lost.",
+    "US-013 only: more than one API process running the operator. The unique key and the row locks keep an action from starting twice."
+  ],
+  "routingProfile": "native-codex-ds"
+}

@@ -4,7 +4,7 @@
  */
 export const BOOKKEEPING_REASONS = {
   'runner.heartbeat': "A runner's liveness, boot id, versions and capabilities from a sync.",
-  'runner.command-delivery': 'The delivered mark of a command handed to a runner, and the clearing of a re-probe or restart request the response delivers.',
+  'runner.command-delivery': 'The delivered mark of a command handed to a runner, and the clearing of a re-probe, restart or leftover stop request the response delivers.',
   'runner.command-ack': "A runner's ack of a command, and an approval answer's delivery outcome, that change no job.",
   'thread.input-ack': "A runner's ack of a thread input, answer or publish command: the message's error mark, the answered question cleared, the command payload trimmed.",
   'mock.comment-pending': 'The held send recorded on the mock comments it carries; the approval request is the record of the send, and nothing is sent yet.',

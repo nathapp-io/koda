@@ -49,6 +49,7 @@ function harness(stopper: (resolve: (v: 'stopped' | StopReason) => void) => void
       stopper(resolveStopped);
       return {
         bootId: 'b', journal: null as never, supervisor: null as never, stopped: stoppedPromise as never,
+        inheritedJobIds: new Set<string>(),   // operator-leftovers US-002
         stop: async () => { if (!stoppedOnce) { stoppedOnce = true; stopped += 1; } resolveStopped('stopped'); },
         crash: () => undefined,
         reprobe: async () => { reprobes += 1; },

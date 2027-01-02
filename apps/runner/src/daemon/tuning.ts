@@ -1,5 +1,12 @@
 import { RUNNER_LOG_MAX_BYTES } from '../service/log-rotate';
 
+/** Poll marked processes during an operator leftover stop. */
+export const LEFTOVER_STOP_POLL_MS = 250;
+/** Escalate a leftover stop from TERM to KILL after this grace time. */
+export const LEFTOVER_STOP_GRACE_MS = 5_000;
+/** Bound the KILL phase even when a process survives or keeps forking. */
+export const LEFTOVER_STOP_KILL_WAIT_MS = 2_000;
+
 export interface Tuning {
   readonly statusPollMs: number;
   readonly killGraceMs: number;
@@ -75,6 +82,12 @@ export interface Tuning {
    */
   readonly runnerLogMaxBytes: number;
   readonly runnerLogCheckMs: number;
+  /**
+   * operator-leftovers US-005: how often the daemon looks again for what finished jobs left running (it also looks
+   * once at its start). A minute is short enough for a finding to reach koda with the next syncs, and long enough
+   * that one listing costs nothing.
+   */
+  readonly leftoverLookMs: number;
 }
 
 /** D42: the design's constants in one place; only `startDaemon` options (tests) override them, runner.json cannot. */
@@ -121,4 +134,5 @@ export const TUNING: Tuning = Object.freeze({
   threadRunningAckWaitMs: 30_000,
   runnerLogMaxBytes: RUNNER_LOG_MAX_BYTES,
   runnerLogCheckMs: 300_000,
+  leftoverLookMs: 60_000,
 });

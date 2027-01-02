@@ -6,7 +6,7 @@ import { isNaxSandboxed } from '../../../test/helpers/test-environment';
 import { makeTempDirs } from '../../../test/helpers/tmp';
 import { waitFor } from '../../../test/helpers/wait';
 import { isProcessAlive } from '../nax-process';
-import { canListProcesses, commandOutput, endLeftovers, type ProcessEntry } from './leftover-processes';
+import { canListProcesses, commandOutput, endLeftovers, lineage, type ProcessEntry } from './leftover-processes';
 
 const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
@@ -151,6 +151,22 @@ describe('endLeftovers and a listing that misses', () => {
 
   test('a command that its time limit ended has not answered', async () => {
     await expect(commandOutput(['sleep', '5'], {}, 50)).rejects.toThrow('timed out');
+  });
+});
+
+describe('lineage (operator-leftovers US-003)', () => {
+  const uid = process.getuid?.() ?? 0;
+  const full = (pid: number, ppid: number): ProcessEntry => ({ pid, ppid, pgid: pid, uid, stat: 'S', cwd: null });
+
+  test('AC-12: takes any entry with a pid and a ppid, and answers the same as for full rows', () => {
+    const bare = [{ pid: 30, ppid: 20 }, { pid: 20, ppid: 1 }, { pid: 1, ppid: 0 }];
+    expect([...lineage(bare, [30])].sort((a, b) => a - b)).toEqual([20, 30]);
+    expect(lineage(bare, [30])).toEqual(lineage(bare.map((entry) => full(entry.pid, entry.ppid)), [30]));
+  });
+
+  test('AC-12: pid 1 stays out of the set, and a parent that is not listed ends the walk', () => {
+    expect(lineage([{ pid: 1, ppid: 0 }], [1])).toEqual(new Set());
+    expect([...lineage([{ pid: 30, ppid: 20 }], [30])].sort((a, b) => a - b)).toEqual([20, 30]);
   });
 });
 

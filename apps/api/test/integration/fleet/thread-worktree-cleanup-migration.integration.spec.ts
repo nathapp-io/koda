@@ -54,6 +54,9 @@ describeIntegration('thread worktree cleanup migration (PG, US-002 AC-1)', () =>
     await applyMigration(scratch.db, '20270223090000_fleet_repo_mission_merge');
     await applyMigration(scratch.db, '20270304120000_fleet_ci_runs');
     await applyMigration(scratch.db, '20270305120000_release_watch');
+    // operator-leftovers US-009: the generated client knows the Runner columns a later migration adds, so the
+    // scratch schema carries the leftover columns too.
+    await applyMigration(scratch.db, '20270308120000_runner_leftovers');
     worktreeColumns = (await readColumns('ThreadWorktree'))
       .filter((column) => WORKTREE_COLUMNS.includes(column.column_name))
       .sort((left, right) => left.column_name.localeCompare(right.column_name));

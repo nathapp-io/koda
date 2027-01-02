@@ -4645,6 +4645,7 @@
           "unread": "koda 无法从该地址读取版本。"
         },
         "workUnreleased": "自 {tag} 发布以来，有 {commits} 个提交等待发布。最早的提交已等待 {age}。",
+        "jobLeftover": "执行机 {runner} 上有 {n} 个遗留进程（{programs}）。",
         "ciRun": {
           "timed_out": "触及时间上限：{jobs}",
           "timed_outMore": "触及时间上限：{jobs}，另有 {n} 个",
@@ -4746,6 +4747,10 @@
           "rerun_ci": {
             "name": "重跑超时的 CI",
             "description": "拉取请求的 CI 任务触及时间上限时，失败的任务会再跑一次。仅适用于已开启此开关的仓库。"
+          },
+          "stop_leftovers": {
+            "name": "停止遗留进程",
+            "description": "koda 只会停止带有已完成任务标记的进程。"
           }
         },
         "log": {
@@ -4764,6 +4769,12 @@
             "pending": "正在重启执行机，忽略的取消请求：{n}。",
             "restarted": "执行机已重启，忽略的取消请求：{n}。",
             "not_restarted": "执行机未能重启，忽略的取消请求：{n}。"
+          },
+          "stop_leftovers": {
+            "pending": "正在停止 {processes} 个遗留进程：{programs}。",
+            "cleaned": "已停止 {processes} 个遗留进程：{programs}。",
+            "ended": "任务在停止遗留进程前已结束（{processes} 个进程：{programs}）。",
+            "not_cleaned": "无法停止 {processes} 个遗留进程：{programs}。"
           },
           "rerun_ci": {
             "pending": "正在重跑 CI，触及时间上限：{jobs}。",
@@ -4832,6 +4843,10 @@
         "release_undeployed": {
           "name": "尚未部署的版本",
           "description": "运行版本早于最新稳定版本，或无法读取版本的环境。"
+        },
+        "job_leftover": {
+          "name": "遗留进程",
+          "description": "已完成任务遗留下来的进程。"
         }
       },
       "heartbeats": {
@@ -5187,7 +5202,8 @@
       "operator_job_not_stopped": "Operator 未能停止 {repo} 中的 {feature}",
       "operator_runner_not_restarted": "Operator 未能重启执行机 {runner}",
       "operator_ci_failed_again": "{repo} 上的 CI 重跑后再次失败：{run}",
-      "operator_ci_not_rerun": "Operator 未能在 {repo} 上重跑 CI：{run}"
+      "operator_ci_not_rerun": "Operator 未能在 {repo} 上重跑 CI：{run}",
+      "operator_leftovers_not_cleaned": "Operator 无法停止执行机 {runner} 上“{feature}”留下的进程"
     },
     "categories": {
       "ASSIGNED": {

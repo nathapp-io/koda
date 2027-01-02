@@ -36375,6 +36375,26 @@
           "tag"
         ]
       },
+      "AttentionLeftoverDto": {
+        "type": "object",
+        "properties": {
+          "processes": {
+            "type": "number",
+            "description": "How many processes of the job were still running"
+          },
+          "programs": {
+            "description": "At most 5 different program names, in alphabetical order",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "processes",
+          "programs"
+        ]
+      },
       "AttentionItemDto": {
         "type": "object",
         "properties": {
@@ -36394,7 +36414,8 @@
               "job_long",
               "ci_timed_out",
               "work_unreleased",
-              "release_undeployed"
+              "release_undeployed",
+              "job_leftover"
             ],
             "type": "string"
           },
@@ -36579,6 +36600,18 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/AttentionEnvironmentDto"
+              }
+            ]
+          },
+          "runnerId": {
+            "type": "string",
+            "description": "job_leftover: the runner that reported the leftovers; this kind alone sets it"
+          },
+          "leftover": {
+            "description": "job_leftover: the processes the finished job left behind",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttentionLeftoverDto"
               }
             ]
           }
@@ -43397,7 +43430,8 @@
               "job_long",
               "ci_timed_out",
               "work_unreleased",
-              "release_undeployed"
+              "release_undeployed",
+              "job_leftover"
             ],
             "type": "string",
             "description": "The check, which is the attention kind it watches"
@@ -43440,7 +43474,8 @@
             "enum": [
               "stop_job",
               "restart_runner",
-              "rerun_ci"
+              "rerun_ci",
+              "stop_leftovers"
             ],
             "type": "string",
             "description": "The action, which is the switch id"
@@ -43525,7 +43560,8 @@
               "job_long",
               "ci_timed_out",
               "work_unreleased",
-              "release_undeployed"
+              "release_undeployed",
+              "job_leftover"
             ],
             "type": "string"
           },
@@ -43621,7 +43657,8 @@
             "enum": [
               "stop_job",
               "restart_runner",
-              "rerun_ci"
+              "rerun_ci",
+              "stop_leftovers"
             ],
             "type": "string"
           },
@@ -43636,7 +43673,9 @@
               "passed",
               "failed_again",
               "not_rerun",
-              "superseded"
+              "superseded",
+              "cleaned",
+              "not_cleaned"
             ],
             "type": "string"
           },
@@ -43682,6 +43721,19 @@
             "items": {
               "type": "string"
             }
+          },
+          "processes": {
+            "type": "number",
+            "nullable": true,
+            "description": "operator-leftovers US-013: how many leftover processes the report named when the stop started; null for another action kind"
+          },
+          "programs": {
+            "nullable": true,
+            "description": "operator-leftovers US-013: the programs of those leftover processes; null for another action kind",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -43696,7 +43748,9 @@
           "silentSec",
           "ignoredCancels",
           "url",
-          "ciJobs"
+          "ciJobs",
+          "processes",
+          "programs"
         ]
       },
       "OperatorActionPageDto": {

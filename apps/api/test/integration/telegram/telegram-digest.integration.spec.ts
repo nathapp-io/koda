@@ -498,6 +498,8 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
     const inPeriod = new Date(START.getTime() + 1_000);
     await record('stop_job', 'stopped', inPeriod, acme.projectId, `action-${randomUUID()}`);
     await record('stop_job', 'stopped', inPeriod, acme.projectId, `action-${randomUUID()}`);
+    await record('stop_leftovers', 'cleaned', inPeriod, acme.projectId, `action-${randomUUID()}`);
+    await record('stop_leftovers', 'not_cleaned', inPeriod, acme.projectId, `action-${randomUUID()}`);
     await record('restart_runner', 'restarted', inPeriod, null, `action-${randomUUID()}`);
     await record('stop_job', 'not_stopped', inPeriod, acme.projectId, `action-${randomUUID()}`);
     await record('restart_runner', 'not_restarted', inPeriod, null, `action-${randomUUID()}`);
@@ -510,7 +512,30 @@ describeIntegration('telegram digest (PG) (operator-telegram US-009)', () => {
     await record('rerun_ci', 'not_rerun', inPeriod, acme.projectId, `action-${randomUUID()}`);
     await record('rerun_ci', 'superseded', inPeriod, acme.projectId, `action-${randomUUID()}`);
 
-    await expect(repository.actionCounts(START, END)).resolves.toEqual({ stopped: 2, restarted: 1, ciPassed: 1, failed: 4 });
+    await expect(repository.actionCounts(START, END)).resolves.toEqual({ stopped: 2, restarted: 1, ciPassed: 1, cleaned: 1, failed: 5 });
+  });
+
+  it('US-016 AC-6: ended actions are excluded from every action count', async () => {
+    const repository = app.get(PrismaTelegramDigestRepository);
+    const periodStart = new Date('2027-04-01T00:00:00Z');
+    const periodEnd = new Date('2027-04-02T00:00:00Z');
+    await db.operatorAction.create({
+      data: {
+        kind: 'stop_leftovers',
+        key: `ended-${randomUUID()}`,
+        subjectId: 'ended-only',
+        subjectName: 'ended-only',
+        projectId: acme.projectId,
+        evidence: {},
+        outcome: 'ended',
+        startedAt: periodStart,
+        finishedAt: new Date(periodStart.getTime() + 1_000),
+      },
+    });
+
+    await expect(repository.actionCounts(periodStart, periodEnd)).resolves.toEqual({
+      stopped: 0, restarted: 0, ciPassed: 0, cleaned: 0, failed: 0,
+    });
   });
 
   it('writes need an action context', async () => {

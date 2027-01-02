@@ -5,12 +5,13 @@ import { heartbeatItems } from './attention-heartbeats';
 import { ciSyncFailureItems } from './attention-ci-targets';
 import { ciTimeoutItems } from './attention-ci-timeouts';
 import { jobApprovalItems, jobLongItems, jobSilentItems } from './attention-jobs';
+import { leftoverItems } from './attention-leftovers';
 import { ReleaseWatchInput, releaseUndeployedItems, workUnreleasedItems } from './attention-releases';
 import { runnerUnhealthyItems } from './attention-runners';
 import { SecretStoreAttentionInput, secretStoreItems } from './attention-secret-stores';
 import { DryRunInput, jobUnplaceableItems } from './attention-unplaceable';
 import {
-  AttentionItem, AttentionThresholds, DashboardJobRow, DashboardRunnerRow, DashboardScope, IgnoredCancelSummary, PendingSummary,
+  AttentionItem, AttentionThresholds, DashboardJobRow, DashboardRunnerRow, DashboardScope, IgnoredCancelSummary, JobLeftover, PendingSummary,
   RunnerCondition, Severity,
 } from './dashboard.types';
 
@@ -37,6 +38,8 @@ export interface AttentionInput {
   ignoredCancels: IgnoredCancelSummary;
   /** US-008: the waiting work of the watched repositories, already narrowed to the scope of this check. */
   releaseWatch: ReleaseWatchInput;
+  /** operator-leftovers US-010: the finished jobs with leftovers, already narrowed to the scope of this check. */
+  leftovers: readonly JobLeftover[];
 }
 
 const RANK: Record<Severity, number> = { error: 0, warning: 1 };
@@ -86,5 +89,6 @@ export function buildAttention(input: AttentionInput, now: Date, t: AttentionThr
     ...ciTimeoutItems(input.ciTimeouts),
     ...workUnreleasedItems(input.releaseWatch.unreleased),
     ...releaseUndeployedItems(input.releaseWatch.undeployed),
+    ...leftoverItems(input.leftovers),
   ]);
 }

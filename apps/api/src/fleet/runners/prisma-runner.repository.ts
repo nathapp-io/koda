@@ -6,7 +6,7 @@ import type { IPageResult } from '@nathapp/nestjs-data';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { ACTIVE_STATES } from '../jobs/job-state';
 import type { RunnerDiskUsage } from '../common/protocol';
-import type { EnrollmentRecord, IRunnerRepository, NewRunner, RunnerPatch, RunnerRecord } from './domain/runner.domain';
+import type { EnrollmentRecord, IRunnerRepository, NewRunner, RunnerLeftoverState, RunnerPatch, RunnerRecord } from './domain/runner.domain';
 
 const RUNNER_SELECT = {
   id: true, name: true, os: true, arch: true, labels: true, capacity: true, threadCapacity: true, capabilities: true,
@@ -80,6 +80,13 @@ export class PrismaRunnerRepository implements IRunnerRepository {
     return row === null ? null : this.mapRunner(row);
   }
 
+  async findLeftoverState(id: string): Promise<RunnerLeftoverState | null> {
+    return this.db.runner.findUnique({ where: { id }, select: {
+      id: true, name: true, enabled: true, lastSeenAt: true, capabilities: true, leftovers: true,
+      leftoversAt: true, leftoverStopJobIds: true, leftoverStopRequestedAt: true,
+    } });
+  }
+
   async findRunnerPage(page: IPageOption): Promise<IPageResult<RunnerRecord>> {
     const rows = await Paginate(this.db.runner, page, { orderBy: [{ name: 'asc' }, { id: 'asc' }], select: RUNNER_SELECT });
     return rows.remap((m: RunnerRow) => this.mapRunner(m));
@@ -139,6 +146,16 @@ export class PrismaRunnerRepository implements IRunnerRepository {
       where: { id, restartRequestedAt: requestedAt },
       data: { restartRequestedAt: null, restartRequestedBootId: null },
     });
+  }
+
+  /** US-011: replaces the queue while the caller holds the runner row lock. */
+  async requestLeftoverStop(id: string, jobIds: string[], now: Date): Promise<void> {
+    await this.db.runner.update({ where: { id }, data: { leftoverStopJobIds: jobIds, leftoverStopRequestedAt: now } });
+  }
+
+  /** US-011: replaces the queue while preserving its timestamp until the last queued id is removed. */
+  async clearLeftoverStop(id: string, jobIds: string[], requestedAt: Date | null): Promise<void> {
+    await this.db.runner.updateMany({ where: { id }, data: { leftoverStopJobIds: jobIds, leftoverStopRequestedAt: requestedAt } });
   }
 
   countUnfinishedJobs(runnerId: string): Promise<number> {

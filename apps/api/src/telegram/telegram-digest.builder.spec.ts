@@ -91,7 +91,7 @@ function setup(options: SetupOptions = {}) {
     missionRuns: vi.fn(async (): Promise<TelegramDigestMissionRuns> => ({ missions: [], total: 0 })),
     findingCounts: vi.fn(async (): Promise<TelegramDigestFindingCounts> => ({ open: 0, errors: 0, opened: 0, closed: 0 })),
     openFindings: vi.fn(async (): Promise<TelegramDigestOpenFinding[]> => []),
-    actionCounts: vi.fn(async (): Promise<TelegramDigestActionCounts> => ({ stopped: 0, restarted: 0, ciPassed: 0, failed: 0 })),
+    actionCounts: vi.fn(async (): Promise<TelegramDigestActionCounts> => ({ stopped: 0, restarted: 0, ciPassed: 0, cleaned: 0, failed: 0 })),
     dueReminders: vi.fn(async (_userId: string, _limit: number): Promise<TelegramDigestDueReminders> => ({ texts: [], total: 0 })),
     waitingFindings: vi.fn(async (_limit: number): Promise<TelegramDigestWaitingFindings> => ({ findings: [], total: 0 })),
   };
@@ -337,6 +337,22 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     ]);
   });
 
+  it('US-010 AC-13: the Operator section names an open job_leftover finding Leftover processes', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.findingCounts.mockResolvedValue({ open: 1, errors: 0, opened: 1, closed: 0 });
+    repo.openFindings.mockResolvedValue([
+      { checkId: 'job_leftover', severity: 'warning', subjectName: 'add-auth' },
+    ]);
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator').split('\n')).toEqual([
+      'Operator',
+      '- Open findings: 1. Opened: 1, closed: 0',
+      '- Leftover processes: add-auth',
+    ]);
+  });
+
   it('US-009 AC-1: the section Waiting on you comes between Needs you and What ran', async () => {
     const { builder, repo } = setup({
       globalKeys: ['fleet.job.read', 'fleet.operator.read'],
@@ -579,7 +595,7 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
     repo.findingCounts.mockResolvedValue({ open: 1, errors: 0, opened: 1, closed: 0 });
     repo.openFindings.mockResolvedValue([{ checkId: 'job_silent', subjectName: 'job-1', severity: 'warning' }]);
-    repo.actionCounts.mockResolvedValue({ stopped: 2, restarted: 1, ciPassed: 0, failed: 1 });
+    repo.actionCounts.mockResolvedValue({ stopped: 2, restarted: 1, ciPassed: 0, cleaned: 0, failed: 1 });
 
     const text = await builder.build(LINK, PERIOD);
 
@@ -594,16 +610,43 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
 
   it('AC-4: a single stopped job is singular and zero action parts are omitted', async () => {
     const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
-    repo.actionCounts.mockResolvedValue({ stopped: 1, restarted: 0, ciPassed: 0, failed: 0 });
+    repo.actionCounts.mockResolvedValue({ stopped: 1, restarted: 0, ciPassed: 0, cleaned: 0, failed: 0 });
 
     const text = await builder.build(LINK, PERIOD);
 
     expect(section(text, 'Operator')).toBe('Operator\n- Actions: 1 job stopped');
   });
 
+  it('US-016 AC-3: cleaned jobs follow CI runs in the actions line with plural wording', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.actionCounts.mockResolvedValue({ stopped: 0, restarted: 0, ciPassed: 1, cleaned: 2, failed: 0 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator')).toBe('Operator\n- Actions: 1 CI run passed after a rerun, 2 jobs cleaned up');
+  });
+
+  it('US-016 AC-4: one cleaned job uses singular wording', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.actionCounts.mockResolvedValue({ stopped: 0, restarted: 0, ciPassed: 0, cleaned: 1, failed: 0 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator')).toBe('Operator\n- Actions: 1 job cleaned up');
+  });
+
+  it('US-016 AC-5: zero cleaned jobs add no cleaned-up part to an existing actions line', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.actionCounts.mockResolvedValue({ stopped: 0, restarted: 0, ciPassed: 1, cleaned: 0, failed: 0 });
+
+    const text = await builder.build(LINK, PERIOD);
+
+    expect(section(text, 'Operator')).toBe('Operator\n- Actions: 1 CI run passed after a rerun');
+  });
+
   it('US-011 AC-6: a passed rerun appears between restarted runners and failures', async () => {
     const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
-    repo.actionCounts.mockResolvedValue({ stopped: 1, restarted: 0, ciPassed: 1, failed: 1 });
+    repo.actionCounts.mockResolvedValue({ stopped: 1, restarted: 0, ciPassed: 1, cleaned: 0, failed: 1 });
 
     const text = await builder.build(LINK, PERIOD);
 
@@ -612,7 +655,7 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
 
   it('US-011 AC-7: multiple passed reruns use plural wording', async () => {
     const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
-    repo.actionCounts.mockResolvedValue({ stopped: 0, restarted: 0, ciPassed: 2, failed: 0 });
+    repo.actionCounts.mockResolvedValue({ stopped: 0, restarted: 0, ciPassed: 2, cleaned: 0, failed: 0 });
 
     const text = await builder.build(LINK, PERIOD);
 

@@ -114,6 +114,16 @@ export function ciTargetAddedDrafts(
 export function operatorJobActionDraft(
   p: FleetOperatorActionPayload, slug: string, userId: string,
 ): NotificationDraft {
+  if (p.kind === 'stop_leftovers') {
+    const runner = p.runner ?? '';
+    return fleetDraft({
+      userId, projectId: p.projectId, category: 'FLEET_HEALTH', kind: 'operator_leftovers_not_cleaned',
+      title: `Operator could not stop leftover processes on ${runner}`,
+      link: `/${slug}/fleet/jobs/${p.subjectId}`,
+      params: { runner, feature: p.subjectName },
+      sourceType: 'operator_action', sourceId: p.actionId,
+    });
+  }
   const stopped = p.outcome === 'stopped';
   return fleetDraft({
     userId, projectId: p.projectId,

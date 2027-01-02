@@ -8,7 +8,7 @@ import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import { FleetFlowState } from '../flows/flow-states';
 import { FleetCommandAckResult, FleetCommandType, FleetJobState, FleetJobKind } from '../../common/enums';
-import type { RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../common/protocol';
+import type { JobLeftovers, RunnerCapabilities, RunnerDiskUsage, BashMode, RuleOverrideAssign } from '../common/protocol';
 import { FLEET_ASK_KEYS } from '../approvals/domain/approval.domain';
 import { ACTIVE_STATES, RUNNER_HELD_STATES } from './job-state';
 import { findAttentionFailureIds } from './attention-failures.query';
@@ -32,7 +32,7 @@ import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
   ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, DuplicatePhaseJobError, DuplicateMissionReviewError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
   FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobPrAttempt, JobRuleOverrideSummary, NewFleetJob,
-  RESTART_REQUEST_TTL_MS,
+  LEFTOVER_STOP_TTL_MS, RESTART_REQUEST_TTL_MS,
   ThreadAssignSource, PublishMockSource, PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCandidate, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
 
@@ -606,7 +606,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     return rows.map((r) => r.id);
   }
 
-  async recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities; diskUsage?: RunnerDiskUsage }) {
+  async recordRunnerSync(runnerId: string, s: { now: Date; bootId: string; daemonVersion: string; protocolVersion: number; capabilities?: RunnerCapabilities; diskUsage?: RunnerDiskUsage; leftovers?: JobLeftovers[] }) {
     const before = await this.db.runner.findUnique({ where: { id: runnerId }, select: { bootId: true, enabled: true, capabilities: true } });
     if (!before) return null;
     await this.db.runner.update({
@@ -618,6 +618,9 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
         ...(s.capabilities ? { capabilities: s.capabilities as unknown as Prisma.InputJsonValue } : {}),
         // worktree-cleanup US-003: the runner's latest disk measurement; a sync that carries none keeps the last one.
         ...(s.diskUsage !== undefined ? { diskUsage: s.diskUsage as unknown as Prisma.InputJsonValue } : {}),
+        // operator-leftovers US-009: the complete report of the newest look and the time of this sync. A sync that
+        // carries none keeps both; an empty list is a report too and replaces the stored one.
+        ...(s.leftovers !== undefined ? { leftovers: s.leftovers as unknown as Prisma.InputJsonValue, leftoversAt: s.now } : {}),
       },
     });
     // worktree-cleanup US-003: the capabilities in force after this sync — the reported ones, or the ones already
@@ -696,6 +699,37 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     if (row === undefined) return false;
     if (row.requestedBootId !== row.bootId) return false;
     return row.requestedAt.getTime() >= now.getTime() - RESTART_REQUEST_TTL_MS;
+  }
+
+  /** operator-leftovers US-012: stale, missing and disabled requests do not wake a sync. */
+  async hasPendingLeftoverStop(runnerId: string, now: Date): Promise<boolean> {
+    const row = await this.db.runner.findUnique({
+      where: { id: runnerId },
+      select: { enabled: true, leftoverStopJobIds: true, leftoverStopRequestedAt: true },
+    });
+    return row?.enabled === true && (row.leftoverStopJobIds?.length ?? 0) > 0 && row.leftoverStopRequestedAt !== null &&
+      row.leftoverStopRequestedAt.getTime() >= now.getTime() - LEFTOVER_STOP_TTL_MS;
+  }
+
+  /**
+   * Clears the ids and their timestamp together, even when stale or disabled. The single UPDATE serializes
+   * concurrent syncs; only the caller that clears a fresh request on an enabled runner receives its ids.
+   */
+  async takeLeftoverStops(runnerId: string, now: Date): Promise<string[]> {
+    const rows = await this.db.$queryRaw<Array<{ jobIds: string[] }>>`
+      WITH current AS (
+        SELECT "enabled", "leftoverStopJobIds" AS "jobIds", "leftoverStopRequestedAt" AS "requestedAt"
+          FROM "Runner" WHERE "id" = ${runnerId} FOR UPDATE
+      ), cleared AS (
+        UPDATE "Runner" SET "leftoverStopJobIds" = ARRAY[]::TEXT[], "leftoverStopRequestedAt" = NULL
+         WHERE "id" = ${runnerId} AND (cardinality("leftoverStopJobIds") > 0 OR "leftoverStopRequestedAt" IS NOT NULL)
+        RETURNING "id"
+      )
+      SELECT CASE WHEN current."enabled" = TRUE
+                        AND current."requestedAt" >= ${new Date(now.getTime() - LEFTOVER_STOP_TTL_MS)}
+                  THEN current."jobIds" ELSE ARRAY[]::TEXT[] END AS "jobIds"
+        FROM current, cleared`;
+    return rows[0]?.jobIds ?? [];
   }
 
   async findPlacementRunners(ids?: readonly string[]): Promise<PlacementRunnerRow[]> {

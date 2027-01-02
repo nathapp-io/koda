@@ -23,7 +23,7 @@ export type CloseReason = (typeof CLOSE_REASONS)[number]
  * The outcomes of an action that are failures (`FAILED_OPERATOR_ACTION_OUTCOMES` on the API); a log
  * row with one of them is marked as an error. US-013 adds the two failures of a CI rerun.
  */
-export const FAILED_ACTION_OUTCOMES = ['not_stopped', 'not_restarted', 'failed_again', 'not_rerun'] as const
+export const FAILED_ACTION_OUTCOMES = ['not_stopped', 'not_restarted', 'failed_again', 'not_rerun', 'not_cleaned'] as const
 
 /** One of the operator's checks, as `GET /fleet/operator` answers it. */
 export interface OperatorCheck {
@@ -74,6 +74,10 @@ export interface OperatorAction {
   url: string | null
   /** US-013: the CI jobs a `rerun_ci` retried; null for another kind. */
   ciJobs: string[] | null
+  /** US-017: process evidence for a `stop_leftovers`; null for other actions. */
+  processes: number | null
+  /** US-017: program names from a `stop_leftovers`; null for other actions. */
+  programs: string[] | null
 }
 
 /** `GET /fleet/operator`: every check, each action's switch and the projects that have a finding. */

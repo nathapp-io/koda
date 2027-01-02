@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { FLEET_PROTOCOL_VERSION } from '@nathapp/fleet-protocol';
-import type { AssignPayload, CommandAck, DoneWorktree, FleetCommandOut, RemovedWorktree, RunnerDiskUsage, SyncRequest, SyncResponse } from '@nathapp/fleet-protocol';
+import type { AssignPayload, CommandAck, DoneWorktree, FleetCommandOut, JobLeftovers, RemovedWorktree, RunnerDiskUsage, SyncRequest, SyncResponse } from '@nathapp/fleet-protocol';
 import { HousekeepingReport } from '../daemon/housekeeping-report';
 import { Journal } from '../journal/journal';
 import { createMemoryLogger } from '../logger';
@@ -1129,6 +1129,26 @@ describe('requested capability re-probes (US-006)', () => {
   });
 });
 
+describe('requested leftover stops (operator-leftovers US-007)', () => {
+  test('AC-1: calls onStopLeftovers with ids after commands in the same answer are handled', async () => {
+    const order: string[] = [];
+    script.push(ok({ stopLeftovers: ['job-a', 'job-b'], commands: [assignCmd] }));
+    const loop = makeLoop({
+      handleCommands: async () => { order.push('commands'); return []; },
+      onStopLeftovers: (ids) => { order.push(`stop:${ids.join(',')}`); },
+    });
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect(order).toEqual(['commands', 'stop:job-a,job-b']);
+  });
+
+  test('AC-2: does not call onStopLeftovers when the answer omits stopLeftovers', async () => {
+    script.push(ok({ commands: [assignCmd] }));
+    let calls = 0;
+    await makeLoop({ onStopLeftovers: () => { calls += 1; } }).syncOnce();
+    expect(calls).toBe(0);
+  });
+});
+
 // operator-actions US-008: koda asks the runner to exit so a service manager starts it again. The loop only reports
 // the request: the daemon decides whether it may restart, and stops the loop when it may.
 describe('requested restart (operator-actions US-008)', () => {
@@ -1148,6 +1168,17 @@ describe('requested restart (operator-actions US-008)', () => {
     expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
     expect(restarts).toBe(1);
     expect(order).toEqual(['commands:1', 'commands-settled', 'restart']);
+  });
+
+  test('AC-5: commands still precede restart when no stopLeftovers is present', async () => {
+    const order: string[] = [];
+    script.push(ok({ restart: true, commands: [assignCmd] }));
+    await makeLoop({
+      handleCommands: async () => { order.push('commands'); return []; },
+      onStopLeftovers: () => { order.push('leftovers'); },
+      onRestart: () => { order.push('restart'); },
+    }).syncOnce();
+    expect(order).toEqual(['commands', 'restart']);
   });
 
   test('does not call onRestart when the answer carries no restart', async () => {
@@ -1366,5 +1397,149 @@ describe('masked value requests and the capability probe', () => {
     expect(calls[1].capabilities).toBeDefined();
     expect('maskedValueRequests' in calls[1]).toBe(false);
     expect(seen.map((args) => args[0])).toEqual([[]]);
+  });
+});
+
+// operator-leftovers US-005: the report of the leftover watch rides the sync request where the housekeeping report
+// does, settles only with the request that carried it, and never costs the runner its capabilities.
+describe('leftover reports (operator-leftovers US-005)', () => {
+  const found: JobLeftovers[] = [{ jobId: 'job-1', processes: 2, programs: ['bun', 'node'] }];
+
+  /**
+   * A watch over one report, as `LeftoverWatch` answers: `next()` yields the report until a request that carried it
+   * is settled with 2xx, 400 or 413 (no answer and a 5xx keep it pending). `reads` counts the `next()` calls.
+   */
+  function watchOn(report: JobLeftovers[] | undefined) {
+    let pending: JobLeftovers[] | undefined = report;
+    const settled: Array<number | null> = [];
+    const reads = { next: 0 };
+    const dep: NonNullable<SyncLoopDeps['leftovers']> = {
+      next: () => {
+        reads.next += 1;
+        return pending;
+      },
+      settle: (status) => {
+        settled.push(status);
+        if (status !== null && (status === 400 || status === 413 || (status >= 200 && status < 300))) pending = undefined;
+      },
+    };
+    return { dep, settled, reads };
+  }
+
+  test('AC-1: syncOnce sends the pending report in leftovers and settles it with the answer of that request', async () => {
+    const watch = watchOn(found);
+    script.push(ok(), ok());
+    const loop = makeLoop({ leftovers: watch.dep });
+
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect(calls[0].leftovers).toEqual(found);
+    expect(watch.settled).toEqual([200]);
+    // The delivered report is dropped: the next sync has none and settles nothing.
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect('leftovers' in calls[1]).toBe(false);
+    expect(watch.settled).toEqual([200]);
+    expect(watch.reads.next).toBe(2);
+  });
+
+  test('a refused report is settled with the status, and an unanswered request with null', async () => {
+    const refused = watchOn(found);
+    script.push(async () => { throw new ServerError(400, 'leftovers invalid', null); });
+    expect(await makeLoop({ leftovers: refused.dep }).syncOnce()).not.toEqual({ kind: 'ok' });
+    expect(refused.settled).toEqual([400]);
+
+    const unanswered = watchOn(found);
+    script.push(async () => { throw new NetworkError('offline'); });
+    expect(await makeLoop({ leftovers: unanswered.dep }).syncOnce()).toEqual({ kind: 'retry', delayMs: 500 });
+    expect(unanswered.settled).toEqual([null]);
+  });
+
+  test('AC-2: a request that carries only leftovers is ended by wake', async () => {
+    const idle: Step = (_req, signal) => new Promise((_res, rej) => signal?.addEventListener('abort', () => rej(signal.reason)));
+    script.push(idle);
+    const loop = makeLoop({ leftovers: watchOn(found).dep });
+
+    const first = loop.syncOnce();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].leftovers).toEqual(found);   // the report is what the request carries, and it alone
+    expect(calls[0].jobs).toEqual([]);
+    expect(calls[0].housekeeping).toBeUndefined();
+    loop.wake();
+
+    expect(await first).toEqual({ kind: 'woken' });
+  });
+
+  test('AC-3: the capabilities-only request of a refused mixed request carries no leftovers', async () => {
+    capsNow = caps('h1');
+    const server: Step = async (req) => {
+      if (req.leftovers !== undefined) throw new ServerError(400, 'leftovers invalid', null);
+      return { ...empty };
+    };
+    script.push(server, server);
+    const watch = watchOn(found);
+    const loop = makeLoop({ leftovers: watch.dep });
+
+    expect(await loop.syncOnce()).toEqual({ kind: 'again' });
+    expect(calls).toHaveLength(2);
+    expect(calls[0].capabilities?.nax.version).toBe('h1');
+    expect(calls[0].leftovers).toEqual(found);
+    expect(calls[1].capabilities?.nax.version).toBe('h1');
+    expect('leftovers' in calls[1]).toBe(false);
+    // The report was refused with the batch it was part of: it is not offered again.
+    expect(watch.settled).toEqual([400]);
+    expect(sentHashes).toEqual(['h1']);
+  });
+
+  test('AC-4: a refusal of the request that carried leftovers leaves the capabilities reported', async () => {
+    capsNow = caps('h1');
+    const server: Step = async (req) => {
+      if (req.leftovers !== undefined) throw new ServerError(400, 'leftovers invalid', null);
+      return { ...empty };
+    };
+    script.push(server, server, server);
+    const watch = watchOn(found);
+    const loop = makeLoop({ leftovers: watch.dep });
+
+    expect(await loop.syncOnce()).toEqual({ kind: 'again' });
+    // The capabilities were accepted on their own, so they were not withheld.
+    expect(sentHashes).toEqual(['h1']);
+    // A changed report is offered with the next sync, and the capabilities are still reported.
+    capsNow = caps('h2');
+    expect(await loop.syncOnce()).toEqual({ kind: 'ok' });
+    expect(calls[2].capabilities?.nax.version).toBe('h2');
+    expect(sentHashes).toEqual(['h1', 'h2']);
+  });
+
+  test('AC-10: sends no leftovers key when the loop has no leftovers dependency', async () => {
+    script.push(ok(), ok());
+    await makeLoop().syncOnce();
+    expect('leftovers' in calls[0]).toBe(false);
+    // The key appears only when the watch is wired, and an empty report is a report: nothing was found.
+    await makeLoop({ leftovers: watchOn([]).dep }).syncOnce();
+    expect(calls[1].leftovers).toEqual([]);
+  });
+
+  test('AC-11: wake does not abort an in-flight request that carries housekeeping and no leftovers', async () => {
+    const removal: RemovedWorktree = { threadId: 't1', repoId: 'r1', reason: 'idle' };
+    const housekeeping = new HousekeepingReport();
+    housekeeping.record(removal);
+    let aborted = false;
+    let release: (response: SyncResponse) => void = () => undefined;
+    const busy: Step = (_req, signal) => new Promise((res) => {
+      release = res;
+      signal?.addEventListener('abort', () => { aborted = true; });
+    });
+    script.push(busy);
+    const watch = watchOn(undefined);
+    const loop = makeLoop({ housekeeping, leftovers: watch.dep });
+
+    const first = loop.syncOnce();
+    expect(calls[0].housekeeping).toEqual({ removedWorktrees: [removal] });
+    expect('leftovers' in calls[0]).toBe(false);
+    expect(watch.reads.next).toBe(1);   // the loop asked the watch and had nothing new to report
+    loop.wake();
+    expect(aborted).toBe(false);
+    release(empty);
+
+    expect(await first).toEqual({ kind: 'ok' });
   });
 });

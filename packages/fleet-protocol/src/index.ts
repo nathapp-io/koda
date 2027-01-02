@@ -125,6 +125,8 @@ export interface RunnerCapabilities {
   workspaceThreads?: true;
   /** The runner supports PROJECT thread worktrees. Absent on older runners. */
   threadWorktrees?: true;
+  /** The runner lists and stops what its jobs leave behind. */
+  leftovers?: true;
   /** The runner cleans up completed and idle thread worktrees. Absent on older runners. */
   worktreeCleanup?: true;
   /** A service manager starts the runner again after it exits; a runner without this field is never asked to restart. */
@@ -331,6 +333,9 @@ export interface RunnerDiskUsage { threadsBytes: number; workspaceBytes: number;
 export interface RunnerHousekeepingReport { removedWorktrees: RemovedWorktree[]; diskUsage?: RunnerDiskUsage }
 export interface DoneWorktree { threadId: string; repoId: string; feature: string; headSha?: string }
 
+/** What a finished job left running on this runner. */
+export interface JobLeftovers { jobId: string; processes: number; programs: string[] }
+
 export interface SyncRequest {
   protocolVersion: number;
   bootId: string;
@@ -350,6 +355,8 @@ export interface SyncRequest {
   /** Optional: absent on peers that do not use masked variables. At most 64 entries. */
   maskedValueRequests?: MaskedValueRequest[];
   housekeeping?: RunnerHousekeepingReport;
+  /** Complete list from the newest look; empty means nothing was found, absent means no new look to report. */
+  leftovers?: JobLeftovers[];
 }
 
 export interface GitIdentity { name: string; email: string }
@@ -552,6 +559,8 @@ export interface SyncResponse {
   reprobe?: true;
   /** The runner should exit so that it is started again; a runner that does not know this field ignores it. */
   restart?: true;
+  /** Ids of finished jobs whose leftovers the runner should stop. */
+  stopLeftovers?: string[];
   nextPollAfterMs?: number;
 }
 

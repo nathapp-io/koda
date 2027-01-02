@@ -13,6 +13,7 @@ import { ProviderCredentialsService } from '../provider-credentials/provider-cre
 import { providerScopeLookupKey, type ProviderLookupScope } from '../provider-credentials/provider-credential.domain';
 import { ReleaseWatchReader } from '../release-watch/release-watch.reader';
 import { buildAttention } from './attention-rules';
+import { LEFTOVER_ITEMS_MAX, LEFTOVER_SETTLE_SEC } from './attention-leftovers';
 import { toPlacementThread } from './attention-unplaceable';
 import type { SecretStoreAttentionInput } from './attention-secret-stores';
 import { buildDashboardView, DashboardView, readCapabilities } from './dashboard-view';
@@ -61,7 +62,7 @@ const NO_SECRET_STORES: SecretStoreAttentionInput = { health: [], bindings: [] }
  * US-001: which kinds rest on evidence that was cut short or could not be read. `runner_unhealthy` is never
  * partial: its conditions are decided from the runner list alone.
  */
-function partialKindsOf(counts: { activeCount: number; queuedCount: number; ciFailureCount: number; ciTimeoutsPartial: boolean; releaseWatchPartial: boolean; secretStoresFailed: boolean }): Set<AttentionKind> {
+function partialKindsOf(counts: { activeCount: number; queuedCount: number; ciFailureCount: number; ciTimeoutsPartial: boolean; releaseWatchPartial: boolean; leftoverCount: number; secretStoresFailed: boolean }): Set<AttentionKind> {
   const partial = new Set<AttentionKind>();
   if (counts.activeCount > DASHBOARD_LIMITS.activeJobs) {
     partial.add('job_silent');
@@ -78,6 +79,8 @@ function partialKindsOf(counts: { activeCount: number; queuedCount: number; ciFa
     partial.add('work_unreleased');
     partial.add('release_undeployed');
   }
+  // operator-leftovers US-010: the read asks for `LEFTOVER_ITEMS_MAX` entries, so a full answer may hide more.
+  if (counts.leftoverCount >= LEFTOVER_ITEMS_MAX) partial.add('job_leftover');
   if (counts.secretStoresFailed) partial.add('secret_store_unavailable');
   return partial;
 }
@@ -131,7 +134,7 @@ export class FleetDashboardService {
 
   /** The reads and rules both `snapshot` and `attentionCheck` share (US-001). */
   private async readAttention(scope: DashboardScope, now: Date, viewerId: string): Promise<AttentionReads> {
-    const [rawRunners, held, active, queued, pauses, secretStores, ciFailures, heartbeats, ciTimeouts, releaseWatch, ignoredCancels] = await Promise.all([
+    const [rawRunners, held, active, queued, pauses, secretStores, ciFailures, heartbeats, ciTimeouts, releaseWatch, ignoredCancels, leftovers] = await Promise.all([
       this.repo.findRunners(),
       this.repo.findHeldRefs(),
       this.repo.findActiveJobs(scope, DASHBOARD_LIMITS.activeJobs + 1, viewerId),
@@ -149,6 +152,8 @@ export class FleetDashboardService {
       this.releaseWatch.read(scope.kind === 'project' ? scope.projectId : null, now),
       // US-002: cancels the runner has not answered within the threshold, read once for every scope.
       this.repo.findIgnoredCancels(new Date(now.getTime() - this.cfg.runnerCancelSec * 1000)),
+      // operator-leftovers US-010: jobs whose leftovers were reported, in both scopes, once they settled.
+      this.repo.findLeftovers(scope, new Date(now.getTime() - LEFTOVER_SETTLE_SEC * 1000), LEFTOVER_ITEMS_MAX),
     ]);
     const listed = active.slice(0, DASHBOARD_LIMITS.activeJobs);
     const pending = new Map((await this.repo.pendingSummaryByJob(listed.map((j) => j.id))).map((p) => [p.jobId, p] as const));
@@ -171,10 +176,10 @@ export class FleetDashboardService {
         ? { count: 1, oldest: cancel.cancelRequestedAt }
         : { count: seen.count + 1, oldest: cancel.cancelRequestedAt < seen.oldest ? cancel.cancelRequestedAt : seen.oldest });
     }
-    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, secretStores: secretStores.input, ciFailures, heartbeats, ciTimeouts: ciTimeouts.timeouts, releaseWatch, ignoredCancels: ignoredByRunner, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
+    const attention = buildAttention({ scope, runners, heldByRunner, activeJobs: listed, pending, secretStores: secretStores.input, ciFailures, heartbeats, ciTimeouts: ciTimeouts.timeouts, releaseWatch, leftovers, ignoredCancels: ignoredByRunner, dryRun: { queued, loads, pauses, threadsEnabled: this.cfg.threadsEnabled, ...(await this.vaultAvailability(queued, runners)), ...(await this.jobVariableAvailability(queued, runners)) } }, now, thresholds);
     return {
       runners, heldByRunner, runLoads: new Map([...loads].map(([id, load]) => [id, load.active] as const)),
-      active, pending, attention, partialKinds: partialKindsOf({ activeCount: active.length, queuedCount: queued.length, ciFailureCount: ciFailures.length, ciTimeoutsPartial: ciTimeouts.partial, releaseWatchPartial: releaseWatch.partial, secretStoresFailed: secretStores.failed }),
+      active, pending, attention, partialKinds: partialKindsOf({ activeCount: active.length, queuedCount: queued.length, ciFailureCount: ciFailures.length, ciTimeoutsPartial: ciTimeouts.partial, releaseWatchPartial: releaseWatch.partial, leftoverCount: leftovers.length, secretStoresFailed: secretStores.failed }),
     };
   }
 

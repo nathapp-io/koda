@@ -1,5 +1,5 @@
 import type {
-  DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardRunnerRow, DashboardScope, IgnoredCancel, PendingSummary,
+  DashboardJobRow, DashboardQueuedJobRow, DashboardRecentRow, DashboardRunnerRow, DashboardScope, IgnoredCancel, JobLeftover, PendingSummary,
 } from '../dashboard.types';
 import type { ActiveJobRef } from '../../jobs/domain/fleet-job.domain';
 
@@ -31,4 +31,10 @@ export interface IDashboardRepository {
   countActiveByState(scope: DashboardScope): Promise<Map<string, number>>;
   /** Pending approvals per job (status pending, jobId set). Jobs with none are absent. */
   pendingSummaryByJob(jobIds: readonly string[]): Promise<PendingSummary[]>;
+  /**
+   * operator-leftovers US-010: the entries of the stored reports of the enabled runners whose capabilities
+   * have `leftovers`, whose job exists in the scope, has a project that is not deleted, is terminal and
+   * finished before `finishedBefore`. The oldest first, then by job id, at most `limit`.
+   */
+  findLeftovers(scope: DashboardScope, finishedBefore: Date, limit: number): Promise<JobLeftover[]>;
 }

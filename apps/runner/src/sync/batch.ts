@@ -1,4 +1,4 @@
-import { FLEET_PROTOCOL_VERSION, type CommandAck, type JobReport, type JobVariableRequest, type MaskedValueRequest, type ProviderKeyRequest, type RunnerCapabilities, type RunnerHousekeepingReport, type SyncRequest, type TokenRequest } from '@nathapp/fleet-protocol';
+import { FLEET_PROTOCOL_VERSION, type CommandAck, type JobLeftovers, type JobReport, type JobVariableRequest, type MaskedValueRequest, type ProviderKeyRequest, type RunnerCapabilities, type RunnerHousekeepingReport, type SyncRequest, type TokenRequest } from '@nathapp/fleet-protocol';
 import type { Journal } from '../journal/journal';
 
 export const SYNC_LIMITS = Object.freeze({ jobs: 64, eventsPerJob: 500, acks: 256, tokenRequests: 64, providerRequests: 64, variableRequests: 16, maskedValueRequests: 64, payloadBytes: 16_384 } as const);
@@ -51,6 +51,11 @@ export interface BuildInput {
    * are subtracted from the event budget before any job is filled and it never pushes the body over the cap.
    */
   readonly housekeeping?: RunnerHousekeepingReport;
+  /**
+   * operator-leftovers US-005: what the newest look of the leftover watch found (an empty list means nothing was
+   * found). It rides in the head like the housekeeping report, so its bytes come out of the event budget.
+   */
+  readonly leftovers?: readonly JobLeftovers[];
 }
 
 /** The server accepts an integer 0..64 (`parseSyncRequest`); anything else rejects the whole request. */
@@ -102,6 +107,9 @@ export function buildSyncRequest(input: BuildInput): SyncRequest {
       : { maskedValueRequests: (input.maskedValueRequests ?? []).slice(0, SYNC_LIMITS.maskedValueRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, name: r.name })) }),
     // US-008: the housekeeping report is counted in the head so the jobs below are filled only with what is left.
     ...(input.housekeeping === undefined ? {} : { housekeeping: input.housekeeping }),
+    // operator-leftovers US-005: the leftover report is counted the same way. An empty list is a report — nothing
+    // was found — while an absent field means there is no new look to report.
+    ...(input.leftovers === undefined ? {} : { leftovers: [...input.leftovers] }),
   };
   let budget = MAX_BODY_BYTES - byteLength({ ...head, jobs: [] });
   const jobs: JobReport[] = [];

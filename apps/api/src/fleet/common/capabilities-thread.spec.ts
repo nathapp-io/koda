@@ -655,3 +655,22 @@ describe('parseCapabilitiesCore threadMocks (mock-publish)', () => {
     expect(rejection({ ...valid, threadMocks: false })).toMatchObject({ reason: 'threadMocks' });
   });
 });
+
+describe('parseCapabilitiesCore leftovers (operator-leftovers US-009)', () => {
+  it('AC-1: keeps leftovers: true', () => {
+    const parsed = parseCapabilitiesCore({ ...valid, leftovers: true });
+    expect(parsed.leftovers).toBe(true);
+  });
+
+  it('AC-2: refuses leftovers: false with the field name leftovers', () => {
+    const err = rejection({ ...valid, leftovers: false });
+    expect(err).toBeInstanceOf(CapabilityValidationError);
+    expect(err).toMatchObject({ reason: 'leftovers' });
+  });
+
+  it('AC-12: accepts the older capability document without leftovers and returns it without that field', () => {
+    expect(parseCapabilitiesCore(valid)).not.toHaveProperty('leftovers');
+    // Positive control: the same document with the capability does carry it, so the absence above means something.
+    expect(parseCapabilitiesCore({ ...valid, leftovers: true })).toHaveProperty('leftovers', true);
+  });
+});

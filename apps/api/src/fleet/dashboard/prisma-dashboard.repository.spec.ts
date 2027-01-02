@@ -67,6 +67,64 @@ describe('PrismaDashboardRepository.pendingSummaryByJob — engine reads (US-011
   });
 });
 
+/**
+ * operator-leftovers US-010, review B4: the leftover read is one bounded query. The reports are unpacked and joined
+ * to the jobs they name in the database, so the scope, the terminal state, the cutoff, the order and the limit all
+ * apply there: nothing reads the whole fleet into this process, and no list of job ids is built for an `IN` clause.
+ */
+describe('PrismaDashboardRepository.findLeftovers (US-010, review B4)', () => {
+  function leftoverRepository(rows: unknown[]) {
+    const queryRaw = vi.fn(async (_query: unknown) => rows);
+    const findMany = vi.fn(async () => []);
+    const prisma = {
+      client: { $queryRaw: queryRaw, runner: { findMany }, fleetJob: { findMany } },
+    } as unknown as PrismaService<PrismaClient>;
+    return { repository: new PrismaDashboardRepository(prisma), queryRaw, findMany };
+  }
+  /** The statement and its bound values, as `$queryRaw` received them. */
+  const statementOf = (queryRaw: { mock: { calls: unknown[][] } }): { sql: string; values: unknown[] } =>
+    queryRaw.mock.calls[0]?.[0] as { sql: string; values: unknown[] };
+
+  it('binds the scope, the cutoff and the limit in one statement and reads no table through Prisma', async () => {
+    const { repository, queryRaw, findMany } = leftoverRepository([]);
+
+    await repository.findLeftovers({ kind: 'project', projectId: 'project-1' }, T0, 200);
+
+    expect(findMany).not.toHaveBeenCalled();
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    const { sql, values } = statementOf(queryRaw);
+    // The report of a runner is unpacked in the query and joined to the job it names.
+    expect(sql).toContain('jsonb_array_elements');
+    expect(sql).toContain('JOIN "FleetJob" j ON j."id" = (element ->> \'jobId\')');
+    // The scope of the read is a predicate of the query, not a filter applied to what came back.
+    expect(sql).toContain('AND j."projectId" = ?');
+    expect(sql).toContain('p."deletedAt" IS NULL');
+    expect(sql).toContain('AND j."finishedAt" < ?');
+    expect(sql).toContain('ORDER BY j."finishedAt" ASC, j."id" ASC, r."id" ASC');
+    expect(sql).toContain('LIMIT ?');
+    expect(values).toContain('project-1');
+    expect(values).toContain(T0);
+    expect(values).toContain(200);
+  });
+
+  it('binds no project for a global read, and answers the rows the query joined', async () => {
+    const finishedAt = minutesBefore(30);
+    const { repository, queryRaw } = leftoverRepository([{
+      runnerId: 'runner-1', runnerName: 'box-1', jobId: 'job-1', feature: 'add-auth',
+      projectId: 'project-1', projectSlug: 'web', processes: 3, programs: ['bun', 'node'], finishedAt,
+    }]);
+
+    const leftovers = await repository.findLeftovers({ kind: 'global' }, T0, 200);
+
+    expect(statementOf(queryRaw).sql).not.toContain('AND j."projectId" = ?');
+    expect(statementOf(queryRaw).values).not.toContain('project-1');
+    expect(leftovers).toEqual([{
+      runnerId: 'runner-1', runnerName: 'box-1', jobId: 'job-1', feature: 'add-auth',
+      projectId: 'project-1', projectSlug: 'web', processes: 3, programs: ['bun', 'node'], finishedAt,
+    }]);
+  });
+});
+
 describe('PrismaDashboardRepository thread titles (#760)', () => {
   const readable = { where: { OR: [{ kind: { not: 'WORKSPACE' } }, { createdById: 'u1' }] }, select: { title: true } };
 

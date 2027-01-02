@@ -262,3 +262,88 @@ describe('token request push (missions)', () => {
     expect(() => parse(push)).toThrow();
   });
 });
+
+describe('parseSyncRequest leftovers (operator-leftovers US-009)', () => {
+  const one = { jobId: 'job-1', processes: 3, programs: ['bun', 'node'] };
+  const withLeftovers = (leftovers: unknown) => parseSyncRequest({ ...base, leftovers });
+  const entries = (count: number) => Array.from({ length: count }, (_, index) => ({ ...one, jobId: `job-${index}` }));
+
+  it('AC-3: returns the entries of leftovers, and an empty list for an empty list', () => {
+    expect(withLeftovers([one, { jobId: 'job-2', processes: 1, programs: [] }]).leftovers)
+      .toEqual([one, { jobId: 'job-2', processes: 1, programs: [] }]);
+    expect(withLeftovers([]).leftovers).toEqual([]);
+  });
+
+  it('AC-4: returns no key leftovers for a request without it', () => {
+    expect(parseSyncRequest(base)).not.toHaveProperty('leftovers');
+    // Positive control: the same request with an empty list does carry the key.
+    expect(withLeftovers([])).toHaveProperty('leftovers', []);
+  });
+
+  it('AC-5: refuses 101 entries', () => {
+    expect(withLeftovers(entries(100)).leftovers).toHaveLength(100);
+    expect(() => withLeftovers(entries(101))).toThrow(ValidationAppException);
+  });
+
+  it('AC-6: refuses processes of 0 and of 1.5', () => {
+    expect(withLeftovers([{ ...one, processes: 1 }]).leftovers?.[0]?.processes).toBe(1);
+    expect(withLeftovers([{ ...one, processes: 100000 }]).leftovers?.[0]?.processes).toBe(100000);
+    expect(() => withLeftovers([{ ...one, processes: 0 }])).toThrow(ValidationAppException);
+    expect(() => withLeftovers([{ ...one, processes: 1.5 }])).toThrow(ValidationAppException);
+  });
+
+  it('AC-7: refuses an entry with 6 programs, and one with a program of 61 characters', () => {
+    expect(withLeftovers([{ ...one, programs: ['a', 'b', 'c', 'd', 'e'] }]).leftovers?.[0]?.programs).toHaveLength(5);
+    expect(withLeftovers([{ ...one, programs: ['p'.repeat(60)] }]).leftovers?.[0]?.programs).toEqual(['p'.repeat(60)]);
+    expect(() => withLeftovers([{ ...one, programs: ['a', 'b', 'c', 'd', 'e', 'f'] }])).toThrow(ValidationAppException);
+    expect(() => withLeftovers([{ ...one, programs: ['p'.repeat(61)] }])).toThrow(ValidationAppException);
+  });
+
+  it('AC-8: refuses the same job twice', () => {
+    expect(() => withLeftovers([one, { ...one, processes: 1 }])).toThrow(ValidationAppException);
+  });
+
+  it('refuses lone surrogates in jobId and programs before the report can reach jsonb, and keeps a valid pair', () => {
+    for (const leftovers of [
+      [{ ...one, jobId: 'job-\ud800' }],
+      [{ ...one, jobId: 'job-\udc00' }],
+      [{ ...one, programs: ['bun\ud800'] }],
+      [{ ...one, programs: ['bun\udc00'] }],
+    ]) {
+      let error: unknown;
+      try {
+        withLeftovers(leftovers);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(ValidationAppException);
+      expect(error).toMatchObject({ args: { reason: 'leftovers' } });
+    }
+    const pair = '\u{1F600}';
+    expect(withLeftovers([{ ...one, jobId: `job-${pair}`, programs: [`bun${pair}`] }]).leftovers)
+      .toEqual([{ ...one, jobId: `job-${pair}`, programs: [`bun${pair}`] }]);
+  });
+
+  it.each([
+    ['not a list', one],
+    ['an entry that is not an object', ['job-1']],
+    ['an empty jobId', [{ ...one, jobId: '' }]],
+    ['a 65-character jobId', [{ ...one, jobId: 'j'.repeat(65) }]],
+    ['a missing jobId', [{ processes: 1, programs: [] }]],
+    ['a 100001 processes count', [{ ...one, processes: 100001 }]],
+    ['a negative processes count', [{ ...one, processes: -1 }]],
+    ['a fractional processes count', [{ ...one, processes: '3' }]],
+    ['programs that is not a list', [{ ...one, programs: 'bun' }]],
+    ['an empty program', [{ ...one, programs: [''] }]],
+    ['a program that is not a string', [{ ...one, programs: [7] }]],
+  ])('refuses leftovers with %s, naming the field leftovers', (_label, leftovers) => {
+    let error: unknown;
+    try {
+      withLeftovers(leftovers);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ValidationAppException);
+    expect(error).toMatchObject({ args: { reason: 'leftovers' } });
+  });
+});

@@ -24,7 +24,9 @@ import { TokenCache } from '../credentials/token-cache';
 import { ensureSocketDir } from '../credentials/socket-dir';
 import { HostExecutor, type HostExecutorDeps } from '../executor/host-executor';
 import { assertMinGitVersion, createGit, type Git } from '../executor/git';
+import { inheritedJobIds, withoutJobMarkers } from '../executor/job-marker';
 import type { JobExecutor } from '../executor/job-executor';
+import { listMarkedProcesses } from '../executor/job-processes';
 import { sweepOrphanProfiles, readProfileMaskedNames } from '../executor/job-profile';
 import { runnerPrivatePaths } from '../executor/private-paths';
 import { phaseTrashDir, sweepPhaseClones } from '../executor/phase-job/phase-clone';
@@ -62,6 +64,7 @@ import { CapacityTracker, freeSlots } from './capacity';
 import { threadSyncDeps, wireThreadIdleWake } from './thread-sync-hooks';
 import { DAEMON_VERSION } from '../version';
 import { HousekeepingReport } from './housekeeping-report';
+import { LeftoverWatch } from './leftover-watch';
 import { TUNING, type Tuning } from './tuning';
 
 export interface DaemonOptions {
@@ -138,6 +141,11 @@ export interface DaemonHandle {
   readonly journal: Journal;
   readonly supervisor: Supervisor;
   readonly stopped: Promise<StopReason | 'stopped'>;
+  /**
+   * operator-leftovers US-002: the jobs whose marker this daemon was started with, in any variable of its own
+   * environment. A process with the marker of one of them is never reported and never signalled by this runner.
+   */
+  readonly inheritedJobIds: ReadonlySet<string>;
   stop(): Promise<void>;
   crash(): void;
   /** D102: probe again now (SIGHUP); a changed report is sent on the next sync. Never rejects. */
@@ -278,6 +286,18 @@ export async function startDaemon(options: DaemonOptions): Promise<DaemonHandle>
   const now = options.now ?? systemNow;
   const sleep = options.sleep ?? systemSleep;
   const git = options.git ?? createGit();
+  // operator-leftovers US-002: a runner can itself be started from inside a job, or from a service file written
+  // there, and then its own environment carries that job's marker — in PATH, or in another variable that holds a
+  // copy of it. Everything it starts would count as a leftover of that job, live jobs included. Before any process
+  // is started: the ids are remembered, so that a process with their marker is never reported and never signalled
+  // by this runner, and the markers come out of its own PATH, so no job it starts carries one of them.
+  const inheritedJobs = inheritedJobIds(process.env, options.config.workspaceRoot);
+  if (inheritedJobs.size > 0) {
+    const ownPath = process.env['PATH'];
+    // An unset PATH stays unset: an empty one would send a lookup to the current folder instead of the default list.
+    if (ownPath !== undefined) process.env['PATH'] = withoutJobMarkers(ownPath, options.config.workspaceRoot);
+    log.warn('runner started with the marker of a job in its environment; leftovers of that job are never reported or signalled', { jobIds: [...inheritedJobs] });
+  }
   await assertMinGitVersion(git);   // D69: refuse to start before anything is created
   // SEC-1: the home dir holds the journal (which carries clone URLs and runner metadata) — match identity.json's
   // 0o700 so a local user on a multi-tenant host cannot list the directory.
@@ -289,7 +309,7 @@ export async function startDaemon(options: DaemonOptions): Promise<DaemonHandle>
   const ownership = await acquireHomeOwnership(home.dir, log);
   const opened: StartupResource[] = [];
   try {
-    return await startOwnedDaemon(options, ownership, { tuning, log, now, sleep, git }, opened);
+    return await startOwnedDaemon(options, ownership, { tuning, log, now, sleep, git, inheritedJobs }, opened);
   } catch (error) {
     // US-001: partial startup cleanup happens here, before the home is handed back: a start that failed after the
     // journal opened must not leave that connection (or a relay, a socket, an upload or the sync loop) open on a home
@@ -304,7 +324,7 @@ export async function startDaemon(options: DaemonOptions): Promise<DaemonHandle>
 async function startOwnedDaemon(
   options: DaemonOptions,
   ownership: HomeOwnership,
-  runner: { readonly tuning: Tuning; readonly log: Logger; readonly now: Now; readonly sleep: Sleep; readonly git: Git },
+  runner: { readonly tuning: Tuning; readonly log: Logger; readonly now: Now; readonly sleep: Sleep; readonly git: Git; readonly inheritedJobs: ReadonlySet<string> },
   /** What this attempt opens, in the order it opens it: the entry point's cleanup retires them if it fails. */
   opened: StartupResource[],
 ): Promise<DaemonHandle> {
@@ -330,6 +350,18 @@ async function startOwnedDaemon(
 
   const journal = Journal.open(home.journalPath, now);
   opened.push(() => { journal.close(); });   // pushed first: the journal retires last
+  /**
+   * operator-leftovers US-005: the watch that finds what this runner's finished jobs left running. It is built with
+   * the journal, so its first look runs while the rest of the start is prepared and the report rides the first sync
+   * that can carry it; `leftoverLookMs` repeats it with the other timers. Its `next()`/`settle()` are the sync loop's
+   * `leftovers` dependency: one look's report is carried by one request and settled by that request's answer.
+   */
+  const leftoverWatch = new LeftoverWatch({
+    list: () => listMarkedProcesses(config.workspaceRoot), journal, inheritedJobIds: runner.inheritedJobs, log,
+  });
+  // Retired before the journal closes, so a look in flight ends at its listing and reads nothing that is closed.
+  opened.push(() => leftoverWatch.close());
+  void leftoverWatch.look();
   const approvals = new ApprovalRelay({ journal, log, now });
   opened.push(() => { approvals.stopAll(); });
   const bootId = options.bootId ?? newBootId();
@@ -580,7 +612,10 @@ async function startOwnedDaemon(
     onDeferredAck: (ack) => { deferredAck.sink(ack); },
   });
 
+  let stopping: Promise<void> | null = null;
+  let crashed = false;
   let stopReason: StopReason | null = null;
+  const shuttingDown = (): boolean => crashed || stopping !== null || stopReason !== null;
   let wakeLoop = (): void => undefined;
   let stopForRestart = (): void => undefined;
   /**
@@ -596,17 +631,42 @@ async function startOwnedDaemon(
     restartRefused = reason;
     log.warn(`refusing to restart: ${reason}`);
   };
-  const restart = (): void => {
+  /**
+   * Review B9: the jobs a restart would strand. The question is asked twice — when koda's request arrives, and again
+   * right before the restart is committed — because the commit waits for the stop work the same answer accepted and
+   * the sync loop goes on taking work through that wait.
+   */
+  const strandedJobs = () => journal.activeJobs().filter((job) => job.doneAt === null && !isTerminalState(job.state) && job.cancelRequestedAt === null);
+  let restarting = false;
+  const restart = async (): Promise<void> => {
+    if (restarting || shuttingDown()) return;
     if (options.supervised !== true) {
       refuseRestart('this runner is not supervised, so it would stay down');
       return;
     }
-    const stranded = journal.activeJobs().filter((job) => job.doneAt === null && !isTerminalState(job.state) && job.cancelRequestedAt === null);
-    if (stranded.length > 0) {
-      refuseRestart(`holding ${stranded.length} job(s) that a restart would strand: no cancel was recorded`);
+    try {
+      const stranded = strandedJobs();
+      if (stranded.length > 0) {
+        refuseRestart(`holding ${stranded.length} job(s) that a restart would strand: no cancel was recorded`);
+        return;
+      }
+      restarting = true;
+      log.warn('koda asked for a restart; stopping so a service manager starts this runner again');
+      // A restart must not discard a one-shot leftover stop accepted in the same answer.
+      await leftoverWatch.idle();
+      // Shutdown takes precedence. In particular, crash() closes the journal without waiting for the watch.
+      if (shuttingDown()) return;
+      const arrived = strandedJobs();
+      if (arrived.length > 0) {
+        restarting = false;
+        refuseRestart(`holding ${arrived.length} job(s) that a restart would strand: assigned while this runner drained the work it accepted`);
+        return;
+      }
+    } catch (error) {
+      restarting = false;
+      if (!shuttingDown()) refuseRestart(`could not verify that a restart is safe: ${errorMessage(error)}`);
       return;
     }
-    log.warn('koda asked for a restart; stopping so a service manager starts this runner again');
     stopReason = { kind: 'restart', message: 'koda asked for a restart' };
     stopForRestart();
   };
@@ -621,7 +681,9 @@ async function startOwnedDaemon(
   const loop = new SyncLoop({
     client, journal, bootId, daemonVersion: DAEMON_VERSION,
     // Fleet S5a B1-R1: a THREAD job holds no nax slot; the server counts thread slots.
-    freeSlots: () => freeSlots(capacity.capacity, journal.activeCountExcluding('THREAD')),
+    // Review B9: a restart that waits for accepted stop work advertises no slot, so koda stops offering work for the
+    // wait; the journal is read again right before the restart is committed, so a job that slipped in still wins.
+    freeSlots: () => (restarting ? 0 : freeSlots(capacity.capacity, journal.activeCountExcluding('THREAD'))),
     capabilityReport: () => reporter.report(),
     onCapabilitiesSent: (hash) => reporter.markSent(hash),
     handleCommands: (commands) => handler.handle(commands),
@@ -654,8 +716,10 @@ async function startOwnedDaemon(
       for (const worktree of list) doneWorktrees.set(doneWorktreeKey(worktree), worktree);
     },
     housekeeping: housekeepingReport,
+    leftovers: leftoverWatch,
     onReprobe: () => { void reprobe(); },
-    onRestart: restart,
+    onRestart: () => { void restart(); },
+    onStopLeftovers: (jobIds) => leftoverWatch.stop(jobIds),
     onTokens: (requested, granted, errors) => {
       tokens.apply(requested, granted, errors, Date.now());
       for (const error of errors) log.warn('git token refused', { jobId: error.jobId, reason: error.reason });
@@ -708,6 +772,8 @@ async function startOwnedDaemon(
     setInterval(() => { runHousekeeping(pruneJobDirs); runHousekeeping(pruneThreadAssets); }, tuning.pruneIntervalMs),
     setInterval(() => { void reprobe(); }, tuning.capabilityProbeMs),
     setInterval(() => { runHousekeeping(rotateLog); }, tuning.runnerLogCheckMs),
+    // operator-leftovers US-005: the watch coalesces overlapping looks itself, so no bookkeeping is needed here.
+    setInterval(() => { void leftoverWatch.look(); }, tuning.leftoverLookMs),
   ];
   for (const timer of timers) timer.unref();
   const stopTimers = (): void => { for (const timer of timers) clearInterval(timer); };
@@ -717,8 +783,6 @@ async function startOwnedDaemon(
     await Promise.all(housekeeping.values());
   });
 
-  let stopping: Promise<void> | null = null;
-  let crashed = false;
   const stop = (): Promise<void> => {
     if (crashed) return stopping ?? Promise.resolve();
     stopping ??= (async () => {
@@ -747,6 +811,8 @@ async function startOwnedDaemon(
         clearTimeout(notice);
       }
       restoreProcessRecording();   // #518: every session has closed; a later spawn is no thread backend's
+      // operator-leftovers US-005: no look is left running over a journal that is about to close.
+      await leftoverWatch.close();
       journal.close();
       // US-001: the home is held through the last journal writer, and only then released. A stop repeated on this
       // retired handle is a no-op above, so it can never release a successor's ownership.
@@ -771,6 +837,7 @@ async function startOwnedDaemon(
     approvals.stopAll();   // a killed daemon's listeners die with it; READOPT re-binds on the next boot
     void broker.closeAll();   // D90: a killed daemon's listeners die with it; the files stay (the next daemon replaces them)
     restoreProcessRecording();   // #518: the ledger rows stay for the next daemon to reap; only this process stops recording
+    void leftoverWatch.close();   // US-005: not waited for, so a killed daemon's look ends at its listing at once
     journal.close();
     // A real process death stops its housekeeping. The in-process stand-in keeps the
     // lock for any filesystem operation already submitted, even though its journal has closed.
@@ -778,5 +845,5 @@ async function startOwnedDaemon(
     if (pending.length === 0) ownership.release();
     else stopping = Promise.all(pending).then(() => ownership.release());
   };
-  return { bootId, journal, supervisor, stopped: running, stop, crash, reprobe };
+  return { bootId, journal, supervisor, stopped: running, stop, crash, reprobe, inheritedJobIds: runner.inheritedJobs };
 }

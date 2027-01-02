@@ -5,6 +5,7 @@ import type { AcpAgentProbe } from './acp-agent-probe';
 import type { AcpModelVariantStore } from './acp-model-variant-store';
 import { StaticCapabilityProbe, type CapabilityProbe } from './capability-probe';
 import { NaxCapabilityProbe, toolWorks } from './nax-probe';
+import { listMarkedProcesses } from '../executor/job-processes';
 
 /**
  * D95: a capabilities block in runner.json is the operator's override; without one the runner asks nax.
@@ -18,12 +19,20 @@ import { NaxCapabilityProbe, toolWorks } from './nax-probe';
  * override block reports what the file says (`restart` included), so the static probe ignores it.
  */
 export function createCapabilityProbe(
-  config: Pick<RunnerConfig, 'capabilities' | 'naxCommand' | 'naxHome'>, now: Now, nax?: NaxCli, acpProbe?: AcpAgentProbe,
+  config: Pick<RunnerConfig, 'capabilities' | 'naxCommand' | 'naxHome' | 'workspaceRoot'>, now: Now, nax?: NaxCli, acpProbe?: AcpAgentProbe,
   vaultHelper?: () => Promise<boolean>, acpModelVariants?: AcpModelVariantStore, supervised?: boolean,
 ): CapabilityProbe {
   if (config.capabilities) return new StaticCapabilityProbe(config.capabilities, now);
   return new NaxCapabilityProbe({
     nax: nax ?? createNaxCli(config.naxCommand, config.naxHome), naxHome: config.naxHome, now, toolWorks,
+    listsMarkedProcesses: async () => {
+      try {
+        await listMarkedProcesses(config.workspaceRoot);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     ...(acpProbe === undefined ? {} : { acpProbe }),
     ...(vaultHelper === undefined ? {} : { vaultHelper }),
     ...(acpModelVariants === undefined ? {} : { acpModelVariants }),

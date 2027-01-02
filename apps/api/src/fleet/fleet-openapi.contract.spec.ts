@@ -408,9 +408,10 @@ describe('fleet OpenAPI contract', () => {
       .toEqual(['current', 'hasNext', 'hasPrev', 'records', 'size', 'total']);
     expect(JSON.stringify(page?.properties?.['records'])).toContain('#/components/schemas/OperatorActionDto');
     // No user and no boot id: the ten fields of the log row, and nothing of the stored evidence else.
+    // operator-leftovers US-013: the log row also carries the leftover report's count and programs.
     expect(Object.keys(spec.components.schemas['OperatorActionDto']?.properties ?? {}).sort()).toEqual([
-      'ciJobs', 'finishedAt', 'id', 'ignoredCancels', 'kind', 'outcome', 'projectSlug',
-      'silentSec', 'startedAt', 'subjectId', 'subjectName', 'url',
+      'ciJobs', 'finishedAt', 'id', 'ignoredCancels', 'kind', 'outcome', 'processes', 'programs',
+      'projectSlug', 'silentSec', 'startedAt', 'subjectId', 'subjectName', 'url',
     ]);
     const patch = spec.paths['/api/fleet/operator/actions/{id}']?.['patch'];
     expect(patch).toBeDefined();

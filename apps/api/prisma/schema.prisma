@@ -1140,6 +1140,15 @@ model Runner {
   /// worktree-cleanup US-003: the disk usage the runner last reported (`RunnerDiskUsage`: threadsBytes, workspaceBytes,
   /// measuredAt). Null until a runner reports one.
   diskUsage       Json?
+  /// operator-leftovers US-009: the complete list of leftovers the runner last reported (`JobLeftovers[]`). Null
+  /// until a runner reports one; a sync without the field keeps it and `leftoversAt`.
+  leftovers       Json?
+  /// operator-leftovers US-009: the time of the sync that wrote `leftovers`. Null until one does.
+  leftoversAt     DateTime?
+  /// operator-leftovers US-011: ids of finished jobs whose leftovers koda asked the runner to stop.
+  leftoverStopJobIds String[] @default([])
+  /// operator-leftovers US-011: when koda last asked for a stop; null while none is pending.
+  leftoverStopRequestedAt DateTime?
   createdById     String // User.id who issued the enrollment token
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt

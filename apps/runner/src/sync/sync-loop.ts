@@ -1,4 +1,4 @@
-import type { CommandAck, DoneWorktree, FleetCommandOut, GitToken, GitTokenError, JobVariableError, JobVariableGrant, JobVariableRequest, MaskedValue, MaskedValueError, MaskedValueRequest, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest, RunnerCapabilities, RunnerHousekeepingReport, SyncRequest, SyncResponse, TokenRequest } from '@nathapp/fleet-protocol';
+import type { CommandAck, DoneWorktree, FleetCommandOut, GitToken, GitTokenError, JobLeftovers, JobVariableError, JobVariableGrant, JobVariableRequest, MaskedValue, MaskedValueError, MaskedValueRequest, ProviderKeyError, ProviderKeyGrant, ProviderKeyRequest, RunnerCapabilities, RunnerHousekeepingReport, SyncRequest, SyncResponse, TokenRequest } from '@nathapp/fleet-protocol';
 import { errorMessage } from '../errors';
 import type { Journal } from '../journal/journal';
 import type { Logger } from '../logger';
@@ -102,6 +102,13 @@ export interface SyncLoopDeps {
    * no answer). Only the request that carried the report settles it — capability probes never do.
    */
   readonly housekeeping?: { next(): RunnerHousekeepingReport | undefined; settle(status: number | null): void };
+  /**
+   * operator-leftovers US-005: the daemon's pending leftover report. `next` is the report one sync request carries
+   * (undefined when there is no new look); `settle` applies that request's answer (2xx delivered, 400/413 refused,
+   * null/5xx no answer). Only the request that carried the report settles it — capability probes never do, and the
+   * report is never a reason for a request to be answered at once.
+   */
+  readonly leftovers?: { next(): JobLeftovers[] | undefined; settle(status: number | null): void };
   /** US-006: the server requested an immediate capability re-probe. */
   readonly onReprobe?: () => void;
   /**
@@ -110,6 +117,8 @@ export interface SyncLoopDeps {
    * whether it may restart and stops the loop when it may; a daemon that refuses keeps syncing.
    */
   readonly onRestart?: () => void;
+  /** operator-leftovers US-007: koda asked the runner to stop leftovers from these finished jobs. */
+  readonly onStopLeftovers?: (jobIds: readonly string[]) => void;
   /**
    * US-003: the idle, non-closing thread sessions this runner holds (Supervisor.idleThreadSessions). Read once per
    * sync; absent, the request carries no count.
@@ -213,8 +222,9 @@ export class SyncLoop {
     this.dirty = false; // anything written from here on is either in this request or marks the next one
     const idleThreadSessions = this.deps.idleThreadSessions?.();
     // US-008: the housekeeping part is snapshotted for this request only; anything recorded while it is in
-    // flight stays pending for the next one.
+    // flight stays pending for the next one. The leftover report (operator-leftovers US-005) is read the same way.
     const housekeeping = this.deps.housekeeping?.next();
+    const leftovers = this.deps.leftovers?.next();
     const request = buildSyncRequest({
       journal: this.deps.journal, bootId: this.deps.bootId, daemonVersion: this.deps.daemonVersion, freeSlots: this.deps.freeSlots(),
       acks: this.acksExcluded ? [] : [...this.pendingAcks.values()], capabilities: report?.capabilities, scale: this.scale,
@@ -225,8 +235,11 @@ export class SyncLoop {
       // US-003: read once for the whole sync, so the probes built from this request report the same count.
       ...(idleThreadSessions === undefined ? {} : { idleThreadSessions }),
       ...(housekeeping === undefined ? {} : { housekeeping }),
+      ...(leftovers === undefined ? {} : { leftovers }),
     });
     const controller = new AbortController();
+    // The leftover report is not data the server applies: a poll that carries only that report is still an idle
+    // poll, so a journal write can end it at once (US-005).
     this.inflightIdle = request.jobs.length === 0 && request.commandAcks.length === 0 && request.tokenRequests.length === 0
       && (request.providerRequests ?? []).length === 0 && request.variableRequests === undefined
       && request.maskedValueRequests === undefined && request.housekeeping === undefined;
@@ -234,17 +247,17 @@ export class SyncLoop {
     let settled = false;
     try {
       const response = await this.deps.client.sync(request, controller.signal);
-      this.settleHousekeeping(request, 200);
+      this.settleCarriedReports(request, 200);
       settled = true;
       return await this.apply(request, response, report);
     } catch (error) {
       if (!settled) {
-        // A 2xx above has already settled the report; a refusal (400/413) drops its removals, while an answer
+        // A 2xx above has already settled the reports; a refusal (400/413) drops what was refused, while an answer
         // that is absent or a 5xx leaves them pending for the next sync.
         const status = controller.signal.aborted
           ? null
           : error instanceof ServerError ? error.status : null;
-        this.settleHousekeeping(request, status);
+        this.settleCarriedReports(request, status);
       }
       return await this.classify(error, request, controller, report);
     } finally {
@@ -252,10 +265,13 @@ export class SyncLoop {
     }
   }
 
-  /** US-008: settles the pending housekeeping report only for the request that actually carried it. */
-  private settleHousekeeping(request: SyncRequest, status: number | null): void {
-    if (request.housekeeping === undefined) return;
-    this.deps.housekeeping?.settle(status);
+  /**
+   * Settles the reports the daemon attached to this request — the housekeeping report (US-008) and the leftover
+   * report (operator-leftovers US-005) — and nothing else: a request that carried no report settles none.
+   */
+  private settleCarriedReports(request: SyncRequest, status: number | null): void {
+    if (request.housekeeping !== undefined) this.deps.housekeeping?.settle(status);
+    if (request.leftovers !== undefined) this.deps.leftovers?.settle(status);
   }
 
   /**
@@ -311,6 +327,8 @@ export class SyncLoop {
     // operator-actions US-008: koda asks this runner to exit so a service manager starts it again. The loop only
     // reports the request, once the commands of this answer were handled: the daemon decides whether it may restart
     // (it must be supervised and hold no job a restart would strand) and stops the loop when it may.
+    // operator-leftovers US-007: stop requests follow command handling from the same answer.
+    if (response.stopLeftovers && response.stopLeftovers.length > 0) this.deps.onStopLeftovers?.(response.stopLeftovers);
     if (response.restart === true) this.deps.onRestart?.();
     return { kind: 'ok' };
   }
@@ -406,7 +424,8 @@ export class SyncLoop {
   /** True when the request carried nothing but the envelope: its own refusal is the isolated evidence. */
   private isCapabilityOnly(request: SyncRequest): boolean {
     return request.jobs.length === 0 && request.commandAcks.length === 0 && request.tokenRequests.length === 0
-      && (request.providerRequests ?? []).length === 0 && request.variableRequests === undefined && request.maskedValueRequests === undefined && request.housekeeping === undefined;
+      && (request.providerRequests ?? []).length === 0 && request.variableRequests === undefined && request.maskedValueRequests === undefined && request.housekeeping === undefined
+      && request.leftovers === undefined;
   }
 
   /**
@@ -421,8 +440,10 @@ export class SyncLoop {
       tokenRequests: [],
       providerRequests: [],
     };
-    // US-008: a probe never carries the report and its answer never settles it.
+    // US-008: a probe never carries the report and its answer never settles it. operator-leftovers US-005: neither
+    // does it carry the leftover report, so a refused report can never cost the runner its capabilities.
     delete probe.housekeeping;
+    delete probe.leftovers;
     delete probe.variableRequests;
     delete probe.maskedValueRequests;
     if (capabilities) probe.capabilities = capabilities;

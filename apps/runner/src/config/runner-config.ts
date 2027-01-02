@@ -18,6 +18,7 @@ export interface StaticCapabilities {
   readonly credentials: RunnerCredential[];
   readonly tools: { git: boolean; gh: boolean; glab: boolean };
   readonly executors: RunnerExecutor[];
+  readonly leftovers?: true;
 }
 
 export interface RunnerConfig {
@@ -165,7 +166,8 @@ function parseProfiles(profiles: unknown): Record<string, ProfileNeeds> {
 
 function parseCapabilities(value: unknown): StaticCapabilities {
   if (!isObj(value)) throw new ConfigError('capabilities is required');
-  const { nax, sandbox, profiles, credentials, tools, executors } = value;
+  const { nax, sandbox, profiles, credentials, tools, executors, leftovers } = value;
+  if (leftovers !== undefined && leftovers !== true) throw new ConfigError('capabilities.leftovers must be true');
   if (!isObj(nax) || typeof nax.version !== 'string' || nax.version === '' || !Array.isArray(nax.protocols) || nax.protocols.length === 0 ||
     !nax.protocols.every((p) => p === 'native' || p === 'acp') || new Set(nax.protocols).size !== nax.protocols.length) {
     throw new ConfigError('capabilities.nax needs a version and unique protocols from native and acp');
@@ -182,6 +184,7 @@ function parseCapabilities(value: unknown): StaticCapabilities {
     credentials: parseCredentials(credentials),
     tools: { git: tools.git, gh: tools.gh, glab: tools.glab },
     executors: ['host'],
+    ...(leftovers === true ? { leftovers: true as const } : {}),
   };
 }
 

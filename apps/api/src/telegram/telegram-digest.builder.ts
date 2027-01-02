@@ -68,6 +68,7 @@ export interface TelegramDigestActionCounts {
   stopped: number;
   restarted: number;
   ciPassed: number;
+  cleaned: number;
   failed: number;
 }
 
@@ -174,6 +175,7 @@ const CHECK_NAMES: Record<AttentionKind, string> = {
   ci_timed_out: 'CI time limits',
   work_unreleased: 'Unreleased work',
   release_undeployed: 'Undeployed releases',
+  job_leftover: 'Leftover processes',
 };
 
 const NOTHING_TO_REPORT = 'Nothing to report.';
@@ -425,6 +427,9 @@ export class TelegramDigestBuilder {
     }
     if (actions.ciPassed > 0) {
       actionParts.push(`${actions.ciPassed} CI ${actions.ciPassed === 1 ? 'run' : 'runs'} passed after a rerun`);
+    }
+    if (actions.cleaned > 0) {
+      actionParts.push(`${actions.cleaned} ${actions.cleaned === 1 ? 'job' : 'jobs'} cleaned up`);
     }
     if (actions.failed > 0) actionParts.push(`${actions.failed} failed`);
     if (actionParts.length > 0) lines.push(`- Actions: ${actionParts.join(', ')}`);
