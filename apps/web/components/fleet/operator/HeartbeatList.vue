@@ -92,8 +92,7 @@ import { extractApiError } from '~/composables/useApi'
 import { useHeartbeats } from '~/composables/useHeartbeats'
 import { ageParts } from '~/lib/fleet-age'
 import type { AgeParts } from '~/lib/fleet-age'
-import { secParts } from '~/lib/fleet-dashboard'
-import { HEARTBEAT_STATES, heartbeatLine } from '~/lib/heartbeat-types'
+import { HEARTBEAT_STATES, heartbeatLine, splitDuration } from '~/lib/heartbeat-types'
 import type { HeartbeatCreated, HeartbeatDto, HeartbeatFormValues } from '~/lib/heartbeat-types'
 import HeartbeatForm from '~/components/fleet/operator/HeartbeatForm.vue'
 import HeartbeatTokenDialog from '~/components/fleet/operator/HeartbeatTokenDialog.vue'
@@ -174,9 +173,11 @@ function stateText(state: string): string {
 }
 
 const ago = (age: AgeParts): string => t(`fleet.common.ago.${age.unit}`, { n: age.n })
+/** A period as it was set: 90 minutes stays 90m, where an age would be rounded down to 1h. */
+const PERIOD_UNIT = { minutes: 'm', hours: 'h', days: 'd' } as const
 const span = (sec: number): string => {
-  const parts = secParts(sec)
-  return t(`fleet.common.duration.${parts.unit}`, { n: parts.n })
+  const { amount, unit } = splitDuration(sec)
+  return t(`fleet.common.duration.${PERIOD_UNIT[unit]}`, { n: amount })
 }
 
 /** When it last pinged and whether that ping failed; a heartbeat never pinged says so. */

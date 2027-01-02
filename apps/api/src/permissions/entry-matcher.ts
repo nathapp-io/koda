@@ -160,3 +160,30 @@ export function expandEntries(
 
   return included;
 }
+
+/** Whether `entry` grants something, but nothing this version knows: a key or a prefix of a newer one. */
+function isUnknownInclusion(entry: string, roleScope: RoleScope): boolean {
+  if (entry.startsWith(EXCLUSION_PREFIX)) return false;
+  try {
+    expandEntry(new Set(), entry, roleScope);
+    return false;
+  } catch (error) {
+    return error instanceof UnknownPermissionEntryError;
+  }
+}
+
+/**
+ * `expandEntries` for the entries of a role that is already stored. Everything that asks what a stored role grants
+ * goes through this, the permission checks and the escalation rule alike, so they cannot disagree.
+ *
+ * An inclusion this version does not know is left out and named in `unknown`: after a rollback a role may hold a key
+ * of the newer version, and the rest of the role still counts. Everything else that does not expand throws, and the
+ * role grants nothing. That includes an unknown exclusion: without it the role would grant more than it was meant to.
+ */
+export function expandStoredEntries(
+  entries: readonly string[],
+  roleScope: RoleScope,
+): { keys: ReadonlySet<string>; unknown: readonly string[] } {
+  const unknown = entries.filter((entry) => isUnknownInclusion(entry, roleScope));
+  return { keys: expandEntries(entries.filter((entry) => !unknown.includes(entry)), roleScope), unknown };
+}

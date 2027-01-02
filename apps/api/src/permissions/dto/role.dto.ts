@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsArray, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
-import { expandEntries } from '../entry-matcher';
+import { expandStoredEntries } from '../entry-matcher';
 import type { RoleDomain, RoleScope } from '../permissions.types';
 
 /** `key` is the role's stable identifier: kebab-case, two to forty-nine characters. */
@@ -48,13 +48,13 @@ export class RoleDto {
 }
 
 /**
- * `expandEntries` as a sorted array. A role whose stored entries no longer expand grants nothing
+ * `expandStoredEntries` as a sorted array. A role whose stored entries no longer expand grants nothing
  * (`PermissionService` logs and skips it), so it reports no expanded keys instead of failing the
  * whole roles listing; `permissions` still carries the raw list the editor has to fix.
  */
 function expandedKeysOf(role: RoleDomain): string[] {
   try {
-    return [...expandEntries(role.permissions, role.scope)].sort();
+    return [...expandStoredEntries(role.permissions, role.scope).keys].sort();
   } catch {
     return [];
   }

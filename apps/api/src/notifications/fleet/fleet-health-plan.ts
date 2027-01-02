@@ -5,8 +5,8 @@ import type { OpenHealthAlert } from './fleet-health-alerts.repository';
 import type { HealthAlertKind, HeartbeatAlertSubject } from './fleet-notification-events';
 
 export interface HealthRunner { id: string; name: string; enabled: boolean; online: boolean; capabilities: RunnerCapabilities | null }
-/** US-005: a heartbeat as the detector reads it: its state at `now`, and nothing else. */
-export interface HealthHeartbeat { id: string; name: string; state: HeartbeatState }
+/** US-005: a heartbeat as the detector reads it: its state at `now`, and whether koda slept through its ping. */
+export interface HealthHeartbeat { id: string; name: string; state: HeartbeatState; heldByPause?: boolean }
 export interface HealthOpenRequest {
   kind: HealthAlertKind; subjectKey: string; runner: string; provider: string | null; expiresAt: string | null;
   /** Set for `heartbeat_missed`, null for the two kinds about a runner. */
@@ -23,7 +23,8 @@ const keyOf = (kind: HealthAlertKind, subjectKey: string): string => `${kind}|${
  *
  * US-005: a heartbeat that is `late` or `failed` wants one alert, keyed by its id, so a failed heartbeat
  * that becomes late stays the alert it was. During the boot grace such an alert is held too: a ping sent
- * while koda was down never arrived, so the grace says nothing about a heartbeat either.
+ * while koda was down never arrived, so the grace says nothing about a heartbeat either. One that fell due while the
+ * host slept is held until its next ping is due.
  */
 export function planHealthChanges(input: {
   runners: readonly HealthRunner[]; heartbeats: readonly HealthHeartbeat[]; openAlerts: readonly OpenHealthAlert[];
@@ -52,7 +53,7 @@ export function planHealthChanges(input: {
   for (const h of input.heartbeats) {
     if (h.state !== 'late' && h.state !== 'failed') continue;
     const key = keyOf('heartbeat_missed', h.id);
-    if (input.inBootGrace) held.add(key);
+    if (input.inBootGrace || h.heldByPause === true) held.add(key);
     else wanted.set(key, {
       kind: 'heartbeat_missed', subjectKey: h.id, runner: '', provider: null, expiresAt: null,
       heartbeat: { name: h.name, state: h.state },

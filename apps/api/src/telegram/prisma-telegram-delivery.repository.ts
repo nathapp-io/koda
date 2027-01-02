@@ -61,6 +61,16 @@ export class PrismaTelegramDeliveryRepository implements ITelegramDeliveryReposi
     });
   }
 
+  async dropWaitingDigests(userId: string): Promise<Date | null> {
+    // One statement: a row the dispatcher claims at the same moment is either gone or not touched at all.
+    const rows = await this.prisma.client.$queryRaw<Array<{ periodStart: Date | null }>>(Prisma.sql`
+      DELETE FROM "TelegramDelivery"
+      WHERE "userId" = ${userId} AND "kind" = 'DIGEST' AND "status" = 'PENDING'
+      RETURNING "periodStart"`);
+    const starts = rows.flatMap((row) => (row.periodStart === null ? [] : [row.periodStart.getTime()]));
+    return starts.length === 0 ? null : new Date(Math.min(...starts));
+  }
+
   /** operator-telegram US-008: keeps the last 30 days of a user's digests and deletes the rest. */
   async deleteOldDigests(userId: string, before: Date): Promise<number> {
     const deleted = await this.prisma.client.telegramDelivery.deleteMany({

@@ -42,6 +42,7 @@ function mountProfiles(options: { pending?: Promise<void>; recommended?: string[
       '~/components/fleet/FleetTokenListInput.vue': tokenInput,
       '~/components/fleet/TicketPicker.vue': { props: ['testId'], render(this: { testId: string }) { return Vue.h('x-ticket-picker', { 'data-testid': this.testId }) } },
       '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
+      '~/composables/useThreadsEnabled': { useThreadsEnabled: () => ({ enabled: Vue.ref(null), ask: async () => undefined }) },
       '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: Vue.ref([]), status: Vue.ref('idle'), truncated: Vue.ref(false), load: async () => undefined, reset: () => undefined }) },
       [defaultsSpecifier]: { useProjectDispatchDefaults: () => ({ recommendedProfiles: Vue.ref(options.recommended ?? []), load: async () => { defaultsLoadCalls += 1; if (options.pending) await options.pending } }) },
     },

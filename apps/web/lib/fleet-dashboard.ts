@@ -264,7 +264,7 @@ function releaseWatchMessage(item: AttentionItem, now: Date): AttentionMessage {
 }
 
 function oneReleaseWork(commits: number, tag: string, age: AgeParts): AttentionMessage {
-  return { summary: { key: `${A}.workUnreleased`, params: { commits, tag }, ages: { age } }, details: [], more: 0 }
+  return { summary: { key: commits === 1 ? `${A}.workUnreleasedOne` : `${A}.workUnreleased`, params: { commits, tag }, ages: { age } }, details: [], more: 0 }
 }
 
 function ciTimedOut(item: AttentionItem): AttentionMessage {

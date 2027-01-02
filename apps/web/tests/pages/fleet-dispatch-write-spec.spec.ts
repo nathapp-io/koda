@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { useField } from 'vee-validate'
+import * as apiModule from '../../composables/useApi'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n } from '../helpers/fleet-harness'
 import { projectPermissionsStub } from '../helpers/permission-nav'
@@ -15,7 +16,11 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 8; i += 1) { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
 }
 
-function mountDispatch(opts: { keys?: string[]; query?: Record<string, unknown> } = {}) {
+function mountDispatch(opts: { keys?: string[]; query?: Record<string, unknown>; threads?: () => unknown } = {}) {
+  const get = jest.fn(async (path: string) => {
+    if (path !== '/projects/koda/threads') throw new Error(`unexpected ${path}`)
+    return opts.threads?.()
+  })
   const fields: Record<string, { value: { value: unknown } }> = {}
   const FormField = {
     props: ['name'],
@@ -40,6 +45,7 @@ function mountDispatch(opts: { keys?: string[]; query?: Record<string, unknown> 
     },
     fleetComponents: ['FleetNativeSelect'],
     alias: {
+      '~/composables/useApi': { ...apiModule, useApi: () => ({ $api: { get } }) },
       '~/components/fleet/FleetTokenListInput.vue': { render: () => Vue.h('x-token-input') },
       '~/components/fleet/TicketPicker.vue': { props: ['testId'], render(this: { testId: string }) { return Vue.h('x-ticket-picker', { 'data-testid': this.testId }) } },
       '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
@@ -59,7 +65,7 @@ function mountDispatch(opts: { keys?: string[]; query?: Record<string, unknown> 
       useFleetJobs: () => ({ dispatch: async () => null, findActiveJob: async () => { jest.fn(); return null } }),
     },
   })
-  return { app, fields }
+  return { app, fields, get }
 }
 
 /**
@@ -82,6 +88,22 @@ describe('dispatch page: Write a spec from the ticket (US-007)', () => {
     expect(link?.props.to).toEqual({ path: '/koda/threads/new', query: { ticket: 'WEB-3' } })
     expect(link ? app.textOf(link) : '').toBe('Write a spec from WEB-3')
     app.unmount()
+  })
+
+  test('with chat threads switched off there is no link, and with them on there is', async () => {
+    const keys = ['fleet.job.dispatch', 'thread.create', 'thread.read']
+    const query = { command: 'PLAN', tickets: 'WEB-3' }
+    for (const [threads, shown] of [
+      [() => ({ items: [], threadsEnabled: true }), true],
+      [() => ({ items: [], threadsEnabled: false }), false],
+      [() => { throw new Error('offline') }, false],
+    ] as const) {
+      const { app, get } = mountDispatch({ keys, query, threads })
+      await settle()
+      expect(get).toHaveBeenCalledTimes(1)
+      expect(app.one('[data-testid="dispatch-write-spec"]') !== undefined).toBe(shown)
+      app.unmount()
+    }
   })
 
   test('AC-10: without thread.create there is no Write a spec link', async () => {

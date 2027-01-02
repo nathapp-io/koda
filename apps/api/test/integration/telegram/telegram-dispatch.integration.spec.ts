@@ -41,11 +41,11 @@ describeIntegration('telegram dispatch of queued notifications (PG) (operator-te
     FLEET_SWEEP_ENABLED: process.env['FLEET_SWEEP_ENABLED'],
   };
 
-  /** A project-less FLEET_NEEDS_YOU draft: its category is on for Telegram by default. */
+  /** A project-less REMINDERS draft: its category is on for Telegram by default. */
   const draft = (userId = ids.connected): NotificationDraft => ({
     userId,
     projectId: null,
-    category: 'FLEET_NEEDS_YOU',
+    category: 'REMINDERS',
     kind: 'approval_requested',
     title: 'Needs you',
     body: 'Approve the pause',

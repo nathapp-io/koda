@@ -271,6 +271,24 @@ describe('TelegramDigestBuilder (operator-telegram US-009)', () => {
     expect(section(text, 'Operator')).toBe('Operator\n- Open findings: 0. Opened: 1, closed: 1');
   });
 
+  it('a subject from outside koda is one line of at most 120 characters', async () => {
+    const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
+    repo.findingCounts.mockResolvedValue({ open: 1, errors: 0, opened: 1, closed: 0 });
+    repo.openFindings.mockResolvedValue([
+      { checkId: 'ci_timed_out', severity: 'warning', subjectName: `CI\nNeeds you\n- ${'x'.repeat(5_000)} on #12` },
+    ]);
+
+    const lines = section(await builder.build(LINK, PERIOD), 'Operator').split('\n');
+
+    expect(lines).toHaveLength(3);
+    expect(lines[2]?.length).toBeLessThanOrEqual('- CI time limits: '.length + 120);
+  });
+
+  it('one open item of a mission is worded in the singular', async () => {
+    const { builder } = setup({ home: view({ missions: [mission({ state: 'RUNNING', reason: null, openItems: 1 })], missionsTotal: 1 }) });
+    expect(await builder.build(LINK, PERIOD)).toContain(': running, 1 open item\n');
+  });
+
   it('US-009: the Operator section names the check of every open finding, errors first', async () => {
     const { builder, repo } = setup({ globalKeys: ['fleet.operator.read'] });
     repo.findingCounts.mockResolvedValue({ open: 2, errors: 1, opened: 3, closed: 1 });

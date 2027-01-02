@@ -3,6 +3,7 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import { PrismaClient } from '../generated/prisma/client';
 import { EmailAvailability } from './email-availability';
 import { EmailScheduleRow, SkipReason } from './schedule/email-schedule.types';
+import { mayStillReceive } from '../notifications/notification-access';
 import { NotificationPreferencesService } from '../notifications/notification-preferences.service';
 import { PermissionService } from '../permissions/permission.service';
 import { userProjectRole } from '../permissions/membership.queries';
@@ -46,13 +47,12 @@ export class EmailContentBuilder {
       : null;
     if (!user || user.disabled) return { skip: 'USER_DISABLED' };
 
-    // Access is checked when the notification is written; the e-mail goes minutes later, or after an outage.
-    if (notification.projectId !== null) {
-      const keys = await this.permissions.effectiveKeys({ type: 'USER', id: user.id }, { projectId: notification.projectId });
-      if (!keys.has('project.read')) return { skip: 'NO_ACCESS' };
+    const category = notification.category as NotificationCategory;
+    if (!(await mayStillReceive(this.permissions, user.id, { projectId: notification.projectId, category }))) {
+      return { skip: 'NO_ACCESS' };
     }
 
-    const decision = await this.preferences.emailAllowed(user.id, notification.category as NotificationCategory);
+    const decision = await this.preferences.emailAllowed(user.id, category);
     if (decision.allowed === false) return { skip: decision.reason };
 
     return {

@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nest
 import { runAsSystemWriter } from '../action-context/action-context';
 import { FLEET_CFG, type IFleetConfig } from '../config/fleet.config';
 import { EmailAvailability } from '../email/email-availability';
+import { mayStillReceive } from '../notifications/notification-access';
 import { NotificationPreferencesService } from '../notifications/notification-preferences.service';
 import { PermissionService } from '../permissions/permission.service';
 import { SystemWriter } from '../permissions/system-writer.decorator';
@@ -211,7 +212,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   /**
    * What a row is for, in the order the skip reasons are tested (spec §Sending): a missing or disabled
    * user, then no link or a blocked one, then — for a notification — one that was read, then a project
-   * the user can no longer read (the message may have waited for an outage), then a category that was switched off for Telegram since the message was queued, and for a digest a digest that was
+   * the user can no longer read or a fleet notice to somebody who is no global admin any more, then a category that was switched off for Telegram since the message was queued, and for a digest a digest that was
    * switched off since. Throws when the text cannot be built.
    */
   private async plan(row: TelegramDeliveryRow): Promise<RowPlan> {
@@ -239,12 +240,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     if (notification === null) throw new Error(`telegram ${row.id} has no notification to send`);
     if (notification.readAt !== null) return { skip: 'READ' };
 
-    if (notification.projectId !== null) {
-      const keys = await this.permissions.effectiveKeys(
-        { type: 'USER', id: row.userId }, { projectId: notification.projectId },
-      );
-      if (!keys.has('project.read')) return { skip: 'NO_ACCESS' };
-    }
+    if (!(await mayStillReceive(this.permissions, row.userId, notification))) return { skip: 'NO_ACCESS' };
 
     const allowed = await this.preferences.telegramAllowedUserIds([row.userId], notification.category);
     if (!allowed.has(row.userId)) return { skip: 'CATEGORY_OFF' };

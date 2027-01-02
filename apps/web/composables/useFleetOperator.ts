@@ -31,6 +31,14 @@ export type OperatorCheckWrite = { kind: 'done'; value: OperatorCheck } | { kind
 /** US-013: what switching an action answered — the switched action, or the approval request. */
 export type OperatorActionWrite = { kind: 'done'; value: OperatorActionSwitch } | { kind: 'pending' }
 
+/** The last page that can have rows, by the answer's own numbers. */
+const lastPage = (answer: FleetPage<unknown>): number =>
+  Math.max(1, Math.ceil(answer.total / Math.max(1, answer.size)))
+
+/** Whether a page click still waits for its answer: a second one would skip a page nobody has seen. */
+const turning = (shown: FleetPage<unknown> | null, wanted: number): boolean =>
+  shown !== null && shown.current !== wanted
+
 /**
  * US-006: the operator page's reads and the state they feed.
  *
@@ -121,11 +129,21 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
     try {
       const next = await $api.get<FleetPage<OperatorFinding>>('/fleet/operator/findings', { query })
       if (seq !== findingsSeq) return
+      // A page that emptied under the reader steps back to the last one that has rows: an empty page would
+      // say that nothing is open while the pages before it still list findings.
+      const last = lastPage(next)
+      if (next.records.length === 0 && page.value > last) {
+        page.value = last
+        await readFindings()
+        return
+      }
       findings.value = next
       findingsFailed.value = false
     } catch (err: unknown) {
       if (seq !== findingsSeq) return
       fail(err)
+      // The rows on screen stay, so the page number goes back to theirs.
+      page.value = findings.value?.current ?? page.value
       if (!forbidden.value) findingsFailed.value = true
     }
   }
@@ -137,11 +155,18 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
     try {
       const next = await $api.get<FleetPage<OperatorAction>>('/fleet/operator/actions', { query })
       if (seq !== actionsSeq) return
+      const last = lastPage(next)
+      if (next.records.length === 0 && actionPage.value > last) {
+        actionPage.value = last
+        await readActions()
+        return
+      }
       actionLog.value = next
       actionsFailed.value = false
     } catch (err: unknown) {
       if (seq !== actionsSeq) return
       fail(err)
+      actionPage.value = actionLog.value?.current ?? actionPage.value
       if (!forbidden.value) actionsFailed.value = true
     }
   }
@@ -218,6 +243,8 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
     if (findingState.value === next) return
     findingState.value = next
     page.value = 1
+    // The list of the other state is not this one's: nothing is shown until its own answer lands.
+    findings.value = null
     void refresh()
   }
 
@@ -227,18 +254,20 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
     page.value = 1
     // US-013: the action log follows the page's project filter, so it starts at its first page too.
     actionPage.value = 1
+    findings.value = null
+    actionLog.value = null
     void refresh()
   }
 
   function setPage(next: number): void {
-    if (next < 1 || next === page.value) return
+    if (next < 1 || next === page.value || turning(findings.value, page.value)) return
     page.value = next
     void refresh()
   }
 
   /** US-013: the action log's own pages, independent of the findings list. */
   function setActionPage(next: number): void {
-    if (next < 1 || next === actionPage.value) return
+    if (next < 1 || next === actionPage.value || turning(actionLog.value, actionPage.value)) return
     actionPage.value = next
     void refresh()
   }

@@ -69,7 +69,9 @@ Changing the interval or the grace period starts the time again from now. Changi
 Switching off the check *Heartbeats* hides the finding. The notification still comes. To stop both, delete the heartbeat.
 
 A call that was sent while koda was down is lost once its retries are used up, so a heartbeat can be late although the
-script ran. After a start koda waits before it sends such a message, but it cannot know about the lost call.
+script ran. After a start koda waits before it sends such a message, but it cannot know about the lost call. When the
+computer that runs koda only slept, koda knows: a heartbeat whose call was expected in that time sends no message until
+its next call is due, and one whose grace period was cut short gets the lost time again. The finding opens all the same.
 
 ## The token
 

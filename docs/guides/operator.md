@@ -149,7 +149,7 @@ Not covered: GitLab, other CI systems, pull requests from a fork, and runs of a 
 
 ### Stop leftover processes
 
-Agents start servers in the background and forget them. A runner marks every process that a job starts, and looks once a
+Agents start servers in the background and forget them. A runner marks the processes that a job starts, and looks once a
 minute for marked processes whose job has ended. koda shows them as a finding on the page, with their number, the names of
 at most five programs and the runner. It never gets their arguments or their environment.
 
@@ -175,6 +175,8 @@ koda cannot see:
 
 - **Containers** that a job started.
 - **Processes of chat threads and config jobs.**
+- **Processes started with a fresh `PATH`**, for example through `env -i`, or through a login shell on Linux systems whose
+  `/etc/profile` sets `PATH` anew. The mark is an entry of `PATH`.
 - **Processes that a service manager started** for a job, for example with `systemd-run` or `launchctl`.
 - **On macOS, programs of the system itself**, such as `/bin/bash` or `/bin/sleep`. It sees node, bun and python.
 - **Processes of jobs that started before the runner was upgraded.**
@@ -183,10 +185,10 @@ koda cannot see:
 
 **Action log** on the page lists what the operator did, the newest first, with a link to the job, the runners or the CI
 run. A line says how the action ended: the job stopped, ended by itself or did not stop; the runner restarted or did not;
-CI passed, failed again, was not rerun, or no longer needed it because the pull request changed or somebody else reran it;
-the leftover processes stopped or did not, or the stop was dropped because the job was started again or is gone. The
-[digest](telegram.md#the-daily-digest) counts them, except a rerun that was no longer needed and a stop of leftover
-processes that was dropped. A finished action is kept for 30 days.
+CI passed, failed again, was not rerun, or no longer needed it because the pull request changed, somebody else reran it or
+koda could not read the repository for a day; the leftover processes stopped or did not, or the stop was dropped because
+the job was started again or is gone. The [digest](telegram.md#the-daily-digest) counts them, except a rerun that was no
+longer needed and a stop of leftover processes that was dropped. A finished action is kept for 30 days.
 
 ### Switch an action off
 

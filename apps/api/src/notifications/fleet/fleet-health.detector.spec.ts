@@ -169,4 +169,89 @@ describe('FleetHealthDetector (S4a §2.4, D507, D515)', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]?.actor).toEqual({ type: 'SYSTEM', id: 'health' });
   });
+
+  describe('after the host slept', () => {
+    const daily = (over: Record<string, unknown> = {}) => ({
+      id: 'hb1', name: 'nightly-backup', tokenHash: 'hash', intervalSec: 3600, graceSec: 300,
+      expectedFrom: new Date(T0 - 86_400_000), lastPingAt: new Date(T0 - 1_000_000), lastPingOk: true,
+      createdAt: new Date(T0 - 86_400_000), updatedAt: new Date(T0 - 86_400_000), ...over,
+    });
+    const timed = () => new FleetHealthDetector(
+      repo as never, outbox as never, tx as never, { ...CFG, sweepEnabled: true } as never, mockAuditRecorder as never, notifications as never, heartbeats as never,
+    );
+
+    it('reports no runner as offline until it had time to sync again', async () => {
+      repo.findRunners.mockImplementation(async () => [{ id: 'rn1', name: 'wk-mac', enabled: true, lastSeenAt: new Date(T0 + 110_000), capabilities: caps }]);
+      const watched = timed();
+      watched.onModuleInit();
+      await vi.advanceTimersByTimeAsync(120_000);
+      vi.setSystemTime(T0 + 120_000 + 1_800_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(repo.open).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(repo.open).toHaveBeenCalledWith('runner_offline', 'rn1', expect.any(Date));
+      watched.onModuleDestroy();
+    });
+
+    it('holds a heartbeat whose ping was lost in the first of two sleeps, with a moment awake between them', async () => {
+      repo.findRunners.mockImplementation(async () => []);
+      heartbeats.list.mockImplementation(async () => [daily({ intervalSec: 86_400, lastPingAt: new Date(T0 - 82_800_000) })]);
+      const watched = timed();
+      watched.onModuleInit();
+      await vi.advanceTimersByTimeAsync(120_000);
+      // The ping was expected one hour after T0. Asleep until two hours after it, awake ten minutes, asleep again.
+      vi.setSystemTime(T0 + 7_200_000);
+      await vi.advanceTimersByTimeAsync(600_000);
+      vi.setSystemTime(T0 + 20_000_000);
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(repo.open).not.toHaveBeenCalled();
+      watched.onModuleDestroy();
+    });
+
+    it('holds a heartbeat whose ping was lost during the sleep although its grace ended after it', async () => {
+      repo.findRunners.mockImplementation(async () => []);
+      // Expected 2600 s after T0, late after 2900 s; the host wakes up between the two.
+      heartbeats.list.mockImplementation(async () => [daily()]);
+      const watched = timed();
+      watched.onModuleInit();
+      await vi.advanceTimersByTimeAsync(120_000);
+      vi.setSystemTime(T0 + 2_700_000);
+      await vi.advanceTimersByTimeAsync(900_000);
+      expect(repo.open).not.toHaveBeenCalled();
+      watched.onModuleDestroy();
+    });
+
+    it('gives only the slept time again when the host slept in the grace after the expected ping', async () => {
+      repo.findRunners.mockImplementation(async () => []);
+      // Expected 600 s after T0, late after 4200 s, asleep for 1200 s in between: a real miss is told at 5400 s.
+      heartbeats.list.mockImplementation(async () => [daily({ intervalSec: 86_400, graceSec: 3600, lastPingAt: new Date(T0 - 85_800_000) })]);
+      const watched = timed();
+      watched.onModuleInit();
+      await vi.advanceTimersByTimeAsync(1_200_000);
+      vi.setSystemTime(T0 + 2_340_000);
+      await vi.advanceTimersByTimeAsync(3_000_000);
+      expect(repo.open).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(repo.open).toHaveBeenCalledWith('heartbeat_missed', 'hb1', expect.any(Date));
+      watched.onModuleDestroy();
+    });
+
+    it('holds a heartbeat that fell due during the sleep until its next ping is due', async () => {
+      repo.findRunners.mockImplementation(async () => []);
+      // Due 48 minutes after T0; the host sleeps from two minutes to two hours after it.
+      heartbeats.list.mockImplementation(async () => [daily()]);
+      const watched = timed();
+      watched.onModuleInit();
+      await vi.advanceTimersByTimeAsync(120_000);
+      vi.setSystemTime(T0 + 7_200_000);
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(repo.open).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(420_000);
+      expect(repo.open).toHaveBeenCalledWith('heartbeat_missed', 'hb1', expect.any(Date));
+      watched.onModuleDestroy();
+    });
+  });
 });

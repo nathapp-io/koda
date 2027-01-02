@@ -4645,6 +4645,7 @@
           "unread": "koda 无法从该地址读取版本。"
         },
         "workUnreleased": "自 {tag} 发布以来，有 {commits} 个提交等待发布。最早的提交已等待 {age}。",
+        "workUnreleasedOne": "自 {tag} 发布以来，有 1 个提交等待发布，已等待 {age}。",
         "jobLeftover": "执行机 {runner} 上有 {n} 个遗留进程（{programs}）。",
         "ciRun": {
           "timed_out": "触及时间上限：{jobs}",
@@ -5226,7 +5227,7 @@
       },
       "FLEET_HEALTH": {
         "label": "集群健康",
-        "description": "预算告警、Runner 离线和凭据即将过期（管理员）。"
+        "description": "预算告警、Runner 离线、凭据即将过期、心跳缺失，以及操作员未能完成的操作（管理员）。"
       },
       "REMINDERS": {
         "label": "提醒",

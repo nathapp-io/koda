@@ -258,6 +258,18 @@ describe('RoleAdminService', () => {
       expect(cache.invalidations).toEqual([]);
     });
 
+    it('a role with a key of another version still counts for what it grants', async () => {
+      store.roles.push({ id: 'role-newer', key: 'newer', name: 'Newer', description: '', scope: 'PROJECT',
+        system: false, locked: false, permissions: ['member.remove', 'fleet.newer.read'] });
+      const target = { roleKey: 'newer', projectId, principalType: 'USER' as const, principalId: 'target-1' };
+
+      const error = await thrown(() => service.assertMayGrant(callerHolding('narrow-2', ['member.add']), target));
+      expect(error).toBeInstanceOf(ForbiddenAppException);
+
+      const granted = await service.assertMayGrant(callerHolding('narrow-3', ['member.add', 'member.remove']), target);
+      expect(granted.key).toBe('newer');
+    });
+
     it('a caller holding only the granted keys may grant them, without role.binding.manage', async () => {
       const narrow = callerHolding('narrow-1', ['member.add', 'project.read', 'ticket.read']);
 

@@ -380,8 +380,8 @@ describe('admin operator page actions (US-013)', () => {
     const p = mountPage({
       get: apiGet({
         onActions: (query) => (query.current === '2'
-          ? pageOf([], { current: 2, hasPrev: true, hasNext: false })
-          : pageOf([stoppedJob], { current: 1, hasPrev: false, hasNext: true })),
+          ? pageOf([failedRestart], { current: 2, total: 21, hasPrev: true, hasNext: false })
+          : pageOf([stoppedJob], { current: 1, total: 21, hasPrev: false, hasNext: true })),
       }),
     })
     await p.settle()

@@ -58,6 +58,7 @@ function mountDispatch(repos: typeof repo[] = []) {
     components: { ...uiStubs, EmptyState, FleetBudgetBanner: slotsStub, FormField: slotsStub, FormItem: slotsStub, FormControl: slotsStub, FormLabel: slotsStub, FormMessage: slotsStub, NuxtLink: NuxtLinkStub },
     alias: {
       '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
+      '~/composables/useThreadsEnabled': { useThreadsEnabled: () => ({ enabled: Vue.ref(null), ask: async () => undefined }) },
       '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: ref([]), status: ref('idle'), truncated: ref(false), load: async () => undefined, reset: () => undefined }) },
       '~/composables/useProjectDispatchDefaults': { useProjectDispatchDefaults: () => ({ recommendedProfiles: ref([]), load: async () => undefined }) },
     },

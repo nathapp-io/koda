@@ -417,6 +417,7 @@ describeIntegration('telegram digest settings and scheduling (PG) (operator-tele
     const second = new Date('2027-06-16T00:00:05Z');
 
     await scheduleDue(first);
+    await db.telegramDelivery.updateMany({ where: { userId, kind: 'DIGEST' }, data: { status: 'SENT' } });
     await scheduleDue(second);
 
     const rows = await digests(userId);
@@ -425,6 +426,25 @@ describeIntegration('telegram digest settings and scheduling (PG) (operator-tele
     expect(rows[0].periodEnd).toEqual(first);
     expect(rows[1].periodStart).toEqual(first);
     expect(rows[1].periodEnd).toEqual(second);
+  });
+
+  it('a digest that was never sent is replaced by the next one, which covers its period too', async () => {
+    const userId = await member('unsent');
+    await connect(userId, {
+      digestTime: '08:00',
+      timezone: 'Asia/Singapore',
+      digestNextAt: new Date('2027-06-15T00:00:00Z'),
+    });
+    const first = new Date('2027-06-15T12:00:00Z');
+    const second = new Date('2027-06-16T00:00:05Z');
+
+    await scheduleDue(first);
+    await scheduleDue(second);
+
+    const rows = await digests(userId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].periodStart).toEqual(new Date(first.getTime() - DAY_MS));
+    expect(rows[0].periodEnd).toEqual(second);
   });
 
   it('AC-11: a link whose digestLastAt is 10 days old gets one row with a periodStart 7 days before now', async () => {

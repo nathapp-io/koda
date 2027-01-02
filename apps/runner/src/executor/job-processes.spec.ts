@@ -65,6 +65,16 @@ const environ = (...pairs: readonly string[]): string => pairs.map((pair) => `${
 const darwin: MarkedProcessDeps = { platform: 'darwin', uid: UID, selfPid: 900 };
 
 describe('listMarkedProcesses on macOS (operator-leftovers US-003)', () => {
+  test('every listing asks for UTF-8, so a marker under a root with an accent is found', async () => {
+    const asked: Array<Record<string, string> | undefined> = [];
+    const root = '/srv/josé/workspace';
+    const ps = darwinPs([{ pid: 400, command: 'node agent.js', env: `PATH=/usr/bin:${mark('job-2', root)}` }]);
+    const found = await listMarkedProcesses(root, { ...darwin, run: async (argv, env) => { asked.push(env); return ps(argv); } });
+    expect(found).toEqual([{ pid: 400, jobIds: ['job-2'], program: 'node' }]);
+    expect(asked).toHaveLength(4);
+    for (const env of asked) expect(env).toEqual({ LC_ALL: 'en_US.UTF-8' });
+  });
+
   test('AC-3: a process with the marker only in its command text is left out', async () => {
     const rows: Row[] = [
       { pid: 300, command: `ls ${mark('job-1')}` },

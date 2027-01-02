@@ -1111,7 +1111,7 @@ describe('OperatorActions', () => {
 
     await h.actions.run(check(), ON, NOW);
 
-    expect(h.ciReruns.outcome.mock.calls).toEqual([['row-1', NOW], ['row-2', NOW]]);
+    expect(h.ciReruns.outcome.mock.calls).toEqual([['row-1', NOW, NOW], ['row-2', NOW, NOW]]);
     expect(h.repo.finish.mock.calls).toEqual([['act-1', 'passed', NOW], ['act-2', 'not_rerun', NOW]]);
     expect(h.audit.record.mock.calls.map(([entry]) => entry)).toEqual([
       {
@@ -1149,7 +1149,7 @@ describe('OperatorActions', () => {
 
     await h.actions.run(check(), ON, NOW);
 
-    expect(h.ciReruns.outcome).toHaveBeenCalledWith('row-1', NOW);
+    expect(h.ciReruns.outcome).toHaveBeenCalledWith('row-1', NOW, NOW);
     expect(h.repo.finish).not.toHaveBeenCalled();
     expect(h.audit.record).not.toHaveBeenCalled();
     expect(h.outbox.record).not.toHaveBeenCalled();

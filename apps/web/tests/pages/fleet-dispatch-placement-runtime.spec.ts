@@ -61,6 +61,7 @@ function mountDispatch(repos: Record<string, unknown>[]): { app: Mounted; fields
       '~/components/fleet/FleetTokenListInput.vue': TokenInput,
       '~/components/fleet/TicketPicker.vue': { render: () => null },
       '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
+      '~/composables/useThreadsEnabled': { useThreadsEnabled: () => ({ enabled: Vue.ref(null), ask: async () => undefined }) },
       '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: Vue.ref([]), status: Vue.ref('idle'), truncated: Vue.ref(false), load: async () => undefined, reset: () => undefined }) },
       '~/composables/useProjectDispatchDefaults': { useProjectDispatchDefaults: () => ({ recommendedProfiles: Vue.ref([]), load: async () => undefined }) },
     },

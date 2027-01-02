@@ -22,6 +22,7 @@ import DispatchSpecPicker from '~/components/fleet/DispatchSpecPicker.vue'
 import { useDispatchSpecs } from '~/composables/useDispatchSpecs'
 import { useProjectDispatchDefaults } from '~/composables/useProjectDispatchDefaults'
 import { ticketThreadStartLink } from '~/lib/ticket-thread-start'
+import { useThreadsEnabled } from '~/composables/useThreadsEnabled'
 
 definePageMeta({ layout: 'default' })
 
@@ -143,12 +144,19 @@ function pickSpec(entry: { feature?: string | null }): void {
 
 /**
  * US-007: a PLAN for a ticket that has no spec yet offers the new-thread page, which already fills
- * in the ticket's title and description. Only with `thread.create`; a chosen spec wins.
+ * in the ticket's title and description. Only with `thread.create`; a chosen spec wins. With chat threads switched
+ * off the API refuses a new one, so there is no link then. Somebody who cannot read threads cannot be told.
  */
+const threads = useThreadsEnabled(slug)
 const firstTicketRef = computed(() => values.ticketRefs?.[0] ?? '')
+const wantsSpecLink = computed(() => {
+  if (values.command !== 'PLAN' || !firstTicketRef.value || (values.planFrom ?? '').trim()) return false
+  return permissions.value.has('thread.create')
+})
+const readsThreads = computed(() => permissions.value.has('thread.read'))
+watch([wantsSpecLink, readsThreads], ([wants, reads]) => { if (wants && reads) void threads.ask() }, { immediate: true })
 const writeSpecHref = computed(() => {
-  if (values.command !== 'PLAN' || !firstTicketRef.value || (values.planFrom ?? '').trim()) return null
-  if (!permissions.value.has('thread.create')) return null
+  if (!wantsSpecLink.value || (readsThreads.value && threads.enabled.value !== true)) return null
   return ticketThreadStartLink(slug, firstTicketRef.value)
 })
 

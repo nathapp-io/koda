@@ -510,6 +510,11 @@ cd deployments/example
 ./rollback.sh v0.3.0
 ```
 
+**Custom roles:** up to v0.8.0, a version that meets a permission it does not know in a custom role ignores that whole role.
+Before you go back without restoring the database, take the permissions of the newer version out of your custom roles. From
+v0.8.0 to v0.7.0 these are the ones that begin with `fleet.operator.`, `fleet.heartbeat.` and `fleet.environment.`, and
+`fleet.repo.ci.rerun` and `fleet.repo.release.watch`. Roles that hold `*` are not affected.
+
 Rollback app + restore DB backup:
 
 ```bash

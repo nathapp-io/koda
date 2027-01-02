@@ -172,12 +172,14 @@ export class LeftoverWatch {
   }
 
   private async stopOnce(jobId: string): Promise<void> {
-    const { nowMs = Date.now, sleep = systemSleep, signal = (pid, name) => { process.kill(pid, name); } } = this.deps;
+    // Not the wall clock: a clock that is set during the pass would skip the SIGKILL or put it off.
+    const { nowMs = () => performance.now(), sleep = systemSleep, signal = (pid, name) => { process.kill(pid, name); } } = this.deps;
     const termSent = new Set<number>();
     const killSent = new Set<number>();
     const found = new Set<number>();
     const programs = new Set<string>();
     let started: number | undefined;
+    let killStarted: number | undefined;
     let empty = 0;
     try {
       while (!this.closed) {
@@ -204,11 +206,13 @@ export class LeftoverWatch {
         if (empty === 2) return;
         started ??= nowMs();
         const elapsed = nowMs() - started;
-        if (elapsed >= LEFTOVER_STOP_GRACE_MS + LEFTOVER_STOP_KILL_WAIT_MS) {
+        // Counted from the first SIGKILL round, so a host that slept through the grace still sends one.
+        if (killStarted !== undefined && nowMs() - killStarted >= LEFTOVER_STOP_KILL_WAIT_MS) {
           this.deps.log.warn('leftover watch: stop processes still running', { jobId });
           return;
         }
         const name = elapsed >= LEFTOVER_STOP_GRACE_MS ? 'SIGKILL' : 'SIGTERM';
+        if (name === 'SIGKILL') killStarted ??= nowMs();
         const sent = name === 'SIGTERM' ? termSent : killSent;
         for (const entry of marked) {
           if (this.closed) return;

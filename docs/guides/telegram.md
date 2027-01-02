@@ -49,8 +49,9 @@ The token is a password: who has it can send messages as the bot. It is in the e
 [secret store](secret-store-openbao.md), so that koda can still write to you while that store is locked.
 
 To change it, revoke it in BotFather, set the new one and start the API again. Chats stay connected as long as it is the
-same bot. Messages that could not go out meanwhile are sent then, with one digest for each day. With a different bot,
-each user connects again. To switch Telegram off for everyone, empty the variable and start the API again.
+same bot. Messages that could not go out meanwhile are sent then, and the missed digests come as one, for the last 7 days
+at most. With a different bot, each user connects again. To switch Telegram off for everyone, empty the variable and start
+the API again.
 
 ## Connect your chat
 

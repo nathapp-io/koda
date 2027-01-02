@@ -400,4 +400,19 @@ describe('LeftoverWatch.stop (US-006)', () => {
       process.off('unhandledRejection', onRejection);
     }
   });
+
+  test('a host that slept through the grace still sends SIGKILL before the pass gives up', async () => {
+    let clock = 0;
+    const h = harness({
+      nowMs: () => clock,
+      // The first pause takes an hour, as it does when the host sleeps.
+      sleep: async (ms) => { clock += clock === 0 ? 3_600_000 : ms; },
+      list: async () => h.signals.some((sent) => sent.signal === 'SIGKILL') ? [] : [proc(101)],
+    });
+    h.watch.stop(['job-1']);
+    await flush();
+    expect(h.signals.map((sent) => sent.signal)).toEqual(['SIGTERM', 'SIGKILL']);
+    expect(h.warnings()).toHaveLength(0);
+    await h.watch.close();
+  });
 });

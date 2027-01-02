@@ -319,7 +319,7 @@ describe('heartbeat_late (US-010)', () => {
   })
 
   test('a late heartbeat says for how long it has been late, measured from `since` to now', () => {
-    expect(words(attentionMessage(beat(), GEN, NOW))).toEqual(['Late since 5h'])
+    expect(words(attentionMessage(beat(), GEN, NOW))).toEqual(['Late for 5h'])
   })
 
   test('a failed heartbeat says how long ago it reported the failure', () => {

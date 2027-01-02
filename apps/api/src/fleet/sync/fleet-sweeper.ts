@@ -5,6 +5,7 @@ import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { runAsSystemWriter } from '../../action-context/action-context';
 import { FleetJobState } from '../../common/enums';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
+import { PauseWatch } from '../common/pause-watch';
 import { FleetJobLivePublisher } from '../jobs/fleet-job-live.publisher';
 import { RUNNER_HELD_STATES } from '../jobs/job-state';
 import { JobTransitionsService, SYSTEM_ACTOR } from '../jobs/job-transitions.service';
@@ -13,16 +14,22 @@ import { FleetJobTicketEffects } from '../tickets/fleet-job-ticket.effects';
 import { PrAttributionService } from './pr-attribution.service';
 
 const SWEEP_INTERVAL_MS = 30_000;
+/** How long a runner gets to sync again after this process started or the host slept: its back-off is shorter. */
+const SYNC_AGAIN_MS = 90_000;
 
 /**
  * Spec §5.3 "machine silent" (plus UPLOADING, plan D11). In process (single API instance).
- * Each job is re-checked under its row lock, so a runner that synced after the scan is spared.
+ * Each job is re-checked under its row lock, so a runner that synced after the scan is spared. The timer sweeps nothing
+ * right after a start or after the host slept: every runner looks silent then, and its jobs may well be running.
  */
 @Injectable()
 @SystemWriter('system.job.crash-silent-runner')
 export class FleetSweeper implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(FleetSweeper.name);
   private timer: NodeJS.Timeout | null = null;
+  private readonly pauses = new PauseWatch({
+    intervalMs: SWEEP_INTERVAL_MS, bootedAtMs: Date.now(), bootGraceMs: SYNC_AGAIN_MS, resumeGraceMs: SYNC_AGAIN_MS,
+  });
 
   constructor(
     @Inject(FLEET_JOB_REPOSITORY) private readonly repo: IFleetJobRepository,
@@ -38,6 +45,8 @@ export class FleetSweeper implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     if (!this.fleetConfig.sweepEnabled) return;
     this.timer = setInterval(() => {
+      this.pauses.tick();
+      if (this.pauses.inGrace(new Date())) return;
       this.sweep().catch((error: unknown) => this.logger.error(`Fleet sweep failed: ${error instanceof Error ? error.message : String(error)}`));
     }, SWEEP_INTERVAL_MS);
     this.timer.unref();
