@@ -95,7 +95,9 @@ describe('FleetFlowBundleCommand', () => {
     const input = routeInput() as { body: { repos: Array<Record<string, unknown>> } };
     const ticketsOf = async (tickets: string[]) => {
       input.body.repos[0] = { ...input.body.repos[0], tickets };
-      return ((await command.details(requestFor(command.parse(input))))?.repos as Array<{ tickets: string[] }>)[0]?.tickets;
+      const details = await command.details(requestFor(command.parse(input)));
+      const [first] = (details?.repos ?? []) as Array<{ tickets: string[] }>;
+      return first?.tickets;
     };
     expect(await ticketsOf(['KEY-1'])).toEqual(['KEY-1', 'KEY-7']);
     expect(await ticketsOf(['KEY-7'])).toEqual(['KEY-7']);
