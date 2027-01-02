@@ -51,6 +51,7 @@ describe('TicketLinksService', () => {
     findTicketById: vi.fn(),
     findLinkByUrl: vi.fn(),
     createLink: vi.fn(),
+    findFleetRepos: vi.fn(),
     findLinksByTicket: vi.fn(),
     findLinkByIdAndTicket: vi.fn(),
     deleteLink: vi.fn(),
@@ -66,6 +67,7 @@ describe('TicketLinksService', () => {
       mockAudit as unknown as AuditRecorder,
     );
     mockPermissions.can.mockResolvedValue({ allowed: true, reason: 'granted' });
+    mockTicketLinkRepo.findFleetRepos.mockResolvedValue([]);
   });
 
   /**
@@ -112,6 +114,31 @@ describe('TicketLinksService', () => {
       expectLinkDto(result.link, mockLink);
       expect(mockTicketLinkRepo.findLinkByUrl).toHaveBeenCalledTimes(2);
       expect(mockTicketLinkRepo.findLinkByUrl).toHaveBeenLastCalledWith('ticket-123', mockLink.url);
+    });
+
+    describe('#849: a PR of a connected repository is followed', () => {
+      const repoRow = { provider: 'github', owner: 'owner', name: 'repo', host: 'https://github.com' };
+      const createWith = async (url: string, linkType?: string) => {
+        mockTicketLinkRepo.findProjectBySlug.mockResolvedValue({ id: 'proj-123', key: 'KODA' });
+        mockTicketLinkRepo.findTicketByNumber.mockResolvedValue({ id: 'ticket-123' });
+        mockTicketLinkRepo.findLinkByUrl.mockResolvedValue(null);
+        mockTicketLinkRepo.findFleetRepos.mockResolvedValue([repoRow]);
+        mockTicketLinkRepo.createLink.mockResolvedValue(mockLink);
+        await service.create('koda', 'KODA-1', { url, ...(linkType ? { linkType } : {}) } as CreateTicketLinkDto);
+        return mockTicketLinkRepo.createLink.mock.calls[0][0];
+      };
+
+      it('stores the number and an open state for the next refresh to correct', async () => {
+        expect(await createWith('https://github.com/Owner/Repo/pull/7')).toMatchObject({
+          linkType: 'pr', provider: 'github', externalRef: 'owner/repo#7', prNumber: 7, prState: 'open', prUpdatedAt: expect.any(Date),
+        });
+      });
+
+      it('leaves a PR of another repository and a link of another kind plain', async () => {
+        expect(await createWith('https://github.com/other/repo/pull/7')).toMatchObject({ linkType: 'pr', prNumber: null, prState: null });
+        mockTicketLinkRepo.createLink.mockClear();
+        expect(await createWith('https://github.com/owner/repo/pull/7', 'url')).toMatchObject({ linkType: 'url', prNumber: null, prState: null });
+      });
     });
 
     it('AC-2: propagates the original URL conflict when the recovery lookup is empty', async () => {
