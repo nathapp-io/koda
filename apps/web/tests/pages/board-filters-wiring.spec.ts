@@ -8,7 +8,13 @@ import zhLocale from '../../i18n/locales/zh.json'
 const source = readFileSync(join(__dirname, '../../pages/[project]/index.vue'), 'utf-8')
 
 test('the board filters through filterBoardTickets with every filter value', () => {
-  expect(source).toMatch(/filterBoardTickets\(tickets\.value, \{[^}]*assigneeId[^}]*type[^}]*labelId[^}]*\}\)/s)
+  expect(source).toMatch(/filterBoardTickets\(onlyNeedsYou\.value \? tickets\.value\.filter\(needsYou\) : tickets\.value, \{[^}]*assigneeId[^}]*type[^}]*labelId[^}]*\}\)/s)
+})
+
+test('the needs-you filter says its state, is cleared with the others, and asks for the work', () => {
+  expect(source).toContain(':aria-pressed="onlyNeedsYou"')
+  expect(source).toMatch(/function clearFilters\(\) \{\s+onlyNeedsYou\.value = false/)
+  expect(source.match(/order: 'open_first', include: 'work'/g)).toHaveLength(2)
 })
 
 test('the page renders labelled assignee, type and label selects', () => {

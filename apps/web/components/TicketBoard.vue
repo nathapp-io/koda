@@ -1,15 +1,7 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
-import TicketCard from '~/components/TicketCard.vue'
-import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { TICKET_DOT_CLASS, statusDotClass } from '~/lib/ticket-chips'
-import { boardScrollHints } from '~/lib/ticket-board-scroll'
-
-interface Assignee {
-  kind: 'user' | 'agent'
-  id: string
-  name: string
-}
+import { BOARD_LANES, DONE_DAYS, isRecentlyDone, laneTickets, type BoardLane, type TicketStatus, type TicketWork } from '~/lib/ticket-board'
 
 interface Ticket {
   id: string
@@ -17,142 +9,78 @@ interface Ticket {
   title: string
   type: 'BUG' | 'ENHANCEMENT'
   priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'
-  status: 'CREATED' | 'VERIFIED' | 'IN_PROGRESS' | 'VERIFY_FIX' | 'CLOSED' | 'REJECTED'
-  assignee?: Assignee | null
+  status: TicketStatus
+  assignee?: { kind: 'user' | 'agent'; id: string; name: string } | null
+  updatedAt?: string
+  work?: TicketWork | null
+  allowedActions?: string[]
 }
 
-const props = defineProps<{ tickets: Ticket[]; filtering?: boolean }>()
-
+const props = defineProps<{ tickets: Ticket[]; projectSlug: string; filtering?: boolean }>()
 const emit = defineEmits<{
-  (e: 'create'): void
   (e: 'open-ticket', ticket: Ticket): void
+  (e: 'changed'): void
 }>()
-
 const { t } = useI18n()
 
-const scrollContainer = ref<HTMLDivElement | null>(null)
-const scrollHints = ref({ left: false, right: false })
+/** One clock for every age on the board. */
+const now = ref(new Date())
+let timer: ReturnType<typeof setInterval> | null = null
+onMounted(() => { timer = setInterval(() => { now.value = new Date() }, 60_000) })
+onBeforeUnmount(() => { if (timer) clearInterval(timer) })
 
-function measure(): void {
-  const element = scrollContainer.value
-  if (!element) return
-  scrollHints.value = boardScrollHints({
-    scrollLeft: element.scrollLeft,
-    clientWidth: element.clientWidth,
-    scrollWidth: element.scrollWidth,
-  })
-}
-
-function scrollBy(left: number): void {
-  scrollContainer.value?.scrollBy({ left, behavior: 'smooth' })
-}
-
-// R3-14: the board's own width changes after mount (layout settles, the sidebar opens) without a
-// window resize, so the scroller is observed too; otherwise the cue goes stale and a column is cut.
-let resizeObserver: { observe(target: Element): void; disconnect(): void } | null = null
-
-onMounted(() => {
-  measure()
-  if (typeof window !== 'undefined') window.addEventListener('resize', measure)
-  const Observer = (globalThis as { ResizeObserver?: new (callback: () => void) => { observe(target: Element): void; disconnect(): void } }).ResizeObserver
-  if (Observer && scrollContainer.value) {
-    resizeObserver = new Observer(() => measure())
-    resizeObserver.observe(scrollContainer.value)
-  }
+const doneOpen = ref(false)
+const showOlder = ref(false)
+/** While a filter is on, a lane without a match is left out. */
+const lanes = computed(() => BOARD_LANES
+  .map(lane => ({ lane, tickets: laneTickets(props.tickets, lane) }))
+  .filter(({ tickets }) => !props.filtering || tickets.length > 0))
+const done = computed(() => laneTickets(props.tickets, 'done'))
+const recent = computed(() => done.value.filter(ticket => isRecentlyDone(ticket, now.value)))
+/** A filter looks for a ticket wherever it is, so it opens the lane and ignores the seven days. */
+const doneVisible = computed(() => {
+  if (props.filtering) return done.value
+  return doneOpen.value ? (showOlder.value ? done.value : recent.value) : []
 })
+const olderCount = computed(() => done.value.length - recent.value.length)
 
-onBeforeUnmount(() => {
-  if (typeof window !== 'undefined') window.removeEventListener('resize', measure)
-  resizeObserver?.disconnect()
-  resizeObserver = null
-})
-
-const COLUMNS: Ticket['status'][] = [
-  'CREATED',
-  'VERIFIED',
-  'IN_PROGRESS',
-  'VERIFY_FIX',
-  'CLOSED',
-  'REJECTED',
-]
-
-// Keep the workflow intact until the user filters. Empty lanes can otherwise
-// push the only match entirely outside the viewport.
-const visibleColumns = computed(() => props.filtering
-  ? COLUMNS.filter(status => ticketsForStatus(status).length > 0)
-  : COLUMNS)
-
-// The content width changes even when the viewport does not.
-watch(() => visibleColumns.value.length, measure, { flush: 'post' })
-
-function ticketsForStatus(status: string): Ticket[] {
-  return props.tickets.filter((t) => t.status === status)
-}
+const LANE_DOT: Record<BoardLane, TicketStatus> = { todo: 'CREATED', progress: 'IN_PROGRESS', check: 'VERIFY_FIX', done: 'CLOSED' }
+const cardsOf = (lane: BoardLane, tickets: Ticket[]): Ticket[] => lane === 'done' ? doneVisible.value : tickets
 </script>
 
 <template>
-  <div class="relative">
-    <div data-testid="board-scroll-overlay" class="sticky top-0 z-10 h-0 flex justify-between">
-      <div v-if="scrollHints.left" data-testid="board-scroll-left" class="pointer-events-none flex items-center bg-gradient-to-r from-background to-transparent pl-2">
-        <Button
-          variant="outline"
-          size="icon"
-          class="pointer-events-auto"
-          :aria-label="t('tickets.board.scrollLeft')"
-          @click="scrollBy(-300)"
-        >
-          <ChevronLeft aria-hidden="true" />
-        </Button>
-      </div>
-      <div v-if="scrollHints.right" data-testid="board-scroll-right" class="pointer-events-none flex items-center bg-gradient-to-l from-background to-transparent pr-2">
-        <Button
-          variant="outline"
-          size="icon"
-          class="pointer-events-auto"
-          :aria-label="t('tickets.board.scrollRight')"
-          @click="scrollBy(300)"
-        >
-          <ChevronRight aria-hidden="true" />
-        </Button>
-      </div>
-    </div>
-    <div
-      ref="scrollContainer"
-      data-testid="board-scroll-container"
-      class="overflow-x-auto"
-      @scroll="measure"
+  <div class="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="ticket-board">
+    <section
+      v-for="{ lane, tickets: rows } in lanes"
+      :key="lane"
+      :data-testid="`board-lane-${lane}`"
+      :aria-labelledby="`board-lane-title-${lane}`"
+      :class="['flex min-w-0 flex-col gap-2 rounded-lg border border-border/60 bg-muted/50 p-3', lane === 'check' ? 'order-first sm:order-none' : '']"
     >
-      <div class="flex gap-3 min-w-max pb-4">
-        <div
-          v-for="status in visibleColumns"
-          :key="status"
-          :data-testid="`board-column-${status}`"
-          class="w-72 flex flex-col gap-2 rounded-lg bg-muted/50 border border-border/60 p-3"
-        >
-          <div :data-testid="`board-column-header-${status}`" class="flex h-8 items-center justify-between mb-1">
-            <div class="flex items-center gap-2">
-              <span :class="[TICKET_DOT_CLASS, statusDotClass(status)]" aria-hidden="true" />
-              <span class="text-sm font-medium">{{ t(`tickets.status.${status}`) }}</span>
-              <span class="font-mono text-xs tabular-nums text-muted-foreground">{{ ticketsForStatus(status).length }}</span>
-            </div>
-            <Button
-              v-if="status === 'CREATED'"
-              variant="ghost"
-              size="sm"
-              class="h-7 text-xs text-link hover:underline whitespace-nowrap"
-              @click="emit('create')"
-            >
-              {{ t('tickets.newTicket') }}
-            </Button>
-          </div>
-          <TicketCard
-            v-for="ticket in ticketsForStatus(status)"
-            :key="ticket.id"
-            :ticket="ticket"
-            @open="emit('open-ticket', ticket)"
-          />
-        </div>
-      </div>
-    </div>
+      <h2 :id="`board-lane-title-${lane}`" class="flex min-h-8 items-center gap-2 text-sm font-medium">
+        <span :class="[TICKET_DOT_CLASS, statusDotClass(LANE_DOT[lane])]" aria-hidden="true" />
+        {{ t(`tickets.lane.${lane}`) }}
+        <span class="font-mono text-xs font-normal tabular-nums text-muted-foreground">{{ lane === 'done' && !filtering ? recent.length : rows.length }}</span>
+        <span v-if="lane === 'done' && !filtering" class="text-xs font-normal text-muted-foreground">{{ t('tickets.lane.recent', { days: DONE_DAYS }) }}</span>
+      </h2>
+      <TicketCard
+        v-for="ticket in cardsOf(lane, rows)"
+        :key="ticket.id"
+        :ticket="ticket"
+        :project-slug="projectSlug"
+        :now="now"
+        @open="emit('open-ticket', ticket)"
+        @changed="emit('changed')"
+      />
+      <p v-if="lane !== 'done' && rows.length === 0" class="px-1 py-2 text-sm text-muted-foreground">{{ t(`tickets.lane.empty.${lane}`) }}</p>
+      <template v-if="lane === 'done' && !filtering && done.length > 0">
+        <Button variant="ghost" size="sm" class="text-link" data-testid="board-done-toggle" :aria-expanded="doneOpen" @click="doneOpen = !doneOpen">
+          {{ t(doneOpen ? 'tickets.lane.hideDone' : 'tickets.lane.showDone') }}
+        </Button>
+        <Button v-if="doneOpen && olderCount > 0" variant="ghost" size="sm" class="text-link" data-testid="board-done-older" @click="showOlder = !showOlder">
+          {{ showOlder ? t('tickets.lane.hideOlder') : t('tickets.lane.showOlder', { n: olderCount }) }}
+        </Button>
+      </template>
+    </section>
   </div>
 </template>

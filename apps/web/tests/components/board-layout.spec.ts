@@ -7,14 +7,7 @@ import type { HomeNeedsYou } from '../../lib/home-types'
 
 const projectPage = webFile('pages', '[project]', 'index.vue')
 const fleetPage = webFile('pages', '[project]', 'fleet', 'index.vue')
-const board = webFile('components', 'TicketBoard.vue')
 const homeNeedsYou = webFile('components', 'home', 'HomeNeedsYou.vue')
-const statuses = ['CREATED', 'VERIFIED', 'IN_PROGRESS', 'VERIFY_FIX', 'CLOSED', 'REJECTED'] as const
-
-const ticket = (status: typeof statuses[number]) => ({
-  id: status, ref: `${status}-1`, title: status, type: 'BUG' as const,
-  priority: 'HIGH' as const, status,
-})
 
 const emptyNeedsYou: HomeNeedsYou = {
   tickets: [], ticketsTotal: 0, approvals: [], approvalsTotal: 0, jobs: [], jobsTotal: 0,
@@ -70,18 +63,6 @@ function mountFleetPage() {
   })
 }
 
-function mountBoard(tickets = statuses.map(ticket), filtering = false) {
-  return mountSfc(board, {
-    props: { tickets, filtering },
-    globals: { useI18n: () => enI18n() },
-    components: {
-      ...uiStubs,
-      Button: { inheritAttrs: false, props: ['variant'], template: '<button :data-variant="variant" v-bind="$attrs"><slot /></button>' },
-      TicketCard: { template: '<div />' },
-    },
-  })
-}
-
 function mountNeedsYou(needsYou: HomeNeedsYou) {
   return mountSfc(homeNeedsYou, {
     props: { needsYou, now: new Date('2026-10-06T12:00:00Z') },
@@ -96,16 +77,6 @@ function mountNeedsYou(needsYou: HomeNeedsYou) {
     components: { ...uiStubs, FleetJobStateBadge: { template: '<div />' }, FleetAge: { template: '<div />' } },
   })
 }
-
-test('R5: a lone rejected match is visible without scrolling past empty columns', () => {
-  for (const filtering of [true, false]) {
-    const app = mountBoard([ticket('REJECTED')], filtering)
-    for (const status of statuses) {
-      expect(Boolean(app.one(`[data-testid="board-column-${status}"]`))).toBe(!filtering || status === 'REJECTED')
-    }
-    app.unmount()
-  }
-})
 
 describe('US-007 board and dashboard layout', () => {
   test('AC-1 Import Issue is outline', () => {
@@ -131,28 +102,6 @@ describe('US-007 board and dashboard layout', () => {
       expect(String(chip.props.class)).toContain('h-11')
       expect(String(chip.props.class)).toContain('sm:h-9')
     }
-    app.unmount()
-  })
-
-  test('AC-4 all six board headers have their marker and h-8', () => {
-    const app = mountBoard()
-    // Every header, not just the expected ones: an extra column header must fail this test.
-    const headers = app.find('div').filter(node => String(node.props['data-testid'] ?? '').startsWith('board-column-header-'))
-    expect(headers.map(header => header.props['data-testid']))
-      .toEqual(statuses.map(status => `board-column-header-${status}`))
-    for (const status of statuses) {
-      const header = app.one(`[data-testid="board-column-header-${status}"]`)
-      expect(header).toBeDefined()
-      expect(String(header?.props.class)).toContain('h-8')
-    }
-    app.unmount()
-  })
-
-  test('AC-5 Created column New Ticket carries h-7', () => {
-    const app = mountBoard()
-    const button = app.find('button').find(candidate => app.textOf(candidate) === 'New Ticket')
-    expect(button).toBeDefined()
-    expect(String(button?.props.class)).toContain('h-7')
     app.unmount()
   })
 

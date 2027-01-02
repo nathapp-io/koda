@@ -5,20 +5,22 @@ import { apiPath } from '~/lib/api-path'
 import { pendingApproval } from '~/lib/approval-requests'
 import { requestFingerprint, useHeldRequests } from '~/composables/useHeldRequests'
 
-type TicketAction = 'verify' | 'start' | 'fix' | 'verify-fix' | 'reject' | 'close'
-type DialogAction = 'verify' | 'fix' | 'reject' | 'close' | 'verify-fix-approve' | 'verify-fix-fail'
+type TicketAction = 'verify' | 'start' | 'fix' | 'verify-fix' | 'reject' | 'stop' | 'close'
+type DialogAction = 'verify' | 'fix' | 'reject' | 'stop' | 'close' | 'verify-fix-approve' | 'verify-fix-fail'
 
 interface Ticket {
   id: string
   ref: string
   status: 'CREATED' | 'VERIFIED' | 'IN_PROGRESS' | 'VERIFY_FIX' | 'CLOSED' | 'REJECTED'
   /** Computed by the API for the current user (M25); absent means no actions. */
-  allowedActions?: TicketAction[]
+  allowedActions?: TicketAction[] | string[]
   [key: string]: unknown
 }
 
 const props = defineProps<{
   secondary?: boolean
+  /** On a board card: only these actions, side by side. */
+  only?: Array<'verify-fix-approve' | 'verify-fix-fail' | 'stop'>
   /** US-006: a deleted ticket takes no transitions — every action and its dialog is withdrawn. */
   readOnly?: boolean
   ticket: Ticket
@@ -34,6 +36,8 @@ const { t } = useI18n()
 const toast = useAppToast()
 const { hold, isHeld } = useHeldRequests()
 
+/** One panel per card, so the id names the ticket there. */
+const commentId = computed(() => props.only ? `ticket-action-comment-${props.ticket.ref}` : 'ticket-action-comment')
 const isOpen = ref(false)
 const comment = ref('')
 const pendingAction = ref<DialogAction | null>(null)
@@ -43,8 +47,10 @@ const pendingAction = ref<DialogAction | null>(null)
  */
 let dialogGeneration = 0
 
-const actions = computed(() => new Set(props.ticket.allowedActions ?? []))
-const canSubmit = computed(() => comment.value.trim().length > 0)
+const actions = computed(() => new Set<string>(props.ticket.allowedActions ?? []))
+/** Stopping work asks for a reason, but does not need one. */
+const commentOptional = computed(() => pendingAction.value === 'stop')
+const canSubmit = computed(() => commentOptional.value || comment.value.trim().length > 0)
 
 type PanelAction = DialogAction | 'start'
 
@@ -60,6 +66,8 @@ function actionLabel(action: PanelAction): string {
     case 'verify-fix-approve': return t('tickets.actions.approveFix')
     case 'verify-fix-fail': return t('tickets.actions.failFix')
     case 'close': return t('tickets.actions.close')
+    case 'stop': return t('tickets.actions.stop')
+    case 'reject': return t('tickets.actions.reject')
     default: return action
   }
 }
@@ -99,13 +107,17 @@ const secondaryActions = computed<Array<{ key: DialogAction; label: string; run:
   if (actions.value.has('verify-fix')) {
     items.push({ key: 'verify-fix-fail', label: actionLabel('verify-fix-fail'), run: () => openDialog('verify-fix-fail') })
   }
+  if (actions.value.has('stop')) {
+    items.push({ key: 'stop', label: actionLabel('stop'), run: () => openDialog('stop') })
+  }
   if (actions.value.has('close')) {
     items.push({ key: 'close', label: actionLabel('close'), run: openCloseDialog })
   }
   return items
 })
 const dialogTitle = computed(() =>
-  pendingAction.value === 'close' ? t('tickets.actions.closeReasonTitle') : t('common.addComment'),
+  pendingAction.value === 'close' ? t('tickets.actions.closeReasonTitle')
+    : props.only && pendingAction.value ? `${actionLabel(pendingAction.value)}: ${props.ticket.ref}` : t('common.addComment'),
 )
 
 function openDialog(action: DialogAction) {
@@ -176,7 +188,7 @@ async function handleDialogSubmit() {
   if (!action || !canSubmit.value) return
   const generation = dialogGeneration
   const submittedText = comment.value.trim()
-  const body = { body: submittedText }
+  const body = submittedText === '' ? {} : { body: submittedText }
   const outcome = await performAction(action, body)
   // Close only after a confirmed success, and only when the dialog still holds this submission: a late answer
   // must not close a re-opened dialog or discard a newer draft typed while the request was on the wire.
@@ -188,7 +200,19 @@ async function handleDialogSubmit() {
 </script>
 
 <template>
-  <div v-if="readOnly !== true" class="space-y-2">
+  <div v-if="readOnly !== true" :class="only ? 'flex flex-wrap gap-2' : 'space-y-2'">
+    <template v-if="only">
+      <Button
+        v-for="action in only"
+        :key="action"
+        size="sm"
+        class="h-11 sm:h-9"
+        :variant="action === 'verify-fix-approve' ? 'default' : 'outline'"
+        :data-testid="`ticket-card-action-${action}`"
+        @click="openDialog(action)"
+      >{{ actionLabel(action) }}</Button>
+    </template>
+    <template v-else>
     <Button v-if="primaryAction" :variant="secondary ? 'outline' : 'default'" class="w-full" @click="primaryRun()">
       {{ actionLabel(primaryAction) }}
     </Button>
@@ -202,6 +226,7 @@ async function handleDialogSubmit() {
       {{ item.label }}
     </Button>
     <Button v-if="actions.has('reject')" class="w-full" variant="destructive" @click="openDialog('reject')">{{ t('tickets.actions.reject') }}</Button>
+    </template>
 
     <Dialog :open="isOpen" @update:open="setDialogOpen($event)">
       <DialogContent class="sm:max-w-[400px]">
@@ -209,16 +234,16 @@ async function handleDialogSubmit() {
           <DialogTitle>{{ dialogTitle }}</DialogTitle>
         </DialogHeader>
         <div class="space-y-4">
-          <Label for="ticket-action-comment">{{ t('tickets.actions.commentLabel') }}</Label>
+          <Label :for="commentId">{{ t('tickets.actions.commentLabel') }}</Label>
           <Textarea
-            id="ticket-action-comment"
+            :id="commentId"
             v-model="comment"
             :placeholder="t('common.commentPlaceholder')"
-            aria-required="true"
-            aria-describedby="ticket-action-comment-hint"
+            :aria-required="commentOptional ? undefined : 'true'"
+            :aria-describedby="`${commentId}-hint`"
             rows="4"
           />
-          <p id="ticket-action-comment-hint" data-testid="ticket-action-comment-hint">{{ t('tickets.actions.commentRequired') }}</p>
+          <p :id="`${commentId}-hint`" data-testid="ticket-action-comment-hint">{{ t(commentOptional ? 'tickets.actions.commentOptional' : 'tickets.actions.commentRequired') }}</p>
           <div class="flex justify-end gap-2">
             <Button variant="outline" @click="closeDialog">{{ t('common.cancel') }}</Button>
             <Button :disabled="!canSubmit" @click="handleDialogSubmit">{{ t('common.confirm') }}</Button>

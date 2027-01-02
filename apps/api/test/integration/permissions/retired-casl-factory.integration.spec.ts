@@ -14,8 +14,6 @@ import { canRunDbTests } from '../../helpers/test-environment';
  *      bun run test:scoped test/integration/permissions/retired-casl-factory.integration.spec.ts
  */
 import request from 'supertest';
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { CaslAbilityFactory, JwtCaslAbilityFactory } from '@nathapp/nestjs-auth';
 import { PrismaClient } from '../../../src/generated/prisma/client';
@@ -31,11 +29,6 @@ const P1_SLUG = 'p1';
 const P1_KEY = 'PONE';
 const TIMEOUT = 30_000;
 const BOOT_TIMEOUT = 60_000;
-
-const readI18n = (file: string): Record<string, string> =>
-  JSON.parse(readFileSync(join(__dirname, `../../../src/i18n/en/${file}.json`), 'utf8')) as Record<string, string>;
-
-/** The sentence a `ValidationAppException({}, 'tickets')` answers: the `tickets` prefix, code -2. */
 
 describeIntegration('retired CASL factory and IN_PROGRESS -> VERIFIED (US-005)', () => {
   let app: NathApplication;

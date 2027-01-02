@@ -9,12 +9,12 @@ const webDir = join(__dirname, '../..')
 const panelPath = join(webDir, 'components', 'TicketActionPanel.vue')
 
 describe('US-008 pending ticket transitions', () => {
-  async function submitDialogAction(action: 'Verify' | 'Approve Fix', permissionKey: string) {
+  async function submitDialogAction(action: 'Confirm report' | 'Approve fix', permissionKey: string) {
     const store = loadSourceModule(webFile('composables', 'useHeldRequests.ts'))
     const api = { post: jest.fn(async () => ({ id: 'approval-action', permissionKey, status: 'pending' })) }
     const toast = { success: jest.fn(), error: jest.fn() }
     const app = mountSfc(webFile('components', 'TicketActionPanel.vue'), {
-      props: { projectSlug: 'proj', ticket: { id: 't1', ref: 'ABC-1', status: action === 'Verify' ? 'CREATED' : 'VERIFY_FIX', allowedActions: action === 'Verify' ? ['verify'] : ['verify-fix'] } },
+      props: { projectSlug: 'proj', ticket: { id: 't1', ref: 'ABC-1', status: action === 'Confirm report' ? 'CREATED' : 'VERIFY_FIX', allowedActions: action === 'Confirm report' ? ['verify'] : ['verify-fix'] } },
       alias: { '~/composables/useHeldRequests': store },
       globals: { useApi: () => ({ $api: api }), useI18n: () => enI18n(), useAppToast: () => toast },
       components: uiStubs,
@@ -32,7 +32,7 @@ describe('US-008 pending ticket transitions', () => {
   }
 
   test('verify-fix-approve uses its mapped permission key and reports pending without transition', async () => {
-    const { app, api, toast } = await submitDialogAction('Approve Fix', 'ticket.transition.verify-fix.approve')
+    const { app, api, toast } = await submitDialogAction('Approve fix', 'ticket.transition.verify-fix.approve')
     expect(api.post).toHaveBeenCalledWith('/projects/proj/tickets/ABC-1/verify-fix?approve=true', { body: 'review text' })
     expect(toast.success).toHaveBeenCalledWith('Ticket transition pending approval: approval-action')
     expect(app.emitted('transition')).toHaveLength(0)
@@ -40,7 +40,7 @@ describe('US-008 pending ticket transitions', () => {
   })
 
   test('verify pending response blocks unchanged repeat', async () => {
-    const { app, api, toast, store } = await submitDialogAction('Verify', 'ticket.transition.verify')
+    const { app, api, toast, store } = await submitDialogAction('Confirm report', 'ticket.transition.verify')
     expect(toast.success).toHaveBeenCalledWith('Ticket transition pending approval: approval-action')
     const confirm = app.find('[data-stub="button"]').find(candidate => app.textOf(candidate) === 'Confirm')
     await (confirm?.props.onClick as () => void)()
@@ -60,7 +60,7 @@ describe('US-008 pending ticket transitions', () => {
       globals: { useApi: () => ({ $api: api }), useI18n: () => enI18n(), useAppToast: () => toast },
       components: uiStubs,
     })
-    const start = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start')
+    const start = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start work')
     await (start?.props.onClick as () => void)()
     await settle()
     expect(toast.error).toHaveBeenCalledWith('transition refused')
@@ -78,13 +78,13 @@ describe('US-008 pending ticket transitions', () => {
       globals: { useApi: () => ({ $api: api }), useI18n: () => enI18n(), useAppToast: () => toast },
       components: uiStubs,
     })
-    const start = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start')
+    const start = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start work')
     await (start?.props.onClick as () => void)()
     await settle()
     expect(toast.success).toHaveBeenCalledWith('Ticket transition pending approval: approval-1')
     expect(app.emitted('transition')).toHaveLength(0)
     expect(api.post).toHaveBeenCalledTimes(1)
-    const retry = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start')
+    const retry = app.find('[data-stub="button"]').find(button => app.textOf(button) === 'Start work')
     await (retry?.props.onClick as () => void)()
     await settle()
     expect(api.post).toHaveBeenCalledTimes(1)
@@ -118,7 +118,7 @@ describe('branch fix B3: a late transition answer keeps the current dialog and d
   test('a late success keeps a newer draft typed while the request was in flight', async () => {
     const pending = deferredPost()
     const { app, button, textarea } = mountPanel(pending.post)
-    const openVerify = button('Verify')
+    const openVerify = button('Confirm report')
     await (openVerify?.props.onClick as () => void)()
     await settle()
     ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('first draft')
@@ -145,7 +145,7 @@ describe('branch fix B3: a late transition answer keeps the current dialog and d
   test('a late success does not close a dialog reopened for a new submission', async () => {
     const pending = deferredPost()
     const { app, button, textarea } = mountPanel(pending.post)
-    await (button('Verify')?.props.onClick as () => void)()
+    await (button('Confirm report')?.props.onClick as () => void)()
     await settle()
     ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('first draft')
     await settle()
@@ -154,7 +154,7 @@ describe('branch fix B3: a late transition answer keeps the current dialog and d
 
     await (button('Cancel')?.props.onClick as () => void)()
     await settle()
-    await (button('Verify')?.props.onClick as () => void)()
+    await (button('Confirm report')?.props.onClick as () => void)()
     await settle()
     ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('fresh draft')
     await settle()
@@ -171,7 +171,7 @@ describe('branch fix B3: a late transition answer keeps the current dialog and d
   test('a failed transition keeps the dialog open and the draft in place', async () => {
     const pending = deferredPost()
     const { app, toast, button, textarea } = mountPanel(pending.post)
-    await (button('Verify')?.props.onClick as () => void)()
+    await (button('Confirm report')?.props.onClick as () => void)()
     await settle()
     ;(textarea()?.props['onUpdate:modelValue'] as (value: string) => void)('retry me')
     await settle()
@@ -446,5 +446,53 @@ describe('US-004 AC1: TicketActionPanel performAction catch uses extractApiError
       source.includes('extractApiError(') &&
       source.includes('toast.error(')
     expect(hasExtractBeforeToast).toBe(true)
+  })
+})
+
+describe('stopping work, and the actions on a board card', () => {
+  function mountPanel(props: Record<string, unknown>, post = jest.fn(async () => ({}))) {
+    const app = mountSfc(webFile('components', 'TicketActionPanel.vue'), {
+      props: { projectSlug: 'proj', ...props },
+      alias: { '~/composables/useHeldRequests': loadSourceModule(webFile('composables', 'useHeldRequests.ts')) },
+      globals: { useApi: () => ({ $api: { post } }), useI18n: () => enI18n(), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }) },
+      components: uiStubs,
+    })
+    const buttons = () => app.find('[data-stub="button"]').map(node => app.textOf(node))
+    const press = async (label: string) => {
+      await (app.find('[data-stub="button"]').find(node => app.textOf(node) === label)?.props.onClick as () => void)()
+      await settle()
+    }
+    return { app, post, buttons, press }
+  }
+  const ticket = { id: 't1', ref: 'ABC-1', status: 'IN_PROGRESS', allowedActions: ['fix', 'stop', 'close'] }
+
+  test('stop work needs no comment', async () => {
+    const { app, post, press } = mountPanel({ ticket })
+    await press('Stop work')
+    expect(app.text()).toContain('A comment is optional.')
+    await press('Confirm')
+    expect(post).toHaveBeenCalledWith('/projects/proj/tickets/ABC-1/stop', {})
+    expect(app.emitted('transition')).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('every other move still does', async () => {
+    const { app, post, press } = mountPanel({ ticket })
+    await press('Mark as fixed')
+    await press('Confirm')
+    expect(post).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('a card shows only its decision, and the dialog names the ticket', async () => {
+    const { app, post, buttons, press } = mountPanel({ ticket: { ...ticket, status: 'VERIFY_FIX', allowedActions: ['verify-fix', 'close'] }, only: ['verify-fix-approve', 'verify-fix-fail'] })
+    expect(buttons().slice(0, 2)).toEqual(['Approve fix', 'Send back'])
+    expect(buttons()).not.toContain('Close')
+    await press('Send back')
+    expect(app.text()).toContain('Send back: ABC-1')
+    expect(app.one('[id="ticket-action-comment-ABC-1"]')).toBeDefined()
+    await press('Confirm')
+    expect(post).not.toHaveBeenCalled()
+    app.unmount()
   })
 })

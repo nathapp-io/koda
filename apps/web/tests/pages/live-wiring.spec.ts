@@ -32,8 +32,8 @@ describe('board live wiring', () => {
     expect(board).toMatch(/onBeforeUnmount\(\(\) => liveReload\.cancel\(\)\)/)
   })
 
-  test('board columns carry a status test id', () => {
-    expect(ticketBoard).toContain(':data-testid="`board-column-${status}`"')
+  test('board lanes carry a test id', () => {
+    expect(ticketBoard).toContain(':data-testid="`board-lane-${lane}`"')
   })
 })
 

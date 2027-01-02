@@ -72,14 +72,14 @@ test.describe('Live updates (SSE through the Nuxt proxy)', () => {
     const b = await openAs(browser, MEMBER.email, MEMBER.password);
     try {
       await gotoLive(b.page, `/${projectSlug}`, projectSlug);
-      await expect(b.page.getByTestId('board-column-CREATED').getByText(title)).toBeVisible();
+      await expect(b.page.getByTestId('board-lane-todo').getByText(title)).toBeVisible();
       await b.page.evaluate(() => { (window as unknown as { __noReload: boolean }).__noReload = true; });
 
       // A (the admin) verifies via the API: this test is about B's live board, and
       // the dialog path is covered in ticket-lifecycle.spec.ts.
       await transitionTicket(token, projectSlug, ticket.ref, 'verify', { body: 'verified while B watches' });
 
-      await expect(b.page.getByTestId('board-column-VERIFIED').getByText(title)).toBeVisible({ timeout: 5000 });
+      await expect(b.page.getByTestId('ticket-card').filter({ hasText: title }).getByText('Confirmed')).toBeVisible({ timeout: 5000 });
       expect(await b.page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload)).toBe(true);
     }
     finally {
@@ -116,7 +116,7 @@ test.describe('Live updates (SSE through the Nuxt proxy)', () => {
 
       await transitionTicket(token, projectSlug, ticket.ref, 'verify', { body: 'verified after many visits' });
 
-      await expect(b.page.getByTestId('board-column-VERIFIED').getByText(title)).toBeVisible({ timeout: 5000 });
+      await expect(b.page.getByTestId('ticket-card').filter({ hasText: title }).getByText('Confirmed')).toBeVisible({ timeout: 5000 });
     }
     finally {
       await b.context.close();
