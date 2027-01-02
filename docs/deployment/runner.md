@@ -447,8 +447,11 @@ The runner then exits with code 75 and its service starts it again. Upgrade the 
   Running nax jobs go on. Check: `systemctl cat koda-runner | grep KODA_RUNNER_SUPERVISOR` shows `systemd`.
 - **A service you wrote yourself:** set `KODA_RUNNER_SUPERVISOR` to `systemd` or `launchd` in its environment, and only
   when it starts the runner again after exit code 75.
+- **A `capabilities` block in `runner.json`:** it replaces what the runner would report, so add `"restart": true` to it,
+  and only when a service starts the runner again with `KODA_RUNNER_SUPERVISOR` set. Otherwise the runner refuses the
+  restart.
 
-A runner without the variable works as before and is never asked to restart.
+A runner without the variable works as before and never restarts on request.
 
 ### Upgrading an older runner: private files
 
