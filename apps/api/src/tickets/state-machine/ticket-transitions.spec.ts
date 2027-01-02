@@ -38,10 +38,9 @@ describe('validateTransition', () => {
      * Permissions P1 US-005: the stored-but-unreachable IN_PROGRESS -> VERIFIED rule is retired, so the pair
      * is not a transition at all any more.
      */
-    it('AC-1: IN_PROGRESS → VERIFIED with a GENERAL comment throws ValidationAppException', () => {
-      expect(() =>
-        validateTransition(TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED, CommentType.GENERAL)
-      ).toThrow(ValidationAppException);
+    it('allows IN_PROGRESS → VERIFIED (stop work) with and without a comment', () => {
+      expect(() => validateTransition(TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED)).not.toThrow();
+      expect(() => validateTransition(TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED, CommentType.GENERAL)).not.toThrow();
     });
 
     it('allows VERIFY_FIX → CLOSED with REVIEW comment', () => {
@@ -204,18 +203,6 @@ describe('validateTransition', () => {
       ).toThrow(AppException);
     });
 
-    it('throws BadRequestException when IN_PROGRESS → VERIFIED without comment', () => {
-      expect(() =>
-        validateTransition(TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED)
-      ).toThrow(AppException);
-    });
-
-    it('throws BadRequestException when IN_PROGRESS → VERIFIED with wrong comment type', () => {
-      expect(() =>
-        validateTransition(TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED, CommentType.FIX_REPORT)
-      ).toThrow(AppException);
-    });
-
     it('throws BadRequestException when VERIFY_FIX → CLOSED without comment', () => {
       expect(() =>
         validateTransition(TicketStatus.VERIFY_FIX, TicketStatus.CLOSED)
@@ -280,15 +267,8 @@ describe('validateTransition', () => {
       ).not.toThrow();
     });
 
-    it('accepts GENERAL for IN_PROGRESS → VERIFIED only as an invalid pair (rule retired in US-005)', () => {
-      expect(() =>
-        validateTransition(TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED, CommentType.GENERAL)
-      ).toThrow();
-    });
-
-    /** Permissions P1 US-005 AC-2: the retired rule leaves exactly one target from IN_PROGRESS. */
-    it('AC-2: TRANSITION_RULES[IN_PROGRESS] lists exactly [VERIFY_FIX]', () => {
-      expect(Object.keys(TRANSITION_RULES[TicketStatus.IN_PROGRESS] ?? {})).toEqual([TicketStatus.VERIFY_FIX]);
+    it('leaves IN_PROGRESS for a submitted fix or stopped work only', () => {
+      expect(Object.keys(TRANSITION_RULES[TicketStatus.IN_PROGRESS] ?? {}).sort()).toEqual([TicketStatus.VERIFIED, TicketStatus.VERIFY_FIX].sort());
     });
 
     it('accepts REVIEW for VERIFY_FIX → CLOSED', () => {

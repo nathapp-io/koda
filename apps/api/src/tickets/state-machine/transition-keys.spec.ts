@@ -35,8 +35,8 @@ describe('transitionKeyFor', () => {
     );
   });
 
-  it('AC-7: IN_PROGRESS -> VERIFIED has no key (the rule is retired, US-005)', () => {
-    expect(transitionKeyFor(TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED)).toBeUndefined();
+  it('IN_PROGRESS -> VERIFIED is ticket.transition.stop', () => {
+    expect(transitionKeyFor(TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED)).toBe('ticket.transition.stop');
   });
 
   it('AC-8: CREATED -> CLOSED has no key (not an edge)', () => {
@@ -57,6 +57,7 @@ describe('transitionKeyFor', () => {
       'VERIFIED>IN_PROGRESS',
       'VERIFIED>REJECTED',
       'IN_PROGRESS>VERIFY_FIX',
+      'IN_PROGRESS>VERIFIED',
       'VERIFY_FIX>CLOSED',
       'VERIFY_FIX>IN_PROGRESS',
     ]);
@@ -78,6 +79,7 @@ describe('TICKET_ACTION_KEYS', () => {
       fix: ['ticket.transition.fix'],
       'verify-fix': ['ticket.transition.verify-fix.approve', 'ticket.transition.verify-fix.return'],
       reject: ['ticket.transition.reject'],
+      stop: ['ticket.transition.stop'],
       close: ['ticket.transition.close'],
     });
   });

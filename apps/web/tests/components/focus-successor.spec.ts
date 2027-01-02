@@ -428,6 +428,7 @@ describe('US-004 — ticket board Clear filters', () => {
     const focusById = jest.fn(() => true)
     const page = mountSfc(webFile('pages', '[project]', 'index.vue'), {
       alias: {
+        '~/composables/useVisiblePolling': { useVisiblePolling: () => ({ start: () => undefined, stop: () => undefined }) },
         '~/components/ProjectSetupChecklist.vue': { __esModule: true, default: { inheritAttrs: false, render: () => null } },
         '~/composables/useProjectRef': { useProjectRef: () => ({ name: ref(null), id: ref(null), load: async () => null }) },
         '~/lib/focus-target': { focusById, focusFirstInvalid: () => false },

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useVisiblePolling } from '~/composables/useVisiblePolling'
+import { needsYou, type TicketWork } from '~/lib/ticket-board'
 import { activeBoardFilters, boardFilterOptions, filterBoardTickets, UNASSIGNED } from '~/lib/board-filters'
 import { focusById } from '~/lib/focus-target'
 import { nextTick } from 'vue'
@@ -27,6 +29,9 @@ interface Ticket {
   status: 'CREATED' | 'VERIFIED' | 'IN_PROGRESS' | 'VERIFY_FIX' | 'CLOSED' | 'REJECTED'
   assignee?: Assignee | null
   labels?: Array<{ id: string; name: string }>
+  updatedAt?: string
+  work?: TicketWork | null
+  allowedActions?: string[]
 }
 
 const route = useRoute()
@@ -58,13 +63,13 @@ const BOARD_PAGE_SIZE = 100
 
 const { data: ticketsData, pending, error, refresh } = useAsyncData(
   `tickets-${slug}`,
-  () => $api.get<TicketPage<Ticket>>(apiPath`/projects/${slug}/tickets`, { query: { size: BOARD_PAGE_SIZE, order: 'open_first' } }),
+  () => $api.get<TicketPage<Ticket>>(apiPath`/projects/${slug}/tickets`, { query: { size: BOARD_PAGE_SIZE, order: 'open_first', include: 'work' } }),
 )
 
 const { tickets, hasNext, loadingMore, loadMoreTickets, reloadLoaded } = useTicketBoardPages(
   ticketsData,
   current => $api.get<TicketPage<Ticket>>(apiPath`/projects/${slug}/tickets`, {
-    query: { current, size: BOARD_PAGE_SIZE, order: 'open_first' },
+    query: { current, size: BOARD_PAGE_SIZE, order: 'open_first', include: 'work' },
   }),
   err => toast.error(extractApiError(err)),
 )
@@ -74,10 +79,18 @@ const LIVE_RELOAD_DEBOUNCE_MS = 300
 const liveReload = createDebouncer(() => { void reloadLoaded() }, LIVE_RELOAD_DEBOUNCE_MS)
 onBeforeUnmount(() => liveReload.cancel())
 
+// A flow changes its state without a live event, so a board that only listened would miss a question.
+const BOARD_POLL_MS = 30_000
+const polling = useVisiblePolling(async () => { await reloadLoaded() }, BOARD_POLL_MS)
+onMounted(() => polling.start())
+onBeforeUnmount(() => polling.stop())
+
 useProjectEvents(slug, {
   onEvent: (event) => {
     if (event.action !== 'commented') liveReload.trigger()
   },
+  // A job that starts or ends changes what a card says, and sends no ticket event.
+  onFleetJob: () => liveReload.trigger(),
   onResync: () => liveReload.trigger(),
 })
 
@@ -96,7 +109,10 @@ watch(filterOptions, (options) => {
   labelFilter.value = next.labelId
   typeFilter.value = next.type
 })
-const filteredTickets = computed(() => filterBoardTickets(tickets.value, {
+/** The tickets that wait for a person. The count ignores the other filters, so it always tells the whole story. */
+const onlyNeedsYou = ref(false)
+const needsYouCount = computed(() => tickets.value.filter(needsYou).length)
+const filteredTickets = computed(() => filterBoardTickets(onlyNeedsYou.value ? tickets.value.filter(needsYou) : tickets.value, {
   search: search.value,
   priority: priorityFilter.value,
   assigneeId: assigneeFilter.value || null,
@@ -104,8 +120,9 @@ const filteredTickets = computed(() => filterBoardTickets(tickets.value, {
   labelId: labelFilter.value || null,
 }))
 const isFiltering = computed(() => search.value.trim() !== '' || priorityFilter.value !== null
-  || assigneeFilter.value !== '' || typeFilter.value !== '' || labelFilter.value !== '')
+  || onlyNeedsYou.value || assigneeFilter.value !== '' || typeFilter.value !== '' || labelFilter.value !== '')
 function clearFilters() {
+  onlyNeedsYou.value = false
   search.value = ''
   priorityFilter.value = null
   assigneeFilter.value = ''
@@ -157,6 +174,9 @@ function handleCreated() {
           :placeholder="t('tickets.filter.search')"
           class="h-9 w-full rounded-md border border-input bg-card px-3 text-sm placeholder:text-muted-foreground sm:w-64"
         >
+        <Button type="button" :variant="onlyNeedsYou ? 'default' : 'outline'" class="h-11 sm:h-9" :aria-pressed="onlyNeedsYou" data-testid="board-needs-you" @click="onlyNeedsYou = !onlyNeedsYou">
+          {{ t('tickets.filter.needsYou', { n: needsYouCount }) }}
+        </Button>
         <div class="flex flex-wrap gap-1" role="group" :aria-label="t('tickets.filter.priority')">
           <button
             v-for="p in PRIORITIES"
@@ -205,8 +225,9 @@ function handleCreated() {
       v-else
       :filtering="isFiltering"
       :tickets="filteredTickets"
+      :project-slug="slug"
       @open-ticket="handleOpenTicket"
-      @create="showCreateDialog = true"
+      @changed="reloadLoaded()"
     />
     </template>
     <div v-if="hasNext" class="flex flex-col items-center gap-2">

@@ -34,6 +34,7 @@ jest.mock('../generated', () => ({
   ticketsControllerAssign: jest.fn(),
   ticketsControllerVerify: jest.fn(),
   ticketsControllerStart: jest.fn(),
+  ticketsControllerStop: jest.fn(),
   ticketsControllerFix: jest.fn(),
   ticketsControllerVerifyFix: jest.fn(),
   ticketsControllerClose: jest.fn(),
@@ -74,6 +75,7 @@ import {
   ticketsControllerAssign,
   ticketsControllerVerify,
   ticketsControllerStart,
+  ticketsControllerStop,
   ticketsControllerFix,
   ticketsControllerVerifyFix,
   ticketsControllerClose,
@@ -1468,6 +1470,17 @@ describe('ticketCommand', () => {
       expect(ticketsControllerAssign).toHaveBeenCalledWith(
         expect.objectContaining({ body: expect.objectContaining({}), path: expect.objectContaining({ slug: 'koda', ref: 'KODA-1' })})
       );
+    });
+  });
+
+  describe('ticket stop', () => {
+    it('sends the comment only when one is given', async () => {
+      (ticketsControllerStop as jest.Mock).mockResolvedValue({ ret: 0, data: {} });
+      const stopCmd = program.commands.find((cmd) => cmd.name() === 'ticket')?.commands.find((cmd) => cmd.name() === 'stop');
+      await stopCmd?.parseAsync(['node', 'test', 'KODA-1']);
+      expect(ticketsControllerStop).toHaveBeenLastCalledWith({ path: { slug: 'koda', ref: 'KODA-1' }, body: {} });
+      await stopCmd?.parseAsync(['node', 'test', 'KODA-1', '--comment', 'other plan']);
+      expect(ticketsControllerStop).toHaveBeenLastCalledWith({ path: { slug: 'koda', ref: 'KODA-1' }, body: { body: 'other plan' } });
     });
   });
 

@@ -51,7 +51,7 @@ interface Ticket {
   priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'
   status: 'CREATED' | 'VERIFIED' | 'IN_PROGRESS' | 'VERIFY_FIX' | 'CLOSED' | 'REJECTED'
   assignee?: Assignee | null
-  allowedActions?: Array<'verify' | 'start' | 'fix' | 'verify-fix' | 'reject' | 'close'>
+  allowedActions?: Array<'verify' | 'start' | 'fix' | 'verify-fix' | 'reject' | 'stop' | 'close'>
   createdAt: string
   gitRefFile?: string | null
   gitRefLine?: number | null

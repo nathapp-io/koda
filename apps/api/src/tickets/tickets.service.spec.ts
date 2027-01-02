@@ -639,6 +639,7 @@ describe('TicketsService', () => {
       'ticket.transition.verify-fix.approve',
       'ticket.transition.verify-fix.return',
       'ticket.transition.reject',
+      'ticket.transition.stop',
     ];
     const DEVELOPER_KEYS = [...TRANSITION_KEYS, 'ticket.transition.close'];
     const REVIEWER_KEYS = [
@@ -653,8 +654,8 @@ describe('TicketsService', () => {
     };
 
     it.each([
-      ['a developer key holder', DEVELOPER_KEYS, ['verify', 'start', 'reject']],
-      ['a reviewer key holder', REVIEWER_KEYS, []],
+      ['a developer key holder', DEVELOPER_KEYS, ['verify', 'start', 'reject', 'close']],
+      ['a reviewer key holder', REVIEWER_KEYS, ['close']],
       ['a keyless viewer', [], []],
     ])('%s on a CREATED ticket -> %j', async (_label, held, expected) => {
       detail('CREATED');
@@ -675,8 +676,8 @@ describe('TicketsService', () => {
       expect(mockPermissions.can).toHaveBeenCalledWith(
         mockUserPrincipal, 'ticket.transition.verify', { projectId: 'proj-123' },
       );
-      // One call per key of `TICKET_ACTION_KEYS`: six actions, and verify-fix names two outcomes.
-      expect(mockPermissions.can).toHaveBeenCalledTimes(7);
+      // One call per key of `TICKET_ACTION_KEYS`: seven actions, and verify-fix names two outcomes.
+      expect(mockPermissions.can).toHaveBeenCalledTimes(8);
     });
 
     it('a reviewer on a VERIFY_FIX ticket is offered the fix review and close', async () => {
@@ -688,13 +689,13 @@ describe('TicketsService', () => {
       expect(res.allowedActions).toEqual(['verify-fix', 'close']);
     });
 
-    it('a developer on an IN_PROGRESS ticket is offered the fix and close', async () => {
+    it('a developer on an IN_PROGRESS ticket is offered the fix, stop and close', async () => {
       detail('IN_PROGRESS');
       holdKeys(DEVELOPER_KEYS);
 
       const res = await service.findByRefWithActions('koda', 'KODA-1', mockUserPrincipal);
 
-      expect(res.allowedActions).toEqual(['fix', 'close']);
+      expect(res.allowedActions).toEqual(['fix', 'stop', 'close']);
     });
 
     it('an action whose keys the caller does not hold is never offered, whatever the status', async () => {

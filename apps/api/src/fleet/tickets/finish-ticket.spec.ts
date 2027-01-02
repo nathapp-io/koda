@@ -16,7 +16,7 @@ const setup = () => {
   const tickets = { create: vi.fn(async () => ({ id: 'ticket', ref: 'WEB-1', title: 'Finish draft PR #42 (feature)', status: 'CREATED' })) };
   const links = { link: vi.fn() };
   const transitions = { startForDispatch: vi.fn() };
-  const effects = new FleetJobTicketEffects(transitions as never, repo as never, {} as never, {} as never, {} as never, {} as never, tickets as never, links as never);
+  const effects = new FleetJobTicketEffects(transitions as never, repo as never, {} as never, {} as never, {} as never, {} as never, tickets as never, links as never, {} as never);
   return { effects, repo, tickets, links, transitions, order };
 };
 describe('finish ticket transaction effects', () => {

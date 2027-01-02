@@ -413,7 +413,7 @@ describeIntegration('ticket CRUD route keys (US-004)', () => {
   // AC-13 .. AC-16 — allowedActions is the intersection of the status rules and the caller's keys
   // -------------------------------------------------------------------------
 
-  it('AC-13: a developer binding alone sees exactly [fix, close] on an IN_PROGRESS ticket', async () => {
+  it('AC-13: a developer binding alone sees exactly [fix, stop, close] on an IN_PROGRESS ticket', async () => {
     const ref = await ticketIn('IN_PROGRESS');
 
     const res = await request(server)
@@ -421,7 +421,7 @@ describeIntegration('ticket CRUD route keys (US-004)', () => {
       .set(auth('developer'))
       .expect(200);
 
-    expect(data<TicketDetail>(res).allowedActions).toEqual(['fix', 'close']);
+    expect(data<TicketDetail>(res).allowedActions).toEqual(['fix', 'stop', 'close']);
   }, TIMEOUT);
 
   it('AC-14: a reviewer binding alone sees exactly [verify-fix, close] on a VERIFY_FIX ticket', async () => {
@@ -435,7 +435,7 @@ describeIntegration('ticket CRUD route keys (US-004)', () => {
     expect(data<TicketDetail>(res).allowedActions).toEqual(['verify-fix', 'close']);
   }, TIMEOUT);
 
-  it('AC-15: a reviewer binding alone sees no action on a CREATED ticket', async () => {
+  it('AC-15: a reviewer binding alone sees only close on a CREATED ticket', async () => {
     const ref = await ticketIn('CREATED');
 
     const res = await request(server)
@@ -443,7 +443,7 @@ describeIntegration('ticket CRUD route keys (US-004)', () => {
       .set(auth('reviewer'))
       .expect(200);
 
-    expect(data<TicketDetail>(res).allowedActions).toEqual([]);
+    expect(data<TicketDetail>(res).allowedActions).toEqual(['close']);
   }, TIMEOUT);
 
   it('AC-16: a viewer binding alone sees no action on a CREATED ticket', async () => {

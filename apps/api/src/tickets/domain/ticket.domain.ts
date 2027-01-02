@@ -1,3 +1,4 @@
+import type { WorkFacts } from '../ticket-work';
 import type { TicketStatus, TicketType, Priority } from '../../common/enums';
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
@@ -96,6 +97,18 @@ export interface TicketListFilters {
   order?: TicketOrder;
 }
 
+/** What the work on an open ticket does now (`summarizeWork`). */
+export interface TicketWork {
+  kind: 'questions' | 'running' | 'waiting' | 'failed';
+  /** The step or command that runs or failed; for `waiting`, the state of the flow. */
+  step: string | null;
+  /** How many questions wait for an answer. */
+  count: number | null;
+  at: Date;
+  jobId: string | null;
+  flowId: string | null;
+}
+
 export const TICKET_ORDERS = ['number', 'open_first'] as const;
 export type TicketOrder = (typeof TICKET_ORDERS)[number];
 
@@ -132,6 +145,10 @@ export interface ITicketRepository {
   ): Promise<{ type: 'USER' | 'AGENT'; id: string } | null>;
   findLastTicketInProject(projectId: string): Promise<{ number: number } | null>;
   createTicket(data: CreateTicketData): Promise<TicketDomain>;
+  /** The active job or live flow that works on the ticket, or null. */
+  findLiveWork(ticketId: string): Promise<{ kind: 'job' | 'flow'; id: string } | null>;
+  /** The work facts of up to one page of tickets, in three queries. A ticket without any has no entry. */
+  findWorkFacts(ticketIds: readonly string[]): Promise<Map<string, Omit<WorkFacts, 'mergedAt'>>>;
   findTicketPage(filters: TicketListFilters, page: IPageOption): Promise<IPageResult<TicketDomain>>;
   findTicketByProjectAndNumber(projectId: string, number: number): Promise<TicketDomain | null>;
   findTicketById(id: string): Promise<TicketDomain | null>;

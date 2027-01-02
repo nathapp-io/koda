@@ -206,10 +206,10 @@ export class TicketsController {
     @Query() rawQuery: ListTicketsQuery,
     @Principal() principal?: KodaPrincipal,
   ) {
-    const { current, size, search, ...filters } = parseQuery(ListTicketsQuery, rawQuery);
+    const { current, size, search, include, ...filters } = parseQuery(ListTicketsQuery, rawQuery);
     const titleContains = search?.trim();
     const listFilters = titleContains ? { ...filters, titleContains } : filters;
-    const page = await this.ticketsService.findAll(slug, resolveSelfAssignee(listFilters, principal), { current, size });
+    const page = await this.ticketsService.findAll(slug, resolveSelfAssignee(listFilters, principal), { current, size }, ...(include === 'work' && principal ? [principal] : []));
     return JsonResponse.Ok(toPageResult(page));
   }
 
@@ -438,6 +438,32 @@ export class TicketsController {
       variant: TICKET_ROUTE_VARIANTS.verifyFix,
       projectId: project.project.id, input: { slug, ref, body: commentBody },
       ...(minMode === 'agent' ? { minMode } : {}),
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
+  @Post(':ref/stop')
+  @HttpCode(200)
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('ticket.transition.stop')
+  @ApprovalGated()
+  @ApiOperation({ summary: 'Stop work on a ticket (IN_PROGRESS → VERIFIED); the comment is optional' })
+  @ApiResponse({ status: 200, description: 'Work stopped', type: TicketResponseDto })
+  @ApiResponse({ status: 400, description: 'Invalid transition' })
+  @ApiResponse({ status: 403, description: 'ticket.transition.stop is missing' })
+  @ApiResponse({ status: 404, description: 'Ticket or project not found' })
+  @ApiResponse({ status: 409, description: 'A job or a flow still works on the ticket, or its state changed concurrently' })
+  async stop(
+    @Param('slug') slug: string,
+    @Param('ref') ref: string,
+    @Body() dto: TransitionWithCommentDto = new TransitionWithCommentDto(),
+    @CurrentProject() project: ProjectContext,
+  ) {
+    const body = typeof dto?.body === 'string' ? dto.body.trim() : '';
+    const outcome = await this.routeGate.run<TicketResponseDto>({
+      key: 'ticket.transition.stop', variant: TICKET_ROUTE_VARIANTS.stop,
+      projectId: project.project.id, input: { slug, ref, ...(body ? { body } : {}) },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);

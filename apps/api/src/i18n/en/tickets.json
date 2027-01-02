@@ -15,5 +15,11 @@
   },
   "agentOffline": {
     "409": "Agent is offline and cannot be assigned a ticket"
+  },
+  "stopJobActive": {
+    "409": "Job {id} still works on this ticket. Cancel it first."
+  },
+  "stopFlowActive": {
+    "409": "Flow {id} still works on this ticket. Stop it first."
   }
 }

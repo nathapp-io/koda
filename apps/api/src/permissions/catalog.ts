@@ -547,6 +547,7 @@ const INVENTORY_SCOPE_ROWS: Readonly<Record<string, readonly InventoryScope[]>> 
   'ticket.transition.verify-fix.return': ['project'],
   'ticket.transition.close': ['project'],
   'ticket.transition.reject': ['project'],
+  'ticket.transition.stop': ['project'],
   'user.read': ['global'],
   'user.create': ['global'],
   'user.update': ['global'],

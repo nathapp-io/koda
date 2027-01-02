@@ -4,6 +4,7 @@ import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { CommentType, TicketStatus, TicketType } from '../../common/enums';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
+import { ActorPrincipalLoader } from '../../auth/principal/actor-principal.loader';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { TicketsService } from '../../tickets/tickets.service';
 import { FleetTicketsService } from './fleet-tickets.service';
@@ -11,7 +12,7 @@ import { AfterCommitService } from '../../permissions/after-commit.service';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { TicketTransitionsService } from '../../tickets/state-machine/ticket-transitions.service';
 import { prNumberFor } from '../sync/pr-attribution.service';
-import type { DispatchTicket, TicketActor } from './fleet-tickets.service';
+import type { TicketActor } from './fleet-tickets.service';
 import { FleetTicketEventRecorder } from './fleet-ticket-event.recorder';
 import { FAILURE_STATES, failureCommentBody } from './failure-comment';
 import { PrismaFleetTicketsRepository } from './prisma-fleet-tickets.repository';
@@ -42,6 +43,7 @@ export class FleetJobTicketEffects {
     private readonly afterCommit: AfterCommitService,
     private readonly tickets: TicketsService,
     private readonly fleetTickets: FleetTicketsService,
+    private readonly actors: ActorPrincipalLoader,
   ) {}
 
   /** Rulings are atomic: call inside the ruling transaction; never defer or swallow failures. */
@@ -129,20 +131,45 @@ export class FleetJobTicketEffects {
   /**
    * D452: a RUN dispatch starts each CREATED/VERIFIED ticket as the requester; PLAN callers never call
    * this. Permissions P1d (US-003): it goes through `startForDispatch`, because the caller was
-   * authorized for `fleet.job.dispatch` and not for the ticket's edge key.
+   * authorized for `fleet.job.dispatch` and not for the ticket's edge key. The statuses are read here, after the
+   * commit: work on a ticket may have been stopped since the dispatch resolved it.
    */
-  async onRunDispatched(actor: TicketActor, tickets: readonly DispatchTicket[]): Promise<void> {
+  async onRunDispatched(actor: TicketActor, jobId: string): Promise<void> {
+    await this.afterCommitOrNow(jobId, async () => actor);
+  }
+
+  /**
+   * A new attempt of a RUN works on its tickets again, also on those whose work was stopped in between. They start as
+   * who asked for the attempt, so the ticket's history never names the first requester for somebody else's act.
+   */
+  async onRunRequeued(jobId: string, requeuedBy: { type: 'USER' | 'AGENT'; id: string }): Promise<void> {
+    await this.afterCommitOrNow(jobId, async () => {
+      const job = await this.repo.findJobForEffects(jobId);
+      if (job?.command !== 'RUN') return null;
+      return { projectSlug: job.projectSlug, principal: await this.actors.load(requeuedBy) };
+    });
+  }
+
+  private async afterCommitOrNow(jobId: string, actorOf: () => Promise<TicketActor | null>): Promise<void> {
     const start = async () => {
-      for (const ticket of tickets.filter((t) => STARTABLE.has(t.status))) {
-        try {
-          await this.transitions.startForDispatch(actor.projectSlug, ticket.ref, actor.principal);
-        } catch (error) {
-          this.logger.warn(`Fleet ticket ${ticket.ref}: start failed: ${error instanceof Error ? error.message : String(error)}`);
-        }
+      try {
+        const tickets = (await this.repo.findTicketsForJob(jobId)).filter((t) => STARTABLE.has(t.status));
+        const actor = tickets.length > 0 ? await actorOf() : null;
+        for (const ticket of actor ? tickets : []) await this.startTicket(actor as TicketActor, ticket.ref);
+      } catch (error) {
+        this.logger.warn(`Fleet job ${jobId}: ticket starts failed: ${error instanceof Error ? error.message : String(error)}`);
       }
     };
     // Approval execution owns the outer commit; a failed start must never poison its transaction.
     if (!this.afterCommit.defer(start)) await start();
+  }
+
+  private async startTicket(actor: TicketActor, ref: string): Promise<void> {
+    try {
+      await this.transitions.startForDispatch(actor.projectSlug, ref, actor.principal);
+    } catch (error) {
+      this.logger.warn(`Fleet ticket ${ref}: start failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /** D453/D454/D455: after commit, from sync afterTerminal and the sweeper. Failure comment, then the PR link. */

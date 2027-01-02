@@ -8,6 +8,7 @@ import { isHttpUrl, safeHref } from '~/lib/safe-url'
 import { apiPath } from '~/lib/api-path'
 import { useLocalDates } from '~/lib/local-dates'
 import { prNextHint } from '~/lib/ticket-feed'
+import { BOARD_LANES, laneOf } from '~/lib/ticket-board'
 
 type TicketType = 'BUG' | 'ENHANCEMENT' | 'TASK' | 'QUESTION'
 type TicketPriority = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'
@@ -51,7 +52,7 @@ interface Ticket {
   priority: TicketPriority
   status: TicketStatus
   assignee?: Assignee | null
-  allowedActions?: Array<'verify' | 'start' | 'fix' | 'verify-fix' | 'reject' | 'close'>
+  allowedActions?: Array<'verify' | 'start' | 'fix' | 'verify-fix' | 'reject' | 'stop' | 'close'>
   createdAt: string
   gitRefFile?: string | null
   gitRefLine?: number | null
@@ -323,6 +324,14 @@ async function removeLink(linkId: string) {
     <section id="ticket-next-step" :class="panelClass" :aria-label="t('tickets.detail.nextStep')">
       <h3 :class="panelHeadingClass">{{ t('tickets.detail.nextStep') }}</h3>
       <div :class="panelBodyClass">
+        <ol class="flex gap-1" :aria-label="t('tickets.lane.path')" data-testid="ticket-path">
+          <li
+            v-for="(lane, index) in BOARD_LANES"
+            :key="lane"
+            :aria-current="lane === laneOf(ticket.status) ? 'step' : undefined"
+            :class="['min-w-0 flex-1 border-t-4 pt-1 text-xs', index <= BOARD_LANES.indexOf(laneOf(ticket.status)) ? 'border-primary' : 'border-border', lane === laneOf(ticket.status) ? 'font-medium text-foreground' : 'text-muted-foreground']"
+          >{{ t(`tickets.lane.${lane}`) }}</li>
+        </ol>
         <!-- US-006: a read-only snapshot offers no transition, so it makes no promise about one. -->
         <p v-if="readOnly !== true && ticket.allowedActions?.length" class="text-xs text-muted-foreground">{{ t('tickets.detail.nextHint') }}</p>
         <p v-else-if="readOnly !== true && !prHint" class="text-sm text-muted-foreground" data-testid="ticket-no-actions">

@@ -7,16 +7,13 @@ import { canRunDbTests } from '../../helpers/test-environment';
  * `CaslAbilityFactory` token `@nathapp/nestjs-auth` exports: with koda's own factory removed from the
  * auth module options, nestjs-auth answers with its default `JwtCaslAbilityFactory`.
  *
- * AC-5 is the regression anchor for the deleted rule: a PATCH that asks an IN_PROGRESS ticket to move
- * to VERIFIED still answers 400 with the `tickets` prefix (the missing-rule branch of
- * `validateTransition`), and the ticket keeps its status.
+ * AC-5: the IN_PROGRESS -> VERIFIED rule, deleted here once because no key guarded it, is back as "stop work"
+ * with the key `ticket.transition.stop`.
  *
  * Run: cd apps/api && bun run test:db:up &&
  *      bun run test:scoped test/integration/permissions/retired-casl-factory.integration.spec.ts
  */
 import request from 'supertest';
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { CaslAbilityFactory, JwtCaslAbilityFactory } from '@nathapp/nestjs-auth';
 import { PrismaClient } from '../../../src/generated/prisma/client';
@@ -32,12 +29,6 @@ const P1_SLUG = 'p1';
 const P1_KEY = 'PONE';
 const TIMEOUT = 30_000;
 const BOOT_TIMEOUT = 60_000;
-
-const readI18n = (file: string): Record<string, string> =>
-  JSON.parse(readFileSync(join(__dirname, `../../../src/i18n/en/${file}.json`), 'utf8')) as Record<string, string>;
-
-/** The sentence a `ValidationAppException({}, 'tickets')` answers: the `tickets` prefix, code -2. */
-const TICKETS_VALIDATION = readI18n('tickets')['-2'];
 
 describeIntegration('retired CASL factory and IN_PROGRESS -> VERIFIED (US-005)', () => {
   let app: NathApplication;
@@ -121,7 +112,7 @@ describeIntegration('retired CASL factory and IN_PROGRESS -> VERIFIED (US-005)',
     expect(factory).toBeInstanceOf(JwtCaslAbilityFactory);
   }, TIMEOUT);
 
-  it('AC-5: a global admin PATCHing an IN_PROGRESS ticket to VERIFIED gets 400 tickets and the status stays', async () => {
+  it('AC-5: a global admin PATCHing an IN_PROGRESS ticket to VERIFIED stops the work, as the stop route does', async () => {
     const ref = await ticketIn('IN_PROGRESS');
 
     const res = await request(server)
@@ -129,9 +120,7 @@ describeIntegration('retired CASL factory and IN_PROGRESS -> VERIFIED (US-005)',
       .set(auth('gadmin'))
       .send({ status: 'VERIFIED' });
 
-    expect(res.status).toBe(400);
-    expect(res.body.ret).toBe(-2);
-    expect(res.body.message).toBe(TICKETS_VALIDATION);
-    await expect(statusOf(ref)).resolves.toBe('IN_PROGRESS');
+    expect(res.status).toBe(200);
+    await expect(statusOf(ref)).resolves.toBe('VERIFIED');
   }, TIMEOUT);
 });

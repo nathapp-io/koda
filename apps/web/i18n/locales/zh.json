@@ -932,14 +932,13 @@
       "unassigned": "未指派",
       "clear": "清除筛选",
       "noMatches": "已加载的工单中没有符合筛选条件的结果。",
-      "showing": "显示 {n} / {total}"
+      "showing": "显示 {n} / {total}",
+      "needsYou": "需要你处理（{n}）"
     },
     "newTicket": "新建工单",
     "loadMore": "加载更多",
     "board": {
-      "partial": "显示 {n} / {total} 个工单，未完成的在前。计数、搜索和筛选仅涵盖这些工单。",
-      "scrollRight": "显示更多列",
-      "scrollLeft": "显示前面的列"
+      "partial": "显示 {n} / {total} 个工单，未完成的在前。计数、搜索和筛选仅涵盖这些工单。"
     },
     "live": {
       "deleted": "此工单已被删除。",
@@ -947,10 +946,10 @@
       "backToBoard": "返回看板"
     },
     "status": {
-      "CREATED": "已创建",
-      "VERIFIED": "已验证",
+      "CREATED": "新建",
+      "VERIFIED": "已确认",
       "IN_PROGRESS": "进行中",
-      "VERIFY_FIX": "待验证修复",
+      "VERIFY_FIX": "待检查修复",
       "CLOSED": "已关闭",
       "REJECTED": "已拒绝"
     },
@@ -1035,16 +1034,18 @@
       "mergedActivity": "PR 已合并：{repo}#{number}，合并者：{author}"
     },
     "actions": {
-      "verify": "验证",
+      "verify": "确认报告",
       "reject": "拒绝",
-      "start": "开始",
-      "submitFix": "提交修复",
+      "start": "开始处理",
+      "submitFix": "标记为已修复",
       "approveFix": "批准修复",
-      "failFix": "修复失败",
+      "failFix": "退回",
       "close": "关闭",
       "closeReasonTitle": "关闭原因",
       "commentLabel": "评论",
-      "commentRequired": "需要填写评论才能继续。"
+      "commentRequired": "需要填写评论才能继续。",
+      "stop": "停止处理",
+      "commentOptional": "评论为可选。"
     },
     "assign": {
       "userIdPlaceholder": "用户 ID",
@@ -1097,6 +1098,42 @@
       "transitionPendingApproval": "工单状态变更等待审批：{id}",
       "assigned": "工单已指派",
       "unassigned": "工单已取消指派"
+    },
+    "lane": {
+      "todo": "待办",
+      "progress": "进行中",
+      "check": "待检查修复",
+      "done": "已完成",
+      "path": "工单步骤",
+      "recent": "最近 {days} 天",
+      "showDone": "显示已完成的工单",
+      "hideDone": "隐藏已完成的工单",
+      "showOlder": "显示更早的 {n} 个",
+      "hideOlder": "隐藏更早的工单",
+      "empty": {
+        "todo": "没有待开始的工单。",
+        "progress": "没有正在处理的工单。",
+        "check": "没有待检查的修复。"
+      }
+    },
+    "work": {
+      "questions": "待回答的问题：{n}",
+      "failed": "上次运行失败，当前没有任务在运行",
+      "running": "运行中",
+      "waitingApproval": "等待批准",
+      "waitingMerge": "等待合并",
+      "waitingTurn": "等待流程轮到它",
+      "answer": "回答",
+      "open": "打开运行",
+      "step": {
+        "SPEC_REVIEW": "正在审查规格",
+        "PLAN": "正在规划",
+        "PRD_REVIEW": "正在审查计划",
+        "RUN": "正在实施",
+        "RULE": "正在裁定未决事项",
+        "REVIEW": "正在审查拉取请求",
+        "FIX": "正在修复拉取请求"
+      }
     }
   },
   "timeline": {
@@ -2101,7 +2138,7 @@
         "supervisor": "监督模型",
         "costCap": "费用上限（美元）",
         "tickets": "工单",
-        "ticketsHint": "它们随此流程推进：运行时变为进行中，拉取请求合并后变为验证修复。",
+        "ticketsHint": "它们随此流程推进：运行时变为进行中，拉取请求合并后变为待检查修复。",
         "ticketPending": "请添加已输入的工单编号，或将其清除。",
         "submit": "启动流程",
         "openApprovals": "查看审批",

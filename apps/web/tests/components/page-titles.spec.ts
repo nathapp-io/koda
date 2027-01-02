@@ -108,6 +108,7 @@ describe('reactive document titles', () => {
     }
     const PageHeader = loadSfc(webFile('components', 'PageHeader.vue'), boardGlobals)
     const mounted = mountSfc(webFile('pages', '[project]', 'index.vue'), {
+      alias: { '~/composables/useVisiblePolling': { useVisiblePolling: () => ({ start: () => undefined, stop: () => undefined }) }, },
       globals: boardGlobals,
       components: { PageHeader, LoadingState: inert, ErrorState: inert, Button: inert, TicketBoard: inert, CreateTicketDialog: inert, ImportIssueDialog: inert },
     })

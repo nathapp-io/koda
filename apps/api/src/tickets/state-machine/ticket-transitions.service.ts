@@ -1,3 +1,4 @@
+import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { Injectable, Optional, Logger, Inject, HttpException, HttpStatus } from '@nestjs/common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { NotFoundAppException, ValidationAppException, ForbiddenAppException } from '@nathapp/nestjs-common';
@@ -617,6 +618,8 @@ export class TicketTransitionsService {
     principal: KodaPrincipal,
   ): Promise<TransitionResultWithComment> {
     const ticket = await this.findTicketByRef(projectSlug, ticketRef);
+    // IN_PROGRESS -> VERIFIED is an edge too, but it is "stop work", not a verification.
+    if (ticket?.status === TicketStatus.IN_PROGRESS) throw new ValidationAppException({}, 'tickets');
     if (ticket?.status === TicketStatus.VERIFY_FIX) {
       return this.executeTransitionInternal(
         projectSlug,
@@ -653,6 +656,20 @@ export class TicketTransitionsService {
       undefined,
       principal,
     ) as Promise<TransitionResultWithoutComment>;
+  }
+
+  /** "Stop work": IN_PROGRESS → VERIFIED, with an optional comment. Refused with 409 while something works on the ticket. */
+  async stop(projectSlug: string, ticketRef: string, commentBody: string | undefined, principal: KodaPrincipal): Promise<TransitionResult> {
+    const body = commentBody?.trim();
+    return this.executeTransitionInternal(
+      projectSlug, ticketRef, TicketStatus.VERIFIED, body ? CommentType.GENERAL : undefined, body || undefined, principal,
+    );
+  }
+
+  /** A job or a flow that goes on would move the ticket again later, so it has to end first. */
+  private async assertNothingWorks(ticketId: string): Promise<void> {
+    const work = await this.ticketRepo.findLiveWork(ticketId);
+    if (work !== null) throw new ConflictAppException({ id: work.id }, work.kind === 'job' ? 'tickets.stopJobActive' : 'tickets.stopFlowActive');
   }
 
   /**
@@ -731,7 +748,7 @@ export class TicketTransitionsService {
   }
 
   /**
-   * Admin override: close from IN_PROGRESS, VERIFIED or VERIFY_FIX with a
+   * Admin override: close from CREATED, VERIFIED, IN_PROGRESS or VERIFY_FIX with a
    * required reason, written as a GENERAL comment in the same transaction as
    * the status change. Authorization (global/project ADMIN) is decided by the
    * controller from the request's ProjectContext; the normal path to CLOSED
@@ -755,7 +772,6 @@ export class TicketTransitionsService {
 
     if (
       ticket.status === TicketStatus.CLOSED ||
-      ticket.status === TicketStatus.CREATED ||
       ticket.status === TicketStatus.REJECTED
     ) {
       throw new ValidationAppException({}, 'tickets');
@@ -1014,6 +1030,7 @@ export class TicketTransitionsService {
 
       // Whole-branch fix B2: the self-fix floor, decided again under this transaction's lock.
       await this.assertSelfFixApproval(ticket.id, ticket.status, toStatus, principal);
+      if (ticket.status === TicketStatus.IN_PROGRESS && toStatus === TicketStatus.VERIFIED) await this.assertNothingWorks(ticket.id);
 
       // Whole-branch fix B3: the PATCH's field writes belong to this transaction and come after the
       // conditional status write, so a lost status race has already thrown and nothing is left behind.
@@ -1060,7 +1077,8 @@ export class TicketTransitionsService {
     if (toStatus === TicketStatus.CLOSED) {
       this.autoIndexAfterCommit(project, result.ticket as unknown as TicketDomain);
     }
-    if (toStatus === TicketStatus.VERIFIED) {
+    // Stopped work is not a fresh verification: it opens no classic PR.
+    if (toStatus === TicketStatus.VERIFIED && ticket.status === TicketStatus.CREATED) {
       await this.createPrAfterCommit(project, result.ticket as unknown as TicketDomain);
     }
     return result;

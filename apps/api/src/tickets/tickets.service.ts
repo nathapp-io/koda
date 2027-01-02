@@ -1,3 +1,4 @@
+import { summarizeWork } from './ticket-work';
 import { Injectable, Inject } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException, ForbiddenAppException } from '@nathapp/nestjs-common';
 import { ConflictAppException } from '../common/exceptions/conflict-app.exception';
@@ -31,7 +32,7 @@ import { fieldsSummary } from '../audit/audit-summary';
 /**
  * The list filters of `findAll`. `titleContains` is used by the koda tool search and the REST `search` query.
  */
-export type TicketListFilterInput = Omit<ListTicketsQuery, 'current' | 'size' | 'search'> & {
+export type TicketListFilterInput = Omit<ListTicketsQuery, 'current' | 'size' | 'search' | 'include'> & {
   assignedToAgentId?: string;
   titleContains?: string;
 };
@@ -39,6 +40,12 @@ export type TicketListFilterInput = Omit<ListTicketsQuery, 'current' | 'size' | 
 interface AssignInput {
   userId?: string;
   agentId?: string;
+}
+
+/** When the newest merged PR of the ticket was seen merged. */
+function lastMerge(ticket: TicketDomain): Date | null {
+  const times = (ticket.links ?? []).flatMap(({ prState, prUpdatedAt }) => (prState === 'merged' && prUpdatedAt ? [new Date(prUpdatedAt).getTime()] : []));
+  return times.length === 0 ? null : new Date(Math.max(...times));
 }
 
 @Injectable()
@@ -154,6 +161,8 @@ export class TicketsService {
     projectSlug: string,
     filters: TicketListFilterInput,
     page: IPageOption,
+    /** Set for `include=work`: the caller whose keys decide what each ticket says and offers. */
+    workFor?: KodaPrincipal,
   ): Promise<IPageResult<TicketResponseDto>> {
     const project = await this.ticketRepo.findProjectBySlug(projectSlug);
 
@@ -176,13 +185,36 @@ export class TicketsService {
       page,
     );
 
-    return remapPage(tickets, (ticket: TicketDomain) =>
-      TicketResponseDto.from(
+    const extra = workFor ? await this.workOf(project.id, tickets.records, workFor) : null;
+    return remapPage(tickets, (ticket: TicketDomain) => ({
+      ...TicketResponseDto.from(
         ticket,
         project.key,
         this.computeGitRefUrl(project.gitRemoteUrl, ticket.gitRefVersion, ticket.gitRefFile, ticket.gitRefLine),
       ),
-    );
+      ...extra?.(ticket),
+    }));
+  }
+
+  /** `work` and `allowedActions` of one page. Half of the facts would tell a wrong story, so `work` needs both read keys. */
+  private async workOf(
+    projectId: string, tickets: readonly TicketDomain[], principal: KodaPrincipal,
+  ): Promise<(ticket: TicketDomain) => Pick<TicketResponseDto, 'work' | 'allowedActions'>> {
+    const may = async (key: string): Promise<boolean> => (await this.permissions.can(principal, key, { projectId })).allowed;
+    const [jobs, flows, permitted] = await Promise.all([
+      may('fleet.ticket-job.read'), may('fleet.flow.read'), this.permittedActions(projectId, principal),
+    ]);
+    const open = tickets.filter(({ status }) => status !== TicketStatus.CLOSED && status !== TicketStatus.REJECTED);
+    const facts = jobs && flows
+      ? await this.ticketRepo.findWorkFacts(open.map(({ id }) => id))
+      : new Map<string, never>();
+    return (ticket) => {
+      const found = facts.get(ticket.id);
+      return {
+        work: found ? summarizeWork({ ...found, mergedAt: lastMerge(ticket) }) : null,
+        allowedActions: allowedActions(ticket.status as TicketStatus, permitted),
+      };
+    };
   }
 
   /** Map a successful state-machine record to the same project-aware contract as ordinary ticket reads. */

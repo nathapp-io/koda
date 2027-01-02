@@ -376,6 +376,7 @@ function mountBoard(pages: Record<number, ReturnType<typeof ticketPage>>) {
       navigateTo: () => undefined,
     },
     alias: {
+      '~/composables/useVisiblePolling': { useVisiblePolling: () => ({ start: () => undefined, stop: () => undefined }) },
       '~/composables/useProjectRef': { useProjectRef: () => ({ id: ref(null), name: ref(null), load: noop, }) },
       '~/components/ProjectSetupChecklist.vue': { __esModule: true, default: { name: 'StubChecklist', setup: () => () => null } },
     },

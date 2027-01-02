@@ -141,6 +141,8 @@ const OWNABLE_KEY_LIST = [
 
 /** Keys the design adds on top of the TSV (Appendix A), with the scope it gives them. */
 const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
+  // ticket board: "stop work", the way back from IN_PROGRESS.
+  'ticket.transition.stop': 'project',
   'role.read': 'global',
   'role.manage': 'global',
   'role.binding.global': 'global',

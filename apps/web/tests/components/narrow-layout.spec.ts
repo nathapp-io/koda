@@ -54,14 +54,10 @@ describe('US-008 narrow-screen layouts', () => {
     expect(project).toContain(':title="filterOptions.assignees.find(person => person.id === assigneeFilter)?.name"')
   })
 
-  test('AC-3: board arrows occupy a sticky zero-height overlay above the scroller', () => {
-    expect(board).toContain('data-testid="board-scroll-overlay"')
-    expect(board).toContain('class="sticky top-0 z-10 h-0 flex justify-between"')
-    expect(board).toContain('class="pointer-events-none flex items-center bg-gradient-to-r')
-    expect(board).toContain('class="pointer-events-none flex items-center bg-gradient-to-l')
-    expect(board).not.toContain('absolute inset-y-0')
-    expect(board).toContain('data-testid="board-scroll-container"')
-    expect(board).not.toContain('class="relative sticky top-0"')
+  test('AC-3: the board stacks its lanes on a phone, the fixes to check first', () => {
+    expect(board).toContain('sm:grid-cols-2 xl:grid-cols-4')
+    expect(board).toContain("'order-first sm:order-none'")
+    expect(board).not.toContain('overflow-x')
   })
 
   test('AC-4: timeline metadata stacks above the full-width event on narrow screens', () => {

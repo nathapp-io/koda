@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { bookkeeping } from '../../action-context/audit-coverage';
-import { PrismaClient } from '../../generated/prisma/client';
+import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { actorForeignKeys } from '../../auth/principal/actor-foreign-keys';
@@ -94,8 +94,13 @@ export class PrismaFleetTicketsRepository {
     return this.db.ticket.findFirst({ where: { id: ref, projectId, deletedAt: null }, select: { id: true } });
   }
 
+  /**
+   * Call inside the transaction that inserts the job. The row locks order it against "stop work": a stop that commits
+   * first is seen by the start that follows the dispatch, and a stop that comes second finds the job and is refused.
+   */
   async linkTickets(jobId: string, ticketIds: readonly string[]): Promise<void> {
     if (ticketIds.length === 0) return;
+    await this.db.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" IN (${Prisma.join([...ticketIds])}) ORDER BY "id" FOR NO KEY UPDATE`;
     await this.db.fleetJobTicket.createMany({ data: ticketIds.map((ticketId) => ({ jobId, ticketId })), skipDuplicates: true });
   }
 

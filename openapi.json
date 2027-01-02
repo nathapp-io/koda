@@ -5278,6 +5278,18 @@
                 "open_first"
               ]
             }
+          },
+          {
+            "name": "include",
+            "required": false,
+            "in": "query",
+            "description": "`work` adds `work` and `allowedActions` to every ticket",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "work"
+              ]
+            }
           }
         ],
         "responses": {
@@ -5952,6 +5964,90 @@
           }
         ],
         "summary": "Approve or reject fix (VERIFY_FIX → CLOSED or IN_PROGRESS)",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/projects/{slug}/tickets/{ref}/stop": {
+      "post": {
+        "operationId": "TicketsController_stop",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransitionWithCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Work stopped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketResponseDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid transition"
+          },
+          "403": {
+            "description": "ticket.transition.stop is missing"
+          },
+          "404": {
+            "description": "Ticket or project not found"
+          },
+          "409": {
+            "description": "A job or a flow still works on the ticket, or its state changed concurrently"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stop work on a ticket (IN_PROGRESS → VERIFIED); the comment is optional",
         "tags": [
           "tickets"
         ]
@@ -29411,6 +29507,50 @@
           "createdAt"
         ]
       },
+      "TicketWorkDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "questions",
+              "running",
+              "waiting",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "type": "string",
+            "nullable": true,
+            "description": "The step or command; for `waiting`, the state of the flow"
+          },
+          "count": {
+            "type": "number",
+            "nullable": true,
+            "description": "Questions that wait for an answer"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "jobId": {
+            "type": "string",
+            "nullable": true
+          },
+          "flowId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "kind",
+          "step",
+          "count",
+          "at",
+          "jobId",
+          "flowId"
+        ]
+      },
       "TicketResponseDto": {
         "type": "object",
         "properties": {
@@ -29584,6 +29724,32 @@
               },
               "selfRequired": true
             }
+          },
+          "work": {
+            "nullable": true,
+            "description": "Lists with `include=work` only: what the work on an open ticket does now",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketWorkDto"
+              }
+            ]
+          },
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "verify",
+                "start",
+                "fix",
+                "verify-fix",
+                "reject",
+                "stop",
+                "close"
+              ]
+            },
+            "description": "Lists with `include=work` only: what the caller may do"
           }
         },
         "required": [
@@ -29825,6 +29991,16 @@
               "selfRequired": true
             }
           },
+          "work": {
+            "nullable": true,
+            "description": "Lists with `include=work` only: what the work on an open ticket does now",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketWorkDto"
+              }
+            ]
+          },
           "allowedActions": {
             "type": "array",
             "items": {
@@ -29835,6 +30011,7 @@
                 "fix",
                 "verify-fix",
                 "reject",
+                "stop",
                 "close"
               ]
             },
@@ -29854,8 +30031,7 @@
           "createdAt",
           "updatedAt",
           "links",
-          "labels",
-          "allowedActions"
+          "labels"
         ]
       },
       "UpdateTicketDto": {

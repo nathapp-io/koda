@@ -32,8 +32,14 @@ describe('board live wiring', () => {
     expect(board).toMatch(/onBeforeUnmount\(\(\) => liveReload\.cancel\(\)\)/)
   })
 
-  test('board columns carry a status test id', () => {
-    expect(ticketBoard).toContain(':data-testid="`board-column-${status}`"')
+  test('the board polls while it is open: a flow changes its state without a live event', () => {
+    expect(board).toMatch(/useVisiblePolling\(async \(\) => \{ await reloadLoaded\(\) \}, BOARD_POLL_MS\)/)
+    expect(board).toContain('onMounted(() => polling.start())')
+    expect(board).toContain('onBeforeUnmount(() => polling.stop())')
+  })
+
+  test('board lanes carry a test id', () => {
+    expect(ticketBoard).toContain(':data-testid="`board-lane-${lane}`"')
   })
 })
 

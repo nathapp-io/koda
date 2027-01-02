@@ -10,7 +10,7 @@ const auditRecord = mockAuditRecorder.record as unknown as Mock;
 describe('FleetJobTicketEffects system ruling comment', () => {
   it('AC-5 delegates as a system RULING comment and returns its id', async () => {
     const repo = { createSystemComment: vi.fn().mockResolvedValue({ id: 'c-flow' }) };
-    const effects = new FleetJobTicketEffects({} as never, repo as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+    const effects = new FleetJobTicketEffects({} as never, repo as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     await expect(effects.createSystemRulingComment('t1', 'body')).resolves.toEqual({ id: 'c-flow' });
     expect(repo.createSystemComment).toHaveBeenCalledExactlyOnceWith('t1', 'body', 'RULING');
   });
@@ -18,7 +18,7 @@ describe('FleetJobTicketEffects system ruling comment', () => {
 
 describe('#849: the job effects of a flow', () => {
   const effectsOn = (repo: object, over: { transitions?: object; links?: object } = {}) => new FleetJobTicketEffects(
-    (over.transitions ?? {}) as never, repo as never, {} as never, {} as never, mockAuditRecorder, new AfterCommitService(), {} as never, (over.links ?? {}) as never);
+    (over.transitions ?? {}) as never, repo as never, {} as never, {} as never, mockAuditRecorder, new AfterCommitService(), {} as never, (over.links ?? {}) as never, {} as never);
 
   it('writes no failure comment for a flow job: the stop comment names it', async () => {
     const repo = {
@@ -52,7 +52,7 @@ describe('FleetJobTicketEffects flow and ready comments', () => {
       findJobForEffects: vi.fn().mockResolvedValue({ projectId: 'p1' }),
       findTicketsForJob: vi.fn().mockResolvedValue([{ ticketId: 't1', ref: 'SHOP-1' }]),
     };
-    effects = new FleetJobTicketEffects({} as never, repo as never, {} as never, {} as never, mockAuditRecorder, new AfterCommitService(), {} as never, {} as never);
+    effects = new FleetJobTicketEffects({} as never, repo as never, {} as never, {} as never, mockAuditRecorder, new AfterCommitService(), {} as never, {} as never, {} as never);
   });
 
   it('AC-12: skips a flow comment with the exact same body and records no audit', async () => {
@@ -103,24 +103,29 @@ describe('FleetJobTicketEffects flow and ready comments', () => {
 describe('FleetJobTicketEffects.onRunDispatched (C9 §3.1, D452)', () => {
   const principal = { actorType: 'user', id: 'u1', role: 'MEMBER', email: 'u@koda.test' } as never;
   const actor = { principal, projectSlug: 'web' };
-  const t = (ref: string, status: string) => ({ id: ref, ref, title: ref, status });
+  const t = (ref: string, status: string) => ({ ticketId: ref, ref, title: ref, status });
+  const repo = { findTicketsForJob: vi.fn(), findJobForEffects: vi.fn() };
+  const actors = { load: vi.fn() };
   let transitions: { startForDispatch: Mock };
   let effects: FleetJobTicketEffects;
 
   beforeEach(() => {
     auditRecord.mockReset();
     auditRecord.mockImplementation(async () => undefined);
+    repo.findTicketsForJob.mockReset().mockResolvedValue([t('WEB-1', 'CREATED')]);
+    repo.findJobForEffects.mockReset().mockResolvedValue({ command: 'RUN', projectSlug: 'web', requestedByType: 'USER', requestedById: 'u1' });
+    actors.load.mockReset().mockResolvedValue(principal);
     transitions = { startForDispatch: vi.fn().mockResolvedValue({}) };
-    effects = new FleetJobTicketEffects(transitions as never, {} as never, {} as never, {} as never, mockAuditRecorder, new AfterCommitService(), {} as never, {} as never);
+    effects = new FleetJobTicketEffects(transitions as never, repo as never, {} as never, {} as never, mockAuditRecorder, new AfterCommitService(), {} as never, {} as never, actors as never);
   });
 
   it('AC-13: starts only after the owning scope callback returned', async () => {
     const afterCommit = new AfterCommitService();
-    effects = new FleetJobTicketEffects(transitions as never, {} as never, {} as never, {} as never, mockAuditRecorder, afterCommit, {} as never, {} as never);
+    effects = new FleetJobTicketEffects(transitions as never, repo as never, {} as never, {} as never, mockAuditRecorder, afterCommit, {} as never, {} as never, actors as never);
     const order: string[] = [];
     transitions.startForDispatch.mockImplementation(async () => { order.push('start'); });
     await afterCommit.scope(async () => {
-      await effects.onRunDispatched(actor, [t('WEB-1', 'CREATED')]);
+      await effects.onRunDispatched(actor, 'j1');
       expect(transitions.startForDispatch).not.toHaveBeenCalled();
       order.push('callback returned');
     });
@@ -130,23 +135,45 @@ describe('FleetJobTicketEffects.onRunDispatched (C9 §3.1, D452)', () => {
 
   it('drops deferred starts when the scope rolls back', async () => {
     const afterCommit = new AfterCommitService();
-    effects = new FleetJobTicketEffects(transitions as never, {} as never, {} as never, {} as never, mockAuditRecorder, afterCommit, {} as never, {} as never);
+    effects = new FleetJobTicketEffects(transitions as never, repo as never, {} as never, {} as never, mockAuditRecorder, afterCommit, {} as never, {} as never, actors as never);
     await expect(afterCommit.scope(async () => {
-      await effects.onRunDispatched(actor, [t('WEB-1', 'CREATED')]);
+      await effects.onRunDispatched(actor, 'j1');
       throw new Error('rollback');
     })).rejects.toThrow('rollback');
     expect(transitions.startForDispatch).not.toHaveBeenCalled();
   });
 
   it('AC-14: outside a scope starts CREATED and VERIFIED tickets before answering, as the requester', async () => {
-    await effects.onRunDispatched(actor, [t('WEB-1', 'CREATED'), t('WEB-2', 'VERIFIED'), t('WEB-3', 'IN_PROGRESS'), t('WEB-4', 'VERIFY_FIX')]);
+    repo.findTicketsForJob.mockResolvedValue([t('WEB-1', 'CREATED'), t('WEB-2', 'VERIFIED'), t('WEB-3', 'IN_PROGRESS'), t('WEB-4', 'VERIFY_FIX')]);
+    await effects.onRunDispatched(actor, 'j1');
     expect(transitions.startForDispatch.mock.calls).toEqual([['web', 'WEB-1', principal], ['web', 'WEB-2', principal]]);
   });
 
   it('keeps going when one transition fails, and never throws', async () => {
     transitions.startForDispatch.mockRejectedValueOnce(new Error('Ticket state changed concurrently'));
-    await expect(effects.onRunDispatched(actor, [t('WEB-1', 'CREATED'), t('WEB-2', 'CREATED')])).resolves.toBeUndefined();
+    repo.findTicketsForJob.mockResolvedValue([t('WEB-1', 'CREATED'), t('WEB-2', 'CREATED')]);
+    await expect(effects.onRunDispatched(actor, 'j1')).resolves.toBeUndefined();
     expect(transitions.startForDispatch).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed read of the tickets never fails the dispatch', async () => {
+    repo.findTicketsForJob.mockRejectedValue(new Error('down'));
+    await expect(effects.onRunDispatched(actor, 'j1')).resolves.toBeUndefined();
+  });
+
+  it('a requeued RUN starts its stopped tickets again, as who asked for the new attempt', async () => {
+    repo.findTicketsForJob.mockResolvedValue([t('WEB-1', 'VERIFIED'), t('WEB-2', 'IN_PROGRESS'), t('WEB-3', 'CLOSED')]);
+    await effects.onRunRequeued('j1', { type: 'AGENT', id: 'a2' });
+    expect(actors.load).toHaveBeenCalledWith({ type: 'AGENT', id: 'a2' });
+    expect(transitions.startForDispatch.mock.calls).toEqual([['web', 'WEB-1', principal]]);
+  });
+
+  it('a requeued PLAN starts nothing, and a requester who is gone does not fail the requeue', async () => {
+    repo.findJobForEffects.mockResolvedValueOnce({ command: 'PLAN' });
+    await effects.onRunRequeued('j1', { type: 'AGENT', id: 'a2' });
+    actors.load.mockRejectedValue(new Error('actor unavailable'));
+    await expect(effects.onRunRequeued('j1', { type: 'AGENT', id: 'a2' })).resolves.toBeUndefined();
+    expect(transitions.startForDispatch).not.toHaveBeenCalled();
   });
 });
 
@@ -172,7 +199,7 @@ describe('FleetJobTicketEffects.onTerminal (C9 §3.2, D453)', () => {
       upsertFleetPrLink: vi.fn().mockResolvedValue('l-t1'),
     };
     events = { record: vi.fn() };
-    effects = new FleetJobTicketEffects({} as never, repo as never, events as never, { run: (fn: () => unknown) => fn() } as never, mockAuditRecorder, new AfterCommitService(), {} as never, {} as never);
+    effects = new FleetJobTicketEffects({} as never, repo as never, events as never, { run: (fn: () => unknown) => fn() } as never, mockAuditRecorder, new AfterCommitService(), {} as never, {} as never, {} as never);
   });
 
   it('AC-3: loads failed-job linked tickets inside the task scope', async () => {
@@ -300,7 +327,7 @@ describe('FleetJobTicketEffects.upsertPrLinks (C9 §3.3, D455)', () => {
       upsertFleetPrLink: vi.fn().mockResolvedValue('l-t1'),
     };
     events = { record: vi.fn() };
-    effects = new FleetJobTicketEffects({} as never, repo as never, events as never, { run: (fn: () => unknown) => fn() } as never, mockAuditRecorder, new AfterCommitService(), {} as never, {} as never);
+    effects = new FleetJobTicketEffects({} as never, repo as never, events as never, { run: (fn: () => unknown) => fn() } as never, mockAuditRecorder, new AfterCommitService(), {} as never, {} as never, {} as never);
   });
 
   it('links the PR on every linked ticket and records TICKET_UPDATED for each created row', async () => {
