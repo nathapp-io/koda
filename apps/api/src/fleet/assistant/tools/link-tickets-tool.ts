@@ -1,3 +1,4 @@
+import { cardField } from './card-text';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
 import type { CreateTicketLinkDto } from '../../../ticket-links/dto/create-ticket-link.dto';
 import { TicketLinksService } from '../../../ticket-links/ticket-links.service';
@@ -68,9 +69,9 @@ export function linkTicketsTool(deps: {
       const lines = [`Link ${input.links.length} URL(s) in ${ctx.projectSlug}:`];
       for (const link of input.links) {
         const ticket = await deps.tickets.findByRef(ctx.projectSlug, link.ref);
-        lines.push(`- ${link.ref} "${ticket.title}" <- ${link.linkType ?? inferLinkType(link.url)} ${link.url}`);
+        lines.push(`- ${link.ref} "${cardField(ticket.title)}" <- ${link.linkType ?? inferLinkType(link.url)} ${cardField(link.url)}`);
       }
-      return maskSecrets(lines.join('\n'));
+      return lines.join('\n');
     },
     /**
      * 2b1-D7: one `TicketLinksService.create` per link, in input order, as the requester with the action project's

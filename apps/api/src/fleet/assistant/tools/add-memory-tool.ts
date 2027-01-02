@@ -9,7 +9,7 @@ import {
   ownerTypeFor,
   type MemoryWriteGuard,
 } from '../../../memory/memory-write.guard';
-import { maskSecrets } from '../assistant-tool-safety';
+import { cardField, cardText } from './card-text';
 import { KODA_ADD_MEMORY } from '../koda-tool-descriptors';
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { asRecord } from './tool-input';
@@ -102,11 +102,11 @@ export function addMemoryTool(deps: {
         if (error instanceof MemoryReplaceRefusedError) throw new ToolForbiddenError('memory.update');
         throw error;
       }
-      const lines = [`Remember in ${ctx.projectSlug}: ${MemoryKind.NOTE} ${input.slug} / ${input.type}`];
-      lines.push(input.description, input.body);
+      const lines = [`Remember in ${ctx.projectSlug}: ${MemoryKind.NOTE} ${cardField(input.slug)} / ${cardField(input.type)}`];
+      lines.push(cardText(input.description), cardText(input.body));
       const active = await deps.memory.findActive(ctx.projectId, MemoryKind.NOTE, input.slug, input.type);
       if (active) lines.push(replacedLine(active));
-      return maskSecrets(lines.join('\n'));
+      return lines.join('\n');
     },
     /**
      * 2b1-D7, 2b-R5: the item is stored in the action's project — never the thread's home project — as the requester,
@@ -158,6 +158,6 @@ function replacedLine(active: MemoryItem): string {
   // An item with no object is named alone; an empty string is no object (the read tool reads it the same way).
   return active.kind === MemoryKind.NOTE || !active.object
     ? `Replaces memory:${active.id}`
-    : `Replaces memory:${active.id}: ${active.object}`;
+    : `Replaces memory:${active.id}: ${cardText(active.object)}`;
 }
 

@@ -2,7 +2,7 @@ import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { Priority, TicketType } from '../../../common/enums';
 import { CreateTicketDto } from '../../../tickets/dto/create-ticket.dto';
 import { TicketsService } from '../../../tickets/tickets.service';
-import { maskSecrets } from '../assistant-tool-safety';
+import { cardField, cardText } from './card-text';
 import { KODA_CREATE_TICKETS } from '../koda-tool-descriptors';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { asRecord, ticketPath } from './tool-input';
@@ -64,10 +64,10 @@ export function createTicketsTool(deps: { tickets: TicketsService }): AssistantT
     async preview(ctx: ToolContext, input: CreateTicketsInput): Promise<string> {
       const lines = [`Create ${input.tickets.length} ticket(s) in ${ctx.projectSlug}:`];
       input.tickets.forEach((ticket, i) => {
-        lines.push(`${i + 1}. [${ticket.type}, ${ticket.priority ?? Priority.MEDIUM}] ${ticket.title}`);
-        for (const line of descriptionLines(ticket.description)) lines.push(`    ${line}`);
+        lines.push(`${i + 1}. [${ticket.type}, ${ticket.priority ?? Priority.MEDIUM}] ${cardField(ticket.title)}`);
+        if (ticket.description !== undefined) lines.push(`    ${cardText(ticket.description)}`);
       });
-      return maskSecrets(lines.join('\n'));
+      return lines.join('\n');
     },
     /**
      * 2b1-D7: one `TicketsService.create` per ticket, in input order, as the requester with the action project's
@@ -130,10 +130,6 @@ const withinChars = (text: string, min: number, max: number): boolean => {
   const length = text.trim().length;
   return length >= min && length <= max;
 };
-
-/** The description's own lines; no description means no extra line. */
-const descriptionLines = (description: string | undefined): string[] =>
-  description === undefined ? [] : description.split('\n');
 
 /** What the service takes: the parsed fields, in the order 2b1-D5 names them. */
 function toDto(ticket: TicketDraft): CreateTicketDto {

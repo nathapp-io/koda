@@ -1,5 +1,5 @@
 import { FleetJobState } from '../../../common/enums';
-import { maskSecrets } from '../assistant-tool-safety';
+import { cardField } from './card-text';
 import { KODA_REQUEUE_JOB } from '../koda-tool-descriptors';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { isThreadKind } from '../../common/thread-jobs';
@@ -58,13 +58,11 @@ export function requeueJobTool(fleetJobs: FleetJobsService, knowledge: Knowledge
       }
       const repo = await knowledge.resolveProjectRepo(ctx.projectId, { repoId: job.repoId });
       const named = repo ? `${repo.owner}/${repo.name}` : job.repoId;
-      return maskSecrets(
-        [
-          `Requeue job ${job.id} in ${ctx.projectSlug}:`,
-          `${job.command} ${job.feature} on ${named} @ ${job.ref}, now ${job.state}`,
-          `max cost: $${job.maxCostUsd}`,
-        ].join('\n'),
-      );
+      return [
+        `Requeue job ${job.id} in ${ctx.projectSlug}:`,
+        `${job.command} ${cardField(job.feature)} on ${named} @ ${cardField(job.ref)}, now ${job.state}`,
+        `max cost: $${job.maxCostUsd}`,
+      ].join('\n');
     },
     /**
      * 2b2-D6: what an approve runs, as the requester. The service re-reads the job under its row lock and refuses a
