@@ -2,12 +2,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ITelegramConfig, TELEGRAM_CFG } from '../config/telegram.config';
 
 /**
- * operator-telegram US-001: the four ways a Bot API call can fail, as plain data so a caller can decide
- * whether to try again (`rate_limited`), stop (`refused`) or let the row fail (`rejected`, `unavailable`).
+ * operator-telegram US-001: the ways a Bot API call can fail, as plain data so a caller can decide
+ * whether to try again (`rate_limited`), stop (`refused`), let the row fail (`rejected`, `unavailable`) or
+ * hold everything until the token is corrected (`bot_refused`).
  */
 export type TelegramFailure =
   | { kind: 'refused' }                             // 403, or a 4xx whose description says "chat not found"
   | { kind: 'rate_limited'; retryAfterSec: number } // 429
+  | { kind: 'bot_refused' }                         // 401 or 404: the token is revoked or wrong, whoever the message is for
   | { kind: 'rejected' }                            // any other 4xx
   | { kind: 'unavailable' };                        // 5xx, a timeout, no connection, a redirect, not JSON
 
@@ -64,11 +66,13 @@ function retryAfterSec(answer: JsonObject | null): number {
   return Number.isFinite(value) && value > 0 ? Math.ceil(value) : DEFAULT_RETRY_AFTER_SEC;
 }
 
-/** A non-2xx answer as one of the four failures; null for a 2xx. */
+/** A non-2xx answer as one of the failures; null for a 2xx. */
 function failureFor(status: number, answer: JsonObject | null): TelegramFailure | null {
   if (status >= 200 && status < 300) return null;
   if (status === 429) return { kind: 'rate_limited', retryAfterSec: retryAfterSec(answer) };
   if (status === 403) return { kind: 'refused' };
+  // Telegram answers 401 for a revoked token and 404 for a malformed one; a missing chat is a 400.
+  if (status === 401 || status === 404) return { kind: 'bot_refused' };
   if (status >= 400 && status < 500) {
     const description = typeof answer?.['description'] === 'string' ? answer['description'] : '';
     // Telegram answers a deleted or never-seen chat with 400 "Bad Request: chat not found". Sending again
@@ -173,7 +177,7 @@ export class TelegramClient {
       .map((update) => toUpdate(update, update['update_id'] as number));
   }
 
-  /** One Bot API call: POST a JSON body, read the answer and map what it says onto the four failures. */
+  /** One Bot API call: POST a JSON body, read the answer and map what it says onto the failures. */
   private async call(method: TelegramMethod, body: JsonObject): Promise<unknown> {
     const token = this.config.botToken;
     if (token === null) throw new TelegramError({ kind: 'unavailable' }, method);

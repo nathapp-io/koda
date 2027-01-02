@@ -54,7 +54,10 @@ export function useHeartbeats(deps: { polling?: PollingDeps; clock?: () => numbe
   const now = computed<Date | null>(() =>
     data.value ? serverNow(data.value.generatedAt, receivedAt.value, clientNow.value) : null)
 
-  const stale = computed(() => !forbidden.value && failed.value)
+  /** A read failed while rows are shown; without any rows it is `loadFailed` instead. */
+  const stale = computed(() => !forbidden.value && failed.value && data.value !== null)
+  /** Nothing could be read yet, so there is no last data to show. */
+  const loadFailed = computed(() => !forbidden.value && failed.value && data.value === null)
 
   async function read(): Promise<void> {
     const started = ++seq
@@ -122,7 +125,7 @@ export function useHeartbeats(deps: { polling?: PollingDeps; clock?: () => numbe
   }
 
   return {
-    data, now, stale, forbidden,
+    data, now, stale, loadFailed, forbidden,
     read, start, stop, create, update, rotateToken, remove,
   }
 }

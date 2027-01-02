@@ -1,4 +1,5 @@
 import type { VcsPrStatus } from '../../vcs/types';
+import { GithubRateLimitedException } from '../git-broker/github-rate-limit';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import type { CiRerunOutcomeRow, CiRerunRow, ICiRunRepository } from './ci-run.domain';
 import { CiRerunService, type PreparedCiRerun } from './ci-rerun.service';
@@ -132,6 +133,18 @@ describe('CiRerunService', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('send answers rate_limited when GitHub put the rerun off', async () => {
+    ciRuns.rerunFailedJobs.mockRejectedValue(new GithubRateLimitedException());
+
+    await expect(service.send(prepared())).resolves.toBe('rate_limited');
+  });
+
+  it('prepare rejects when the rerun token is rate limited, so nothing is claimed for it', async () => {
+    github.mintCiRerunToken.mockRejectedValue(new GithubRateLimitedException());
+
+    await expect(service.prepare('row-1')).rejects.toBeInstanceOf(GithubRateLimitedException);
   });
 
   it('AC-1: prepare answers the run id, the subject name, the repository and the minted token', async () => {

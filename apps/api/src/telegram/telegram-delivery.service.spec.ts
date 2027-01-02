@@ -11,6 +11,7 @@ function setup(options: { configured?: boolean } = {}) {
     content: vi.fn(async () => ({ userDisabled: false, notification: null })),
     settle: vi.fn(async () => undefined),
     retryAt: vi.fn(async () => undefined),
+    release: vi.fn(async () => undefined),
   };
   const client = { configured: options.configured ?? true };
   const service = new TelegramDeliveryService(
@@ -46,17 +47,19 @@ describe('TelegramDeliveryService (operator-telegram US-006)', () => {
     await expect(service.queueNotifications(rows)).rejects.toThrow('delivery store down');
   });
 
-  it('US-006: offers the rest of the repository: claimDue, settle and retryAt', async () => {
+  it('US-006: offers the rest of the repository: claimDue, settle, retryAt and release', async () => {
     const { service, deliveries } = setup();
     deliveries.claimDue.mockResolvedValueOnce([]);
 
     await service.claimDue(T0, 20, ['NOTIFICATION']);
     await service.settle('d1', { status: 'SENT' }, T0);
     await service.retryAt('d1', T0, 'unavailable');
+    await service.release('d1', T0, 'bot_refused');
 
     expect(deliveries.claimDue).toHaveBeenCalledWith(T0, 20, ['NOTIFICATION']);
     expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SENT' }, T0);
     expect(deliveries.retryAt).toHaveBeenCalledWith('d1', T0, 'unavailable');
+    expect(deliveries.release).toHaveBeenCalledWith('d1', T0, 'bot_refused');
   });
 
   it('US-007: passes content(row) on to the repository and answers what it read', async () => {

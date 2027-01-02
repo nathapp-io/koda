@@ -4,6 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { FleetHttpClient } from '../git-broker/fleet-http-client';
 import { GitHubAppClient } from '../git-broker/github-app-client';
+import { GithubRateLimitedException } from '../git-broker/github-rate-limit';
 import type { GitTokenBroker } from '../git-broker/git-token.broker';
 
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -57,5 +58,13 @@ describe('GitHubAppClient CI run tokens', () => {
     const failure = await client.mintCiRerunToken(7n, 'app').catch((error: unknown) => error);
     expect(failure).toMatchObject({ reason: 'app_permissions_insufficient' });
     expect(String((failure as Error).message)).not.toContain('sentinel-minted-token');
+  });
+
+  it('a rate limit at the mint is not a missing permission', async () => {
+    request.mockResolvedValue({ status: 403, body: { message: 'API rate limit exceeded for installation ID 7.' } });
+    await expect(client.mintCiRerunToken(7n, 'app')).rejects.toBeInstanceOf(GithubRateLimitedException);
+
+    request.mockResolvedValue({ status: 403, body: { message: 'Resource not accessible by integration' } });
+    await expect(client.mintCiRerunToken(7n, 'app')).rejects.toMatchObject({ reason: 'app_permissions_insufficient' });
   });
 });

@@ -1,7 +1,8 @@
 import { FleetHttpClient } from '../git-broker/fleet-http-client';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import { FakeForge, startFakeForge } from '../../../test/helpers/fake-forge';
-import { GithubCiRunsClient } from './github-ci-runs.client';
+import { GithubRateLimitedException } from '../git-broker/github-rate-limit';
+import { GithubCiRunsClient, UnreadableAnswerException } from './github-ci-runs.client';
 
 const config = { httpTimeoutMs: 2000 };
 
@@ -347,5 +348,32 @@ describe('GithubCiRunsClient', () => {
     forge.routes.set('GET /repos/acme/web/check-runs/555/annotations', () => ({ status: 403, body: { message: 'no' } }));
     await expect(client.listJobNotes('tok-read', 'acme', 'web', '555'))
       .rejects.toMatchObject({ reason: 'app_permissions_insufficient' });
+  });
+
+  it('a rate limit rejects with its own exception, for a read and for the rerun', async () => {
+    const limited = () => ({ status: 403, body: { message: 'You have exceeded a secondary rate limit.' } });
+    forge.routes.set('GET /repos/acme/web/actions/runs/4242', limited);
+    forge.routes.set('POST /repos/acme/web/actions/runs/4242/rerun-failed-jobs', limited);
+
+    await expect(client.getRun('tok-read', 'acme', 'web', '4242')).rejects.toBeInstanceOf(GithubRateLimitedException);
+    await expect(client.rerunFailedJobs('tok-rerun', 'acme', 'web', '4242')).rejects.toBeInstanceOf(GithubRateLimitedException);
+  });
+
+  it('tells an answer it cannot use from a server error', async () => {
+    forge.routes.set('GET /repos/acme/web/actions/runs/77/jobs', () => ({ status: 200, body: { jobs: 'none' } }));
+    await expect(client.listJobs('tok-read', 'acme', 'web', '77')).rejects.toBeInstanceOf(UnreadableAnswerException);
+
+    forge.routes.set('GET /repos/acme/web/actions/runs/77/jobs', () => ({ status: 502, body: { message: 'bad gateway' } }));
+    await expect(client.listJobs('tok-read', 'acme', 'web', '77')).rejects.not.toBeInstanceOf(UnreadableAnswerException);
+  });
+
+  it('a run without a name is named by the path of its workflow', async () => {
+    forge.routes.set('GET /repos/acme/web/actions/runs', () => ({
+      status: 200,
+      body: { workflow_runs: [{ ...RUN, name: null, path: '.github/workflows/ci.yml' }] },
+    }));
+
+    await expect(client.listPullRequestRuns('tok-read', 'acme', 'web', 'abc123'))
+      .resolves.toEqual([expect.objectContaining({ workflow: '.github/workflows/ci.yml' })]);
   });
 });

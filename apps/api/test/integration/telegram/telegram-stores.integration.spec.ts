@@ -485,6 +485,19 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
     expect(stored?.lastError).toHaveLength(500);
   });
 
+  it('release sets a claimed row to PENDING and gives back the attempt its claim counted', async () => {
+    await queueOne(T0);
+    const [claimed] = await deliveries.claimDue(T0, 20, ['NOTIFICATION']);
+    expect(claimed?.attempts).toBe(1);
+
+    await deliveries.release(claimed?.id ?? '', min(1), 'bot_refused');
+
+    const stored = await db.telegramDelivery.findUnique({ where: { id: claimed?.id ?? '' } });
+    expect(stored).toEqual(expect.objectContaining({
+      status: 'PENDING', attempts: 0, dueAt: min(1), lockedUntil: null, lastError: 'bot_refused',
+    }));
+  });
+
   it('AC-14: deleting a notification deletes its TelegramDelivery row', async () => {
     const userId = await makeUser();
     const notificationId = await makeNotification(userId);

@@ -6,6 +6,7 @@ import { IVcsConfig, VCS_CFG } from '../../config/vcs.config';
 import type { FleetRepoRef } from '../jobs/domain/fleet-job.domain';
 import { FleetHttpClient } from './fleet-http-client';
 import { GitTokenBroker } from './git-token.broker';
+import { GithubRateLimitedException, isGithubRateLimited } from './github-rate-limit';
 import { RepoCheckException, RepoCheckReason } from './repo-check.exception';
 import type { VcsPrStatus } from '../../vcs/types';
 import type { ForgeChangedFile, ForgeFile, ForgeTreeEntry } from './forge-tree';
@@ -358,6 +359,7 @@ export class GitHubAppClient {
       { permissions: { metadata: 'read' } },
     );
     if (minted.status === 404) throw new RepoCheckException('app_not_installed');
+    if (isGithubRateLimited(minted)) throw new GithubRateLimitedException();
     if (minted.status === 403 || minted.status === 422) throw new RepoCheckException('app_permissions_insufficient');
     if (minted.status !== 201) throw new RepoCheckException('provider_error');
     const token = obj(minted.body).token;
@@ -378,6 +380,8 @@ export class GitHubAppClient {
       permissions,
     }, ...(options ? [options] as const : []));
     if (minted.status === 404) throw new RepoCheckException('app_not_installed');
+    // A limit passes on its own; read as a missing permission it would stop work that only has to wait.
+    if (isGithubRateLimited(minted)) throw new GithubRateLimitedException();
     if (minted.status === 422 || minted.status === 403) throw new RepoCheckException('app_permissions_insufficient');
     if (minted.status !== 201) throw new RepoCheckException('provider_error');
     const { token, expires_at: expiresAt } = obj(minted.body);

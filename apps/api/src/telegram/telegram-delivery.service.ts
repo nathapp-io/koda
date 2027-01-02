@@ -50,4 +50,8 @@ export class TelegramDeliveryService {
   retryAt(id: string, dueAt: Date, error: string): Promise<void> {
     return this.deliveries.retryAt(id, dueAt, error);
   }
+
+  release(id: string, dueAt: Date, error: string): Promise<void> {
+    return this.deliveries.release(id, dueAt, error);
+  }
 }

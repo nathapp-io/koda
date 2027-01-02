@@ -74,6 +74,12 @@ describe('listMarkedProcesses on macOS (operator-leftovers US-003)', () => {
     expect(found).toEqual([{ pid: 400, jobIds: ['job-2'], program: 'node' }]);
   });
 
+  test('a program name whose cut falls inside a character drops that character whole', async () => {
+    const rows: Row[] = [{ pid: 400, comm: `${'a'.repeat(59)}\u{1F680}tail`, env: `PATH=/usr/bin:${mark('job-2')}` }];
+    const found = await listMarkedProcesses(WS, { ...darwin, run: darwinPs(rows) });
+    expect(found).toEqual([{ pid: 400, jobIds: ['job-2'], program: 'a'.repeat(59) }]);
+  });
+
   test('AC-4: a listing with the environment that does not begin with the command text of the other is left out', async () => {
     const rows: Row[] = [
       { pid: 300, command: 'node other.js', withEnv: `node agent.js PATH=/usr/bin:${mark('job-1')}` },

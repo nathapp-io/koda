@@ -120,8 +120,9 @@ export class PrismaFleetEnvironmentRepository implements IFleetEnvironmentReposi
   }
 
   async findRepo(repoId: string): Promise<FleetEnvironmentRepo | null> {
-    const row = await this.db.fleetRepo.findUnique({
-      where: { id: repoId },
+    // A repository of a soft-deleted project is not one an environment can be added to: it would be hidden.
+    const row = await this.db.fleetRepo.findFirst({
+      where: { id: repoId, project: { deletedAt: null } },
       select: {
         id: true,
         projectId: true,
@@ -146,8 +147,9 @@ export class PrismaFleetEnvironmentRepository implements IFleetEnvironmentReposi
     };
   }
 
+  /** Counts what `list` shows: an environment nobody can see or delete must not use up the quota. */
   count(): Promise<number> {
-    return this.db.fleetEnvironment.count();
+    return this.db.fleetEnvironment.count({ where: { repo: { project: { deletedAt: null } } } });
   }
 
   /** Serializes the `FLEET_ENVIRONMENTS_MAX` quota. Call inside `txManager.run` only. */

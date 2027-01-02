@@ -49,8 +49,8 @@ The token is a password: who has it can send messages as the bot. It is in the e
 [secret store](secret-store-openbao.md), so that koda can still write to you while that store is locked.
 
 To change it, revoke it in BotFather, set the new one and start the API again. Chats stay connected as long as it is the
-same bot. With a different bot, each user connects again. To switch Telegram off for everyone, empty the variable and
-start the API again.
+same bot. Messages that could not go out meanwhile are sent then, with one digest for each day. With a different bot,
+each user connects again. To switch Telegram off for everyone, empty the variable and start the API again.
 
 ## Connect your chat
 
@@ -147,14 +147,15 @@ When koda was down at the time of the digest, it sends one after the start, not 
 |---|---|
 | *Telegram is not set up on this koda.* | The API has no token. Check that the variable reaches the `api` container, not only `.env`. |
 | *Connect Telegram* reports an error | Telegram did not answer, or refused the token. Check the token and the way out to `api.telegram.org`. |
+| Nothing is sent, and the API log says *Telegram refused the bot token* | The token was revoked or is wrong. Correct it and start the API again. Messages wait until then. |
 | The page keeps waiting for the code | Another program reads the same bot, or the bot has a webhook. The API log says *Telegram updates could not be read* when Telegram refuses. |
 | *Telegram refuses messages to ...* | The bot was blocked, or the chat deleted. Allow the bot in Telegram, then **Connect again**. Your settings are kept. |
 | Connected, but nothing comes | Check the *Telegram* and *In-app* boxes of the category. |
 
 With `FLEET_SWEEP_ENABLED=false` koda takes no codes and sends nothing.
 
-A message that cannot be sent is tried up to five times over about half an hour, then given up. The notification stays in
-koda. When the API stops at the wrong moment, a message can arrive twice.
+A message that cannot be sent is tried up to five times over about half an hour, then given up. Waiting for
+a correct token does not count as a try. The notification stays in koda. When the API stops at the wrong moment, a message can arrive twice.
 
 When koda itself is down, it cannot tell you. Watch `/api/health` from outside if that matters to you.
 

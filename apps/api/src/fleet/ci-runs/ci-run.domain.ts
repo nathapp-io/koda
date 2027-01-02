@@ -305,8 +305,10 @@ export interface ICiRunRepository {
    * claim and the repository data read here is the committed current one. Null when no such row exists.
    */
   lockRerunRow(id: string): Promise<CiRerunRow | null>;
-  /** US-007: stores when koda asked GitHub to rerun the row's failed jobs; it never goes back. */
+  /** US-007: stores when koda asked GitHub to rerun the row's failed jobs. */
   markRerunRequested(id: string, now: Date): Promise<void>;
+  /** Takes the stamp of `requestedAt` back, and only that one: GitHub did not take the request. */
+  releaseRerunRequest(id: string, requestedAt: Date): Promise<void>;
   /** US-009: what the stored run says about the rerun of it; null when no such row exists. */
   findOutcomeRow(id: string): Promise<CiRerunOutcomeRow | null>;
 }

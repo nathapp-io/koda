@@ -449,6 +449,29 @@ describe('/reminders (US-011)', () => {
     p.app.unmount()
   })
 
+  test('a save that answers after another form was opened leaves that form and its input alone', async () => {
+    const held: Array<(value: unknown) => void> = []
+    const p = mountPage({
+      reminders: () => listing([reminderRow(), reminderRow({ id: 'r2', text: 'Second' })]),
+      patch: () => new Promise<unknown>((resolve) => { held.push(resolve) }),
+    })
+    await p.settle()
+    p.clickRow('reminder-edit', 'r1')
+    await p.settle()
+    await p.submit()
+    await p.settle()
+    p.clickRow('reminder-edit', 'r2')
+    await p.settle()
+    p.set('reminder-form-text', 'Typed meanwhile')
+
+    held[0](reminderRow())
+    await p.settle()
+
+    expect(p.byId('reminder-form')).toHaveLength(1)
+    expect(p.fieldValue('reminder-form-text')).toBe('Typed meanwhile')
+    p.app.unmount()
+  })
+
   test('AC-9: choosing done reads /me/reminders with state done', async () => {
     const p = mountPage({ reminders: () => listing([reminderRow()]) })
     await p.settle()

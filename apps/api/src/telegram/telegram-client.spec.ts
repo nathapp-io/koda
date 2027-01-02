@@ -192,7 +192,7 @@ describe('TelegramClient (operator-telegram US-001)', () => {
     const bot = client();
     fetchStub.mockResolvedValueOnce(json({ ok: false, error_code: 401, description: 'Unauthorized' }, 401));
 
-    await expect(bot.botUsername()).rejects.toMatchObject({ failure: { kind: 'rejected' } });
+    await expect(bot.botUsername()).rejects.toMatchObject({ failure: { kind: 'bot_refused' } });
     expect(fetchStub.mock.calls[0][0]).toBe(`${BASE}/getMe`);
 
     fetchStub.mockResolvedValueOnce(json({ ok: true, result: { id: 1, is_bot: true, username: 'koda_bot' } }));
@@ -256,5 +256,11 @@ describe('TelegramClient (operator-telegram US-001)', () => {
     fetchStub.mockResolvedValue(json({ ok: true, result: { update_id: 1 } }));
 
     await expect(client().updates(undefined)).rejects.toMatchObject({ failure: { kind: 'unavailable' } });
+  });
+
+  it.each([401, 404])('a %i is bot_refused: the token is wrong, whoever the message is for', async (status) => {
+    fetchStub.mockResolvedValueOnce(json({ ok: false, error_code: status, description: 'x' }, status));
+
+    await expect(client().sendMessage('42', 'hi')).rejects.toMatchObject({ failure: { kind: 'bot_refused' } });
   });
 });

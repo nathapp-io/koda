@@ -343,7 +343,9 @@ describe('admin operator page (US-006)', () => {
       expect(p.findingsCalls()).toHaveLength(1)
       // Without a `generatedAt` there is no server time reference, so no row can carry an age.
       expect(p.byId('fleet-operator-finding')).toHaveLength(0)
-      expect(p.app.textOf(p.byId('fleet-operator-stale')[0])).toBe('Could not refresh. Showing the last data.')
+      // Nothing was ever read, so the page says the load failed instead of claiming to show old data.
+      expect(p.byId('fleet-operator-stale')).toHaveLength(0)
+      expect(p.byId('fleet-operator-load-failed')).toHaveLength(1)
       p.app.unmount()
     } finally {
       spy.mockRestore()

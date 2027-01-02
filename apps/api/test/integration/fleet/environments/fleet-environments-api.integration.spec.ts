@@ -282,6 +282,22 @@ describeIntegration('fleet environment routes (PG)', () => {
     expect(await db.fleetEnvironment.count()).toBe(ENVIRONMENTS_MAX);
   });
 
+  it('environments of a deleted project use up no quota, and its repository takes no new one', async () => {
+    const deleted = await db.project.create({
+      data: { name: 'gone', slug: `gone-${++seq}`, key: `G${seq}`, deletedAt: new Date() },
+    });
+    const goneRepo = await repo({ projectId: deleted.id, name: 'gone-quota-app' });
+    const target = await repo();
+    await db.fleetEnvironment.createMany({
+      data: Array.from({ length: ENVIRONMENTS_MAX }, (_, index) => ({
+        repoId: goneRepo.id, name: `gone-${index}`, url: ALLOWED_URL, watchedFrom: new Date(),
+      })),
+    });
+
+    await create(bodyOf(target.id)).expect(201);
+    await create(bodyOf(goneRepo.id, { name: 'hidden' })).expect(404);
+  });
+
   it('AC-11: POST answers 422 with the reason github app required for a GitLab repository', async () => {
     const target = await repo({ provider: 'gitlab', githubInstallationId: null });
 

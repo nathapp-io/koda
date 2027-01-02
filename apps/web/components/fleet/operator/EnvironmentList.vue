@@ -11,6 +11,7 @@
     <p v-if="forbidden" class="text-sm text-muted-foreground" data-testid="fleet-environment-forbidden">{{ t('fleet.common.adminOnly') }}</p>
     <template v-else>
       <p v-if="stale" role="status" class="text-sm text-status-review" data-testid="fleet-environment-stale">{{ t('fleet.common.stale') }}</p>
+      <ErrorState v-if="loadFailed" data-testid="fleet-environment-load-failed" @retry="read()" />
       <p v-if="empty" class="text-sm text-muted-foreground" data-testid="fleet-environment-empty">{{ t('fleet.operator.environments.empty') }}</p>
 
       <ul
@@ -101,7 +102,7 @@ const canCreate = computed(() => permissions.value.has('fleet.environment.create
 const canUpdate = computed(() => permissions.value.has('fleet.environment.update'))
 const canDelete = computed(() => permissions.value.has('fleet.environment.delete'))
 
-const { data, now, stale, forbidden, read, start, stop, create, update, remove } = useFleetEnvironments()
+const { data, now, stale, loadFailed, forbidden, read, start, stop, create, update, remove } = useFleetEnvironments()
 
 const formOpen = ref(false)
 const editing = ref<FleetEnvironmentDto | null>(null)

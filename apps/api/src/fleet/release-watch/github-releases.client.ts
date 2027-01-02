@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IVcsConfig, VCS_CFG } from '../../config/vcs.config';
 import { FleetHttpClient } from '../git-broker/fleet-http-client';
+import { GithubRateLimitedException, isGithubRateLimited } from '../git-broker/github-rate-limit';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 
 /** What the comparison of a release tag with a branch says about the work that is not released yet. */
@@ -66,8 +67,12 @@ export class GithubReleasesClient {
     return `${this.api}/repos/${segment(owner)}/${segment(name)}`;
   }
 
-  /** A read is a 200 or a refusal: 403 means the App cannot see this, anything else is the provider's fault. */
-  private assertRead(res: { status: number }): void {
+  /**
+   * A read is a 200 or a refusal: a rate limit passes, another 403 means the App cannot see this, and
+   * anything else is the provider's fault.
+   */
+  private assertRead(res: { status: number; body: unknown }): void {
+    if (isGithubRateLimited(res)) throw new GithubRateLimitedException();
     if (res.status === 403) throw new RepoCheckException('app_permissions_insufficient');
     if (res.status !== 200) throw new RepoCheckException('provider_error');
   }

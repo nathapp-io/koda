@@ -19,6 +19,10 @@ import { planFindings } from './finding-plan';
 import { OperatorActions } from './operator-actions';
 
 const CHECK_INTERVAL_MS = 60_000;
+/** Longer than this between two ticks of the timer, the process did not run: the host slept or was paused. */
+const PAUSE_GAP_MS = 3 * CHECK_INTERVAL_MS;
+/** A running job beats about once a minute, so a grace after a pause is never shorter than this. */
+const RESUME_GRACE_MIN_SEC = 90;
 /** The bookkeeping reason of the run's uncounted writes (US-002). */
 const BOOKKEEPING_REASON = 'fleet.operator-check';
 const AUDIT_KEY = 'system.operator.check';
@@ -47,13 +51,18 @@ function enabledChecks(rows: readonly OperatorCheckRecord[]): AttentionKind[] {
 /**
  * US-003: runs the operator's checks every 60 s, in process (one API instance), like
  * `FleetHealthDetector`. For the first `runnerOfflineSec` after boot nothing runs: every runner's
- * `lastSeenAt` is stale until it syncs again, so every runner would look unhealthy at once.
+ * `lastSeenAt` is stale until it syncs again, so every runner would look unhealthy at once. The same holds
+ * after the host slept: a runner syncs at once, while its healthy job still shows the heartbeat from before.
  */
 @Injectable()
 @SystemWriter('system.operator.check')
 export class OperatorTicker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(OperatorTicker.name);
   private readonly bootedAtMs = Date.now();
+  /** When the timer last ticked, also while an earlier poll still ran. */
+  private lastTickMs = this.bootedAtMs;
+  /** No check runs before this moment; moved on when the process was paused. */
+  private resumeGraceUntilMs = 0;
   private timer: NodeJS.Timeout | null = null;
   private polling = false;
 
@@ -84,6 +93,8 @@ export class OperatorTicker implements OnModuleInit, OnModuleDestroy {
    * dashboard must not have a second run stacked behind it.
    */
   async poll(): Promise<void> {
+    // Before the guard: a pause during a running poll must be seen too.
+    this.notePause(Date.now());
     if (this.polling) return;
     this.polling = true;
     try {
@@ -91,6 +102,16 @@ export class OperatorTicker implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.polling = false;
     }
+  }
+
+  /** Starts a new grace when the time since the last tick says that this process was not running. */
+  private notePause(nowMs: number): void {
+    const gapMs = nowMs - this.lastTickMs;
+    this.lastTickMs = nowMs;
+    if (gapMs <= PAUSE_GAP_MS) return;
+    const graceSec = Math.max(this.config.runnerOfflineSec, RESUME_GRACE_MIN_SEC);
+    this.resumeGraceUntilMs = nowMs + graceSec * 1000;
+    this.logger.warn(`Operator checks wait ${graceSec}s: nothing ran here for ${Math.round(gapMs / 1000)}s`);
   }
 
   /** One run of the checks as the `operator` system component (the permission key names the actor). */
@@ -101,6 +122,8 @@ export class OperatorTicker implements OnModuleInit, OnModuleDestroy {
   private async runChecks(now: Date): Promise<OperatorRunResult> {
     // Compared against the `now` the run was given, never against the clock: the tests drive this.
     if (now.getTime() < this.bootedAtMs + this.config.runnerOfflineSec * 1000) return nothing();
+
+    if (now.getTime() < this.resumeGraceUntilMs) return nothing();
 
     const on = enabledChecks(await this.repo.listChecks());
     if (on.length === 0) return nothing();

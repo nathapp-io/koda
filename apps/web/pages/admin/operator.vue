@@ -21,7 +21,7 @@ const { t } = useI18n()
 const toast = useAppToast()
 const { confirm } = useConfirm()
 const {
-  data, findings, actionLog, findingState, projectId, page, actionPage, forbidden, stale, now, hasActions,
+  data, findings, actionLog, findingState, projectId, page, actionPage, forbidden, stale, loadFailed, now, hasActions,
   start, stop, setFindingState, setProjectId, setPage, setActionPage, refresh, setCheckEnabled, setActionEnabled,
 } = useFleetOperator()
 
@@ -111,6 +111,7 @@ onBeforeUnmount(stop)
     <p v-if="forbidden" class="text-sm text-muted-foreground" data-testid="fleet-operator-forbidden">{{ t('fleet.common.adminOnly') }}</p>
     <template v-else>
       <p v-if="stale" role="status" class="text-sm text-status-review" data-testid="fleet-operator-stale">{{ t('fleet.operator.stale') }}</p>
+      <ErrorState v-if="loadFailed" data-testid="fleet-operator-load-failed" @retry="refresh()" />
 
       <section class="space-y-3" data-testid="fleet-operator-findings">
         <h2 class="text-sm font-semibold">{{ t('fleet.operator.findings.title') }}</h2>

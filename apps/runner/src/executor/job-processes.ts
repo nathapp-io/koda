@@ -61,13 +61,16 @@ async function readProcEnviron(pid: number): Promise<string | null> {
   }
 }
 
-/** The base name of `comm` as ps prints it, without control characters and cut to 60 characters. */
+/**
+ * The base name of `comm` as ps prints it, without control characters and cut to 60 characters. A character
+ * the cut would split is dropped whole: the API refuses a report that holds half of one.
+ */
 function programOf(comm: string): string {
   const printable = [...comm].filter((character) => {
     const code = character.codePointAt(0) ?? 0;
     return code >= 0x20 && (code < 0x7f || code > 0x9f);
   }).join('');
-  return basename(printable).slice(0, MAX_PROGRAM);
+  return basename(printable).slice(0, MAX_PROGRAM).replace(/[\uD800-\uDBFF]$/, '');
 }
 
 /**

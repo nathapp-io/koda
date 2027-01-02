@@ -308,6 +308,20 @@ describe('fleet config', () => {
     delete process.env.FLEET_JOB_STOP_SILENT_SEC;
   });
 
+  it.each([
+    ['FLEET_JOB_LONG_SEC', 'jobLongSec'],
+    ['FLEET_JOB_STOP_SILENT_SEC', 'jobStopSilentSec'],
+    ['FLEET_LEFTOVER_STOP_SEC', 'leftoverStopSec'],
+    ['FLEET_RUNNER_CANCEL_SEC', 'runnerCancelSec'],
+  ] as const)('reads %s=2e3 as the 2000 the validation accepted', (key, field) => {
+    process.env[key] = '2e3';
+    try {
+      expect(fleetConfig()[field]).toBe(2_000);
+    } finally {
+      delete process.env[key];
+    }
+  });
+
   it('US-004 AC-13: refuses boot on FLEET_JOB_STOP_SILENT_SEC=abc', () => {
     expect(() => validate({ ...BASE, FLEET_JOB_STOP_SILENT_SEC: 'abc' })).toThrow();
   });

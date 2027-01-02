@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { IVcsConfig, VCS_CFG } from '../../config/vcs.config';
 import { FleetHttpClient } from '../git-broker/fleet-http-client';
+import { GithubRateLimitedException, isGithubRateLimited } from '../git-broker/github-rate-limit';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import type { CiRunAssociation } from './ci-run.domain';
 
@@ -28,6 +29,17 @@ export interface CiJobFacts {
   completedAt: Date | null;
 }
 
+/**
+ * GitHub answered a read with a 200 koda cannot use: a field it does not know, or more jobs than it reads. It is a
+ * `provider_error` like any other to its callers; the class tells it from an outage, which passes and is the same
+ * for every run.
+ */
+export class UnreadableAnswerException extends RepoCheckException {
+  constructor() {
+    super('provider_error');
+  }
+}
+
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (typeof v === 'object' && v !== null ? (v as Obj) : {});
 
@@ -36,7 +48,7 @@ const PER_PAGE = 100;
 const MAX_JOB_PAGES = 10;
 
 function text(value: unknown): string {
-  if (typeof value !== 'string' || value.length === 0) throw new RepoCheckException('provider_error');
+  if (typeof value !== 'string' || value.length === 0) throw new UnreadableAnswerException();
   return value;
 }
 
@@ -47,14 +59,14 @@ function nullableText(value: unknown): string | null {
 
 function nullableDate(value: unknown): Date | null {
   if (value === null || value === undefined) return null;
-  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) throw new RepoCheckException('provider_error');
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) throw new UnreadableAnswerException();
   return new Date(value);
 }
 
 function identifier(value: unknown): string {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   if (typeof value === 'string' && value.length > 0) return value;
-  throw new RepoCheckException('provider_error');
+  throw new UnreadableAnswerException();
 }
 
 /** One path segment taken from data; a dot segment survives encoding and would rewrite the path. */
@@ -85,7 +97,8 @@ function pullRequestNumbersOf(item: Obj): number[] {
 
 function toRunFacts(raw: unknown): CiRunFacts {
   const item = obj(raw);
-  const workflow = item.name;
+  // GitHub may answer a run without a name; the path of its workflow file names it as well.
+  const workflow = item.name ?? item.path;
   const headSha = item.head_sha;
   const attempt = item.run_attempt;
   const status = item.status;
@@ -94,7 +107,7 @@ function toRunFacts(raw: unknown): CiRunFacts {
   if (typeof workflow !== 'string' || typeof headSha !== 'string' || typeof attempt !== 'number'
     || typeof status !== 'string' || typeof url !== 'string'
     || !(typeof updatedAt === 'string' && !Number.isNaN(Date.parse(updatedAt)))) {
-    throw new RepoCheckException('provider_error');
+    throw new UnreadableAnswerException();
   }
   return {
     runId: identifier(item.id),
@@ -145,8 +158,12 @@ export class GithubCiRunsClient {
     return `${this.api}/repos/${segment(owner)}/${segment(name)}`;
   }
 
-  /** A read is a 200 or a refusal: 403 means the App cannot see this, anything else is the provider's fault. */
-  private assertRead(res: { status: number }): void {
+  /**
+   * A read is a 200 or a refusal: a rate limit passes, another 403 means the App cannot see this, and
+   * anything else is the provider's fault.
+   */
+  private assertRead(res: { status: number; body: unknown }): void {
+    if (isGithubRateLimited(res)) throw new GithubRateLimitedException();
     if (res.status === 403) throw new RepoCheckException('app_permissions_insufficient');
     if (res.status !== 200) throw new RepoCheckException('provider_error');
   }
@@ -157,7 +174,7 @@ export class GithubCiRunsClient {
     const res = await this.http.request('GET', `${this.repoUrl(owner, name)}/actions/runs?${query.toString()}`, this.headers(token));
     this.assertRead(res);
     const runs = obj(res.body).workflow_runs;
-    if (!Array.isArray(runs)) throw new RepoCheckException('provider_error');
+    if (!Array.isArray(runs)) throw new UnreadableAnswerException();
     return runs.map(toRunFacts);
   }
 
@@ -178,11 +195,11 @@ export class GithubCiRunsClient {
       const res = await this.http.request('GET', `${url}?${query.toString()}`, this.headers(token));
       this.assertRead(res);
       const items = obj(res.body).jobs;
-      if (!Array.isArray(items)) throw new RepoCheckException('provider_error');
+      if (!Array.isArray(items)) throw new UnreadableAnswerException();
       jobs.push(...items.map(toJobFacts));
       if (items.length < PER_PAGE) return jobs;
     }
-    throw new RepoCheckException('provider_error');
+    throw new UnreadableAnswerException();
   }
 
   /** The messages of the first page of a job's check-run annotations, in the order GitHub gives them. */
@@ -190,10 +207,10 @@ export class GithubCiRunsClient {
     const query = new URLSearchParams({ per_page: String(PER_PAGE) });
     const res = await this.http.request('GET', `${this.repoUrl(owner, name)}/check-runs/${segment(jobId)}/annotations?${query.toString()}`, this.headers(token));
     this.assertRead(res);
-    if (!Array.isArray(res.body)) throw new RepoCheckException('provider_error');
+    if (!Array.isArray(res.body)) throw new UnreadableAnswerException();
     return res.body.map((raw) => {
       const message = obj(raw).message;
-      if (typeof message !== 'string') throw new RepoCheckException('provider_error');
+      if (typeof message !== 'string') throw new UnreadableAnswerException();
       return message;
     });
   }
@@ -201,13 +218,15 @@ export class GithubCiRunsClient {
   /**
    * Asks GitHub to rerun the failed jobs of a run. True only for a 201: any other JSON answer says GitHub did not
    * start it. A request without an answer, a redirect or an unreadable body rejects in `FleetHttpClient`, and so
-   * does a non-201 answer with no body — GitHub may have taken the request and said nothing back.
+   * does a non-201 answer with no body — GitHub may have taken the request and said nothing back. A rate limit
+   * rejects with `GithubRateLimitedException`: GitHub did not take it, and may take it later.
    */
   async rerunFailedJobs(token: string, owner: string, name: string, runId: string): Promise<boolean> {
     const res = await this.http.request(
       'POST', `${this.repoUrl(owner, name)}/actions/runs/${segment(runId)}/rerun-failed-jobs`, this.headers(token),
     );
     if (res.status === 201) return true;
+    if (isGithubRateLimited(res)) throw new GithubRateLimitedException();
     // A 201 may legitimately carry no body; any other status without one is no answer at all.
     if (res.body === undefined) throw new RepoCheckException('provider_unreachable');
     return false;

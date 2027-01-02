@@ -127,6 +127,15 @@ describe('admin operator page — Environments (US-011)', () => {
     p.app.unmount()
   })
 
+  test('a first read that fails says so and offers a retry, not the last data', async () => {
+    const p = mountOperatorPage({ environments: () => { throw new ApiError(50000, 'bad gateway') } })
+    await p.settle()
+
+    expect(p.byId('fleet-environment-load-failed')).toHaveLength(1)
+    expect(p.byId('fleet-environment-stale')).toHaveLength(0)
+    p.app.unmount()
+  })
+
   test('a failed read keeps the last rows and says they are out of date', async () => {
     let fail = false
     const p = mountOperatorPage({
