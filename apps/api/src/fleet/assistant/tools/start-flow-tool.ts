@@ -13,6 +13,7 @@ import type { FlowCreator } from '../../flows/fleet-flows.service';
 import type { ChatThreadDetail } from '../../threads/domain/chat-thread.domain';
 import type { ThreadWorktreeRecord } from '../../threads/domain/thread-worktree.domain';
 import type { ThreadsService } from '../../threads/threads.service';
+import { MAX_DISPATCH_TICKETS } from '../../tickets/ticket-refs';
 import { cardField } from './card-text';
 import { KODA_START_FLOW } from '../koda-tool-descriptors';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
@@ -111,7 +112,7 @@ export function startFlowTool(
       const roles = rolesOf(thread, input.roles);
       await assertNotBusy(bundle, thread.id, covered);
       await assertBranchesProtected(readiness, ctx.projectId, covered);
-      const ticketsOf = await resolveTickets(threads, tickets, ctx.projectId, thread, covered, input.tickets);
+      const ticketsOf = await resolveTickets(threads, bundle, tickets, ctx.projectId, thread, covered, input.tickets);
       return { text: cardText(covered, roles, ticketsOf), proposal: proposalOf(covered, roles, ticketsOf) };
     },
     /**
@@ -213,16 +214,20 @@ function parseTickets(value: unknown): string[] | undefined {
 
 /**
  * #849: the tickets of each covered worktree, in cover order. What the call names wins over the thread's own ticket;
- * one list for several repositories is refused, because nobody said which flow delivers which ticket.
+ * one list for several repositories is refused, because nobody said which flow delivers which ticket. The flow also
+ * takes the open ticket of an earlier, stopped flow of the feature, so the card names that one too.
  */
 async function resolveTickets(
   threads: Pick<ThreadsService, 'publishedSpecContent'>,
+  bundle: Pick<FleetFlowBundleService, 'openStopTicketRef'>,
   tickets: Pick<FleetTicketsService, 'resolveForDispatch' | 'openTicketsNamedIn'>,
   projectId: string, thread: ChatThreadDetail, covered: CoveredWorktree[], shared: string[] | undefined,
 ): Promise<CoveredTickets[]> {
   if (shared !== undefined && covered.length !== 1) throw new ToolInputError('tickets', 'name the tickets of each repository in repos');
   return Promise.all(covered.map(async (entry) => {
-    const linked = await openTickets(tickets, projectId, entry.tickets ?? shared ?? threadTicketRefs(thread));
+    const wanted = entry.tickets ?? shared ?? threadTicketRefs(thread);
+    const left = wanted.length < MAX_DISPATCH_TICKETS ? await bundle.openStopTicketRef(entry.worktree.repoId, entry.worktree.feature) : null;
+    const linked = await openTickets(tickets, projectId, left === null || wanted.includes(left) ? wanted : [...wanted, left]);
     const spec = await threads.publishedSpecContent(thread.id, entry.worktree.repoId);
     const named = spec === null ? [] : await tickets.openTicketsNamedIn(projectId, spec);
     return { linked, onlyNamed: named.filter((ref) => !linked.some((ticket) => ticket.ref === ref)) };

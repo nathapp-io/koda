@@ -101,6 +101,12 @@ export class VcsWebhookService implements OnModuleDestroy {
     reason: 'No TicketLink found for PR number',
   };
 
+  private static readonly OTHER_REPOSITORY: WebhookHandleResult = {
+    success: true,
+    ignored: true,
+    reason: 'Delivery is for another repository',
+  };
+
   // M12: the link was deleted between the lookup and the write. Not "already merged".
   private static readonly LINK_MISSING: WebhookHandleResult = {
     success: true,
@@ -192,6 +198,17 @@ export class VcsWebhookService implements OnModuleDestroy {
     return runAsSystemWriter(this, () => this.routeWebhook(connection, event, payload));
   }
 
+  /**
+   * An organisation webhook, or a second repository set up with the same address and secret, signs its deliveries too.
+   * Their issue and PR numbers mean nothing here. A connection without a repository takes none.
+   */
+  private isOtherRepository(connection: VcsConnectionWithProjectDomain, fullName: string | undefined): boolean {
+    if (fullName === undefined) return false;
+    const other = fullName.toLowerCase() !== `${connection.repoOwner}/${connection.repoName}`.toLowerCase();
+    if (other) this.logger.warn(`[webhook] Delivery for ${fullName} ignored: project ${connection.projectId} is connected to ${connection.repoOwner}/${connection.repoName}`);
+    return other;
+  }
+
   private async routeWebhook(
     connection: VcsConnectionWithProjectDomain,
     event: string,
@@ -229,6 +246,8 @@ export class VcsWebhookService implements OnModuleDestroy {
         reason: 'Missing issue data in payload',
       };
     }
+
+    if (this.isOtherRepository(connection, payload.repository?.full_name)) return VcsWebhookService.OTHER_REPOSITORY;
 
     // Convert GitHub payload to VcsIssue
     const issue: VcsIssue = {
@@ -290,6 +309,7 @@ export class VcsWebhookService implements OnModuleDestroy {
 
     const pr = payload.pull_request;
     const action = payload.action;
+    if (this.isOtherRepository(connection, pr.base?.repo?.full_name ?? payload.repository?.full_name)) return VcsWebhookService.OTHER_REPOSITORY;
 
     // Handle specific pull_request actions
     switch (action) {

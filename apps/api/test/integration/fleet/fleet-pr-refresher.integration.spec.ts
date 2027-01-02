@@ -72,6 +72,23 @@ describeIntegration('fleet PR-state refresher (PG)', () => {
     where: { id }, select: { prState: true, prHeadSha: true },
   });
 
+  it('a closed PR that is opened again and merged moves its ticket; one closed long ago is not read', async () => {
+    const { ticket, link } = await fleetLink(301);
+    const old = await fleetLink(302);
+    const closedAt = new Date(Date.now() - 86_400_000);
+    await prisma.ticketLink.update({ where: { id: link.id }, data: { prState: 'closed', prUpdatedAt: closedAt } });
+    await prisma.ticketLink.update({ where: { id: old.link.id }, data: { prState: 'closed', prUpdatedAt: new Date(Date.now() - 31 * 86_400_000) } });
+    getPullRequest.mockResolvedValue(status({ number: 301, state: 'closed' }));
+    await refresher.refresh();
+    expect(getPullRequest.mock.calls.map((call) => call[3])).toEqual([301]);
+    expect((await prisma.ticketLink.findUniqueOrThrow({ where: { id: link.id } })).prUpdatedAt).toEqual(closedAt);
+
+    getPullRequest.mockResolvedValue(status({ number: 301, state: 'closed', merged: true, mergedAt: new Date(), mergedBy: 'dev' }));
+    await refresher.refresh();
+    expect(await linkState(link.id)).toBe('merged');
+    expect((await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } })).status).toBe('VERIFY_FIX');
+  });
+
   beforeAll(async () => {
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false });
@@ -85,7 +102,7 @@ describeIntegration('fleet PR-state refresher (PG)', () => {
   });
   beforeEach(async () => {
     getPullRequest.mockReset();
-    await prisma.ticketLink.updateMany({ where: { source: 'fleet' }, data: { prState: 'closed' } }); // isolate each test's links
+    await prisma.ticketLink.updateMany({ where: { source: 'fleet' }, data: { prState: 'closed', prUpdatedAt: new Date(0) } }); // isolate each test's links
     await prisma.threadWorktree.updateMany({ data: { removedAt: new Date(0) } }); // isolate each test's worktrees
   });
   afterAll(async () => {

@@ -114,3 +114,34 @@ describe('a hostile value on a card', () => {
     }
   });
 });
+
+describe('a card hides nothing but the secret', () => {
+  it.each(['deploy token=[ then delete prod\nand more', 'the password="is wrong\nand more', 'config secret={ "a": "b\nand more'])('a value that never closes hides its first word only: %j', (text) => {
+    const shown = cardText(text);
+    expect(shown).toContain('[masked]');
+    expect(shown).toMatch(/\n {4}and more$/);
+  });
+
+  it('a hidden value of several words says how long it is', () => {
+    expect(cardText('token=[ delete prod ] end')).toBe('token=[masked: 15 characters] end');
+    expect(cardField('password="two words" end')).toBe('password="[masked: 11 characters]" end');
+    expect(cardField('password="hunter2" end')).toBe('password="[masked]" end');
+  });
+
+  it('a value that closes very late counts as one that never closes', () => {
+    const shown = cardText(`token=[ ${'word '.repeat(1_000)}]`);
+    expect(shown.match(/word/g)).toHaveLength(1_000);
+  });
+
+  it('stays fast on many openings', () => {
+    const started = performance.now();
+    cardText('token=['.repeat(15_000));
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it('shows blank letters and hidden selectors, and leaves an emoji alone', () => {
+    expect(cardField('a\u3164b\u{E0101}c\u2800')).toBe('a\\u{3164}b\\u{E0101}c\\u{2800}');
+    expect(cardField('a\uFE0F\uFE0F')).toBe('a\uFE0F\\u{FE0F}');
+    expect(cardField('\u2764\uFE0F done')).toBe('\u2764\uFE0F done');
+  });
+});

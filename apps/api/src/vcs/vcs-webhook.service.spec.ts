@@ -504,6 +504,26 @@ describe('VcsWebhookService — the intake runs as SYSTEM/vcs (P2 US-005)', () =
     };
   }
 
+  it.each(['opened', 'closed', 'reopened', 'synchronize'])('a PR that was %s in another repository changes no link of the same number', async (action) => {
+    const repo = createMockVcsRepository();
+    const record = vi.fn<(...args: [OutboxEventInput]) => Promise<OutboxEventDomain>>().mockResolvedValue(resolveOutboxEvent());
+    const module = await buildTestingModule(record, undefined, repo);
+    const payload = openedPayload();
+    const pr = payload.pull_request as NonNullable<GitHubWebhookPayload['pull_request']>;
+    const foreign = { ...payload, action, pull_request: { ...pr, merged: action === 'closed', base: { ref: 'main', repo: { full_name: 'owner/other' } } } };
+    try {
+      const result = await anonymousIntake(() => module.get(VcsWebhookService).handleWebhook(createMockConnection(), 'pull_request', foreign));
+      expect(result).toMatchObject({ success: true, ignored: true, reason: 'Delivery is for another repository' });
+      expect(repo.findTicketLinksForConnectionPr).not.toHaveBeenCalled();
+      const same = { ...payload, pull_request: { ...pr, base: { ref: 'main', repo: { full_name: 'Owner/Repo' } } } };
+      repo.findTicketLinksForConnectionPr.mockResolvedValue([]);
+      await anonymousIntake(() => module.get(VcsWebhookService).handleWebhook(createMockConnection(), 'pull_request', same));
+      expect(repo.findTicketLinksForConnectionPr).toHaveBeenCalledTimes(1);
+    } finally {
+      await module.close();
+    }
+  });
+
   it('AC-4: a pull_request opened that matches a link writes the PR state as SYSTEM/vcs', async () => {
     const repo = createMockVcsRepository();
     repo.findTicketLinksForConnectionPr.mockResolvedValue([{

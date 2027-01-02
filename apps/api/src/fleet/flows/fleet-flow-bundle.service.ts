@@ -54,6 +54,11 @@ export class FleetFlowBundleService {
     return this.flows.findLiveForThread(threadId, repoId);
   }
 
+  /** The open ticket an earlier, stopped flow of the feature left: a new flow takes it along (`insertFlow`). */
+  async openStopTicketRef(repoId: string, feature: string): Promise<string | null> {
+    return (await this.flows.findOpenStopTicket(repoId, feature))?.ref ?? null;
+  }
+
   async start(
     input: FlowBundleInput,
     creator: FlowCreator,

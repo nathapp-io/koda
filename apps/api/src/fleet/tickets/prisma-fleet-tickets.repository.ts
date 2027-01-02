@@ -5,6 +5,7 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { actorForeignKeys } from '../../auth/principal/actor-foreign-keys';
 import { CommentType, TicketLinkSource } from '../../common/enums';
+import { followedPr } from '../../vcs/followed-pr';
 import { linkedPrNumber } from '../common/pr-url';
 import { parseTicketRef } from '../../common/utils/ticket-ref.util';
 
@@ -252,7 +253,7 @@ export class PrismaFleetTicketsRepository {
     const repo = { select: { id: true, projectId: true, provider: true, owner: true, name: true, githubInstallationId: true, host: true } } as const;
     const rows = await this.db.ticketLink.findMany({
       where: {
-        source: TicketLinkSource.VCS, linkType: 'pr', prNumber: { not: null }, prState: { notIn: ['merged', 'closed'] },
+        source: TicketLinkSource.VCS, linkType: 'pr', prNumber: { not: null }, ...followedPr(new Date()),
         ticket: { deletedAt: null, project: { fleetRepos: { some: {} } } },
       },
       select: {
@@ -276,7 +277,7 @@ export class PrismaFleetTicketsRepository {
     const rows = await this.db.ticketLink.findMany({
       where: {
         source: TicketLinkSource.FLEET, jobId: { not: null }, prNumber: { not: null },
-        prState: { notIn: ['merged', 'closed'] }, ticket: { deletedAt: null },
+        ...followedPr(new Date()), ticket: { deletedAt: null },
       },
       select: {
         id: true, ticketId: true, url: true, prNumber: true, prState: true, externalRef: true, source: true,

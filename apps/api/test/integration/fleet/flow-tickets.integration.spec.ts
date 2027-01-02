@@ -100,6 +100,24 @@ integration('the tickets of a fleet flow (#849)', () => {
       expect((await createFlow([])).features[0].tickets).toEqual([]);
     });
 
+    it('takes the ticket an earlier flow left along, unless the list is full', async () => {
+      const left = await newTicket();
+      const first = await createFlow([]);
+      const again = async () => {
+        await db.fleetFlow.update({ where: { id: first.id }, data: { state: 'STOPPED', ticketId: left.id } });
+        await db.fleetFlow.deleteMany({ where: { id: { not: first.id } } });
+        await db.chatThread.update({ where: { id: threadId }, data: { preApproval: { userId: creatorId, at: now.toISOString(), costCapUsd: '30' } } });
+      };
+      const named: string[] = [];
+      for (let i = 0; i < 20; i += 1) named.push((await newTicket()).ref);
+      await again();
+      expect((await createFlow(named.slice(0, 1))).features[0].tickets?.map(({ ref }) => ref)).toEqual([left.ref, named[0]]);
+      await again();
+      const full = (await createFlow(named)).features[0].tickets?.map(({ ref }) => ref);
+      expect(full).toHaveLength(20);
+      expect(full).not.toContain(left.ref);
+    });
+
     it('starts without the thread ticket once that is closed', async () => {
       const own = await newTicket('CLOSED');
       await db.chatThread.update({ where: { id: threadId }, data: { ticketId: own.id } });

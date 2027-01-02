@@ -7,6 +7,9 @@
  */
 
 const MASKED = '[masked]';
+type MaskMode = 'data' | 'card';
+/** A quoted or bracketed value longer than this counts as one that never closes. It also bounds the scan of a card. */
+const CARD_VALUE_MAX_CHARS = 2_000;
 const TRUNCATED = '[truncated]';
 /** U+200B: breaks the closing marker apart without changing how the text reads. */
 const ZERO_WIDTH_SPACE = '\u200b';
@@ -136,24 +139,28 @@ function maskJwts(text: string): string {
   return out + text.slice(cursor);
 }
 
-/** The end (exclusive) of a `"`-quoted value, `\`-escaped characters included; an unterminated one runs to the end. */
-function quotedEnd(text: string, start: number): number {
+/** The end (exclusive) of a `"`-quoted value, `\`-escaped characters included, or -1 when it never closes before `limit`. */
+function quotedEnd(text: string, start: number, limit: number): number {
   let i = start + 1;
-  while (i < text.length) {
+  while (i < limit) {
     if (text[i] === '\\') { i += 2; continue; }
     if (text[i] === '"') return i + 1;
     i += 1;
   }
-  return text.length;
+  return -1;
 }
 
-/** The end (exclusive) of a `{...}` / `[...]` value, its nested strings included; an unterminated one runs to the end. */
-function bracketedEnd(text: string, start: number): number {
+/** The end (exclusive) of a `{...}` / `[...]` value, its nested strings included, or -1 when it never closes before `limit`. */
+function bracketedEnd(text: string, start: number, limit: number): number {
   let depth = 0;
   let i = start;
-  while (i < text.length) {
+  while (i < limit) {
     const char = text[i];
-    if (char === '"') { i = quotedEnd(text, i); continue; }
+    if (char === '"') {
+      i = quotedEnd(text, i, limit);
+      if (i === -1) return -1;
+      continue;
+    }
     if (char === '{' || char === '[') depth += 1;
     else if (char === '}' || char === ']') {
       depth -= 1;
@@ -161,7 +168,7 @@ function bracketedEnd(text: string, start: number): number {
     }
     i += 1;
   }
-  return text.length;
+  return -1;
 }
 
 /** The end (exclusive) of an unquoted value: it runs to the next whitespace, `,`, `;`, `&` or the end of the text. */
@@ -177,21 +184,29 @@ function bareEnd(text: string, start: number): number {
  * value. That suffix may also swallow an enclosing closer (`{"password":{"a":1}}` masks the outer `}` too): stopping
  * at a closer would leak the suffix text after it (`[abc]hun}ter2`), so the over-mask is the safe side. A `"`-quoted
  * value is followed by its unquoted suffix too (`"abc"hunter2`), unless a JSON closer comes right after the quote.
+ * A value that never closes runs to the end of the text, but on a card only to the end of its first word.
  */
-function valueEnd(text: string, start: number): number {
+function valueEnd(text: string, start: number, mode: MaskMode): number {
+  const limit = mode === 'card' ? Math.min(text.length, start + CARD_VALUE_MAX_CHARS) : text.length;
+  const unclosed = () => (mode === 'card' ? bareEnd(text, start) : text.length);
   const first = text[start];
   if (first === '"') {
-    const end = quotedEnd(text, start);
+    const end = quotedEnd(text, start, limit);
+    if (end === -1) return unclosed();
     const next = text[end];
     return next === undefined || next === '}' || next === ']' ? end : bareEnd(text, end);
   }
-  if (first === '{' || first === '[') return bareEnd(text, bracketedEnd(text, start));
+  if (first === '{' || first === '[') {
+    const end = bracketedEnd(text, start, limit);
+    return end === -1 ? unclosed() : bareEnd(text, end);
+  }
   return bareEnd(text, start);
 }
 
-/** A quoted value keeps its quotes; every other value is replaced whole. */
-function maskValue(value: string): string {
-  return value.startsWith('"') ? `"${MASKED}"` : MASKED;
+/** A quoted value keeps its quotes; every other value is replaced whole. On a card, more than one word says its size. */
+function maskValue(value: string, mode: MaskMode): string {
+  const mark = mode === 'card' && WHITESPACE.test(value) ? `[masked: ${[...value].length} characters]` : MASKED;
+  return value.startsWith('"') ? `"${mark}"` : mark;
 }
 
 /*
@@ -254,7 +269,7 @@ function nextAssignment(text: string, from: number): Assignment | null {
  * any other assignment it resumes right behind the separator, so a value that holds a nested assignment is still
  * scanned.
  */
-function maskKeyValues(text: string): string {
+function maskKeyValues(text: string, mode: MaskMode): string {
   let out = '';
   let cursor = 0;
   let search = 0;
@@ -265,10 +280,10 @@ function maskKeyValues(text: string): string {
     cursor = end;
     search = end;
     if (SECRET_KEY.test(unquote(text.slice(keyStart, keyEnd)))) {
-      const valueStop = valueEnd(text, cursor);
+      const valueStop = valueEnd(text, cursor, mode);
       // A key with no value at all (`password: ` at the end of a line) keeps its text: there is nothing to mask.
       if (valueStop > cursor) {
-        out += maskValue(text.slice(cursor, valueStop));
+        out += maskValue(text.slice(cursor, valueStop), mode);
         cursor = valueStop;
         search = valueStop;
       }
@@ -332,11 +347,23 @@ function userinfoEnd(text: string, start: number): number {
  * returned character for character.
  */
 export function maskSecrets(text: string): string {
+  return mask(text, 'data');
+}
+
+/**
+ * The same for the text a person approves. The approved action writes all of it, so nothing but a secret may be hidden:
+ * a quote or bracket that never closes hides its first word only, and a longer hidden value says how long it is.
+ */
+export function maskForCard(text: string): string {
+  return mask(text, 'card');
+}
+
+function mask(text: string, mode: MaskMode): string {
   let out = maskPemBlocks(text);
   for (const shape of TOKEN_SHAPES) out = out.replace(shape, MASKED);
   out = maskJwts(out);
   out = out.replace(BEARER, `Bearer ${MASKED}`);
-  out = maskKeyValues(out);
+  out = maskKeyValues(out, mode);
   return maskUrlUserinfo(out);
 }
 

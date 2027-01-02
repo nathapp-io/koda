@@ -202,7 +202,7 @@ describe('PrismaVcsRepository', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it('findActiveTicketLinksWithPrs filters merged/closed and null deleted tickets', async () => {
+  it('findActiveTicketLinksWithPrs leaves out merged links, links closed long ago and deleted tickets', async () => {
     mockFindMany.mockResolvedValue([]);
     await repo.findActiveTicketLinksWithPrs('p1', { repoOwner: 'acme', repoName: 'app' });
 
@@ -220,7 +220,7 @@ describe('PrismaVcsRepository', () => {
       },
       where: {
         prNumber: { not: null },
-        prState: { notIn: ['merged', 'closed'] },
+        OR: [{ prState: { notIn: ['merged', 'closed'] } }, { prState: 'closed', prUpdatedAt: { gt: expect.any(Date) } }],
         ticket: {
           projectId: 'p1',
           deletedAt: null,

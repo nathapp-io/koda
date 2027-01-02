@@ -125,12 +125,14 @@ export class VcsPrSyncService {
       try {
         if (item.kind === 'error') throw item.error;
         if (item.kind === 'missing') {
+          // A second write would move the time it was closed at, and the link would be read for ever.
+          if (link.prState === 'closed') continue;
           if (await this.writePrState(link.id, 'closed', project.id, auditKey, link.prState) === 'updated') updated++;
           continue;
         }
         const prStatus = item.status;
         const next = mapPrState(prStatus);
-        if (next === link.prState || link.prState === 'merged' || link.prState === 'closed') continue;
+        if (next === link.prState || link.prState === 'merged') continue;
         const outcome = next === 'merged'
           ? await this.applyMergedPr(link, prStatus, { rethrow: !options.isolate, expectedState: link.prState })
           : await this.writePrState(link.id, next, project.id, auditKey, link.prState);

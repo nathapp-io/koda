@@ -126,6 +126,12 @@ describe('koda_add_comment preview (US-003)', () => {
     expect(preview).not.toContain(token);
   });
 
+  it('shows every line after an open bracket, and the characters that cannot be seen', async () => {
+    const { tool } = commentDeps();
+    expect(await tool.preview?.(ctx, { ref: 'KODA-1', body: 'secret=[ one\ntwo' })).toBe('Add a comment to KODA-1 "Fix login page":\n\nsecret=[masked] one\n    two');
+    expect(await tool.preview?.(ctx, { ref: 'KODA-1', body: 'a\u200Bb' })).toContain('a\\u{200B}b');
+  });
+
   it('answers the not-found ref of the read service unchanged, for the executor to map', async () => {
     const tickets = { findByRef: vi.fn(async () => { throw new NotFoundAppException({}, 'tickets'); }) };
     const tool = addCommentTool({ tickets: tickets as unknown as TicketsService, comments: {} as CommentsService });
