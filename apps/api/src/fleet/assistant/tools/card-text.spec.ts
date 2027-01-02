@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cardField, cardText } from './card-text';
+import { cardField, cardPair, cardText } from './card-text';
 import { ToolInputError } from '../assistant-tool.types';
 import { createTicketsTool } from './create-tickets-tool';
 import { dispatchJobTool } from './dispatch-job-tool';
@@ -16,8 +16,16 @@ describe('cardField', () => {
     expect(cardField(`a${lineBreak}total $0`)).toBe('a total $0');
   });
 
-  it('drops characters that cannot be seen', () => {
-    expect(cardField('a\u202Eb\u200Bc\u0007')).toBe('abc');
+  it('shows characters that cannot be seen, because the action writes them', () => {
+    expect(cardField('a\u202Eb\u200Bc\u0007')).toBe('a\\u{202E}b\\u{200B}c\\u{7}');
+  });
+
+  const SECRET = `sk-${'a1B2c3D4'.repeat(5)}`;
+  it.each([`Bearer\t${SECRET}`, `x\t${SECRET}`, `x\u200B${SECRET}`, `x\u0007${SECRET}`, `${SECRET.slice(0, 20)}\u200B${SECRET.slice(20)}`])('masks a secret next to or around such a character: %j', (text) => {
+    for (const shown of [cardField(text), cardText(text)]) {
+      expect(shown).toContain('[masked]');
+      expect(shown).not.toContain(SECRET.slice(-15));
+    }
   });
 
   it('masks a secret', () => {
@@ -33,6 +41,17 @@ describe('cardText', () => {
   it('masks a secret that spans lines', () => {
     const pem = ['-----BEGIN PRIVATE KEY-----', 'c2VjcmV0', '-----END PRIVATE KEY-----'].join('\n');
     expect(cardText(`key:\n${pem}`)).not.toContain('c2VjcmV0');
+  });
+});
+
+describe('cardPair', () => {
+  it.each(['api_key', 'password', 'DB password'])('masks the value under the name %s', (name) => {
+    expect(cardPair(name, 'hunter2')).toBe(`"${name}": [masked]`);
+  });
+
+  it('shows the value under any other name, also one that tries to mask it away', () => {
+    expect(cardPair('database', 'Use PostgreSQL 16')).toBe('"database": Use PostgreSQL 16');
+    for (const name of ['token=[', 'Fix token=', 'password={']) expect(cardPair(name, 'Use PostgreSQL 16')).toMatch(/: Use PostgreSQL 16$/);
   });
 });
 

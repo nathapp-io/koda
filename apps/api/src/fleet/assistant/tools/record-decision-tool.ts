@@ -8,7 +8,7 @@ import {
   ownerTypeFor,
   type MemoryWriteGuard,
 } from '../../../memory/memory-write.guard';
-import { cardField, cardText } from './card-text';
+import { cardPair, cardText } from './card-text';
 import { KODA_RECORD_DECISION } from '../koda-tool-descriptors';
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { asRecord } from './tool-input';
@@ -92,7 +92,7 @@ export function recordDecisionTool(deps: {
         if (error instanceof MemoryReplaceRefusedError) throw new ToolForbiddenError('memory.update');
         throw error;
       }
-      const lines = [`Record a decision in ${ctx.projectSlug} on "${cardField(input.topic)}": ${cardText(input.decision)}`];
+      const lines = [`Record a decision in ${ctx.projectSlug} on ${cardPair(input.topic, input.decision)}`];
       if (input.rationale !== undefined) lines.push(`Rationale: ${cardText(input.rationale)}`);
       const active = await deps.memory.findActive(
         ctx.projectId,
