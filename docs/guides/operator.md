@@ -156,11 +156,12 @@ also belongs to a job that still runs.
 or a virtual machine that was not running before. Start what should outlive a job yourself, outside koda, or switch the
 action off.
 
-**Two runners on one host need a `workspaceRoot` each.** With a shared one, each runner takes the jobs of the other for
-ended and stops their processes while they work.
+**Two runners on one host need a `workspaceRoot` each.** With a shared one, a runner cannot tell whether a job of the
+other still runs. koda asks only for jobs that have ended, but in rare cases, such as a job that is started again at that
+moment, the wrong runner can stop processes that still work.
 
-The global admins are told when processes still run 5 minutes after the request. koda does not try again for the same
-job: end them by hand on the runner's machine. A stop that worked sends no message.
+The global admins are told when the runner has not confirmed within 5 minutes that the processes ended. koda does not try
+again for the same attempt of the job: end them by hand on the runner's machine. A stop that worked sends no message.
 
 It needs a runner of this version that is enabled and online. A `capabilities` block in `runner.json` must have
 `"leftovers": true`, because such a block replaces what the runner would report.

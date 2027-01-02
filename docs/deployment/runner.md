@@ -268,8 +268,8 @@ refused.
 ### Two runners on one host
 
 A host may run more than one runner, for example one enrolled with a test server and one with production, each
-with its own `--home` and its own `workspaceRoot` in `runner.json`. Never share a `workspaceRoot`: each runner would
-[stop the processes](../guides/operator.md#stop-leftover-processes) of the other's jobs. Give every runner after the first
+with its own `--home` and its own `workspaceRoot` in `runner.json`. Never share a `workspaceRoot`: a runner could
+then [stop processes](../guides/operator.md#stop-leftover-processes) of the other's jobs. Give every runner after the first
 its own service with `--name`:
 
 ```bash
