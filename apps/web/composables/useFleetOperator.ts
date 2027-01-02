@@ -70,9 +70,15 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
   let findingsSeq = 0
   let actionsSeq = 0
 
+  /** A part of the page could not be read yet, so it has no last data to show. */
+  const loadFailed = computed(() => !forbidden.value
+    && ((overviewFailed.value && data.value === null)
+      || (findingsFailed.value && findings.value === null)
+      || (actionsFailed.value && actionLog.value === null)))
+
   /** A failed read keeps the last data and says so; a forbidden one replaces the page with the note. */
-  const stale = computed(() =>
-    !forbidden.value && (overviewFailed.value || findingsFailed.value || actionsFailed.value))
+  const stale = computed(() => !forbidden.value && !loadFailed.value
+    && (overviewFailed.value || findingsFailed.value || actionsFailed.value))
 
   /** US-013: the overview carries the action switches, and only an overview that has them is read further. */
   const hasActions = computed(() => data.value?.actions !== undefined)
@@ -238,7 +244,7 @@ export function useFleetOperator(deps: { polling?: PollingDeps; clock?: () => nu
   }
 
   return {
-    data, findings, actionLog, findingState, projectId, page, actionPage, forbidden, stale, now, hasActions,
+    data, findings, actionLog, findingState, projectId, page, actionPage, forbidden, stale, loadFailed, now, hasActions,
     refresh, start, stop, setFindingState, setProjectId, setPage, setActionPage, setCheckEnabled, setActionEnabled,
   }
 }

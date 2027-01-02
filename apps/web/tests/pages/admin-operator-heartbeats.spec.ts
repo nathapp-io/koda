@@ -675,6 +675,67 @@ describe('admin operator page — Heartbeats (US-010)', () => {
     p.app.unmount()
   })
 
+  test('two rotations that answer before the first dialog is closed show both tokens, one after the other', async () => {
+    const held = new Map<string, (value: unknown) => void>()
+    const p = mountPage({
+      heartbeats: () => listing([heartbeatRow(), heartbeatRow({ id: 'h2', name: 'Mail relay' })]),
+      post: (path) => new Promise<unknown>((resolve) => { held.set(path, resolve) }),
+    })
+    await p.settle()
+    p.clickRow('fleet-heartbeat-token', 'h1')
+    p.clickRow('fleet-heartbeat-token', 'h2')
+    await p.settle()
+    held.get('/fleet/heartbeats/h1/token')?.({ heartbeat: heartbeatRow(), token: 'kh_one' })
+    await p.settle()
+    held.get('/fleet/heartbeats/h2/token')?.({ heartbeat: heartbeatRow({ id: 'h2', name: 'Mail relay' }), token: 'kh_two' })
+    await p.settle()
+
+    expect(p.app.textOf(p.byId('fleet-heartbeat-token-line')[0])).toBe(heartbeatLine(ORIGIN, 'kh_one'))
+    expect(p.app.textOf(p.byId('fleet-heartbeat-token-name')[0])).toBe('Database backup')
+
+    p.click('fleet-heartbeat-token-close')
+    await p.settle()
+    expect(p.app.textOf(p.byId('fleet-heartbeat-token-line')[0])).toBe(heartbeatLine(ORIGIN, 'kh_two'))
+    expect(p.app.textOf(p.byId('fleet-heartbeat-token-name')[0])).toBe('Mail relay')
+
+    p.click('fleet-heartbeat-token-close')
+    await p.settle()
+    expect(p.byId('fleet-heartbeat-token-line')).toHaveLength(0)
+    p.app.unmount()
+  })
+
+  test('a save that answers after another form was opened leaves that form and its input alone', async () => {
+    const held: Array<(value: unknown) => void> = []
+    const p = mountPage({
+      heartbeats: () => listing([heartbeatRow(), heartbeatRow({ id: 'h2', name: 'Mail relay' })]),
+    })
+    p.api.patch.mockImplementation(() => new Promise<unknown>((resolve) => { held.push(resolve) }))
+    await p.settle()
+    p.clickRow('fleet-heartbeat-edit', 'h1')
+    await p.settle()
+    await p.submit()
+    await p.settle()
+    p.clickRow('fleet-heartbeat-edit', 'h2')
+    await p.settle()
+    p.set('fleet-heartbeat-form-name', 'Typed meanwhile')
+
+    held[0](heartbeatRow())
+    await p.settle()
+
+    expect(p.byId('fleet-heartbeat-form')).toHaveLength(1)
+    expect(p.fieldValue('fleet-heartbeat-form-name')).toBe('Typed meanwhile')
+    p.app.unmount()
+  })
+
+  test('a first read that fails says so and offers a retry, not the last data', async () => {
+    const p = mountPage({ heartbeats: () => { throw new ApiError(50000, 'bad gateway') } })
+    await p.settle()
+
+    expect(p.byId('fleet-heartbeat-load-failed')).toHaveLength(1)
+    expect(p.byId('fleet-heartbeat-stale')).toHaveLength(0)
+    p.app.unmount()
+  })
+
   test('F1: a second Delete click while the delete is in flight sends one DELETE', async () => {
     const held: Array<(value: unknown) => void> = []
     const p = mountPage({

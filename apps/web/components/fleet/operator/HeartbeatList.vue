@@ -10,6 +10,7 @@
     <p v-if="forbidden" class="text-sm text-muted-foreground" data-testid="fleet-heartbeat-forbidden">{{ t('fleet.common.adminOnly') }}</p>
     <template v-else>
       <p v-if="stale" role="status" class="text-sm text-status-review" data-testid="fleet-heartbeat-stale">{{ t('fleet.common.stale') }}</p>
+      <ErrorState v-if="loadFailed" data-testid="fleet-heartbeat-load-failed" @retry="read()" />
       <p v-if="empty" class="text-sm text-muted-foreground" data-testid="fleet-heartbeat-empty">{{ t('fleet.operator.heartbeats.empty') }}</p>
 
       <ul
@@ -65,16 +66,23 @@
       </ul>
     </template>
 
-    <!-- The key remounts the form for another heartbeat, so its fields always open on that one's values. -->
+    <!-- The key remounts the form at every open, so its fields always start on that heartbeat's values. -->
     <HeartbeatForm
       v-if="formOpen"
-      :key="editing?.id ?? 'new'"
+      :key="formInstance"
       :heartbeat="editing"
       :busy="isBusy(FORM_WRITE)"
       @submit="onFormSubmit"
-      @close="closeForm"
+      @close="closeForm()"
     />
-    <HeartbeatTokenDialog v-if="token !== null" :line="tokenLine" @close="token = null" />
+    <!-- One token at a time, the oldest first: a second one waits until the first was copied and closed. -->
+    <HeartbeatTokenDialog
+      v-if="shownToken !== null"
+      :key="shownToken.token"
+      :name="shownToken.name"
+      :line="tokenLine"
+      @close="tokens = tokens.slice(1)"
+    />
   </section>
 </template>
 
@@ -86,7 +94,7 @@ import { ageParts } from '~/lib/fleet-age'
 import type { AgeParts } from '~/lib/fleet-age'
 import { secParts } from '~/lib/fleet-dashboard'
 import { HEARTBEAT_STATES, heartbeatLine } from '~/lib/heartbeat-types'
-import type { HeartbeatDto, HeartbeatFormValues } from '~/lib/heartbeat-types'
+import type { HeartbeatCreated, HeartbeatDto, HeartbeatFormValues } from '~/lib/heartbeat-types'
 import HeartbeatForm from '~/components/fleet/operator/HeartbeatForm.vue'
 import HeartbeatTokenDialog from '~/components/fleet/operator/HeartbeatTokenDialog.vue'
 
@@ -110,12 +118,19 @@ const canUpdate = computed(() => permissions.value.has('fleet.heartbeat.update')
 const canRotate = computed(() => permissions.value.has('fleet.heartbeat.token.rotate'))
 const canDelete = computed(() => permissions.value.has('fleet.heartbeat.delete'))
 
-const { data, now, stale, forbidden, read, start, stop, create, update, rotateToken, remove } = useHeartbeats()
+const { data, now, stale, loadFailed, forbidden, read, start, stop, create, update, rotateToken, remove } = useHeartbeats()
 
 const formOpen = ref(false)
 const editing = ref<HeartbeatDto | null>(null)
-/** The one token of the last create or rotation, until its dialog is closed. */
-const token = ref<string | null>(null)
+/** Which open of the form is showing; a write's answer closes only the open that sent it. */
+const formInstance = ref(0)
+/**
+ * The tokens of the creates and rotations that answered, each until its dialog is closed. A queue,
+ * because two rotations can answer before the first dialog is closed, and a token shown never again
+ * must not be replaced by the next one.
+ */
+const tokens = ref<{ name: string; token: string }[]>([])
+const shownToken = computed(() => tokens.value[0] ?? null)
 
 /**
  * Review F1: the writes that are out right now, by key (`form`, `rotate:<id>`, `delete:<id>`).
@@ -150,7 +165,7 @@ const deleteKey = (id: string): string => `delete:${id}`
 
 /** The address of the page: the line an operator adds is only ever pinged from inside koda's reach. */
 const origin = computed(() => (typeof window === 'undefined' ? '' : window.location.origin))
-const tokenLine = computed(() => (token.value === null ? '' : heartbeatLine(origin.value, token.value)))
+const tokenLine = computed(() => (shownToken.value === null ? '' : heartbeatLine(origin.value, shownToken.value.token)))
 
 function stateText(state: string): string {
   return (HEARTBEAT_STATES as readonly string[]).includes(state)
@@ -194,14 +209,22 @@ const empty = computed(() => data.value !== null && now.value !== null && rows.v
 function openCreate(): void {
   editing.value = null
   formOpen.value = true
+  formInstance.value += 1
 }
 
 function openEdit(heartbeat: HeartbeatDto): void {
   editing.value = heartbeat
   formOpen.value = true
+  formInstance.value += 1
 }
 
-function closeForm(): void {
+/**
+ * Close the form. Without an instance this is the form's own dismissal; with one, only that open is
+ * closed, so a write that answers after the dialog was dismissed and another one opened leaves the
+ * open form and its input alone (as in `EnvironmentList`).
+ */
+function closeForm(instance?: number): void {
+  if (instance !== undefined && instance !== formInstance.value) return
   formOpen.value = false
   editing.value = null
 }
@@ -213,23 +236,28 @@ function closeForm(): void {
  */
 async function onFormSubmit(payload: { id: string | null; values: HeartbeatFormValues }): Promise<void> {
   if (!beginWrite(FORM_WRITE)) return
+  const instance = formInstance.value
   try {
     const answer = payload.id === null
       ? await create(payload.values)
       : await update(payload.id, payload.values)
     if (answer.kind === 'pending') {
       toast.success(t('fleet.operator.checks.pending'))
-      closeForm()
+      closeForm(instance)
       return
     }
-    if ('token' in answer.value) token.value = answer.value.token
-    closeForm()
+    if ('token' in answer.value) showToken(answer.value)
+    closeForm(instance)
     await read()
   } catch (err: unknown) {
     toast.error(extractApiError(err))
   } finally {
     endWrite(FORM_WRITE)
   }
+}
+
+function showToken(created: HeartbeatCreated): void {
+  tokens.value = [...tokens.value, { name: created.heartbeat.name, token: created.token }]
 }
 
 /** A new token replaces the old one at once, so it asks first, and only one is ever asked for. */
@@ -251,7 +279,7 @@ async function askRotate(heartbeat: HeartbeatDto): Promise<void> {
       toast.success(t('fleet.operator.checks.pending'))
       return
     }
-    token.value = answer.value.token
+    showToken(answer.value)
     await read()
   } catch (err: unknown) {
     toast.error(extractApiError(err))

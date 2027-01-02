@@ -30,6 +30,9 @@ const CLAIM_KINDS: ReadonlyArray<TelegramDeliveryKind> = ['NOTIFICATION', 'DIGES
 /** A row that fails on this attempt or later is FAILED, whatever the failure (spec §Sending). */
 const MAX_ATTEMPTS = 5;
 
+/** How long nothing is sent after Telegram refused the bot token itself. */
+const BOT_REFUSED_PAUSE_MS = 60_000;
+
 /** How many refused chats whose link could not be blocked yet the dispatcher keeps in memory. */
 export const OWED_BLOCK_MAX = 500;
 
@@ -80,6 +83,13 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
   private readonly owedBlocks = new Map<string, TelegramOwedBlock>();
   /** Keyset position advances even on failed blocks, so a failing page cannot starve later users. */
   private owedBlockCursor: string | undefined;
+  /**
+   * Nothing is claimed before this moment: set when Telegram asked koda to slow down or refused the bot
+   * token, so the next ticks neither send into the pause nor use up the attempts of the rows they claim.
+   */
+  private pausedUntilMs = 0;
+  /** The clock when the running tick began: a pause is measured from the failure, not from `now`. */
+  private tickStartedMs = 0;
 
   constructor(
     private readonly deliveries: TelegramDeliveryService,
@@ -134,9 +144,11 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
    * durable reads fail closed. A full memory-only queue pauses dispatch rather than losing a refusal.
    */
   async tick(now: Date): Promise<void> {
+    this.tickStartedMs = Date.now();
     if (!(await this.retryOwedBlocks(now))) return;
     if (this.owedBlocks.size >= OWED_BLOCK_MAX) return;
     await this.scheduleDigests(now);
+    if (now.getTime() < this.pausedUntilMs) return;
     const rows = await this.deliveries.claimDue(now, CLAIM_LIMIT, CLAIM_KINDS);
     for (let index = 0; index < rows.length; index += 1) {
       if (this.owedBlocks.size >= OWED_BLOCK_MAX) {
@@ -162,7 +174,7 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** One claimed row; answers true when the tick must end here (Telegram said `rate_limited`). */
+  /** One claimed row; answers true when the tick must end here (`rate_limited` or `bot_refused`). */
   private async handleRow(
     row: TelegramDeliveryRow,
     now: Date,
@@ -269,8 +281,9 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
    * be written is remembered as owed rather than retried through the message, so the chat is refused
    * no further send and the block is tried again on its own (`retryOwedBlocks`). `rate_limited` puts
    * this row and the rows claimed behind it back for `retryAfterSec` and ends the tick — each of those
-   * rows was claimed, so a row that is now out of attempts is failed instead; anything else is retried
-   * with backoff, unless the row is out of attempts.
+   * rows was claimed, so a row that is now out of attempts is failed instead. `bot_refused` says nothing
+   * about the message: this row and the rest go back without using an attempt, until the token is corrected.
+   * Anything else is retried with backoff, unless the row is out of attempts.
    */
   private async handleSendFailure(
     row: TelegramDeliveryRow,
@@ -295,8 +308,19 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
       return false;
     }
 
+    if (failure.kind === 'bot_refused') {
+      const dueAt = new Date(now.getTime() + BOT_REFUSED_PAUSE_MS);
+      this.pausedUntilMs = dueAt.getTime();
+      this.logger.error(
+        'Telegram refused the bot token: no message is sent until TELEGRAM_BOT_TOKEN is corrected and the API restarted',
+      );
+      for (const held of [row, ...rest]) await this.releaseQuietly(held.id, dueAt, reason);
+      return true;
+    }
+
     if (failure.kind === 'rate_limited') {
-      const dueAt = new Date(now.getTime() + failure.retryAfterSec * 1000);
+      const dueAt = new Date(now.getTime() + this.tickElapsedMs() + failure.retryAfterSec * 1000);
+      this.pausedUntilMs = dueAt.getTime();
       if (row.attempts >= MAX_ATTEMPTS) {
         await this.settleQuietly(row, { status: 'FAILED', reason }, now);
       } else {
@@ -315,12 +339,18 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
     }
 
     if (failure.kind === 'rejected' || row.attempts >= MAX_ATTEMPTS) {
+      this.logger.warn(`telegram ${row.id} was given up after ${row.attempts} attempt(s): ${reason}`);
       await this.settleQuietly(row, { status: 'FAILED', reason }, now);
       return false;
     }
 
     await this.retryQuietly(row.id, this.backoffDue(row.attempts, now), reason);
     return false;
+  }
+
+  /** How long the running tick has taken, in whole seconds: a slow batch can use up most of a pause. */
+  private tickElapsedMs(): number {
+    return Math.max(0, Math.floor((Date.now() - this.tickStartedMs) / 1000)) * 1000;
   }
 
   /** Puts the row back for a later tick like `unavailable`, or fails it once it is out of attempts. */
@@ -452,6 +482,14 @@ export class TelegramDispatcher implements OnModuleInit, OnModuleDestroy {
       await this.deliveries.settle(row.id, { status: 'FAILED', reason }, now);
     } catch (error) {
       this.logger.error(`telegram ${row.id} could not be settled as FAILED: ${messageOf(error)}`);
+    }
+  }
+
+  private async releaseQuietly(id: string, dueAt: Date, reason: string): Promise<void> {
+    try {
+      await this.deliveries.release(id, dueAt, reason);
+    } catch (error) {
+      this.logger.error(`telegram ${id} could not be released for a later tick: ${messageOf(error)}`);
     }
   }
 

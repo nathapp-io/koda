@@ -421,6 +421,12 @@ export class PrismaCiRunRepository implements ICiRunRepository {
     await this.db.fleetCiRun.updateMany({ where: { id }, data: { rerunRequestedAt: now } });
   }
 
+  async releaseRerunRequest(id: string, requestedAt: Date): Promise<void> {
+    await this.db.fleetCiRun.updateMany({
+      where: { id, rerunRequestedAt: requestedAt }, data: { rerunRequestedAt: null },
+    });
+  }
+
   async findOutcomeRow(id: string): Promise<CiRerunOutcomeRow | null> {
     const row = await this.db.fleetCiRun.findUnique({
       where: { id },

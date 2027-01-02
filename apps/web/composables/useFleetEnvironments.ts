@@ -48,7 +48,10 @@ export function useFleetEnvironments(deps: { polling?: PollingDeps; clock?: () =
   /** The instant the rows' ages are measured against; the tick moves it on between reads. */
   const now = computed<Date>(() => new Date(clientNow.value))
 
-  const stale = computed(() => !forbidden.value && failed.value)
+  /** A read failed while rows are shown; without any rows it is `loadFailed` instead. */
+  const stale = computed(() => !forbidden.value && failed.value && data.value !== null)
+  /** Nothing could be read yet, so there is no last data to show. */
+  const loadFailed = computed(() => !forbidden.value && failed.value && data.value === null)
 
   async function read(): Promise<void> {
     const started = ++seq
@@ -106,7 +109,7 @@ export function useFleetEnvironments(deps: { polling?: PollingDeps; clock?: () =
   }
 
   return {
-    data, now, stale, forbidden,
+    data, now, stale, loadFailed, forbidden,
     read, start, stop, create, update, remove,
   }
 }

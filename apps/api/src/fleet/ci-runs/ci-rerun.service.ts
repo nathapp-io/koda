@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { GitHubAppClient } from '../git-broker/github-app-client';
+import { GithubRateLimitedException } from '../git-broker/github-rate-limit';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import {
   CI_RUN_REPOSITORY,
@@ -32,6 +33,9 @@ export interface PreparedCiRerun {
   /** The rerun token, or null when the GitHub App may not rerun a run of this repository. */
   token: string | null;
 }
+
+/** What became of a request to rerun: taken, refused for good, or put off by GitHub's rate limit. */
+export type CiRerunSendResult = 'sent' | 'refused' | 'rate_limited';
 
 /**
  * operator-ci-rerun US-007: the rerun of a timed-out CI run, in three steps its caller takes in order.
@@ -84,7 +88,7 @@ export class CiRerunService {
    * claim rather than landing under it. The claim decides on the rows the lock returns: a row that cannot be
    * claimed any more (the switch was turned off, or turned on again after the run ended) is left as it is.
    * The stamp stays for as long as the row does, so a run is never rerun twice, also after the action log
-   * was purged.
+   * was purged. Only `release` takes it back, for a request GitHub certainly did not take.
    */
   async claim(id: string, now: Date): Promise<boolean> {
     const row = await this.repo.lockRerunRow(id);
@@ -94,14 +98,28 @@ export class CiRerunService {
   }
 
   /**
+   * Gives the claim of `claimedAt` back, for a caller that holds the transaction: GitHub answered the request
+   * with a rate limit, so nothing was rerun and a later run may ask again.
+   */
+  release(id: string, claimedAt: Date): Promise<void> {
+    return this.repo.releaseRerunRequest(id, claimedAt);
+  }
+
+  /**
    * US-007: asks GitHub to rerun the run's failed jobs, once, and nothing else. A prepared value without a
    * token is refused without a call. A push between `prepare` and `send` is accepted: the caller claimed the
-   * row, and GitHub itself refuses a rerun of a run that has moved on.
+   * row, and GitHub itself refuses a rerun of a run that has moved on. `rate_limited` is a request GitHub did
+   * not take and may take later.
    */
-  async send(prepared: PreparedCiRerun): Promise<'sent' | 'refused'> {
+  async send(prepared: PreparedCiRerun): Promise<CiRerunSendResult> {
     if (prepared.token === null) return 'refused';
-    const asked = await this.ciRuns.rerunFailedJobs(prepared.token, prepared.owner, prepared.name, prepared.runId);
-    return asked ? 'sent' : 'refused';
+    try {
+      const asked = await this.ciRuns.rerunFailedJobs(prepared.token, prepared.owner, prepared.name, prepared.runId);
+      return asked ? 'sent' : 'refused';
+    } catch (error) {
+      if (error instanceof GithubRateLimitedException) return 'rate_limited';
+      throw error;
+    }
   }
 
   /**

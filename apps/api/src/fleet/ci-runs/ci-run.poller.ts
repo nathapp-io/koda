@@ -5,6 +5,7 @@ import { bookkeeping } from '../../action-context/audit-coverage';
 import { FLEET_CFG, type IFleetConfig } from '../../config/fleet.config';
 import { SystemWriter } from '../../permissions/system-writer.decorator';
 import { GitHubAppClient, type OpenPullRequest } from '../git-broker/github-app-client';
+import { GithubRateLimitedException } from '../git-broker/github-rate-limit';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import {
   CI_RUN_REPOSITORY,
@@ -16,7 +17,7 @@ import {
   type NewCiRun,
   type WatchedCiRepo,
 } from './ci-run.domain';
-import { GithubCiRunsClient, type CiRunFacts } from './github-ci-runs.client';
+import { GithubCiRunsClient, UnreadableAnswerException, type CiRunFacts } from './github-ci-runs.client';
 
 /** Every write of a pass is bookkeeping: the pass only records what koda saw, nobody acted. */
 const BOOKKEEPING_REASON = 'fleet.ci-watch';
@@ -43,6 +44,8 @@ export const OPEN_ROWS_MAX_PAGES = 25;
 /** A cleared row is kept this long before a pass deletes it. */
 const CLEARED_RETENTION_DAYS = 30;
 const DAY_MS = 86_400_000;
+/** Jobs whose notes are read at the same time: a cancelled matrix can hold hundreds of them. */
+const JOB_NOTES_AT_ONCE = 5;
 
 type PollerConfig = Pick<IFleetConfig, 'sweepEnabled' | 'ciPollSec'>;
 
@@ -67,7 +70,7 @@ interface RowFollow {
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 /** A forge refusal names itself by its fixed reason, which is what a log line can carry safely. */
 const reasonOf = (error: unknown): string =>
-  (error instanceof RepoCheckException ? error.reason : error instanceof Error ? error.name : 'unknown');
+  (error instanceof GithubRateLimitedException ? 'rate_limited' : error instanceof RepoCheckException ? error.reason : error instanceof Error ? error.name : 'unknown');
 
 /**
  * operator-ci-rerun US-004/US-005: watches the CI of the pull requests of the repositories whose switch is
@@ -202,7 +205,8 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
   /**
    * Steps 1, 2 and 3 of one repository as reads only: every run of an open pull request's head commit, and
    * the rows of the runs that ended badly at their first attempt and have none yet. Nothing is stored until
-   * every read of the repository has answered.
+   * every read of the repository has answered; a run whose jobs cannot be read is left out and read again by
+   * the next pass.
    */
   private async readRepo(repo: WatchedCiRepo): Promise<RepoRead> {
     const { token } = await this.github.mintCiReadToken(repo.githubInstallationId, repo.name);
@@ -232,7 +236,8 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
       if (known.has(run.runId)) continue;
       // Two pull requests can name the same head commit: its run is read and staged once.
       known.add(run.runId);
-      const jobs = await this.readJobs(repo, run, token);
+      const jobs = await this.readJobsOrSkip(repo, run, token);
+      if (jobs === null) continue;
       const { timedOutJobs, blockedBy } = classifyCiRun(jobs);
       newRows.push({
         repoId: repo.id,
@@ -322,17 +327,35 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
     return repo.enabledAt === null || run.updatedAt.getTime() > repo.enabledAt.getTime();
   }
 
+  /**
+   * `readJobs`, or null when GitHub's answer about this one run cannot be used, so the other runs of the
+   * repository are still stored. An outage, a rate limit or a missing permission still ends the read.
+   */
+  private async readJobsOrSkip(repo: WatchedCiRepo, run: CiRunFacts, token: string): Promise<CiRunJob[] | null> {
+    try {
+      return await this.readJobs(repo, run, token);
+    } catch (error) {
+      if (!(error instanceof UnreadableAnswerException)) throw error;
+      this.logger.warn(`CI watch could not read run ${run.runId} of ${repo.owner}/${repo.name}; it is left out of this pass`);
+      return null;
+    }
+  }
+
   /** The run's jobs, each with the notes of its check run when GitHub cancelled it. */
   private async readJobs(repo: WatchedCiRepo, run: CiRunFacts, token: string): Promise<CiRunJob[]> {
     const jobs = await this.ciRuns.listJobs(token, repo.owner, repo.name, run.runId);
-    return Promise.all(jobs.map(async (job): Promise<CiRunJob> => ({
-      name: job.name,
-      conclusion: job.conclusion,
-      startedAt: job.startedAt,
-      completedAt: job.completedAt,
-      notes: job.conclusion === 'cancelled'
-        ? await this.ciRuns.listJobNotes(token, repo.owner, repo.name, job.id)
-        : [],
-    })));
+    const read: CiRunJob[] = [];
+    for (let from = 0; from < jobs.length; from += JOB_NOTES_AT_ONCE) {
+      read.push(...await Promise.all(jobs.slice(from, from + JOB_NOTES_AT_ONCE).map(async (job): Promise<CiRunJob> => ({
+        name: job.name,
+        conclusion: job.conclusion,
+        startedAt: job.startedAt,
+        completedAt: job.completedAt,
+        notes: job.conclusion === 'cancelled'
+          ? await this.ciRuns.listJobNotes(token, repo.owner, repo.name, job.id)
+          : [],
+      }))));
+    }
+    return read;
   }
 }

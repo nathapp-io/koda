@@ -388,4 +388,24 @@ describeDb('operator rerun of a timed-out CI run (PG)', () => {
       actorId: 'operator',
     });
   });
+
+  // Last on purpose: the hold after a limit lives in the one operator every case of this file shares.
+  it('a rate limit does not use up the one rerun: koda asks again after the limit', async () => {
+    const { repo } = await timeoutRepo();
+    const row = await timeoutRow(repo.id);
+    publishRun({ rerun: { status: 403, body: { message: 'You have exceeded a secondary rate limit.' } } });
+
+    await ticker.run(TICK());
+
+    expect(rerunCalls()).toHaveLength(1);
+    expect(await db.operatorAction.count()).toBe(0);
+    expect((await storedRow(row.id)).rerunRequestedAt).toBeNull();
+
+    publishRun();
+    await ticker.run(at(25));
+
+    expect(rerunCalls()).toHaveLength(2);
+    expect(await db.operatorAction.findFirstOrThrow()).toMatchObject({ subjectId: row.id, outcome: 'pending' });
+    expect((await storedRow(row.id)).rerunRequestedAt).toEqual(at(25));
+  });
 });

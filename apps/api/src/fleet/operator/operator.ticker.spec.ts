@@ -358,4 +358,56 @@ describe('OperatorTicker', () => {
 
     expect(h.actions.run).toHaveBeenCalledTimes(1);
   });
+
+  describe('after the host slept', () => {
+    beforeEach(() => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    });
+
+    it('runs no check until a job had time to beat again', async () => {
+      const h = harness();
+      vi.setSystemTime(NOW);
+      await h.ticker.poll();
+      // The first poll already comes five minutes after the boot of the harness: its grace ends here.
+      vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+      await h.ticker.poll();
+      vi.setSystemTime(new Date(NOW.getTime() + 120_000));
+      await h.ticker.poll();
+      expect(h.actions.run).toHaveBeenCalledTimes(1);
+
+      const woke = NOW.getTime() + 120_000 + 40 * 60_000;
+      vi.setSystemTime(woke);
+      await h.ticker.poll();
+      vi.setSystemTime(woke + 60_000);
+      await h.ticker.poll();
+      expect(h.actions.run).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(woke + 120_000);
+      await h.ticker.poll();
+      expect(h.actions.run).toHaveBeenCalledTimes(2);
+    });
+
+    it('sees a sleep that fell into a poll that was still running', async () => {
+      const h = harness();
+      vi.setSystemTime(h.start + 120_000);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      h.dashboard.attentionCheck.mockImplementationOnce(async () => {
+        await held;
+        return { items: [], partialKinds: new Set<AttentionKind>() };
+      });
+      const first = h.ticker.poll();
+
+      const woke = h.start + 120_000 + 40 * 60_000;
+      vi.setSystemTime(woke);
+      await h.ticker.poll();
+      release();
+      await first;
+      h.actions.run.mockClear();
+
+      vi.setSystemTime(woke + 60_000);
+      await h.ticker.poll();
+      expect(h.actions.run).not.toHaveBeenCalled();
+    });
+  });
 });

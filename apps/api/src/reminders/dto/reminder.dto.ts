@@ -1,7 +1,8 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
+import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength, Validate, ValidateIf } from 'class-validator';
 import { KodaPageQuery } from '../../common/dto/koda-page.query';
+import { StorableTextConstraint } from '../../common/validation/storable-text.validator';
 import type { ReminderRepeat, ReminderState } from '../domain/reminder.domain';
 
 const REPEATS = ['none', 'monthly', 'quarterly'] as const;
@@ -46,6 +47,7 @@ export class CreateReminderDto {
   @IsString({ message: 'common.validation.isString' })
   @MinLength(1, { message: 'common.validation.minLength|{"min":1}' })
   @MaxLength(500, { message: 'common.validation.maxLength|{"max":500}' })
+  @Validate(StorableTextConstraint, { message: 'common.validation.storableText' })
   text!: string;
 
   @ApiProperty({ format: 'date' })
@@ -73,6 +75,7 @@ export class CreateReminderDto {
   @IsOptional()
   @IsString({ message: 'common.validation.isString' })
   @MinLength(1, { message: 'common.validation.minLength|{"min":1}' })
+  @Validate(StorableTextConstraint, { message: 'common.validation.storableText' })
   projectId?: string | null;
 }
 

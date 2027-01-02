@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
 import {
   ITelegramDeliveryRepository,
@@ -28,16 +28,28 @@ const DIGEST_RETENTION_MS = 30 * DAY_MS;
  */
 @Injectable()
 export class TelegramDigestScheduler {
+  private readonly logger = new Logger(TelegramDigestScheduler.name);
+
   constructor(
     @Inject(TELEGRAM_LINK_REPOSITORY) private readonly links: ITelegramLinkRepository,
     @Inject(TELEGRAM_DELIVERY_REPOSITORY) private readonly deliveries: ITelegramDeliveryRepository,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
   ) {}
 
-  /** Schedules a digest for every link whose `digestNextAt` is not after `now`. */
+  /**
+   * Schedules a digest for every link whose `digestNextAt` is not after `now`. One link's failure is logged
+   * and the links behind it still get theirs: the failing one is due first again on every later tick.
+   */
   async scheduleDue(now: Date): Promise<void> {
     const due = await this.links.dueDigests(now, DUE_LIMIT);
-    for (const link of due) await this.scheduleOne(link, now);
+    for (const link of due) {
+      try {
+        await this.scheduleOne(link, now);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Telegram digest of ${link.userId} could not be scheduled: ${reason}`);
+      }
+    }
   }
 
   /** One link, in a transaction of its own: the guarded move, the row, and the row retention. */

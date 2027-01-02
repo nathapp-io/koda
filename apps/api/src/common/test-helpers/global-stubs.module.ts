@@ -129,6 +129,7 @@ export const mockTelegramDeliveryService = {
   content: vi.fn(async () => ({ userDisabled: false, notification: null })),
   settle: vi.fn(async () => undefined),
   retryAt: vi.fn(async () => undefined),
+  release: vi.fn(async () => undefined),
 } as unknown as TelegramDeliveryService;
 
 /** Permissions P1a US-003: PermissionService is exported by the global PermissionsModule; stub it for module specs. */

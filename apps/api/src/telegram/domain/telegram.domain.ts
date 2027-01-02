@@ -197,6 +197,8 @@ export interface ITelegramDeliveryRepository {
   content(row: TelegramDeliveryRow): Promise<TelegramDeliveryContent>;
   settle(id: string, end: TelegramDeliveryEnd, now: Date): Promise<void>;
   retryAt(id: string, dueAt: Date, error: string): Promise<void>;
+  /** Like `retryAt`, but gives back the attempt the claim counted: nothing was wrong with this message. */
+  release(id: string, dueAt: Date, error: string): Promise<void>;
 }
 
 /** Private to `TelegramCoreModule`: a repository token is never exported. */

@@ -132,6 +132,11 @@ export class PrismaOperatorActionRepository implements IOperatorActionRepository
     return rows.length > 0;
   }
 
+  async discard(id: string): Promise<boolean> {
+    const result = await this.db.operatorAction.deleteMany({ where: { id, outcome: 'pending' } });
+    return result.count > 0;
+  }
+
   /**
    * operator-actions US-009: the newest restart of that runner. Review B4: the action log is purged after 30 days
    * while a cancel can stay ignored far longer, so the runner's own `lastRestartAt` watermark answers when the row

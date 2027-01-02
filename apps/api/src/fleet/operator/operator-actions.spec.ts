@@ -17,6 +17,7 @@ import type { BudgetCancelResult, FleetJobsService } from '../jobs/fleet-jobs.se
 import { FLEET_OPERATOR_ACTION } from '../../notifications/fleet/fleet-notification-events';
 import type { RunnersService } from '../runners/runners.service';
 import type { IOperatorActionRepository, OperatorActionRecord } from './domain/operator-action.domain';
+import { GithubRateLimitedException } from '../git-broker/github-rate-limit';
 import { OperatorActions } from './operator-actions';
 
 const NOW = new Date('2027-05-01T12:00:00.000Z');
@@ -215,6 +216,7 @@ function harness(over: {
     create: vi.fn<IOperatorActionRepository['create']>(async () => 'act-1'),
     findPending: vi.fn<IOperatorActionRepository['findPending']>(async () => over.pending ?? []),
     finish: vi.fn<IOperatorActionRepository['finish']>(async () => true),
+    discard: vi.fn<IOperatorActionRepository['discard']>(async () => true),
     lastRestartAt: vi.fn<IOperatorActionRepository['lastRestartAt']>(async () => null),
     purgeFinished: vi.fn<IOperatorActionRepository['purgeFinished']>(async () => 0),
   };
@@ -258,6 +260,7 @@ function harness(over: {
     prepare: vi.fn<CiRerunService['prepare']>(async () => null),
     claim: vi.fn<CiRerunService['claim']>(async () => true),
     send: vi.fn<CiRerunService['send']>(async () => 'sent' as const),
+    release: vi.fn<CiRerunService['release']>(async () => undefined),
     // US-009: nothing is settled until a test says what the poller stored.
     outcome: vi.fn<CiRerunService['outcome']>(async () => null),
   };
@@ -1054,6 +1057,52 @@ describe('OperatorActions', () => {
     // The action the commit stored is left pending: GitHub may have taken the request.
     expect(h.repo.create).toHaveBeenCalledTimes(1);
     expect(h.repo.finish).not.toHaveBeenCalled();
+  });
+
+  it('withdraws a rerun GitHub put off with a rate limit, so a later run asks again', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const h = harness();
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+    h.ciReruns.send.mockResolvedValue('rate_limited');
+    h.repo.create.mockResolvedValue('act-1');
+
+    await h.actions.run(check([timedOutRunItem('row-1')]), new Set<AttentionKind>(['ci_timed_out']), NOW);
+
+    expect(h.repo.discard).toHaveBeenCalledWith('act-1');
+    expect(h.ciReruns.release).toHaveBeenCalledWith('row-1', NOW);
+    expect(h.repo.finish).not.toHaveBeenCalled();
+    expect(h.audit.record).toHaveBeenLastCalledWith(expect.objectContaining({ summary: 'rerun withdrawn: rate limited' }));
+  });
+
+  it.each(['prepare', 'send'] as const)('a rate limit at %s holds every rerun for fifteen minutes', async (step) => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const h = harness();
+    h.ciReruns.prepare.mockImplementation(async (id) => {
+      if (step === 'prepare') throw new GithubRateLimitedException();
+      return preparedRerun(id);
+    });
+    h.ciReruns.send.mockResolvedValue('rate_limited');
+    const items = check([timedOutRunItem('row-1'), timedOutRunItem('row-2')]);
+    const on = new Set<AttentionKind>(['ci_timed_out']);
+
+    await h.actions.run(items, on, NOW);
+    await h.actions.run(items, on, new Date(NOW.getTime() + 14 * 60_000));
+    expect(h.ciReruns.prepare.mock.calls).toEqual([['row-1']]);
+
+    await h.actions.run(items, on, new Date(NOW.getTime() + 15 * 60_000));
+    expect(h.ciReruns.prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the claim of a rate-limited rerun whose action was settled meanwhile', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const h = harness();
+    h.ciReruns.prepare.mockResolvedValue(preparedRerun('row-1'));
+    h.ciReruns.send.mockResolvedValue('rate_limited');
+    h.repo.discard.mockResolvedValue(false);
+
+    await h.actions.run(check([timedOutRunItem('row-1')]), new Set<AttentionKind>(['ci_timed_out']), NOW);
+
+    expect(h.ciReruns.release).not.toHaveBeenCalled();
   });
 
   it('AC-11: settles the pending reruns from what the poller stored, each in a transaction of its own', async () => {

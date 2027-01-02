@@ -1,6 +1,9 @@
 import { Logger } from '@nestjs/common';
 import type { IFleetConfig } from '../../config/fleet.config';
+import { GithubRateLimitedException } from '../git-broker/github-rate-limit';
+import { RepoCheckException } from '../git-broker/repo-check.exception';
 import type { ICiRunRepository, WatchedCiRepo } from './ci-run.domain';
+import { UnreadableAnswerException } from './github-ci-runs.client';
 import {
   CiRunPoller,
   OPEN_ROWS_MAX_PAGES,
@@ -230,5 +233,75 @@ describe('CiRunPoller', () => {
     expect(repo.updateSeenMany).not.toHaveBeenCalled();
     expect(repo.clear).not.toHaveBeenCalled();
     expect(repo.markChecked).not.toHaveBeenCalled();
+  });
+
+  describe('one run that cannot be read', () => {
+    const run = (runId: string) => ({
+      runId, workflow: 'CI', headSha: 'sha-12', attempt: 1, status: 'completed', conclusion: 'cancelled',
+      url: `https://github.com/acme/web/actions/runs/${runId}`, updatedAt: new Date(1_000),
+      headRepoFullName: 'acme/web', prNumbers: [12],
+    });
+    let listJobs: ReturnType<typeof vi.fn>;
+    let listJobNotes: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      repo.listWatchedRepos.mockResolvedValue([watchedRepo('r1')]);
+      github.listOpenPullRequests.mockResolvedValue([
+        { number: 12, headSha: 'sha-12', draft: false, headRepoFullName: 'acme/web', updatedAt: new Date(0) },
+      ]);
+      ciRuns.listPullRequestRuns.mockResolvedValue([run('1'), run('2')]);
+      listJobs = vi.fn(async () => []);
+      listJobNotes = vi.fn(async () => []);
+      Object.assign(ciRuns, { listJobs, listJobNotes });
+    });
+
+    it('is left out, and the other runs of the repository are stored', async () => {
+      listJobs.mockImplementation(async (_token, _owner, _name, runId) => {
+        if (runId === '1') throw new UnreadableAnswerException();
+        return [];
+      });
+
+      await poller.poll(new Date(2_000));
+
+      expect(repo.insertMany).toHaveBeenCalledWith([expect.objectContaining({ runId: '2' })]);
+      expect(repo.markChecked).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['an outage', new RepoCheckException('provider_unreachable')],
+      ['a server error of GitHub', new RepoCheckException('provider_error')],
+      ['a missing permission', new RepoCheckException('app_permissions_insufficient')],
+      ['a rate limit', new GithubRateLimitedException()],
+    ])('%s still ends the read of the repository, and it is not marked as checked', async (_what, error) => {
+      listJobs.mockRejectedValue(error);
+
+      await poller.poll(new Date(2_000));
+
+      expect(repo.insertMany).not.toHaveBeenCalled();
+      expect(repo.markChecked).not.toHaveBeenCalled();
+    });
+
+    it('reads the notes of at most five cancelled jobs at once, and keeps the order of the jobs', async () => {
+      let open = 0;
+      let most = 0;
+      ciRuns.listPullRequestRuns.mockResolvedValue([run('1')]);
+      listJobs.mockResolvedValue(Array.from({ length: 12 }, (_, i) => ({
+        id: String(i), name: `job-${i}`, conclusion: 'cancelled', startedAt: null, completedAt: null,
+      })));
+      listJobNotes.mockImplementation(async () => {
+        open += 1;
+        most = Math.max(most, open);
+        await Promise.resolve();
+        open -= 1;
+        return ['The job has exceeded the maximum execution time of 10m0s'];
+      });
+
+      await poller.poll(new Date(2_000));
+
+      expect(listJobNotes).toHaveBeenCalledTimes(12);
+      expect(most).toBe(5);
+      expect(repo.insertMany.mock.calls[0][0][0].timedOutJobs).toEqual(Array.from({ length: 12 }, (_, i) => `job-${i}`));
+    });
   });
 });

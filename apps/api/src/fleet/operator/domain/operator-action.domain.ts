@@ -162,6 +162,8 @@ export interface IOperatorActionRepository {
   findPending(limit: number): Promise<OperatorActionRecord[]>;
   /** Settles a pending action; answers false, changing nothing, when it is not pending. */
   finish(id: string, outcome: SettledOperatorActionOutcome, now: Date): Promise<boolean>;
+  /** Removes a pending action that never took place, so its key is free again; false when it is not pending. */
+  discard(id: string): Promise<boolean>;
   /** The newest start of a restart of that runner; null when the runner was never restarted. */
   lastRestartAt(runnerId: string): Promise<Date | null>;
   /** A page of actions, the newest first; a deleted project's actions are left out. */

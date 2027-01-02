@@ -42,6 +42,9 @@ open it, and the operator stores the answer of the same rules once a minute, so 
 
 ## The checks
 
+The settings below are environment variables of the API. The compose files of koda do not pass the `FLEET_*` ones: to change
+one, add it under `environment` of the `api` service. In `.env` alone it has no effect.
+
 | Check | Opens a finding when | Setting of the API (default) |
 |---|---|---|
 | Silent jobs | A running job sent no sign of life, or an assigned job did not start. Only for jobs on a runner that is online. A running job counts only when its kind sends signs of life: runs, chat threads and config jobs. | `FLEET_JOB_SILENT_SEC` (180), an error after `FLEET_JOB_SILENT_ERROR_SEC` (600); `FLEET_JOB_START_SEC` (300) |
@@ -89,6 +92,8 @@ once for one problem.
 | Stop leftover processes | A job ended 10 minutes ago, and processes that it started still run. The runner ends them. | `FLEET_LEFTOVER_STOP_SEC` (600), from 120 to 86400 |
 
 A healthy run can be silent for a while: one was silent for 17 minutes. Keep the limit for stopping well above that.
+
+After the machine of the API slept, the checks and actions wait at least 90 seconds, so that running jobs can report first.
 
 ### Stop a silent job
 
@@ -235,8 +240,8 @@ koda itself can be watched: `https://koda.example.com/api/health` answers its `v
   decides on an approval request.
 - **The answer** must come within 5 seconds, with status 200 and at most 64 KB. A redirect is not followed. The version
   must be three numbers, such as `1.2.3` or `v1.2.3-rc.1`.
-- **A private address, or one with `http`**, is refused until its host is in `WEBHOOK_ALLOWED_HOSTS` of the API. That list
-  also counts for outgoing webhooks, so an entry opens the host for both.
+- **A private address, or one with `http`**, is refused until its host is in `WEBHOOK_ALLOWED_HOSTS` of the API. Check
+  that your compose file passes the variable to the `api` service. That list also counts for outgoing webhooks, so an entry opens the host for both.
 
 A finding opens in two cases:
 

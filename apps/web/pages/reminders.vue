@@ -29,6 +29,8 @@ const {
 
 const formOpen = ref(false)
 const editing = ref<ReminderDto | null>(null)
+/** Which open of the form is showing; a write's answer closes only the open that sent it. */
+const formInstance = ref(0)
 
 /**
  * The writes that are out right now, by key (`form`, `ack:<id>`, `delete:<id>`). A click on a write
@@ -72,14 +74,22 @@ const empty = computed(() => data.value !== null && rowsView.value.length === 0)
 function openCreate(): void {
   editing.value = null
   formOpen.value = true
+  formInstance.value += 1
 }
 
 function openEdit(reminder: ReminderDto): void {
   editing.value = reminder
   formOpen.value = true
+  formInstance.value += 1
 }
 
-function closeForm(): void {
+/**
+ * Close the form. Without an instance this is the form's own dismissal; with one, only that open is
+ * closed, so a write that answers after the dialog was dismissed and another one opened leaves the
+ * open form and its input alone (as in `EnvironmentList`).
+ */
+function closeForm(instance?: number): void {
+  if (instance !== undefined && instance !== formInstance.value) return
   formOpen.value = false
   editing.value = null
 }
@@ -87,10 +97,11 @@ function closeForm(): void {
 /** The form only validated and handed over the values: the write, its toast and the reload are here. */
 async function onFormSubmit(payload: { id: string | null; values: ReminderFormValues }): Promise<void> {
   if (!beginWrite(FORM_WRITE)) return
+  const instance = formInstance.value
   try {
     if (payload.id === null) await create(payload.values)
     else await update(payload.id, payload.values)
-    closeForm()
+    closeForm(instance)
     await read()
   } catch (err: unknown) {
     toast.error(extractApiError(err))
@@ -255,12 +266,12 @@ onBeforeUnmount(stop)
     <!-- The key remounts the form for another reminder, so its fields always open on that one's values. -->
     <ReminderForm
       v-if="formOpen"
-      :key="editing?.id ?? 'new'"
+      :key="formInstance"
       :reminder="editing"
       :projects="projects"
       :busy="isBusy(FORM_WRITE)"
       @submit="onFormSubmit"
-      @close="closeForm"
+      @close="closeForm()"
     />
   </div>
 </template>

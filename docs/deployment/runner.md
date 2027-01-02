@@ -451,7 +451,8 @@ The runner then exits with code 75 and its service starts it again. Upgrade the 
   when it starts the runner again after exit code 75.
 - **A `capabilities` block in `runner.json`:** it replaces what the runner would report, so add `"restart": true` to it,
   and only when a service starts the runner again with `KODA_RUNNER_SUPERVISOR` set. Otherwise the runner refuses the
-  restart.
+  restart. Add `"leftovers": true` as well, or koda does not see [what finished jobs left
+  running](../guides/operator.md#stop-leftover-processes).
 
 A runner without the variable works as before and never restarts on request.
 

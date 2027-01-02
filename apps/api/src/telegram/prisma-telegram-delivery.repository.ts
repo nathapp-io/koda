@@ -161,6 +161,14 @@ export class PrismaTelegramDeliveryRepository implements ITelegramDeliveryReposi
     });
   }
 
+  /** `retryAt` without the attempt `claimDue` counted, so an outage of the bot itself never fails a message. */
+  async release(id: string, dueAt: Date, error: string): Promise<void> {
+    await this.prisma.client.telegramDelivery.update({
+      where: { id },
+      data: { status: 'PENDING', dueAt, lastError: this.cap(error), lockedUntil: null, attempts: { decrement: 1 } },
+    });
+  }
+
   private cap(error: string | undefined): string | null {
     return error === undefined ? null : error.slice(0, TELEGRAM_LAST_ERROR_MAX);
   }

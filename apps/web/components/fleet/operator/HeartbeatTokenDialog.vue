@@ -5,6 +5,7 @@
         <DialogTitle>{{ t('fleet.operator.heartbeats.token.title') }}</DialogTitle>
       </DialogHeader>
 
+      <p class="text-sm font-medium" data-testid="fleet-heartbeat-token-name">{{ name }}</p>
       <p class="text-sm text-muted-foreground">{{ t('fleet.operator.heartbeats.token.hint') }}</p>
       <code
         class="block select-text whitespace-pre-wrap break-all rounded-md border border-border bg-muted p-3 font-mono text-xs"
@@ -32,7 +33,7 @@ import { ref } from 'vue'
  * the hash, so the caller mounts this dialog only while it holds a token and unmounts it on close
  * (`close`), which is what takes the token out of the page.
  */
-const props = defineProps<{ line: string }>()
+const props = defineProps<{ name: string; line: string }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 
 const { t } = useI18n()

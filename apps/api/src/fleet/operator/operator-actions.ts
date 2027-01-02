@@ -14,9 +14,10 @@ import {
 } from '../../notifications/fleet/fleet-notification-events';
 import { SystemWriter } from '../../permissions/system-writer.decorator';
 import type { CiRerunOutcome } from '../ci-runs/ci-run.domain';
-import { CiRerunService, type PreparedCiRerun } from '../ci-runs/ci-rerun.service';
+import { CiRerunService, type CiRerunSendResult, type PreparedCiRerun } from '../ci-runs/ci-rerun.service';
 import type { AttentionCheck } from '../dashboard/dashboard.service';
 import type { AttentionItem, AttentionKind } from '../dashboard/dashboard.types';
+import { GithubRateLimitedException } from '../git-broker/github-rate-limit';
 import { OPERATOR_STOPPED_REASON } from '../jobs/cancel-reasons';
 import { FLEET_JOB_REPOSITORY, type FleetJobRecord, type IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 // `FleetJobsService` and `RunnersService` are value imports: the DI token is the class itself.
@@ -56,6 +57,8 @@ const UNHEALTHY_CHECK: AttentionKind = 'runner_unhealthy';
 const CI_TIMEOUT_CHECK: AttentionKind = 'ci_timed_out';
 /** operator-leftovers US-013: the check whose finished jobs' leftovers a stop is started for (US-010). */
 const LEFTOVER_CHECK: AttentionKind = 'job_leftover';
+/** How long no CI is rerun after GitHub's rate limit: asking every minute would only prolong it. */
+const RERUN_LIMIT_HOLD_MS = 15 * 60_000;
 /** How many pending actions one run settles (spec US-005). */
 const PENDING_LIMIT = 100;
 /** US-009: how long a started restart may stay unanswered before it is `not_restarted` (spec: five minutes). */
@@ -120,6 +123,8 @@ class RestartAlreadyAskedError extends Error {
 @SystemWriter('system.operator.act')
 export class OperatorActions {
   private readonly logger = new Logger(OperatorActions.name);
+  /** No rerun is prepared before this moment: GitHub's rate limit was reached. In memory (one API instance). */
+  private rerunsHeldUntilMs = 0;
 
   constructor(
     @Inject(OPERATOR_ACTION_REPOSITORY) private readonly actions: IOperatorActionRepository,
@@ -248,15 +253,18 @@ export class OperatorActions {
    */
   private async startReruns(items: readonly AttentionItem[], now: Date): Promise<void> {
     const timeouts = items.filter(isTimedOutRun);
-    if (timeouts.length === 0) return;
+    if (timeouts.length === 0 || now.getTime() < this.rerunsHeldUntilMs) return;
     if (!await this.rerunSwitchOn()) return;
 
     for (const item of timeouts) {
       try {
         await this.startRerun(item.subjectId, now);
       } catch (error) {
+        if (error instanceof GithubRateLimitedException) this.rerunsHeldUntilMs = now.getTime() + RERUN_LIMIT_HOLD_MS;
         this.logger.error(`Operator CI rerun of ${item.subjectId} failed: ${messageOf(error)}`);
       }
+      // The runs behind this one meet the same limit; they are still there when it has passed.
+      if (now.getTime() < this.rerunsHeldUntilMs) return;
     }
   }
 
@@ -271,7 +279,8 @@ export class OperatorActions {
    * stored and recorded in a transaction of its own, and only once that committed is GitHub asked. A crash
    * between the commit and the call loses the rerun and never doubles it, and a call that rejects leaves the
    * action pending, because GitHub may have taken the request. US-009: a rerun GitHub refused outright is
-   * finished as `not_rerun` at once, because it will never land.
+   * finished as `not_rerun` at once, because it will never land. A rerun GitHub put off with a rate limit
+   * is withdrawn instead, so a later run asks again.
    */
   private async startRerun(rowId: string, now: Date): Promise<void> {
     const prepared = await this.ciReruns.prepare(rowId);
@@ -313,7 +322,7 @@ export class OperatorActions {
     // Only after the commit: a rolled-back rerun must not be sent, and a sent one that was never stored
     // would be a rerun nobody can follow.
     if (started === null) return;
-    let sent: 'sent' | 'refused';
+    let sent: CiRerunSendResult;
     try {
       sent = await this.ciReruns.send(started.prepared);
     } catch (error) {
@@ -322,6 +331,25 @@ export class OperatorActions {
       return;
     }
     if (sent === 'refused') await this.finishRerun(started.action, 'not_rerun', now);
+    if (sent === 'rate_limited') await this.withdrawRerun(started.action, started.prepared, now);
+  }
+
+  /**
+   * Takes back a rerun GitHub certainly did not take: the action and the claim of the row go together, so the
+   * next run starts from the beginning. An action another run settled meanwhile keeps its claim.
+   */
+  private async withdrawRerun(action: FinishSubject, prepared: PreparedCiRerun, claimedAt: Date): Promise<void> {
+    this.rerunsHeldUntilMs = claimedAt.getTime() + RERUN_LIMIT_HOLD_MS;
+    this.logger.warn(`Operator CI rerun of ${prepared.id} waits: GitHub's rate limit is reached`);
+    await this.txManager.run(async () => {
+      const discarded = await bookkeeping(BOOKKEEPING_REASON, () => this.actions.discard(action.id));
+      if (!discarded) return;
+      await this.ciReruns.release(prepared.id, claimedAt);
+      await this.audit.record({
+        key: AUDIT_KEY, resourceType: AUDIT_CI_RUN_RESOURCE_TYPE, resourceId: prepared.id,
+        projectId: prepared.projectId, summary: 'rerun withdrawn: rate limited',
+      });
+    });
   }
 
   /**

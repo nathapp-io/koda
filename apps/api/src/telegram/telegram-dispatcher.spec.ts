@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { EmailAvailability } from '../email/email-availability';
 import type { NotificationPreferencesService } from '../notifications/notification-preferences.service';
 import type { TelegramDeliveryService } from './telegram-delivery.service';
@@ -109,6 +110,7 @@ function setup(options: SetupOptions = {}) {
     })),
     settle: vi.fn(async (_id: string, _end: TelegramDeliveryEnd, _now: Date): Promise<void> => undefined),
     retryAt: vi.fn(async (_id: string, _dueAt: Date, _error: string): Promise<void> => undefined),
+    release: vi.fn(async (_id: string, _dueAt: Date, _error: string): Promise<void> => undefined),
   };
   const connections = {
     find: vi.fn(async (_userId: string): Promise<TelegramLinkRecord | null> => linkRecord()),
@@ -323,6 +325,55 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
     expect(deliveries.retryAt).toHaveBeenCalledWith('d1', dueAt, 'telegram sendMessage: rate_limited');
     expect(deliveries.retryAt).toHaveBeenCalledWith('d2', dueAt, 'rate_limited');
     expect(deliveries.settle).not.toHaveBeenCalled();
+  });
+
+  it('after a rate limit nothing is claimed until the time Telegram asked for has passed', async () => {
+    const { dispatcher, deliveries, client } = setupWith([row()]);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'rate_limited', retryAfterSec: 30 }));
+
+    await dispatcher.tick(T0);
+    await dispatcher.tick(new Date(T0.getTime() + 5_000));
+    await dispatcher.tick(new Date(T0.getTime() + 29_000));
+    expect(deliveries.claimDue).toHaveBeenCalledTimes(1);
+
+    await dispatcher.tick(new Date(T0.getTime() + 30_000));
+    expect(deliveries.claimDue).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refused bot token fails no message: the claimed rows go back without an attempt and sending pauses', async () => {
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    // The second row is on its last attempt: an outage of the bot must not use it up.
+    const rows = [row({ id: 'd1' }), row({ id: 'd2', userId: 'u2', notificationId: 'n2', attempts: 5 })];
+    const { dispatcher, deliveries, connections, client } = setupWith(rows);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'bot_refused' }));
+
+    await dispatcher.tick(T0);
+
+    const dueAt = new Date(T0.getTime() + 60_000);
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
+    expect(deliveries.release.mock.calls).toEqual([
+      ['d1', dueAt, 'telegram sendMessage: bot_refused'],
+      ['d2', dueAt, 'telegram sendMessage: bot_refused'],
+    ]);
+    expect(deliveries.settle).not.toHaveBeenCalled();
+    expect(deliveries.retryAt).not.toHaveBeenCalled();
+    expect(connections.block).not.toHaveBeenCalled();
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('TELEGRAM_BOT_TOKEN'));
+
+    await dispatcher.tick(new Date(T0.getTime() + 5_000));
+    expect(deliveries.claimDue).toHaveBeenCalledTimes(1);
+    await dispatcher.tick(dueAt);
+    expect(deliveries.claimDue).toHaveBeenCalledTimes(2);
+  });
+
+  it('a message that is given up leaves a warning', async () => {
+    const warned = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { dispatcher, client } = setupWith([row()]);
+    client.sendMessage.mockRejectedValue(telegramError({ kind: 'rejected' }));
+
+    await dispatcher.tick(T0);
+
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining('telegram d1 was given up'));
   });
 
   it('AC-11: the failure unavailable on the first attempt retries the row 2 minutes after now', async () => {
