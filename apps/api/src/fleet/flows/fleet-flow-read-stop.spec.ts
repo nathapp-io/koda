@@ -38,7 +38,7 @@ function setup(over: Partial<FleetFlowRecord> = {}) {
     cancelForFlowStop: vi.fn(async () => { timeline.push('cancel'); return cancellation; }),
     publishCancellation: vi.fn(() => { timeline.push('publish'); }),
   };
-  const service = new FleetFlowsService(flows as never, threads as never, repos as never, asks as never, audit as never, activity as never, tx as never, jobs as never);
+  const service = new FleetFlowsService(flows as never, threads as never, repos as never, asks as never, audit as never, activity as never, tx as never, jobs as never, {} as never);
   return { row, calls, timeline, cancellation, flows, threads, repos, asks, audit, activity, tx, jobs, service };
 }
 const creator = { type: 'AGENT', id: 'agent' } as const;

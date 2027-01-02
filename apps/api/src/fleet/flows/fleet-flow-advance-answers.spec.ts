@@ -89,7 +89,7 @@ function build(opts: Options = {}) {
   const service = new FleetFlowAdvanceService(flows as never, steps as never, threads as never, repos as never,
     activity as never, audit as never, txManager as never, jobs as never, permissions as never, flowService as never,
     github as never, {} as never, testFleetConfig(), calls as never, outbox as never,
-    rulings as never, {} as never, {} as never, {} as never);
+    rulings as never, {} as never, {} as never, {} as never, { forFlow: async () => undefined } as never,);
   return { service, row, flows, steps, activity, audit, txManager, jobs, flowService, calls, outbox, rulings };
 }
 

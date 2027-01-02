@@ -1,3 +1,4 @@
+import { FlowTicketActorService } from './flow-ticket-actor.service';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { OutboxService } from '@nathapp/nestjs-outbox';
 import { TRANSACTION_MANAGER, type ITransactionManager } from '@nathapp/nestjs-data';
@@ -16,7 +17,7 @@ import type { FleetJobRecord } from '../jobs/domain/fleet-job.domain';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { prNumberFor } from '../sync/pr-attribution.service';
 import { ThreadsService } from '../threads/threads.service';
-import { FLEET_FLOW_REPOSITORY, type FleetFlowFeatureRecord, type FleetFlowRecord, type IFleetFlowRepository } from './domain/fleet-flow.domain';
+import { FLEET_FLOW_REPOSITORY, openFlowTickets, type FleetFlowFeatureRecord, type FleetFlowRecord, type IFleetFlowRepository } from './domain/fleet-flow.domain';
 import { groupFindingsByFeature, nextFlowFeature } from './flow-features';
 import {
   FLEET_FLOW_STEP_REPOSITORY, type IFleetFlowStepRepository, type LatestFlowJob, type OrphanedFlowJob,
@@ -99,6 +100,7 @@ export class FleetFlowAdvanceService {
     private readonly gitlabCredentials: GitLabRepoCredentials,
     private readonly gitlab: GitLabAccessChecker,
     private readonly mockRefs: FlowMockRefsService,
+    private readonly ticketActors: FlowTicketActorService,
   ) {}
 
   async stopFailedFlow(flowId: string, detail: string, now: Date): Promise<boolean> {
@@ -569,6 +571,8 @@ export class FleetFlowAdvanceService {
     const { flow, feature, action, plan } = pass;
     const setSpecPaths = action.step === 'SPEC_REVIEW' ? this.setSpecPaths(flow) : undefined;
     const specText = action.step === 'PRD_REVIEW' ? await this.mockSpecText(flow, feature) : null;
+    const ticketRefs = action.step === 'PLAN' || action.step === 'RUN' ? openFlowTickets(feature).map(({ ref }) => ref) : [];
+    const ticketActor = ticketRefs.length > 0 ? await this.ticketActors.forFlow(flow) : undefined;
     const body = buildStepDispatch({
       flow, feature, step: action.step, specText,
       // US-006: a handoff feature runs against the head the chat run published, not a PLAN branch.
@@ -578,7 +582,7 @@ export class FleetFlowAdvanceService {
       // The dispatch guard supplies the remaining cap; the API config selects the review agent.
       remainingCapUsd: pass.remainingCapUsd, reviewAgent: this.config.flowReviewAgent,
       ...(plan ? { plan } : {}), ...(action.pr ? { pr: action.pr } : {}), ...(pass.rule ? { rule: pass.rule } : {}),
-      prdEdits: true,
+      prdEdits: true, ticketRefs,
     });
     const result = await this.jobs.dispatch(flow.createdById, flow.projectId, body, {
       // US-001: the job belongs to the flow's feature, so a later feature's jobs never answer for it.
@@ -586,6 +590,7 @@ export class FleetFlowAdvanceService {
       // US-006: only a handoff RUN carries the record. Every other dispatch omits the key entirely.
       ...(handoff !== undefined ? { handoff } : {}),
       ...(fence !== undefined ? { fence } : {}),
+      ...(ticketActor !== undefined ? { ticketActor } : {}),
     });
     return result.job.id;
   }

@@ -56,6 +56,7 @@ import { OutboxModule } from '../../outbox/outbox.module';
 import { AuthRepositoryModule } from '../../auth/auth-repository.module';
 import { ActorPrincipalLoader } from '../../auth/principal/actor-principal.loader';
 import { FleetTicketsModule } from '../tickets/fleet-tickets.module';
+import { FleetTicketsService } from '../tickets/fleet-tickets.service';
 import { FleetJobTicketEffects } from '../tickets/fleet-job-ticket.effects';
 import { TicketsModule } from '../../tickets/tickets.module';
 import { TicketsService } from '../../tickets/tickets.service';
@@ -75,7 +76,7 @@ const stubPublisher = { register: vi.fn() };
 class StubOutboxModule {}
 @Module({ providers: [{ provide: ActorPrincipalLoader, useValue: { load: vi.fn() } }], exports: [ActorPrincipalLoader] })
 class StubAuthRepositoryModule {}
-@Module({ providers: [{ provide: FleetJobTicketEffects, useValue: { commentOnFlowTicket: vi.fn() } }], exports: [FleetJobTicketEffects] })
+@Module({ providers: [{ provide: FleetJobTicketEffects, useValue: { commentOnFlowTicket: vi.fn() } }, { provide: FleetTicketsService, useValue: {} }], exports: [FleetJobTicketEffects, FleetTicketsService] })
 class StubFleetTicketsModule {}
 @Module({ providers: [{ provide: TicketsService, useValue: { create: vi.fn() } }], exports: [TicketsService] })
 class StubTicketsModule {}

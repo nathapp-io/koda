@@ -1,10 +1,18 @@
 import { posix } from 'node:path';
 import { ValidationAppException } from '@nathapp/nestjs-common';
 import { parseFlowRemoteUrl } from './flow-remote-url';
+import { parseTicketRef } from '../../common/utils/ticket-ref.util';
 import { FEATURE_RE, GIT_REF_RE } from '../jobs/dispatch-input';
+import { MAX_DISPATCH_TICKETS } from '../tickets/ticket-refs';
 
 export type FlowEntry = 'THREAD' | 'NAX';
-export interface NormalizedFlowFeature { feature: string; specPath: string; dependsOn: string[] }
+export interface NormalizedFlowFeature {
+  feature: string;
+  specPath: string;
+  dependsOn: string[];
+  /** #849: refs of the tickets the feature delivers. Absent takes the thread's own ticket; an empty list takes none. */
+  tickets?: string[];
+}
 export interface NormalizedFlowInput {
   features: NormalizedFlowFeature[];
   roles: { reviewer: string; supervisor: string };
@@ -88,6 +96,20 @@ export function parseFlowCommonInput(body: Record<string, unknown>, requireRemot
   return normalized;
 }
 
+/**
+ * #849: the `tickets` every flow start carries, upper-cased and without repeats; undefined when the key is absent.
+ * Whether a ref is an open ticket of the project is decided when the flow is stored (`resolveForDispatch`).
+ */
+export function parseFlowTickets(value: unknown, refuse: () => never): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > MAX_DISPATCH_TICKETS) refuse();
+  const refs = value.map((ref) => {
+    const normalized = typeof ref === 'string' ? ref.trim().toUpperCase() : '';
+    return parseTicketRef(normalized) ? normalized : refuse();
+  });
+  return [...new Set(refs)];
+}
+
 /** Parse the untrusted create body into the stable JSON shape used by flow commands. */
 export function parseFlowInput(body: unknown, entry: 'NAX'): NormalizedNaxFlowInput;
 export function parseFlowInput(body: unknown, entry: FlowEntry): NormalizedFlowInput;
@@ -104,7 +126,11 @@ export function parseFlowInput(body: unknown, entry: FlowEntry): NormalizedFlowI
     if (typeof item.specPath !== 'string' || item.specPath.length < 1 || item.specPath.length > 300 || item.specPath.includes('\0') || item.specPath.startsWith('/') || !item.specPath.endsWith('.md') || item.specPath.split('/').includes('..')) fail(`features.${index}.specPath`);
     const dependsOn = item.dependsOn === undefined ? [] : item.dependsOn;
     if (!Array.isArray(dependsOn) || dependsOn.some((dependency) => typeof dependency !== 'string' || !featureNames.has(dependency) || dependency === name) || new Set(dependsOn).size !== dependsOn.length) fail(`features.${index}.dependsOn`);
-    return { feature: name, specPath: posix.normalize(item.specPath), dependsOn: [...dependsOn] as string[] };
+    const tickets = parseFlowTickets(item.tickets, () => fail(`features.${index}.tickets`));
+    return {
+      feature: name, specPath: posix.normalize(item.specPath), dependsOn: [...dependsOn] as string[],
+      ...(tickets === undefined ? {} : { tickets }),
+    };
   });
 
   const common = parseFlowCommonInput(body, entry === 'NAX');

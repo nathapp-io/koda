@@ -67,7 +67,7 @@ describe('FleetFlowStartCommand', () => {
     const { command, flows } = setup();
     await expect(command.details({ id: 'request-1', input: { flowId: 'f1', specSha: sha } } as never)).resolves.toEqual({
       kind: 'flow', flowId: 'f1', state: 'PENDING', branch: 'feat/example', specSha: sha,
-      costCapUsd: '5.0000', features: [{ feature: 'one', specPath: 'one/spec.md', dependsOn: [], handoff: false }],
+      costCapUsd: '5.0000', features: [{ feature: 'one', specPath: 'one/spec.md', dependsOn: [], handoff: false, tickets: [] }],
     });
     flows.findById.mockResolvedValueOnce(null);
     await expect(command.details({ id: 'request-1', input: { flowId: 'gone', specSha: sha } } as never)).resolves.toBeNull();
@@ -88,7 +88,7 @@ describe('FleetFlowStartCommand', () => {
     const details = await command.details({ id: 'request-1', input: { flowId: 'f1', specSha: sha } } as never) as {
       features: Array<Record<string, unknown>>;
     } | null;
-    expect(details?.features).toEqual([{ feature: 'one', specPath: 'one/spec.md', dependsOn: [], handoff: true }]);
+    expect(details?.features).toEqual([{ feature: 'one', specPath: 'one/spec.md', dependsOn: [], handoff: true, tickets: [] }]);
   });
 
   // US-003: the handoff record never reaches the approval details: the details map the feature
@@ -106,5 +106,15 @@ describe('FleetFlowStartCommand', () => {
       features: Array<Record<string, unknown>>;
     } | null;
     expect(details?.features[0]).not.toHaveProperty('handoffRecord');
+  });
+
+  it('#849: shows the approver which tickets each feature delivers', async () => {
+    const { command, flows } = setup();
+    flows.findById.mockResolvedValueOnce({ ...flow, features: [{ ...flow.features[0], tickets: [
+      { id: 't1', ref: 'KEY-1', title: 'First', status: 'CREATED', deleted: false },
+      { id: 't2', ref: 'KEY-2', title: 'Gone', status: 'CREATED', deleted: true },
+    ] }] });
+    const details = await command.details({ id: 'request-1', input: { flowId: 'f1', specSha: sha } } as never);
+    expect(details?.features).toMatchObject([{ tickets: [{ ref: 'KEY-1', title: 'First' }] }]);
   });
 });

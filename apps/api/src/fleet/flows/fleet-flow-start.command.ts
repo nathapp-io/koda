@@ -5,7 +5,7 @@ import type { ApprovalCommand } from '../../approvals/approval-command.registry'
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { FleetActorType } from '../../common/enums';
 import { FleetActivityService } from '../activity/fleet-activity.service';
-import { FLEET_FLOW_REPOSITORY, type IFleetFlowRepository } from './domain/fleet-flow.domain';
+import { FLEET_FLOW_REPOSITORY, openFlowTickets, type IFleetFlowRepository } from './domain/fleet-flow.domain';
 
 export interface FlowStartInput { flowId: string; specSha: string }
 export interface FlowStartResult { applied: boolean }
@@ -42,6 +42,8 @@ export class FleetFlowStartCommand implements ApprovalCommand<FlowStartInput, Fl
         specPath: feature.specPath,
         dependsOn: feature.dependsOn,
         handoff: feature.handoff === true,
+        // #849: the tickets that will move with this feature.
+        tickets: openFlowTickets(feature).map(({ ref, title }) => ({ ref, title })),
       })),
     };
   }

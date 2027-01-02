@@ -16,6 +16,7 @@ import { FleetReposService } from '../repos/fleet-repos.service';
 import { resolveThreadWorktree, type FlowThreadRecord } from '../threads/domain/chat-thread.domain';
 import type { ThreadWorktreeRecord } from '../threads/domain/thread-worktree.domain';
 import { ThreadsService } from '../threads/threads.service';
+import { FleetTicketsService } from '../tickets/fleet-tickets.service';
 import type { ThreadSpecPublishedEvent } from '../threads/ingest/thread-spec-published.event';
 import { GIT_REF_RE } from '../jobs/dispatch-input';
 import {
@@ -84,6 +85,8 @@ export interface ResolvedFlowTarget {
   pinnedRunnerId: string | null;
   /** Null for a flow that does not start from a thread. */
   mocks: FlowWorktreeMocks | null;
+  /** #849: the thread's own open ticket, which the flow delivers when its start names none. */
+  threadTicketId?: string | null;
 }
 
 /** A flow target plus the tick that may start it without an approval. */
@@ -115,6 +118,7 @@ export class FleetFlowsService {
     private readonly activity: FleetActivityService,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly jobs: FleetJobsService,
+    private readonly fleetTickets: FleetTicketsService,
   ) {}
 
   list(projectId: string, page: IPageOption, filters: { threadId?: string } = {}): Promise<IPageResult<FleetFlowRecord>> {
@@ -372,7 +376,17 @@ export class FleetFlowsService {
   }
 
   /** The insert both create paths share: the flow and its features, PENDING and unapproved. */
-  private insertFlow(target: ResolvedFlowTarget, input: CreateFlowInput, creator: FlowCreator): Promise<FleetFlowRecord> {
+  private async insertFlow(target: ResolvedFlowTarget, input: CreateFlowInput, creator: FlowCreator): Promise<FleetFlowRecord> {
+    const ticketIds: string[][] = [];
+    for (const [position, { feature, tickets }] of input.features.entries()) {
+      const named = tickets === undefined
+        // The thread's own ticket belongs to the feature of the thread's checkout, which is the first one.
+        ? (position === 0 && target.threadTicketId ? [target.threadTicketId] : [])
+        : (await this.fleetTickets.resolveForDispatch(target.projectId, tickets)).map(({ id }) => id);
+      // A ticket that an earlier, stopped flow opened for this feature is done when this flow's PR merges.
+      const stopTicket = await this.flows.findOpenStopTicket(target.repoId, feature);
+      ticketIds.push([...new Set([...named, ...(stopTicket ? [stopTicket.id] : [])])]);
+    }
     const uiMockGap = target.mocks?.gap ?? null;
     return this.flows.create({
       projectId: target.projectId,
@@ -390,7 +404,9 @@ export class FleetFlowsService {
       approvalMode: null,
       uiMockGap,
       uiMockGapAcked: uiMockGap !== null && input.ackNoMock === true,
-      features: input.features.map((feature) => ({ ...feature, mockPaths: mockPathsOf(target.mocks, feature.feature) })),
+      features: input.features.map(({ feature, specPath, dependsOn }, position) => ({
+        feature, specPath, dependsOn, mockPaths: mockPathsOf(target.mocks, feature), ticketIds: ticketIds[position],
+      })),
       // The handoff record travels with the flow, never with a feature input.
       ...(input.handoff ? { handoff: input.handoff } : {}),
     });
@@ -465,6 +481,7 @@ export class FleetFlowsService {
       branch: `feat/${feature}`,
       specSha: thread.publishedSha,
       pinnedRunnerId: thread.runnerId,
+      threadTicketId: openThreadTicketId(thread),
       tick: coversFlow(thread.preApproval, thread, creator, input.costCapUsd) ? thread.preApproval : null,
     };
   }
@@ -501,6 +518,12 @@ export class FleetFlowsService {
       tick: null,
     };
   }
+}
+
+/** #849: the thread's own ticket, unless it is closed or rejected (a deleted one is not read with the thread). */
+export function openThreadTicketId(thread: Pick<FlowThreadRecord, 'ticket'>): string | null {
+  const { ticket } = thread;
+  return ticket && ticket.status !== 'CLOSED' && ticket.status !== 'REJECTED' ? ticket.id : null;
 }
 
 /** The committed mocks a feature can name, sorted: only the feature whose directory holds them. */

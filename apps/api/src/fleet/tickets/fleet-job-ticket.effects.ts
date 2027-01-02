@@ -65,6 +65,29 @@ export class FleetJobTicketEffects {
     return ticket.id;
   }
 
+  /** #849: the open ticket a ruling or the dispatch tied to this RUN, oldest first. */
+  async openTicketOfRun(runId: string): Promise<string | null> {
+    return (await this.repo.findEligibleFinishTicket(runId))?.ticketId ?? null;
+  }
+
+  /**
+   * #849: ties a ticket that a flow opened for itself to a RUN that exists already, as `ensureFinishTicket` does
+   * for its own: linked, started, with the PR, so the merge moves it. Call inside the caller's transaction.
+   */
+  async adoptForRun(runId: string, ticket: { id: string; ref: string }, principal: KodaPrincipal): Promise<void> {
+    await this.repo.lockJobRow(runId);
+    const run = await this.repo.findJobForFinishTicket(runId);
+    if (!run) return;
+    await this.transitions.startForDispatch(run.projectSlug, ticket.ref, principal);
+    await this.fleetTickets.link(run.id, [ticket]);
+    const prNumber = run.resultPrUrl ? prNumberFor(run.repo, run.resultPrUrl) : null;
+    if (prNumber === null || !run.resultPrUrl) return;
+    await this.repo.upsertFleetPrLink({
+      ticketId: ticket.id, jobId: run.id, url: run.resultPrUrl, provider: run.repo.provider, prNumber,
+      externalRef: `${run.repo.owner}/${run.repo.name}#${prNumber}`, now: new Date(),
+    });
+  }
+
   /** System-authored ruling comment used by flow rulings inside the ruling transaction. */
   createSystemRulingComment(ticketId: string, body: string): Promise<{ id: string }> {
     return this.repo.createSystemComment(ticketId, body, CommentType.RULING);
@@ -153,7 +176,8 @@ export class FleetJobTicketEffects {
   private async commentOnFailure(jobId: string): Promise<void> {
     try {
       const job = await this.repo.findJobForEffects(jobId);
-      if (!job || !FAILURE_STATES.has(job.state)) return;
+      // #849: a flow comments its own stop on the same tickets, and that comment names the failed job.
+      if (!job || job.flowId || !FAILURE_STATES.has(job.state)) return;
       const body = failureCommentBody(job);
       for (const ticket of await this.repo.findTicketsForJob(jobId)) {
         await this.commentOnce(job, ticket, body);

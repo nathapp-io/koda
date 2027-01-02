@@ -15,6 +15,8 @@ export interface EffectJob {
   stateReason: string | null; escalationReason: string | null; requestedById: string;
   /** US-002: 'AGENT' when an agent requested the job; the ticket events of its effects then name the agent. */
   requestedByType?: 'USER' | 'AGENT';
+  /** #849: set for a flow's step job, whose failure the flow reports itself. */
+  flowId?: string | null;
 }
 export interface PrLinkJob {
   id: string; projectId: string; requestedById: string; requestedByType?: 'USER' | 'AGENT'; resultPrUrl: string | null;
@@ -29,6 +31,8 @@ export interface TicketJobRow {
   costSpentUsd: string; costCarriedUsd: string; queuedAt: Date; finishedAt: Date | null;
   /** ticket-spec-step US-002: the repository the job ran on, and the thread it was dispatched from (null from the form). */
   repoId: string; threadId: string | null;
+  /** #849: the flow whose step this job is; null for a job dispatched on its own. */
+  flowId: string | null;
 }
 export interface RefreshRepo {
   id: string; projectId: string; provider: 'github' | 'gitlab'; owner: string; name: string; githubInstallationId: bigint | null;
@@ -118,7 +122,7 @@ export class PrismaFleetTicketsRepository {
       where: { id: jobId },
       select: {
         id: true, projectId: true, command: true, state: true, leaseEpoch: true, stateReason: true, escalationReason: true,
-        requestedById: true, requestedByType: true, project: { select: { slug: true } },
+        requestedById: true, requestedByType: true, flowId: true, project: { select: { slug: true } },
       },
     });
     if (!r) return null;
@@ -217,7 +221,7 @@ export class PrismaFleetTicketsRepository {
         resultBranch: true, resultSha: true, resultPrUrl: true, costSpentUsd: true, costCarriedUsd: true,
         queuedAt: true, finishedAt: true,
         // ticket-spec-step US-002: the page tells a thread's handoff from a Dispatch-form job by these two.
-        repoId: true, threadId: true,
+        repoId: true, threadId: true, flowId: true,
       },
     });
     return rows.map((r) => ({ ...r, costSpentUsd: r.costSpentUsd.toString(), costCarriedUsd: r.costCarriedUsd.toString() }));

@@ -96,7 +96,7 @@ export class FlowRouteCommands implements OnModuleInit {
         // feature, the one the record belongs to.
         return this.flows.create({
           entry: 'NAX', repoId: input.repoId, branch, specSha: handoff.headSha,
-          features: [{ feature: handoff.feature, specPath: `.nax/features/${handoff.feature}/spec.md`, dependsOn: [] }],
+          features: [{ feature: handoff.feature, specPath: `.nax/features/${handoff.feature}/spec.md`, dependsOn: [], ...(handoff.tickets === undefined ? {} : { tickets: handoff.tickets }) }],
           roles, costCapUsd, handoff: { record: handoff.record },
         }, creator, { projectId: input.projectId });
       },

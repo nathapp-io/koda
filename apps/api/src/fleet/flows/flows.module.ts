@@ -36,6 +36,7 @@ import { FlowRetryFactsService } from './flow-retry-facts.service';
 import { FlowRetryService } from './flow-retry.service';
 import { FlowRepoReadiness } from './flow-repo-readiness.service';
 import { FlowMockRefsService } from './flow-mock-refs.service';
+import { FlowTicketActorService } from './flow-ticket-actor.service';
 import { FleetFlowTicker } from './fleet-flow.ticker';
 import { OutboxModule } from '../../outbox/outbox.module';
 import { FleetTicketsModule } from '../tickets/fleet-tickets.module';
@@ -62,6 +63,7 @@ import { FleetFlowStopTicketSubscriber } from './fleet-flow-stop-ticket.subscrib
     FleetFlowAdvanceService,
     FleetFlowCallsService,
     FlowMockRefsService,
+    FlowTicketActorService,
     FlowRepoReadiness,
     FlowRetryFactsService,
     FlowRetryService,

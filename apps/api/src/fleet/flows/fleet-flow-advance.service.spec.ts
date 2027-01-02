@@ -213,12 +213,13 @@ function build(opts: HarnessOptions = {}) {
   const config = testFleetConfig();
   const outbox = { record: vi.fn(async (..._args: Parameters<OutboxService['record']>) => undefined) };
   const rulings = { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() };
+  const ticketActors = { forFlow: vi.fn(async (): Promise<undefined> => undefined) };
   const service = new FleetFlowAdvanceService(
     flows as never, steps as never, threads as never, repos as never,
     activity as never, audit as never, txManager as never, jobs as never, permissions as never,
     flowService as never, github as never, reviews as never, config, { apply: vi.fn() } as never, outbox as never,
     rulings as never,
-    {} as never, {} as never, { checkMockRefs: vi.fn() } as never,
+    {} as never, {} as never, { checkMockRefs: vi.fn() } as never, ticketActors as never,
   );
   /** Every write the pass could make; each AC's "writes nothing" claim holds over all of them. */
   const wrote = (): boolean => [
@@ -226,13 +227,32 @@ function build(opts: HarnessOptions = {}) {
     outbox.record,
   ].some((fn) => fn.mock.calls.length > 0);
 
-  return { service, flows, steps, threads, repos, reviews, activity, audit, txManager, jobs, permissions, flowService, github,
+  return { ticketActors, service, flows, steps, threads, repos, reviews, activity, audit, txManager, jobs, permissions, flowService, github,
     order, record, wrote, config, outbox, rulings, inTransaction: () => inTransaction, transactionIdentity: () => activeTransaction };
 }
 
 describe('FleetFlowAdvanceService.advance, decide phase', () => {
   beforeEach(() => {
     decisions.inputs.length = 0;
+  });
+
+  it('#849: a PLAN carries the open tickets and the creator who moves them; an unavailable creator stops nothing', async () => {
+    const tickets = [
+      { id: 't1', ref: 'KEY-1', title: 'A', status: 'CREATED', deleted: false },
+      { id: 't2', ref: 'KEY-2', title: 'B', status: 'CLOSED', deleted: false },
+    ];
+    const done = () => job({ id: 'sr', flowStep: 'SPEC_REVIEW', command: 'AGENT',
+      agentResult: { status: 'completed', output: '{"verdict":"ready","findings":[]}', truncated: false, deniedAsks: [], deniedAsksTruncated: false } });
+    decisions.forced = { kind: 'dispatch', step: 'PLAN' } as never;
+    const ticketActor = { principal: { id: 'u1' }, projectSlug: 'shop' };
+    for (const actor of [ticketActor, undefined]) {
+      const h = build({ flow: { state: 'RUNNING', features: [feature({ state: 'RUNNING', currentStep: 'SPEC_REVIEW', tickets })] }, snapshot: { job: done(), ingestSettled: true } });
+      h.ticketActors.forFlow.mockResolvedValue(actor as never);
+      await h.service.advance('flow-1', NOW);
+      const [, , body, opts] = h.jobs.dispatch.mock.calls[0];
+      expect(body).toMatchObject({ command: 'PLAN', ticketRefs: ['KEY-1'] });
+      if (actor) expect(opts).toMatchObject({ ticketActor: actor }); else expect(opts).not.toHaveProperty('ticketActor');
+    }
   });
 
   it('uses the configured PR wait duration in the decision engine', async () => {

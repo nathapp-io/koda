@@ -1,3 +1,4 @@
+import { MAX_DISPATCH_TICKETS } from '../tickets/ticket-refs';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags, type SchemaObject } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
@@ -49,6 +50,10 @@ const FLOW_CREATE_COMMON: Record<string, SchemaObject> = {
 };
 
 /** The handoff form: the chat run's own record, handed over with the head it published. */
+const FLOW_TICKETS: SchemaObject = {
+  type: 'array', maxItems: MAX_DISPATCH_TICKETS, items: { type: 'string' }, description: 'Refs of the open tickets the feature delivers',
+};
+
 const FLOW_CREATE_HANDOFF: SchemaObject = {
   type: 'object',
   required: ['handoff', 'roles', 'costCapUsd', 'remoteUrl', 'branch'],
@@ -59,6 +64,7 @@ const FLOW_CREATE_HANDOFF: SchemaObject = {
       properties: {
         feature: { type: 'string', pattern: FEATURE_RE.source },
         headSha: { type: 'string', pattern: '^[a-f0-9]{40}$', description: 'The commit the chat run handed over' },
+        tickets: FLOW_TICKETS,
         record: {
           // The limit is on the runs, not on the files: a run carries the two files of the
           // protocol's list, so a full record holds HANDOFF_MAX_RUNS runs of two files each.
@@ -123,7 +129,7 @@ export class FleetFlowsController {
     description: 'A create body carries either the spec form (features and specSha) or the handoff form (handoff), never both.',
     oneOf: [
       { type: 'object', required: ['features', 'roles', 'costCapUsd', 'remoteUrl', 'branch', 'specSha'], properties: {
-        features: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', required: ['feature', 'specPath'], properties: { feature: { type: 'string' }, specPath: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } } } } },
+        features: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', required: ['feature', 'specPath'], properties: { feature: { type: 'string' }, specPath: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } }, tickets: FLOW_TICKETS } } },
         ...FLOW_CREATE_COMMON,
         specSha: { type: 'string', pattern: '^[a-f0-9]{40}$' },
       } },

@@ -55,7 +55,7 @@ export class FleetTicketsService {
   }
 
   /** Call inside the dispatch transaction (D450). */
-  async link(jobId: string, tickets: readonly DispatchTicket[]): Promise<void> {
+  async link(jobId: string, tickets: ReadonlyArray<Pick<DispatchTicket, 'id'>>): Promise<void> {
     await this.repo.linkTickets(jobId, tickets.map((t) => t.id));
   }
 

@@ -16,6 +16,30 @@ describe('FleetJobTicketEffects system ruling comment', () => {
   });
 });
 
+describe('#849: the job effects of a flow', () => {
+  const effectsOn = (repo: object, over: { transitions?: object; links?: object } = {}) => new FleetJobTicketEffects(
+    (over.transitions ?? {}) as never, repo as never, {} as never, {} as never, mockAuditRecorder, new AfterCommitService(), {} as never, (over.links ?? {}) as never);
+
+  it('writes no failure comment for a flow job: the stop comment names it', async () => {
+    const repo = {
+      findJobForEffects: vi.fn().mockResolvedValue({ id: 'j1', state: 'FAILED', flowId: 'f1' }),
+      findTicketsForJob: vi.fn(), findJobForPrLinks: vi.fn().mockResolvedValue(null),
+    };
+    await effectsOn(repo).onTerminal(['j1']);
+    expect(repo.findTicketsForJob).not.toHaveBeenCalled();
+  });
+
+  it('adopts a ticket for a run: links it, starts it and links the PR', async () => {
+    const run = { id: 'run-1', projectSlug: 'shop', resultPrUrl: 'https://github.com/acme/app/pull/8', repo: { provider: 'github', owner: 'acme', name: 'app' } };
+    const repo = { lockJobRow: vi.fn(), findJobForFinishTicket: vi.fn().mockResolvedValue(run), upsertFleetPrLink: vi.fn() };
+    const transitions = { startForDispatch: vi.fn() }; const links = { link: vi.fn() };
+    await effectsOn(repo, { transitions, links }).adoptForRun('run-1', { id: 't1', ref: 'SHOP-1' }, { id: 'u1' } as never);
+    expect(links.link).toHaveBeenCalledExactlyOnceWith('run-1', [{ id: 't1', ref: 'SHOP-1' }]);
+    expect(transitions.startForDispatch).toHaveBeenCalledExactlyOnceWith('shop', 'SHOP-1', { id: 'u1' });
+    expect(repo.upsertFleetPrLink).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ticketId: 't1', jobId: 'run-1', prNumber: 8, externalRef: 'acme/app#8' }));
+  });
+});
+
 describe('FleetJobTicketEffects flow and ready comments', () => {
   let repo: { hasCommentBody: Mock; createSystemComment: Mock; findJobForEffects: Mock; findTicketsForJob: Mock };
   let effects: FleetJobTicketEffects;

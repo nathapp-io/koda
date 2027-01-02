@@ -475,6 +475,7 @@ model Ticket {
   links           TicketLink[]
   watchers        TicketWatcher[]
   fleetFlows      FleetFlow[]
+  flowFeatures    FleetFlowFeatureTicket[]
   chatThreads     ChatThread[]
 
   @@unique([projectId, number])
@@ -1848,10 +1849,24 @@ model FleetFlowFeature {
   mockPaths     String[] @default([]) // mock-flow-checks: the mocks committed for the feature when the flow was created
   mockRefsMissing String[] @default([]) // mock-flow-checks: committed mocks the spec names that the PRD dropped
 
-  flow FleetFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  flow    FleetFlow                @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  tickets FleetFlowFeatureTicket[]
 
   @@unique([flowId, position])
   @@unique([flowId, feature])
+}
+
+/// #849: a ticket that a flow feature delivers. Its PLAN and RUN are linked to it, and so is the PR.
+model FleetFlowFeatureTicket {
+  featureId String
+  ticketId  String
+  createdAt DateTime @default(now())
+
+  feature FleetFlowFeature @relation(fields: [featureId], references: [id], onDelete: Cascade)
+  ticket  Ticket           @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@id([featureId, ticketId])
+  @@index([ticketId])
 }
 
 model ChatThread {

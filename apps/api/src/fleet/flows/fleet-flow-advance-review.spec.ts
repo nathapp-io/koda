@@ -145,7 +145,7 @@ function build(opts: Options = {}) {
     { reaskLocked: vi.fn(async () => record) } as never,
     { mintReadOnlyToken: vi.fn(async () => ({ token: 'test-only-token', expiresAt: NOW })), getBranchHead: vi.fn(async () => record.specSha) } as never,
     reviews as never, testFleetConfig(), { apply: vi.fn() } as never, { record: vi.fn() } as never,
-    { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never, {} as never, {} as never, {} as never,
+    { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never, {} as never, {} as never, {} as never, { forFlow: async () => undefined } as never,
   );
   /** Every write the pass could make; each "writes nothing" claim holds over all of them. */
   const wrote = (): boolean => [
