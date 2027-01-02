@@ -83,7 +83,8 @@ export interface ProjectQuiesceResult {
 }
 
 /** A job requeued in a transaction that may not have committed yet, with the event to publish once it has. */
-export interface RequeuedJob { job: FleetJobRecord; live: LiveFleetJobEvent }
+/** `actor` is who asked for the new attempt, which may be somebody else than the job's first requester. */
+export interface RequeuedJob { job: FleetJobRecord; live: LiveFleetJobEvent; actor: { type: 'USER' | 'AGENT'; id: string } }
 
 /**
  * Operator actions US-004: the one job the operator may stop. Everything else has an owner with rules of its
@@ -714,7 +715,7 @@ export class FleetJobsService {
       },
     });
     await this.audit.record({ key: 'fleet.job.requeue', resourceType: 'fleet-job', resourceId: current.id, projectId: current.projectId, summary: `requeued from ${current.state}` });
-    return result;
+    return { ...result, actor: { type: actorTypeFor(actorId), id: actorId } };
   }
 
   /** The answer for a requeue that failed: another active job of the repository and feature is named. */
@@ -726,10 +727,10 @@ export class FleetJobsService {
   }
 
   /** After the commit: publishes the requeued job and looks for a runner. */
-  async finishRequeue({ job, live }: RequeuedJob): Promise<DispatchResultDto> {
+  async finishRequeue({ job, live, actor }: RequeuedJob): Promise<DispatchResultDto> {
     this.live.publish([live]);
     const outcome = await this.placement.placeJob(job.id);
-    if (job.command === FleetJobKind.RUN) await this.ticketEffects.onRunRequeued(job.id);
+    if (job.command === FleetJobKind.RUN) await this.ticketEffects.onRunRequeued(job.id, actor);
     const fresh = (await this.repo.findById(job.id)) ?? job;
     return Object.assign(new DispatchResultDto(), {
       job: await this.withDetail(fresh),

@@ -161,18 +161,18 @@ describe('FleetJobTicketEffects.onRunDispatched (C9 §3.1, D452)', () => {
     await expect(effects.onRunDispatched(actor, 'j1')).resolves.toBeUndefined();
   });
 
-  it('a requeued RUN starts its stopped tickets again, as the requester of the job', async () => {
+  it('a requeued RUN starts its stopped tickets again, as who asked for the new attempt', async () => {
     repo.findTicketsForJob.mockResolvedValue([t('WEB-1', 'VERIFIED'), t('WEB-2', 'IN_PROGRESS'), t('WEB-3', 'CLOSED')]);
-    await effects.onRunRequeued('j1');
-    expect(actors.load).toHaveBeenCalledWith({ type: 'USER', id: 'u1' });
+    await effects.onRunRequeued('j1', { type: 'AGENT', id: 'a2' });
+    expect(actors.load).toHaveBeenCalledWith({ type: 'AGENT', id: 'a2' });
     expect(transitions.startForDispatch.mock.calls).toEqual([['web', 'WEB-1', principal]]);
   });
 
   it('a requeued PLAN starts nothing, and a requester who is gone does not fail the requeue', async () => {
     repo.findJobForEffects.mockResolvedValueOnce({ command: 'PLAN' });
-    await effects.onRunRequeued('j1');
+    await effects.onRunRequeued('j1', { type: 'AGENT', id: 'a2' });
     actors.load.mockRejectedValue(new Error('actor unavailable'));
-    await expect(effects.onRunRequeued('j1')).resolves.toBeUndefined();
+    await expect(effects.onRunRequeued('j1', { type: 'AGENT', id: 'a2' })).resolves.toBeUndefined();
     expect(transitions.startForDispatch).not.toHaveBeenCalled();
   });
 });

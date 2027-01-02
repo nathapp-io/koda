@@ -138,12 +138,15 @@ export class FleetJobTicketEffects {
     await this.afterCommitOrNow(jobId, async () => actor);
   }
 
-  /** A new attempt of a RUN works on its tickets again, also on those whose work was stopped in between. */
-  async onRunRequeued(jobId: string): Promise<void> {
+  /**
+   * A new attempt of a RUN works on its tickets again, also on those whose work was stopped in between. They start as
+   * who asked for the attempt, so the ticket's history never names the first requester for somebody else's act.
+   */
+  async onRunRequeued(jobId: string, requeuedBy: { type: 'USER' | 'AGENT'; id: string }): Promise<void> {
     await this.afterCommitOrNow(jobId, async () => {
       const job = await this.repo.findJobForEffects(jobId);
       if (job?.command !== 'RUN') return null;
-      return { projectSlug: job.projectSlug, principal: await this.actors.load({ type: job.requestedByType, id: job.requestedById }) };
+      return { projectSlug: job.projectSlug, principal: await this.actors.load(requeuedBy) };
     });
   }
 

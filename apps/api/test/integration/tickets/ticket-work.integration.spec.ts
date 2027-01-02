@@ -176,12 +176,15 @@ interface Row { ref: string; work?: { kind: string; count: number | null; jobId:
     expect((await db.ticket.findUniqueOrThrow({ where: { id: working.id } })).status).toBe('IN_PROGRESS');
   });
 
-  it('a requeued RUN takes its stopped ticket back to work', async () => {
+  it('a requeued RUN takes its stopped ticket back to work, as who requeued it', async () => {
     const working = await ticket();
     const failed = await job(working.id, 'FAILED', 1);
     await stop(working.ref).expect(200);
     await request(server()).post(`/api/projects/web/fleet/jobs/${failed.id}/requeue`).set(auth(world.tokens.root)).expect((res) => { expect([200, 201, 202]).toContain(res.status); });
     expect((await db.ticket.findUniqueOrThrow({ where: { id: working.id } })).status).toBe('IN_PROGRESS');
+    expect(failed.requestedById).toBe(world.ids.dev);
+    const started = await db.ticketActivity.findFirstOrThrow({ where: { ticketId: working.id, toStatus: 'IN_PROGRESS' } });
+    expect(started.actorUserId).toBe(world.ids.root);
   });
 
   it('stop is refused while a job or a flow works, and goes back to VERIFIED once it ended', async () => {
