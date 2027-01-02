@@ -10,8 +10,9 @@ const ENDPOINT_TARGETS: Record<Exclude<typeof TICKET_ACTIONS[number], 'close'>, 
   fix: [[TicketStatus.VERIFY_FIX, CommentType.FIX_REPORT]],
   'verify-fix': [[TicketStatus.CLOSED, CommentType.REVIEW], [TicketStatus.IN_PROGRESS, CommentType.REVIEW]],
   reject: [[TicketStatus.REJECTED, CommentType.GENERAL]],
+  stop: [[TicketStatus.VERIFIED, undefined]],
 };
-const CLOSE_SOURCES: readonly TicketStatus[] = [TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED, TicketStatus.VERIFY_FIX];
+const CLOSE_SOURCES: readonly TicketStatus[] = [TicketStatus.CREATED, TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED, TicketStatus.VERIFY_FIX];
 const ALL_STATUSES = Object.values(TicketStatus) as TicketStatus[];
 // Strict: validateTransition would also accept a 'NONE' rule with a comment type attached.
 const passes = (from: TicketStatus, to: TicketStatus, c?: CommentType) => {
@@ -78,8 +79,13 @@ describe('allowedActions', () => {
   });
 
   it('keeps a stable order for rendering', () => {
-    expect(allowedActions(TicketStatus.CREATED, EVERY_ACTION)).toEqual(['verify', 'start', 'reject']);
+    expect(allowedActions(TicketStatus.CREATED, EVERY_ACTION)).toEqual(['verify', 'start', 'reject', 'close']);
     expect(allowedActions(TicketStatus.VERIFY_FIX, EVERY_ACTION)).toEqual(['verify-fix', 'close']);
+  });
+
+  it('offers stop only while the ticket is in progress', () => {
+    expect(allowedActions(TicketStatus.IN_PROGRESS, EVERY_ACTION)).toEqual(['fix', 'stop', 'close']);
+    for (const status of ALL_STATUSES.filter((s) => s !== TicketStatus.IN_PROGRESS)) expect(allowedActions(status, EVERY_ACTION)).not.toContain('stop');
   });
 
   // AC-17: the permitted set filters the status-valid actions; it never widens them.

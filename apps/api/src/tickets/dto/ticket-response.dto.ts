@@ -1,6 +1,16 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { TICKET_ACTIONS, type TicketAction } from '../state-machine/allowed-actions';
 import { TicketType, TicketStatus, Priority } from '../../common/enums';
 import { TicketLinkResponseDto } from '../../ticket-links/dto/ticket-link-response.dto';
+
+export class TicketWorkDto {
+  @ApiProperty({ enum: ['questions', 'running', 'waiting', 'failed'] }) kind!: 'questions' | 'running' | 'waiting' | 'failed';
+  @ApiProperty({ type: String, nullable: true, description: 'The step or command; for `waiting`, the state of the flow' }) step!: string | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'Questions that wait for an answer' }) count!: number | null;
+  @ApiProperty() at!: Date;
+  @ApiProperty({ type: String, nullable: true }) jobId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) flowId!: string | null;
+}
 
 export class TicketResponseDto {
   @ApiProperty({ description: 'Ticket ID (CUID)' })
@@ -87,6 +97,12 @@ export class TicketResponseDto {
     isArray: true,
   })
   labels!: { id: string; projectId: string; name: string; color: string | null }[];
+
+  @ApiPropertyOptional({ type: () => TicketWorkDto, nullable: true, description: 'Lists with `include=work` only: what the work on an open ticket does now' })
+  work?: TicketWorkDto | null;
+
+  @ApiPropertyOptional({ enum: TICKET_ACTIONS, isArray: true, description: 'Lists with `include=work` only: what the caller may do' })
+  allowedActions?: TicketAction[];
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   static from(ticket: any, projectKey?: string, gitRefUrl?: string | null): TicketResponseDto {

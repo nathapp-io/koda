@@ -92,8 +92,8 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // (operator-actions US-011); 190 after the per-repo automatic CI rerun switch (operator-ci-rerun
   // US-002); 191 after the per-repo release-watch switch (operator-release-watch US-003); 194 after
   // the three gated environment writes of the release watch (operator-release-watch US-004).
-  it('AC-12 (US-007): collects exactly 194 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(194);
+  it('AC-12 (US-007): collects exactly 195 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(195);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

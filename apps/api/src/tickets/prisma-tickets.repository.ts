@@ -8,7 +8,9 @@ import { parseTicketRef } from '../common/utils/ticket-ref.util';
 import { lockProjectAgents } from '../common/utils/advisory-lock';
 import { agentHasProjectAccess } from '../permissions/membership.queries';
 import { TicketLinkSource, TicketStatus } from '../common/enums';
+import { LIVE_FLOW_STATES } from '../fleet/flows/flow-states';
 import { ACTIVE_STATES } from '../fleet/jobs/job-state';
+import type { WorkFacts, WorkFlow, WorkJob } from './ticket-work';
 import type {
   ITicketRepository,
   TicketProject,
@@ -418,6 +420,42 @@ export class PrismaTicketsRepository implements ITicketRepository {
     prUpdatedAt?: Date | null;
   }): Promise<{ id: string }> {
     return this.db.ticketLink.create({ data });
+  }
+
+  async findLiveWork(ticketId: string): Promise<{ kind: 'job' | 'flow'; id: string } | null> {
+    const facts = (await this.findWorkFacts([ticketId], { jobs: true, flows: true })).get(ticketId);
+    if (facts?.flow?.live) return { kind: 'flow', id: facts.flow.id };
+    return facts?.job?.active ? { kind: 'job', id: facts.job.id } : null;
+  }
+
+  async findWorkFacts(
+    ticketIds: readonly string[], read: { jobs: boolean; flows: boolean },
+  ): Promise<Map<string, Pick<WorkFacts, 'job' | 'flow'>>> {
+    if (ticketIds.length === 0) return new Map();
+    const ids = Prisma.join([...ticketIds]);
+    const active = Prisma.join([...ACTIVE_STATES]);
+    const live = Prisma.join([...LIVE_FLOW_STATES]);
+    const [jobs, flows] = await Promise.all([
+      read.jobs ? this.db.$queryRaw<Array<WorkJob & { ticketId: string }>>`
+        SELECT DISTINCT ON (jt."ticketId") jt."ticketId", j."id", j."command", j."state",
+          j."state" IN (${active}) AS "active", COALESCE(j."finishedAt", j."startedAt", j."queuedAt") AS "at"
+        FROM "FleetJobTicket" jt JOIN "FleetJob" j ON j."id" = jt."jobId"
+        WHERE jt."ticketId" IN (${ids})
+        ORDER BY jt."ticketId", (j."state" IN (${active})) DESC, j."queuedAt" DESC, j."id" DESC` : [],
+      read.flows ? this.db.$queryRaw<Array<WorkFlow & { ticketId: string }>>`
+        SELECT DISTINCT ON (ft."ticketId") ft."ticketId", f."id", f."state", f."state" IN (${live}) AS "live",
+          f."stopReason", ff."currentStep" AS "step",
+          CASE WHEN jsonb_typeof(ff."questions") = 'array' THEN jsonb_array_length(ff."questions") ELSE 0 END AS "questions",
+          COALESCE(f."endedAt", f."updatedAt") AS "at"
+        FROM "FleetFlowFeatureTicket" ft
+        JOIN "FleetFlowFeature" ff ON ff."id" = ft."featureId" JOIN "FleetFlow" f ON f."id" = ff."flowId"
+        WHERE ft."ticketId" IN (${ids})
+        ORDER BY ft."ticketId", (f."state" IN (${live})) DESC, f."createdAt" DESC, f."id" DESC` : [],
+    ]);
+    const facts = new Map<string, Pick<WorkFacts, 'job' | 'flow'>>();
+    for (const { ticketId, ...job } of jobs) facts.set(ticketId, { job, flow: null });
+    for (const { ticketId, ...flow } of flows) facts.set(ticketId, { job: facts.get(ticketId)?.job ?? null, flow });
+    return facts;
   }
 
   async hasFleetOwnership(ticketId: string): Promise<boolean> {

@@ -144,6 +144,7 @@ describe('TicketRouteCommands', () => {
       'ticket.transition.fix',
       'ticket.transition.reject',
       'ticket.transition.start',
+      'ticket.transition.stop',
       'ticket.transition.verify',
       'ticket.transition.verify-fix.approve',
       'ticket.transition.verify-fix.return',

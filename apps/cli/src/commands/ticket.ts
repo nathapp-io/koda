@@ -8,6 +8,7 @@ import {
   ticketsControllerAssign,
   ticketsControllerVerify,
   ticketsControllerStart,
+  ticketsControllerStop,
   ticketsControllerFix,
   ticketsControllerVerifyFix,
   ticketsControllerClose,
@@ -431,6 +432,27 @@ export function ticketCommand(program: Command): void {
 
         await ticketsControllerStart({ path: { slug: ctx.projectSlug, ref }});
         console.log(`✓ Ticket started successfully`);
+        return finishSuccess();
+      } catch (err: unknown) {
+        handleApiError(err, { notFoundMessage: `Ticket not found: ${ref}` });
+      }
+    });
+
+  ticket
+    .command('stop <ref>')
+    .description('Stop work on a ticket (IN_PROGRESS → VERIFIED); refused while a job or a flow still works on it')
+    .option('--project <slug>', 'Project slug')
+    .option('--comment <text>', 'Why the work stops (optional)')
+    .option('--json', 'Output as JSON')
+    .action(async (ref: string, options) => {
+      try {
+        const ctx = await withContext({ projectSlug: options.project });
+
+        await ticketsControllerStop({
+          body: { ...(options.comment ? { body: options.comment } : {}) },
+          path: { slug: ctx.projectSlug, ref },
+        });
+        console.log(`✓ Work on the ticket stopped`);
         return finishSuccess();
       } catch (err: unknown) {
         handleApiError(err, { notFoundMessage: `Ticket not found: ${ref}` });

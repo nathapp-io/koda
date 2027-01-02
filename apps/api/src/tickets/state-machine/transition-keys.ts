@@ -22,6 +22,7 @@ const EDGE_KEYS: Readonly<Partial<Record<TicketStatus, Readonly<Partial<Record<T
   },
   [TicketStatus.IN_PROGRESS]: {
     [TicketStatus.VERIFY_FIX]: 'ticket.transition.fix',
+    [TicketStatus.VERIFIED]: 'ticket.transition.stop',
   },
   [TicketStatus.VERIFY_FIX]: {
     [TicketStatus.CLOSED]: 'ticket.transition.verify-fix.approve',
@@ -52,5 +53,6 @@ export const TICKET_ACTION_KEYS: Readonly<Record<TicketAction, readonly string[]
   fix: ['ticket.transition.fix'],
   'verify-fix': ['ticket.transition.verify-fix.approve', 'ticket.transition.verify-fix.return'],
   reject: ['ticket.transition.reject'],
+  stop: ['ticket.transition.stop'],
   close: ['ticket.transition.close'],
 };

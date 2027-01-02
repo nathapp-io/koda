@@ -524,10 +524,55 @@ describe('TicketTransitionsService', () => {
       expect(mockTicketRepo.createComment).not.toHaveBeenCalled();
     });
 
-    it.each([TicketStatus.CREATED, TicketStatus.CLOSED, TicketStatus.REJECTED])('refuses from %s (400)', async (status) => {
+    it('closes a ticket that nobody confirmed, such as a duplicate', async () => {
+      mockTicketRepo.findTicketByRefRaw.mockResolvedValue({ ...mockTicket, status: TicketStatus.CREATED });
+      await service.close('koda', 'KODA-1', 'duplicate of KODA-2', mockUserPrincipal);
+      expect(mockTicketRepo.updateTicketStatusIf).toHaveBeenCalledWith('ticket-123', TicketStatus.CREATED, TicketStatus.CLOSED);
+    });
+
+    it.each([TicketStatus.CLOSED, TicketStatus.REJECTED])('refuses from %s (400)', async (status) => {
       mockTicketRepo.findTicketByRefRaw.mockResolvedValue({ ...mockTicket, status });
       await expect(service.close('koda', 'KODA-1', 'reason', mockUserPrincipal)).rejects.toBeInstanceOf(AppException);
       expect(mockTicketRepo.createComment).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('stop work', () => {
+    const working = { ...mockTicket, status: TicketStatus.IN_PROGRESS };
+    beforeEach(() => {
+      mockTicketRepo.findProjectBySlug.mockResolvedValue(mockProject);
+      mockTicketRepo.createComment.mockResolvedValue(mockComment);
+      mockTicketRepo.createTicketActivity.mockResolvedValue(mockActivity);
+      mockTicketRepo.findTicketByRefRaw.mockResolvedValue(working);
+      mockTicketRepo.updateTicketStatusIf.mockResolvedValue({ ...working, status: TicketStatus.VERIFIED });
+      mockTicketRepo.findLiveWork = vi.fn().mockResolvedValue(null);
+      mockTxManager.run.mockImplementation(async (fn: () => unknown) => fn());
+    });
+
+    it('goes back to VERIFIED without a comment, and with one when it is given', async () => {
+      await service.stop('koda', 'KODA-1', undefined, mockUserPrincipal);
+      await service.stop('koda', 'KODA-1', '  ', mockUserPrincipal);
+      expect(mockTicketRepo.createComment).not.toHaveBeenCalled();
+      await service.stop('koda', 'KODA-1', 'other plan', mockUserPrincipal);
+      expect(mockTicketRepo.createComment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ body: 'other plan', type: CommentType.GENERAL }));
+      expect(mockTicketRepo.updateTicketStatusIf).toHaveBeenCalledWith('ticket-123', TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED);
+    });
+
+    it.each([['job', 'tickets.stopJobActive'], ['flow', 'tickets.stopFlowActive']])('is refused while a %s works on the ticket', async (kind, prefix) => {
+      mockTicketRepo.findLiveWork.mockResolvedValue({ kind, id: 'x1' });
+      await expect(service.stop('koda', 'KODA-1', undefined, mockUserPrincipal)).rejects.toMatchObject({ prefix, args: { id: 'x1' } });
+    });
+
+    it('is refused the same way for a PATCH of the status', async () => {
+      mockTicketRepo.findLiveWork.mockResolvedValue({ kind: 'job', id: 'x1' });
+      await expect(service.executeTransitionPublic('koda', 'KODA-1', TicketStatus.VERIFIED, mockUserPrincipal)).rejects.toMatchObject({ prefix: 'tickets.stopJobActive' });
+    });
+
+    it('needs its own key, and a verification does not stop work', async () => {
+      await expect(service.verify('koda', 'KODA-1', 'ok', mockUserPrincipal)).rejects.toBeInstanceOf(AppException);
+      mockPermissions.can.mockImplementation(async (_p: unknown, key: string) => ({ allowed: key !== 'ticket.transition.stop' }));
+      await expect(service.stop('koda', 'KODA-1', undefined, mockUserPrincipal)).rejects.toBeInstanceOf(ForbiddenAppException);
+      expect(mockTicketRepo.updateTicketStatusIf).not.toHaveBeenCalled();
     });
   });
 

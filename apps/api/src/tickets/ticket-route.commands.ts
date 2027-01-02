@@ -33,6 +33,7 @@ export const TICKET_ROUTE_VARIANTS = {
   verifyFix: 'rest:tickets.verify-fix',
   close: 'rest:tickets.close',
   reject: 'rest:tickets.reject',
+  stop: 'rest:tickets.stop',
 } as const;
 
 @Injectable()
@@ -150,6 +151,17 @@ export class TicketRouteCommands implements OnModuleInit {
       parse: (input) => parseRouteInput(input, ['slug', 'ref', 'body']),
       run: async (principal, input) => this.service.toTransitionResponse(input.slug,
         (await this.transitions.reject(input.slug, input.ref, input.body, principal)).ticket),
+      toResult: (result) => result,
+    }, this.loader));
+    this.commands.register(routeCommand<{ slug: string; ref: string; body?: string }, TicketResponseDto>({
+      key: 'ticket.transition.stop', variant: TICKET_ROUTE_VARIANTS.stop,
+      parse: (input) => {
+        const route = parseRouteInput(input, ['slug', 'ref']);
+        const { body } = input as { body?: unknown };
+        return { slug: route.slug, ref: route.ref, ...(typeof body === 'string' ? { body } : {}) };
+      },
+      run: async (principal, input) => this.service.toTransitionResponse(input.slug,
+        (await this.transitions.stop(input.slug, input.ref, input.body, principal)).ticket),
       toResult: (result) => result,
     }, this.loader));
     this.commands.register(routeCommand<{ slug: string; ref: string }, Awaited<ReturnType<TicketsService['softDelete']>>>({

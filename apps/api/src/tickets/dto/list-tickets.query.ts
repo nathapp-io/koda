@@ -46,4 +46,9 @@ export class ListTicketsQuery extends KodaPageQuery {
   @IsOptional()
   @IsIn(TICKET_ORDERS)
   order?: TicketOrder;
+
+  @ApiPropertyOptional({ enum: ['work'], description: '`work` adds `work` and `allowedActions` to every ticket' })
+  @IsOptional()
+  @IsIn(['work'])
+  include?: 'work';
 }

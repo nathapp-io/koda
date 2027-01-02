@@ -1,7 +1,7 @@
 import { TicketStatus, CommentType } from '../../common/enums';
 import { TRANSITION_RULES } from './ticket-transitions';
 
-export const TICKET_ACTIONS = ['verify', 'start', 'fix', 'verify-fix', 'reject', 'close'] as const;
+export const TICKET_ACTIONS = ['verify', 'start', 'fix', 'verify-fix', 'reject', 'stop', 'close'] as const;
 export type TicketAction = (typeof TICKET_ACTIONS)[number];
 
 /** The state-machine request each endpoint makes (verify only from CREATED; see file doc). */
@@ -11,9 +11,10 @@ const ACTION_TARGETS: Record<Exclude<TicketAction, 'close'>, Array<[TicketStatus
   fix: [[TicketStatus.VERIFY_FIX, CommentType.FIX_REPORT]],
   'verify-fix': [[TicketStatus.CLOSED, CommentType.REVIEW], [TicketStatus.IN_PROGRESS, CommentType.REVIEW]],
   reject: [[TicketStatus.REJECTED, CommentType.GENERAL]],
+  stop: [[TicketStatus.VERIFIED, undefined]],
 };
 
-const CLOSE_SOURCES: readonly TicketStatus[] = [TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED, TicketStatus.VERIFY_FIX];
+const CLOSE_SOURCES: readonly TicketStatus[] = [TicketStatus.CREATED, TicketStatus.IN_PROGRESS, TicketStatus.VERIFIED, TicketStatus.VERIFY_FIX];
 
 /**
  * Strict rule match. Not validateTransition: it returns early for a 'NONE'
