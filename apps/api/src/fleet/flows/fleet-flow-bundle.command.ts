@@ -13,7 +13,7 @@ import {
 } from './fleet-flow-bundle.service';
 import type { FlowBundleApproval, FlowCreator } from './fleet-flows.service';
 import { flowBundleDetails } from './fleet-flow-bundle-details';
-import { isValidCostCapUsd, parseAckNoMock, parseFlowRoles } from './flow-input';
+import { isValidCostCapUsd, parseAckNoMock, parseFlowRoles, parseFlowTickets } from './flow-input';
 
 /** The route variant of the thread bundle write, under the `fleet.flow.start` key it asks for. */
 export const THREAD_FLOW_BUNDLE_VARIANT = 'rest:fleet-thread-flow.bundle';
@@ -72,7 +72,8 @@ export function parseFlowBundleInput(body: unknown): NormalizedFlowBundleInput {
     seen.add(repoId);
     if (typeof item.specSha !== 'string' || !SPEC_SHA_RE.test(item.specSha)) fail(`repos.${index}.specSha`);
     if (!isValidCostCapUsd(item.costCapUsd)) fail(`repos.${index}.costCapUsd`);
-    return { repoId, specSha: item.specSha, costCapUsd: String(item.costCapUsd) };
+    const tickets = parseFlowTickets(item.tickets, () => fail(`repos.${index}.tickets`));
+    return { repoId, specSha: item.specSha, costCapUsd: String(item.costCapUsd), ...(tickets === undefined ? {} : { tickets }) };
   });
 
   return { repos: pins, roles: parseFlowRoles(body.roles, fail), ackNoMock: parseAckNoMock(body.ackNoMock, fail) };

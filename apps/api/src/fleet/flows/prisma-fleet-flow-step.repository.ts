@@ -200,6 +200,19 @@ export class PrismaFleetFlowStepRepository implements IFleetFlowStepRepository {
     return result.count === 1;
   }
 
+  async addFeatureTicket(featureId: string, ticketId: string): Promise<void> {
+    await this.db.fleetFlowFeatureTicket.createMany({ data: [{ featureId, ticketId }], skipDuplicates: true });
+  }
+
+  async latestRunJobId(flowId: string, featureId: string): Promise<string | null> {
+    const run = await this.db.fleetJob.findFirst({
+      where: { flowId, flowFeatureId: featureId, command: 'RUN' },
+      orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    });
+    return run?.id ?? null;
+  }
+
   async sumCost(flowId: string): Promise<string> {
     const totals = await this.db.fleetJob.aggregate({ where: { flowId }, _sum: { costSpentUsd: true, costCarriedUsd: true } });
     return new Prisma.Decimal(totals._sum.costSpentUsd ?? 0)

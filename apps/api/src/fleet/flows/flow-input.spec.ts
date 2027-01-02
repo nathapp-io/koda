@@ -12,6 +12,20 @@ function reason(fn: () => unknown): string {
 }
 describe('parseFlowInput', () => {
   it('AC-1 normalizes defaults and cap data', () => { const parsed = parseFlowInput(threadBody(), 'THREAD'); expect(parsed.features).toEqual([{ feature: 'flow-a', specPath: '.nax/features/flow-a/spec.md', dependsOn: [] }]); expect(parsed.costCapUsd).toBe('25'); expect(JSON.parse(JSON.stringify(parsed))).toEqual(parsed); });
+  it('#849: keeps the tickets of a feature, and tells an absent list from an empty one', () => {
+    const row = { feature: 'flow-a', specPath: 'a.md' };
+    const parsed = (tickets?: unknown) => parseFlowInput(threadBody({ features: [{ ...row, ...(tickets === undefined ? {} : { tickets }) }] }), 'THREAD').features[0];
+    expect(parsed(['key-1', ' KEY-2 ', 'KEY-1']).tickets).toEqual(['KEY-1', 'KEY-2']);
+    expect(parsed([]).tickets).toEqual([]);
+    expect(parsed()).not.toHaveProperty('tickets');
+  });
+
+  it('#849: rejects tickets that are not a list of up to 20 refs', () => {
+    for (const tickets of ['KEY-1', [1], ['nope'], Array.from({ length: 21 }, (_, i) => `KEY-${i + 1}`)]) {
+      expect(reason(() => parseFlowInput(threadBody({ features: [{ feature: 'flow-a', specPath: 'a.md', tickets }] }), 'THREAD'))).toBe('features.0.tickets');
+    }
+  });
+
   it('round-trips normalized thread and nax inputs', () => {
     for (const [body, entry] of [[threadBody(), 'THREAD'], [naxBody(), 'NAX']] as const) {
       const normalized = parseFlowInput(body, entry);

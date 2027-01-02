@@ -16,6 +16,20 @@ export type FleetFlowCreatorType = 'USER' | 'AGENT';
  */
 export type FleetFlowApprovalMode = 'REQUEST' | 'PRE_APPROVED' | 'BUNDLE';
 
+/** #849: a ticket that a feature delivers, as it is now. */
+export interface FlowTicketRecord {
+  id: string;
+  ref: string;
+  title: string;
+  status: string;
+  deleted: boolean;
+}
+
+/** #849: the feature's tickets that can still move: not closed, rejected or deleted. */
+export function openFlowTickets(feature: Pick<FleetFlowFeatureRecord, 'tickets'>): FlowTicketRecord[] {
+  return (feature.tickets ?? []).filter(({ status, deleted }) => !deleted && status !== 'CLOSED' && status !== 'REJECTED');
+}
+
 export interface FleetFlowFeatureRecord {
   id: string;
   flowId: string;
@@ -49,6 +63,8 @@ export interface FleetFlowFeatureRecord {
    * refreshed. Empty also when no check has been made.
    */
   mockRefsMissing: string[];
+  /** #849: the tickets the feature delivers, by number. */
+  tickets?: FlowTicketRecord[];
 }
 
 export interface FleetFlowRecord {
@@ -100,7 +116,7 @@ export interface CreateFleetFlow {
   approvalMode?: FleetFlowApprovalMode | null;
   uiMockGap: UiMockGap | null;
   uiMockGapAcked: boolean;
-  features: Array<Pick<FleetFlowFeatureRecord, 'feature' | 'specPath' | 'dependsOn' | 'mockPaths'>>;
+  features: Array<Pick<FleetFlowFeatureRecord, 'feature' | 'specPath' | 'dependsOn' | 'mockPaths'> & { ticketIds?: string[] }>;
   /**
    * US-003: the record a handoff flow carries. The repository writes it onto the flow's first
    * feature (`handoff: true`); the feature inputs never carry it.
@@ -127,6 +143,8 @@ export interface IFleetFlowRepository {
   findById(id: string): Promise<FleetFlowRecord | null>;
   lockById(id: string): Promise<FleetFlowRecord | null>;
   findPage(filters: { projectId: string; threadId?: string }, page: IPageOption): Promise<IPageResult<FleetFlowRecord>>;
+  /** #849: the newest "Fleet flow" ticket, still open, that a flow opened for this feature of the repository. */
+  findOpenStopTicket(repoId: string, feature: string): Promise<{ id: string; ref: string } | null>;
   findLiveForThread(threadId: string, repoId?: string): Promise<FleetFlowRecord | null>;
   findLiveForSpec(repoId: string, branch: string, specSha: string): Promise<FleetFlowRecord | null>;
   /**

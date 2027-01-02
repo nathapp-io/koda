@@ -14,6 +14,7 @@ import { AnalyticsModule } from '../analytics/analytics.module';
 import { FleetRulingsModule } from '../rulings/fleet-rulings.module';
 import { PrRulingTools } from './tools/pr-ruling-tools';
 import { FleetJobsModule } from '../jobs/fleet-jobs.module';
+import { FleetTicketsModule } from '../tickets/fleet-tickets.module';
 import { FlowsModule } from '../flows/flows.module';
 import { FleetReposModule } from '../repos/fleet-repos.module';
 import { ThreadsModule } from '../threads/threads.module';
@@ -75,6 +76,8 @@ import { WorkspaceTools } from './tools/workspace-tools';
     // through the flows module's exported service. Neither module imports this one, so no cycle is added.
     ThreadsModule,
     FlowsModule,
+    // #849: the start tool checks the tickets a flow is started with.
+    FleetTicketsModule,
     // The flow bundle card names each pinned repository as `owner/name` through the repos service.
     FleetReposModule,
     // mocks-core: the mock tools publish, edit and read through MocksService; the comment tools use MockCommentsService.

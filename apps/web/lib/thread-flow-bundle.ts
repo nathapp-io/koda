@@ -93,17 +93,23 @@ export function bundleBody(
   worktrees: readonly ThreadWorktreeDto[],
   caps: Record<string, number>,
   roles: { reviewer: string; supervisor: string },
+  /** #849: the tickets of each repository's flow; a repository without an entry leaves the choice to the API. */
+  tickets: Record<string, string[]> = {},
 ): {
-  repos: Array<{ repoId: string; specSha: string; costCapUsd: number }>
+  repos: Array<{ repoId: string; specSha: string; costCapUsd: number; tickets?: string[] }>
   roles: { reviewer: string; supervisor: string }
   ackNoMock?: true
 } {
   return {
-    repos: worktrees.map(worktree => ({
-      repoId: worktree.repoId,
-      specSha: worktree.publishedSha ?? '',
-      costCapUsd: caps[worktree.repoId] ?? 10,
-    })),
+    repos: worktrees.map((worktree) => {
+      const refs = tickets[worktree.repoId]
+      return {
+        repoId: worktree.repoId,
+        specSha: worktree.publishedSha ?? '',
+        costCapUsd: caps[worktree.repoId] ?? 10,
+        ...(refs === undefined ? {} : { tickets: [...refs] }),
+      }
+    }),
     roles,
     ...(worktrees.some(worktree => knownUiMockGap(worktree.uiMockGap) !== null) ? { ackNoMock: true as const } : {}),
   }

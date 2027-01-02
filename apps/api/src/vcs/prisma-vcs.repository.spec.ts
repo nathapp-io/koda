@@ -239,19 +239,20 @@ describe('PrismaVcsRepository', () => {
     expect(rows.map((r) => r.id)).toEqual(['mine', 'legacy']);
   });
 
-  it('findTicketLinkForConnectionPr returns the connection repo link, not another repo with the same number', async () => {
+  it('findTicketLinksForConnectionPr returns every link of the connection repo, not another repo with the same number', async () => {
     mockFindMany.mockResolvedValue([
       { id: 'other', externalRef: 'other/lib#5', prNumber: 5, source: 'fleet' },
       { id: 'mine', externalRef: 'ACME/App#5', prNumber: 5, source: 'vcs' },
+      { id: 'second', externalRef: 'acme/app#5', prNumber: 5, source: 'fleet' },
     ]);
-    const row = await repo.findTicketLinkForConnectionPr('p1', { repoOwner: 'acme', repoName: 'app' }, 5);
-    expect(row?.id).toBe('mine');
+    const rows = await repo.findTicketLinksForConnectionPr('p1', { repoOwner: 'acme', repoName: 'app' }, 5);
+    expect(rows.map((row) => row.id)).toEqual(['mine', 'second']);
     expect(mockFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { prNumber: 5, ticket: { projectId: 'p1' } } }));
   });
 
-  it('findTicketLinkForConnectionPr returns null when only another repo has that number', async () => {
+  it('findTicketLinksForConnectionPr returns none when only another repo has that number', async () => {
     mockFindMany.mockResolvedValue([{ id: 'other', externalRef: 'other/lib#5', prNumber: 5, source: 'fleet' }]);
-    await expect(repo.findTicketLinkForConnectionPr('p1', { repoOwner: 'acme', repoName: 'app' }, 5)).resolves.toBeNull();
+    await expect(repo.findTicketLinksForConnectionPr('p1', { repoOwner: 'acme', repoName: 'app' }, 5)).resolves.toEqual([]);
   });
 
   describe('US-008 bookkeeping marks', () => {
@@ -330,6 +331,36 @@ describe('PrismaVcsRepository', () => {
       await expect(repo.updateTicketLinkWithPrState('gone', 'open'))
         .resolves.toEqual({ result: 'not-found', previousState: null });
       expect(mockUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('#849: open boards hear a PR change', () => {
+    const prStateChanged = vi.fn();
+    const withEvents = () => new PrismaVcsRepository(mockTxManager as never, mockPrisma as never, { prStateChanged } as never);
+    beforeEach(() => { prStateChanged.mockReset().mockResolvedValue(undefined); mockUpdate.mockReset().mockResolvedValue({}); });
+
+    it('records one ticket event for a changed state, after the write', async () => {
+      mockQueryRaw.mockResolvedValue([{ prState: 'draft', ticketId: 't1', projectId: 'p1' }]);
+      await withEvents().updateTicketLinkWithPrState('link-1', 'open');
+      expect(prStateChanged).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', ticketId: 't1', prState: 'open' });
+      expect(mockUpdate.mock.invocationCallOrder[0]).toBeLessThan(prStateChanged.mock.invocationCallOrder[0]);
+    });
+
+    it('records none for the same state or a refused write', async () => {
+      mockQueryRaw.mockResolvedValue([{ prState: 'open', ticketId: 't1', projectId: 'p1' }]);
+      await withEvents().updateTicketLinkWithPrState('link-1', 'open');
+      mockQueryRaw.mockResolvedValue([{ prState: 'merged', ticketId: 't1', projectId: 'p1' }]);
+      await withEvents().updateTicketLinkWithPrState('link-1', 'open');
+      expect(prStateChanged).not.toHaveBeenCalled();
+    });
+
+    it('records the merge transition, and a failed event fails the transaction', async () => {
+      mockFindFirst.mockResolvedValue({ projectId: 'p1' });
+      const merge = { ticketId: 't1', externalRef: null, prUrl: 'http://gh/pr/1', mergedBy: null, mergeSha: null };
+      await expect(withEvents().applyMergedPrTransition(merge)).resolves.toBe(true);
+      expect(prStateChanged).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', ticketId: 't1', prState: 'merged' });
+      prStateChanged.mockRejectedValue(new Error('outbox down'));
+      await expect(withEvents().applyMergedPrTransition(merge)).rejects.toThrow('outbox down');
     });
   });
 

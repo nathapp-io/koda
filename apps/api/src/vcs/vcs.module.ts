@@ -13,6 +13,8 @@ import { VcsPollingService } from './vcs-polling.service';
 import { VcsPrSyncService } from './vcs-pr-sync.service';
 import { VcsLinkExtractorService } from './vcs-link-extractor.service';
 import { VcsCredentialResolver } from './vcs-credential.resolver';
+import { EventsModule } from '../events/events.module';
+import { VcsTicketEventRecorder } from './vcs-ticket-event.recorder';
 import { PrismaVcsRepository } from './prisma-vcs.repository';
 import { VcsProjectDeletionListener } from './vcs-project-deletion.listener';
 import { ProjectsModule } from '../projects/projects.module';
@@ -28,11 +30,12 @@ import { VcsRepoImportService } from './vcs-repo-import.service';
   // US-003: the credential resolver picks a forge client per connection, so it injects the App client and
   // the repo credential store from GitBrokerModule. GitBrokerModule imports nothing from this module
   // (its providers only `import type` from `vcs/`), so the edge runs one way and needs no `forwardRef`.
-  imports: [ApprovalEngineModule, AuthRepositoryModule, ScheduleModule.forRoot(), RagModule, OutboxModule, ProjectsModule, WebhookSecurityModule, GitBrokerModule],
+  imports: [ApprovalEngineModule, AuthRepositoryModule, ScheduleModule.forRoot(), RagModule, OutboxModule, EventsModule, ProjectsModule, WebhookSecurityModule, GitBrokerModule],
   controllers: [VcsController, VcsWebhookController, VcsRepoImportController],
   providers: [
     VcsRouteCommands,
     VcsManualSync,
+    VcsTicketEventRecorder,
     PrismaVcsRepository,
     { provide: VCS_REPOSITORY, useExisting: PrismaVcsRepository },
     VcsConnectionService,

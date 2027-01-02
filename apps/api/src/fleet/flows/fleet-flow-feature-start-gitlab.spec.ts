@@ -70,7 +70,7 @@ function build(opts: Options = {}) {
     { claimHead: vi.fn(), markDispatched: vi.fn(), release: vi.fn() } as never, testFleetConfig(),
     { apply: vi.fn(), applyPrdEdits: vi.fn() } as never, { record: vi.fn() } as never,
     { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never,
-    gitlabCredentials as never, gitlab as never, { checkMockRefs: vi.fn() } as never,
+    gitlabCredentials as never, gitlab as never, { checkMockRefs: vi.fn() } as never, { forFlow: async () => undefined } as never,
   );
   return { service, flows, steps, repos, txManager, gitlabCredentials, gitlab, github, activity, audit };
 }

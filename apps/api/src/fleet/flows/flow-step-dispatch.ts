@@ -42,6 +42,8 @@ export interface BuildStepDispatchInput {
    * Its RUN takes the flow's own head — the sha the handoff was approved with — and needs no PLAN.
    */
   handoff?: boolean;
+  /** #849: refs of the feature's open tickets; only PLAN and RUN carry them. */
+  ticketRefs?: string[];
 }
 
 export function buildStepDispatch(input: BuildStepDispatchInput): DispatchFleetJobDto {
@@ -51,6 +53,8 @@ export function buildStepDispatch(input: BuildStepDispatchInput): DispatchFleetJ
     maxCostUsd: new Prisma.Decimal(input.remainingCapUsd).toNumber(),
     ...(flow.pinnedRunnerId !== null ? { pinnedRunnerId: flow.pinnedRunnerId } : {}),
   };
+
+  const tickets = input.ticketRefs?.length ? { ticketRefs: input.ticketRefs } : {};
 
   switch (step) {
     case 'SPEC_REVIEW':
@@ -79,7 +83,7 @@ export function buildStepDispatch(input: BuildStepDispatchInput): DispatchFleetJ
       // A feature that has its own branch plans against it; the flow branch is the fallback.
       return {
         ...common, command: 'PLAN', ref: feature.branch ?? flow.branch, feature: feature.feature,
-        planFrom: feature.specPath, profiles: [],
+        planFrom: feature.specPath, profiles: [], ...tickets,
       };
     case 'RUN': {
       // US-006: a handoff RUN builds on the chat run's head: there is no PLAN job to take a branch
@@ -88,7 +92,9 @@ export function buildStepDispatch(input: BuildStepDispatchInput): DispatchFleetJ
       if (!ref) throw new Error('RUN requires a PLAN result branch');
       return {
         ...common, command: 'RUN', ref,
-        feature: feature.feature, profiles: [],
+        feature: feature.feature, profiles: [], ...tickets,
+        // The flow was approved with these tickets: a PR someone linked to one meanwhile must not stop paid work.
+        ...(input.ticketRefs?.length ? { acknowledgeOpenPr: true } : {}),
       };
     }
     case 'RULE': {

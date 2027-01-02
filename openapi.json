@@ -21461,6 +21461,14 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "tickets": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Refs of the tickets the feature delivers; the ticket of the thread when absent, none when empty"
                         }
                       }
                     }
@@ -21614,6 +21622,14 @@
                               "type": "string"
                             }
                           ]
+                        },
+                        "tickets": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Refs of the tickets the flow delivers; the ticket of the thread when absent, none when empty"
                         }
                       }
                     }
@@ -21783,6 +21799,14 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "tickets": {
+                              "type": "array",
+                              "maxItems": 20,
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Refs of the open tickets the feature delivers"
                             }
                           }
                         }
@@ -21851,6 +21875,14 @@
                             "type": "string",
                             "pattern": "^[a-f0-9]{40}$",
                             "description": "The commit the chat run handed over"
+                          },
+                          "tickets": {
+                            "type": "array",
+                            "maxItems": 20,
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Refs of the open tickets the feature delivers"
                           },
                           "record": {
                             "type": "array",
@@ -31429,6 +31461,11 @@
             "type": "string",
             "nullable": true,
             "description": "The thread the job was dispatched from; null for a job dispatched from the Dispatch form (ticket-spec-step US-002)"
+          },
+          "flowId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The flow whose step the job is; null for a job dispatched on its own (#849)"
           },
           "queuedAt": {
             "type": "string"
@@ -41753,6 +41790,25 @@
           "answer"
         ]
       },
+      "FleetFlowTicketDto": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "title",
+          "status"
+        ]
+      },
       "FleetFlowFeatureDto": {
         "type": "object",
         "properties": {
@@ -41818,6 +41874,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "tickets": {
+            "description": "The tickets this feature delivers; deleted tickets are left out",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FleetFlowTicketDto"
+            }
           }
         },
         "required": [
@@ -41826,7 +41889,8 @@
           "dependsOn",
           "state",
           "mockPaths",
-          "mockRefsMissing"
+          "mockRefsMissing",
+          "tickets"
         ]
       },
       "FleetFlowDto": {

@@ -154,8 +154,8 @@ export interface IVcsRepository {
   // TicketLink operations
   /** C9 §3.6: active PR links of the project that belong to the connection's repo (D458). */
   findActiveTicketLinksWithPrs(projectId: string, repo: ConnectionRepo): Promise<TicketLinkData[]>;
-  /** C9 §3.6: the project's link for PR `prNumber` of the connection's repo (D458); webhook lookups. */
-  findTicketLinkForConnectionPr(projectId: string, repo: ConnectionRepo, prNumber: number): Promise<TicketLinkData | null>;
+  /** C9 §3.6, #849: every link of the project for PR `prNumber` of the connection's repo (D458), oldest first. */
+  findTicketLinksForConnectionPr(projectId: string, repo: ConnectionRepo, prNumber: number): Promise<TicketLinkData[]>;
   /**
    * M12: the only TicketLink.prState write. `merged` is terminal: a link already
    * merged is left unchanged. Resolves `updated` when the row changed,

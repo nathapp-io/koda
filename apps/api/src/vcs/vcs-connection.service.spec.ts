@@ -80,7 +80,7 @@ function createMockRepo(): Mocked<IVcsRepository> {
     findExistingTicketByExternalId: vi.fn().mockResolvedValue(null),
     createTicketFromIssue: vi.fn(),
     findActiveTicketLinksWithPrs: vi.fn().mockResolvedValue([]),
-    findTicketLinkForConnectionPr: vi.fn().mockResolvedValue(null),
+    findTicketLinksForConnectionPr: vi.fn().mockResolvedValue([]),
     updateTicketLinkWithPrState: vi.fn().mockResolvedValue({ result: 'updated', previousState: null }),
     applyMergedPrTransition: vi.fn().mockResolvedValue(undefined),
     findTicketWithProject: vi.fn().mockResolvedValue(null),

@@ -186,6 +186,32 @@ describeIntegration('VCS PR-state audit entries', () => {
     }]);
   });
 
+  it('#849: one merge delivery moves both tickets of the PR, once each, and tells open boards', async () => {
+    const first = await newLink('open');
+    const number = prNumberOf(first.link.prNumber);
+    const other = await db.ticket.create({ data: {
+      projectId, number: 5000 + number, type: 'BUG', title: 'second ticket of the PR', status: 'IN_PROGRESS', priority: 'MEDIUM',
+    } });
+    await db.ticketLink.create({ data: {
+      ticketId: other.id, url: first.link.url, provider: 'github', prNumber: number, prState: 'open', linkType: 'pr',
+    } });
+    await db.ticket.update({ where: { id: first.ticket.id }, data: { status: 'IN_PROGRESS' } });
+    const ids = [first.ticket.id, other.id];
+
+    await deliver(number, 'closed', true).expect(200);
+    await deliver(number, 'closed', true).expect(200);
+
+    for (const id of ids) {
+      expect(await db.ticket.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'VERIFY_FIX' });
+      expect(await db.comment.count({ where: { ticketId: id, type: 'FIX_REPORT' } })).toBe(1);
+      const events = await db.ticketEvent.findMany({ where: { ticketId: id, action: 'TICKET_UPDATED' } });
+      // One for the link and one for the status, each with its outbox row.
+      expect(events).toHaveLength(2);
+      const queued = (await db.outboxEvent.findMany({ where: { type: 'ticket_event' } })).filter((row) => JSON.stringify(row).includes(id));
+      expect(queued).toHaveLength(2);
+    }
+  });
+
   it('AC-7/AC-8/AC-9: converted-to-draft is recorded; same-state reopen is not', async () => {
     const { link } = await newLink('open');
     await deliver(prNumberOf(link.prNumber), 'converted_to_draft').expect(200);
@@ -285,7 +311,7 @@ describeIntegration('VCS PR-state audit entries', () => {
    */
   const interleaveAfterLookup = (prState: string) => {
     const repo = app.get<IVcsRepository>(VCS_REPOSITORY);
-    const lookup = repo.findTicketLinkForConnectionPr.bind(repo);
+    const lookup = repo.findTicketLinksForConnectionPr.bind(repo);
     // Capture the test's context before HTTP starts: only this competing writer is external.
     expect(currentAuditScope()).toBeUndefined();
     const competingUpdate = AsyncResource.bind(async (id: string) => {
@@ -293,12 +319,12 @@ describeIntegration('VCS PR-state audit entries', () => {
       await db.ticketLink.update({ where: { id }, data: { prState } });
       expect(currentAuditScope()).toBeUndefined();
     });
-    return vi.spyOn(repo, 'findTicketLinkForConnectionPr').mockImplementation(async (project, repoArg, number) => {
+    return vi.spyOn(repo, 'findTicketLinksForConnectionPr').mockImplementation(async (project, repoArg, number) => {
       const callerScope = currentAuditScope();
       expect(callerScope).toBeDefined();
       const snapshot = await lookup(project, repoArg, number);
       try {
-        if (snapshot) await competingUpdate(snapshot.id);
+        for (const { id } of snapshot) await competingUpdate(id);
       } finally {
         expect(currentAuditScope()).toBe(callerScope);
       }

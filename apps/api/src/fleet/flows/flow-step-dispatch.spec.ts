@@ -23,6 +23,15 @@ describe('buildStepDispatch', () => {
     expect(buildStepDispatch(baseInput('SPEC_REVIEW'))).toEqual({ repoId: 'repo-1', command: 'AGENT', feature: 'f', ref: 's1', bashMode: 'raw', maxCostUsd: 6.75,
       agent: { name: 'explore', task: buildReviewTask('SPEC_REVIEW', '.nax/features/f/spec.md', 'f'), model: 'opus' } });
   });
+  it('#849: only PLAN and RUN carry the tickets, and a flow without tickets sends no key', () => {
+    const withTickets = (step: FlowStep) => buildStepDispatch({
+      ...baseInput(step), ticketRefs: ['KEY-1', 'KEY-2'], plan: { resultSha: 'sha', resultBranch: 'feat/f' }, pr: { number: 1 },
+    });
+    expect(withTickets('PLAN')).toMatchObject({ ticketRefs: ['KEY-1', 'KEY-2'] });
+    expect(withTickets('RUN')).toMatchObject({ ticketRefs: ['KEY-1', 'KEY-2'], acknowledgeOpenPr: true });
+    for (const step of ['SPEC_REVIEW', 'PRD_REVIEW', 'REVIEW', 'FIX'] as const) expect(withTickets(step)).not.toHaveProperty('ticketRefs');
+    expect(buildStepDispatch({ ...baseInput('PLAN'), ticketRefs: [] })).not.toHaveProperty('ticketRefs');
+  });
   it('builds a PLAN body from the flow branch and spec path', () => {
     expect(buildStepDispatch(baseInput('PLAN'))).toEqual({ repoId: 'repo-1', command: 'PLAN', ref: 'feat/f', feature: 'f', planFrom: '.nax/features/f/spec.md', profiles: [], maxCostUsd: 6.75 });
   });

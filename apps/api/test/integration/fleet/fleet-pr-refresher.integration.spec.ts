@@ -13,6 +13,7 @@ import { FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures
 import { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
 import { FleetPrStateRefresher } from '../../../src/fleet/tickets/fleet-pr-state.refresher';
 import { VcsPrSyncService } from '../../../src/vcs/vcs-pr-sync.service';
+import { TicketLinksService } from '../../../src/ticket-links/ticket-links.service';
 import type { TicketLinkData } from '../../../src/vcs/domain/vcs.repository';
 import type { VcsPrStatus } from '../../../src/vcs/types';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
@@ -106,6 +107,25 @@ describeIntegration('fleet PR-state refresher (PG)', () => {
     getPullRequest.mockClear();
     await refresher.refresh();
     expect(getPullRequest).not.toHaveBeenCalled();
+  });
+
+  it('#849: a PR linked by hand is followed, also when it was merged before it was linked', async () => {
+    n += 1;
+    const ticket = await prisma.ticket.create({ data: { projectId: world.projectId, number: n, type: 'BUG', title: `T${n}`, status: 'IN_PROGRESS' } });
+    const project = await prisma.project.findUniqueOrThrow({ where: { id: world.projectId } });
+    const add = (url: string) => withTestActor({ type: 'USER', id: world.ids.dev }, () =>
+      app.get(TicketLinksService).create(project.slug, `${project.key}-${n}`, { url }));
+    const { link } = await add('https://github.com/acme/app/pull/41');
+    const foreign = await add('https://github.com/acme/elsewhere/pull/41');
+    getPullRequest.mockResolvedValue(status({ number: 41, state: 'closed', merged: true }));
+
+    await refresher.refresh();
+    await refresher.refresh();
+
+    expect(await linkState(link.id)).toBe('merged');
+    expect(await linkState(foreign.link.id)).toBeNull();
+    expect((await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } })).status).toBe('VERIFY_FIX');
+    expect(await fixReports(ticket.id)).toBe(1);
   });
 
   it('a deleted PR (404) closes the link without a transition', async () => {

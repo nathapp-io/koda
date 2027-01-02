@@ -17,6 +17,7 @@ import {
   worktreeNeedsPublish,
   type PublishDispatch,
 } from '~/lib/thread-flow-bundle'
+import { threadTicketRefs } from '~/lib/fleet-ticket-links'
 import { mockSkipMessageKey, mockSkipOffersRetry } from '~/lib/mock-skip'
 import { knownUiMockGap } from '~/lib/ui-mock-gap'
 import { draftWorktrees } from '~/lib/thread-spec-panel'
@@ -43,6 +44,9 @@ const auth = useAuth()
 // The shared flow list of this thread (the Flow tab and Start flow read the same state); the bar never loads it on mount.
 const { records: flowRecords, load: loadFlows, recordCreated } = useThreadFlows(props.slug, props.thread.id)
 const caps = reactive<Record<string, number>>({})
+/** #849: what each repository's flow will deliver, and a reference typed but not added yet. */
+const tickets = reactive<Record<string, string[]>>({})
+const pendingTickets = reactive<Record<string, string>>({})
 const busy = ref(false)
 const error = ref('')
 const waiting = ref(false)
@@ -139,7 +143,10 @@ watch(threadStateKey, (key) => {
 })
 
 watch(worktrees, (rows) => {
-  for (const worktree of rows) caps[worktree.repoId] ??= 10
+  for (const worktree of rows) {
+    caps[worktree.repoId] ??= 10
+    tickets[worktree.repoId] ??= threadTicketRefs(props.thread)
+  }
 }, { immediate: true })
 
 /** The roles a submission carries, or null when an ACP thread's role inputs are missing or malformed. */
@@ -347,7 +354,11 @@ async function startBundle(): Promise<void> {
     error.value = t('fleet.threads.specPanel.bar.rolesRequired')
     return
   }
-  const body = bundleBody(worktrees.value, caps, roleValues)
+  if (worktrees.value.some(worktree => pendingTickets[worktree.repoId])) {
+    error.value = t('fleet.flows.start.ticketPending')
+    return
+  }
+  const body = bundleBody(worktrees.value, caps, roleValues, tickets)
   const result = await $api.post<unknown>(apiPath`/projects/${props.slug}/threads/${props.thread.id}/flow-bundles`, body)
   waiting.value = pendingApproval(result, 'fleet.flow.start')
   if (!waiting.value) await recordStarted(result)
@@ -374,6 +385,10 @@ async function publishAgain(): Promise<void> {
         <input :value="caps[worktree.repoId] ?? 10" type="number" min="0" step="0.01" :aria-invalid="invalidCapRepos.has(worktree.repoId)" :disabled="archived" :data-testid="`bundle-cap-${worktree.repoId}`" :aria-label="t('fleet.threads.specPanel.bar.capFor', { repo: worktree.repo ?? worktree.repoId })" class="w-24 rounded border border-input bg-background px-2 py-1" @input="caps[worktree.repoId] = Number(($event.target as HTMLInputElement).value)" />
       </label>
       <p v-if="invalidCapRepos.has(worktree.repoId)" role="alert" class="w-full text-status-rejected" :data-testid="`bundle-cap-error-${worktree.repoId}`">{{ t('fleet.threads.specPanel.bar.capInvalid', { max: BUNDLE_MAX_CAP_USD }) }}</p>
+      <div v-if="step === 'start' && canStart && !archived && !showStarted" class="w-full space-y-1">
+        <p class="text-muted-foreground">{{ t('fleet.flows.start.tickets') }}</p>
+        <FleetTicketPicker :slug="slug" :model-value="tickets[worktree.repoId] ?? []" :test-id="`bundle-tickets-${worktree.repoId}`" @update:model-value="tickets[worktree.repoId] = $event" @update:pending="pendingTickets[worktree.repoId] = $event" />
+      </div>
       <p v-if="worktree.mocksAhead" class="w-full text-muted-foreground" :data-testid="`bundle-mocks-ahead-${worktree.repoId}`">{{ t('fleet.threads.bar.mocksAhead') }}</p>
       <p v-if="worktree.mockSkipReason" role="status" class="w-full text-muted-foreground" :data-testid="`bundle-mock-skip-${worktree.repoId}`">{{ t(mockSkipMessageKey(worktree.mockSkipReason)) }}</p>
       <p v-if="mockGaps.has(worktree.repoId)" role="status" class="w-full text-muted-foreground" :data-testid="`bundle-mock-gap-${worktree.repoId}`">{{ t(`fleet.threads.bar.mockGap.${mockGaps.get(worktree.repoId)}`) }}</p>

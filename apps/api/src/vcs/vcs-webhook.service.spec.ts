@@ -44,7 +44,7 @@ function createMockVcsRepository(sharedEnqueuedEvents?: SharedEnqueuedEvent[]): 
     createTicketFromIssue: vi.fn(),
     findTicketWithProject: vi.fn().mockResolvedValue(null),
     findActiveTicketLinksWithPrs: vi.fn().mockResolvedValue([]),
-    findTicketLinkForConnectionPr: vi.fn().mockResolvedValue(null),
+    findTicketLinksForConnectionPr: vi.fn().mockResolvedValue([]),
     updateTicketLinkWithPrState: vi.fn().mockResolvedValue({ result: 'updated', previousState: null }),
     applyMergedPrTransition: vi.fn(),
     deactivateConnectionsForProject: vi.fn().mockResolvedValue([]),
@@ -506,14 +506,14 @@ describe('VcsWebhookService — the intake runs as SYSTEM/vcs (P2 US-005)', () =
 
   it('AC-4: a pull_request opened that matches a link writes the PR state as SYSTEM/vcs', async () => {
     const repo = createMockVcsRepository();
-    repo.findTicketLinkForConnectionPr.mockResolvedValue({
+    repo.findTicketLinksForConnectionPr.mockResolvedValue([{
       id: 'link-1',
       ticketId: 't-1',
       prNumber: 7,
       prState: 'open',
       url: 'https://github.com/owner/repo/pull/7',
       externalRef: null,
-    });
+    }]);
     const seen: Array<ActionContext | undefined> = [];
     repo.updateTicketLinkWithPrState.mockImplementation(async () => {
       seen.push(currentContext());
@@ -571,7 +571,7 @@ describe('VcsWebhookService — prState change detection (review B1)', () => {
   /** The handler's snapshot says `open`; the write reports whatever the test tells it it replaced. */
   async function handle(write: PrStateWriteOutcome) {
     const repo = createMockVcsRepository();
-    repo.findTicketLinkForConnectionPr.mockResolvedValue(snapshot('open') as never);
+    repo.findTicketLinksForConnectionPr.mockResolvedValue([snapshot('open')] as never);
     repo.updateTicketLinkWithPrState.mockResolvedValue(write);
     const record = vi.fn().mockResolvedValue(undefined);
     const module = await Test.createTestingModule({

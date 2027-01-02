@@ -2,7 +2,7 @@ import { ValidationAppException } from '@nathapp/nestjs-common';
 import type { HandoffRecordFile } from '@nathapp/fleet-protocol';
 import { isStorableRecordText } from '../common/handoff-record';
 import { FEATURE_RE, GIT_REF_RE } from '../jobs/dispatch-input';
-import { parseFlowCommonInput } from './flow-input';
+import { parseFlowCommonInput, parseFlowTickets } from './flow-input';
 
 /**
  * US-003: the handoff limits live in `@nathapp/fleet-protocol`, because the runner enforces them
@@ -23,7 +23,7 @@ export interface NormalizedHandoffFlowInput {
   branch: string;
   roles: { reviewer: string; supervisor: string };
   costCapUsd: string;
-  handoff: { feature: string; headSha: string; record: HandoffRecordEntry[] };
+  handoff: { feature: string; headSha: string; record: HandoffRecordEntry[]; tickets?: string[] };
 }
 
 const HEAD_SHA_RE = /^[a-f0-9]{40}$/;
@@ -80,6 +80,7 @@ export function parseFlowHandoffInput(body: unknown): NormalizedHandoffFlowInput
   if (workflow.step !== 'done' || (workflow.outcome !== 'pushed' && workflow.outcome !== 'local-only') || workflow.head !== input.headSha) fail('handoff.record');
 
   if (!isRecord(body)) fail('handoff');
+  const tickets = parseFlowTickets(input.tickets, () => fail('handoff.tickets'));
   const common = parseFlowCommonInput(body, true);
   if (typeof common.remoteUrl !== 'string' || typeof common.branch !== 'string' || !GIT_REF_RE.test(common.branch)) fail('branch');
   return {
@@ -87,7 +88,7 @@ export function parseFlowHandoffInput(body: unknown): NormalizedHandoffFlowInput
     branch: common.branch,
     roles: common.roles,
     costCapUsd: common.costCapUsd,
-    handoff: { feature: input.feature, headSha: input.headSha, record },
+    handoff: { feature: input.feature, headSha: input.headSha, record, ...(tickets === undefined ? {} : { tickets }) },
   };
 }
 

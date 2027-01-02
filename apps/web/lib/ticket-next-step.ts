@@ -20,12 +20,15 @@ export interface TicketNextStepInput {
 const newestFirst = <T extends { queuedAt: string }>(jobs: readonly T[]): T[] =>
   [...jobs].sort((a, b) => Date.parse(b.queuedAt) - Date.parse(a.queuedAt))
 
+const isOwnCompletedPlan = (job: TicketFleetJobDto): boolean => job.command === 'PLAN' && job.state === 'COMPLETED' && !job.flowId
+
 /**
  * US-007: the ticket's finished plan that a dispatch can follow — the newest completed `PLAN` by
- * `queuedAt`, or null when there is none or when a completed `RUN` was queued after it.
+ * `queuedAt`, or null when there is none or when a completed `RUN` was queued after it. #849: a flow's own plan never
+ * counts, because the flow dispatches the run that follows it.
  */
 export function readyPlan(runs: readonly TicketFleetJobDto[]): TicketFleetJobDto | null {
-  const plan = newestFirst(runs.filter(job => job.command === 'PLAN' && job.state === 'COMPLETED'))[0]
+  const plan = newestFirst(runs.filter(isOwnCompletedPlan))[0]
   if (!plan) return null
   const completedRunAfterPlan = runs.some(job =>
     job.command === 'RUN' && job.state === 'COMPLETED' && Date.parse(job.queuedAt) > Date.parse(plan.queuedAt),
@@ -131,7 +134,7 @@ export function ticketWorkAction(runs: TicketFleetJobDto[], links: TicketNextSte
   if (latest && ['FAILED', 'CRASHED', 'ESCALATED'].includes(latest.state)) return { kind: 'inspect', jobId: latest.id }
 
   const live = threads.filter(item => item.status !== 'ARCHIVED')
-  const plan = ordered.find(job => job.command === 'PLAN' && job.state === 'COMPLETED')
+  const plan = ordered.find(isOwnCompletedPlan)
   const thread = live.find(item => item.id === plan?.threadId) ?? live[0] ?? null
   // An old merged PR must not hide a newer plan for a follow-up.
   const current = plan ? ordered.filter(job => Date.parse(job.queuedAt) >= Date.parse(plan.queuedAt)) : ordered

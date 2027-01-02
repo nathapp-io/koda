@@ -1,4 +1,4 @@
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { bookkeeping } from '../action-context/audit-coverage';
 import { isRecordNotFound, isUniqueViolation } from '../common/utils/prisma-errors';
@@ -11,6 +11,7 @@ import { LEGACY_IMPORT_IDENTITY, type VcsImportIdentity } from './external-vcs-i
 import { ConnectionRepo, linkMatchesConnection } from './connection-pr-match';
 import { runWithTicketNumberRetry } from '../common/utils/ticket-number-retry';
 import { VcsIssue } from './types';
+import { VcsTicketEventRecorder } from './vcs-ticket-event.recorder';
 import { TicketStatus, CommentType, ActivityType } from '../common/enums';
 import {
   CreateTicketFromIssueResult,
@@ -31,6 +32,8 @@ export class PrismaVcsRepository implements IVcsRepository {
   constructor(
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly prisma: PrismaService<PrismaClient>,
+    /** #849: absent only where the repository is built by hand; `VcsModule` always provides it. */
+    @Optional() private readonly ticketEvents?: VcsTicketEventRecorder,
   ) {}
 
   private get db() {
@@ -426,10 +429,10 @@ export class PrismaVcsRepository implements IVcsRepository {
   }
 
   /**
-   * The project's link for PR `prNumber` of the connection's repo; webhook lookups (C9 §3.6, D458).
-   * Oldest first, so the result is stable when a ticket pair links the same PR.
+   * Every link of the project for PR `prNumber` of the connection's repo; webhook lookups (C9 §3.6, D458).
+   * #849: one PR can deliver several tickets, so the handlers write all of them. Oldest first.
    */
-  async findTicketLinkForConnectionPr(projectId: string, repo: ConnectionRepo, prNumber: number): Promise<TicketLinkData | null> {
+  async findTicketLinksForConnectionPr(projectId: string, repo: ConnectionRepo, prNumber: number): Promise<TicketLinkData[]> {
     const rows = (await this.db.ticketLink.findMany({
       where: { prNumber, ticket: { projectId } },
       include: {
@@ -445,7 +448,7 @@ export class PrismaVcsRepository implements IVcsRepository {
       },
       orderBy: { createdAt: 'asc' },
     })) as TicketLinkData[];
-    return rows.find((link) => linkMatchesConnection(link, repo)) ?? null;
+    return rows.filter((link) => linkMatchesConnection(link, repo));
   }
 
   /**
@@ -462,17 +465,21 @@ export class PrismaVcsRepository implements IVcsRepository {
    */
   async updateTicketLinkWithPrState(id: string, prState: string, options?: { expectedState: string | null }): Promise<PrStateWriteOutcome> {
     return this.txManager.run(async () => {
-      const rows = await this.db.$queryRaw<Array<{ prState: string | null }>>`
-        SELECT "prState" FROM "TicketLink" WHERE "id" = ${id} FOR UPDATE`;
+      const rows = await this.db.$queryRaw<Array<{ prState: string | null; ticketId: string; projectId: string }>>`
+        SELECT l."prState", l."ticketId", t."projectId" FROM "TicketLink" l
+        JOIN "Ticket" t ON t."id" = l."ticketId" WHERE l."id" = ${id} FOR UPDATE OF l`;
       if (rows.length === 0) return { result: 'not-found' as const, previousState: null };
 
-      const previousState = rows[0].prState;
+      const { prState: previousState, ticketId, projectId } = rows[0];
       if (previousState === 'merged') return { result: 'already-merged' as const, previousState };
       if (options && previousState !== options.expectedState) return { result: 'state-changed' as const, previousState };
 
       const write = () => this.db.ticketLink.update({ where: { id }, data: { prState, prUpdatedAt: new Date() } });
       if (previousState === prState) await bookkeeping('vcs.pr-same-state', write);
-      else await write();
+      else {
+        await write();
+        await this.ticketEvents?.prStateChanged({ projectId, ticketId, prState });
+      }
       return { result: 'updated' as const, previousState };
     });
   }
@@ -519,6 +526,11 @@ export class PrismaVcsRepository implements IVcsRepository {
           newValue: prInfo,
         },
       });
+      // The link write committed its own event earlier, so a board may have reloaded before this status.
+      if (this.ticketEvents) {
+        const ticket = await this.db.ticket.findFirst({ where: { id: input.ticketId }, select: { projectId: true } });
+        if (ticket) await this.ticketEvents.prStateChanged({ projectId: ticket.projectId, ticketId: input.ticketId, prState: 'merged' });
+      }
       return true;
     });
   }

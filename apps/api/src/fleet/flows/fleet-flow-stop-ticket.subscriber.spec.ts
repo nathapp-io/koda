@@ -23,10 +23,14 @@ const approver = { actorType: 'user', id: 'u2' };
 function fixture() {
   let inTransaction = false;
   const order: string[] = [];
-  const flow = { id: 'f1', branch: 'feat/checkout', ticketId: null as string | null };
+  const flow = { id: 'f1', repoId: 'r1', branch: 'feat/checkout', ticketId: null as string | null, features: [{ id: 'ff1', feature: 'checkout', tickets: [] as Array<Record<string, unknown>> }] };
   const locked = () => { expect(inTransaction).toBe(true); };
-  const flows = { lockById: vi.fn(async () => { locked(); order.push('lock'); return flow; }) };
+  const flows = {
+    findOpenStopTicket: vi.fn(async (): Promise<{ id: string; ref: string } | null> => null),
+    lockById: vi.fn(async () => { locked(); order.push('lock'); return flow; }) };
   const steps = {
+    latestRunJobId: vi.fn(async (): Promise<string | null> => null),
+    addFeatureTicket: vi.fn(async () => { locked(); }),
     projectSlug: vi.fn(async () => { locked(); return 'shop'; }),
     setTicket: vi.fn(async (_id: string, ticketId: string) => {
       locked(); order.push('link');
@@ -36,8 +40,11 @@ function fixture() {
     }),
   };
   const actors = { load: vi.fn().mockResolvedValue(creator) };
-  const tickets = { create: vi.fn(async () => { locked(); order.push('create'); return { id: 't1' }; }) };
-  const effects = { commentOnFlowTicket: vi.fn(async () => { locked(); order.push('comment'); }) };
+  const tickets = { create: vi.fn(async () => { locked(); order.push('create'); return { id: 't1', ref: 'SHOP-1' }; }) };
+  const effects = {
+    openTicketOfRun: vi.fn(async (): Promise<string | null> => null),
+    adoptForRun: vi.fn(async () => { locked(); order.push('adopt'); }),
+    commentOnFlowTicket: vi.fn(async () => { locked(); order.push('comment'); }) };
   const tx = { run: vi.fn(async (fn: () => Promise<void>) => {
     expect(currentContext()).toMatchObject({ actor: { type: 'SYSTEM', id: 'flow' }, onBehalfOf: { type: 'AGENT', id: 'a1' }, origin: 'system' });
     inTransaction = true;
@@ -276,5 +283,57 @@ describe('FleetFlowStopTicketSubscriber', () => {
     f.flow.ticketId = 't1';
     await f.handle();
     expect(f.effects.commentOnFlowTicket).toHaveBeenCalledExactlyOnceWith('t1', 'p1', 'Flow stopped (review_ambiguous): Which currency?');
+  });
+
+  describe('#849: one place for the stops of a feature', () => {
+    const delivered = (over: Record<string, unknown> = {}) => ({ id: 'd1', ref: 'SHOP-7', title: 'T', status: 'IN_PROGRESS', deleted: false, ...over });
+    const stopBody = 'Flow stopped (review_ambiguous): Which currency?';
+
+    it('comments on every open delivered ticket and creates none', async () => {
+      const f = fixture();
+      f.flow.features[0].tickets = [delivered(), delivered({ id: 'd2' }), delivered({ id: 'd3', status: 'CLOSED' }), delivered({ id: 'd4', deleted: true })];
+      await f.handle();
+      expect(f.effects.commentOnFlowTicket.mock.calls).toEqual([['d1', 'p1', stopBody], ['d2', 'p1', stopBody]]);
+      expect(f.tickets.create).not.toHaveBeenCalled();
+      expect(f.steps.setTicket).not.toHaveBeenCalled();
+    });
+
+    it('asks the questions of a review on the delivered tickets too', async () => {
+      const f = fixture();
+      f.flow.features[0].tickets = [delivered()];
+      await f.handleQuestions();
+      expect(f.effects.commentOnFlowTicket).toHaveBeenCalledExactlyOnceWith('d1', 'p1', expect.stringContaining('Which currency?'));
+      expect(f.tickets.create).not.toHaveBeenCalled();
+    });
+
+    it('takes the open stop ticket of an earlier flow of the feature', async () => {
+      const f = fixture();
+      f.flows.findOpenStopTicket.mockResolvedValue({ id: 'old', ref: 'SHOP-3' });
+      await f.handle();
+      expect(f.flows.findOpenStopTicket).toHaveBeenCalledExactlyOnceWith('r1', 'checkout');
+      expect(f.tickets.create).not.toHaveBeenCalled();
+      expect(f.steps.setTicket).toHaveBeenCalledExactlyOnceWith('f1', 'old');
+      expect(f.steps.addFeatureTicket).toHaveBeenCalledExactlyOnceWith('ff1', 'old');
+      expect(f.effects.commentOnFlowTicket).toHaveBeenCalledExactlyOnceWith('old', 'p1', stopBody);
+    });
+
+    it('comments on the ticket a ruling already opened for the run', async () => {
+      const f = fixture();
+      f.steps.latestRunJobId.mockResolvedValue('run-1');
+      f.effects.openTicketOfRun.mockResolvedValue('finish');
+      await f.handle();
+      expect(f.tickets.create).not.toHaveBeenCalled();
+      expect(f.steps.setTicket).toHaveBeenCalledExactlyOnceWith('f1', 'finish');
+      expect(f.effects.commentOnFlowTicket).toHaveBeenCalledExactlyOnceWith('finish', 'p1', stopBody);
+    });
+
+    it('ties a new ticket to the run that exists, so the merge moves it', async () => {
+      const f = fixture();
+      f.steps.latestRunJobId.mockResolvedValue('run-1');
+      await f.handle();
+      expect(f.steps.latestRunJobId).toHaveBeenCalledExactlyOnceWith('f1', 'ff1');
+      expect(f.effects.adoptForRun).toHaveBeenCalledExactlyOnceWith('run-1', { id: 't1', ref: 'SHOP-1' }, creator);
+      expect(f.order).toEqual(['lock', 'create', 'link', 'adopt', 'comment', 'commit']);
+    });
   });
 });

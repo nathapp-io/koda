@@ -3,6 +3,7 @@ import { ApprovalRequestQueries } from '../../../approvals/approval-request.quer
 import { FleetFlowBundleService } from '../../flows/fleet-flow-bundle.service';
 import { FlowRepoReadiness } from '../../flows/flow-repo-readiness.service';
 import { FleetReposService } from '../../repos/fleet-repos.service';
+import { FleetTicketsService } from '../../tickets/fleet-tickets.service';
 import { ThreadsService } from '../../threads/threads.service';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
 import { startFlowTool } from './start-flow-tool';
@@ -24,9 +25,10 @@ export class FleetFlowWriteTools implements OnModuleInit {
     private readonly approvals: ApprovalRequestQueries,
     private readonly repos: FleetReposService,
     private readonly readiness: FlowRepoReadiness,
+    private readonly tickets: FleetTicketsService,
   ) {}
 
   onModuleInit(): void {
-    this.registry.register(startFlowTool(this.threads, this.bundle, this.approvals, this.repos, this.readiness));
+    this.registry.register(startFlowTool(this.threads, this.bundle, this.approvals, this.repos, this.readiness, this.tickets));
   }
 }

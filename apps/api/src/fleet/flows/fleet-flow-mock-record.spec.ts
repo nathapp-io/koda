@@ -17,6 +17,7 @@ function setup(options: { gap: 'changes' | 'undeclared' | null; slugs: string[] 
   const created = vi.fn(async (data: { features: unknown[] }) => ({ ...data, id: 'flow-1', state: 'PENDING', approvalRequestId: null }));
   const flows = {
     create: created,
+    findOpenStopTicket: vi.fn(async () => null),
     approve: vi.fn(async () => ({ id: 'flow-1', projectId: 'p1', entry: 'THREAD', features: [], state: 'APPROVED' })),
     setApprovalRequestId: vi.fn(async () => ({ id: 'flow-1', projectId: 'p1', entry: 'THREAD', features: [], state: 'PENDING', approvalRequestId: 'ask' })),
     findLiveForThread: vi.fn(async () => null),
@@ -29,8 +30,7 @@ function setup(options: { gap: 'changes' | 'undeclared' | null; slugs: string[] 
   const tx = { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
   const service = new FleetFlowsService(
     flows as never, threads as never, {} as never, asks as never,
-    { record: vi.fn() } as never, { record: vi.fn() } as never, tx as never, {} as never,
-  );
+    { record: vi.fn() } as never, { record: vi.fn() } as never, tx as never, {} as never, {} as never);
   const bundle = new FleetFlowBundleService(flows as never, service, threads as never, tx as never);
   return { service, bundle, created, threads };
 }

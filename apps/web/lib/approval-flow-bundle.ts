@@ -17,6 +17,8 @@ export interface FlowBundleRepoRow {
   branch: string
   shortSha: string
   cap: string
+  /** #849: refs of the tickets the flow delivers; null for a request that does not say. */
+  tickets: string[] | null
 }
 
 /** The reviewer and supervisor every flow of the bundle runs with. */
@@ -43,9 +45,9 @@ const isDecimal = (value: unknown): value is string =>
 
 function repoRowOf(value: unknown): FlowBundleRepoRow | null {
   if (!isRecord(value)) return null
-  const { repo, feature, specSha, costCapUsd } = value
+  const { repo, feature, specSha, costCapUsd, tickets } = value
   if (!nonEmptyString(repo) || !nonEmptyString(feature) || !nonEmptyString(specSha) || !isDecimal(costCapUsd)) return null
-  return { repo, branch: `feat/${feature}`, shortSha: specSha.slice(0, FLOW_BUNDLE_SHA_LENGTH), cap: formatUsd(costCapUsd) }
+  return { repo, branch: `feat/${feature}`, shortSha: specSha.slice(0, FLOW_BUNDLE_SHA_LENGTH), cap: formatUsd(costCapUsd), tickets: Array.isArray(tickets) && tickets.every(nonEmptyString) ? tickets : null }
 }
 
 function rolesOf(value: unknown): FlowBundleRoles | null {

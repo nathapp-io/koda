@@ -84,6 +84,10 @@ export interface IFleetFlowStepRepository {
    */
   setWaiting(flowId: string, featureId: string, input: { jobId: string; questions: FlowQuestion[] }): Promise<void>;
   setTicket(flowId: string, ticketId: string): Promise<boolean>;
+  /** #849: the feature delivers this ticket too, so its next PLAN and RUN carry it. */
+  addFeatureTicket(featureId: string, ticketId: string): Promise<void>;
+  /** #849: the feature's newest RUN, or null before there is one. */
+  latestRunJobId(flowId: string, featureId: string): Promise<string | null>;
   sumCost(flowId: string): Promise<string>;
   ingestSettled(jobId: string, leaseEpoch: number): Promise<boolean>;
 }
