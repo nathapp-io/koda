@@ -5,7 +5,7 @@ import { FleetPrRulingsService } from '../../rulings/fleet-pr-rulings.service';
 import type { CreateRulingInput } from '../../rulings/fleet-pr-ruling.domain';
 import { parseRulingText } from '../../rulings/ruling-keyword';
 import { AssistantToolRegistry } from '../assistant-tool.registry';
-import { maskSecrets } from '../assistant-tool-safety';
+import { cardField, cardText } from './card-text';
 import { KODA_LIST_PR_RULINGS, KODA_RULE_PR_ITEM } from '../koda-tool-descriptors';
 import { ToolActionError, ToolInputError, type AssistantTool } from '../assistant-tool.types';
 import { asRecord } from './tool-input';
@@ -48,7 +48,7 @@ export class PrRulingTools implements OnModuleInit {
         }
         const parsed = parseRulingText(dto.text);
         if (!parsed) throw new ToolInputError('text');
-        return maskSecrets(`Rule job ${jobId}, item ${dto.itemId}: ${parsed.disposition}\n${dto.text}`);
+        return `Rule job ${cardField(jobId)}, item ${cardField(dto.itemId)}: ${parsed.disposition}\n${cardText(dto.text)}`;
       },
       execute: async (ctx, { jobId, ...dto }) => {
         await this.preflightInTool(ctx.projectId, jobId, dto);

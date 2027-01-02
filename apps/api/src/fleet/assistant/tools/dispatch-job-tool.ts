@@ -1,6 +1,6 @@
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import type { BashMode } from '../../common/protocol';
-import { maskSecrets } from '../assistant-tool-safety';
+import { cardField } from './card-text';
 import { KODA_DISPATCH_JOB } from '../koda-tool-descriptors';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { normalizeDispatch } from '../../jobs/dispatch-input';
@@ -116,16 +116,16 @@ export function dispatchJobTool(
       }
       const lines = [
         `Dispatch ${input.command} in ${ctx.projectSlug}:`,
-        `repo: ${repo.owner}/${repo.name} @ ${input.ref ?? repo.defaultBranch}`,
-        ...(input.command === 'REVIEW' || input.command === 'FIX' ? [`pull request: #${input.prNumber}`] : [`feature: ${input.feature}`]),
+        `repo: ${repo.owner}/${repo.name} @ ${cardField(input.ref ?? repo.defaultBranch)}`,
+        ...(input.command === 'REVIEW' || input.command === 'FIX' ? [`pull request: #${input.prNumber}`] : [`feature: ${cardField(input.feature ?? '')}`]),
         `max cost: $${String(input.maxCostUsd)}`,
       ];
-      if (input.planFrom !== undefined) lines.push(`plan from: ${input.planFrom}`);
-      if (input.profiles !== undefined) lines.push(`profiles: ${input.profiles.join(', ')}`);
+      if (input.planFrom !== undefined) lines.push(`plan from: ${cardField(input.planFrom)}`);
+      if (input.profiles !== undefined) lines.push(`profiles: ${input.profiles.map(cardField).join(', ')}`);
       if (input.bashMode !== undefined) lines.push(`bash: ${input.bashMode}`);
       if (input.ticketRefs !== undefined) lines.push(`tickets: ${input.ticketRefs.join(', ')}`);
       if (preCheckResult.kind === 'unchecked') lines.push('pre-check: not run (repository host unavailable)');
-      return maskSecrets(lines.join('\n'));
+      return lines.join('\n');
     },
     /**
      * 2b2-D6: what an approve runs. The repository is resolved again — one deleted or moved between the proposal and

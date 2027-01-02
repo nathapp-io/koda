@@ -3,7 +3,7 @@ import { Priority, TicketStatus } from '../../../common/enums';
 import { UpdateTicketDto } from '../../../tickets/dto/update-ticket.dto';
 import { validateTransition } from '../../../tickets/state-machine/ticket-transitions';
 import { TicketsService } from '../../../tickets/tickets.service';
-import { maskSecrets } from '../assistant-tool-safety';
+import { cardField, cardText } from './card-text';
 import { KODA_UPDATE_TICKET } from '../koda-tool-descriptors';
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { TICKET_REF } from './ticket-tools';
@@ -73,11 +73,11 @@ export function updateTicketTool(deps: { tickets: TicketsService }): AssistantTo
      */
     async preview(ctx: ToolContext, input: UpdateTicketInput): Promise<string> {
       const ticket = await deps.tickets.findByRef(ctx.projectSlug, input.ref);
-      const lines = [`Update ${ticket.ref} "${ticket.title}" in ${ctx.projectSlug}:`];
-      if (input.title !== undefined) lines.push(`title: ${ticket.title} -> ${input.title}`);
+      const lines = [`Update ${ticket.ref} "${cardField(ticket.title)}" in ${ctx.projectSlug}:`];
+      if (input.title !== undefined) lines.push(`title: ${cardField(ticket.title)} -> ${cardField(input.title)}`);
       if (input.description !== undefined) {
         lines.push('description:');
-        for (const line of input.description.split('\n')) lines.push(`    ${line}`);
+        lines.push(`    ${cardText(input.description)}`);
       }
       if (input.priority !== undefined) lines.push(`priority: ${ticket.priority} -> ${input.priority}`);
       if (input.status !== undefined) {
@@ -88,7 +88,7 @@ export function updateTicketTool(deps: { tickets: TicketsService }): AssistantTo
         }
         lines.push(`status: ${ticket.status} -> ${input.status}`);
       }
-      return maskSecrets(lines.join('\n'));
+      return lines.join('\n');
     },
     /**
      * 2b1-D7: what an approve runs. A start reads the ticket first and refuses a move `validateTransition` has no

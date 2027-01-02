@@ -13,7 +13,7 @@ import type { FlowCreator } from '../../flows/fleet-flows.service';
 import type { ChatThreadDetail } from '../../threads/domain/chat-thread.domain';
 import type { ThreadWorktreeRecord } from '../../threads/domain/thread-worktree.domain';
 import type { ThreadsService } from '../../threads/threads.service';
-import { maskSecrets } from '../assistant-tool-safety';
+import { cardField } from './card-text';
 import { KODA_START_FLOW } from '../koda-tool-descriptors';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { fleetWriteRefusal } from './fleet-write-refusal';
@@ -356,12 +356,12 @@ function unnamedMockLines(name: string, paths: readonly string[]): string[] {
  */
 function cardText(covered: CoveredWorktree[], roles: { reviewer: string; supervisor: string }, ticketsOf: CoveredTickets[]): string {
   const lines = covered.flatMap(({ worktree, capUnits }, index) => [
-    maskSecrets(`${worktree.repo ?? worktree.repoId} feat/${worktree.feature} @ ${(worktree.publishedSha ?? '').slice(0, 12)} ` +
+    cardField(`${worktree.repo ?? worktree.repoId} feat/${worktree.feature} @ ${(worktree.publishedSha ?? '').slice(0, 12)} ` +
       `cap $${usdString(capUnits)}`),
     ticketsLine(ticketsOf[index].linked),
   ]);
   const total = covered.reduce((sum, entry) => sum + entry.capUnits, 0);
-  lines.push(`roles reviewer ${maskSecrets(roles.reviewer)} supervisor ${maskSecrets(roles.supervisor)}`);
+  lines.push(`roles reviewer ${cardField(roles.reviewer)} supervisor ${cardField(roles.supervisor)}`);
   lines.push(`total $${usdString(total)}`);
   const notices: string[] = [];
   notices.push(...covered.flatMap(({ worktree }) => noticeLines(worktree.repo ?? worktree.repoId, worktree.uiMockGap)));
@@ -369,7 +369,7 @@ function cardText(covered: CoveredWorktree[], roles: { reviewer: string; supervi
   // #849: a notice, never a gate: a spec may name a ticket for context only.
   notices.push(...covered.flatMap(({ worktree }, index) => ticketsOf[index].onlyNamed.length === 0 ? []
     : [`${worktree.repo ?? worktree.repoId}: the spec names ${ticketsOf[index].onlyNamed.join(', ')}, which this flow will not move`]));
-  return [...lines, ...notices.map(maskSecrets)].join('\n');
+  return [...lines, ...notices.map(cardField)].join('\n');
 }
 
 function ticketsLine(linked: DispatchTicket[]): string {
@@ -380,13 +380,11 @@ function ticketsLine(linked: DispatchTicket[]): string {
 const CARD_TITLE_MAX_CHARS = 120;
 
 /**
- * Anyone who can write a ticket words its title, and the owner approves what the card says. So a title stays on one
- * line, without control, format or separator characters, and cannot close its own quotes.
+ * Anyone who can write a ticket words its title, and the owner approves what the card says. The title is masked before
+ * the cut, so half a secret cannot pass, and it cannot close its own quotes.
  */
 function quotedTitle(title: string): string {
-  // Masked before the cut, so half a secret cannot pass.
-  const line = maskSecrets(title.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim());
-  return JSON.stringify([...line].slice(0, CARD_TITLE_MAX_CHARS).join(''));
+  return JSON.stringify([...cardField(title)].slice(0, CARD_TITLE_MAX_CHARS).join(''));
 }
 
 /** The immutable pins and roles the card showed, frozen into the approval request. */

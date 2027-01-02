@@ -38,6 +38,9 @@ const BEARER = /\bBearer\s+[^\s,;]+/gi;
 /** Step 4: the key names whose values are always secret. */
 const SECRET_KEY = /SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|PRIVATE_KEY/i;
 
+/** Whether a name gives its value away as a secret, whatever else the name holds. */
+export const namesSecret = (name: string): boolean => SECRET_KEY.test(name);
+
 /** The characters that end an unquoted value: a whitespace, `,`, `;` or `&` (spec §1 step 4). */
 const VALUE_STOP = /[\s,;&]/;
 /** `\s`, the whitespace a key/value separator allows around its `:` or `=`. */

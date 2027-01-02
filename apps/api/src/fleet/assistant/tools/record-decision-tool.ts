@@ -8,7 +8,7 @@ import {
   ownerTypeFor,
   type MemoryWriteGuard,
 } from '../../../memory/memory-write.guard';
-import { maskSecrets } from '../assistant-tool-safety';
+import { cardPair, cardText } from './card-text';
 import { KODA_RECORD_DECISION } from '../koda-tool-descriptors';
 import { ToolActionError, ToolForbiddenError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { asRecord } from './tool-input';
@@ -92,8 +92,8 @@ export function recordDecisionTool(deps: {
         if (error instanceof MemoryReplaceRefusedError) throw new ToolForbiddenError('memory.update');
         throw error;
       }
-      const lines = [`Record a decision in ${ctx.projectSlug} on "${input.topic}": ${input.decision}`];
-      if (input.rationale !== undefined) lines.push(`Rationale: ${input.rationale}`);
+      const lines = [`Record a decision in ${ctx.projectSlug} on ${cardPair(input.topic, input.decision)}`];
+      if (input.rationale !== undefined) lines.push(`Rationale: ${cardText(input.rationale)}`);
       const active = await deps.memory.findActive(
         ctx.projectId,
         MemoryKind.DECISION,
@@ -102,9 +102,9 @@ export function recordDecisionTool(deps: {
       );
       if (active) {
         // The decision itself is the item's object; an item without one is named alone, as `koda_add_memory` does.
-        lines.push(active.object ? `Supersedes memory:${active.id}: ${active.object}` : `Supersedes memory:${active.id}`);
+        lines.push(active.object ? `Supersedes memory:${active.id}: ${cardText(active.object)}` : `Supersedes memory:${active.id}`);
       }
-      return maskSecrets(lines.join(PREVIEW_SEPARATOR));
+      return lines.join(PREVIEW_SEPARATOR);
     },
     /**
      * 2b1-D7, 2b-R5: the decision is recorded in the action's project — never the thread's home project — as the

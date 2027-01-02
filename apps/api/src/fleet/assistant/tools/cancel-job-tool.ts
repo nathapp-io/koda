@@ -1,4 +1,4 @@
-import { maskSecrets } from '../assistant-tool-safety';
+import { cardField } from './card-text';
 import { KODA_CANCEL_JOB } from '../koda-tool-descriptors';
 import { ToolActionError, ToolInputError, type AssistantTool, type ToolContext } from '../assistant-tool.types';
 import { isThreadKind } from '../../common/thread-jobs';
@@ -56,12 +56,10 @@ export function cancelJobTool(fleetJobs: FleetJobsService, knowledge: KnowledgeI
       if (isTerminal(job.state)) throw new ToolInputError('state', `the job is ${job.state} and has already ended`);
       const repo = await knowledge.resolveProjectRepo(ctx.projectId, { repoId: job.repoId });
       const named = repo ? `${repo.owner}/${repo.name}` : job.repoId;
-      return maskSecrets(
-        [
-          `Cancel job ${job.id} in ${ctx.projectSlug}:`,
-          `${job.command} ${job.feature} on ${named} @ ${job.ref}, now ${job.state}`,
-        ].join('\n'),
-      );
+      return [
+        `Cancel job ${job.id} in ${ctx.projectSlug}:`,
+        `${job.command} ${cardField(job.feature)} on ${named} @ ${cardField(job.ref)}, now ${job.state}`,
+      ].join('\n');
     },
     /**
      * 2b2-D6: what an approve runs, as the requester. `canOperate` is always true (2b2-R4): the key the tool
