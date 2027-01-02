@@ -96,7 +96,18 @@ Anti-goals
 - A board that is open during the merge updates without a reload.
 - A flow start without `tickets` from an older client still works.
 
-## 7. Left to the builder
+## 7. Settled while building
+
+- A ticket event for a PR change is a `TICKET_UPDATED` event: boards refresh, and watchers are not notified.
+- A RUN of a flow does not refuse a ticket that has an open PR, as a classic dispatch does. The flow was approved with
+  that ticket, and a link added later must not stop paid work.
+- A URL counts as a PR of a connected repository only when its host matches too.
+- Links stored before this change have no PR number and stay plain. Removing and adding such a link makes it followed.
+- The approval bar of a thread has the ticket picker too, because it also starts flows.
+- A flow's own PLAN no longer makes the ticket page offer "Implement".
+- Ticket titles on the approval card are reduced to one line, so a title cannot imitate other lines of the card.
+
+## 8. Left to the builder
 
 Table and field names, the wording of the card and its translations, how the refresher selects the new links, and the
 order of the commits.
