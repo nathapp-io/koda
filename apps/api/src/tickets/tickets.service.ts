@@ -196,7 +196,7 @@ export class TicketsService {
     }));
   }
 
-  /** `work` and `allowedActions` of one page. A caller who may read neither jobs nor flows gets no `work`. */
+  /** `work` and `allowedActions` of one page. Half of the facts would tell a wrong story, so `work` needs both read keys. */
   private async workOf(
     projectId: string, tickets: readonly TicketDomain[], principal: KodaPrincipal,
   ): Promise<(ticket: TicketDomain) => Pick<TicketResponseDto, 'work' | 'allowedActions'>> {
@@ -205,8 +205,8 @@ export class TicketsService {
       may('fleet.ticket-job.read'), may('fleet.flow.read'), this.permittedActions(projectId, principal),
     ]);
     const open = tickets.filter(({ status }) => status !== TicketStatus.CLOSED && status !== TicketStatus.REJECTED);
-    const facts = jobs || flows
-      ? await this.ticketRepo.findWorkFacts(open.map(({ id }) => id), { jobs, flows })
+    const facts = jobs && flows
+      ? await this.ticketRepo.findWorkFacts(open.map(({ id }) => id))
       : new Map<string, never>();
     return (ticket) => {
       const found = facts.get(ticket.id);

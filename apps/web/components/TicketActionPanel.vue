@@ -21,6 +21,8 @@ const props = defineProps<{
   secondary?: boolean
   /** On a board card: only these actions, side by side. */
   only?: Array<'verify-fix-approve' | 'verify-fix-fail' | 'stop'>
+  /** The id of the title that tells these actions from the same ones on other cards. */
+  describedBy?: string
   /** US-006: a deleted ticket takes no transitions — every action and its dialog is withdrawn. */
   readOnly?: boolean
   ticket: Ticket
@@ -208,6 +210,7 @@ async function handleDialogSubmit() {
         size="sm"
         class="h-11 sm:h-9"
         :variant="action === 'verify-fix-approve' ? 'default' : 'outline'"
+        :aria-describedby="describedBy"
         :data-testid="`ticket-card-action-${action}`"
         @click="openDialog(action)"
       >{{ actionLabel(action) }}</Button>

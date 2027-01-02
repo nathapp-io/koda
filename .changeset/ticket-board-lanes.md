@@ -13,3 +13,4 @@ The ticket board now says what happens to each ticket and what waits for you.
 - New move "Stop work" (`koda ticket stop`, `POST /projects/:slug/tickets/:ref/stop`, permission `ticket.transition.stop`) puts a ticket in progress back to confirmed. It is refused while a job or a flow works on the ticket.
 - `GET /projects/:slug/tickets?include=work` adds `work` and `allowedActions` to each ticket.
 - Clearer words: Created is now New, Verified is Confirmed, Verify fix is Check fix. The status values in the API and the CLI do not change.
+- Running a failed job again takes its stopped tickets back to work.

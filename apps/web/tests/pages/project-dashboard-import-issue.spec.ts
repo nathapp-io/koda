@@ -6,7 +6,7 @@ import * as apiModule from '../../composables/useApi'
 
 const legacy = { provider: 'github', repoOwner: 'acme', repoName: 'app', syncMode: 'polling' }
 function dashboard(answer: unknown, status?: number) {
-  const app = mountSfc(webFile('pages', '[project]', 'index.vue'), { components: uiStubs, alias: { '~/composables/useApi': apiModule }, globals: {
+  const app = mountSfc(webFile('pages', '[project]', 'index.vue'), { components: uiStubs, alias: { '~/composables/useVisiblePolling': { useVisiblePolling: () => ({ start: () => undefined, stop: () => undefined }) }, '~/composables/useApi': apiModule }, globals: {
     useApi: () => ({ $api: { get: jest.fn(async (path: string) => { if (path === '/projects/demo/vcs' && status) throw { response: { status } }; return answer }) } }),
     useI18n: () => i18nStub(), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }), useRoute: () => ({ params: { project: 'demo' }, query: {} }), useRouter: () => ({ push: jest.fn() }),
     useProjectEvents: jest.fn(), useProjectRef: () => ({ name: ref('Demo'), load: jest.fn(async () => undefined) }),

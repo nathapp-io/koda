@@ -56,6 +56,8 @@ export function needsYou(ticket: LaneTicket): boolean {
 
 const STEPS: ReadonlySet<string> = new Set(['SPEC_REVIEW', 'PLAN', 'PRD_REVIEW', 'RUN', 'RULE', 'REVIEW', 'FIX'])
 
+const WAITS: Readonly<Record<string, string>> = { WAITING_MERGE: 'tickets.work.waitingMerge', WAITING_TURN: 'tickets.work.waitingTurn' }
+
 /** The line on a card: an i18n key under `tickets.work`, its values and its tone; null when there is nothing to say. */
 export function workLine(work: TicketWork | null | undefined): { key: string; count?: number; tone: 'ask' | 'bad' | 'live' | 'calm' } | null {
   if (!work) return null
@@ -63,7 +65,7 @@ export function workLine(work: TicketWork | null | undefined): { key: string; co
     case 'questions': return { key: 'tickets.work.questions', count: work.count ?? 0, tone: 'ask' }
     case 'failed': return { key: 'tickets.work.failed', tone: 'bad' }
     case 'running': return { key: work.step !== null && STEPS.has(work.step) ? `tickets.work.step.${work.step}` : 'tickets.work.running', tone: 'live' }
-    case 'waiting': return { key: work.step === 'WAITING_MERGE' ? 'tickets.work.waitingMerge' : 'tickets.work.waitingApproval', tone: 'calm' }
+    case 'waiting': return { key: WAITS[work.step ?? ''] ?? 'tickets.work.waitingApproval', tone: 'calm' }
     default: return null
   }
 }

@@ -5,6 +5,7 @@ import { PrismaClient } from '../../../src/generated/prisma/client';
 import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
 import { runAsSystem } from '../../../src/action-context/action-context';
 import { FleetJobTicketEffects } from '../../../src/fleet/tickets/fleet-job-ticket.effects';
+import { PrismaFleetTicketsRepository } from '../../../src/fleet/tickets/prisma-fleet-tickets.repository';
 import { PrismaTicketsRepository } from '../../../src/tickets/prisma-tickets.repository';
 import { TicketsService } from '../../../src/tickets/tickets.service';
 import { TicketStatus } from '../../../src/common/enums';
@@ -120,9 +121,11 @@ describeDb('audited ticket transitions', () => {
     await request(server).post(`${url(target.ref)}/fix`).set(auth()).send({ body: 'private comment' }).expect(400);
     expect(await rows(target.id)).toHaveLength(0);
   });
-  const dispatch = (target: { id: string; ref: string }) => runAsSystem('schedule', () => app.get(FleetJobTicketEffects).onRunDispatched(
-    { projectSlug: slug, principal }, [{ ...target, title: 'dispatched', status: 'VERIFIED' }],
-  ));
+  const dispatch = (target: { id: string; ref: string }) => {
+    vi.spyOn(app.get(PrismaFleetTicketsRepository, { strict: false }), 'findTicketsForJob')
+      .mockResolvedValueOnce([{ ticketId: target.id, ref: target.ref, title: 'dispatched', status: 'VERIFIED', notifiedEpoch: null }]);
+    return runAsSystem('schedule', () => app.get(FleetJobTicketEffects).onRunDispatched({ projectSlug: slug, principal }, 'j1'));
+  };
   it('AC-17: dispatch inherits the schedule action context', async () => {
     const target = await fixture('VERIFIED');
     await dispatch(target);

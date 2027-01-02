@@ -40,11 +40,12 @@ Anti-goals
 
 `work` is null or `{ kind, step, count, at, jobId, flowId }`. The first rule that matches wins:
 
-1. `questions`: a flow that delivers the ticket waits for answers. `count` is the number of questions.
-2. `running`: a linked job is active, or a flow that delivers the ticket is approved or running.
-3. `waiting`: such a flow waits for an approval or a merge.
+1. `questions`: the flow feature that delivers the ticket waits for answers. `count` is the number of its questions.
+2. `running`: a linked job is active, or a flow that delivers the ticket is approved or runs this feature. A `REVIEW`
+   or `FIX` of a PR of the ticket counts as a linked job.
+3. `waiting`: such a flow waits for an approval or a merge, or this feature waits for its turn in the flow.
 4. `failed`: the newest linked job failed, crashed or escalated, or the newest flow stopped, and no PR of the ticket
-   merged after that.
+   merged after that, nobody stopped the work after that, and nobody dismissed the failure.
 
 It is read only for open tickets, and only for a caller who may read the jobs of a ticket and the flows. Any other
 caller gets null, and the card stays small.
@@ -58,6 +59,7 @@ A filter with a count: every ticket in Check fix, and every open ticket with `qu
 - New edge `IN_PROGRESS` to `VERIFIED` with the key `ticket.transition.stop`, route `POST /tickets/:ref/stop`, action
   `stop` in `allowedActions`, and `koda ticket stop`. The comment is optional.
 - It is refused with 409 while a job of the ticket is active or a flow delivers it. The message names what to stop first.
+- A dispatch locks its tickets, so a stop and a dispatch never pass each other. A requeued `RUN` starts its tickets again.
 - Roles that hold `ticket.transition.*` have the key. The roles that may start a ticket get it too.
 - `close` is offered for a `CREATED` ticket as well, so a duplicate does not have to be "rejected".
 - The list answers `allowedActions` with `include=work`, so a card offers only what its viewer may do.

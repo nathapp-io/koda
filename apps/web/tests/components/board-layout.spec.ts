@@ -31,6 +31,7 @@ function mountProjectPage() {
       Button: { inheritAttrs: false, props: ['variant'], template: '<button :data-variant="variant"><slot /></button>' },
     },
     alias: {
+      '~/composables/useVisiblePolling': { useVisiblePolling: () => ({ start: () => undefined, stop: () => undefined }) },
       '~/composables/useApi': { extractApiError: (error: unknown) => String(error), apiPath: (x: TemplateStringsArray) => x[0] },
       '~/composables/useTicketBoardPages': { useTicketBoardPages: () => ({ tickets: ref([]), hasNext: ref(false), loadingMore: ref(false), loadMoreTickets: () => undefined, reloadLoaded: async () => undefined }) },
       '~/lib/api-path': { apiPath: (x: TemplateStringsArray) => x[0] },

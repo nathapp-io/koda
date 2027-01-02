@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useVisiblePolling } from '~/composables/useVisiblePolling'
 import { needsYou, type TicketWork } from '~/lib/ticket-board'
 import { activeBoardFilters, boardFilterOptions, filterBoardTickets, UNASSIGNED } from '~/lib/board-filters'
 import { focusById } from '~/lib/focus-target'
@@ -77,6 +78,12 @@ const { tickets, hasNext, loadingMore, loadMoreTickets, reloadLoaded } = useTick
 const LIVE_RELOAD_DEBOUNCE_MS = 300
 const liveReload = createDebouncer(() => { void reloadLoaded() }, LIVE_RELOAD_DEBOUNCE_MS)
 onBeforeUnmount(() => liveReload.cancel())
+
+// A flow changes its state without a live event, so a board that only listened would miss a question.
+const BOARD_POLL_MS = 30_000
+const polling = useVisiblePolling(async () => { await reloadLoaded() }, BOARD_POLL_MS)
+onMounted(() => polling.start())
+onBeforeUnmount(() => polling.stop())
 
 useProjectEvents(slug, {
   onEvent: (event) => {

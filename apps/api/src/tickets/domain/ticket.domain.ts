@@ -147,8 +147,8 @@ export interface ITicketRepository {
   createTicket(data: CreateTicketData): Promise<TicketDomain>;
   /** The active job or live flow that works on the ticket, or null. */
   findLiveWork(ticketId: string): Promise<{ kind: 'job' | 'flow'; id: string } | null>;
-  /** The work facts of up to one page of tickets, in two queries. A ticket without any has no entry. */
-  findWorkFacts(ticketIds: readonly string[], read: { jobs: boolean; flows: boolean }): Promise<Map<string, Pick<WorkFacts, 'job' | 'flow'>>>;
+  /** The work facts of up to one page of tickets, in three queries. A ticket without any has no entry. */
+  findWorkFacts(ticketIds: readonly string[]): Promise<Map<string, Omit<WorkFacts, 'mergedAt'>>>;
   findTicketPage(filters: TicketListFilters, page: IPageOption): Promise<IPageResult<TicketDomain>>;
   findTicketByProjectAndNumber(projectId: string, number: number): Promise<TicketDomain | null>;
   findTicketById(id: string): Promise<TicketDomain | null>;

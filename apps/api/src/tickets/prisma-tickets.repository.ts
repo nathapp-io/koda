@@ -8,6 +8,7 @@ import { parseTicketRef } from '../common/utils/ticket-ref.util';
 import { lockProjectAgents } from '../common/utils/advisory-lock';
 import { agentHasProjectAccess } from '../permissions/membership.queries';
 import { TicketLinkSource, TicketStatus } from '../common/enums';
+import { REVIEW_FEATURE_PREFIX } from '../fleet/common/review-jobs';
 import { LIVE_FLOW_STATES } from '../fleet/flows/flow-states';
 import { ACTIVE_STATES } from '../fleet/jobs/job-state';
 import type { WorkFacts, WorkFlow, WorkJob } from './ticket-work';
@@ -423,39 +424,57 @@ export class PrismaTicketsRepository implements ITicketRepository {
   }
 
   async findLiveWork(ticketId: string): Promise<{ kind: 'job' | 'flow'; id: string } | null> {
-    const facts = (await this.findWorkFacts([ticketId], { jobs: true, flows: true })).get(ticketId);
+    const facts = (await this.findWorkFacts([ticketId])).get(ticketId);
     if (facts?.flow?.live) return { kind: 'flow', id: facts.flow.id };
     return facts?.job?.active ? { kind: 'job', id: facts.job.id } : null;
   }
 
-  async findWorkFacts(
-    ticketIds: readonly string[], read: { jobs: boolean; flows: boolean },
-  ): Promise<Map<string, Pick<WorkFacts, 'job' | 'flow'>>> {
+  async findWorkFacts(ticketIds: readonly string[]): Promise<Map<string, Omit<WorkFacts, 'mergedAt'>>> {
     if (ticketIds.length === 0) return new Map();
     const ids = Prisma.join([...ticketIds]);
     const active = Prisma.join([...ACTIVE_STATES]);
     const live = Prisma.join([...LIVE_FLOW_STATES]);
-    const [jobs, flows] = await Promise.all([
-      read.jobs ? this.db.$queryRaw<Array<WorkJob & { ticketId: string }>>`
-        SELECT DISTINCT ON (jt."ticketId") jt."ticketId", j."id", j."command", j."state",
-          j."state" IN (${active}) AS "active", COALESCE(j."finishedAt", j."startedAt", j."queuedAt") AS "at"
-        FROM "FleetJobTicket" jt JOIN "FleetJob" j ON j."id" = jt."jobId"
-        WHERE jt."ticketId" IN (${ids})
-        ORDER BY jt."ticketId", (j."state" IN (${active})) DESC, j."queuedAt" DESC, j."id" DESC` : [],
-      read.flows ? this.db.$queryRaw<Array<WorkFlow & { ticketId: string }>>`
+    const [jobs, flows, stops] = await Promise.all([
+      // REVIEW and FIX name a pull request, never a ticket, so they are found through the ticket's PR links. A review
+      // that ended says nothing about the work; a fix that ended does.
+      this.db.$queryRaw<Array<WorkJob & { ticketId: string }>>`
+        WITH linked AS (
+          SELECT jt."ticketId", jt."jobId" FROM "FleetJobTicket" jt WHERE jt."ticketId" IN (${ids})
+          UNION
+          SELECT l."ticketId", pj."id" FROM "TicketLink" l
+          JOIN "Ticket" t ON t."id" = l."ticketId"
+          JOIN "FleetRepo" r ON r."projectId" = t."projectId" AND starts_with(l."url", r."host" || '/')
+            AND l."externalRef" = r."owner" || '/' || r."name" || '#' || l."prNumber"
+          JOIN "FleetJob" pj ON pj."repoId" = r."id" AND pj."feature" = ${REVIEW_FEATURE_PREFIX} || l."prNumber"
+            AND (pj."command" = 'FIX' OR (pj."command" = 'REVIEW' AND pj."state" IN (${active})))
+          WHERE l."ticketId" IN (${ids}) AND l."linkType" = 'pr'
+        )
+        SELECT DISTINCT ON (linked."ticketId") linked."ticketId", j."id", j."command", j."state",
+          j."state" IN (${active}) AS "active", COALESCE(j."finishedAt", j."startedAt", j."queuedAt") AS "at",
+          j."attentionDismissedAt" AS "dismissedAt"
+        FROM linked JOIN "FleetJob" j ON j."id" = linked."jobId"
+        ORDER BY linked."ticketId", (j."state" IN (${active})) DESC, j."queuedAt" DESC, j."id" DESC`,
+      this.db.$queryRaw<Array<WorkFlow & { ticketId: string }>>`
         SELECT DISTINCT ON (ft."ticketId") ft."ticketId", f."id", f."state", f."state" IN (${live}) AS "live",
-          f."stopReason", ff."currentStep" AS "step",
+          f."stopReason", ff."state" AS "featureState", ff."currentStep" AS "step",
           CASE WHEN jsonb_typeof(ff."questions") = 'array' THEN jsonb_array_length(ff."questions") ELSE 0 END AS "questions",
           COALESCE(f."endedAt", f."updatedAt") AS "at"
         FROM "FleetFlowFeatureTicket" ft
         JOIN "FleetFlowFeature" ff ON ff."id" = ft."featureId" JOIN "FleetFlow" f ON f."id" = ff."flowId"
         WHERE ft."ticketId" IN (${ids})
-        ORDER BY ft."ticketId", (f."state" IN (${live})) DESC, f."createdAt" DESC, f."id" DESC` : [],
+        ORDER BY ft."ticketId", (f."state" IN (${live})) DESC, f."createdAt" DESC, f."id" DESC,
+          (ff."state" IN ('READY', 'MERGED')), (ff."state" = 'PENDING'), ff."position"`,
+      this.db.$queryRaw<Array<{ ticketId: string; stoppedAt: Date }>>`
+        SELECT "ticketId", max("createdAt") AS "stoppedAt" FROM "TicketActivity"
+        WHERE "ticketId" IN (${ids}) AND "fromStatus" = ${TicketStatus.IN_PROGRESS} AND "toStatus" = ${TicketStatus.VERIFIED}
+        GROUP BY "ticketId"`,
     ]);
-    const facts = new Map<string, Pick<WorkFacts, 'job' | 'flow'>>();
-    for (const { ticketId, ...job } of jobs) facts.set(ticketId, { job, flow: null });
-    for (const { ticketId, ...flow } of flows) facts.set(ticketId, { job: facts.get(ticketId)?.job ?? null, flow });
-    return facts;
+    const jobOf = new Map(jobs.map(({ ticketId, ...job }) => [ticketId, job]));
+    const flowOf = new Map(flows.map(({ ticketId, ...flow }) => [ticketId, flow]));
+    const stopOf = new Map(stops.map(({ ticketId, stoppedAt }) => [ticketId, stoppedAt]));
+    return new Map([...new Set([...jobOf.keys(), ...flowOf.keys()])].map((id) => [
+      id, { job: jobOf.get(id) ?? null, flow: flowOf.get(id) ?? null, stoppedAt: stopOf.get(id) ?? null },
+    ]));
   }
 
   async hasFleetOwnership(ticketId: string): Promise<boolean> {

@@ -18,7 +18,7 @@ describe('US-009 project identity labels', () => {
     const projectName = ref<string | null>(null)
     const mounted = mountSfc(webFile('pages', '[project]', 'index.vue'), {
       globals,
-      alias: { '~/composables/useProjectRef': { useProjectRef: () => ({ load: async () => { projectName.value = 'Audit Probe' }, name: projectName }) } },
+      alias: { '~/composables/useVisiblePolling': { useVisiblePolling: () => ({ start: () => undefined, stop: () => undefined }) }, '~/composables/useProjectRef': { useProjectRef: () => ({ load: async () => { projectName.value = 'Audit Probe' }, name: projectName }) } },
       components: { PageHeader: { props: ['title'], template: '<h1>{{ title }}</h1>' }, LoadingState: inert, ErrorState: inert, Button: inert, TicketBoard: inert, CreateTicketDialog: inert, ImportIssueDialog: inert },
     })
     await Promise.resolve()
@@ -30,7 +30,7 @@ describe('US-009 project identity labels', () => {
     const toastError = jest.fn()
     const mounted = mountSfc(webFile('pages', '[project]', 'index.vue'), {
       globals: { ...globals, useAppToast: () => ({ error: toastError }) },
-      alias: { '~/composables/useProjectRef': { useProjectRef: () => ({ load: async () => { throw Error('no') }, name: ref(null) }) } },
+      alias: { '~/composables/useVisiblePolling': { useVisiblePolling: () => ({ start: () => undefined, stop: () => undefined }) }, '~/composables/useProjectRef': { useProjectRef: () => ({ load: async () => { throw Error('no') }, name: ref(null) }) } },
       components: { PageHeader: { props: ['title'], template: '<h1>{{ title }}</h1>' }, LoadingState: inert, ErrorState: inert, Button: inert, TicketBoard: inert, CreateTicketDialog: inert, ImportIssueDialog: inert },
     })
     expect(mounted.text()).toContain('audit-probe')

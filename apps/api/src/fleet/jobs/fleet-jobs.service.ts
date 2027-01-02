@@ -237,7 +237,7 @@ export class FleetJobsService {
     const outcome = await this.placement.placeJob(job.id);
     const fresh = (await this.repo.findById(job.id)) ?? job;
     if (input.command === 'RUN' && tickets.length > 0 && opts.ticketActor) {
-      await this.ticketEffects.onRunDispatched(opts.ticketActor, tickets);   // C9 D452, after commit
+      await this.ticketEffects.onRunDispatched(opts.ticketActor, job.id);   // C9 D452, after commit
     }
     return Object.assign(new DispatchResultDto(), {
       job: Object.assign(FleetJobDto.from(fresh), {
@@ -729,6 +729,7 @@ export class FleetJobsService {
   async finishRequeue({ job, live }: RequeuedJob): Promise<DispatchResultDto> {
     this.live.publish([live]);
     const outcome = await this.placement.placeJob(job.id);
+    if (job.command === FleetJobKind.RUN) await this.ticketEffects.onRunRequeued(job.id);
     const fresh = (await this.repo.findById(job.id)) ?? job;
     return Object.assign(new DispatchResultDto(), {
       job: await this.withDetail(fresh),

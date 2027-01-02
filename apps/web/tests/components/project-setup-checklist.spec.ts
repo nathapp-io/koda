@@ -102,6 +102,7 @@ describe('ProjectSetupChecklist', () => {
         useProjectEvents: jest.fn(), createDebouncer: () => ({ trigger: jest.fn(), cancel: jest.fn() }), definePageMeta: jest.fn(),
       },
       alias: {
+        '~/composables/useVisiblePolling': { useVisiblePolling: () => ({ start: () => undefined, stop: () => undefined }) },
         '~/components/ProjectSetupChecklist.vue': { props: ['slug'], template: '<div data-testid="checklist-stub" />', setup(props: { slug: string }) { receivedSlug.value = props.slug } },
         '~/composables/useProjectRef': { useProjectRef: () => ({ name: ref(null), load: jest.fn(async () => undefined) }) },
         '~/composables/useTicketBoardPages': { useTicketBoardPages: () => ({ tickets: ref([]), hasNext: ref(false), loadingMore: ref(false), loadMoreTickets: jest.fn(), reloadLoaded: jest.fn() }) },

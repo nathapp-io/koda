@@ -94,6 +94,7 @@ describe('what the work on a card says and offers', () => {
     expect(app.text()).toContain('Questions to answer: 2')
     expect(app.text()).toContain('Answer')
     expect(link(app)?.props.href).toBe('/web/flows/f1')
+    expect(link(app)?.props['aria-describedby']).toBe(app.one('[data-testid="ticket-card-open"]')?.props.id)
     app.unmount()
   })
 

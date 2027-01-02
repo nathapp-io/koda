@@ -485,7 +485,8 @@ describe('stopping work, and the actions on a board card', () => {
   })
 
   test('a card shows only its decision, and the dialog names the ticket', async () => {
-    const { app, post, buttons, press } = mountPanel({ ticket: { ...ticket, status: 'VERIFY_FIX', allowedActions: ['verify-fix', 'close'] }, only: ['verify-fix-approve', 'verify-fix-fail'] })
+    const { app, post, buttons, press } = mountPanel({ ticket: { ...ticket, status: 'VERIFY_FIX', allowedActions: ['verify-fix', 'close'] }, only: ['verify-fix-approve', 'verify-fix-fail'], describedBy: 'title-1' })
+    expect(app.find('[data-stub="button"]')[0]?.props['aria-describedby']).toBe('title-1')
     expect(buttons().slice(0, 2)).toEqual(['Approve fix', 'Send back'])
     expect(buttons()).not.toContain('Close')
     await press('Send back')

@@ -69,6 +69,7 @@ const cardActions = computed<Array<'verify-fix-approve' | 'verify-fix-fail' | 's
   if (props.ticket.status === 'VERIFY_FIX' && allowed.includes('verify-fix')) return ['verify-fix-approve', 'verify-fix-fail']
   return work.value?.kind === 'failed' && allowed.includes('stop') ? ['stop'] : []
 })
+const titleId = computed(() => `ticket-card-title-${props.ticket.ref}`)
 const panelTicket = computed(() => ({ ...props.ticket, status: props.ticket.status ?? 'CREATED' }))
 </script>
 
@@ -89,6 +90,7 @@ const panelTicket = computed(() => ({ ...props.ticket, status: props.ticket.stat
         </Avatar>
       </div>
       <button
+        :id="titleId"
         type="button"
         class="cursor-pointer rounded-sm text-left text-sm font-medium leading-snug hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         :title="ticket.title"
@@ -108,10 +110,10 @@ const panelTicket = computed(() => ({ ...props.ticket, status: props.ticket.stat
         <span class="min-w-0">{{ t(line.key, { n: line.count ?? 0 }) }} · <FleetAge :iso="work.at" :now="now" mode="ago" /></span>
       </p>
       <div v-if="href || cardActions.length > 0" class="flex flex-wrap items-center gap-2">
-        <NuxtLink v-if="href" :to="href" class="inline-flex h-11 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted sm:h-9" data-testid="ticket-card-work-link">
+        <NuxtLink v-if="href" :to="href" :aria-describedby="titleId" class="inline-flex h-11 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted sm:h-9" data-testid="ticket-card-work-link">
           {{ t(work?.kind === 'questions' ? 'tickets.work.answer' : 'tickets.work.open') }}
         </NuxtLink>
-        <TicketActionPanel v-if="cardActions.length > 0" :only="cardActions" :ticket="panelTicket" :project-slug="projectSlug" @transition="emit('changed')" />
+        <TicketActionPanel v-if="cardActions.length > 0" :only="cardActions" :described-by="titleId" :ticket="panelTicket" :project-slug="projectSlug" @transition="emit('changed')" />
       </div>
     </CardContent>
   </Card>

@@ -42,7 +42,7 @@ describe('the work line', () => {
 
   test('every line has words in both languages', () => {
     const steps = ['SPEC_REVIEW', 'PLAN', 'PRD_REVIEW', 'RUN', 'RULE', 'REVIEW', 'FIX', 'UNKNOWN', null]
-    const lines = [...steps.map(step => work({ step })), work({ kind: 'questions', count: 2 }), work({ kind: 'failed' }), work({ kind: 'waiting' }), work({ kind: 'waiting', step: 'WAITING_MERGE' })].map(workLine)
+    const lines = [...steps.map(step => work({ step })), work({ kind: 'questions', count: 2 }), work({ kind: 'failed' }), work({ kind: 'waiting' }), work({ kind: 'waiting', step: 'WAITING_MERGE' }), work({ kind: 'waiting', step: 'WAITING_TURN' })].map(workLine)
     for (const line of lines) for (const locale of [en, zh]) expect(typeof messages(locale, line?.key ?? '')).toBe('string')
   })
 
