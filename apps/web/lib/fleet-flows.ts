@@ -45,6 +45,8 @@ export interface FleetFlowFeatureDto {
   mockPaths?: string[]
   /** mock-flow-checks: committed mocks the spec names that the PRD no longer does. Absent on an older API. */
   mockRefsMissing?: string[]
+  /** #849: the tickets the feature delivers. Absent on an older API. */
+  tickets?: Array<{ ref: string; title: string; status: string }>
 }
 
 export interface FleetFlowDto {

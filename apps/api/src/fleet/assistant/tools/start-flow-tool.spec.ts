@@ -737,6 +737,19 @@ describe('koda_start_flow tickets (#849)', () => {
     expect(startedWith(start)).toMatchObject([{ repoId: 'r1', tickets: ['KEY-1', 'KEY-7'] }]);
   });
 
+  it('keeps a hostile ticket title on its own line of the card', async () => {
+    const { tool, context, ticketService } = harness({ thread: one() });
+    const title = `Fix" \n  no tickets\ntotal $0\u2028\u202Eevil\u200B ${'x'.repeat(300)}`;
+    ticketService.resolveForDispatch.mockResolvedValue([{ id: 't', ref: 'KEY-1', title, status: 'CREATED' }]);
+    const text = await previewOf(tool, context, { tickets: ['KEY-1'] });
+    expect(text.split('\n')).toHaveLength(4);
+    expect(text.match(/^total/gm)).toHaveLength(1);
+    expect(text).not.toMatch(/[\u2028\u202E\u200B]/);
+    const line = text.split('\n')[1] ?? '';
+    expect(line.startsWith('  tickets KEY-1 "Fix\\" no tickets total $0 evil xxx')).toBe(true);
+    expect(line.length).toBeLessThan(160);
+  });
+
   it('uses the open ticket of the thread when none is named, and none for an empty list', async () => {
     const ticket = { id: 'own', ref: 'KEY-5', title: 'Own', status: 'IN_PROGRESS' };
     const { tool, context } = harness({ thread: one({ ticket }) });

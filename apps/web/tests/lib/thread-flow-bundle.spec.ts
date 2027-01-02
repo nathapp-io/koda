@@ -122,4 +122,9 @@ describe('mock-flow-checks: the acknowledgement in the bundle body', () => {
   test.each([null, 'a_newer_gap'])('gap %s sends no ackNoMock key', (uiMockGap) => {
     expect(bundleBody([wt({ uiMockGap })], {}, roles)).not.toHaveProperty('ackNoMock')
   })
+
+  test('#849: each pin carries its own tickets, an empty list included', () => {
+    const body = bundleBody([wt(), wt({ repoId: 'r2' })], {}, { reviewer: 'r', supervisor: 's' }, { r: ['KEY-1'], r2: [] })
+    expect(body.repos.map(({ tickets }) => tickets)).toEqual([['KEY-1'], []])
+  })
 })

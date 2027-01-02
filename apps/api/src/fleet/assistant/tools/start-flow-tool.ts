@@ -370,7 +370,19 @@ function cardText(covered: CoveredWorktree[], roles: { reviewer: string; supervi
 }
 
 function ticketsLine(linked: DispatchTicket[]): string {
-  return linked.length === 0 ? '  no tickets' : `  tickets ${linked.map(({ ref, title }) => `${ref} "${title}"`).join(', ')}`;
+  return linked.length === 0 ? '  no tickets' : `  tickets ${linked.map(({ ref, title }) => `${ref} ${quotedTitle(title)}`).join(', ')}`;
+}
+
+/** How much of a ticket title the card shows. */
+const CARD_TITLE_MAX_CHARS = 120;
+
+/**
+ * Anyone who can write a ticket words its title, and the owner approves what the card says. So a title stays on one
+ * line, without control, format or separator characters, and cannot close its own quotes.
+ */
+function quotedTitle(title: string): string {
+  const line = title.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim();
+  return JSON.stringify([...line].slice(0, CARD_TITLE_MAX_CHARS).join(''));
 }
 
 /** The immutable pins and roles the card showed, frozen into the approval request. */

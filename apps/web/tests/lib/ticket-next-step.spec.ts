@@ -24,6 +24,13 @@ const completedRun = (over: Partial<TicketFleetJobDto> = {}) => job({ id: 'run',
 const input = (runs: TicketFleetJobDto[], thread: { id: string; status: string } | null = null, links: Array<{ url: string; prState?: string | null; prNumber?: number | null }> = []) => ({ runs, thread, links })
 
 describe('ticketNextStep', () => {
+  test('#849: a flow runs its own plan, so the ticket never offers to implement it', () => {
+    const plan = completedPlan({ flowId: 'f1' })
+    expect(readyPlan([plan])).toBeNull()
+    expect(ticketWorkAction([plan], [], [])).toEqual({ kind: 'writeSpec' })
+    expect(ticketWorkAction([plan, completedPlan({ id: 'own', flowId: null })], [], [])).toMatchObject({ kind: 'implement', plan: { id: 'own' } })
+  })
+
   test('AC-1: an active RUN suppresses a completed PLAN', () => {
     expect(ticketNextStep(input([completedPlan(), job({ id: 'active', command: 'RUN', state: 'RUNNING', queuedAt: '2025-01-03T00:00:00Z' })]))).toBeNull()
   })

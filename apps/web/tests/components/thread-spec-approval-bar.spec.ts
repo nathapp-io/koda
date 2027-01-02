@@ -70,7 +70,7 @@ async function mount(over: MountOptions = {}) {
       ...(over.publishTimeoutMs === undefined ? {} : { publishTimeoutMs: over.publishTimeoutMs }),
       ...(over.flowStatus === undefined ? {} : { flowStatus: over.flowStatus }),
     },
-    components: { ...uiStubs },
+    components: { ...uiStubs, FleetTicketPicker: { props: ['slug', 'modelValue', 'testId'], emits: ['update:modelValue', 'update:pending'], template: '<div :data-testid="testId" :data-tickets="modelValue.join()" @click="$emit(\'update:pending\', \'KEY-1\')" />' } },
     alias: {
       '~/composables/useThreadFlows': {
         useThreadFlows: () => ({
@@ -197,7 +197,7 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     expect(app.textOf(app.root)).not.toContain('owner/hidden')
     await click(app.one('[data-testid="bundle-action"]'))
     expect(post).toHaveBeenCalledWith('/projects/proj/threads/th/flow-bundles', {
-      repos: [{ repoId: 'visible', specSha: 'sha', costCapUsd: 10 }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
+      repos: [{ repoId: 'visible', specSha: 'sha', costCapUsd: 10, tickets: [] }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
     })
     app.unmount()
   })
@@ -212,7 +212,7 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     expect(app.textOf(app.root)).not.toContain('owner/refused')
     await click(app.one('[data-testid="bundle-action"]'))
     expect(post).toHaveBeenCalledWith('/projects/proj/threads/th/flow-bundles', {
-      repos: [{ repoId: 'visible', specSha: 'sha', costCapUsd: 10 }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
+      repos: [{ repoId: 'visible', specSha: 'sha', costCapUsd: 10, tickets: [] }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
     })
     app.unmount()
   })
@@ -225,7 +225,7 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     expect(app.textOf(app.find('[data-testid="bundle-total"]')[0])).toContain('10.00')
     await click(app.one('[data-testid="bundle-action"]'))
     expect(post).toHaveBeenCalledWith('/projects/proj/threads/th/flow-bundles', {
-      repos: [{ repoId: 'live', specSha: 'sha', costCapUsd: 10 }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
+      repos: [{ repoId: 'live', specSha: 'sha', costCapUsd: 10, tickets: [] }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
     })
     app.unmount()
   })
@@ -418,10 +418,27 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     const { app, post } = await mount({ rows: [wt('r1')], response: { id: 'request-1', permissionKey: 'fleet.flow.start', status: 'pending' } })
     await click(app.one('[data-testid="bundle-action"]'))
     expect(post).toHaveBeenCalledWith('/projects/proj/threads/th/flow-bundles', {
-      repos: [{ repoId: 'r1', specSha: 'sha', costCapUsd: 10 }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
+      repos: [{ repoId: 'r1', specSha: 'sha', costCapUsd: 10, tickets: [] }], roles: { reviewer: 'model-x', supervisor: 'model-x' },
     })
     expect(app.one('[data-testid="bundle-waiting"]')).toBeDefined()
     app.unmount()
+  })
+
+  test('#849: starts with the open ticket of the thread, and a typed reference blocks the start until it is added', async () => {
+    const ticket = { id: 't1', ref: 'KEY-5', title: 'Own', status: 'IN_PROGRESS' }
+    const { app, post } = await mount({ thread: thread([wt('r1')], { ticket }) })
+    const picker = () => app.one('[data-testid="bundle-tickets-r1"]')
+    expect(picker()?.props['data-tickets']).toBe('KEY-5')
+    await click(picker())
+    await click(app.one('[data-testid="bundle-action"]'))
+    expect(post).not.toHaveBeenCalled()
+    expect(app.textOf(app.one('[data-testid="bundle-error"]') as FakeNode)).toBe('Add the ticket reference you typed, or clear it.')
+    app.unmount()
+
+    const clean = await mount({ thread: thread([wt('r1')], { ticket }) })
+    await click(clean.app.one('[data-testid="bundle-action"]'))
+    expect(clean.post.mock.calls[0]?.[1]).toMatchObject({ repos: [{ tickets: ['KEY-5'] }] })
+    clean.app.unmount()
   })
 
   test('#682: the 409 message clears when the thread worktrees change, not on an identical refresh', async () => {
@@ -491,7 +508,7 @@ describe('US-011 ThreadSpecApprovalBar', () => {
     await click(app.one('[data-testid="bundle-action"]'))
 
     expect(post).toHaveBeenCalledWith('/projects/proj/threads/th/flow-bundles', {
-      repos: [{ repoId: 'r1', specSha: 'sha', costCapUsd: 10 }],
+      repos: [{ repoId: 'r1', specSha: 'sha', costCapUsd: 10, tickets: [] }],
       roles: { reviewer: 'sonnet', supervisor: 'opus' },
     })
     app.unmount()

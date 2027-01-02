@@ -2120,6 +2120,9 @@
         "reviewer": "Reviewer model",
         "supervisor": "Supervisor model",
         "costCap": "Cost cap (USD)",
+        "tickets": "Tickets",
+        "ticketsHint": "They move with this flow: in progress when it runs, Verify fix when its pull request merges.",
+        "ticketPending": "Add the ticket reference you typed, or clear it.",
         "submit": "Start flow",
         "openApprovals": "Open approvals",
         "tick": {
@@ -2226,6 +2229,7 @@
       "feature": {
         "branch": "Branch",
         "dependsOn": "Depends on",
+        "tickets": "Tickets",
         "pullRequest": "Pull request"
       },
       "featureState": {
@@ -5410,6 +5414,8 @@
         "specSha": "Spec sha (first 12 characters)",
         "cap": "Cap {amount}",
         "roles": "Reviewer {reviewer}, supervisor {supervisor}",
+        "tickets": "Tickets: {refs}",
+        "noTickets": "No tickets",
         "total": "Total cap {amount}",
         "thread": "Open the thread"
       },

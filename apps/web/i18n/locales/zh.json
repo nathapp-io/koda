@@ -2099,6 +2099,9 @@
         "reviewer": "审查模型",
         "supervisor": "监督模型",
         "costCap": "费用上限（美元）",
+        "tickets": "工单",
+        "ticketsHint": "它们随此流程推进：运行时变为进行中，拉取请求合并后变为验证修复。",
+        "ticketPending": "请添加已输入的工单编号，或将其清除。",
         "submit": "启动流程",
         "openApprovals": "查看审批",
         "tick": {
@@ -2205,6 +2208,7 @@
       "feature": {
         "branch": "分支",
         "dependsOn": "依赖于",
+        "tickets": "工单",
         "pullRequest": "拉取请求"
       },
       "featureState": {
@@ -5389,6 +5393,8 @@
         "specSha": "规格 sha（前 12 位）",
         "cap": "上限 {amount}",
         "roles": "审查者 {reviewer}，监督者 {supervisor}",
+        "tickets": "工单：{refs}",
+        "noTickets": "无工单",
         "total": "总上限 {amount}",
         "thread": "打开线程"
       },

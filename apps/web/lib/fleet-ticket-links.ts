@@ -15,6 +15,11 @@ const REASON_STATES: ReadonlySet<string> = new Set(['FAILED', 'ESCALATED', 'CRAS
 /** D450: dispatch refuses CLOSED and REJECTED tickets. */
 export const isLinkableTicket = (status: string): boolean => !UNLINKABLE.has(status)
 
+/** #849: the refs a flow start proposes: the thread's own ticket while it is open. */
+export function threadTicketRefs(thread: { ticket?: { ref: string; status: string } | null }): string[] {
+  return thread.ticket && isLinkableTicket(thread.ticket.status) ? [thread.ticket.ref] : []
+}
+
 /** `' web-7 '` -> `'WEB-7'`; null for anything that is not a ticket ref. */
 export function normalizeTicketRef(value: string): string | null {
   const ref = value.trim().toUpperCase()

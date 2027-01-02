@@ -480,6 +480,8 @@ export interface TicketFleetJobDto {
   resultPrUrl: string | null
   /** USD across all attempts, a 4-place decimal string. */
   costUsd: string
+  /** #849: the flow whose step the job is. Absent on an older API. */
+  flowId?: string | null
   queuedAt: string
   finishedAt: string | null
 }

@@ -73,6 +73,7 @@ const state = computed(() => flowStartState(props.thread, {
     </Button>
     <FleetThreadsThreadStartFlowDialog
       :open="dialogOpen"
+      :slug="slug"
       :thread="thread"
       :viewer-id="auth.user.value?.id ?? ''"
       @update:open="dialogOpen = $event"
