@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { readyPlan, ticketWorkAction, ticketFixHref, ticketNextStep, ticketNextStepHref } from '../../lib/ticket-next-step'
+import { readyPlan, stepForStatus, ticketWorkAction, ticketFixHref, ticketNextStep, ticketNextStepHref } from '../../lib/ticket-next-step'
 import type { TicketFleetJobDto } from '../../lib/fleet-types'
 
 const job = (over: Partial<TicketFleetJobDto> & Pick<TicketFleetJobDto, 'id' | 'command' | 'state' | 'queuedAt'>): TicketFleetJobDto => ({
@@ -171,5 +171,28 @@ describe('ticket work destinations', () => {
     const thread = { id: 'discussion', status: 'ACTIVE', worktrees: [{ specPublished: true }] }
     expect(ticketWorkAction([], [], [thread])).toEqual({ kind: 'plan', threadId: thread.id })
     expect(ticketWorkAction([], [], [{ ...thread, status: 'ARCHIVED' }])).toEqual({ kind: 'writeSpec' })
+  })
+})
+
+describe('stepForStatus: what may be the main button in each status', () => {
+  const failed = job({ id: 'bad', command: 'RUN', state: 'FAILED', queuedAt: '2025-01-03T00:00:00Z' })
+  const running = job({ id: 'live', command: 'RUN', state: 'RUNNING', queuedAt: '2025-01-04T00:00:00Z' })
+
+  test.each(['VERIFY_FIX', 'CLOSED', 'REJECTED'])('%s never leads with an old run, a plan or a new spec', (status) => {
+    for (const runs of [[failed], [completedPlan()], [completedRun()], []]) expect(stepForStatus(status, ticketWorkAction(runs, [], []))).toBeNull()
+  })
+
+  test('a running job leads in every status', () => {
+    for (const status of ['IN_PROGRESS', 'VERIFY_FIX', 'CLOSED']) expect(stepForStatus(status, ticketWorkAction([running], [], []))).toEqual({ kind: 'progress', jobId: 'live' })
+  })
+
+  test('an open PR still leads to its review while the fix is verified', () => {
+    const links = [{ url: 'https://example.test/pr/42', prState: 'open', prNumber: 42 }]
+    expect(stepForStatus('VERIFY_FIX', ticketWorkAction([completedRun()], links, []))).toMatchObject({ kind: 'review' })
+    expect(stepForStatus('CLOSED', ticketWorkAction([completedRun()], links, []))).toBeNull()
+  })
+
+  test('a failed run still leads while the ticket is in progress', () => {
+    expect(stepForStatus('IN_PROGRESS', ticketWorkAction([failed], [], []))).toEqual({ kind: 'inspect', jobId: 'bad' })
   })
 })

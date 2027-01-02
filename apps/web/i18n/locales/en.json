@@ -937,6 +937,7 @@
     "newTicket": "New Ticket",
     "loadMore": "Load more",
     "board": {
+      "partial": "Showing {n} of {total} tickets, open ones first. Counts, search and filters cover these only.",
       "scrollRight": "Show more columns",
       "scrollLeft": "Show earlier columns"
     },

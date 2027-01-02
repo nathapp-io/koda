@@ -2,13 +2,12 @@ import { isRecordNotFound } from '../common/utils/prisma-errors';
 import { Injectable } from '@nestjs/common';
 import { PrismaService, Paginate } from '@nathapp/nestjs-prisma';
 import { PrismaClient, Prisma } from '../generated/prisma/client';
-import type { IPageOption } from '@nathapp/nestjs-common';
+import { Page, resolvePageOption, type IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import { parseTicketRef } from '../common/utils/ticket-ref.util';
 import { lockProjectAgents } from '../common/utils/advisory-lock';
 import { agentHasProjectAccess } from '../permissions/membership.queries';
-import { TicketLinkSource } from '../common/enums';
-import type { TicketStatus } from '../common/enums';
+import { TicketLinkSource, TicketStatus } from '../common/enums';
 import { ACTIVE_STATES } from '../fleet/jobs/job-state';
 import type {
   ITicketRepository,
@@ -85,6 +84,9 @@ const TICKET_INCLUDE = {
   assignedToUser: { select: { id: true, name: true, email: true } },
   assignedToAgent: { select: { id: true, name: true } },
 } as const;
+
+/** The statuses no work is left in. */
+const FINISHED = [TicketStatus.CLOSED, TicketStatus.REJECTED] as const;
 
 @Injectable()
 export class PrismaTicketsRepository implements ITicketRepository {
@@ -190,6 +192,21 @@ export class PrismaTicketsRepository implements ITicketRepository {
     return this.toDomain(row);
   }
 
+  /** One page over two ordered lists, open tickets and then finished ones, as if they were one. */
+  private async findOpenFirst(where: Prisma.TicketWhereInput, page: IPageOption): Promise<IPageResult<TicketDomain>> {
+    const { skip, take } = resolvePageOption(page);
+    const open: Prisma.TicketWhereInput = { AND: [where, { status: { notIn: [...FINISHED] } }] };
+    const finished: Prisma.TicketWhereInput = { AND: [where, { status: { in: [...FINISHED] } }] };
+    const [openCount, finishedCount] = await Promise.all([this.db.ticket.count({ where: open }), this.db.ticket.count({ where: finished })]);
+    const rowsOf = (list: Prisma.TicketWhereInput, from: number, count: number): Promise<PrismaTicketRow[]> =>
+      this.db.ticket.findMany({ where: list, orderBy: { number: 'desc' }, include: TICKET_INCLUDE, skip: from, take: count });
+
+    const openRows = skip < openCount ? await rowsOf(open, skip, take) : [];
+    const left = take - openRows.length;
+    const finishedRows = left > 0 ? await rowsOf(finished, Math.max(0, skip - openCount), left) : [];
+    return new Page(page, openCount + finishedCount, [...openRows, ...finishedRows].map((row) => this.toDomain(row)));
+  }
+
   async findTicketPage(filters: TicketListFilters, page: IPageOption): Promise<IPageResult<TicketDomain>> {
     const where: Prisma.TicketWhereInput = {
       projectId: filters.projectId,
@@ -208,6 +225,8 @@ export class PrismaTicketsRepository implements ITicketRepository {
     // S5b US-003 1b-R3: the koda tool search and the REST `search` query. `contains` on Postgres is an ILIKE over
     // the whole column, so no index can serve it — the page size bounds the scan.
     if (filters.titleContains) where.title = { contains: filters.titleContains, mode: 'insensitive' };
+
+    if (filters.order === 'open_first') return this.findOpenFirst(where, page);
 
     // `number` is unique per project, so it is a total order for offset paging.
     const rows = await Paginate(this.db.ticket, page, {

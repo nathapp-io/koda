@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { TICKET_CHIP_CLASS, priorityStripeClass, typeChipClass } from '~/lib/ticket-chips'
+import { cardPullRequest, TICKET_CHIP_CLASS, priorityStripeClass, typeChipClass } from '~/lib/ticket-chips'
 
 interface Assignee {
   kind: 'user' | 'agent'
@@ -47,10 +47,7 @@ function extractIssueNumber(url: string): string {
   return parts[parts.length - 1] || ''
 }
 
-const githubPrWithState = computed(() => {
-  if (!props.ticket.links) return null
-  return props.ticket.links.find(link => link.provider === 'github' && link.prState)
-})
+const pullRequest = computed(() => cardPullRequest(props.ticket.links))
 
 function prStateVariant(state: string): string {
   if (state === 'merged') return 'bg-status-done'
@@ -85,9 +82,9 @@ function prStateVariant(state: string): string {
             <Badge v-if="ticket.externalVcsUrl" variant="outline">
               {{ t('tickets.vcs.github') }} #{{ extractIssueNumber(ticket.externalVcsUrl) }}
             </Badge>
-            <Badge v-if="githubPrWithState" variant="outline" class="gap-1">
-              <span class="w-2 h-2 rounded-full" :class="prStateVariant(githubPrWithState.prState!)"></span>
-              {{ t(`tickets.pr.chip.${githubPrWithState.prState}`) }}
+            <Badge v-if="pullRequest" variant="outline" class="gap-1">
+              <span class="w-2 h-2 rounded-full" :class="prStateVariant(pullRequest.prState!)"></span>
+              {{ t(`tickets.pr.chip.${pullRequest.prState}`) }}
             </Badge>
           </div>
         </div>

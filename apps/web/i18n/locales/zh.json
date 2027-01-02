@@ -937,6 +937,7 @@
     "newTicket": "新建工单",
     "loadMore": "加载更多",
     "board": {
+      "partial": "显示 {n} / {total} 个工单，未完成的在前。计数、搜索和筛选仅涵盖这些工单。",
       "scrollRight": "显示更多列",
       "scrollLeft": "显示前面的列"
     },

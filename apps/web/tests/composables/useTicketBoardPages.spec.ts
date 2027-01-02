@@ -26,6 +26,13 @@ function deferred<T>() {
 }
 
 describe('useTicketBoardPages', () => {
+  test('shows a ticket once when it moved to a later page between two loads', async () => {
+    const firstPage = ref<TicketPage<Ticket> | null>(page(1, ['a', 'b'], true))
+    const board = useTicketBoardPages(firstPage, async () => page(2, ['b', 'c'], false), jest.fn())
+    await board.loadMoreTickets()
+    expect(board.tickets.value.map(ticket => ticket.id)).toEqual(['a', 'b', 'c'])
+  })
+
   test('ignores a second load while the same page is in flight', async () => {
     const firstPage = ref<TicketPage<Ticket> | null>(page(1, ['a'], true))
     const request = deferred<TicketPage<Ticket>>()

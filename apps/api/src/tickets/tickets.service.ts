@@ -171,6 +171,7 @@ export class TicketsService {
         assignedToAgentId: filters.assignedToAgentId,
         unassigned: filters.unassigned,
         titleContains: filters.titleContains,
+        ...(filters.order === undefined ? {} : { order: filters.order }),
       },
       page,
     );

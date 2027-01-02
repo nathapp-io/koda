@@ -58,13 +58,13 @@ const BOARD_PAGE_SIZE = 100
 
 const { data: ticketsData, pending, error, refresh } = useAsyncData(
   `tickets-${slug}`,
-  () => $api.get<TicketPage<Ticket>>(apiPath`/projects/${slug}/tickets`, { query: { size: BOARD_PAGE_SIZE } }),
+  () => $api.get<TicketPage<Ticket>>(apiPath`/projects/${slug}/tickets`, { query: { size: BOARD_PAGE_SIZE, order: 'open_first' } }),
 )
 
 const { tickets, hasNext, loadingMore, loadMoreTickets, reloadLoaded } = useTicketBoardPages(
   ticketsData,
   current => $api.get<TicketPage<Ticket>>(apiPath`/projects/${slug}/tickets`, {
-    query: { current, size: BOARD_PAGE_SIZE },
+    query: { current, size: BOARD_PAGE_SIZE, order: 'open_first' },
   }),
   err => toast.error(extractApiError(err)),
 )
@@ -209,7 +209,8 @@ function handleCreated() {
       @create="showCreateDialog = true"
     />
     </template>
-    <div v-if="hasNext" class="flex justify-center">
+    <div v-if="hasNext" class="flex flex-col items-center gap-2">
+      <p class="text-center text-xs text-muted-foreground" data-testid="board-partial">{{ t('tickets.board.partial', { n: tickets.length, total: ticketsData?.total ?? tickets.length }) }}</p>
       <Button variant="outline" :disabled="loadingMore" @click="loadMoreTickets">
         {{ loadingMore ? t('common.loading') : t('tickets.loadMore') }}
       </Button>

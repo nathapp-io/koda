@@ -125,6 +125,16 @@ export function ticketThreadSpecPublished(thread: TicketDiscussion | null): bool
   return thread?.worktrees?.[0]?.specPublished === true
 }
 
+/**
+ * The work action that may be the main button in this status. Once a fix waits for a person, the decision on it leads,
+ * and a finished ticket needs nothing: only a job that still runs, or an open PR of a fix in review, comes before that.
+ */
+export function stepForStatus(status: string, step: TicketNextStep | null): TicketNextStep | null {
+  if (step === null || step.kind === 'progress') return step
+  if (status === 'VERIFY_FIX') return step.kind === 'review' ? step : null
+  return status === 'CLOSED' || status === 'REJECTED' ? null : step
+}
+
 /** Include read-only destinations even when there is no new work to dispatch. */
 export function ticketWorkAction(runs: TicketFleetJobDto[], links: TicketNextStepInput['links'], threads: TicketDiscussion[]): TicketNextStep | null {
   const ordered = newestFirst(runs)
