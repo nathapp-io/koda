@@ -67,9 +67,9 @@ describe('EmailContentBuilder (S4b US-002)', () => {
     expect(permissions.effectiveKeys).toHaveBeenCalledWith({ type: 'USER', id: 'u1' }, 'global');
   });
 
-  it('a notification without a project asks for no access', async () => {
+  it('a reminder asks for no access', async () => {
     const { builder, setNotification, setUser, permissions } = setup();
-    setNotification({ id: 'n1', readAt: null, category: 'ASSIGNED', title: 'T', body: null, link: '/l', projectId: null });
+    setNotification({ id: 'n1', readAt: null, category: 'REMINDERS', title: 'T', body: null, link: '/l', projectId: null });
     setUser({ id: 'u1', disabled: false });
 
     await expect(builder.build(row())).resolves.toMatchObject({ userId: 'u1' });

@@ -10,16 +10,16 @@ describe('mayStillReceive', () => {
     await expect(mayStillReceive(holding() as never, 'u1', { projectId: 'p1', category: 'FLEET_HEALTH' })).resolves.toBe(false);
   });
 
-  it('asks for the same key held globally for a fleet notice without a project', async () => {
+  it.each(['FLEET_HEALTH', 'FLEET_NEEDS_YOU'] as const)('asks for the same key held globally for %s without a project', async (category) => {
     const no = holding('ticket.read');
-    await expect(mayStillReceive(no as never, 'u1', { projectId: null, category: 'FLEET_HEALTH' })).resolves.toBe(false);
+    await expect(mayStillReceive(no as never, 'u1', { projectId: null, category })).resolves.toBe(false);
     expect(no.effectiveKeys).toHaveBeenCalledWith({ type: 'USER', id: 'u1' }, 'global');
-    await expect(mayStillReceive(holding('project.read') as never, 'u1', { projectId: null, category: 'FLEET_HEALTH' })).resolves.toBe(true);
+    await expect(mayStillReceive(holding('project.read') as never, 'u1', { projectId: null, category })).resolves.toBe(true);
   });
 
-  it('asks nothing for the other notifications without a project: they are the user\'s own', async () => {
+  it('asks nothing for a reminder: it is the user\'s own', async () => {
     const permissions = holding();
-    await expect(mayStillReceive(permissions as never, 'u1', { projectId: null, category: 'FLEET_NEEDS_YOU' })).resolves.toBe(true);
+    await expect(mayStillReceive(permissions as never, 'u1', { projectId: null, category: 'REMINDERS' })).resolves.toBe(true);
     expect(permissions.effectiveKeys).not.toHaveBeenCalled();
   });
 });

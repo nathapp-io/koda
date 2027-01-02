@@ -312,9 +312,9 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
     expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'NO_ACCESS' }, T0);
   });
 
-  it('a notification without a project is sent without asking for access', async () => {
+  it('a reminder is sent without asking for access', async () => {
     const { dispatcher, deliveries, client, permissions } = setupWith([row()]);
-    deliveries.content.mockResolvedValue({ userDisabled: false, notification: note({ projectId: null }) });
+    deliveries.content.mockResolvedValue({ userDisabled: false, notification: note({ projectId: null, category: 'REMINDERS' }) });
 
     await dispatcher.tick(T0);
 
