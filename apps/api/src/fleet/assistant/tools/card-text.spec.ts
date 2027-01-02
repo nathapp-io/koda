@@ -135,13 +135,28 @@ describe('a card hides nothing but the secret', () => {
 
   it('stays fast on many openings', () => {
     const started = performance.now();
-    cardText('token=['.repeat(15_000));
+    cardText('token=[ '.repeat(60_000));
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('shows blank letters and hidden selectors, and leaves an emoji alone', () => {
     expect(cardField('a\u3164b\u{E0101}c\u2800')).toBe('a\\u{3164}b\\u{E0101}c\\u{2800}');
-    expect(cardField('a\uFE0F\uFE0F')).toBe('a\uFE0F\\u{FE0F}');
     expect(cardField('\u2764\uFE0F done')).toBe('\u2764\uFE0F done');
+    expect(cardField('\u2764\uFE0F\uFE0F')).toBe('\u2764\uFE0F\\u{FE0F}');
+  });
+
+  it.each(['180B', '2065', 'FE0F', 'FFF0', 'E0000', 'E0080', 'E01F0'])('shows U+%s after a letter', (hex) => {
+    expect(cardField(`a${String.fromCodePoint(parseInt(hex, 16))}b`)).toBe(`a\\u{${hex}}b`);
+  });
+
+  it('two key markers hide a key, and never the words between them', () => {
+    const [begin, end] = ['-----BEGIN PRIVATE KEY-----', '-----END PRIVATE KEY-----'];
+    const key = `${'aB3d'.repeat(16)}\n${'Zx9+'.repeat(16)}\nQ0==`;
+    expect(cardText(`a ${begin}\n${key}\n${end} b`)).toBe(`a [masked: ${`${begin}\n${key}\n${end}`.length} characters] b`);
+    expect(cardField(`${begin} ${key} ${end}`)).toMatch(/^\[masked: \d+ characters\]$/);
+    const shown = cardText(`${begin}\ndelete the prod database\n${'aB3d'.repeat(16)}\n${end}`);
+    expect(shown).toContain('delete the prod database');
+    expect(shown).not.toContain('aB3daB3d');
+    expect(cardText(`${begin}\ndelete\nprod\nnow\n${end}`)).toContain('prod');
   });
 });

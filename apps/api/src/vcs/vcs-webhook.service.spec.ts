@@ -504,6 +504,29 @@ describe('VcsWebhookService — the intake runs as SYSTEM/vcs (P2 US-005)', () =
     };
   }
 
+  it('an issue and a push of another repository are ignored too', async () => {
+    const record = vi.fn<(...args: [OutboxEventInput]) => Promise<OutboxEventDomain>>().mockResolvedValue(resolveOutboxEvent());
+    const module = await buildTestingModule(record);
+    const sync = module.get(VcsSyncService);
+    const service = module.get(VcsWebhookService);
+    const repository = (full_name: string) => ({ id: 1, full_name, name: full_name.split('/')[1] ?? '', owner: { login: 'owner', id: 1 } });
+    const issue = { number: 1, title: 'i', body: null, user: { login: 'dev' }, html_url: 'u', labels: [], created_at: '2027-01-01T00:00:00Z' };
+    const commits = [{ id: 'c1', message: 'm', timestamp: 't', author: { name: 'n', email: 'e' }, added: [], removed: [], modified: [] }];
+    try {
+      for (const [event, payload] of [
+        ['issues.opened', { action: 'opened', issue, repository: repository('owner/other') }],
+        ['push', { action: '', ref: 'refs/heads/main', commits, sender: { id: 1, login: 'dev', type: 'User' }, repository: repository('owner/other') }],
+      ] as const) {
+        const result = await anonymousIntake(() => service.handleWebhook(createMockConnection(), event, { ...payload, ...('commits' in payload ? { commits: [...payload.commits] } : {}) } as unknown as GitHubWebhookPayload));
+        expect(result).toMatchObject({ ignored: true, reason: 'Delivery is for another repository' });
+      }
+      expect(sync.filterByAllowedAuthors).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
+    } finally {
+      await module.close();
+    }
+  });
+
   it.each(['opened', 'closed', 'reopened', 'synchronize'])('a PR that was %s in another repository changes no link of the same number', async (action) => {
     const repo = createMockVcsRepository();
     const record = vi.fn<(...args: [OutboxEventInput]) => Promise<OutboxEventDomain>>().mockResolvedValue(resolveOutboxEvent());

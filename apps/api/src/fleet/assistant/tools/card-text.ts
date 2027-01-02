@@ -8,11 +8,11 @@ import { maskForCard, namesSecret } from '../assistant-tool-safety';
 
 /**
  * Characters that break a line, and the other ones that cannot be seen: `\p{Cf}` has the bidirectional and zero-width
- * marks. The rest are blank letters, and variation selectors, which can carry hidden text. One U+FE0E or U+FE0F after
- * another character only picks how an emoji looks.
+ * marks, and the default-ignorable ones are blank letters and variation selectors, which can carry hidden text. U+2800 is
+ * a blank Braille cell. One U+FE0E or U+FE0F after an emoji only picks how that looks.
  */
 const LINE_BREAKS = /\r\n?|[\n\v\f\u0085\u2028\u2029]/g;
-const INVISIBLE = /\p{Cc}|\p{Cf}|\u034F|\u115F|\u1160|\u17B4|\u17B5|\u2800|\u3164|\uFFA0|[\uFE00-\uFE0D]|[\u{E0100}-\u{E01EF}]|(?<=[\uFE00-\uFE0F])[\uFE0E\uFE0F]/gu;
+const INVISIBLE = /(?!(?<=\p{Extended_Pictographic})[\uFE0E\uFE0F])(?:\p{Cc}|\p{Cf}|\p{Default_Ignorable_Code_Point}|\u2800)/gu;
 const LATER_LINE_INDENT = '    ';
 
 /**

@@ -100,18 +100,36 @@ function findHeader(text: string, prefix: string, header: RegExp, from: number):
  * Step 1. A regular expression over the whole block rescans to the end of the text from every BEGIN that has no END.
  * Here the first such BEGIN stops the pass, because no later BEGIN can have an END either.
  */
-function maskPemBlocks(text: string): string {
+function maskPemBlocks(text: string, mode: MaskMode): string {
   let out = '';
   let cursor = 0;
   let begin = findHeader(text, PEM_BEGIN_PREFIX, PEM_BEGIN_HEADER, 0);
   while (begin !== null) {
     const end = findHeader(text, PEM_END_PREFIX, PEM_END_HEADER, begin.end);
     if (end === null) break;
-    out += text.slice(cursor, begin.start) + MASKED;
+    const block = text.slice(begin.start, end.end);
+    out += text.slice(cursor, begin.start) + (mode === 'data' ? MASKED : maskPemOnCard(block, begin.end - begin.start, end.end - end.start));
     cursor = end.end;
     begin = findHeader(text, PEM_BEGIN_PREFIX, PEM_BEGIN_HEADER, cursor);
   }
   return out + text.slice(cursor);
+}
+
+/** The header lines an encrypted key may carry, and the base64 words of a key: full lines, and a shorter last one. */
+const PEM_HEADERS = /Proc-Type: 4,ENCRYPTED|DEK-Info: [A-Za-z0-9-]+,[A-Fa-f0-9]+/g;
+const BASE64_WORD = /^[A-Za-z0-9+/=]+$/;
+const PEM_LINE_MIN_CHARS = 48;
+
+/**
+ * A key on a card is hidden and says how long it is. Two markers around other text hide only what looks like a part of a
+ * key, because the approved action writes that text.
+ */
+function maskPemOnCard(block: string, beginChars: number, endChars: number): string {
+  const body = block.slice(beginChars, block.length - endChars);
+  const words = body.replace(PEM_HEADERS, ' ').split(/\s+/).filter((word) => word !== '');
+  const isKey = words.every((word, index) => BASE64_WORD.test(word) && (index === words.length - 1 || word.length >= PEM_LINE_MIN_CHARS));
+  if (isKey) return `[masked: ${[...block].length} characters]`;
+  return block.slice(0, beginChars) + body.replace(/[A-Za-z0-9+/=]{24,}/g, MASKED) + block.slice(block.length - endChars);
 }
 
 /**
@@ -352,14 +370,15 @@ export function maskSecrets(text: string): string {
 
 /**
  * The same for the text a person approves. The approved action writes all of it, so nothing but a secret may be hidden:
- * a quote or bracket that never closes hides its first word only, and a longer hidden value says how long it is.
+ * a quote or bracket that does not close within 2,000 characters hides its first word only, and a longer hidden value
+ * says how long it is.
  */
 export function maskForCard(text: string): string {
   return mask(text, 'card');
 }
 
 function mask(text: string, mode: MaskMode): string {
-  let out = maskPemBlocks(text);
+  let out = maskPemBlocks(text, mode);
   for (const shape of TOKEN_SHAPES) out = out.replace(shape, MASKED);
   out = maskJwts(out);
   out = out.replace(BEARER, `Bearer ${MASKED}`);

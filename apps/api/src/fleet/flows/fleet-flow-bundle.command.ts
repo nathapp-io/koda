@@ -116,7 +116,7 @@ export class FleetFlowBundleCommand implements ApprovalCommand<FlowBundleRouteIn
     const input = this.parse(request.input);
     return flowBundleDetails(this.threads, this.repos, {
       projectId: input.projectId, threadId: input.threadId, repos: input.body.repos, roles: input.body.roles,
-    });
+    }, (repoId, feature) => this.bundle.openStopTicketRef(repoId, feature));
   }
 
   async execute(input: FlowBundleRouteInput): Promise<StartedFlowBundle> {

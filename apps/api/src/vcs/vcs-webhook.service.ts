@@ -474,6 +474,8 @@ export class VcsWebhookService implements OnModuleDestroy {
       return { success: false, reason: 'Missing repository identifier in push payload' };
     }
 
+    if (this.isOtherRepository(connection, payload.repository?.full_name)) return VcsWebhookService.OTHER_REPOSITORY;
+
     const ref = payload.ref;
     if (!ref) {
       return { success: false, reason: 'Missing ref in push payload' };
