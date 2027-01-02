@@ -1,11 +1,12 @@
 // apps/runner/test/unit/daemon-leftovers.spec.ts
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { chmod, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import type { JobLeftovers, SyncRequest, SyncResponse } from '@nathapp/fleet-protocol';
 import { parseRunnerConfig, resolveHome, type RunnerConfig, type RunnerHome } from '../../src/config/runner-config';
 import { startDaemon, type DaemonHandle, type DaemonOptions } from '../../src/daemon/daemon';
+import { LeftoverWatch } from '../../src/daemon/leftover-watch';
 import type { Tuning } from '../../src/daemon/tuning';
 import { jobMarker } from '../../src/executor/job-marker';
 import { Journal } from '../../src/journal/journal';
@@ -172,6 +173,55 @@ function markedBun(workspaceRoot: string, jobId: string): number {
 }
 
 const reportsOf = (syncs: readonly SyncRequest[]): JobLeftovers[] => syncs.flatMap((sync) => sync.leftovers ?? []);
+
+describe('restart waiting for the leftover watch', () => {
+  // Hold the restart at idle() without depending on the timing of ps or the host's process table.
+  async function pendingRestart() {
+    let first = true;
+    const w = await runner('dl-restart', () => {
+      if (!first) return empty;
+      first = false;
+      return { ...empty, restart: true };
+    });
+    const drained = Promise.withResolvers<void>();
+    const idle = spyOn(LeftoverWatch.prototype, 'idle').mockReturnValue(drained.promise);
+    try {
+      const daemon = await w.start({}, { supervised: true });
+      await waitFor(() => idle.mock.calls.length > 0 && w.syncs.some((sync) => sync.freeSlots === 0));
+      return { ...w, daemon, resume: drained.resolve };
+    } finally {
+      idle.mockRestore();
+    }
+  }
+
+  test.each(['crash', 'stop'] as const)('%s cancels the deferred journal check', async (method) => {
+    const { daemon, resume } = await pendingRestart();
+    try {
+      const stopping = daemon[method]();
+      const reads = spyOn(daemon.journal, 'activeJobs');
+      resume();
+      await stopping;
+      expect(await daemon.stopped).toBe('stopped');
+      expect(reads).not.toHaveBeenCalled();
+    } finally {
+      await daemon.stop();
+    }
+  });
+
+  test('a failed deferred journal check refuses the restart and restores capacity', async () => {
+    const { daemon, resume, syncs, log } = await pendingRestart();
+    try {
+      const before = syncs.length;
+      spyOn(daemon.journal, 'activeJobs').mockImplementationOnce(() => { throw new Error('journal read failed'); });
+      resume();
+      await waitFor(() => syncs.length >= before + 3);
+      expect(log.lines.some((line) => line.level === 'warn' && /refusing to restart/.test(line.message))).toBe(true);
+      expect(syncs.slice(before).some((sync) => sync.freeSlots > 0)).toBe(true);
+    } finally {
+      await daemon.stop();
+    }
+  });
+});
 
 describe('daemon stop-leftovers responses (operator-leftovers US-007)', () => {
   test.skipIf(isNaxSandboxed())('AC-3: stops a real detached bun leftover named by the sync answer', async () => {

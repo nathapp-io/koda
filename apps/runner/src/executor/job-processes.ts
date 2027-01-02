@@ -102,52 +102,39 @@ function tailsByPid(text: string): Map<number, string> {
   return rows;
 }
 
-/** The first `NAME=VALUE` entry of an environment block: an environment starts with one, arguments do not. */
-const ENVIRONMENT_START = /^\s*[A-Za-z_][A-Za-z0-9_]*=/;
-
 /**
- * Review B8: the environment of a row of `ps -E` is what follows the command text of the same pid, and where that
- * text ends is fixed by the listing without `-E` alone — the command column is never searched for inside the row,
- * because an argument or a value repeated from the command text would move that boundary and hand the arguments (a
- * marker among them) over as an environment.
- *
- * Two things are required of a row to prove an environment: the text with the environment must begin with the
- * command text, and what follows it must be an environment block, which `ps -E` writes as `NAME=VALUE` entries
- * separated by spaces. A row whose text does not begin with the command text holds something else (a command that
- * changed between the two listings, a pid that was reused), and a remainder that is not an environment block is the
- * rest of a different argument list: neither proves anything, and the process is left out of the listing.
+ * A new argument can itself be `NAME=VALUE`. Require the same command for this pid on both sides of `ps -E`,
+ * then accept only a separated environment block at that exact boundary, never a match inside the arguments.
  */
-function environmentOf(command: string | undefined, withEnv: string): { env: string; attributable: boolean } {
-  const text = command?.trimEnd() ?? '';
-  if (text === '' || !withEnv.startsWith(text)) return { env: '', attributable: false };
-  const env = withEnv.slice(text.length);
-  // A row with no environment at all (`ps -E` hides it for programs of the system) may still carry the separator.
-  if (env.trim() !== '' && !ENVIRONMENT_START.test(env)) return { env: '', attributable: false };
-  return { env, attributable: true };
+function environmentOf(before: string | undefined, withEnv: string | undefined, after: string | undefined): string | null {
+  if (!before || before !== after || !withEnv?.startsWith(before)) return null;
+  const env = withEnv.slice(before.length);
+  // System programs may have no visible environment, with or without a trailing separator.
+  return env.trim() === '' || /^\s+[A-Za-z_][A-Za-z0-9_]*=/.test(env) ? env : null;
 }
 
-/**
- * macOS: three unlimited-width listings. The first is the process table itself (`pid`, `ppid`, `uid`, `stat` and
- * `comm`), the second the command text, and the third the same command text with the environment appended by `-E`.
- * `comm` therefore comes from a listing that holds no arguments and no environment, `program` is never read out of
- * text that can hold either, and the environment starts where the command-only text of the same pid ends.
- */
+async function darwinCommands(run: typeof commandOutput): Promise<Map<number, string>> {
+  const plain = await run(['ps', '-A', '-ww', '-o', 'pid=,command='], PS_ENV);
+  if (plain.code !== 0) throw psFailed(plain.code);
+  return tailsByPid(plain.text);
+}
+
+/** Keep `comm` in its own listing so the reported program never comes from arguments or the environment. */
 async function darwinListing(run: typeof commandOutput): Promise<Candidate[]> {
   const table = await run(['ps', '-A', '-ww', '-o', 'pid=,ppid=,uid=,stat=,comm='], PS_ENV);
   if (table.code !== 0) throw psFailed(table.code);
-  const plain = await run(['ps', '-A', '-ww', '-o', 'pid=,command='], PS_ENV);
-  if (plain.code !== 0) throw psFailed(plain.code);
+  const before = await darwinCommands(run);
   const withEnv = await run(['ps', '-A', '-E', '-ww', '-o', 'pid=,command='], PS_ENV);
   if (withEnv.code !== 0) throw psFailed(withEnv.code);
-  const commands = tailsByPid(plain.text);
+  const after = await darwinCommands(run);
   const environments = tailsByPid(withEnv.text);
   const candidates: Candidate[] = [];
   for (const line of table.text.split('\n')) {
     const fields = fieldsOf(line);
     if (fields === null) continue;
-    const { env, attributable } = environmentOf(commands.get(fields.pid), environments.get(fields.pid) ?? '');
+    const env = environmentOf(before.get(fields.pid), environments.get(fields.pid), after.get(fields.pid));
     // A row that proves no environment is still a row of the process table: the chain of parents needs it (B2).
-    candidates.push({ ...fields, comm: fields.rest.trim(), env: attributable ? env : null, attributable });
+    candidates.push({ ...fields, comm: fields.rest.trim(), env, attributable: env !== null });
   }
   return candidates;
 }

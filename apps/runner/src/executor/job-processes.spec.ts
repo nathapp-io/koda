@@ -32,7 +32,7 @@ const failure = (text: string, code = 1): { code: number; text: string } => ({ c
 
 /**
  * macOS: `ps` prints the columns it is asked for. The process table (`comm=`), the command text alone, and the
- * command text with the environment appended (`-E`) are the three listings `listMarkedProcesses` reads.
+ * command text with the environment appended (`-E`) are the formats `listMarkedProcesses` reads.
  */
 function darwinPs(rows: readonly Row[], fail?: Partial<Record<'table' | 'plain' | 'env', { code: number; text: string }>>) {
   const command = (row: Row): string => row.command ?? 'node agent.js';
@@ -258,6 +258,23 @@ describe('listMarkedProcesses on macOS (operator-leftovers US-003)', () => {
     ];
     const found = await listMarkedProcesses(WS, { ...darwin, run: darwinPs(rows) });
     expect(found).toEqual([{ pid: 400, jobIds: ['job-2'], program: 'node' }]);
+  });
+
+  test('an assignment without a separator after the command is not an environment', async () => {
+    const run = darwinPs([{ pid: 300, command: 'node', withEnv: `nodeX=${mark('job-1')} PATH=/bin` }]);
+    expect(await listMarkedProcesses(WS, { ...darwin, run })).toEqual([]);
+  });
+
+  test('an assignment argument added during the listing cannot mark a process', async () => {
+    const stable = { pid: 400, command: 'node', env: `X=${mark('job-2')} PATH=/bin` };
+    const before = darwinPs([{ pid: 300, command: 'node' }, stable]);
+    const after = darwinPs([{ pid: 300, command: `node X=${mark('job-1')}`, env: 'PATH=/bin' }, stable]);
+    let changed = false;
+    const run = (argv: readonly string[]) => {
+      if (argv.includes('-E')) changed = true;
+      return (changed ? after : before)(argv);
+    };
+    expect(await listMarkedProcesses(WS, { ...darwin, run })).toEqual([{ pid: 400, jobIds: ['job-2'], program: 'node' }]);
   });
 
   /** Review B8: a program whose `ps -E` shows no environment at all is still attributed, and holds still no marker. */

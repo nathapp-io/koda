@@ -612,7 +612,10 @@ async function startOwnedDaemon(
     onDeferredAck: (ack) => { deferredAck.sink(ack); },
   });
 
+  let stopping: Promise<void> | null = null;
+  let crashed = false;
   let stopReason: StopReason | null = null;
+  const shuttingDown = (): boolean => crashed || stopping !== null || stopReason !== null;
   let wakeLoop = (): void => undefined;
   let stopForRestart = (): void => undefined;
   /**
@@ -635,36 +638,37 @@ async function startOwnedDaemon(
    */
   const strandedJobs = () => journal.activeJobs().filter((job) => job.doneAt === null && !isTerminalState(job.state) && job.cancelRequestedAt === null);
   let restarting = false;
-  const restart = (): void => {
-    if (restarting) return;
+  const restart = async (): Promise<void> => {
+    if (restarting || shuttingDown()) return;
     if (options.supervised !== true) {
       refuseRestart('this runner is not supervised, so it would stay down');
       return;
     }
-    const stranded = strandedJobs();
-    if (stranded.length > 0) {
-      refuseRestart(`holding ${stranded.length} job(s) that a restart would strand: no cancel was recorded`);
-      return;
-    }
-    restarting = true;
-    log.warn('koda asked for a restart; stopping so a service manager starts this runner again');
-    // Review B6: one answer can carry both a leftover stop and the restart. koda consumed the one-shot stop
-    // request with that answer, while the shutdown closes the watch, drops its queued passes and fences every
-    // signal: a restart that started at once would discard stop work this runner accepted. The passes end first.
-    void leftoverWatch.idle().then(() => {
-      // Review B9: the check above is a whole stop pass old by now, and the loop went on advertising capacity and
-      // taking assignments while the accepted work drained. A job that arrived in that window is one the restart
-      // would strand, so the journal is read again here and the restart is refused instead of committed. Nothing
-      // was stopped or dropped yet: the runner simply goes on.
+    try {
+      const stranded = strandedJobs();
+      if (stranded.length > 0) {
+        refuseRestart(`holding ${stranded.length} job(s) that a restart would strand: no cancel was recorded`);
+        return;
+      }
+      restarting = true;
+      log.warn('koda asked for a restart; stopping so a service manager starts this runner again');
+      // A restart must not discard a one-shot leftover stop accepted in the same answer.
+      await leftoverWatch.idle();
+      // Shutdown takes precedence. In particular, crash() closes the journal without waiting for the watch.
+      if (shuttingDown()) return;
       const arrived = strandedJobs();
       if (arrived.length > 0) {
         restarting = false;
         refuseRestart(`holding ${arrived.length} job(s) that a restart would strand: assigned while this runner drained the work it accepted`);
         return;
       }
-      stopReason = { kind: 'restart', message: 'koda asked for a restart' };
-      stopForRestart();
-    });
+    } catch (error) {
+      restarting = false;
+      if (!shuttingDown()) refuseRestart(`could not verify that a restart is safe: ${errorMessage(error)}`);
+      return;
+    }
+    stopReason = { kind: 'restart', message: 'koda asked for a restart' };
+    stopForRestart();
   };
   const reprobe = async (): Promise<void> => {
     try {
@@ -714,7 +718,7 @@ async function startOwnedDaemon(
     housekeeping: housekeepingReport,
     leftovers: leftoverWatch,
     onReprobe: () => { void reprobe(); },
-    onRestart: restart,
+    onRestart: () => { void restart(); },
     onStopLeftovers: (jobIds) => leftoverWatch.stop(jobIds),
     onTokens: (requested, granted, errors) => {
       tokens.apply(requested, granted, errors, Date.now());
@@ -779,8 +783,6 @@ async function startOwnedDaemon(
     await Promise.all(housekeeping.values());
   });
 
-  let stopping: Promise<void> | null = null;
-  let crashed = false;
   const stop = (): Promise<void> => {
     if (crashed) return stopping ?? Promise.resolve();
     stopping ??= (async () => {
