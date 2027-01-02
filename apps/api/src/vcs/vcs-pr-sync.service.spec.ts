@@ -104,7 +104,7 @@ function makePrStatus(overrides?: Partial<VcsPrStatus>): VcsPrStatus {
 function createMockRepo(): Mocked<IVcsRepository> {
   return {
     findActiveTicketLinksWithPrs: vi.fn().mockResolvedValue([]),
-    findTicketLinkForConnectionPr: vi.fn().mockResolvedValue(null),
+    findTicketLinksForConnectionPr: vi.fn().mockResolvedValue([]),
     updateTicketLinkWithPrState: vi.fn().mockResolvedValue({ result: 'updated', previousState: null }),
     applyMergedPrTransition: vi.fn().mockResolvedValue(true),
     findTicketWithProject: vi.fn().mockResolvedValue(null),

@@ -5,10 +5,10 @@ import type { VcsConnectionWithProjectDomain } from './domain/vcs.domain';
 import { VcsSyncService } from './vcs-sync.service';
 import { VcsPrSyncService } from './vcs-pr-sync.service';
 import { VcsLinkExtractorService } from './vcs-link-extractor.service';
-import { VcsIssue } from './types';
+import { VcsIssue, type VcsPrStatus } from './types';
 import { OutboxService as NathappOutboxService } from '@nathapp/nestjs-outbox';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
-import type { PrStateWriteResult } from './domain/vcs.repository';
+import type { PrStateWriteResult, TicketLinkData } from './domain/vcs.repository';
 import { VCS_CFG, IVcsConfig } from '../config/vcs.config';
 import { runAsSystemWriter } from '../action-context/action-context';
 import { bookkeeping } from '../action-context/audit-coverage';
@@ -93,6 +93,12 @@ export class VcsWebhookService implements OnModuleDestroy {
     success: true,
     ignored: true,
     reason: 'PR is already merged',
+  };
+
+  private static readonly NO_LINK: WebhookHandleResult = {
+    success: true,
+    ignored: true,
+    reason: 'No TicketLink found for PR number',
   };
 
   // M12: the link was deleted between the lookup and the write. Not "already merged".
@@ -288,23 +294,23 @@ export class VcsWebhookService implements OnModuleDestroy {
     // Handle specific pull_request actions
     switch (action) {
       case 'opened':
-        return this.handlePullRequestOpened(connection, pr);
+        return this.setPrState(connection, pr.number, pr.draft ? 'draft' : 'open');
 
       case 'closed':
         if (pr.merged) {
           return this.handlePullRequestMerged(connection, pr);
         } else {
-          return this.handlePullRequestClosed(connection, pr);
+          return this.setPrState(connection, pr.number, 'closed');
         }
 
       case 'ready_for_review':
-        return this.handlePullRequestReadyForReview(connection, pr);
+        return this.setPrState(connection, pr.number, 'open');
 
       case 'reopened':
-        return this.handlePullRequestReopened(connection, pr);
+        return this.setPrState(connection, pr.number, 'open');
 
       case 'converted_to_draft':
-        return this.handlePullRequestConvertedToDraft(connection, pr);
+        return this.setPrState(connection, pr.number, 'draft');
 
       case 'synchronize':
         return this.handlePullRequestSynchronize(connection, pr);
@@ -340,70 +346,42 @@ export class VcsWebhookService implements OnModuleDestroy {
   }
 
   /**
-   * Handle pull_request opened action
-   * AC2: sets prState to 'draft' if draft=true, otherwise 'open'
+   * #849: one PR can deliver several tickets, so every link of the PR is written. The delivery counts as
+   * handled when any link changed; otherwise it answers with the first link's reason.
+   * AC7: a PR no ticket links is silently ignored.
    */
-  private async handlePullRequestOpened(
+  private async writeEveryLink(
     connection: VcsConnectionWithProjectDomain,
-    pr: NonNullable<GitHubWebhookPayload['pull_request']>,
+    prNumber: number,
+    nextState: string,
+    write: (link: TicketLinkData) => Promise<PrStateWriteResult>,
   ): Promise<WebhookHandleResult> {
-    const prNumber = pr.number;
+    const links = await this.vcsRepo.findTicketLinksForConnectionPr(connection.project.id, connection, prNumber);
+    if (links.length === 0) return VcsWebhookService.NO_LINK;
 
-    // Find this repo's TicketLink for the PR
-    const ticketLink = await this.vcsRepo.findTicketLinkForConnectionPr(connection.project.id, connection, prNumber);
-
-    if (!ticketLink) {
-      // AC7: If no TicketLink matches prNumber, silently ignore
-      return {
-        success: true,
-        ignored: true,
-        reason: 'No TicketLink found for PR number',
-      };
+    const outcomes: PrStateWriteResult[] = [];
+    for (const link of links) {
+      const outcome = await write(link);
+      outcomes.push(outcome);
+      if (outcome === 'updated') this.logger.debug(`Updated TicketLink ${link.id} prState to '${nextState}' for PR #${prNumber}`);
     }
-
-    const newPrState = pr.draft ? 'draft' : 'open';
-
-    const outcome = await this.updatePrState(connection, ticketLink, newPrState);
-    if (outcome !== 'updated') {
-      return VcsWebhookService.ignoredWrite(outcome);
-    }
-
-    this.logger.debug(`Updated TicketLink ${ticketLink.id} prState to '${newPrState}' for PR #${prNumber}`);
-
-    return {
-      success: true,
-      ignored: false,
-    };
+    const [first] = outcomes;
+    if (first === 'updated' || outcomes.includes('updated')) return { success: true, ignored: false };
+    return VcsWebhookService.ignoredWrite(first);
   }
 
-  /**
-   * Handle pull_request merged action
-   * AC3: updates prState to 'merged' and triggers auto-transition
-   */
-  private async handlePullRequestMerged(
+  private setPrState(
+    connection: VcsConnectionWithProjectDomain, prNumber: number, nextState: string,
+  ): Promise<WebhookHandleResult> {
+    return this.writeEveryLink(connection, prNumber, nextState, (link) => this.updatePrState(connection, link, nextState));
+  }
+
+  /** AC3: writes `merged` and runs the auto-transition of each ticket. */
+  private handlePullRequestMerged(
     connection: VcsConnectionWithProjectDomain,
     pr: NonNullable<GitHubWebhookPayload['pull_request']>,
   ): Promise<WebhookHandleResult> {
-    const prNumber = pr.number;
-
-    // Find this repo's TicketLink for the PR
-    const ticketLink = await this.vcsRepo.findTicketLinkForConnectionPr(connection.project.id, connection, prNumber);
-
-    if (!ticketLink) {
-      // AC7: If no TicketLink matches prNumber, silently ignore
-      return {
-        success: true,
-        ignored: true,
-        reason: 'No TicketLink found for PR number',
-      };
-    }
-
-    // A duplicate merged delivery must not re-run the transition.
-    if (ticketLink.prState === 'merged') {
-      return VcsWebhookService.ALREADY_MERGED;
-    }
-
-    const outcome = await this.prSyncService.applyMergedPr(ticketLink, {
+    const status: VcsPrStatus = {
       number: pr.number,
       state: pr.state,
       draft: pr.draft,
@@ -413,146 +391,10 @@ export class VcsWebhookService implements OnModuleDestroy {
       mergeSha: pr.merge_commit_sha ?? null,
       url: pr.html_url,
       title: pr.title,
-    });
-    if (outcome !== 'updated') {
-      return VcsWebhookService.ignoredWrite(outcome);
-    }
-
-    this.logger.debug(`Updated TicketLink ${ticketLink.id} prState to 'merged' for merged PR #${prNumber}`);
-
-    return {
-      success: true,
-      ignored: false,
     };
-  }
-
-  /**
-   * Handle pull_request closed (not merged) action
-   * AC4: sets prState to 'closed'
-   */
-  private async handlePullRequestClosed(
-    connection: VcsConnectionWithProjectDomain,
-    pr: NonNullable<GitHubWebhookPayload['pull_request']>,
-  ): Promise<WebhookHandleResult> {
-    const prNumber = pr.number;
-
-    // Find this repo's TicketLink for the PR
-    const ticketLink = await this.vcsRepo.findTicketLinkForConnectionPr(connection.project.id, connection, prNumber);
-
-    if (!ticketLink) {
-      // AC7: If no TicketLink matches prNumber, silently ignore
-      return {
-        success: true,
-        ignored: true,
-        reason: 'No TicketLink found for PR number',
-      };
-    }
-
-    const outcome = await this.updatePrState(connection, ticketLink, 'closed');
-    if (outcome !== 'updated') {
-      return VcsWebhookService.ignoredWrite(outcome);
-    }
-
-    this.logger.debug(`Updated TicketLink ${ticketLink.id} prState to 'closed' for PR #${prNumber}`);
-
-    return {
-      success: true,
-      ignored: false,
-    };
-  }
-
-  /**
-   * Handle pull_request ready_for_review action
-   * AC5: transitions prState from 'draft' to 'open'
-   */
-  private async handlePullRequestReadyForReview(
-    connection: VcsConnectionWithProjectDomain,
-    pr: NonNullable<GitHubWebhookPayload['pull_request']>,
-  ): Promise<WebhookHandleResult> {
-    const prNumber = pr.number;
-
-    // Find this repo's TicketLink for the PR
-    const ticketLink = await this.vcsRepo.findTicketLinkForConnectionPr(connection.project.id, connection, prNumber);
-
-    if (!ticketLink) {
-      // AC7: If no TicketLink matches prNumber, silently ignore
-      return {
-        success: true,
-        ignored: true,
-        reason: 'No TicketLink found for PR number',
-      };
-    }
-
-    const outcome = await this.updatePrState(connection, ticketLink, 'open');
-    if (outcome !== 'updated') {
-      return VcsWebhookService.ignoredWrite(outcome);
-    }
-
-    this.logger.debug(`Updated TicketLink ${ticketLink.id} prState to 'open' for PR #${prNumber}`);
-
-    return {
-      success: true,
-      ignored: false,
-    };
-  }
-
-  /**
-   * Handle pull_request reopened action
-   * Reopened PRs should return to open state.
-   */
-  private async handlePullRequestReopened(
-    connection: VcsConnectionWithProjectDomain,
-    pr: NonNullable<GitHubWebhookPayload['pull_request']>,
-  ): Promise<WebhookHandleResult> {
-    const prNumber = pr.number;
-    const ticketLink = await this.vcsRepo.findTicketLinkForConnectionPr(connection.project.id, connection, prNumber);
-
-    if (!ticketLink) {
-      return {
-        success: true,
-        ignored: true,
-        reason: 'No TicketLink found for PR number',
-      };
-    }
-
-    const outcome = await this.updatePrState(connection, ticketLink, 'open');
-    if (outcome !== 'updated') {
-      return VcsWebhookService.ignoredWrite(outcome);
-    }
-
-    return {
-      success: true,
-      ignored: false,
-    };
-  }
-
-  /**
-   * Handle pull_request converted_to_draft action
-   */
-  private async handlePullRequestConvertedToDraft(
-    connection: VcsConnectionWithProjectDomain,
-    pr: NonNullable<GitHubWebhookPayload['pull_request']>,
-  ): Promise<WebhookHandleResult> {
-    const prNumber = pr.number;
-    const ticketLink = await this.vcsRepo.findTicketLinkForConnectionPr(connection.project.id, connection, prNumber);
-
-    if (!ticketLink) {
-      return {
-        success: true,
-        ignored: true,
-        reason: 'No TicketLink found for PR number',
-      };
-    }
-
-    const outcome = await this.updatePrState(connection, ticketLink, 'draft');
-    if (outcome !== 'updated') {
-      return VcsWebhookService.ignoredWrite(outcome);
-    }
-
-    return {
-      success: true,
-      ignored: false,
-    };
+    return this.writeEveryLink(connection, pr.number, 'merged', async (link) =>
+      // A duplicate merged delivery must not re-run the transition.
+      link.prState === 'merged' ? 'already-merged' : this.prSyncService.applyMergedPr(link, status));
   }
 
   /**
@@ -563,59 +405,40 @@ export class VcsWebhookService implements OnModuleDestroy {
     connection: VcsConnectionWithProjectDomain,
     pr: NonNullable<GitHubWebhookPayload['pull_request']>,
   ): Promise<WebhookHandleResult> {
-    const prNumber = pr.number;
+    const links = await this.vcsRepo.findTicketLinksForConnectionPr(connection.project.id, connection, pr.number);
+    if (links.length === 0) return VcsWebhookService.NO_LINK;
 
-    // Find this repo's TicketLink for the PR to get the associated ticket
-    const ticketLink = await this.vcsRepo.findTicketLinkForConnectionPr(connection.project.id, connection, prNumber);
-
-    if (!ticketLink) {
-      return {
-        success: true,
-        ignored: true,
-        reason: 'No TicketLink found for PR number',
-      };
+    let found = false;
+    for (const link of links) {
+      const ticket = await this.vcsRepo.findTicketWithProject(link.ticketId);
+      if (!ticket) continue;
+      found = true;
+      await this.extractPrLinks(connection, ticket, pr);
     }
+    return found ? { success: true, ignored: false } : { success: true, ignored: true, reason: 'Ticket not found' };
+  }
 
-    // Get the full ticket data including project
-    const fullTicket = await this.vcsRepo.findTicketWithProject(ticketLink.ticketId);
-
-    if (!fullTicket) {
-      return {
-        success: true,
-        ignored: true,
-        reason: 'Ticket not found',
-      };
+  /**
+   * US-004 legacy-only: the legacy webhook still needs the configured key to open the record's PAT, so it keeps
+   * skipping the extraction without one. It does not hand the key to the extractor, which takes the record's
+   * credential from the resolver. A failed extraction never fails the webhook.
+   */
+  private async extractPrLinks(
+    connection: VcsConnectionWithProjectDomain,
+    ticket: NonNullable<Awaited<ReturnType<IVcsRepository['findTicketWithProject']>>>,
+    pr: NonNullable<GitHubWebhookPayload['pull_request']>,
+  ): Promise<void> {
+    if (!this.vcsLinkExtractorService || !this.vcsConfig.encryptionKey) return;
+    try {
+      await this.vcsLinkExtractorService.extractLinksFromPr(
+        { id: ticket.project.id, key: ticket.project.key }, ticket, connection, pr.head.ref, pr.number,
+      );
+      this.logger.debug(`extractLinksFromPr called for PR #${pr.number} with branch ${pr.head.ref}`);
+    } catch (err) {
+      this.logger.warn(
+        `[webhook] Failed to extract links from PR #${pr.number}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
-
-    // Call extractLinksFromPr to capture new commits
-    // The head.ref contains the branch name that was pushed
-    if (this.vcsLinkExtractorService) {
-      // US-004 legacy-only: the legacy webhook still needs the configured key to open the record's PAT,
-      // so it keeps skipping the extraction without one. It no longer hands the key to the extractor,
-      // which takes the record's credential from the resolver.
-      if (this.vcsConfig.encryptionKey) {
-        try {
-          await this.vcsLinkExtractorService.extractLinksFromPr(
-            { id: fullTicket.project.id, key: fullTicket.project.key },
-            fullTicket,
-            connection,
-            pr.head.ref,
-            pr.number,
-          );
-          this.logger.debug(`extractLinksFromPr called for PR #${prNumber} with branch ${pr.head.ref}`);
-        } catch (err) {
-          this.logger.warn(
-            `[webhook] Failed to extract links from PR #${prNumber}: ${err instanceof Error ? err.message : String(err)}`,
-          );
-          // Don't fail the webhook - just log the error
-        }
-      }
-    }
-
-    return {
-      success: true,
-      ignored: false,
-    };
   }
 
   /**

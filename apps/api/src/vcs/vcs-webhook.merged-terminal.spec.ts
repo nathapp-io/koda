@@ -64,12 +64,12 @@ function payload(action: string, pr: Partial<NonNullable<GitHubWebhookPayload['p
 }
 
 describe('VcsWebhookService — merged is terminal (M12)', () => {
-  let repo: { findTicketLinkForConnectionPr: Mock; updateTicketLinkWithPrState: Mock };
+  let repo: { findTicketLinksForConnectionPr: Mock; updateTicketLinkWithPrState: Mock };
   let prSync: { applyMergedPr: Mock };
   let service: VcsWebhookService;
 
   beforeEach(() => {
-    repo = { findTicketLinkForConnectionPr: vi.fn(), updateTicketLinkWithPrState: vi.fn() };
+    repo = { findTicketLinksForConnectionPr: vi.fn(), updateTicketLinkWithPrState: vi.fn() };
     prSync = { applyMergedPr: vi.fn().mockResolvedValue('updated') };
     service = new VcsWebhookService(
       repo as unknown as IVcsRepository,
@@ -89,7 +89,7 @@ describe('VcsWebhookService — merged is terminal (M12)', () => {
     ['reopened', {}, 'open'],
     ['converted_to_draft', { draft: true }, 'draft'],
   ])('a late %s delivery on a merged link is ignored', async (action, pr, attempted) => {
-    repo.findTicketLinkForConnectionPr.mockResolvedValue(link('merged'));
+    repo.findTicketLinksForConnectionPr.mockResolvedValue([link('merged')]);
     repo.updateTicketLinkWithPrState.mockResolvedValue({ result: 'already-merged', previousState: 'merged' });
 
     const result = await service.handleWebhook(connection, 'pull_request', payload(action, pr));
@@ -99,7 +99,7 @@ describe('VcsWebhookService — merged is terminal (M12)', () => {
   });
 
   it('reports a vanished link as missing, not as already merged', async () => {
-    repo.findTicketLinkForConnectionPr.mockResolvedValue(link('open'));
+    repo.findTicketLinksForConnectionPr.mockResolvedValue([link('open')]);
     repo.updateTicketLinkWithPrState.mockResolvedValue({ result: 'not-found', previousState: null });
 
     const result = await service.handleWebhook(connection, 'pull_request', payload('closed', { state: 'closed' }));
@@ -108,7 +108,7 @@ describe('VcsWebhookService — merged is terminal (M12)', () => {
   });
 
   it('a duplicate merged delivery neither re-runs the transition nor rewrites the link', async () => {
-    repo.findTicketLinkForConnectionPr.mockResolvedValue(link('merged'));
+    repo.findTicketLinksForConnectionPr.mockResolvedValue([link('merged')]);
 
     const result = await service.handleWebhook(
       connection,
@@ -122,7 +122,7 @@ describe('VcsWebhookService — merged is terminal (M12)', () => {
   });
 
   it('an open link still moves to merged', async () => {
-    repo.findTicketLinkForConnectionPr.mockResolvedValue(link('open'));
+    repo.findTicketLinksForConnectionPr.mockResolvedValue([link('open')]);
 
     const result = await service.handleWebhook(
       connection,
@@ -135,7 +135,7 @@ describe('VcsWebhookService — merged is terminal (M12)', () => {
   });
 
   it('reports a merge another path already recorded as already merged (D457)', async () => {
-    repo.findTicketLinkForConnectionPr.mockResolvedValue(link('open'));
+    repo.findTicketLinksForConnectionPr.mockResolvedValue([link('open')]);
     prSync.applyMergedPr.mockResolvedValueOnce('already-merged');
 
     const result = await service.handleWebhook(
@@ -145,5 +145,33 @@ describe('VcsWebhookService — merged is terminal (M12)', () => {
     );
 
     expect(result).toEqual({ success: true, ignored: true, reason: 'PR is already merged' });
+  });
+
+  const mergedDelivery = () => payload('closed', { state: 'closed', merged: true, merged_at: '2026-09-28T00:00:00Z' });
+
+  it('#849: one merge reaches every ticket linked to the PR, and skips a link that is merged already', async () => {
+    const [done, second, third] = [link('merged'), { ...link('open'), id: 'link-2', ticketId: 'ticket-2' }, { ...link('draft'), id: 'link-3', ticketId: 'ticket-3' }];
+    repo.findTicketLinksForConnectionPr.mockResolvedValue([done, second, third]);
+
+    const result = await service.handleWebhook(connection, 'pull_request', mergedDelivery());
+
+    expect(prSync.applyMergedPr.mock.calls.map(([moved]) => moved.id)).toEqual(['link-2', 'link-3']);
+    expect(result).toEqual({ success: true, ignored: false });
+  });
+
+  it('#849: a link that vanished does not hide the one that moved', async () => {
+    repo.findTicketLinksForConnectionPr.mockResolvedValue([link('open'), { ...link('open'), id: 'link-2' }]);
+    prSync.applyMergedPr.mockResolvedValueOnce('not-found').mockResolvedValueOnce('updated');
+
+    expect(await service.handleWebhook(connection, 'pull_request', mergedDelivery())).toEqual({ success: true, ignored: false });
+  });
+
+  it('#849: the other PR states reach every link too', async () => {
+    repo.findTicketLinksForConnectionPr.mockResolvedValue([link('draft'), { ...link('draft'), id: 'link-2' }]);
+    repo.updateTicketLinkWithPrState.mockResolvedValue({ result: 'updated', previousState: 'draft' });
+
+    await service.handleWebhook(connection, 'pull_request', payload('ready_for_review'));
+
+    expect(repo.updateTicketLinkWithPrState.mock.calls).toEqual([['link-1', 'open'], ['link-2', 'open']]);
   });
 });
