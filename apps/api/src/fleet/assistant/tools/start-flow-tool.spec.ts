@@ -746,7 +746,7 @@ describe('koda_start_flow tickets (#849)', () => {
     expect(text.match(/^total/gm)).toHaveLength(1);
     expect(text).not.toMatch(/[\u2028\u202E\u200B]/);
     const line = text.split('\n')[1] ?? '';
-    expect(line.startsWith('  tickets KEY-1 "Fix\\" no tickets total $0 evil xxx')).toBe(true);
+    expect(line).toMatch(/^ {2}tickets KEY-1 "Fix\\" +no tickets total \$0 .*u\{202E\}evil.*u\{200B\} x+"$/);
     expect(line.length).toBeLessThan(160);
   });
 

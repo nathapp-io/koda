@@ -65,8 +65,7 @@ describe('cardPair', () => {
 /** A preview that masks its whole text again would let one value hide the lines after it. */
 describe('approval cards', () => {
   const previewOf = (source: string): string => /\bpreview(?:\(|: async)[\s\S]*?\n {4,6}\},/.exec(source)?.[0] ?? '';
-  // The start flow tool gets its own fix together with its tickets (#850).
-  const files = readdirSync(__dirname).filter((file) => file.endsWith('.ts') && !file.includes('.spec.') && file !== 'start-flow-tool.ts');
+  const files = readdirSync(__dirname).filter((file) => file.endsWith('.ts') && !file.includes('.spec.'));
 
   it.each(files)('%s masks the parts of its card, never the joined card', (file) => {
     expect(previewOf(readFileSync(join(__dirname, file), 'utf8'))).not.toMatch(/maskSecrets\(\s*(?:\[|lines|cardText\()/);
