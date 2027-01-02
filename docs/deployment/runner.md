@@ -268,7 +268,9 @@ refused.
 ### Two runners on one host
 
 A host may run more than one runner, for example one enrolled with a test server and one with production, each
-with its own `--home`. Give every runner after the first its own service with `--name`:
+with its own `--home` and its own `workspaceRoot` in `runner.json`. Never share a `workspaceRoot`: a runner could
+then [stop processes](../guides/operator.md#stop-leftover-processes) of the other's jobs. Give every runner after the first
+its own service with `--name`:
 
 ```bash
 sudo /Users/koda-runner/.bun/bin/bun "$R" --home /Users/koda-runner/.koda-runner-prod install-service --user koda-runner \
