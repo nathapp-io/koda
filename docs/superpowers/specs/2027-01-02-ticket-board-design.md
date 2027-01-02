@@ -46,13 +46,15 @@ Anti-goals
 3. `waiting`: such a flow waits for an approval or a merge, or this feature waits for its turn in the flow.
 4. `failed`: the newest linked job failed, crashed or escalated, or the newest flow stopped, and no PR of the ticket
    merged after that, nobody stopped the work after that, and nobody dismissed the failure.
+5. `merge`: the ticket is in progress, the newest flow, `RUN` or `FIX` ended well, a PR of the ticket is open and none is
+   a draft, and nobody stopped the work or sent the fix back after that. The card links to the PR.
 
 It is read only for open tickets, and only for a caller who may read the jobs of a ticket and the flows. Any other
 caller gets null, and the card stays small.
 
 ### 5.2 Needs you
 
-A filter with a count: every ticket in Check fix, and every open ticket with `questions` or `failed`.
+A filter with a count: every ticket in Check fix, and every open ticket with `questions`, `merge` or `failed`.
 
 ### 5.3 Moves
 

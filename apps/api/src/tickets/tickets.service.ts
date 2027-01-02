@@ -48,6 +48,12 @@ function lastMerge(ticket: TicketDomain): Date | null {
   return times.length === 0 ? null : new Date(Math.max(...times));
 }
 
+/** Only a ticket in progress moves when its PR merges. A merge is not due while another PR of the ticket is a draft. */
+function hasOpenPr(ticket: TicketDomain): boolean {
+  const states = (ticket.links ?? []).map(({ prState }) => prState);
+  return ticket.status === TicketStatus.IN_PROGRESS && states.includes('open') && !states.includes('draft');
+}
+
 @Injectable()
 export class TicketsService {
   constructor(
@@ -211,7 +217,7 @@ export class TicketsService {
     return (ticket) => {
       const found = facts.get(ticket.id);
       return {
-        work: found ? summarizeWork({ ...found, mergedAt: lastMerge(ticket) }) : null,
+        work: found ? summarizeWork({ ...found, mergedAt: lastMerge(ticket), openPr: hasOpenPr(ticket) }) : null,
         allowedActions: allowedActions(ticket.status as TicketStatus, permitted),
       };
     };

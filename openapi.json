@@ -29515,7 +29515,8 @@
               "questions",
               "running",
               "waiting",
-              "failed"
+              "failed",
+              "merge"
             ],
             "type": "string"
           },

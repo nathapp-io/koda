@@ -99,7 +99,7 @@ export interface TicketListFilters {
 
 /** What the work on an open ticket does now (`summarizeWork`). */
 export interface TicketWork {
-  kind: 'questions' | 'running' | 'waiting' | 'failed';
+  kind: 'questions' | 'running' | 'waiting' | 'failed' | 'merge';
   /** The step or command that runs or failed; for `waiting`, the state of the flow. */
   step: string | null;
   /** How many questions wait for an answer. */
@@ -148,7 +148,7 @@ export interface ITicketRepository {
   /** The active job or live flow that works on the ticket, or null. */
   findLiveWork(ticketId: string): Promise<{ kind: 'job' | 'flow'; id: string } | null>;
   /** The work facts of up to one page of tickets, in three queries. A ticket without any has no entry. */
-  findWorkFacts(ticketIds: readonly string[]): Promise<Map<string, Omit<WorkFacts, 'mergedAt'>>>;
+  findWorkFacts(ticketIds: readonly string[]): Promise<Map<string, Omit<WorkFacts, 'mergedAt' | 'openPr'>>>;
   findTicketPage(filters: TicketListFilters, page: IPageOption): Promise<IPageResult<TicketDomain>>;
   findTicketByProjectAndNumber(projectId: string, number: number): Promise<TicketDomain | null>;
   findTicketById(id: string): Promise<TicketDomain | null>;

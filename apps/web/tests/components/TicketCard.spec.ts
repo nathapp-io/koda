@@ -110,6 +110,20 @@ describe('what the work on a card says and offers', () => {
     mayNot.unmount()
   })
 
+  test('a pull request that is ready leads to the forge', () => {
+    const links = (url: string) => [{ id: 'l1', url, provider: 'github', externalRef: '1', prState: 'open' }]
+    const app = mountCard({ work: work({ kind: 'merge', flowId: 'f1' }), allowedActions: ['stop'], links: links('https://github.com/acme/app/pull/1') })
+    expect(app.text()).toContain('Ready to merge')
+    expect(app.one('[data-testid="ticket-card-pr-link"]')?.props).toMatchObject({ href: 'https://github.com/acme/app/pull/1', rel: 'noopener noreferrer' })
+    expect(link(app)).toBeUndefined()
+    expect(panel(app)).toBeNull()
+    app.unmount()
+    const odd = mountCard({ work: work({ kind: 'merge', flowId: 'f1' }), links: links('javascript:alert(1)') })
+    expect(odd.one('[data-testid="ticket-card-pr-link"]')).toBeUndefined()
+    expect(link(odd)?.props.href).toBe('/web/flows/f1')
+    odd.unmount()
+  })
+
   test('a fix to check offers the decision only, whatever the work before it did', () => {
     const app = mountCard({ status: 'VERIFY_FIX', work: work({ kind: 'failed', jobId: 'j1' }), allowedActions: ['verify-fix', 'close'] })
     expect(panel(app)).toBe('verify-fix-approve,verify-fix-fail')

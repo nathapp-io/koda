@@ -146,7 +146,23 @@ interface Row { ref: string; work?: { kind: string; count: number | null; jobId:
     expect(JSON.stringify((await stop(working.ref).expect(409)).body)).toContain(fix.id);
 
     await db.fleetJob.update({ where: { id: fix.id }, data: { state: 'COMPLETED', finishedAt: new Date() } });
+    expect((await rowOf(working.ref))?.work).toMatchObject({ kind: 'merge', jobId: fix.id });
+  });
+
+  it('a finished flow with an open PR is ready to merge, until the PR is a draft or the fix was sent back', async () => {
+    const working = await ticket();
+    const made = await flow(working.id, 'COMPLETED');
+    await db.fleetFlow.update({ where: { id: made.id }, data: { endedAt: new Date(Date.now() - 60_000) } });
+    const pr = await db.ticketLink.create({ data: { ticketId: working.id, url: 'https://github.com/acme/app/pull/92', provider: 'github', linkType: 'pr', prNumber: 92, prState: 'draft', externalRef: 'acme/app#92' } });
     expect((await rowOf(working.ref))?.work).toBeNull();
+    await db.ticketLink.update({ where: { id: pr.id }, data: { prState: 'open' } });
+    expect((await rowOf(working.ref))?.work).toMatchObject({ kind: 'merge', flowId: made.id });
+
+    const url = `/api/projects/web/tickets/${working.ref}`;
+    await request(server()).post(`${url}/fix`).set(auth(world.tokens.root)).send({ body: 'done' }).expect(200);
+    expect((await rowOf(working.ref))?.work).toBeNull();
+    await request(server()).post(`${url}/verify-fix?approve=false`).set(auth(world.tokens.root)).send({ body: 'not yet' }).expect(200);
+    expect(await rowOf(working.ref)).toMatchObject({ work: null });
   });
 
   it('a failure is settled by stopping the work or by dismissing it', async () => {

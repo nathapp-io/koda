@@ -429,7 +429,7 @@ export class PrismaTicketsRepository implements ITicketRepository {
     return facts?.job?.active ? { kind: 'job', id: facts.job.id } : null;
   }
 
-  async findWorkFacts(ticketIds: readonly string[]): Promise<Map<string, Omit<WorkFacts, 'mergedAt'>>> {
+  async findWorkFacts(ticketIds: readonly string[]): Promise<Map<string, Omit<WorkFacts, 'mergedAt' | 'openPr'>>> {
     if (ticketIds.length === 0) return new Map();
     const ids = Prisma.join([...ticketIds]);
     const active = Prisma.join([...ACTIVE_STATES]);
@@ -466,7 +466,8 @@ export class PrismaTicketsRepository implements ITicketRepository {
           (ff."state" IN ('READY', 'MERGED')), (ff."state" = 'PENDING'), ff."position"`,
       this.db.$queryRaw<Array<{ ticketId: string; stoppedAt: Date }>>`
         SELECT "ticketId", max("createdAt") AS "stoppedAt" FROM "TicketActivity"
-        WHERE "ticketId" IN (${ids}) AND "fromStatus" = ${TicketStatus.IN_PROGRESS} AND "toStatus" = ${TicketStatus.VERIFIED}
+        WHERE "ticketId" IN (${ids}) AND (("fromStatus" = ${TicketStatus.IN_PROGRESS} AND "toStatus" = ${TicketStatus.VERIFIED})
+          OR ("fromStatus" = ${TicketStatus.VERIFY_FIX} AND "toStatus" = ${TicketStatus.IN_PROGRESS}))
         GROUP BY "ticketId"`,
     ]);
     const jobOf = new Map(jobs.map(({ ticketId, ...job }) => [ticketId, job]));

@@ -5,7 +5,9 @@ const job = (over: Partial<WorkJob> = {}): WorkJob => ({ id: 'j1', command: 'RUN
 const ended = (state: string, at = t(10)) => job({ state, active: false, at });
 const flow = (over: Partial<WorkFlow> = {}): WorkFlow => ({ id: 'f1', state: 'RUNNING', featureState: 'RUNNING', live: true, stopReason: null, step: 'PLAN', questions: 0, at: t(5), ...over });
 const stopped = (stopReason: string, at = t(20)) => flow({ state: 'STOPPED', live: false, stopReason, at });
-const of = (j: WorkJob | null, f: WorkFlow | null, mergedAt: Date | null = null, stoppedAt: Date | null = null) => summarizeWork({ job: j, flow: f, mergedAt, stoppedAt });
+const of = (j: WorkJob | null, f: WorkFlow | null, mergedAt: Date | null = null, stoppedAt: Date | null = null) => summarizeWork({ job: j, flow: f, mergedAt, stoppedAt, openPr: false });
+const withPr = (j: WorkJob | null, f: WorkFlow | null, over: { mergedAt?: Date; stoppedAt?: Date } = {}) =>
+  summarizeWork({ job: j, flow: f, mergedAt: null, stoppedAt: null, openPr: true, ...over });
 
 describe('summarizeWork', () => {
   it('has nothing to tell without work', () => expect(of(null, null)).toBeNull());
@@ -55,6 +57,29 @@ describe('summarizeWork', () => {
     expect(of(ended('FAILED'), null, null, t(9))).toMatchObject({ kind: 'failed' });
     expect(of(job({ state: 'FAILED', active: false, dismissedAt: t(12) }), null)).toBeNull();
     expect(of(job({ state: 'FAILED', active: false, at: t(19), dismissedAt: t(25) }), stopped('step_failed'))).toBeNull();
+  });
+
+  describe('a PR that is ready waits for a person', () => {
+    const completed = flow({ state: 'COMPLETED', live: false, at: t(20) });
+
+    it('after a flow, a RUN or a FIX that ended well', () => {
+      expect(withPr(ended('COMPLETED'), completed)).toMatchObject({ kind: 'merge', flowId: 'f1', jobId: null, at: t(20) });
+      for (const command of ['RUN', 'FIX']) expect(withPr(job({ command, state: 'COMPLETED', active: false }), null)).toMatchObject({ kind: 'merge', jobId: 'j1' });
+      expect(withPr(null, flow({ state: 'WAITING_MERGE', featureState: 'READY' }))).toMatchObject({ kind: 'merge', flowId: 'f1' });
+    });
+
+    it('not without an open PR, and not when only a plan ended or no agent worked', () => {
+      expect(of(ended('COMPLETED'), completed)).toBeNull();
+      expect(withPr(job({ command: 'PLAN', state: 'COMPLETED', active: false }), null)).toBeNull();
+      expect(withPr(null, null)).toBeNull();
+    });
+
+    it('not while something works, not after a failure, and not once somebody stopped it or sent it back', () => {
+      expect(withPr(job(), completed)).toMatchObject({ kind: 'running' });
+      expect(withPr(ended('FAILED', t(30)), completed)).toMatchObject({ kind: 'failed' });
+      expect(withPr(ended('COMPLETED'), completed, { stoppedAt: t(21) })).toBeNull();
+      expect(withPr(ended('COMPLETED'), completed, { mergedAt: t(21) })).toBeNull();
+    });
   });
 
   describe('a flow with several features tells each ticket about its own', () => {

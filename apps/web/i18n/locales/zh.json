@@ -1123,6 +1123,8 @@
       "waitingApproval": "等待批准",
       "waitingMerge": "等待合并",
       "waitingTurn": "等待流程轮到它",
+      "merge": "可以合并",
+      "openPr": "打开拉取请求",
       "answer": "回答",
       "open": "打开运行",
       "step": {
