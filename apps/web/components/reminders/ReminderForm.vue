@@ -10,9 +10,9 @@
           <FormItem>
             <FormLabel>{{ t('reminders.form.text') }}</FormLabel>
             <FormControl>
-              <Input v-bind="componentField" data-testid="reminder-form-text" autocomplete="off" />
+              <Input v-bind="componentField" :aria-describedby="errors.text ? 'reminder-form-text-error' : undefined" data-testid="reminder-form-text" autocomplete="off" />
             </FormControl>
-            <p v-if="errors.text" role="alert" class="text-sm text-status-rejected" data-testid="reminder-form-text-error">{{ errors.text }}</p>
+            <p v-if="errors.text" id="reminder-form-text-error" role="alert" class="text-sm text-status-rejected" data-testid="reminder-form-text-error">{{ errors.text }}</p>
           </FormItem>
         </FormField>
 
@@ -21,27 +21,27 @@
             <FormItem>
               <FormLabel>{{ t('reminders.form.date') }}</FormLabel>
               <FormControl>
-                <Input v-bind="componentField" type="date" data-testid="reminder-form-date" />
+                <Input v-bind="componentField" :aria-describedby="errors.date ? 'reminder-form-date-error' : undefined" type="date" data-testid="reminder-form-date" />
               </FormControl>
-              <p v-if="errors.date" role="alert" class="text-sm text-status-rejected" data-testid="reminder-form-date-error">{{ errors.date }}</p>
+              <p v-if="errors.date" id="reminder-form-date-error" role="alert" class="text-sm text-status-rejected" data-testid="reminder-form-date-error">{{ errors.date }}</p>
             </FormItem>
           </FormField>
           <FormField v-slot="{ componentField }" name="time">
             <FormItem>
               <FormLabel>{{ t('reminders.form.time') }}</FormLabel>
               <FormControl>
-                <Input v-bind="componentField" type="time" data-testid="reminder-form-time" />
+                <Input v-bind="componentField" :aria-describedby="errors.time ? 'reminder-form-time-error' : undefined" type="time" data-testid="reminder-form-time" />
               </FormControl>
-              <p v-if="errors.time" role="alert" class="text-sm text-status-rejected" data-testid="reminder-form-time-error">{{ errors.time }}</p>
+              <p v-if="errors.time" id="reminder-form-time-error" role="alert" class="text-sm text-status-rejected" data-testid="reminder-form-time-error">{{ errors.time }}</p>
             </FormItem>
           </FormField>
           <FormField v-slot="{ componentField }" name="timezone">
             <FormItem>
               <FormLabel>{{ t('reminders.form.timezone') }}</FormLabel>
               <FormControl>
-                <FleetNativeSelect v-bind="componentField" :options="zoneOptions" testid="reminder-form-timezone" />
+                <FleetNativeSelect v-bind="componentField" :aria-describedby="errors.timezone ? 'reminder-form-timezone-error' : undefined" :options="zoneOptions" testid="reminder-form-timezone" />
               </FormControl>
-              <p v-if="errors.timezone" role="alert" class="text-sm text-status-rejected" data-testid="reminder-form-timezone-error">{{ errors.timezone }}</p>
+              <p v-if="errors.timezone" id="reminder-form-timezone-error" role="alert" class="text-sm text-status-rejected" data-testid="reminder-form-timezone-error">{{ errors.timezone }}</p>
             </FormItem>
           </FormField>
         </div>

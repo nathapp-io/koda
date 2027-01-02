@@ -666,6 +666,29 @@ describe('/reminders (US-011)', () => {
       p.app.unmount()
     })
 
+    test('a poll that starts while Next waits for its answer reads the page that was asked for', async () => {
+      const held: Array<() => void> = []
+      let hold = false
+      const p = mountPage({
+        reminders: (query) => hold
+          ? new Promise((resolve) => { held.push(() => resolve(paged(many(21), query))) })
+          : paged(many(21), query),
+      })
+      await p.settle()
+      hold = true
+      p.click('reminders-next')
+      await p.settle()
+      const polled = p.poll()
+      await p.settle()
+
+      expect(p.pageQueries()).toEqual(['1', '2', '2'])
+      for (const answer of held) answer()
+      await polled
+      await p.settle()
+      expect(p.app.textOf(p.byId('reminders-page')[0])).toBe('Page 2 of 2')
+      p.app.unmount()
+    })
+
     test('a failed Previous keeps page 2 and its rows, and asks for page 1 again', async () => {
       let failPageOne = false
       const p = mountPage({

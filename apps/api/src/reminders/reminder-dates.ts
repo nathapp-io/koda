@@ -62,6 +62,12 @@ function occurrenceDate(base: CivilDate, months: number): CivilDate {
   return { year, month, day: Math.min(base.day, daysInMonth(year, month)) };
 }
 
+/** The civil date `days` after `day`. */
+function addDays(day: CivilDate, days: number): CivilDate {
+  const date = new Date(Date.UTC(day.year, day.month - 1, day.day + days));
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
+}
+
 /** The date an instant has in `timezone`, as `YYYY-MM-DD`. */
 function localDate(instant: Date, timezone: string): string {
   const format = new Intl.DateTimeFormat('en-US', {
@@ -80,13 +86,31 @@ function localDate(instant: Date, timezone: string): string {
  * A change of the clocks can skip that local time: cron-parser then answers the same date of a later
  * year. So the local date of its answer is compared with the wanted one, and when they differ the
  * occurrence is the first minute of the wanted date from `hour` on — that date still has its reminder.
+ * When the skipped time runs up to midnight no such minute is left, and it is the start of the next date.
  * A local time that occurs twice counts once, the first time, which is what cron-parser answers.
  */
 function occurrenceAt(day: CivilDate, hour: number, minute: number, timezone: string): Date {
   const from = new Date(Date.UTC(day.year, day.month - 1, day.day) - ASK_BEFORE_MS);
   const at = nextFireAfter(`${minute} ${hour} ${day.day} ${day.month} *`, timezone, from);
   if (localDate(at, timezone) === isoDate(day)) return at;
-  return nextFireAfter(`* ${hour}-23 ${day.day} ${day.month} *`, timezone, from);
+  const later = nextFireAfter(`* ${hour}-23 ${day.day} ${day.month} *`, timezone, from);
+  if (localDate(later, timezone) === isoDate(day)) return later;
+  return occurrenceAt(addDays(day, 1), 0, 0, timezone);
+}
+
+/**
+ * The first `HH:MM` strictly after `after` of a schedule that repeats every day. A day whose change of the
+ * clocks skips that time still has its occurrence, as `occurrenceAt` says. The walk starts a day early, because
+ * the occurrence of yesterday may be the start of today.
+ */
+export function nextDaily(time: string, timezone: string, after: Date): Date {
+  const { hour, minute } = parseTime(time);
+  const zone = canonicalTimezone(timezone);
+  const today = parseDate(localDate(after, zone));
+  for (let days = -1; ; days += 1) {
+    const at = occurrenceAt(addDays(today, days), hour, minute, zone);
+    if (at.getTime() > after.getTime()) return at;
+  }
 }
 
 /**

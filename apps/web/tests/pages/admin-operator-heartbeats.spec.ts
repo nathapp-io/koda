@@ -675,6 +675,30 @@ describe('admin operator page — Heartbeats (US-010)', () => {
     p.app.unmount()
   })
 
+  test('the two periods are named for assistive technology, and an error is tied to its field', async () => {
+    const p = mountPage({ heartbeats: () => listing([]) })
+    await p.settle()
+    p.click('fleet-heartbeat-add')
+    await p.settle()
+
+    expect(p.field('fleet-heartbeat-interval-amount')?.props['aria-label']).toBe('Expected every: number')
+    expect(p.field('fleet-heartbeat-interval-unit')?.props['aria-label']).toBe('Expected every: unit')
+    expect(p.field('fleet-heartbeat-grace-amount')?.props['aria-label']).toBe('Grace period: number')
+    expect(p.field('fleet-heartbeat-grace-unit')?.props['aria-label']).toBe('Grace period: unit')
+
+    p.fillForm({ name: '', amount: '0' })
+    await p.submit()
+    await p.settle()
+    for (const [control, error] of [
+      ['fleet-heartbeat-form-name', 'fleet-heartbeat-form-name-error'],
+      ['fleet-heartbeat-interval-amount', 'fleet-heartbeat-interval-error'],
+    ] as const) {
+      expect(p.field(control)?.props['aria-describedby']).toBe(error)
+      expect(p.field(error)?.props.id).toBe(error)
+    }
+    p.app.unmount()
+  })
+
   test('two rotations that answer before the first dialog is closed show both tokens, one after the other', async () => {
     const held = new Map<string, (value: unknown) => void>()
     const p = mountPage({

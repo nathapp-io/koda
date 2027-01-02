@@ -72,12 +72,12 @@ export function useTelegramSettings(hooks: TelegramSettingsHooks = {}) {
     return current.link.blocked ? 'blocked' : 'connected'
   })
 
-  /** Reads the settings; an answer to a read that started earlier is dropped. */
-  async function read(): Promise<void> {
+  /** Reads the settings and answers them; an answer to a read that started earlier is dropped, and so is a failure. */
+  async function read(): Promise<TelegramSettingsView | null> {
     const mine = ++generation
     try {
       const answer = await $api.get<TelegramSettingsView>(TELEGRAM_SETTINGS_PATH)
-      if (mine !== generation) return
+      if (mine !== generation) return null
       view.value = answer
       failed.value = false
       // A chat that is connected ends the wait: the code is not needed any more, and the page reads
@@ -87,9 +87,10 @@ export function useTelegramSettings(hooks: TelegramSettingsHooks = {}) {
         poller.stop()
         hooks.onConnectionChanged?.()
       }
+      return answer
     } catch {
-      if (mine !== generation) return
-      failed.value = view.value === null
+      if (mine === generation) failed.value = view.value === null
+      return null
     }
   }
 
@@ -100,12 +101,19 @@ export function useTelegramSettings(hooks: TelegramSettingsHooks = {}) {
     poller.stop()
   }
 
-  /** One tick of the poll: read the settings again, then give up on a code that ran out. */
+  /**
+   * One tick of the poll: read the settings again, then give up on a code that ran out. The API says
+   * whether the code still waits (`pendingUntil`), so a browser clock that is off changes nothing. Only a
+   * read that started while this very code was shown decides: an older one may not know the code yet.
+   */
   async function poll(): Promise<void> {
-    await read()
     const pending = code.value
-    if (pending !== null && Date.now() >= Date.parse(pending.expiresAt)) expire()
+    const answer = await read()
+    if (answer === null || pending === null || code.value !== pending) return
+    if (answer.pendingUntil === null) expire()
   }
+
+  const load = async (): Promise<void> => { await read() }
 
   const poller = useVisiblePolling(poll, TELEGRAM_POLL_MS)
 
@@ -212,5 +220,5 @@ export function useTelegramSettings(hooks: TelegramSettingsHooks = {}) {
 
   if (getCurrentScope()) onScopeDispose(dispose)
 
-  return { view, link, code, state, expired, connecting, load: read, connect, cancel, disconnect, save }
+  return { view, link, code, state, expired, connecting, load, connect, cancel, disconnect, save }
 }

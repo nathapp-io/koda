@@ -13,10 +13,12 @@ function setup() {
   const user = { findUnique: vi.fn(), findFirst: vi.fn() };
   const preferences = { emailAllowed: vi.fn(async (): Promise<{ allowed: boolean; reason?: string }> => ({ allowed: true })) };
   const email = { configured: true, webUrl: vi.fn((path: string) => `${WEB}${path}`) };
+  const permissions = { effectiveKeys: vi.fn(async () => new Set(['project.read'])) };
   const builder = new EmailContentBuilder(
     { client: { notification, user } } as never,
     preferences as never,
     email as never,
+    permissions as never,
   );
   const setNotification = (value: unknown) => {
     notification.findUnique.mockResolvedValue(value);
@@ -26,7 +28,7 @@ function setup() {
     user.findUnique.mockResolvedValue(value);
     user.findFirst.mockResolvedValue(value);
   };
-  return { builder, notification, user, preferences, email, setNotification, setUser };
+  return { builder, notification, user, preferences, email, permissions, setNotification, setUser };
 }
 
 describe('EmailContentBuilder (S4b US-002)', () => {
@@ -42,6 +44,26 @@ describe('EmailContentBuilder (S4b US-002)', () => {
     setNotification({ id: 'n1', readAt: new Date(), category: 'ASSIGNED', title: 'T', body: null, link: '/l' });
     await expect(builder.build(row())).resolves.toEqual({ skip: 'READ' });
     expect(preferences.emailAllowed).not.toHaveBeenCalled();
+  });
+
+  it('a user who can no longer read the project yields skip NO_ACCESS', async () => {
+    const { builder, setNotification, setUser, permissions, preferences } = setup();
+    setNotification({ id: 'n1', readAt: null, category: 'ASSIGNED', title: 'T', body: null, link: '/l', projectId: 'p1' });
+    setUser({ id: 'u1', disabled: false });
+    permissions.effectiveKeys.mockResolvedValue(new Set());
+
+    await expect(builder.build(row())).resolves.toEqual({ skip: 'NO_ACCESS' });
+    expect(permissions.effectiveKeys).toHaveBeenCalledWith({ type: 'USER', id: 'u1' }, { projectId: 'p1' });
+    expect(preferences.emailAllowed).not.toHaveBeenCalled();
+  });
+
+  it('a notification without a project asks for no access', async () => {
+    const { builder, setNotification, setUser, permissions } = setup();
+    setNotification({ id: 'n1', readAt: null, category: 'FLEET_HEALTH', title: 'T', body: null, link: '/l', projectId: null });
+    setUser({ id: 'u1', disabled: false });
+
+    await expect(builder.build(row())).resolves.toMatchObject({ userId: 'u1' });
+    expect(permissions.effectiveKeys).not.toHaveBeenCalled();
   });
 
   it('US-002 AC22: a missing user yields skip USER_DISABLED without sending', async () => {
@@ -117,6 +139,7 @@ describe('EmailContentBuilder MEMBER_ADDED content (S4b US-004)', () => {
       { client: { user, project, projectMember, roleBinding } } as never,
       preferences as never,
       email as never,
+      { effectiveKeys: vi.fn(async () => new Set(['project.read'])) } as never,
     );
     const setUser = (value: unknown) => { user.findUnique.mockResolvedValue(value); user.findFirst.mockResolvedValue(value); };
     const setProject = (value: unknown) => { project.findUnique.mockResolvedValue(value); project.findFirst.mockResolvedValue(value); };

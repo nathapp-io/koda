@@ -648,6 +648,7 @@ describeIntegration('telegram stores (PG) (operator-telegram US-002)', () => {
     expect(await deliveries.content(claimed)).toEqual({
       userDisabled: false,
       notification: {
+        projectId: null,
         category: 'ASSIGNED',
         title: 'ticket assigned',
         body: null,

@@ -116,6 +116,8 @@ export interface TelegramDeliveryRow {
  * `readAt` decides whether the reader already has it.
  */
 export interface TelegramNotificationContent {
+  /** Null for a notification that belongs to no project. */
+  projectId: string | null;
   category: NotificationCategory;
   title: string;
   body: string | null;

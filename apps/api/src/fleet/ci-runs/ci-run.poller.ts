@@ -4,6 +4,7 @@ import { runAsSystemWriter } from '../../action-context/action-context';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { FLEET_CFG, type IFleetConfig } from '../../config/fleet.config';
 import { SystemWriter } from '../../permissions/system-writer.decorator';
+import type { VcsPrStatus } from '../../vcs/types';
 import { GitHubAppClient, type OpenPullRequest } from '../git-broker/github-app-client';
 import { GithubRateLimitedException } from '../git-broker/github-rate-limit';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
@@ -12,6 +13,7 @@ import {
   classifyCiRun,
   runBelongsToPullRequest,
   type CiRunJob,
+  type CiRunRecord,
   type CiRunSeenUpdate,
   type ICiRunRepository,
   type NewCiRun,
@@ -171,7 +173,7 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
    * then commit together: a read that fails leaves the repository's rows and `ciCheckedAt` as they are.
    */
   private async watchRepo(repo: WatchedCiRepo, now: Date): Promise<void> {
-    const read = await this.readRepo(repo);
+    const read = await this.readRepo(repo, now);
     const follow = await this.followOpenRows(repo, read);
     // The repository holds more open rows than a pass follows: nothing is written and `ciCheckedAt`
     // stays as it is — a partial follow would clear the rows of the pages this pass never read.
@@ -208,7 +210,7 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
    * every read of the repository has answered; a run whose jobs cannot be read is left out and read again by
    * the next pass.
    */
-  private async readRepo(repo: WatchedCiRepo): Promise<RepoRead> {
+  private async readRepo(repo: WatchedCiRepo, now: Date): Promise<RepoRead> {
     const { token } = await this.github.mintCiReadToken(repo.githubInstallationId, repo.name);
     const pullRequests = await this.github.listOpenPullRequests(token, repo.owner, repo.name);
 
@@ -252,6 +254,8 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
         attempt: run.attempt,
         status: run.status,
         conclusion: run.conclusion,
+        // A run without a timeout is only remembered, so the next pass does not read its jobs again.
+        clearedAt: timedOutJobs.length === 0 ? now : null,
       });
     }
     return { token, runs, openPullRequests: pullRequests.length, newRows };
@@ -262,7 +266,8 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
    * open pull requests no longer show is read with `getRun`, so a rerun that ended just before its pull
    * request merged or got a new commit is not lost. Its attempt, status and conclusion are stored, and it is
    * cleared when that rerun succeeded or when the pull request moved on. A full page of open pull requests
-   * hides the rest of them, so then only a row whose run no longer exists is cleared.
+   * hides the rest of them, so then the row's own pull request is read, once per pass, and the row is cleared
+   * when that one is closed or has a newer commit, or when the run no longer exists.
    *
    * Answers null when the repository holds more open rows than the page budget follows: the pass is
    * discarded rather than committed on a partial read, which would clear rows it never looked at.
@@ -271,6 +276,7 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
     const seen: CiRunSeenUpdate[] = [];
     const cleared = new Set<string>();
     const pageFull = read.openPullRequests >= OPEN_PULL_REQUEST_PAGE;
+    const pullRequests = new Map<number, VcsPrStatus | null>();
     let after: { endedAt: Date; id: string } | null = null;
     for (let page = 1; page <= OPEN_ROWS_MAX_PAGES; page += 1) {
       // Probe one extra row on the final page without following it or increasing the forge-read budget.
@@ -293,7 +299,10 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
           }
           if (facts.attempt > 1 && facts.status === 'completed' && facts.conclusion === 'success') cleared.add(row.id);
         }
-        if (listed === undefined && (!pageFull || facts === null)) cleared.add(row.id);
+        if (listed === undefined) {
+          const over = !pageFull || facts === null || await this.pullRequestMovedOn(repo, read.token, row, pullRequests);
+          if (over) cleared.add(row.id);
+        }
       }
       if (rows.length < take) return { seen, cleared: [...cleared] };
       const last = rows[rows.length - 1];
@@ -303,6 +312,18 @@ export class CiRunPoller implements OnModuleInit, OnModuleDestroy {
       `CI watch stopped following the open rows of ${repo.owner}/${repo.name} after ${OPEN_ROWS_PAGE * OPEN_ROWS_MAX_PAGES} rows; the pass is discarded`,
     );
     return null;
+  }
+
+  /** Whether the row's pull request is closed or got a new commit; each one is read once per pass. */
+  private async pullRequestMovedOn(
+    repo: WatchedCiRepo, token: string, row: Pick<CiRunRecord, 'prNumber' | 'headSha'>, read: Map<number, VcsPrStatus | null>,
+  ): Promise<boolean> {
+    let pullRequest = read.get(row.prNumber);
+    if (pullRequest === undefined) {
+      pullRequest = await this.github.getPullRequest(token, repo.owner, repo.name, row.prNumber);
+      read.set(row.prNumber, pullRequest);
+    }
+    return pullRequest === null || pullRequest.state !== 'open' || pullRequest.headSha !== row.headSha;
   }
 
   /** `owner/name` of the repository, the identity a run's head repository is compared with, without case. */

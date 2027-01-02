@@ -4900,6 +4900,8 @@
           "name": "Name",
           "interval": "Expected every",
           "grace": "Grace period",
+          "amountOf": "{period}: number",
+          "unitOf": "{period}: unit",
           "submit": "Add",
           "save": "Save",
           "nameRequired": "Enter a name.",

@@ -220,7 +220,8 @@ describe('TelegramSettings section (US-011)', () => {
   })
 
   test('AC-6: an expired code goes back to Connect Telegram with the expired sentence', async () => {
-    const m = mountTelegram({ get: () => linkSettings(null), post: () => ({ ...start, expiresAt: past() }) })
+    // The API alone says the code no longer waits: by this browser's clock it still had ten minutes.
+    const m = mountTelegram({ get: () => linkSettings(null), post: () => start })
     await m.settle()
     await m.click('telegram-connect')
     await m.polling.tick()
@@ -230,6 +231,28 @@ describe('TelegramSettings section (US-011)', () => {
     expect(m.label('telegram-connect')).toBe('Connect Telegram')
     expect(m.one('telegram-open')).toBeUndefined()
     expect(m.polling.stopped()).toBe(true)
+    m.app.unmount()
+  })
+
+  test('a code the API still waits for is kept by a browser whose clock is fast, and by a read that failed', async () => {
+    let fail = false
+    const m = mountTelegram({
+      get: () => {
+        if (fail) throw new Error('offline')
+        return linkSettings(null, { pendingUntil: past() })
+      },
+      post: () => ({ ...start, expiresAt: past() }),
+    })
+    await m.settle()
+    await m.click('telegram-connect')
+    await m.polling.tick()
+    fail = true
+    await m.polling.tick()
+    await m.settle()
+
+    expect(m.one('telegram-open')).toBeDefined()
+    expect(m.one('telegram-expired')).toBeUndefined()
+    expect(m.polling.stopped()).toBe(false)
     m.app.unmount()
   })
 
@@ -312,7 +335,9 @@ describe('TelegramSettings section (US-011)', () => {
   })
 
   test('AC-13: after Connect again a read that still answers the blocked link keeps the 3 s reads', async () => {
-    const m = mountTelegram({ get: () => linkSettings(chat({ blocked: true })), post: () => start })
+    const m = mountTelegram({
+      get: () => linkSettings(chat({ blocked: true }), { pendingUntil: future() }), post: () => start,
+    })
     await m.settle()
     await m.click('telegram-connect-again')
     expect(m.polling.stopped()).toBe(false)

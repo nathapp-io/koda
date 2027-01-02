@@ -155,6 +155,7 @@ const toInsertData = (data: NewCiRun) => ({
   attempt: data.attempt,
   status: data.status,
   conclusion: data.conclusion,
+  clearedAt: data.clearedAt,
 });
 
 const toCiTimeout = (row: TimeoutRow): CiTimeout => ({

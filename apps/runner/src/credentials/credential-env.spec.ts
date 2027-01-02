@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { SUPERVISOR_ENV } from '../service/units';
 import { withoutCredentialVars } from './credential-env';
 
 describe('withoutCredentialVars', () => {
@@ -18,5 +19,9 @@ describe('withoutCredentialVars', () => {
       KODA_PROVIDER_CRED_SOCKET: '/tmp/sock',
     });
     expect(result).toEqual({ KEEP: 'yes' });
+  });
+
+  test('strips the supervisor of this daemon: a runner started inside a job has none', () => {
+    expect(withoutCredentialVars({ KEEP: 'yes', [SUPERVISOR_ENV]: 'launchd' })).toEqual({ KEEP: 'yes' });
   });
 });

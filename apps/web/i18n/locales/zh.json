@@ -4879,6 +4879,8 @@
           "name": "名称",
           "interval": "期望每",
           "grace": "宽限期",
+          "amountOf": "{period}：数值",
+          "unitOf": "{period}：单位",
           "submit": "添加",
           "save": "保存",
           "nameRequired": "请输入名称。",

@@ -44,7 +44,16 @@ export class RemindersService {
 
   async list(principal: UserPrincipal, query: ReminderListQuery): Promise<ReminderPageDto> {
     const page = await this.repo.page(principal.id, query.state, query);
-    return { ...toPageResult(page), records: await Promise.all(page.records.map((row) => this.view(principal, row))) };
+    // Most reminders of a user name the same few projects: each is looked up once per page, not once per row.
+    const projects = new Map<string, Promise<ReminderDto['project']>>();
+    const projectOf = (projectId: string): Promise<ReminderDto['project']> => {
+      const known = projects.get(projectId) ?? this.visibleProject(principal, projectId);
+      projects.set(projectId, known);
+      return known;
+    };
+    const records = await Promise.all(page.records.map(async (row) =>
+      this.toDto(row, row.projectId === null ? null : await projectOf(row.projectId))));
+    return { ...toPageResult(page), records };
   }
 
   async create(principal: UserPrincipal, input: CreateReminderDto, now = new Date()): Promise<ReminderDto> {
@@ -139,19 +148,24 @@ export class RemindersService {
   }
 
   private async view(principal: UserPrincipal, row: ReminderRecord): Promise<ReminderDto> {
-    let project: ReminderDto['project'] = null;
-    if (row.projectId !== null) {
-      const slug = await this.projects.findSlugById(row.projectId);
-      if (slug !== null) {
-        try {
-          await this.projects.assertProjectMembership(row.projectId, principal);
-          project = { id: row.projectId, slug };
-        } catch (error) {
-          // Only a permission refusal hides the project; a database failure is not a refusal.
-          if (!(error instanceof ForbiddenAppException)) throw error;
-        }
-      }
+    return this.toDto(row, row.projectId === null ? null : await this.visibleProject(principal, row.projectId));
+  }
+
+  /** The project as the user may see it; null when it is gone or the user can no longer read it. */
+  private async visibleProject(principal: UserPrincipal, projectId: string): Promise<ReminderDto['project']> {
+    const slug = await this.projects.findSlugById(projectId);
+    if (slug === null) return null;
+    try {
+      await this.projects.assertProjectMembership(projectId, principal);
+      return { id: projectId, slug };
+    } catch (error) {
+      // Only a permission refusal hides the project; a database failure is not a refusal.
+      if (error instanceof ForbiddenAppException) return null;
+      throw error;
     }
+  }
+
+  private toDto(row: ReminderRecord, project: ReminderDto['project']): ReminderDto {
     return { id: row.id, text: row.text, date: row.date, time: row.time, timezone: row.timezone,
       repeat: row.repeat, project, nextAt: row.nextAt?.toISOString() ?? null,
       dueAt: row.dueAt?.toISOString() ?? null, doneAt: row.doneAt?.toISOString() ?? null };

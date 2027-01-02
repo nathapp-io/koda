@@ -26,6 +26,12 @@ const BLOCKED_RANGE_ADDRESSES: string[] = [
   'ff02::1', // ff00::/8 (multicast)
   '::ffff:127.0.0.1', // ::ffff:0:0/96 mapped form of 127.0.0.0/8
   '::ffff:a9fe:a9fe', // ::ffff:0:0/96 mapped form of 169.254.0.0/16
+  '64:ff9b::10.0.0.5', // NAT64 form of 10.0.0.0/8
+  '64:ff9b::a9fe:a9fe', // NAT64 form of 169.254.0.0/16
+  '64:ff9b::192.168.1.1', // NAT64 form of 192.168.0.0/16
+  '64:ff9b:1::1', // NAT64 for local use
+  '2002:7f00:1::1', // 6to4 form of 127.0.0.0/8
+  '2002:a01:203::', // 6to4 form of 10.0.0.0/8
 ];
 
 /** Addresses on the allowed side of every blocked range edge. */
@@ -34,6 +40,9 @@ const ALLOWED_EDGE_ADDRESSES: string[] = [
   '172.32.0.1',
   '100.128.0.1',
   '2606:2800:21f:cb07:6820:80da:af6b:8b2e',
+  '64:ff9b::93.184.215.14', // a public host as a NAT64 network reaches it
+  '64:ff9b::ac20:1', // NAT64 form of 172.32.0.1
+  '2002:5db8:d70e::1', // 6to4 form of a public address
 ];
 
 describe('US-001: classifyAddress', () => {
