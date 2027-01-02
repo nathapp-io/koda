@@ -14,6 +14,7 @@
           <span class="min-w-0 break-all text-muted-foreground">{{ row.branch }}</span>
           <span class="font-mono text-xs text-muted-foreground" :title="t('approvals.preview.bundle.specSha')">{{ row.shortSha }}</span>
           <span class="ml-auto shrink-0 text-xs">{{ t('approvals.preview.bundle.cap', { amount: row.cap }) }}</span>
+          <span v-if="row.tickets !== null" class="w-full break-words text-xs" :data-testid="`approval-preview-bundle-tickets-${index}`">{{ row.tickets.length > 0 ? t('approvals.preview.bundle.tickets', { refs: row.tickets.join(', ') }) : t('approvals.preview.bundle.noTickets') }}</span>
         </li>
       </ul>
       <p v-if="bundle.roles !== null" class="min-w-0 break-all text-xs text-muted-foreground" data-testid="approval-preview-bundle-roles">

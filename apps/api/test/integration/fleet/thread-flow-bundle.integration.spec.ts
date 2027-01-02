@@ -1,3 +1,4 @@
+import { FleetTicketsService } from '../../../src/fleet/tickets/fleet-tickets.service';
 import type { MockInstance } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -93,6 +94,7 @@ describeDb('POST /projects/:slug/threads/:id/flow-bundles', () => {
     app.get(ApprovalRequestQueries, { strict: false }),
     app.get(FleetReposService, { strict: false }),
     app.get(FlowRepoReadiness, { strict: false }),
+    app.get(FleetTicketsService, { strict: false }),
   );
   const toolContext = (threadId: string) => ({
     projectId: world.projectId, projectSlug: SLUG,

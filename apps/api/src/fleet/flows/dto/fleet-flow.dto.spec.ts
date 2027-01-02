@@ -65,8 +65,8 @@ describe('FleetFlowDto', () => {
       endedAt: null,
       createdAt: CREATED_AT.toISOString(),
       features: [
-        { feature: 'flow-a', specPath: '.nax/features/flow-a/spec.md', dependsOn: [], state: 'RUNNING', currentStep: 'spec-review', prNumber: 12, questionsJobId: null, questions: null, answers: null, answeredAt: null, branch: null, mockPaths: [], mockRefsMissing: [] },
-        { feature: 'flow-b', specPath: '.nax/features/flow-b/spec.md', dependsOn: ['flow-a'], state: 'PENDING', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null, branch: null, mockPaths: [], mockRefsMissing: [] },
+        { feature: 'flow-a', specPath: '.nax/features/flow-a/spec.md', dependsOn: [], state: 'RUNNING', currentStep: 'spec-review', prNumber: 12, questionsJobId: null, questions: null, answers: null, answeredAt: null, branch: null, mockPaths: [], mockRefsMissing: [], tickets: [] },
+        { feature: 'flow-b', specPath: '.nax/features/flow-b/spec.md', dependsOn: ['flow-a'], state: 'PENDING', currentStep: null, prNumber: null, questionsJobId: null, questions: null, answers: null, answeredAt: null, branch: null, mockPaths: [], mockRefsMissing: [], tickets: [] },
       ],
       url: '/web/flows/flow-1',
     });
@@ -130,7 +130,7 @@ describe('FleetFlowDto', () => {
       feature: 'flow-a', specPath: '.nax/features/flow-a/spec.md', branch: null, dependsOn: [], state: 'WAITING_ANSWER',
       currentStep: 'SPEC_REVIEW', prNumber: null,
       questionsJobId: 'j1', questions: [{ id: '2', question: 'Q1' }], answers: [{ id: '2', answer: 'A1' }],
-      answeredAt: ANSWERED_AT.toISOString(), mockPaths: [], mockRefsMissing: [],
+      answeredAt: ANSWERED_AT.toISOString(), mockPaths: [], mockRefsMissing: [], tickets: [],
     });
   });
 

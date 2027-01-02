@@ -7,6 +7,7 @@ import { buildFlowStartSchema, firstFlowStartIssue, FLOW_COST_CAP_MAX_USD, FLOW_
 import type { FlowStartRow, FlowStartFormValues } from '~/lib/fleet-flow-start-form'
 import { defaultFlowRoles, tickHint } from '~/lib/fleet-flow-start-defaults'
 import { toFlowStartBody } from '~/lib/fleet-flow-start-body'
+import { threadTicketRefs } from '~/lib/fleet-ticket-links'
 import { knownUiMockGap } from '~/lib/ui-mock-gap'
 import { worktreeNeedsPublish } from '~/lib/thread-flow-bundle'
 
@@ -15,9 +16,9 @@ import { worktreeNeedsPublish } from '~/lib/thread-flow-bundle'
  * retypes, so renaming `a` to `b2` passes through `b` and a name-keyed rewrite would retarget every
  * later row that depends on `b`. Names are produced only when the form is serialized for submit.
  */
-interface EditRow { id: number; feature: string; specPath: string; dependsOn: number[] }
+interface EditRow { id: number; feature: string; specPath: string; dependsOn: number[]; tickets: string[]; pendingTicket: string }
 
-const props = defineProps<{ open: boolean; thread: import('~/lib/thread-types').ThreadDetailDto; viewerId: string }>()
+const props = defineProps<{ open: boolean; slug: string; thread: import('~/lib/thread-types').ThreadDetailDto; viewerId: string }>()
 const emit = defineEmits<{ (event: 'update:open', value: boolean): void; (event: 'submit', body: unknown): void }>()
 const { t } = useI18n()
 const COST_CAP_MIN = FLOW_COST_CAP_MIN_USD
@@ -47,13 +48,14 @@ const unnamedMocks = computed(() => {
 })
 function resetRows(): void {
   const idByName = new Map<string, number>()
-  rows.value = flowStartRows(props.thread).map(row => {
+  rows.value = flowStartRows(props.thread).map((row, index) => {
     const id = nextRowId++
     const dependsOn = row.dependsOn
       .map(name => idByName.get(name))
       .filter((dep): dep is number => dep !== undefined)
     if (!idByName.has(row.feature)) idByName.set(row.feature, id)
-    return { id, feature: row.feature, specPath: row.specPath, dependsOn }
+    // #849: the thread's own ticket belongs to the feature of the thread's checkout, which is the first row.
+    return { id, feature: row.feature, specPath: row.specPath, dependsOn, tickets: index === 0 ? threadTicketRefs(props.thread) : [], pendingTicket: '' }
   })
   const roles = defaultFlowRoles(props.thread)
   setFieldValue('features', serializeRows())
@@ -72,7 +74,7 @@ function serializeRows(): FlowStartRow[] {
       if (at === undefined || at >= index) continue
       dependsOn.push(rows.value[at]?.feature ?? '')
     }
-    return { feature: row.feature, specPath: row.specPath, dependsOn }
+    return { feature: row.feature, specPath: row.specPath, dependsOn, tickets: [...row.tickets] }
   })
 }
 function toggleDependency(index: number, id: number, checked: boolean): void {
@@ -89,12 +91,14 @@ function syncRows(): void { setFieldValue('features', serializeRows()) }
 watch(rows, syncRows, { deep: true })
 function changed(): void { error.value = '' }
 function submit(): void {
+  // A typed reference that was never added would be dropped without a word.
+  if (rows.value.some(row => row.pendingTicket !== '')) { error.value = t('fleet.flows.start.ticketPending'); return }
   const result = schema.safeParse({ features: serializeRows(), roles: values.roles, costCapUsd: values.costCapUsd })
   if (!result.success) { error.value = firstFlowStartIssue(result.error.issues)?.message ?? ''; return }
   error.value = ''
   emit('submit', toFlowStartBody(result.data, mockGap.value !== null))
 }
-function addRow(): void { rows.value.push({ id: nextRowId++, feature: '', specPath: '', dependsOn: [] }) }
+function addRow(): void { rows.value.push({ id: nextRowId++, feature: '', specPath: '', dependsOn: [], tickets: [], pendingTicket: '' }) }
 </script>
 <template>
   <Dialog :open="props.open" @update:open="emit('update:open', $event)">
@@ -109,6 +113,11 @@ function addRow(): void { rows.value.push({ id: nextRowId++, feature: '', specPa
             <input type="checkbox" data-testid="flow-start-dependency" :value="earlier.feature" :checked="row.dependsOn.includes(earlier.id)" @change="toggleDependency(index, earlier.id, ($event.target as HTMLInputElement).checked); changed()">
             <span>{{ earlier.feature }}</span>
           </label>
+        </div>
+        <div class="space-y-1">
+          <p class="text-sm font-medium">{{ t('fleet.flows.start.tickets') }}</p>
+          <FleetTicketPicker :slug="props.slug" :model-value="row.tickets" :test-id="`flow-start-tickets-${index}`" @update:model-value="row.tickets = $event; changed()" @update:pending="row.pendingTicket = $event; changed()" />
+          <p class="text-xs text-muted-foreground">{{ t('fleet.flows.start.ticketsHint') }}</p>
         </div>
         <Button type="button" data-testid="flow-start-remove-row" @click="removeRow(index); changed()">{{ t('fleet.flows.start.removeRow') }}</Button>
       </div>

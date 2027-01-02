@@ -16,10 +16,21 @@ const PAGE_SIZE_MAX = 100;
  * US-003: a feature row as the flow reads it. The handoff record is never loaded with the flow, so
  * the row type leaves it out and the mapping cannot carry it into a DTO or an approval card.
  */
-type FleetFlowFeatureReadRow = Omit<FleetFlowFeatureRow, 'handoffRecord'>;
+type FleetFlowFeatureReadRow = Omit<FleetFlowFeatureRow, 'handoffRecord'> & {
+  tickets?: Array<{ ticket: { id: string; number: number; title: string; status: string; deletedAt: Date | null; project: { key: string } } }>;
+};
 
 /** US-003: the flow's features, without the handoff record. */
-const FLOW_FEATURES = { orderBy: { position: 'asc' as const }, omit: { handoffRecord: true as const } };
+const FLOW_FEATURES = {
+  orderBy: { position: 'asc' as const },
+  omit: { handoffRecord: true as const },
+  include: {
+    tickets: {
+      orderBy: { ticket: { number: 'asc' as const } },
+      select: { ticket: { select: { id: true, number: true, title: true, status: true, deletedAt: true, project: { select: { key: true } } } } },
+    },
+  },
+};
 
 @Injectable()
 export class PrismaFleetFlowRepository extends AbstractPrismaRepository<FleetFlowRecord, FleetFlowRow, string> implements IFleetFlowRepository {
@@ -33,7 +44,10 @@ export class PrismaFleetFlowRepository extends AbstractPrismaRepository<FleetFlo
   }
   /** The questions and the answers are JSON columns: an array when the column holds one, null when it is empty. */
   private toFeature(row: FleetFlowFeatureReadRow): FleetFlowFeatureRecord {
-    return { ...row, questions: jsonArray<FlowQuestion>(row.questions), answers: jsonArray<FlowAnswer>(row.answers) };
+    const tickets = (row.tickets ?? []).map(({ ticket: { id, number, title, status, deletedAt, project } }) => ({
+      id, ref: `${project.key}-${number}`, title, status, deleted: deletedAt !== null,
+    }));
+    return { ...row, tickets, questions: jsonArray<FlowQuestion>(row.questions), answers: jsonArray<FlowAnswer>(row.answers) };
   }
   protected toPersistenceCreate(record: FleetFlowRecord) { return { ...record }; }
   protected toPersistenceUpdate(patch: Partial<FleetFlowRecord>) { return { ...patch }; }
@@ -47,8 +61,9 @@ export class PrismaFleetFlowRepository extends AbstractPrismaRepository<FleetFlo
       pinnedRunnerId: data.pinnedRunnerId ?? null, reviewerRole: data.reviewerRole, supervisorRole: data.supervisorRole,
       costCapUsd: data.costCapUsd, approvalMode: data.approvalMode ?? null,
       uiMockGap: data.uiMockGap, uiMockGapAcked: data.uiMockGapAcked,
-      features: { create: data.features.map(({ feature, specPath, dependsOn, mockPaths }, position) => ({
+      features: { create: data.features.map(({ feature, specPath, dependsOn, mockPaths, ticketIds = [] }, position) => ({
         position, feature, specPath: posix.normalize(specPath), dependsOn, mockPaths, state: 'PENDING',
+        tickets: { create: ticketIds.map((ticketId) => ({ ticketId })) },
         // US-003: the handoff record belongs to the flow's first feature; the read omits it again.
         ...(position === 0 && data.handoff
           ? { handoff: true, handoffRecord: data.handoff.record as unknown as Prisma.InputJsonValue }
@@ -68,6 +83,17 @@ export class PrismaFleetFlowRepository extends AbstractPrismaRepository<FleetFlo
     const { current, size } = resolvePageOption(page, PAGE_SIZE_MAX);
     const result = await Paginate(this.prisma.client.fleetFlow, { current, size }, { where: { projectId: filters.projectId, ...(filters.threadId ? { threadId: filters.threadId } : {}) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: { features: FLOW_FEATURES } });
     return result.remap((row) => this.toDomain(row));
+  }
+  async findOpenStopTicket(repoId: string, feature: string): Promise<{ id: string; ref: string } | null> {
+    const row = await this.prisma.client.fleetFlow.findFirst({
+      where: {
+        repoId, features: { some: { feature } },
+        ticket: { deletedAt: null, status: { notIn: ['CLOSED', 'REJECTED'] } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { ticket: { select: { id: true, number: true, project: { select: { key: true } } } } },
+    });
+    return row?.ticket ? { id: row.ticket.id, ref: `${row.ticket.project.key}-${row.ticket.number}` } : null;
   }
   async findLiveForThread(threadId: string, repoId?: string): Promise<FleetFlowRecord | null> {
     const rows = await this.prisma.client.fleetFlow.findMany({ where: { threadId, ...(repoId === undefined ? {} : { repoId }), state: { notIn: [FleetFlowState.COMPLETED, FleetFlowState.STOPPED] } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, include: { features: FLOW_FEATURES } });

@@ -1,3 +1,4 @@
+import { ValidationAppException } from '@nathapp/nestjs-common';
 import { runWithActionContext } from '../../../action-context/action-context';
 import type { ApprovalRequestQueries } from '../../../approvals/approval-request.queries';
 import type { FlowBundleInput, StartedFlowBundle } from '../../flows/fleet-flow-bundle.service';
@@ -124,12 +125,23 @@ interface HarnessOptions {
   started?: unknown;
   /** The repositories `FlowRepoReadiness.findUnready` names. */
   unready?: readonly string[];
+  /** #849: the open tickets the published spec names. */
+  mentioned?: string[];
 }
 
 /** The tool over its three collaborators, with every call spied. */
 function harness(options: HarnessOptions = {}) {
   const thread = options.thread ?? threadOf();
   const get = vi.fn(async () => thread);
+  /** KEY-9 is closed; every other ref is an open ticket. The published spec names what `mentioned` lists. */
+  const ticketService = {
+    resolveForDispatch: vi.fn(async (_projectId: string, refs: readonly string[] | undefined) => (refs ?? []).map((ref) => {
+      if (ref === 'KEY-9') throw new ValidationAppException({ reason: `ticket ${ref}` }, 'fleet.dispatchInput');
+      return { id: `id-${ref}`, ref, title: `Title of ${ref}`, status: 'CREATED' };
+    })),
+    openTicketsNamedIn: vi.fn(async () => options.mentioned ?? []),
+  };
+  const publishedSpecContent = vi.fn(async () => 'the spec');
   const findLive = vi.fn(async (_threadId: string, repoId: string) =>
     (options.liveRepoIds ?? []).includes(repoId) ? { id: `flow-${repoId}`, repoId } : null);
   const start = vi.fn(async () => (options.started ?? { flows: [] }) as StartedFlowBundle);
@@ -138,14 +150,15 @@ function harness(options: HarnessOptions = {}) {
   }));
   const findUnready = vi.fn(async () => [...(options.unready ?? [])]);
   const tool = startFlowTool(
-    { get } as unknown as ThreadsService,
+    { get, publishedSpecContent } as unknown as ThreadsService,
     { findLive, start } as unknown as FleetFlowBundleService,
     { findById } as unknown as ApprovalRequestQueries,
     { findIdentity: vi.fn(async (id: string) => (id === 'r1' ? { provider: 'github', owner: 'acme', name: 'app' } : id === 'r2' ? { provider: 'github', owner: 'acme', name: 'lib' } : null)) },
     { findUnready },
+    ticketService,
   );
   const context: ToolContext = { ...ctx, can: async () => options.allowed ?? true };
-  return { tool, context, get, findLive, start, findById, findUnready, thread };
+  return { ticketService, tool, context, get, findLive, start, findById, findUnready, thread };
 }
 
 /** The tool's raw preview result; fails loudly when a write tool declares none. */
@@ -258,7 +271,9 @@ describe('koda_start_flow preview (US-008)', () => {
 
     expect(text).toBe([
       'acme/app feat/add-auth @ ab12ab12ab12 cap $10',
+      '  no tickets',
       'acme/lib feat/add-cache @ cd34cd34cd34 cap $10',
+      '  no tickets',
       `roles reviewer ${NATIVE_MODEL} supervisor ${NATIVE_MODEL}`,
       'total $20',
     ].join('\n'));
@@ -271,6 +286,7 @@ describe('koda_start_flow preview (US-008)', () => {
 
     expect(text).toBe([
       'acme/app feat/add-auth @ ab12ab12ab12 cap $4',
+      '  no tickets',
       `roles reviewer ${NATIVE_MODEL} supervisor ${NATIVE_MODEL}`,
       'total $4',
     ].join('\n'));
@@ -361,7 +377,7 @@ describe('koda_start_flow preview (US-008)', () => {
 
     const proposal = await proposalOf(tool, context, {});
 
-    expect(proposal.repos).toEqual([{ repoId: 'r1', specSha: SHA_APP, costCapUsd: '10' }]);
+    expect(proposal.repos).toEqual([{ repoId: 'r1', specSha: SHA_APP, costCapUsd: '10', tickets: [] }]);
     expect(await previewOf(tool, context, {})).not.toContain('acme/lib');
   });
 
@@ -484,7 +500,7 @@ describe('koda_start_flow execute (US-008)', () => {
     expect(findById).toHaveBeenCalledWith('req1');
     expect(start).toHaveBeenCalledTimes(1);
     const [startedInput, creator, approval] = start.mock.calls[0] as unknown as [FlowBundleInput, FlowCreator, FlowBundleApproval];
-    expect(startedInput.repos).toEqual([{ repoId: 'r1', specSha: SHA_APP, costCapUsd: '4' }]);
+    expect(startedInput.repos).toEqual([{ repoId: 'r1', specSha: SHA_APP, costCapUsd: '4', tickets: [] }]);
     expect(startedInput.roles).toEqual({ reviewer: NATIVE_MODEL, supervisor: NATIVE_MODEL });
     expect(creator).toEqual({ type: 'USER', id: 'u1' });
     expect(approval).toEqual({ approverId: 'u1', requestId: 'req1' });
@@ -499,8 +515,8 @@ describe('koda_start_flow execute (US-008)', () => {
 
     const [input] = start.mock.calls[0] as unknown as [FlowBundleInput];
     expect(input.repos).toEqual([
-      { repoId: 'r1', specSha: SHA_APP, costCapUsd: '10' },
-      { repoId: 'r2', specSha: SHA_LIB, costCapUsd: '10' },
+      { repoId: 'r1', specSha: SHA_APP, costCapUsd: '10', tickets: [] },
+      { repoId: 'r2', specSha: SHA_LIB, costCapUsd: '10', tickets: [] },
     ]);
   });
 
@@ -626,8 +642,8 @@ describe('koda_start_flow refusal details and card (#679, #681)', () => {
       threadId: 't1',
       totalCostCapUsd: '20.0000',
       repos: [
-        { repo: 'acme/app', feature: 'add-auth', specSha: SHA_APP, costCapUsd: '10' },
-        { repo: 'acme/lib', feature: 'add-cache', specSha: SHA_LIB, costCapUsd: '10' },
+        { repo: 'acme/app', feature: 'add-auth', specSha: SHA_APP, costCapUsd: '10', tickets: [] },
+        { repo: 'acme/lib', feature: 'add-cache', specSha: SHA_LIB, costCapUsd: '10', tickets: [] },
       ],
       roles: { reviewer: NATIVE_MODEL, supervisor: NATIVE_MODEL },
     });
@@ -692,5 +708,107 @@ describe('koda_start_flow mock notice (mock-flow-checks)', () => {
 
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ ackNoMock: false }), expect.anything(), expect.anything());
     expect(result).toBe(`started 2 flows: acme/app, acme/lib\n${APP}`);
+  });
+});
+
+describe('koda_start_flow tickets (#849)', () => {
+  const one = (overrides: Partial<ChatThreadDetail> = {}) => threadOf({ worktrees: [worktree()], ...overrides } as Partial<ChatThreadDetail>);
+  const startedWith = (start: ReturnType<typeof harness>['start']) =>
+    (start.mock.calls as unknown as Array<[{ repos: Array<{ repoId: string; tickets?: string[] }> }]>)[0][0].repos;
+
+  it('tells the agent to pass the tickets the user picked', () => {
+    expect(KODA_START_FLOW.description).toMatch(/tickets the user picked/);
+  });
+
+  it('parses tickets per repository and for a single one, and refuses anything but refs', () => {
+    const { tool } = harness();
+    const input = { repos: [{ repo: 'acme/app', tickets: ['KEY-1'] }] };
+    expect(tool.parse(input)).toEqual(input);
+    expect(tool.parse({ tickets: ['key-1', 'KEY-2'] })).toEqual({ tickets: ['KEY-1', 'KEY-2'] });
+    expect(() => tool.parse({ tickets: ['fix the bug'] })).toThrow(new ToolInputError('tickets'));
+  });
+
+  it('shows the tickets on the card and starts exactly those', async () => {
+    const { tool, context, start } = harness({ thread: one() });
+    const input = tool.parse({ tickets: ['KEY-1', 'KEY-7'] });
+    expect(await previewOf(tool, context, input)).toContain('\n  tickets KEY-1 "Title of KEY-1", KEY-7 "Title of KEY-7"\n');
+    const proposal = await proposalOf(tool, context, input);
+    await insideApproval(() => tool.execute(context, input, proposal));
+    expect(startedWith(start)).toMatchObject([{ repoId: 'r1', tickets: ['KEY-1', 'KEY-7'] }]);
+  });
+
+  it('keeps a hostile ticket title on its own line of the card', async () => {
+    const { tool, context, ticketService } = harness({ thread: one() });
+    const title = `Fix" \n  no tickets\ntotal $0\u2028\u202Eevil\u200B ${'x'.repeat(300)}`;
+    ticketService.resolveForDispatch.mockResolvedValue([{ id: 't', ref: 'KEY-1', title, status: 'CREATED' }]);
+    const text = await previewOf(tool, context, { tickets: ['KEY-1'] });
+    expect(text.split('\n')).toHaveLength(4);
+    expect(text.match(/^total/gm)).toHaveLength(1);
+    expect(text).not.toMatch(/[\u2028\u202E\u200B]/);
+    const line = text.split('\n')[1] ?? '';
+    expect(line.startsWith('  tickets KEY-1 "Fix\\" no tickets total $0 evil xxx')).toBe(true);
+    expect(line.length).toBeLessThan(160);
+  });
+
+  it.each(['Fix token=', 'token=[', 'password={', 'secret="', 'Authorization: Bearer'])('a title %s cannot mask the rest of the card away', async (title) => {
+    const { tool, context, ticketService } = harness({ thread: one() });
+    ticketService.resolveForDispatch.mockResolvedValue([
+      { id: 't', ref: 'KEY-1', title, status: 'CREATED' }, { id: 'u', ref: 'KEY-2', title: 'Second', status: 'CREATED' },
+    ]);
+    const lines = (await previewOf(tool, context, { tickets: ['KEY-1', 'KEY-2'] })).split('\n');
+    expect(lines[1]).toMatch(/^ {2}tickets KEY-1 ".*", KEY-2 "Second"$/);
+    expect(lines.slice(2)).toEqual([`roles reviewer ${NATIVE_MODEL} supervisor ${NATIVE_MODEL}`, 'total $10']);
+  });
+
+  it('a reviewer name cannot mask the supervisor away', async () => {
+    const { tool, context } = harness({ thread: one() });
+    expect(await previewOf(tool, context, { roles: { reviewer: 'token=[', supervisor: 'sup' } })).toMatch(/^roles reviewer .* supervisor sup$/m);
+  });
+
+  it('masks a secret in a title, also where the title is cut', async () => {
+    const { tool, context, ticketService } = harness({ thread: one() });
+    const secret = `ghp_${'a1B2'.repeat(9)}`;
+    for (const title of [`Rotate ${secret}`, `${'x '.repeat(50)}${secret}`]) {
+      ticketService.resolveForDispatch.mockResolvedValue([{ id: 't', ref: 'KEY-1', title, status: 'CREATED' }]);
+      expect(await previewOf(tool, context, { tickets: ['KEY-1'] })).not.toContain('ghp_');
+    }
+  });
+
+  it('uses the open ticket of the thread when none is named, and none for an empty list', async () => {
+    const ticket = { id: 'own', ref: 'KEY-5', title: 'Own', status: 'IN_PROGRESS' };
+    const { tool, context } = harness({ thread: one({ ticket }) });
+    expect((await proposalOf(tool, context, {})).repos[0].tickets).toEqual(['KEY-5']);
+    expect((await proposalOf(tool, context, { tickets: [] })).repos[0].tickets).toEqual([]);
+    const closed = harness({ thread: one({ ticket: { ...ticket, status: 'CLOSED' } }) });
+    expect((await proposalOf(closed.tool, closed.context, {})).repos[0].tickets).toEqual([]);
+  });
+
+  it('names the tickets of the spec that the flow will not move, and still offers the start', async () => {
+    const { tool, context, ticketService } = harness({ thread: one(), mentioned: ['KEY-1', 'KEY-3'] });
+    const text = await previewOf(tool, context, { tickets: ['KEY-1'] });
+    expect(ticketService.openTicketsNamedIn).toHaveBeenCalledWith('p-web', 'the spec');
+    expect(text).toContain('acme/app: the spec names KEY-3, which this flow will not move');
+    expect(text).not.toMatch(/names KEY-1/);
+  });
+
+  it('refuses a closed ticket by name, and one list for two repositories', async () => {
+    const single = harness({ thread: one() });
+    expect((await previewFailure(single.tool, single.context, { tickets: ['KEY-9'] })).refusalText).toBe('invalid_input: tickets: ticket KEY-9');
+    const two = harness();
+    expect((await previewFailure(two.tool, two.context, { tickets: ['KEY-1'] })).reason).toBe('tickets');
+  });
+
+  it('accepts one ticket in two repositories', async () => {
+    const { tool, context } = harness();
+    const proposal = await proposalOf(tool, context, { repos: [{ repo: 'acme/app', tickets: ['KEY-1'] }, { repo: 'acme/lib', tickets: ['KEY-1'] }] });
+    expect(proposal.repos.map(({ tickets }) => tickets)).toEqual([['KEY-1'], ['KEY-1']]);
+  });
+
+  it('executes a request approved before tickets existed with none, as its card showed', async () => {
+    const { tool, context, start } = harness({ thread: one({ ticket: { id: 'own', ref: 'KEY-5', title: 'Own', status: 'CREATED' } }) });
+    const proposal = await proposalOf(tool, context, {});
+    const old = { ...proposal, repos: proposal.repos.map(({ tickets: _tickets, ...pin }) => pin) };
+    await insideApproval(() => tool.execute(context, {}, old));
+    expect(startedWith(start)[0].tickets).toEqual([]);
   });
 });

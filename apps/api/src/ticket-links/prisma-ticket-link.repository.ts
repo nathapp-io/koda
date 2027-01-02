@@ -1,7 +1,11 @@
+import type { PrRepo } from '../fleet/common/pr-url';
 import { Injectable } from '@nestjs/common';
 import { PrismaClient } from '../generated/prisma/client';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { TicketLinkDomain } from './domain/ticket-link.domain';
+
+/** More repositories than any project connects; it only bounds the read. */
+const MAX_PROJECT_REPOS = 500;
 
 @Injectable()
 export class PrismaTicketLinkRepository {
@@ -58,6 +62,16 @@ export class PrismaTicketLinkRepository {
     });
   }
 
+  /** The repositories connected to the project, as a PR URL is compared with them. */
+  async findFleetRepos(projectId: string): Promise<Array<PrRepo & { host: string }>> {
+    const rows = await this.db.fleetRepo.findMany({
+      where: { projectId },
+      select: { provider: true, owner: true, name: true, host: true },
+      take: MAX_PROJECT_REPOS,
+    });
+    return rows.map((row) => ({ ...row, provider: row.provider as PrRepo['provider'] }));
+  }
+
   async findLinkByUrl(
     ticketId: string,
     url: string,
@@ -74,6 +88,9 @@ export class PrismaTicketLinkRepository {
     provider: string;
     externalRef: string | null;
     linkType: string;
+    prNumber: number | null;
+    prState: string | null;
+    prUpdatedAt: Date | null;
     createdByUserId: string | null;
     createdByAgentId: string | null;
   }): Promise<TicketLinkDomain> {

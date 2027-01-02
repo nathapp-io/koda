@@ -5,6 +5,7 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { actorForeignKeys } from '../../auth/principal/actor-foreign-keys';
 import { CommentType, TicketLinkSource } from '../../common/enums';
+import { linkedPrNumber } from '../common/pr-url';
 import { parseTicketRef } from '../../common/utils/ticket-ref.util';
 
 export interface TicketRow { id: string; number: number; title: string; status: string; deletedAt: Date | null }
@@ -14,6 +15,8 @@ export interface EffectJob {
   stateReason: string | null; escalationReason: string | null; requestedById: string;
   /** US-002: 'AGENT' when an agent requested the job; the ticket events of its effects then name the agent. */
   requestedByType?: 'USER' | 'AGENT';
+  /** #849: set for a flow's step job, whose failure the flow reports itself. */
+  flowId?: string | null;
 }
 export interface PrLinkJob {
   id: string; projectId: string; requestedById: string; requestedByType?: 'USER' | 'AGENT'; resultPrUrl: string | null;
@@ -28,6 +31,8 @@ export interface TicketJobRow {
   costSpentUsd: string; costCarriedUsd: string; queuedAt: Date; finishedAt: Date | null;
   /** ticket-spec-step US-002: the repository the job ran on, and the thread it was dispatched from (null from the form). */
   repoId: string; threadId: string | null;
+  /** #849: the flow whose step this job is; null for a job dispatched on its own. */
+  flowId: string | null;
 }
 export interface RefreshRepo {
   id: string; projectId: string; provider: 'github' | 'gitlab'; owner: string; name: string; githubInstallationId: bigint | null;
@@ -117,7 +122,7 @@ export class PrismaFleetTicketsRepository {
       where: { id: jobId },
       select: {
         id: true, projectId: true, command: true, state: true, leaseEpoch: true, stateReason: true, escalationReason: true,
-        requestedById: true, requestedByType: true, project: { select: { slug: true } },
+        requestedById: true, requestedByType: true, flowId: true, project: { select: { slug: true } },
       },
     });
     if (!r) return null;
@@ -216,7 +221,7 @@ export class PrismaFleetTicketsRepository {
         resultBranch: true, resultSha: true, resultPrUrl: true, costSpentUsd: true, costCarriedUsd: true,
         queuedAt: true, finishedAt: true,
         // ticket-spec-step US-002: the page tells a thread's handoff from a Dispatch-form job by these two.
-        repoId: true, threadId: true,
+        repoId: true, threadId: true, flowId: true,
       },
     });
     return rows.map((r) => ({ ...r, costSpentUsd: r.costSpentUsd.toString(), costCarriedUsd: r.costCarriedUsd.toString() }));
@@ -230,8 +235,39 @@ export class PrismaFleetTicketsRepository {
     return true;
   }
 
-  /** D456: open fleet PR links of live tickets with their job's repo, least recently refreshed first (plan P5). */
+  /**
+   * D456: open PR links of live tickets with their repository, least recently refreshed first (plan P5): the links
+   * of fleet jobs, and (#849) the ones a person, an agent or the VCS path added for a connected repository.
+   */
   async findRefreshableFleetLinks(limit: number): Promise<RefreshableLink[]> {
+    return [...await this.findJobPrLinks(limit), ...await this.findLinkedRepoPrLinks(limit)];
+  }
+
+  private async findLinkedRepoPrLinks(limit: number): Promise<RefreshableLink[]> {
+    const repo = { select: { id: true, projectId: true, provider: true, owner: true, name: true, githubInstallationId: true, host: true } } as const;
+    const rows = await this.db.ticketLink.findMany({
+      where: {
+        source: TicketLinkSource.VCS, linkType: 'pr', prNumber: { not: null }, prState: { notIn: ['merged', 'closed'] },
+        ticket: { deletedAt: null, project: { fleetRepos: { some: {} } } },
+      },
+      select: {
+        id: true, ticketId: true, url: true, prNumber: true, prState: true, externalRef: true, source: true,
+        ticket: { select: {
+          id: true, status: true, projectId: true, number: true, externalVcsId: true, project: { select: { fleetRepos: repo } },
+        } },
+      },
+      orderBy: { prUpdatedAt: 'asc' },
+      take: limit,
+    });
+    return rows.flatMap(({ ticket: { project, ...ticket }, prNumber, ...rest }) => {
+      const match = project.fleetRepos
+        .map((row) => ({ ...row, provider: row.provider as 'github' | 'gitlab' }))
+        .find((row) => linkedPrNumber(row, rest.url) === prNumber);
+      return match && prNumber !== null ? [{ ...rest, prNumber, ticket, repo: match }] : [];
+    });
+  }
+
+  private async findJobPrLinks(limit: number): Promise<RefreshableLink[]> {
     const rows = await this.db.ticketLink.findMany({
       where: {
         source: TicketLinkSource.FLEET, jobId: { not: null }, prNumber: { not: null },

@@ -44,7 +44,7 @@ function setup(state: FleetFlowRecord['state'] = 'PENDING') {
   const audit = createMock<AuditRecorder>();
   const activity = createMock<FleetActivityService>();
   const tx = createMock<ITransactionManager>({ run: vi.fn((fn) => fn()) });
-  const service = new FleetFlowsService(flows, threads, createMock<FleetReposService>(), asks, audit, activity, tx, createMock<FleetJobsService>());
+  const service = new FleetFlowsService(flows, threads, createMock<FleetReposService>(), asks, audit, activity, tx, createMock<FleetJobsService>(), {} as never);
   return { service, flows, threads, asks, audit, activity, order, row: () => row };
 }
 

@@ -16,6 +16,8 @@ export interface FlowStartRow {
   feature: string
   specPath: string
   dependsOn: string[]
+  /** #849: refs of the tickets the feature delivers; an empty list means none. */
+  tickets?: string[]
 }
 
 export interface FlowStartFormValues {
@@ -36,6 +38,7 @@ export function buildFlowStartSchema(t: Translate) {
     specPath: z.string().trim().min(1, t(`${validation}specPath`)).max(FLOW_SPEC_PATH_MAX, t(`${validation}specPath`))
       .refine(value => !value.includes('\0') && !value.startsWith('/') && value.endsWith('.md') && !value.split('/').includes('..'), t(`${validation}specPath`)),
     dependsOn: z.array(z.string()),
+    tickets: z.array(z.string()).optional(),
   })
 
   return z.object({

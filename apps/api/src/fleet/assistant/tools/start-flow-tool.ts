@@ -1,7 +1,9 @@
-import { AppException } from '@nathapp/nestjs-common';
+import { AppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { currentContext } from '../../../action-context/action-context';
 import type { ApprovalRequestQueries } from '../../../approvals/approval-request.queries';
-import { isValidCostCapUsd, parseFlowRoles } from '../../flows/flow-input';
+import { isValidCostCapUsd, parseFlowRoles, parseFlowTickets } from '../../flows/flow-input';
+import { threadTicketRefs } from '../../flows/fleet-flows.service';
+import type { DispatchTicket, FleetTicketsService } from '../../tickets/fleet-tickets.service';
 import type { FleetFlowBundleService } from '../../flows/fleet-flow-bundle.service';
 import { MOCK_UNNAMED_SENTENCE, UI_MOCK_GAP_SENTENCE, type UiMockGap } from '../../flows/flow-mock-gap';
 import { flowBundleDetails } from '../../flows/fleet-flow-bundle-details';
@@ -45,16 +47,21 @@ const CAP_UNITS_PER_USD = 10_000;
 const DEFAULT_CAP_UNITS = DEFAULT_COST_CAP_USD * CAP_UNITS_PER_USD;
 
 /** One repository the caller named, with the cap it asked for. */
-export interface StartFlowRepoInput { repo: string; costCapUsd?: number }
+export interface StartFlowRepoInput { repo: string; costCapUsd?: number; tickets?: string[] }
 
 /** `koda_start_flow`'s input: the repositories to start (all drafted ones when absent) and the flow roles. */
 export interface StartFlowInput {
   repos?: StartFlowRepoInput[];
+  /** #849: the tickets of a call that covers one repository. */
+  tickets?: string[];
   roles?: { reviewer: string; supervisor: string };
 }
 
 /** One covered worktree and its cost cap, in 1/10000 USD. */
-interface CoveredWorktree { worktree: ThreadWorktreeRecord; capUnits: number }
+interface CoveredWorktree { worktree: ThreadWorktreeRecord; capUnits: number; tickets?: string[] }
+
+/** #849: what the card says about the tickets of one covered worktree: the linked ones, and those only the spec names. */
+interface CoveredTickets { linked: DispatchTicket[]; onlyNamed: string[] }
 
 /**
  * Branch fix B2: the immutable bundle the approval card showed. Preview resolves the worktrees, their published
@@ -62,7 +69,7 @@ interface CoveredWorktree { worktree: ThreadWorktreeRecord; capUnits: number }
  * to `execute`, which refuses when the thread's coverage or any pinned commit no longer matches it.
  */
 export interface StartFlowProposal {
-  repos: Array<{ repoId: string; specSha: string; costCapUsd: string }>;
+  repos: Array<{ repoId: string; specSha: string; costCapUsd: string; tickets: string[] }>;
   roles: { reviewer: string; supervisor: string };
 }
 
@@ -72,6 +79,7 @@ export function startFlowTool(
   approvals: ApprovalRequestQueries,
   repos: Pick<FleetReposService, 'findIdentity'>,
   readiness: Pick<FlowRepoReadiness, 'findUnready'>,
+  tickets: Pick<FleetTicketsService, 'resolveForDispatch' | 'openTicketsNamedIn'>,
 ): AssistantTool<StartFlowInput> {
   return {
     descriptor: KODA_START_FLOW,
@@ -82,8 +90,10 @@ export function startFlowTool(
       const raw = asRecord(input);
       const repos = parseRepos(raw['repos']);
       const roles = parseRoles(raw['roles']);
+      const named = parseTickets(raw['tickets']);
       return {
         ...(repos === undefined ? {} : { repos }),
+        ...(named === undefined ? {} : { tickets: named }),
         ...(roles === undefined ? {} : { roles }),
       };
     },
@@ -101,7 +111,8 @@ export function startFlowTool(
       const roles = rolesOf(thread, input.roles);
       await assertNotBusy(bundle, thread.id, covered);
       await assertBranchesProtected(readiness, ctx.projectId, covered);
-      return { text: maskSecrets(cardText(covered, roles)), proposal: proposalOf(covered, roles) };
+      const ticketsOf = await resolveTickets(threads, tickets, ctx.projectId, thread, covered, input.tickets);
+      return { text: cardText(covered, roles, ticketsOf), proposal: proposalOf(covered, roles, ticketsOf) };
     },
     /**
      * The inbox card's summary: the same `flowBundle` details the REST bundle request shows, built from the pins the
@@ -184,11 +195,51 @@ function parseRepos(value: unknown): StartFlowRepoInput[] | undefined {
     if (typeof repo !== 'string' || !REPO_PATTERN.test(repo)) throw new ToolInputError('repos');
     if (seen.has(repo)) throw new ToolInputError('repos');
     seen.add(repo);
+    const named = parseTickets(raw['tickets']);
+    const tickets = named === undefined ? {} : { tickets: named };
     const costCapUsd = raw['costCapUsd'];
-    if (costCapUsd === undefined) return { repo };
+    if (costCapUsd === undefined) return { repo, ...tickets };
     if (typeof costCapUsd !== 'number' || !isValidCostCapUsd(costCapUsd)) throw new ToolInputError('costCapUsd');
-    return { repo, costCapUsd };
+    return { repo, costCapUsd, ...tickets };
   });
+}
+
+/** #849: an absent `tickets`, or up to 20 refs (`parseFlowTickets`). */
+function parseTickets(value: unknown): string[] | undefined {
+  return parseFlowTickets(value, () => {
+    throw new ToolInputError('tickets');
+  });
+}
+
+/**
+ * #849: the tickets of each covered worktree, in cover order. What the call names wins over the thread's own ticket;
+ * one list for several repositories is refused, because nobody said which flow delivers which ticket.
+ */
+async function resolveTickets(
+  threads: Pick<ThreadsService, 'publishedSpecContent'>,
+  tickets: Pick<FleetTicketsService, 'resolveForDispatch' | 'openTicketsNamedIn'>,
+  projectId: string, thread: ChatThreadDetail, covered: CoveredWorktree[], shared: string[] | undefined,
+): Promise<CoveredTickets[]> {
+  if (shared !== undefined && covered.length !== 1) throw new ToolInputError('tickets', 'name the tickets of each repository in repos');
+  return Promise.all(covered.map(async (entry) => {
+    const linked = await openTickets(tickets, projectId, entry.tickets ?? shared ?? threadTicketRefs(thread));
+    const spec = await threads.publishedSpecContent(thread.id, entry.worktree.repoId);
+    const named = spec === null ? [] : await tickets.openTicketsNamedIn(projectId, spec);
+    return { linked, onlyNamed: named.filter((ref) => !linked.some((ticket) => ticket.ref === ref)) };
+  }));
+}
+
+/** The named tickets, or a refusal that names the first one that is closed, unknown or of another project. */
+async function openTickets(
+  tickets: Pick<FleetTicketsService, 'resolveForDispatch'>, projectId: string, refs: string[],
+): Promise<DispatchTicket[]> {
+  try {
+    return await tickets.resolveForDispatch(projectId, refs);
+  } catch (error) {
+    if (!(error instanceof ValidationAppException)) throw error;
+    const reason = (error.args as Record<string, unknown> | undefined)?.['reason'];
+    throw new ToolInputError('tickets', typeof reason === 'string' ? reason : undefined);
+  }
 }
 
 /** An absent `roles`, or the reviewer/supervisor pair every flow body carries (`parseFlowRoles`). */
@@ -205,7 +256,7 @@ function parseRoles(value: unknown): StartFlowInput['roles'] {
  */
 function cover(thread: ChatThreadDetail, repos: StartFlowRepoInput[] | undefined): CoveredWorktree[] {
   if (repos !== undefined) {
-    return repos.map((entry) => ({ worktree: worktreeOf(thread, entry.repo), capUnits: capUnitsOf(entry.costCapUsd) }));
+    return repos.map((entry) => ({ worktree: worktreeOf(thread, entry.repo), capUnits: capUnitsOf(entry.costCapUsd), tickets: entry.tickets }));
   }
   const live = liveWorktrees(thread);
   const drafted = live.filter((worktree) => worktree.publishedSha !== null || worktree.latestSpecVersion !== null);
@@ -300,26 +351,54 @@ function unnamedMockLines(name: string, paths: readonly string[]): string[] {
 /**
  * The card: one line per repository, the reviewer and supervisor roles, the total of the caps, and a notice for each
  * repository that starts without a mock it may need or with a committed mock its spec does not name.
+ * Secrets are masked line by line, and a title by itself: a masked value may run to the end of its text, so masking the
+ * whole card would let one title hide the roles and the total.
  */
-function cardText(covered: CoveredWorktree[], roles: { reviewer: string; supervisor: string }): string {
-  const lines = covered.map(({ worktree, capUnits }) =>
-    `${worktree.repo ?? worktree.repoId} feat/${worktree.feature} @ ${(worktree.publishedSha ?? '').slice(0, 12)} ` +
-    `cap $${usdString(capUnits)}`);
+function cardText(covered: CoveredWorktree[], roles: { reviewer: string; supervisor: string }, ticketsOf: CoveredTickets[]): string {
+  const lines = covered.flatMap(({ worktree, capUnits }, index) => [
+    maskSecrets(`${worktree.repo ?? worktree.repoId} feat/${worktree.feature} @ ${(worktree.publishedSha ?? '').slice(0, 12)} ` +
+      `cap $${usdString(capUnits)}`),
+    ticketsLine(ticketsOf[index].linked),
+  ]);
   const total = covered.reduce((sum, entry) => sum + entry.capUnits, 0);
-  lines.push(`roles reviewer ${roles.reviewer} supervisor ${roles.supervisor}`);
+  lines.push(`roles reviewer ${maskSecrets(roles.reviewer)} supervisor ${maskSecrets(roles.supervisor)}`);
   lines.push(`total $${usdString(total)}`);
-  lines.push(...covered.flatMap(({ worktree }) => noticeLines(worktree.repo ?? worktree.repoId, worktree.uiMockGap)));
-  lines.push(...covered.flatMap(({ worktree }) => unnamedMockLines(worktree.repo ?? worktree.repoId, worktree.mockRefsUnnamed)));
-  return lines.join('\n');
+  const notices: string[] = [];
+  notices.push(...covered.flatMap(({ worktree }) => noticeLines(worktree.repo ?? worktree.repoId, worktree.uiMockGap)));
+  notices.push(...covered.flatMap(({ worktree }) => unnamedMockLines(worktree.repo ?? worktree.repoId, worktree.mockRefsUnnamed)));
+  // #849: a notice, never a gate: a spec may name a ticket for context only.
+  notices.push(...covered.flatMap(({ worktree }, index) => ticketsOf[index].onlyNamed.length === 0 ? []
+    : [`${worktree.repo ?? worktree.repoId}: the spec names ${ticketsOf[index].onlyNamed.join(', ')}, which this flow will not move`]));
+  return [...lines, ...notices.map(maskSecrets)].join('\n');
+}
+
+function ticketsLine(linked: DispatchTicket[]): string {
+  return linked.length === 0 ? '  no tickets' : `  tickets ${linked.map(({ ref, title }) => `${ref} ${quotedTitle(title)}`).join(', ')}`;
+}
+
+/** How much of a ticket title the card shows. */
+const CARD_TITLE_MAX_CHARS = 120;
+
+/**
+ * Anyone who can write a ticket words its title, and the owner approves what the card says. So a title stays on one
+ * line, without control, format or separator characters, and cannot close its own quotes.
+ */
+function quotedTitle(title: string): string {
+  // Masked before the cut, so half a secret cannot pass.
+  const line = maskSecrets(title.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim());
+  return JSON.stringify([...line].slice(0, CARD_TITLE_MAX_CHARS).join(''));
 }
 
 /** The immutable pins and roles the card showed, frozen into the approval request. */
-function proposalOf(covered: CoveredWorktree[], roles: { reviewer: string; supervisor: string }): StartFlowProposal {
+function proposalOf(
+  covered: CoveredWorktree[], roles: { reviewer: string; supervisor: string }, ticketsOf: CoveredTickets[],
+): StartFlowProposal {
   return {
-    repos: covered.map(({ worktree, capUnits }) => ({
+    repos: covered.map(({ worktree, capUnits }, index) => ({
       repoId: worktree.repoId,
       specSha: worktree.publishedSha ?? '',
       costCapUsd: usdString(capUnits),
+      tickets: ticketsOf[index].linked.map(({ ref }) => ref),
     })),
     roles,
   };
@@ -353,7 +432,11 @@ function parseProposal(value: unknown): StartFlowProposal {
     ) {
       throw new Error('koda_start_flow proposal pin is malformed');
     }
-    return { repoId, specSha, costCapUsd };
+    // #849: a request opened before flows had tickets showed none on its card, so it starts with none.
+    const tickets = parseFlowTickets(pin['tickets'] ?? [], () => {
+      throw new Error('koda_start_flow proposal pin is malformed');
+    }) ?? [];
+    return { repoId, specSha, costCapUsd, tickets };
   });
   const roles = parseFlowRoles(raw['roles'], () => {
     throw new Error('koda_start_flow proposal roles are malformed');

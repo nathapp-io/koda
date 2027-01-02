@@ -4,13 +4,15 @@ import { ConflictAppException } from '../../common/exceptions/conflict-app.excep
 import { resolveThreadWorktree } from '../threads/domain/chat-thread.domain';
 import { ThreadsService } from '../threads/threads.service';
 import { FLEET_FLOW_REPOSITORY, type FleetFlowRecord, type IFleetFlowRepository } from './domain/fleet-flow.domain';
-import { FleetFlowsService, type FlowBundleApproval, type FlowCreator } from './fleet-flows.service';
+import { FleetFlowsService, openThreadTicketId, type FlowBundleApproval, type FlowCreator } from './fleet-flows.service';
 
 /** One repository of a bundle: the confirmed spec commit and the cost cap of its flow. */
 export interface FlowBundlePin {
   repoId: string;
   specSha: string;
   costCapUsd: string;
+  /** #849: refs of the tickets the flow delivers; absent takes the thread's own ticket. */
+  tickets?: string[];
 }
 
 /** The validated bundle the owner approved once: a thread, its repositories and the shared roles. */
@@ -85,11 +87,12 @@ export class FleetFlowBundleService {
           specSha: pin.specSha,
           pinnedRunnerId: thread.runnerId,
           mocks: { gap: uiMockGap, feature, slugs },
+          threadTicketId: openThreadTicketId(thread),
         }, {
           entry: 'THREAD',
           // One feature per flow, the checkout's own spec: a bundle has no shared cap and no
           // dependencies between the flows of its repositories.
-          features: [{ feature, specPath, dependsOn: [] }],
+          features: [{ feature, specPath, dependsOn: [], ...(pin.tickets === undefined ? {} : { tickets: pin.tickets }) }],
           roles: input.roles,
           costCapUsd: pin.costCapUsd,
           ackNoMock: input.ackNoMock,

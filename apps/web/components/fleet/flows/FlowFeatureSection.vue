@@ -42,6 +42,10 @@ function onAnswered(pending?: boolean): void { emit('answered', pending) }
       <p class="text-sm">{{ stateLabel }} · {{ stepLabel }}</p>
       <p class="text-sm"><span class="text-muted-foreground">{{ t('fleet.flows.feature.branch') }}</span> {{ featureBranch(flow, feature) }}</p>
       <p v-if="feature.dependsOn.length" class="text-sm"><span class="text-muted-foreground">{{ t('fleet.flows.feature.dependsOn') }}</span> {{ feature.dependsOn.join(', ') }}</p>
+      <p v-if="feature.tickets?.length" class="text-sm" data-testid="flow-feature-tickets">
+        <span class="text-muted-foreground">{{ t('fleet.flows.feature.tickets') }}{{ ' ' }}</span>
+        <template v-for="(ticket, index) in feature.tickets" :key="ticket.ref">{{ index > 0 ? ', ' : '' }}<NuxtLink :to="`/${slug}/tickets/${ticket.ref}`" :title="ticket.title" class="underline">{{ ticket.ref }}</NuxtLink></template>
+      </p>
       <p v-if="feature.prNumber" class="text-sm">
         <span class="text-muted-foreground">{{ t('fleet.flows.feature.pullRequest') }}{{ ' ' }}</span>
         <a v-if="pullRequestUrl" :href="pullRequestUrl" target="_blank" rel="noopener noreferrer" class="underline">#{{ feature.prNumber }}</a>

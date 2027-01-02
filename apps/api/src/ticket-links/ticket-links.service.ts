@@ -10,6 +10,7 @@ import type { KodaPrincipal } from '../auth/principal/koda-principal.types';
 import { PermissionService } from '../permissions/permission.service';
 import type { PrincipalRef } from '../permissions/permissions.types';
 import { AuditRecorder } from '../audit/audit-recorder.service';
+import { linkedPrNumber } from '../fleet/common/pr-url';
 import { isUniqueViolation } from '../common/utils/prisma-errors';
 
 export interface CreateTicketLinkResult {
@@ -103,7 +104,9 @@ export class TicketLinksService {
       return { status: 200, link: TicketLinkResponseDto.from(existing) };
     }
 
-    const { provider, externalRef } = detectProvider(dto.url);
+    const linkType = this.inferLinkType(dto.url, dto.linkType);
+    const followed = linkType === 'pr' ? await this.followedPr(ticket.projectId, dto.url) : null;
+    const { provider, externalRef } = followed ?? detectProvider(dto.url);
 
     try {
       const link = await this.audit.audited(
@@ -112,7 +115,11 @@ export class TicketLinksService {
           url: dto.url,
           provider,
           externalRef,
-          linkType: this.inferLinkType(dto.url, dto.linkType),
+          linkType,
+          // #849: `open` until the next refresh reads the real state, which may already be merged.
+          prNumber: followed?.prNumber ?? null,
+          prState: followed ? 'open' : null,
+          prUpdatedAt: followed ? new Date() : null,
           createdByUserId: createdBy?.type === 'USER' ? createdBy.id : null,
           createdByAgentId: createdBy?.type === 'AGENT' ? createdBy.id : null,
         }),
@@ -129,6 +136,17 @@ export class TicketLinksService {
       if (!winner) throw error;
       return { status: 200, link: TicketLinkResponseDto.from(winner) };
     }
+  }
+
+  /** #849: the PR a URL names in a repository connected to the project; null for any other URL. */
+  private async followedPr(
+    projectId: string, url: string,
+  ): Promise<{ provider: string; externalRef: string; prNumber: number } | null> {
+    for (const repo of await this.repo.findFleetRepos(projectId)) {
+      const prNumber = linkedPrNumber(repo, url);
+      if (prNumber !== null) return { provider: repo.provider, externalRef: `${repo.owner}/${repo.name}#${prNumber}`, prNumber };
+    }
+    return null;
   }
 
   async findByTicket(

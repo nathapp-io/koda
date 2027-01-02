@@ -74,7 +74,7 @@ function build(options: { state?: FleetFlowRecord['state']; merged?: boolean; st
     } as never,
     testFleetConfig(), { apply: vi.fn(), applyPrdEdits: vi.fn() } as never, outbox as never,
     { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never,
-    gitlabCredentials as never, gitlab as never, { checkMockRefs: vi.fn() } as never,
+    gitlabCredentials as never, gitlab as never, { checkMockRefs: vi.fn() } as never, { forFlow: async () => undefined } as never,
   );
   return { service, flows, steps, repos, activity, audit, outbox, gitlab, gitlabCredentials, github, repo, inTransaction: () => inTransaction };
 }

@@ -185,7 +185,7 @@ function build(opts: Options = {}) {
     txManager as never, jobs as never, permissions as never, flowService as never, github as never,
     { claimHead: vi.fn(), markDispatched: vi.fn(), release: vi.fn() } as never, testFleetConfig(),
     calls as never, outbox as never, rulings as never,
-    {} as never, {} as never, { checkMockRefs: vi.fn() } as never,
+    {} as never, {} as never, { checkMockRefs: vi.fn() } as never, { forFlow: async () => undefined } as never,
   );
   return { service, row, flows, steps, repos, activity, audit, txManager, jobs, permissions, flowService,
     github, calls, outbox, rulings };

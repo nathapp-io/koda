@@ -746,6 +746,8 @@ const START_FLOW_ROLE_MAX_CHARS = 200;
 /** The flow cost-cap bounds the flow body accepts (`isValidCostCapUsd`): more than 0, at most 1000 USD. */
 const START_FLOW_MIN_COST_USD = 0.0001;
 const START_FLOW_MAX_COST_USD = 1000;
+/** #849: as many tickets as a dispatch links (`MAX_DISPATCH_TICKETS`). */
+const START_FLOW_TICKETS = { type: 'array', maxItems: 20, items: { type: 'string', pattern: TICKET_REF_PATTERN } } as const;
 
 /**
  * `koda_start_flow` (thread-spec-panel-flow US-008): the one-approval bundle of flows for the thread's published
@@ -764,11 +766,14 @@ export const KODA_START_FLOW: KodaToolDescriptor = {
     'absent. `roles` names the reviewer and supervisor models of every flow; it is required on a thread that ' +
     'does not run a native model, and on a native thread it defaults to the thread\'s own model. The flows are ' +
     'started only after the user approves it: this call proposes them and the user decides it, so tell the user ' +
-    'they are waiting for their approval and do not call this tool again for the same flows.',
+    'they are waiting for their approval and do not call this tool again for the same flows. Pass the tickets the user picked ' +
+    'for the work in `tickets`: they move with the flow, up to the merge of its pull request. Naming a ticket in the ' +
+    'spec does not link it. Without `tickets` the ticket of the thread is used.',
   inputSchema: {
     type: 'object',
     additionalProperties: false,
     properties: {
+      tickets: { ...START_FLOW_TICKETS, description: 'Refs of the open tickets the flow delivers, when it covers one repository; [] for none' },
       repos: {
         type: 'array',
         minItems: 1,
@@ -788,6 +793,7 @@ export const KODA_START_FLOW: KodaToolDescriptor = {
               maximum: START_FLOW_MAX_COST_USD,
               description: `Cost cap of this repository's flow in USD, at most 4 decimal places (default 10)`,
             },
+            tickets: { ...START_FLOW_TICKETS, description: 'Refs of the open tickets this repository\'s flow delivers; [] for none' },
           },
         },
       },

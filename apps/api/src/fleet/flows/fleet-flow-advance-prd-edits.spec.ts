@@ -130,7 +130,7 @@ function build(opts: Options = {}) {
     txManager as never, jobs as never, permissions as never, flowService as never, github as never,
     {} as never, testFleetConfig(), calls as never, outbox as never,
     { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never,
-    {} as never, {} as never, mockRefs as never,
+    {} as never, {} as never, mockRefs as never, { forFlow: async () => undefined } as never,
   );
   const wrote = () => [flows.stop, steps.setSpent, steps.complete, steps.markStep, steps.recordCalls,
     steps.recordPrdEdits, audit.record, activity.record, flowService.reaskLocked]
@@ -151,8 +151,8 @@ describe('FleetFlowAdvanceService PRD edit dispatch', () => {
     const service = new FleetFlowAdvanceService(
       {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       { dispatch } as never, {} as never, {} as never, {} as never, {} as never, testFleetConfig(),
-      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
-    );
+      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, { forFlow: async () => undefined } as never,
+  );
     const invoke = service as unknown as {
       dispatchStep(pass: {
         flow: FleetFlowRecord;

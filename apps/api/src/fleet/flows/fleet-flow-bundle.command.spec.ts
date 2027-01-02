@@ -69,11 +69,28 @@ describe('FleetFlowBundleCommand', () => {
       threadId: 'thread-1',
       totalCostCapUsd: '15.0000',
       repos: [
-        { repo: 'acme/bundle-one', feature: 'bundle-alpha', specSha: SHA_R1, costCapUsd: '10' },
-        { repo: 'acme/bundle-two', feature: 'bundle-beta', specSha: SHA_R2, costCapUsd: '5' },
+        { repo: 'acme/bundle-one', feature: 'bundle-alpha', specSha: SHA_R1, costCapUsd: '10', tickets: [] },
+        { repo: 'acme/bundle-two', feature: 'bundle-beta', specSha: SHA_R2, costCapUsd: '5', tickets: [] },
       ],
       roles: ROLES,
     });
+  });
+
+  it('#849: pins carry their tickets to the card, and a pin without them shows the ticket of the thread', async () => {
+    const { command, threads } = setup();
+    const input = routeInput() as { body: { repos: Array<Record<string, unknown>> } };
+    input.body.repos[0] = { ...input.body.repos[0], tickets: ['key-1'] };
+    const thread = await threads.get('project-1', 'thread-1');
+    threads.get.mockResolvedValue({ ...thread, ticket: { id: 't', ref: 'KEY-5', title: 'Own', status: 'CREATED' } } as never);
+    const details = await command.details(requestFor(command.parse(input)));
+    expect(details?.repos).toMatchObject([{ tickets: ['KEY-1'] }, { tickets: ['KEY-5'] }]);
+  });
+
+  it('#849: refuses tickets that are not refs, naming the pin', () => {
+    const { command } = setup();
+    const input = routeInput() as { body: { repos: Array<Record<string, unknown>> } };
+    input.body.repos[1] = { ...input.body.repos[1], tickets: 'KEY-1' };
+    expect(() => command.parse(input)).toThrow(expect.objectContaining({ args: { reason: 'repos.1.tickets' } }));
   });
 
   it('details answers null when the thread or one of its repositories no longer exists', async () => {

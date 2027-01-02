@@ -62,6 +62,12 @@ export class FleetFlowAnswerDto {
   @ApiProperty() declare answer: string;
 }
 
+export class FleetFlowTicketDto {
+  @ApiProperty() declare ref: string;
+  @ApiProperty() declare title: string;
+  @ApiProperty() declare status: string;
+}
+
 export class FleetFlowFeatureDto {
   @ApiProperty() declare feature: string;
   @ApiProperty() declare specPath: string;
@@ -78,6 +84,8 @@ export class FleetFlowFeatureDto {
   @ApiProperty({ type: [String], description: 'The mock files committed for this feature when the flow was created' }) declare mockPaths: string[];
   @ApiProperty({ type: [String], description: 'Committed mocks the spec names that the PRD no longer does, as found by the latest check that completed; a failed later check keeps the previous list; cleared when the flow\'s mock record is refreshed' }) declare mockRefsMissing: string[];
 
+  @ApiProperty({ type: () => [FleetFlowTicketDto], description: 'The tickets this feature delivers; deleted tickets are left out' }) declare tickets: FleetFlowTicketDto[];
+
   static from(feature: FleetFlowFeatureRecord): FleetFlowFeatureDto {
     return Object.assign(new FleetFlowFeatureDto(), {
       feature: feature.feature, specPath: feature.specPath, branch: feature.branch ?? null, dependsOn: feature.dependsOn ?? [],
@@ -88,6 +96,7 @@ export class FleetFlowFeatureDto {
       answeredAt: iso(feature.answeredAt ?? null),
       mockPaths: feature.mockPaths,
       mockRefsMissing: feature.mockRefsMissing,
+      tickets: (feature.tickets ?? []).filter(({ deleted }) => !deleted).map(({ ref, title, status }) => ({ ref, title, status })),
     });
   }
 }

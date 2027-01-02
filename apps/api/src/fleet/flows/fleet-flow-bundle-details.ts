@@ -2,6 +2,7 @@ import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { Prisma } from '../../generated/prisma/client';
 import type { FleetReposService } from '../repos/fleet-repos.service';
 import type { ThreadsService } from '../threads/threads.service';
+import { threadTicketRefs } from './fleet-flows.service';
 import type { FlowBundlePin } from './fleet-flow-bundle.service';
 
 /** What a bundle card needs from a request: the thread it starts flows in and the pins it froze. */
@@ -43,6 +44,7 @@ export async function flowBundleDetails(
       feature: worktree.feature,
       specSha: pin.specSha,
       costCapUsd: pin.costCapUsd,
+      tickets: pin.tickets ?? threadTicketRefs(thread),
     });
   }
 

@@ -20,10 +20,17 @@ describe('flowBundleSummaryOf', () => {
       total: '$2.00',
       roles: null,
       rows: [
-        { repo: 'nathapp-io/a', branch: 'feat/f4rc-a', shortSha: '51a23ecc0123', cap: '$1.00' },
-        { repo: 'nathapp-io/b', branch: 'feat/f4rc-b', shortSha: '51a23ecc0123', cap: '$1.50' },
+        { repo: 'nathapp-io/a', branch: 'feat/f4rc-a', shortSha: '51a23ecc0123', cap: '$1.00', tickets: null },
+        { repo: 'nathapp-io/b', branch: 'feat/f4rc-b', shortSha: '51a23ecc0123', cap: '$1.50', tickets: null },
       ],
     })
+  })
+
+  test('#849: a row carries its tickets, and an unreadable list reads as unknown', () => {
+    const withTickets = (tickets: unknown) => flowBundleSummaryOf({ ...valid(), repos: [{ ...valid().repos[0], tickets }] })?.rows[0]?.tickets
+    expect(withTickets(['KEY-1', 'KEY-2'])).toEqual(['KEY-1', 'KEY-2'])
+    expect(withTickets([])).toEqual([])
+    expect(withTickets([1])).toBeNull()
   })
 
   test.each([

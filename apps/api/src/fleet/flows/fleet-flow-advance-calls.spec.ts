@@ -114,7 +114,7 @@ function build(opts: Options = {}) {
     txManager as never, jobs as never, permissions as never, flowService as never, github as never,
     {} as never, testFleetConfig(), calls as never, outbox as never,
     { ruledItemIds: vi.fn(async () => []), createForFlow: vi.fn(), commentRefused: vi.fn() } as never,
-    {} as never, {} as never, { checkMockRefs: vi.fn() } as never,
+    {} as never, {} as never, { checkMockRefs: vi.fn() } as never, { forFlow: async () => undefined } as never,
   );
   const wrote = () => [flows.stop, steps.setSpent, steps.complete, steps.markStep, steps.recordCalls,
     audit.record, activity.record, flowService.reaskLocked].some((fn) => fn.mock.calls.length > 0);
