@@ -112,7 +112,7 @@ export function startFlowTool(
       await assertNotBusy(bundle, thread.id, covered);
       await assertBranchesProtected(readiness, ctx.projectId, covered);
       const ticketsOf = await resolveTickets(threads, tickets, ctx.projectId, thread, covered, input.tickets);
-      return { text: maskSecrets(cardText(covered, roles, ticketsOf)), proposal: proposalOf(covered, roles, ticketsOf) };
+      return { text: cardText(covered, roles, ticketsOf), proposal: proposalOf(covered, roles, ticketsOf) };
     },
     /**
      * The inbox card's summary: the same `flowBundle` details the REST bundle request shows, built from the pins the
@@ -351,22 +351,25 @@ function unnamedMockLines(name: string, paths: readonly string[]): string[] {
 /**
  * The card: one line per repository, the reviewer and supervisor roles, the total of the caps, and a notice for each
  * repository that starts without a mock it may need or with a committed mock its spec does not name.
+ * Secrets are masked line by line, and a title by itself: a masked value may run to the end of its text, so masking the
+ * whole card would let one title hide the roles and the total.
  */
 function cardText(covered: CoveredWorktree[], roles: { reviewer: string; supervisor: string }, ticketsOf: CoveredTickets[]): string {
   const lines = covered.flatMap(({ worktree, capUnits }, index) => [
-    `${worktree.repo ?? worktree.repoId} feat/${worktree.feature} @ ${(worktree.publishedSha ?? '').slice(0, 12)} ` +
-    `cap $${usdString(capUnits)}`,
+    maskSecrets(`${worktree.repo ?? worktree.repoId} feat/${worktree.feature} @ ${(worktree.publishedSha ?? '').slice(0, 12)} ` +
+      `cap $${usdString(capUnits)}`),
     ticketsLine(ticketsOf[index].linked),
   ]);
   const total = covered.reduce((sum, entry) => sum + entry.capUnits, 0);
-  lines.push(`roles reviewer ${roles.reviewer} supervisor ${roles.supervisor}`);
+  lines.push(`roles reviewer ${maskSecrets(roles.reviewer)} supervisor ${maskSecrets(roles.supervisor)}`);
   lines.push(`total $${usdString(total)}`);
-  lines.push(...covered.flatMap(({ worktree }) => noticeLines(worktree.repo ?? worktree.repoId, worktree.uiMockGap)));
-  lines.push(...covered.flatMap(({ worktree }) => unnamedMockLines(worktree.repo ?? worktree.repoId, worktree.mockRefsUnnamed)));
+  const notices: string[] = [];
+  notices.push(...covered.flatMap(({ worktree }) => noticeLines(worktree.repo ?? worktree.repoId, worktree.uiMockGap)));
+  notices.push(...covered.flatMap(({ worktree }) => unnamedMockLines(worktree.repo ?? worktree.repoId, worktree.mockRefsUnnamed)));
   // #849: a notice, never a gate: a spec may name a ticket for context only.
-  lines.push(...covered.flatMap(({ worktree }, index) => ticketsOf[index].onlyNamed.length === 0 ? []
+  notices.push(...covered.flatMap(({ worktree }, index) => ticketsOf[index].onlyNamed.length === 0 ? []
     : [`${worktree.repo ?? worktree.repoId}: the spec names ${ticketsOf[index].onlyNamed.join(', ')}, which this flow will not move`]));
-  return lines.join('\n');
+  return [...lines, ...notices.map(maskSecrets)].join('\n');
 }
 
 function ticketsLine(linked: DispatchTicket[]): string {
@@ -381,7 +384,8 @@ const CARD_TITLE_MAX_CHARS = 120;
  * line, without control, format or separator characters, and cannot close its own quotes.
  */
 function quotedTitle(title: string): string {
-  const line = title.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim();
+  // Masked before the cut, so half a secret cannot pass.
+  const line = maskSecrets(title.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim());
   return JSON.stringify([...line].slice(0, CARD_TITLE_MAX_CHARS).join(''));
 }
 

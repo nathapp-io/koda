@@ -750,6 +750,30 @@ describe('koda_start_flow tickets (#849)', () => {
     expect(line.length).toBeLessThan(160);
   });
 
+  it.each(['Fix token=', 'token=[', 'password={', 'secret="', 'Authorization: Bearer'])('a title %s cannot mask the rest of the card away', async (title) => {
+    const { tool, context, ticketService } = harness({ thread: one() });
+    ticketService.resolveForDispatch.mockResolvedValue([
+      { id: 't', ref: 'KEY-1', title, status: 'CREATED' }, { id: 'u', ref: 'KEY-2', title: 'Second', status: 'CREATED' },
+    ]);
+    const lines = (await previewOf(tool, context, { tickets: ['KEY-1', 'KEY-2'] })).split('\n');
+    expect(lines[1]).toMatch(/^ {2}tickets KEY-1 ".*", KEY-2 "Second"$/);
+    expect(lines.slice(2)).toEqual([`roles reviewer ${NATIVE_MODEL} supervisor ${NATIVE_MODEL}`, 'total $10']);
+  });
+
+  it('a reviewer name cannot mask the supervisor away', async () => {
+    const { tool, context } = harness({ thread: one() });
+    expect(await previewOf(tool, context, { roles: { reviewer: 'token=[', supervisor: 'sup' } })).toMatch(/^roles reviewer .* supervisor sup$/m);
+  });
+
+  it('masks a secret in a title, also where the title is cut', async () => {
+    const { tool, context, ticketService } = harness({ thread: one() });
+    const secret = `ghp_${'a1B2'.repeat(9)}`;
+    for (const title of [`Rotate ${secret}`, `${'x '.repeat(50)}${secret}`]) {
+      ticketService.resolveForDispatch.mockResolvedValue([{ id: 't', ref: 'KEY-1', title, status: 'CREATED' }]);
+      expect(await previewOf(tool, context, { tickets: ['KEY-1'] })).not.toContain('ghp_');
+    }
+  });
+
   it('uses the open ticket of the thread when none is named, and none for an empty list', async () => {
     const ticket = { id: 'own', ref: 'KEY-5', title: 'Own', status: 'IN_PROGRESS' };
     const { tool, context } = harness({ thread: one({ ticket }) });
