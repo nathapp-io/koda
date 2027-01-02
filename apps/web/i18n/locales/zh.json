@@ -4773,7 +4773,7 @@
           "stop_leftovers": {
             "pending": "正在停止 {processes} 个遗留进程：{programs}。",
             "cleaned": "已停止 {processes} 个遗留进程：{programs}。",
-            "ended": "任务在停止遗留进程前已结束（{processes} 个进程：{programs}）。",
+            "ended": "不再需要：任务已重新开始或已不存在。遗留进程：{processes} 个（{programs}）。",
             "not_cleaned": "无法停止 {processes} 个遗留进程：{programs}。"
           },
           "rerun_ci": {

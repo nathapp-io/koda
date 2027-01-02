@@ -4794,7 +4794,7 @@
           "stop_leftovers": {
             "pending": "Stopping {processes} leftover processes: {programs}.",
             "cleaned": "Stopped {processes} leftover processes: {programs}.",
-            "ended": "The job ended before leftovers were stopped ({processes} processes: {programs}).",
+            "ended": "No longer needed: the job was started again or no longer exists. Leftover processes: {processes} ({programs}).",
             "not_cleaned": "Could not stop {processes} leftover processes: {programs}."
           },
           "rerun_ci": {

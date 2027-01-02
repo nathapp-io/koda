@@ -86,6 +86,16 @@ describe('operator leftover wording (US-017)', () => {
     app.unmount()
   })
 
+  it('words a dropped leftover stop: the job was started again or is gone, not ended', () => {
+    const app = mountActions('ended')
+    expect(app.textOf(app.find('[data-testid="fleet-operator-action-log-sentence"]')[0]))
+      .toBe('No longer needed: the job was started again or no longer exists. Leftover processes: 3 (bun, node).')
+    expect(app.find('[data-testid="fleet-operator-action-log-error"]')).toHaveLength(0)
+    app.unmount()
+    expect(at(zh as Record<string, unknown>, 'fleet.operator.actions.log.stop_leftovers.ended'))
+      .toBe('不再需要：任务已重新开始或已不存在。遗留进程：{processes} 个（{programs}）。')
+  })
+
   it('AC-8: notification has runner and feature text in both locales', () => {
     for (const [locale, tree] of [['en', en as Record<string, unknown>], ['zh', zh as Record<string, unknown>]] as const) {
       const value = at(tree, 'notifications.kinds.operator_leftovers_not_cleaned')
