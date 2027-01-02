@@ -11,9 +11,9 @@
             <FormItem>
               <FormLabel>{{ t('fleet.operator.environments.form.repository') }}</FormLabel>
               <FormControl>
-                <FleetNativeSelect v-bind="componentField" :options="repoOptions" testid="fleet-environment-form-repo" />
+                <FleetNativeSelect v-bind="componentField" :aria-describedby="errors.repoId ? 'fleet-environment-form-repo-error' : undefined" :options="repoOptions" testid="fleet-environment-form-repo" />
               </FormControl>
-              <p v-if="errors.repoId" role="alert" class="text-sm text-status-rejected" data-testid="fleet-environment-form-repo-error">{{ errors.repoId }}</p>
+              <p v-if="errors.repoId" id="fleet-environment-form-repo-error" role="alert" class="text-sm text-status-rejected" data-testid="fleet-environment-form-repo-error">{{ errors.repoId }}</p>
             </FormItem>
           </FormField>
           <!-- A create cannot be sent until the repositories are known: which one it belongs to is a choice. -->
@@ -32,9 +32,9 @@
           <FormItem>
             <FormLabel>{{ t('fleet.operator.environments.form.name') }}</FormLabel>
             <FormControl>
-              <Input v-bind="componentField" data-testid="fleet-environment-form-name" autocomplete="off" />
+              <Input v-bind="componentField" :aria-describedby="errors.name ? 'fleet-environment-form-name-error' : undefined" data-testid="fleet-environment-form-name" autocomplete="off" />
             </FormControl>
-            <p v-if="errors.name" role="alert" class="text-sm text-status-rejected" data-testid="fleet-environment-form-name-error">{{ errors.name }}</p>
+            <p v-if="errors.name" id="fleet-environment-form-name-error" role="alert" class="text-sm text-status-rejected" data-testid="fleet-environment-form-name-error">{{ errors.name }}</p>
           </FormItem>
         </FormField>
 
@@ -42,10 +42,10 @@
           <FormItem>
             <FormLabel>{{ t('fleet.operator.environments.form.address') }}</FormLabel>
             <FormControl>
-              <Input v-bind="componentField" data-testid="fleet-environment-form-url" autocomplete="off" />
+              <Input v-bind="componentField" :aria-describedby="errors.url ? 'fleet-environment-form-url-error' : undefined" data-testid="fleet-environment-form-url" autocomplete="off" />
             </FormControl>
             <p class="text-xs text-muted-foreground" data-testid="fleet-environment-form-url-hint">{{ t('fleet.operator.environments.form.addressHint') }}</p>
-            <p v-if="errors.url" role="alert" class="text-sm text-status-rejected" data-testid="fleet-environment-form-url-error">{{ errors.url }}</p>
+            <p v-if="errors.url" id="fleet-environment-form-url-error" role="alert" class="text-sm text-status-rejected" data-testid="fleet-environment-form-url-error">{{ errors.url }}</p>
           </FormItem>
         </FormField>
 
@@ -53,10 +53,10 @@
           <FormItem>
             <FormLabel>{{ t('fleet.operator.environments.form.versionField') }}</FormLabel>
             <FormControl>
-              <Input v-bind="componentField" data-testid="fleet-environment-form-field" autocomplete="off" />
+              <Input v-bind="componentField" :aria-describedby="errors.versionField ? 'fleet-environment-form-field-error' : undefined" data-testid="fleet-environment-form-field" autocomplete="off" />
             </FormControl>
             <p class="text-xs text-muted-foreground" data-testid="fleet-environment-form-field-hint">{{ t('fleet.operator.environments.form.versionFieldHint') }}</p>
-            <p v-if="errors.versionField" role="alert" class="text-sm text-status-rejected" data-testid="fleet-environment-form-field-error">{{ errors.versionField }}</p>
+            <p v-if="errors.versionField" id="fleet-environment-form-field-error" role="alert" class="text-sm text-status-rejected" data-testid="fleet-environment-form-field-error">{{ errors.versionField }}</p>
           </FormItem>
         </FormField>
 

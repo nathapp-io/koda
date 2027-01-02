@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { EmailAvailability } from '../email/email-availability';
 import type { NotificationPreferencesService } from '../notifications/notification-preferences.service';
+import type { PermissionService } from '../permissions/permission.service';
 import type { TelegramDeliveryService } from './telegram-delivery.service';
 import type { TelegramConnections } from './telegram-connections';
 import type { TelegramDigestScheduler } from './telegram-digest.scheduler';
@@ -46,6 +47,7 @@ const row = (over: Partial<TelegramDeliveryRow> = {}): TelegramDeliveryRow => ({
 });
 
 const note = (over: Partial<TelegramNotificationContent> = {}): TelegramNotificationContent => ({
+  projectId: 'p1',
   category: 'FLEET_NEEDS_YOU',
   title: 'Needs you',
   body: 'Approve the pause',
@@ -148,6 +150,7 @@ function setup(options: SetupOptions = {}) {
     build: vi.fn(async (_link: TelegramDigestLink, _period: TelegramDigestPeriod): Promise<string> => DIGEST_TEXT),
   };
 
+  const permissions = { effectiveKeys: vi.fn(async (): Promise<ReadonlySet<string>> => new Set(['project.read'])) };
   const dispatcher = new TelegramDispatcher(
     deliveries as unknown as TelegramDeliveryService,
     connections as unknown as TelegramConnections,
@@ -157,6 +160,7 @@ function setup(options: SetupOptions = {}) {
     { sweepEnabled: options.sweepEnabled ?? false },
     digestScheduler as unknown as TelegramDigestScheduler,
     digestBuilder as unknown as TelegramDigestBuilder,
+    permissions as unknown as PermissionService,
   );
   return {
     dispatcher,
@@ -167,6 +171,7 @@ function setup(options: SetupOptions = {}) {
     email,
     digestScheduler,
     digestBuilder,
+    permissions,
     obligations,
   };
 }
@@ -282,6 +287,27 @@ describe('TelegramDispatcher (operator-telegram US-007)', () => {
     await dispatcher.tick(T0);
 
     expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SENT' }, T0);
+  });
+
+  it('a user who can no longer read the project gets nothing: the row is skipped with NO_ACCESS', async () => {
+    const { dispatcher, deliveries, client, permissions } = setupWith([row()]);
+    permissions.effectiveKeys.mockResolvedValue(new Set());
+
+    await dispatcher.tick(T0);
+
+    expect(permissions.effectiveKeys).toHaveBeenCalledWith({ type: 'USER', id: 'u1' }, { projectId: 'p1' });
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deliveries.settle).toHaveBeenCalledWith('d1', { status: 'SKIPPED', reason: 'NO_ACCESS' }, T0);
+  });
+
+  it('a notification without a project is sent without asking for access', async () => {
+    const { dispatcher, deliveries, client, permissions } = setupWith([row()]);
+    deliveries.content.mockResolvedValue({ userDisabled: false, notification: note({ projectId: null }) });
+
+    await dispatcher.tick(T0);
+
+    expect(permissions.effectiveKeys).not.toHaveBeenCalled();
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
   });
 
   it('AC-9: the failure refused settles the row as FAILED and blocks the link for that chat', async () => {

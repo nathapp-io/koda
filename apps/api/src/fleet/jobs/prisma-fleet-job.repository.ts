@@ -676,25 +676,25 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
    * moved past the problem on its own, so the request is discarded — cleared, and answered false — while a request
    * created for that replacement boot carries its id and is delivered normally.
    *
-   * Review B2 (re-review): `bootId` is the boot of the sync taking the request, and it filters both CTEs, so the
-   * statement touches nothing at all when the runner row is on another boot. An overlapping poll of a boot that is
-   * gone then leaves the request where it is, for the poll of the boot it names to take and answer with.
+   * Review B2 (re-review): `bootId` is the boot of the sync taking the request, and it filters the row
+   * that is read, so the statement touches nothing at all when the runner row is on another boot. An overlapping poll
+   * of a boot that is gone then leaves the request where it is, for the poll of the boot it names to take and answer
+   * with. The clear joins that read, so the request is always read before it is gone.
    */
   async takeRestartRequest(runnerId: string, now: Date, bootId?: string): Promise<boolean> {
     // The two-argument call the spec writes keeps comparing the request with the boot stored on the row.
     const bootFilter = bootId === undefined ? Prisma.empty : Prisma.sql`AND "bootId" = ${bootId}`;
     const rows = await this.db.$queryRaw<Array<{ requestedAt: Date; requestedBootId: string | null; bootId: string }>>`
-      WITH current AS (
-        SELECT "restartRequestedAt" AS "requestedAt", "restartRequestedBootId" AS "requestedBootId", "bootId"
-          FROM "Runner"
-         WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL ${bootFilter}
-           FOR UPDATE
-      ), cleared AS (
-        UPDATE "Runner" SET "restartRequestedAt" = NULL, "restartRequestedBootId" = NULL
-         WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL ${bootFilter}
-        RETURNING "id"
-      )
-      SELECT current."requestedAt", current."requestedBootId", current."bootId" FROM current, cleared`;
+      UPDATE "Runner" AS r
+         SET "restartRequestedAt" = NULL, "restartRequestedBootId" = NULL
+        FROM (
+          SELECT "id", "restartRequestedAt" AS "requestedAt", "restartRequestedBootId" AS "requestedBootId", "bootId"
+            FROM "Runner"
+           WHERE "id" = ${runnerId} AND "restartRequestedAt" IS NOT NULL ${bootFilter}
+             FOR UPDATE
+        ) AS taken
+       WHERE r."id" = taken."id"
+      RETURNING taken."requestedAt", taken."requestedBootId", taken."bootId"`;
     const row = rows[0];
     if (row === undefined) return false;
     if (row.requestedBootId !== row.bootId) return false;
@@ -717,18 +717,19 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
    */
   async takeLeftoverStops(runnerId: string, now: Date): Promise<string[]> {
     const rows = await this.db.$queryRaw<Array<{ jobIds: string[] }>>`
-      WITH current AS (
-        SELECT "enabled", "leftoverStopJobIds" AS "jobIds", "leftoverStopRequestedAt" AS "requestedAt"
-          FROM "Runner" WHERE "id" = ${runnerId} FOR UPDATE
-      ), cleared AS (
-        UPDATE "Runner" SET "leftoverStopJobIds" = ARRAY[]::TEXT[], "leftoverStopRequestedAt" = NULL
-         WHERE "id" = ${runnerId} AND (cardinality("leftoverStopJobIds") > 0 OR "leftoverStopRequestedAt" IS NOT NULL)
-        RETURNING "id"
-      )
-      SELECT CASE WHEN current."enabled" = TRUE
-                        AND current."requestedAt" >= ${new Date(now.getTime() - LEFTOVER_STOP_TTL_MS)}
-                  THEN current."jobIds" ELSE ARRAY[]::TEXT[] END AS "jobIds"
-        FROM current, cleared`;
+      UPDATE "Runner" AS r
+         SET "leftoverStopJobIds" = ARRAY[]::TEXT[], "leftoverStopRequestedAt" = NULL
+        FROM (
+          SELECT "id", "enabled", "leftoverStopJobIds" AS "jobIds", "leftoverStopRequestedAt" AS "requestedAt"
+            FROM "Runner"
+           WHERE "id" = ${runnerId}
+             AND (cardinality("leftoverStopJobIds") > 0 OR "leftoverStopRequestedAt" IS NOT NULL)
+             FOR UPDATE
+        ) AS taken
+       WHERE r."id" = taken."id"
+      RETURNING CASE WHEN taken."enabled" = TRUE
+                       AND taken."requestedAt" >= ${new Date(now.getTime() - LEFTOVER_STOP_TTL_MS)}
+                     THEN taken."jobIds" ELSE ARRAY[]::TEXT[] END AS "jobIds"`;
     return rows[0]?.jobIds ?? [];
   }
 

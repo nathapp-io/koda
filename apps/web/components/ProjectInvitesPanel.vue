@@ -62,6 +62,8 @@ const submitting = ref(false)
 /** Set only on INVITED or a resend: the one-time raw-token link (D526). */
 const shareLink = ref<string | null>(null)
 const emailed = ref<boolean | null>(null)
+/** True while a resend is on its way: a second one would replace the link the first is about to show. */
+const resending = ref(false)
 
 function withOrigin(path: string): string {
   return `${window.location.origin}${path}`
@@ -129,6 +131,8 @@ async function onCreate(): Promise<void> {
 }
 
 async function onResend(invite: InviteDto): Promise<void> {
+  if (resending.value) return
+  resending.value = true
   try {
     const result = await resend(invite.id)
     shareLink.value = withOrigin(result.invitePath)
@@ -136,6 +140,8 @@ async function onResend(invite: InviteDto): Promise<void> {
   } catch (err: unknown) {
     toast.error(extractApiError(err))
     return
+  } finally {
+    resending.value = false
   }
   // US-003: the resend made the invite pending again, so the list is read once more. A failed read
   // is toasted on its own (`run`) and leaves the one-time link the resend returned on screen.
@@ -228,6 +234,7 @@ async function onCancel(invite: InviteDto): Promise<void> {
             size="sm"
             variant="outline"
             :data-testid="`invite-resend-${invite.id}`"
+            :disabled="resending"
             @click="onResend(invite)"
           >
             {{ t('projects.invites.resend') }}

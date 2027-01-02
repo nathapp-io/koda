@@ -10,24 +10,26 @@
           <FormItem>
             <FormLabel>{{ t('fleet.operator.heartbeats.form.name') }}</FormLabel>
             <FormControl>
-              <Input v-bind="componentField" data-testid="fleet-heartbeat-form-name" autocomplete="off" />
+              <Input v-bind="componentField" :aria-describedby="errors.name ? 'fleet-heartbeat-form-name-error' : undefined" data-testid="fleet-heartbeat-form-name" autocomplete="off" />
             </FormControl>
-            <p v-if="errors.name" role="alert" class="text-sm text-status-rejected" data-testid="fleet-heartbeat-form-name-error">{{ errors.name }}</p>
+            <p v-if="errors.name" id="fleet-heartbeat-form-name-error" role="alert" class="text-sm text-status-rejected" data-testid="fleet-heartbeat-form-name-error">{{ errors.name }}</p>
           </FormItem>
         </FormField>
 
-        <div class="space-y-2">
-          <Label>{{ t('fleet.operator.heartbeats.form.interval') }}</Label>
+        <div class="space-y-2" role="group" aria-labelledby="fleet-heartbeat-interval-label">
+          <Label id="fleet-heartbeat-interval-label">{{ t('fleet.operator.heartbeats.form.interval') }}</Label>
           <div class="flex flex-wrap gap-2">
             <FormField v-slot="{ componentField }" name="intervalAmount">
               <FormItem>
                 <FormControl>
                   <Input
                     v-bind="componentField"
+                    :aria-describedby="errors.intervalAmount ? 'fleet-heartbeat-interval-error' : undefined"
                     type="number"
                     inputmode="numeric"
                     min="1"
                     class="w-28"
+                    :aria-label="t('fleet.operator.heartbeats.form.amountOf', { period: t('fleet.operator.heartbeats.form.interval') })"
                     data-testid="fleet-heartbeat-interval-amount"
                   />
                 </FormControl>
@@ -39,27 +41,30 @@
                   <FleetNativeSelect
                     v-bind="componentField"
                     :options="unitOptions"
+                    :aria-label="t('fleet.operator.heartbeats.form.unitOf', { period: t('fleet.operator.heartbeats.form.interval') })"
                     testid="fleet-heartbeat-interval-unit"
                   />
                 </FormControl>
               </FormItem>
             </FormField>
           </div>
-          <p v-if="errors.intervalAmount" role="alert" class="text-sm text-status-rejected" data-testid="fleet-heartbeat-interval-error">{{ errors.intervalAmount }}</p>
+          <p v-if="errors.intervalAmount" id="fleet-heartbeat-interval-error" role="alert" class="text-sm text-status-rejected" data-testid="fleet-heartbeat-interval-error">{{ errors.intervalAmount }}</p>
         </div>
 
-        <div class="space-y-2">
-          <Label>{{ t('fleet.operator.heartbeats.form.grace') }}</Label>
+        <div class="space-y-2" role="group" aria-labelledby="fleet-heartbeat-grace-label">
+          <Label id="fleet-heartbeat-grace-label">{{ t('fleet.operator.heartbeats.form.grace') }}</Label>
           <div class="flex flex-wrap gap-2">
             <FormField v-slot="{ componentField }" name="graceAmount">
               <FormItem>
                 <FormControl>
                   <Input
                     v-bind="componentField"
+                    :aria-describedby="errors.graceAmount ? 'fleet-heartbeat-grace-error' : undefined"
                     type="number"
                     inputmode="numeric"
                     min="1"
                     class="w-28"
+                    :aria-label="t('fleet.operator.heartbeats.form.amountOf', { period: t('fleet.operator.heartbeats.form.grace') })"
                     data-testid="fleet-heartbeat-grace-amount"
                   />
                 </FormControl>
@@ -71,13 +76,14 @@
                   <FleetNativeSelect
                     v-bind="componentField"
                     :options="unitOptions"
+                    :aria-label="t('fleet.operator.heartbeats.form.unitOf', { period: t('fleet.operator.heartbeats.form.grace') })"
                     testid="fleet-heartbeat-grace-unit"
                   />
                 </FormControl>
               </FormItem>
             </FormField>
           </div>
-          <p v-if="errors.graceAmount" role="alert" class="text-sm text-status-rejected" data-testid="fleet-heartbeat-grace-error">{{ errors.graceAmount }}</p>
+          <p v-if="errors.graceAmount" id="fleet-heartbeat-grace-error" role="alert" class="text-sm text-status-rejected" data-testid="fleet-heartbeat-grace-error">{{ errors.graceAmount }}</p>
         </div>
 
         <div class="flex justify-end gap-2">

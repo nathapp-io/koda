@@ -264,6 +264,25 @@ describe('ProjectInvitesPanel (US-007)', () => {
     p.app.unmount()
   })
 
+  test('a second resend while one is on its way sends nothing and the control is disabled', async () => {
+    const held: Array<(value: unknown) => void> = []
+    const p = mountPanel()
+    p.api.resend.mockImplementation(() => new Promise((resolve) => { held.push(resolve as (value: unknown) => void) }))
+    await settle()
+
+    fire(node(p.app, 'invite-resend-i1'), 'onClick')
+    await settle()
+    expect(node(p.app, 'invite-resend-i1').props.disabled).toBe(true)
+    fire(node(p.app, 'invite-resend-i1'), 'onClick')
+    await settle()
+    expect(p.api.resend).toHaveBeenCalledTimes(1)
+
+    held[0]?.({ invitePath: '/invite/tok456', emailed: false })
+    await settle()
+    expect(linkText(p.app)).toBe(`${ORIGIN}/invite/tok456`)
+    expect(node(p.app, 'invite-resend-i1').props.disabled).toBe(false)
+  })
+
   test('AC5 boundary: resend is not called before the resend control is used', async () => {
     const p = mountPanel()
     await settle()

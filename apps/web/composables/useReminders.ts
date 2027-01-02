@@ -25,6 +25,8 @@ export function useReminders(deps: { polling?: PollingDeps } = {}) {
   const state = ref<ReminderState>('open')
   /** The page of the listing that is shown; the first page when the page opens or the listing changes. */
   const current = ref(1)
+  /** The page the newest read asks for: ahead of `current` while a page click waits for its answer. */
+  let wanted = 1
   const data = shallowRef<ReminderPage | null>(null)
   const failed = ref(false)
   /** The projects the form may offer; a failed read leaves it empty and the page says so. */
@@ -45,8 +47,10 @@ export function useReminders(deps: { polling?: PollingDeps } = {}) {
 
   let seq = 0
 
-  async function read(pageNumber: number = current.value): Promise<void> {
+  /** Without a page number it reads the page that was asked for last, so a poll never drops a page click. */
+  async function read(pageNumber: number = wanted): Promise<void> {
     const started = ++seq
+    wanted = pageNumber
     try {
       const next = await $api.get<ReminderPage>(REMINDERS_PATH, {
         query: { state: state.value, current: String(pageNumber) },
@@ -56,17 +60,19 @@ export function useReminders(deps: { polling?: PollingDeps } = {}) {
       // short, and an empty one leaves nothing to show and nothing to page from.
       if (next.records.length === 0 && pageNumber > 1 && next.total > 0) {
         current.value = Math.max(1, Math.ceil(next.total / Math.max(1, next.size)))
-        await read()
+        await read(current.value)
         return
       }
       // The page number moves only with the rows it names. A read that fails leaves the number, the
       // rows and both navigation flags on the page that is still on screen, so Previous keeps
       // matching those rows and asking again reads the page that actually failed.
       current.value = next.current ?? pageNumber
+      wanted = current.value
       data.value = next
       failed.value = false
     } catch {
       if (started !== seq) return
+      wanted = current.value
       failed.value = true
     }
   }
@@ -89,7 +95,7 @@ export function useReminders(deps: { polling?: PollingDeps } = {}) {
     current.value = 1
     data.value = null
     failed.value = false
-    await read()
+    await read(1)
   }
 
   /**

@@ -13,18 +13,35 @@ export type AddressVerdict = 'allowed' | 'blocked';
  * `SocketAddress` form, an IPv4 subnet (`127.0.0.0/8`) does match `::ffff:127.0.0.1`
  * (spike 2026-09-27).
  */
+const BLOCKED_IPV4: ReadonlyArray<readonly [address: string, prefix: number]> = [
+  ['0.0.0.0', 8], // "this network"
+  ['10.0.0.0', 8], // RFC1918 private
+  ['100.64.0.0', 10], // CGNAT (RFC6598)
+  ['127.0.0.0', 8], // loopback
+  ['169.254.0.0', 16], // link-local + cloud metadata
+  ['172.16.0.0', 12], // RFC1918 private
+  ['192.168.0.0', 16], // RFC1918 private
+  ['224.0.0.0', 3], // multicast + reserved + broadcast
+];
+
+/** `10.0.0.0` as the two groups an IPv6 address holds it in: `a00:0`. */
+function asGroups(ipv4: string): string {
+  const [a, b, c, d] = ipv4.split('.').map(Number) as [number, number, number, number];
+  return `${(a * 256 + b).toString(16)}:${(c * 256 + d).toString(16)}`;
+}
+
 const BLOCKED_RANGES: net.BlockList = (() => {
   const list = new net.BlockList();
-  list.addSubnet('0.0.0.0', 8, 'ipv4'); // "this network"
-  list.addSubnet('10.0.0.0', 8, 'ipv4'); // RFC1918 private
-  list.addSubnet('100.64.0.0', 10, 'ipv4'); // CGNAT (RFC6598)
-  list.addSubnet('127.0.0.0', 8, 'ipv4'); // loopback
-  list.addSubnet('169.254.0.0', 16, 'ipv4'); // link-local + cloud metadata
-  list.addSubnet('172.16.0.0', 12, 'ipv4'); // RFC1918 private
-  list.addSubnet('192.168.0.0', 16, 'ipv4'); // RFC1918 private
-  list.addSubnet('224.0.0.0', 3, 'ipv4'); // multicast + reserved + broadcast
+  for (const [address, prefix] of BLOCKED_IPV4) {
+    list.addSubnet(address, prefix, 'ipv4');
+    // The IPv6 forms a gateway turns back into that IPv4 address. Only the blocked ones: on a network with
+    // NAT64 every public IPv4 host is reached through this prefix.
+    list.addSubnet(`64:ff9b::${asGroups(address)}`, 96 + prefix, 'ipv6'); // NAT64 (RFC6052)
+    list.addSubnet(`2002:${asGroups(address)}::`, 16 + prefix, 'ipv6'); // 6to4 (RFC3056)
+  }
   list.addAddress('::', 'ipv6'); // unspecified
   list.addAddress('::1', 'ipv6'); // loopback
+  list.addSubnet('64:ff9b:1::', 48, 'ipv6'); // NAT64 for local use (RFC8215)
   list.addSubnet('fc00::', 7, 'ipv6'); // unique local (RFC4193)
   list.addSubnet('fe80::', 10, 'ipv6'); // link-local
   list.addSubnet('ff00::', 8, 'ipv6'); // multicast

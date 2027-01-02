@@ -118,4 +118,10 @@ describe('nextOccurrence', () => {
 
     expect(() => nextOccurrence(schedule, new Date('2027-01-01T00:00:00Z'))).toThrow(/weekly/);
   });
+
+  it('a time the clocks skip up to midnight falls on the start of the next date, not on a later year', () => {
+    expect(nextOccurrence(
+      { date: '2027-03-27', time: '23:30', timezone: 'America/Nuuk', repeat: 'none' }, new Date('2027-03-01T00:00:00.000Z'),
+    )).toEqual(new Date('2027-03-28T01:00:00.000Z'));
+  });
 });

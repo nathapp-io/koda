@@ -79,10 +79,10 @@ export class TelegramSettingsService {
 
   /** What the settings page reads: whether a bot is set up, a waiting code and the chat. */
   async settings(userId: string, now: Date = new Date()): Promise<TelegramSettingsView> {
-    const [link, pendingUntil] = await Promise.all([
-      this.links.find(userId),
-      this.links.pendingCode(userId, now),
-    ]);
+    // In this order, not at once: connecting a chat takes the code and writes the link in one commit. Read the
+    // other way round, a commit in between answers neither, which the page shows as a code that ran out.
+    const pendingUntil = await this.links.pendingCode(userId, now);
+    const link = await this.links.find(userId);
     return {
       available: this.client.configured,
       pendingUntil,

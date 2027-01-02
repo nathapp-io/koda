@@ -89,6 +89,8 @@ export interface NewCiRun {
   attempt: number;
   status: string;
   conclusion: string | null;
+  /** Set when the run is stored only to be known: no job of it ran out of time, so nothing follows it. */
+  clearedAt: Date | null;
 }
 
 /** What a later read of an open row's run stores about it. */

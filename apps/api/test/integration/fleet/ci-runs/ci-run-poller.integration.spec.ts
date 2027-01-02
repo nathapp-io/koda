@@ -374,6 +374,8 @@ describeDb('CiRunPoller (PG)', () => {
     const rows = await prisma.fleetCiRun.findMany({ where: { repoId: repo.id } });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ runId: '1001', conclusion: 'failure', timedOutJobs: [], blockedBy: null });
+    // Only remembered: nothing ran out of time, so no later pass follows it.
+    expect(rows[0]?.clearedAt).not.toBeNull();
   });
 
   it('AC-6: the next poll does not call listJobs for a run that has a row', async () => {

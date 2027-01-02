@@ -192,6 +192,14 @@ describeDb('CiRunPoller follow (PG)', () => {
     rmSync(keyDir, { recursive: true, force: true });
   });
 
+  /** The answer about pull request 12 itself, which a pass asks for when the list of open ones is full. */
+  const publishPullRequest = (over: { state: string; headSha: string }): void => {
+    forge.routes.set('GET /repos/acme/web/pulls/12', () => ({
+      status: 200,
+      body: { number: 12, state: over.state, html_url: 'https://github.com/acme/web/pull/12', head: { sha: over.headSha } },
+    }));
+  };
+
   it('AC-1: stores attempt 2 and in_progress on the open row of a run that was started again', async () => {
     const repo = await watchedRepo();
     const row = await openRow(repo.id);
@@ -304,10 +312,31 @@ describeDb('CiRunPoller follow (PG)', () => {
       runs: [{ id: '1001', headSha: 'sha-old', attempt: 2, status: 'in_progress', conclusion: null }],
     });
 
+    // Its pull request is open on the row's commit; it is only past the hundred GitHub listed.
+    publishPullRequest({ state: 'open', headSha: 'sha-old' });
+
     await poller.poll(T0);
 
     const after = await prisma.fleetCiRun.findUniqueOrThrow({ where: { id: row.id } });
     expect(after).toMatchObject({ attempt: 2, status: 'in_progress', clearedAt: null });
+  });
+
+  it.each([
+    ['closed', { state: 'closed', headSha: 'sha-old' }],
+    ['on a newer commit', { state: 'open', headSha: 'sha-new' }],
+  ])('with 100 open pull requests clears a row whose own pull request is %s', async (_what, pullRequest) => {
+    const repo = await watchedRepo();
+    const row = await openRow(repo.id, { headSha: 'sha-old' });
+    publish(repo, {
+      prs: manyPrs(100),
+      runs: [{ id: '1001', headSha: 'sha-old', attempt: 2, status: 'completed', conclusion: 'failure' }],
+    });
+    publishPullRequest(pullRequest);
+
+    await poller.poll(T0);
+
+    const after = await prisma.fleetCiRun.findUniqueOrThrow({ where: { id: row.id } });
+    expect(after).toMatchObject({ attempt: 2, conclusion: 'failure', clearedAt: T0 });
   });
 
   it('AC-7: with 100 open pull requests clears the row of a run for which getRun answers null', async () => {

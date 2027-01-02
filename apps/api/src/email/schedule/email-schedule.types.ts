@@ -12,7 +12,7 @@ export interface PasswordResetSend {
   now: Date;
 }
 export type EmailStatus = 'PENDING' | 'SENDING' | 'SENT' | 'SKIPPED' | 'FAILED';
-export type SkipReason = 'READ' | 'EMAIL_OFF' | 'CATEGORY_OFF' | 'USER_DISABLED' | 'SOURCE_GONE';
+export type SkipReason = 'READ' | 'EMAIL_OFF' | 'CATEGORY_OFF' | 'USER_DISABLED' | 'SOURCE_GONE' | 'NO_ACCESS';
 
 /** Claim lock: two minutes (spec §2.2). */
 export const LOCK_MS = 2 * 60_000;

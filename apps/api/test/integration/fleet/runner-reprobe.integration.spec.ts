@@ -240,5 +240,19 @@ describeIntegration('runner re-probe and restart requests (PG)', () => {
       expect(results.filter((result) => result === false)).toHaveLength(1);
       expect(await storedRestart(target.id)).toBeNull();
     });
+
+    it('two concurrent takes of one leftover stop hand its jobs to exactly one of them', async () => {
+      const jobs = asTestActor(app.get(PrismaFleetJobRepository, { strict: false }), { type: 'USER', id: world.ids.root });
+      const target = await insertRunner(prisma);
+      await prisma.runner.update({
+        where: { id: target.id }, data: { leftoverStopJobIds: ['job-1', 'job-2'], leftoverStopRequestedAt: now },
+      });
+
+      const results = await Promise.all([jobs.takeLeftoverStops(target.id, now), jobs.takeLeftoverStops(target.id, now)]);
+
+      expect(results.sort((a, b) => a.length - b.length)).toEqual([[], ['job-1', 'job-2']]);
+      expect(await prisma.runner.findUniqueOrThrow({ where: { id: target.id } }))
+        .toMatchObject({ leftoverStopJobIds: [], leftoverStopRequestedAt: null });
+    });
   });
 });

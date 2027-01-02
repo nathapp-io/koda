@@ -63,13 +63,13 @@ describe('PrismaFleetJobRepository.takeRestartRequest', () => {
     expect(await repo.takeRestartRequest('r1', now, 'boot-a')).toBe(false);
 
     const query = renderCall(queryRaw.mock.calls[0] as unknown[]);
-    // Both halves of the CTE — the row-locked read and the clear — carry the boot filter, so the clear cannot run
-    // where the read matched nothing.
-    expect(query.text.match(/AND "bootId" = \?/g)).toHaveLength(2);
+    // The clear joins the row the locked read answered, so the one boot filter there holds for both, and the read
+    // always runs first: what was stored is answered, never the cleared row.
+    expect(query.text.match(/AND "bootId" = \?/g)).toHaveLength(1);
+    expect(query.text).toContain('WHERE r."id" = taken."id"');
     expect(query.text).toContain('FOR UPDATE');
     expect(query.text).toContain('SET "restartRequestedAt" = NULL, "restartRequestedBootId" = NULL');
-    // runner id and boot filter, in the read and then in the clear.
-    expect(query.values).toEqual(['r1', 'boot-a', 'r1', 'boot-a']);
+    expect(query.values).toEqual(['r1', 'boot-a']);
   });
 
   it('keeps the two-argument spec call comparing the request with the boot stored on the row', async () => {
@@ -80,7 +80,7 @@ describe('PrismaFleetJobRepository.takeRestartRequest', () => {
     const query = renderCall(queryRaw.mock.calls[0] as unknown[]);
     expect(query.text).not.toContain('"bootId" = ?');
     expect(query.text).toContain('FOR UPDATE');
-    expect(query.values).toEqual(['r1', 'r1']);
+    expect(query.values).toEqual(['r1']);
   });
 
   it('answers true for a fresh request of the boot it was made for', async () => {

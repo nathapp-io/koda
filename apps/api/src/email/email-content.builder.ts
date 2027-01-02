@@ -4,6 +4,7 @@ import { PrismaClient } from '../generated/prisma/client';
 import { EmailAvailability } from './email-availability';
 import { EmailScheduleRow, SkipReason } from './schedule/email-schedule.types';
 import { NotificationPreferencesService } from '../notifications/notification-preferences.service';
+import { PermissionService } from '../permissions/permission.service';
 import { userProjectRole } from '../permissions/membership.queries';
 import type { NotificationCategory } from '../notifications/notification.types';
 
@@ -16,7 +17,7 @@ export type EmailContent =
   | { data: Record<string, unknown>; userId: string | null };
 
 /**
- * Fleet S4b US-002: the notification-email build order — SOURCE_GONE, READ, USER_DISABLED, the
+ * Fleet S4b US-002: the notification-email build order — SOURCE_GONE, READ, USER_DISABLED, NO_ACCESS, the
  * `emailAllowed` reason, then the template data. MEMBER_ADDED content belongs to US-004.
  */
 @Injectable()
@@ -25,6 +26,7 @@ export class EmailContentBuilder {
     private readonly prisma: PrismaService<PrismaClient>,
     private readonly preferences: NotificationPreferencesService,
     private readonly email: EmailAvailability,
+    private readonly permissions: PermissionService,
   ) {}
 
   async build(row: EmailScheduleRow): Promise<EmailContent> {
@@ -34,7 +36,7 @@ export class EmailContentBuilder {
 
     const notification = await this.prisma.client.notification.findUnique({
       where: { id: row.notificationId },
-      select: { id: true, readAt: true, category: true, title: true, body: true, link: true },
+      select: { id: true, readAt: true, category: true, title: true, body: true, link: true, projectId: true },
     });
     if (!notification) return { skip: 'SOURCE_GONE' };
     if (notification.readAt) return { skip: 'READ' };
@@ -43,6 +45,12 @@ export class EmailContentBuilder {
       ? await this.prisma.client.user.findUnique({ where: { id: row.userId }, select: { id: true, disabled: true } })
       : null;
     if (!user || user.disabled) return { skip: 'USER_DISABLED' };
+
+    // Access is checked when the notification is written; the e-mail goes minutes later, or after an outage.
+    if (notification.projectId !== null) {
+      const keys = await this.permissions.effectiveKeys({ type: 'USER', id: user.id }, { projectId: notification.projectId });
+      if (!keys.has('project.read')) return { skip: 'NO_ACCESS' };
+    }
 
     const decision = await this.preferences.emailAllowed(user.id, notification.category as NotificationCategory);
     if (decision.allowed === false) return { skip: decision.reason };

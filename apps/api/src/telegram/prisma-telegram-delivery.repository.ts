@@ -112,7 +112,7 @@ export class PrismaTelegramDeliveryRepository implements ITelegramDeliveryReposi
       row.kind === 'NOTIFICATION' && row.notificationId !== null
         ? this.prisma.client.notification.findUnique({
           where: { id: row.notificationId },
-          select: { category: true, title: true, body: true, link: true, readAt: true },
+          select: { projectId: true, category: true, title: true, body: true, link: true, readAt: true },
         })
         : Promise.resolve(null),
     ]);
@@ -122,6 +122,7 @@ export class PrismaTelegramDeliveryRepository implements ITelegramDeliveryReposi
       notification: notification === null
         ? null
         : {
+          projectId: notification.projectId,
           category: notification.category as NotificationCategory,
           title: notification.title,
           body: notification.body,

@@ -28,6 +28,7 @@ interface CiRunFixture {
   attempt: number;
   status: string;
   conclusion: string | null;
+  clearedAt: Date | null;
 }
 
 describeIntegration('PrismaCiRunRepository (PG)', () => {
@@ -84,6 +85,7 @@ describeIntegration('PrismaCiRunRepository (PG)', () => {
     attempt: 1,
     status: 'completed',
     conclusion: 'cancelled',
+    clearedAt: null,
     ...over,
   });
 
